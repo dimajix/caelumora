@@ -48,7 +48,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, PromptPart};
 use caelumora_domain::course::{Ending, Landing, ToolStep};
 use caelumora_domain::message::{Message, MessageRole};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::{Answers, QuestionError};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallState, ToolSet};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::{GivenUpReason, TurnState};
@@ -214,8 +214,8 @@ impl<'a> AgentMachine<'a> {
             .map(|(thread, _)| *thread)
             .collect();
         for thread in resumed {
-            let Some(mut turn) = self.body.turn(self.state, thread) else { continue };
-            for request in turn.tool_calls().requests() {
+            let Some(turn) = self.body.turn(self.state, thread) else { continue };
+            for request in turn.requests() {
                 turn.tell(request, &mut self.moving.telling);
             }
         }
@@ -310,7 +310,9 @@ impl<'a> AgentMachine<'a> {
         let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;
         for (index, (result, changes)) in taken {
             turn.take_call(&result, changes);
-            turn.tool_calls().record(index, result);
+            if let Some(step) = turn.tool_step_mut() {
+                step.record(index, result);
+            }
         }
         Ok(())
     }
@@ -409,12 +411,14 @@ impl<'a> AgentMachine<'a> {
         if under_way.ending().is_some() {
             return;
         }
-        let Some((index, runs)) = under_way.tool_calls().interruptible(call) else { return };
+        let unrun = under_way.unrun_results();
+        let Some(step) = under_way.tool_step_mut() else { return };
+        let Some((index, runs)) = step.interruptible_call(call) else { return };
         match runs {
             true if runs_there => self.moving.abort(StepId::Call(index), Interruption::ByUser(by)),
             true => {}
             false => {
-                under_way.tool_calls().skip(index, &by);
+                step.skip(index, &by, &unrun);
                 self.moving.change();
             }
         }
@@ -580,8 +584,9 @@ impl<'a> AgentMachine<'a> {
             ActorEvent::ApprovalDenied(r) => decided(id, &mut turn, r, ApprovalStatus::Denied),
             ActorEvent::ApprovalTimedOut(r) => decided(id, &mut turn, r, ApprovalStatus::Timeout),
             ActorEvent::QuestionAnswered { id: questions, responses, .. } => turn
-                .tool_calls()
-                .answer(questions, sender, sender_name.clone(), responses)
+                .tool_step_mut()
+                .ok_or(QuestionError::NotOpen)
+                .and_then(|step| step.answer(questions, sender, sender_name.clone(), responses))
                 .map(|closed| vec![closed])
                 .inspect_err(|e| {
                     info!(
@@ -590,19 +595,24 @@ impl<'a> AgentMachine<'a> {
                     );
                 })
                 .ok(),
-            ActorEvent::QuestionDeclined { id: questions, .. } => turn
-                .tool_calls()
-                .decline(questions, sender, sender_name.clone())
-                .map(|closed| vec![closed])
-                .inspect_err(|e| {
-                    info!(
-                        "Agent {} leaves out that {} declined questions {}: {}",
-                        id, sender, questions, e
-                    );
-                })
-                .ok(),
+            ActorEvent::QuestionDeclined { id: questions, .. } => {
+                let unrun = turn.unrun_results();
+                turn.tool_step_mut()
+                    .ok_or(QuestionError::NotOpen)
+                    .and_then(|step| step.decline(questions, sender, sender_name.clone(), &unrun))
+                    .map(|closed| vec![closed])
+                    .inspect_err(|e| {
+                        info!(
+                            "Agent {} leaves out that {} declined questions {}: {}",
+                            id, sender, questions, e
+                        );
+                    })
+                    .ok()
+            }
             ActorEvent::ParticipantLeft { participant, .. } => {
-                Some(turn.tool_calls().left(participant)).filter(|settled| !settled.is_empty())
+                let unrun = turn.unrun_results();
+                let settled = turn.tool_step_mut().map(|step| step.left(participant, &unrun));
+                settled.filter(|settled| !settled.is_empty())
             }
             _ => None,
         };
@@ -772,7 +782,7 @@ impl<'a> AgentMachine<'a> {
         let calls = message.as_ref().is_some_and(|m| !m.tool_calls.is_empty());
         if let Some(message) = message {
             if calls {
-                for request in turn.tool_calls().register(message.id, admitted) {
+                for request in turn.register_calls(message.id, admitted) {
                     turn.tell(request, telling);
                 }
             }
@@ -835,7 +845,7 @@ impl<'a> AgentMachine<'a> {
         Ok(())
     }
 
-    /// The tool calls that may run now (`ToolCalls::to_run`: every earlier call they conflict with
+    /// The tool calls that may run now (`ToolStep::to_run`: every earlier call they conflict with
     /// has ended), started at once (`start_calls`). The turn's end, a stop or leaving starts no
     /// further call (issue 161): those left without a result are abandoned as the turn ends, or -
     /// stopped - told the model as not executed when the turn resumes (issues 75, 377). A user may
@@ -857,13 +867,12 @@ impl<'a> AgentMachine<'a> {
                 return self.handled();
             }
         };
-        let to_run = turn.tool_calls().to_run();
+        let to_run = turn.tool_step().map(ToolStep::to_run).unwrap_or_default();
         if !to_run.is_empty() {
             return self.start_calls(to_run);
         }
         let internal = turn.internal();
-        let Some((tool_message, ToolStep { calls, after_step, .. })) =
-            turn.tool_calls().collect(internal)
+        let Some((tool_message, ToolStep { calls, after_step, .. })) = turn.collect_calls(internal)
         else {
             // It waits for a person: so does the turn, and the agent goes on between turns.
             self.doing = Doing::Nothing;
@@ -881,14 +890,14 @@ impl<'a> AgentMachine<'a> {
         self.handled()
     }
 
-    /// Starts the calls `to_run` of the turn it works on (`ToolCalls::to_run`), each with its place
+    /// Starts the calls `to_run` of the turn it works on (`ToolStep::to_run`), each with its place
     /// in the step and the answers to its questions, at once, reading the turn as it stood as they
     /// started (issue 667): each stored as running before it starts (issue 20), so that a cut-off
     /// leaves a call that may have run, not one told as not executed.
     fn start_calls(&mut self, to_run: Vec<(usize, ToolCall, Option<Answers>)>) -> Moved {
         let snapshot = self.body.turn_under_way(self.state, self.doing.thread()).map(|mut turn| {
-            for (index, ..) in &to_run {
-                turn.tool_calls().start(*index);
+            if let Some(step) = turn.tool_step_mut() {
+                to_run.iter().for_each(|(index, ..)| step.start(*index));
             }
             Arc::new(turn.snapshot())
         });
@@ -918,7 +927,7 @@ impl<'a> AgentMachine<'a> {
             && lowered.is_none()
             && !self.doing.failing();
         let to_run = match self.body.turn_under_way(self.state, self.doing.thread()) {
-            Ok(mut turn) if goes_on => turn.tool_calls().to_run(),
+            Ok(turn) if goes_on => turn.tool_step().map(ToolStep::to_run).unwrap_or_default(),
             _ => Vec::new(),
         };
         match to_run.is_empty() {
@@ -1046,11 +1055,15 @@ fn decided(
     decision: ApprovalStatus,
 ) -> Option<Vec<ActorEvent>> {
     let id = response.id;
-    let events = turn.tool_calls().decide(id, decision, response.decisions);
-    if events.is_none() {
+    let unrun = turn.unrun_results();
+    let step = turn.tool_step_mut();
+    let decided = step.and_then(|step| step.decide(id, decision, response.decisions, &unrun));
+    let Some(asks) = decided.map(ToolCallState::question_id) else {
         info!("Agent {} leaves out a decision on approval {}: no call waits for it", agent, id);
-    }
-    events
+        return None;
+    };
+    // An approved call that asks questions now: the turn asks them.
+    Some(asks.and_then(|asks| turn.question_request(asks)).into_iter().collect())
 }
 
 /// Withdraws the requests of the calls a turn `abandoned` as it ended, in its contexts

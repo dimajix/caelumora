@@ -27,8 +27,9 @@
 //! - `snapshot` - the copy of the turn such a step reads from, made as it
 //!   starts (`TurnSnapshot`);
 //! - `changes` - what such a step brings of what it changes (`TurnChanges`);
+//! - `tool_calls` - the calls of the turn's tool step as the turn reaches them (issues 83,
+//!   687).
 //!
-//! the bookkeeping of a step's tool calls is in `tool_calls` (issue 83).
 //! The `AgentActor` keeps what is input and output: the model call, the
 //! tool executor, sending. What only the actor calls is `pub(crate)`; what
 //! is `pub` besides, the tests of other crates read through.
@@ -72,7 +73,6 @@ use caelumora_domain::work::TurnId;
 #[cfg(test)]
 use caelumora_domain::work::Work;
 use std::sync::{Arc, LazyLock};
-use tool_calls::ToolCalls;
 
 /// What a turn reads as when none runs.
 static NO_TURN: LazyLock<TurnState> = LazyLock::new(TurnState::default);
@@ -305,17 +305,6 @@ impl<'a> TurnUnderWay<'a> {
         Some(self.current_mut().course_mut()?.active_mut())
     }
 
-    /// The tool calls of the current step (issue 83): a view that keeps
-    /// their bookkeeping off `TurnUnderWay`. Short-lived on purpose - running a call
-    /// needs the whole turn in between.
-    pub(crate) fn tool_calls(&mut self) -> ToolCalls<'_> {
-        let thread = self.thread;
-        let turn = &mut self.agent_channel_state.thread_mut(thread).turn;
-        debug_assert!(turn.is_some(), "a turn's working state changed while no turn runs");
-        let turn = turn.get_or_insert_with(TurnState::default);
-        ToolCalls::new(turn, &self.agent_name, self.runtime.prompts())
-    }
-
     /// Records that the turn read `reference` (issue 17): it is recorded with every message the
     /// turn produces from now on. A tool gives what it read with its output
     /// (`ToolOutput::knowledge`), which the `ToolExecutor` records (issue 538).
@@ -432,7 +421,7 @@ impl<'a> TurnUnderWay<'a> {
         self.tell(event_for(said, false), telling);
     }
 
-    /// Closes a tool step collected with its tool message `message` (`ToolCalls::collect`): says
+    /// Closes a tool step collected with its tool message `message` (`collect_calls`): says
     /// the message, then writes `after_step`, what came to the turn while the step's calls ran
     /// (`AgentChannelState::write_after_step`, issues 389, 482).
     pub(crate) fn close_step(

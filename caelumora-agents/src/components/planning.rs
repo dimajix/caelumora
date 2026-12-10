@@ -289,7 +289,7 @@ mod tests {
         let params = json!({ "summary": "more", "steps": [ { "description": "second" } ] });
         let earlier =
             succeeded(json!({ "summary": "first", "steps": [ { "description": "first" } ] }));
-        turn.tool_calls().register(
+        turn.register_calls(
             MessageId::new(),
             vec![earlier, ToolCallState::approved(make_tool_call("x"))],
         );
@@ -327,7 +327,7 @@ mod tests {
 
         // An earlier call of the step planned one step less than a plan may have.
         let earlier = succeeded(steps(Plan::MAX_STEPS - 1));
-        turn.tool_calls().register(
+        turn.register_calls(
             MessageId::new(),
             vec![earlier, ToolCallState::approved(make_tool_call("x"))],
         );

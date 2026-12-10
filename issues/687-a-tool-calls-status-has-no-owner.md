@@ -196,3 +196,13 @@ open.
   review: `unrun_results` takes the prompt catalogue, not texts, and picks the variant of the
   work's profile itself, so that neither the label nor the variant is the caller's to get right;
   the test of the texts' variants holds it for a call answered without running.
+- **2026-12-10** — Step 4 done, without behaviour changes: `ToolCalls` is gone. The machine moves
+  the calls on at the step itself (`TurnUnderWay::tool_step_mut`), handing the transitions that
+  answer a call without running it what the turn makes of such a call
+  (`TurnUnderWay::unrun_results`); `turn/tool_calls.rs` keeps, as methods of `TurnUnderWay`, what
+  is the turn's: taking the calls over as its step (`register_calls`), the requests it makes of a
+  person (`requests`) and collecting the step with its tool message (`collect_calls`), until
+  [688](688-the-course-of-a-turn-has-no-owner.md) moves the loop's part. The questions an approved
+  call asks now the turn asks by the id the step gave them (`TurnUnderWay::question_request`,
+  from the review, held by the test of the turn's calls); a turn's end abandons the calls at the
+  step and collects it. The documents name the step's methods.

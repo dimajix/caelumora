@@ -7,7 +7,6 @@
 
 use super::TurnUnderWay;
 use crate::telling::Telling;
-use crate::turn::tool_calls::ToolCalls;
 use caelumora_api::actor::Answering;
 use caelumora_api::error::describe_chain;
 use caelumora_api::runtime::ActorRuntime;
@@ -136,7 +135,7 @@ impl TurnUnderWay<'_> {
     }
 
     /// Abandons the tool calls of the current step as the turn ends,
-    /// `because` - why it ends (issue 148): those without a result are
+    /// `end` - why it ends (issue 148): those without a result are
     /// answered as not executed, and the tool message is said like any
     /// other, internal like the step (issue 258). No call of the turn is
     /// left unanswered in the transcript, and the results of those that ran
@@ -148,13 +147,10 @@ impl TurnUnderWay<'_> {
         telling: &mut Telling,
     ) -> Vec<ToolCallState> {
         let internal = self.internal();
-        let thread = self.thread;
-        let Some(turn) = self.agent_channel_state.turn_mut(thread) else {
-            return Vec::new();
-        };
-        let (abandoned, collected) =
-            ToolCalls::new(turn, &self.agent_name, self.runtime.prompts()).abandon(end, internal);
-        if let Some((message, step)) = collected {
+        let unrun = self.unrun_results();
+        let Some(step) = self.tool_step_mut() else { return Vec::new() };
+        let abandoned = step.abandon(end, &unrun);
+        if let Some((message, step)) = self.collect_calls(internal) {
             self.close_step(message, step.after_step, telling);
         }
         abandoned
@@ -172,6 +168,7 @@ mod tests {
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
+    use caelumora_domain::course::ToolStep;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
@@ -328,8 +325,8 @@ mod tests {
                 None,
             ),
         ];
-        turn.tool_calls().register(MessageId::new(), states);
-        let (id, ran, _) = turn.tool_calls().to_run().remove(0);
+        turn.register_calls(MessageId::new(), states);
+        let (id, ran, _) = turn.tool_step().map(ToolStep::to_run).unwrap_or_default().remove(0);
         let mut result = ToolCallResult::of(
             &ran,
             ToolResultStatus::Ok,
@@ -337,7 +334,7 @@ mod tests {
             Classification::CHANNEL_DEFAULT,
         );
         result.started_at = Some(Utc::now());
-        turn.tool_calls().record(id, result);
+        turn.tool_step_mut().expect("in its step").record(id, result);
         turn
     }
 

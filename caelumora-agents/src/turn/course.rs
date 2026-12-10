@@ -616,11 +616,11 @@ mod tests {
         let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         assert_eq!(turn.view().planned_steps(), None, "no plan");
         let calls = vec![proposing(&[]), ToolCallState::approved(make_tool_call("run"))];
-        turn.tool_calls().register(MessageId::new(), calls);
+        turn.register_calls(MessageId::new(), calls);
         assert_eq!(turn.view().planned_steps(), Some(0), "an empty plan proposed is a plan");
         adopt(&mut turn, &["first", "second"]);
         let calls = vec![proposing(&["third"]), ToolCallState::approved(make_tool_call("run"))];
-        turn.tool_calls().register(MessageId::new(), calls);
+        turn.register_calls(MessageId::new(), calls);
         assert_eq!(
             turn.view().planned_steps(),
             Some(3),

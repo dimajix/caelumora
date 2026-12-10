@@ -244,7 +244,7 @@ it comes once no step of it runs.
 | T33 | `StepEnd::StreamEnded` | what the call was given along seen; `Ending::Done{Awake}` | none | store; `Advance` |
 | T34 | `StepEnd::Interrupted` | none: the turn stands where it stood, `Between` | none | store; `Advance` |
 | T35 | `StepEnd::Failed` of a model call or activity; an error in a move of the turn - taking over what a step brought, `plan`, `heard_during_turn` (a prompt, the model request), `busy`, `next_call`, `collected`, `start_calls`, `end_turn` | given up as `Failed` - while calls run, held instead (`T41`) | tool message of abandoned calls, withdrawals, `TurnGivenUp`; `StateChanged` | store; `Advance` |
-| T36 | `advance` at `ExecutingTools`, calls may run (`ToolCalls::to_run`) | each marked `Running`; `Calling` | none | store; start a `Step::RunCall` per call; `Await` |
+| T36 | `advance` at `ExecutingTools`, calls may run (`ToolStep::to_run`) | each marked `Running`; `Calling` | none | store; start a `Step::RunCall` per call; `Await` |
 | T37 | `advance` at `ExecutingTools`, every call has its result | step collected: tool message said, what came during the step written after it; what the calls ask of the course taken (`collected`): plan adopted, or `Ending::Done` | the tool message, `PlanStepStarted`; `StateChanged(Planning)` unless the end is decided | store; `Advance` |
 | T38 | `advance` at `ExecutingTools`, nothing to run and not every call with its result - which needs a call stored `Running` while `TurnAt` is `Between`; no path to it is known | `Doing::Nothing` | `StateChanged(WaitingForUser)` | store; `Advance` |
 | T39 | `StepEnd::CallDone` of a call, others running | what calls ended brought taken over, in the order the model made them, once no earlier call runs (`Doing::end_call`) - the rest held; then `calls_running`: calls that may run now started beside, unless the end is decided, the run ends, the channel was lowered or the turn failed | none | store; `Advance`, whose move starts `Step::RunCall`s or awaits |
@@ -381,7 +381,7 @@ stateDiagram-v2
 | K6 | `QuestionDeclined` (`T7`) | result `Declined` | `QuestionClosed` |
 | K7 | `ParticipantLeft` of the last who could answer (`T7`) | result `NotExecuted`, unanswered | withdrawal |
 | K8 | `start_calls` | `Running` since now, stored before the step starts | none |
-| K9 | `InterruptCall` signal for a call still to run | result `NotExecuted` (`ToolCalls::skip`) | none |
+| K9 | `InterruptCall` signal for a call still to run | result `NotExecuted` (`ToolStep::skip`) | none |
 | K10 | `StepEnd::CallDone`, taken over in the order of the calls (`T39`, `T40`) - also a call broken off, which ends with a result | its result recorded; what it changes of the turn taken over | none |
 | K11 | `prepare_resume` as the agent is loaded | `Running`: `Interrupted`; `Ready`: `NotExecuted` | none |
 | K12 | the turn ends with calls open (`T21` to `T23`, giving up) - also calls `untold` left `Running` that never started | result `NotExecuted`; the tool message said | withdrawal, the tool message |
