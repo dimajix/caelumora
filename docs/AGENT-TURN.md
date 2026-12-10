@@ -4,7 +4,8 @@ How an agent answers: the cycle its `AgentActor` runs, the `TurnUnderWay` it wor
 survives a crash, and how it can be told afterwards what the model saw. What an agent remembers
 beyond a turn - notes, private notes, memory - is described in [MEMORY.md](MEMORY.md); the
 components that take part in a turn in [COMPONENTS.md](COMPONENTS.md); tools in
-[TOOLS.md](TOOLS.md), approvals in [APPROVALS.md](APPROVALS.md).
+[TOOLS.md](TOOLS.md), approvals in [APPROVALS.md](APPROVALS.md). Every state of the cycle and every
+transition between them is drawn in [AGENT-STATES.md](AGENT-STATES.md).
 
 ## The cognitive cycle
 
