@@ -7,7 +7,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
 use caelumora_api::transport::{is_closed, EventReceiver, EventSender};
-use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection};
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::approval::{
     ApprovalDecision, ApprovalId, ApprovalStatus, ApprovalStrategy, ApprovalVerdict, Approver,
@@ -384,10 +384,6 @@ impl Actor for ApproverActor {
 
     fn name(&self) -> Name {
         ActorId::approver_name()
-    }
-
-    fn state(&self) -> ActorState {
-        ActorState::Idle
     }
 
     fn event_filter(&self) -> fn(&Envelope) -> bool {

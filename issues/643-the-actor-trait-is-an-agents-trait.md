@@ -1,6 +1,6 @@
 # 643 — The `Actor` trait is an agent's trait, and the channel tells actors apart by their kind
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Sessions and channels
@@ -56,7 +56,65 @@ has to be found and changed when a third kind of party comes - a messenger conta
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T2.1,
   T2.3).
+- **2026-12-10** — Checked against the code after 667 and 658: `Actor` has 18 methods -
+  `takes_part_in_several_threads` is `ResolvedParticipant`'s, `leave` is `end` (634) -;
+  `DelegateActor` serves `heard`, `ExternalAgentActor` `state`, `answering_in`, `cancel`,
+  `components` and `commands`; the user's, the approver's and the delegate's actor answer `state`
+  with an `Idle` of no meaning, which the view never shows (`ParticipantView::state`: an agent's
+  alone). Turn events are admitted at the channel's door by `SentBy::Agent` (658). Decided with
+  the maintainer: turn control is an interface of its own (`Turns`: `state`, `wakeup`, `cancel`,
+  `interrupt_tool_call`, `turn_under_way`, `answering_in`, `retry_turn`), reached by
+  `Actor::turns`, without defaults - the external agent says what it cannot. `commands`,
+  `tool_sets` and `components` stay on `Actor` with their empty defaults: each is one method
+  already, and its empty answer is true of any actor - a trait of its own each would add an
+  accessor and gain nothing. `ActorState` keeps its name. The channel keys by capability in this
+  issue too, not later with a third kind of party: cleaner.
+- **2026-12-10** — Laid out with the maintainer: a capability is not the `ActorId`'s - an id cannot
+  know whether a turn-taking actor stands behind it -, but the actor's, or, for a history read
+  where none runs, the reader's. Whether an actor answers in turns is asked of the running actor
+  (`Actor::turns`): at the channel's door for the steps and the end of a turn, in place of
+  `SentBy::Agent`; by the moderator for the candidates of a responder policy and the hops it
+  counts; for the recipient of a delegation. `UserDrivenPolicy` asks whether a message is part of
+  a turn, not who sent it. How a participant takes in its channel - the whole channel, sorted by
+  thread, or the threads it is in - is a value of its own (`Takes`), told by the actor
+  (`Actor::takes`) and carried by the reader of a history (`Reader::Participant`), set by whoever
+  builds it: the channel from its actor, a view from whom it reads for. `Recipients { watchers,
+  hearers }` matches what an entry goes to against it, no longer the reader's kind; an approver
+  and a delegate stay keyed by their id, which is who they are. Stored histories break. Steps,
+  each put before the maintainer: 1. `Turns`; 2. `Any` out of `Actor`, the channel keeping typed
+  handles to its user actors and delegates; 3. the capability to answer asked of the actor; 4.
+  `Takes` and `Recipients { watchers, hearers }`.
+- **2026-12-10** — Step 1 done, without behaviour changes: the control of an actor's turns is an
+  interface of its own (`caelumora_api::actor::Turns`: `state`, `wakeup`, `cancel`,
+  `interrupt_tool_call`, `turn_under_way`, `answering_in`, `retry_turn`, without defaults),
+  reached by `Actor::turns`; `Actor` keeps what every member is, with `tool_sets`, `components` and
+  `commands`. The agent's actor and the external agent's serve it; the external agent says what it
+  cannot - no wakeup its machine takes, no tool call of its own to interrupt, no turn here to end
+  by its id or to answer anew, as its answers are its remote side's. The user's, the approver's
+  and the delegate's actor lose the `Idle` they told of no turn. The channel, the moderator and
+  the view reach the turns through `Actor::turns`, an actor without them having none to cancel,
+  wake or ask about, and not asleep - as the defaults answered before; the test actors that stand
+  in for an agent (`ScriptedAgent`, `StandIn`) serve `Turns` too. SECURITY.md and CHANNELS.md name
+  `Turns`.
+- **2026-12-10** — Step 2 taken back, decided with the maintainer: `Actor` stays `Any`. The typed
+  handle that replaced the downcast (`OwnActor`) answered the same question - the user's or the
+  delegate's actor behind an id - with a type of its own and wiring beside the `dyn Actor`, a
+  second pointer to the same actor; the downcast is two lines, at the two places where the channel
+  takes back the type of an actor it built itself, and nothing of the issue's goal hangs on it.
+  Kept of the step, as a fix of its own: the check that a nudge reaches the helper in its thread
+  took the request what was said there before had caused for the nudge's, and so held even where
+  the nudge never reached it; it waits for that request first, then for the nudge's.
 - **2026-12-10** — From [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md): the
   table of the participants' actors becomes `ChannelActors` (`channel/actors.rs`). The typed handles
   to the user actors that *Considerations* keeps beside the `dyn Actor` table belong there, and the
   downcast of `delegate_of` reads the table through `ChannelActors::get`.
+- **2026-12-10** — Paused after step 1, decided with the maintainer, for
+  [689](689-the-channel-loop-holds-its-actors-tasks-and-table-itself.md): an actor leaving still
+  sends until its task has ended, after it is out of the table of participants, so whether a
+  sender answers in turns cannot be asked of that table at the door or for the hops it counts. It
+  is held where the actor's task is - `RunningActors`, which 689 makes the part the event path
+  holds -, told as the task starts and asked of it there, rather than carried as a flag through
+  the event path that 689 rebuilds. Step 1 is merged into `main` ahead of the issue's end, so that
+  689 builds on `Turns`; steps 3 and 4 follow 689. The typed handles to the user actors that the
+  entry before puts into `ChannelActors` are not built: `Actor` stays `Any` (step 2 taken back),
+  and `user_actor` and `delegate_of` downcast what `ChannelActors::get` gives.

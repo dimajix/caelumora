@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::actor::{agent_factory, Actor, Answering, Threads};
+use caelumora_api::actor::{agent_factory, Actor, Answering, Threads, Turns};
 use caelumora_api::library::{Library, LibraryBuilder};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::{EventReceiver, EventSender};
@@ -107,7 +107,7 @@ impl ScriptedAgent {
         self.heard.lock().map(|heard| heard.clone()).unwrap_or_default()
     }
 
-    /// Whether it was woken (`Actor::wakeup`) since it was built.
+    /// Whether it was woken (`Turns::wakeup`) since it was built.
     pub fn woken(&self) -> bool {
         self.woken.load(Ordering::SeqCst)
     }
@@ -250,6 +250,10 @@ impl Actor for ScriptedAgent {
         |_| true
     }
 
+    fn turns(&self) -> Option<&dyn Turns> {
+        Some(self)
+    }
+
     async fn run(&self, mut rx: Box<dyn EventReceiver>, tx: Box<dyn EventSender>) -> Result<()> {
         loop {
             let received = tokio::select! {
@@ -275,6 +279,16 @@ impl Actor for ScriptedAgent {
         Ok(())
     }
 
+    fn stop(&self) {
+        self.ask(Interrupt::Stop);
+    }
+
+    fn end(&self) {
+        self.ask(Interrupt::Leave);
+    }
+}
+
+impl Turns for ScriptedAgent {
     fn state(&self) -> ActorState {
         self.state.lock().map(|state| *state).unwrap_or(ActorState::Idle)
     }
@@ -308,11 +322,7 @@ impl Actor for ScriptedAgent {
         under_way
     }
 
-    fn stop(&self) {
-        self.ask(Interrupt::Stop);
-    }
-
-    fn end(&self) {
-        self.ask(Interrupt::Leave);
+    fn interrupt_tool_call(&self, _turn: TurnId, _call: &str, _by: String) -> bool {
+        false
     }
 }

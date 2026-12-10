@@ -644,12 +644,13 @@ changed:
 
 The store asks again as it stores (rule 2): that pair is the rule, not a double.
 
-**Actors are controlled only through such operations.** `Actor::cancel`, `retry_turn`,
-`interrupt_tool_call`, `wakeup`, `stop` and `end` check nothing: they are the consequence of an
-act that was checked - cancelling or waking a channel or an actor, interrupting a tool call,
-removing a participant or leaving, deleting a channel, stopping or deleting a session, a request to
-answer again the channel admitted - and know no caller. Only the channel calls them: the `Actor`
-trait is public, so that a kind of agent can be built in a crate of its own (issue 370), but an
+**Actors are controlled only through such operations.** `Actor::stop` and `end`, and the control
+of an actor's turns - `Turns::cancel`, `retry_turn`, `interrupt_tool_call` and `wakeup` - check
+nothing: they are the consequence of an act that was checked - cancelling or waking a channel or an
+actor, interrupting a tool call, removing a participant or leaving, deleting a channel, stopping or
+deleting a session, a request to answer again the channel admitted - and know no caller. Only the
+channel calls them: the `Actor` and `Turns` traits are public, so that a kind of agent can be built
+in a crate of its own (issue 370), but an
 actor is handed out of the kernel to nobody - the `Moderator` trait that is handed actors and
 `ChannelLoop::actor` stay crate-internal, and a frontend reaches its user's actor through
 `ChannelLoop::user_actor` and acts through that actor's own methods, never the control methods.

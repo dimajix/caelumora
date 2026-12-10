@@ -494,9 +494,12 @@ impl ModeratorActors {
     /// agent chosen here would be woken without being addressed (issue 45).
     fn actor_candidates(&self, messages: &[Message]) -> Vec<ActorDescription> {
         let sender_ids: HashSet<ActorId> = messages.iter().map(|m| m.sender_id).collect();
+        let asleep = |actor: &Arc<dyn Actor>| {
+            actor.turns().is_some_and(|turns| turns.state() == ActorState::Sleeping)
+        };
         self.agent_actors
             .iter()
-            .filter(|(id, actor)| actor.state() != ActorState::Sleeping && !sender_ids.contains(id))
+            .filter(|(id, actor)| !asleep(actor) && !sender_ids.contains(id))
             .map(|(_, actor)| actor.describe())
             .collect()
     }

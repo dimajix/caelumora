@@ -446,7 +446,11 @@ async fn an_older_answer_asked_for_again_leaves_the_answer_under_way_alone() {
     alice.request_retry(first.id).await.expect("asked");
     alice.send_message(None, Some("one more".to_string()), None, Vec::new()).await.unwrap();
     time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(helper.state(), ActorState::Planning, "the answer under way goes on");
+    assert_eq!(
+        helper.turns().expect("an agent's turns").state(),
+        ActorState::Planning,
+        "the answer under way goes on"
+    );
     model.gate.add_permits(2);
     let said = |messages: Vec<Message>| {
         messages.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>()
@@ -2045,7 +2049,7 @@ async fn an_agent_tells_the_users_where_it_stands_and_that_it_was_woken() {
         [ActorState::Idle],
         "woken without a message, it tells so itself"
     );
-    assert_eq!(helper.state(), ActorState::Idle);
+    assert_eq!(helper.turns().expect("an agent's turns").state(), ActorState::Idle);
     running.abort();
 }
 
@@ -2929,7 +2933,11 @@ async fn raising_the_channel_lets_a_running_turn_go_on() {
         .expect("permitted");
 
     time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(stuck.helper.state(), ActorState::Planning, "the model call goes on");
+    assert_eq!(
+        stuck.helper.turns().expect("an agent's turns").state(),
+        ActorState::Planning,
+        "the model call goes on"
+    );
     stuck.running.abort();
 }
 
@@ -3056,7 +3064,11 @@ async fn a_turn_set_aside_ends_with_its_thread_and_what_was_said_there_waits_for
     let ended = channel.cancel(&context, Some(line)).await.expect("permitted");
     assert!(ended.is_empty(), "nothing of it in the line (issue 611): {ended:?}");
     time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(helper.state(), ActorState::WaitingForUser, "a cancel of the line ends it not");
+    assert_eq!(
+        helper.turns().expect("an agent's turns").state(),
+        ActorState::WaitingForUser,
+        "a cancel of the line ends it not"
+    );
     let ended = channel.cancel(&context, Some(thread)).await.expect("permitted");
     assert_eq!(ended, [helper.name().to_string()], "the turn set aside there (issue 611)");
     let ended = answered_in(&mut events, agent).await;

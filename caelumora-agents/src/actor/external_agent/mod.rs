@@ -40,7 +40,7 @@ use crate::prompt::external_context::EXTERNAL_CONTEXT_KIND;
 use crate::prompt::ContextProvider;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
-use caelumora_api::actor::Actor;
+use caelumora_api::actor::{Actor, Turns};
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::ModelProfileProvider;
@@ -58,7 +58,7 @@ use caelumora_domain::text::shortened;
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::Name;
-use caelumora_domain::work::Work;
+use caelumora_domain::work::{TurnId, Work};
 use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
 use futures::stream::{self, BoxStream};
@@ -327,6 +327,10 @@ impl Actor for ExternalAgentActor {
         Some(self.body.state.lock().await.heard.clone())
     }
 
+    fn turns(&self) -> Option<&dyn Turns> {
+        Some(self)
+    }
+
     /// Its machine (`ExternalMachine`, issue 667), driven by the shell (`shell::run`), which runs
     /// its effects here (`Effects`) and takes the signals its control holds (`AgentControl`) first.
     async fn run(&self, rx: Box<dyn EventReceiver>, output: Box<dyn EventSender>) -> Result<()> {
@@ -347,21 +351,6 @@ impl Actor for ExternalAgentActor {
         Ok(())
     }
 
-    fn state(&self) -> ActorState {
-        self.control.standing()
-    }
-
-    fn answering_in(&self) -> Option<ThreadId> {
-        self.control.answering_in()
-    }
-
-    /// Ends its answer under way and the open tasks that work between requests (issue 591), in
-    /// `thread` or in every one.
-    fn cancel(&self, thread: Option<ThreadId>) -> bool {
-        info!("Cancelling external agent {} {}", self.id(), self.name());
-        self.control.signal(Signal::Cancel(thread))
-    }
-
     fn stop(&self) {
         info!("Stopping external agent {} {}: its channel stops", self.id(), self.name());
         // The answer under way is left to its remote task, and `run` ends.
@@ -372,6 +361,43 @@ impl Actor for ExternalAgentActor {
         info!("Stopping external agent {} {}: it left the channel", self.id(), self.name());
         // The answer under way ends too, and so does `run`.
         self.control.signal(Signal::End);
+    }
+}
+
+/// Its turns are answers of its remote side, which it follows: where it stands and the thread it
+/// answers in are its own, and so is ending them; what runs within them is the remote side's.
+impl Turns for ExternalAgentActor {
+    fn state(&self) -> ActorState {
+        self.control.standing()
+    }
+
+    /// Nothing: its machine takes no wakeup.
+    fn wakeup(&self) {}
+
+    /// Ends its answer under way and the open tasks that work between requests (issue 591), in
+    /// `thread` or in every one.
+    fn cancel(&self, thread: Option<ThreadId>) -> bool {
+        info!("Cancelling external agent {} {}", self.id(), self.name());
+        self.control.signal(Signal::Cancel(thread))
+    }
+
+    /// None interrupted: the tool calls of its answer are its remote side's.
+    fn interrupt_tool_call(&self, _turn: TurnId, _call: &str, _by: String) -> bool {
+        false
+    }
+
+    /// None: its answers are its remote side's, which keeps no turn here to be ended by its id.
+    fn turn_under_way(&self, _thread: ThreadId) -> Option<TurnId> {
+        None
+    }
+
+    fn answering_in(&self) -> Option<ThreadId> {
+        self.control.answering_in()
+    }
+
+    /// None given up: it cannot answer anew - its answer is its remote side's.
+    fn retry_turn(&self, _turn: TurnId) -> bool {
+        false
     }
 }
 

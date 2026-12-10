@@ -146,10 +146,10 @@ that an actor cannot forget one:
     channel or its session deleted. An agent gives its turn up and says so, an external agent
     cancels its remote tasks.
 
-Both are synchronous and go past the events, like `cancel`: they take effect at once, not after what
-is queued - also for an actor whose task never ran, so that whoever follows it learns it ended
-(issue 104). Every actor ends its own task. The channel's run loop alone owns the actors' tasks, so
-that they end with the channel's, and waits for them: for a single participant let go
+Both are synchronous and go past the events, like `Turns::cancel`: they take effect at once, not
+after what is queued - also for an actor whose task never ran, so that whoever follows it learns it
+ended (issue 104). Every actor ends its own task. The channel's run loop alone owns the actors'
+tasks, so that they end with the channel's, and waits for them: for a single participant let go
 (`ChannelLoopChange::Leave`) as for every actor of a channel that stops or is deleted
 (`ChannelLoop::end_actors`, `ChannelLoopChange::End`, issue 593). It answers whoever told them once
 their tasks have ended, so that what they sent on their way out - the step they were in, the end of
@@ -325,7 +325,7 @@ and thread); a leave reaches whoever left as well. It hears the thread from its 
 said there before, it is not given. An agent's branch of the thread forks as its branch of the
 thread's origin stood at the message the thread hangs at (`ThreadOrigin`, `Transcript::fork`) -
 stable, however far that branch went on since -, or begins at the root without a branch there; let
-go, its turn running there ends (`Actor::cancel` of the thread), and what it kept of the thread
+go, its turn running there ends (`Turns::cancel` of the thread), and what it kept of the thread
 goes - both as the agent takes its own join or leave in (`Threads::follow`, see
 [AGENT-TURN.md](AGENT-TURN.md)). Refused are a thread it takes part in already (`AlreadyInThread`),
 the last thread it takes part in, which it leaves by leaving the channel (`LastThread`), a thread
@@ -791,7 +791,7 @@ naming a message or a turn.
     of the user reaches into no other actor to know. The moderator routes it to the agent alone,
     which the channel wakes first - ending the quiet of that thread, as for a nudge; no
     `WakeupRequested` goes ahead of it, which would wake every agent. A turn under way is ended as
-    the request is delivered (`Actor::retry_turn`): the agent answers from where it stood after
+    the request is delivered (`Turns::retry_turn`): the agent answers from where it stood after
     its last move, and decides the turn's end as it takes the signal (see
     [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)).
     Whether a retry is possible is decided before anything is interrupted: a request about an older
@@ -1180,7 +1180,7 @@ of a thread's pane its thread alone (`POST …/threads/{tid}/cancel`, issue 595)
 the thread it is issued in, or from the line the whole channel. Whoever reads the channel may - an
 agent taking part in it as itself (issue 642) -, and nobody has to be a participant for it; a thread
 is part of its channel, and asks the same. Whether an actor had a turn to end there is the actor's
-to tell (`Actor::cancel`), not the channel's to judge. An external agent's open task that works
+to tell (`Turns::cancel`), not the channel's to judge. An external agent's open task that works
 between requests is the counterpart of a turn, and ended so too (issue 591; see
 [External agents](#external-agents)).
 
@@ -1221,7 +1221,7 @@ A quiet thread is woken in one of two ways:
     `/wakeup` does for the thread it is issued in, or from the line for the whole channel (issue
     595); `wakeup_actor` wakes a single actor under the same
     permission, and ends the quiet of its threads. The channel leaves a sleeping agent a wakeup,
-    which it tells awake at once (`Actor::state`); the agent moves itself to `Idle` with its next
+    which it tells awake at once (`Turns::state`); the agent moves itself to `Idle` with its next
     move and announces it (see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)).
 *   **Because something is on its way**: a `WakeupRequested` that a user's actor sends ahead of its
     next message, which wakes the thread the message is said in alone - what is said in the line
@@ -1387,9 +1387,13 @@ it says what was refused, not which rule refused it.
 An **actor** is anything that sends and receives events in a channel.
 
 *   **`Actor`** (`caelumora_api::actor`) is the trait of all actors: `AgentActor`,
-    `UserActor`, `ApproverActor` and `ExternalAgentActor`. Its task, `run`, receives envelopes and
-    sends its output through the transport it is given. `wakeup`, `cancel`, `stop` and `end` are
-    synchronous, because they come from other tasks and must take effect at once. The trait is
+    `ExternalAgentActor`, `UserActor`, `ApproverActor` and `DelegateActor`. Its task, `run`,
+    receives envelopes and sends its output through the transport it is given. An actor that
+    answers in turns of its own - an agent's, run here or outside - serves **`Turns`**, reached by
+    `Actor::turns`: where it stands in and between its turns (`state`), and what the channel may do
+    to them - `wakeup`, `cancel`, `interrupt_tool_call`, `retry_turn`; a user's, an approver's and a
+    delegate's actor have none. `stop`, `end` and the control methods of `Turns` are synchronous,
+    because they come from other tasks and must take effect at once. The trait is
     public, so that a kind of agent can be built in a crate of its own (issue 370); only the channel
     controls its actors, after the operation that does it checked its permission - a rule for linked
     code, not a boundary (see [SECURITY.md](SECURITY.md#operations-that-check-themselves)). What an

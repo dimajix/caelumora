@@ -963,7 +963,8 @@ impl ParticipantView {
     /// run.
     pub fn state(&self) -> Option<ActorState> {
         self.state.agent()?;
-        self.channel.running().filter(|_| !self.former)?.actor(self.id()).map(|actor| actor.state())
+        let actor = self.channel.running().filter(|_| !self.former)?.actor(self.id())?;
+        actor.turns().map(|turns| turns.state())
     }
 
     /// The commands the participant carries out itself that the viewer may see

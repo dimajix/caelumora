@@ -17,7 +17,7 @@ use crate::tool::{cut_off_result, not_executed_result, ToolExecutor, ToolProvide
 use crate::turn::{Turn, TurnSnapshot};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
-use caelumora_api::actor::Actor;
+use caelumora_api::actor::{Actor, Turns};
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider};
@@ -58,7 +58,7 @@ pub(crate) struct AgentActor {
     /// makes.
     tool_executor: Arc<ToolExecutor>,
     /// What controls it from outside its task: what it publishes of itself, and the signals the
-    /// methods of `Actor` leave for it (issue 667).
+    /// methods of `Actor` and `Turns` leave for it (issue 667).
     control: AgentControl,
 }
 
@@ -278,6 +278,10 @@ impl Actor for AgentActor {
         Some(self.body.state.lock().await.heard.clone())
     }
 
+    fn turns(&self) -> Option<&dyn Turns> {
+        Some(self)
+    }
+
     /// Its machine (`AgentMachine`, issue 667), driven by the shell (`shell::run`), which runs its
     /// steps here (`Effects`) and takes the signals its control holds (`AgentControl`) first.
     async fn run(&self, rx: Box<dyn EventReceiver>, output: Box<dyn EventSender>) -> Result<()> {
@@ -295,10 +299,6 @@ impl Actor for AgentActor {
         shell::run(machine, first, self, &self.body, &self.control, rx, &*output).await;
         info!("AgentActor {} has finished", self.id());
         Ok(())
-    }
-
-    fn state(&self) -> ActorState {
-        self.control.standing()
     }
 
     async fn tool_sets(&self) -> Vec<ToolSet> {
@@ -320,6 +320,22 @@ impl Actor for AgentActor {
             Work::new(at, None, runtime.channel_classification(), runtime.session_time_zone());
         let thread = work.event_context.thread_id;
         self.tool_executor.tool_sets(&self.body.situation(&work, thread, &state)).await
+    }
+
+    fn stop(&self) {
+        info!("Stopping agent {} {}: its channel stops", self.id(), self.body.scoped_name());
+        self.control.signal(Signal::Stop);
+    }
+
+    fn end(&self) {
+        info!("Stopping agent {} {}: it left the channel", self.id(), self.body.scoped_name());
+        self.control.signal(Signal::End);
+    }
+}
+
+impl Turns for AgentActor {
+    fn state(&self) -> ActorState {
+        self.control.standing()
     }
 
     fn wakeup(&self) {
@@ -384,15 +400,5 @@ impl Actor for AgentActor {
             thread.map_or("every thread".to_string(), |thread| format!("thread {thread}"))
         );
         self.control.signal(Signal::Cancel(thread))
-    }
-
-    fn stop(&self) {
-        info!("Stopping agent {} {}: its channel stops", self.id(), self.body.scoped_name());
-        self.control.signal(Signal::Stop);
-    }
-
-    fn end(&self) {
-        info!("Stopping agent {} {}: it left the channel", self.id(), self.body.scoped_name());
-        self.control.signal(Signal::End);
     }
 }

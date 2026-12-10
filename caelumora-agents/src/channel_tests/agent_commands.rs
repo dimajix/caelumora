@@ -114,7 +114,7 @@ async fn an_agent_carries_out_a_command_in_a_turn_of_its_own_and_answers_the_iss
         [ActorState::Idle],
         "idle again after, and no answer begun"
     );
-    assert_eq!(helper.state(), ActorState::Idle);
+    assert_eq!(helper.turns().expect("an agent's turns").state(), ActorState::Idle);
     running.abort();
 }
 
@@ -298,7 +298,11 @@ async fn a_sleeping_agent_carries_out_a_command_and_sleeps_on() {
     );
     assert!(started.is_some(), "she is told it began, asleep or not");
     assert!(states.is_empty(), "shown asleep all along (issue 299): {states:?}");
-    assert_eq!(helper.state(), ActorState::Sleeping, "a command wakes nobody");
+    assert_eq!(
+        helper.turns().expect("an agent's turns").state(),
+        ActorState::Sleeping,
+        "a command wakes nobody"
+    );
     running.abort();
 }
 

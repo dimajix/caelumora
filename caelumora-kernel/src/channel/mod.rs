@@ -832,13 +832,13 @@ impl ChannelLoop {
     /// there that can still be ended, running or set aside - what a request to answer it again
     /// names.
     pub(crate) fn turn_under_way(&self, actor: ActorId, thread: ThreadId) -> Option<TurnId> {
-        self.actor(actor)?.turn_under_way(thread)
+        self.actor(actor)?.turns()?.turn_under_way(thread)
     }
 
     /// The thread the participant `actor` answers in now (issue 595), if it is in a turn
-    /// (`Actor::answering_in`).
+    /// (`Turns::answering_in`).
     pub(crate) fn answering_in(&self, actor: ActorId) -> Option<ThreadId> {
-        self.actor(actor)?.answering_in()
+        self.actor(actor)?.turns()?.answering_in()
     }
 
     /// The thread the turn `turn` of `author` runs or ran in, if it can be asked for again: under
