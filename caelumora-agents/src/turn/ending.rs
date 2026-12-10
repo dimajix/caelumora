@@ -7,7 +7,6 @@
 
 use super::TurnUnderWay;
 use crate::telling::Telling;
-use crate::tool::TurnEnd;
 use crate::turn::tool_calls::ToolCalls;
 use caelumora_api::actor::Answering;
 use caelumora_api::error::describe_chain;
@@ -15,6 +14,7 @@ use caelumora_api::runtime::ActorRuntime;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::course::TurnEnd;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::tool::ToolCallState;
 use caelumora_domain::turn::TurnState;

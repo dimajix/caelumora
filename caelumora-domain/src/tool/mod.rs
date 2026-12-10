@@ -500,12 +500,49 @@ impl ToolSet {
 /// Tools and their calls for the tests of this crate and of others.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
-    use super::{ToolCall, ToolDescription, ToolParameters};
+    use super::{
+        ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolDescription, ToolParameters,
+    };
     use serde_json::Value;
 
     /// A call of the tool `function_name`, without arguments, shown as the tool's are.
     pub fn make_tool_call(function_name: &str) -> ToolCall {
         ToolCall::new(Some("call_1".to_string()), function_name, Value::Null)
+    }
+
+    /// A call of the tool `name` with empty arguments, under the id `name`: told apart from the
+    /// other calls of its step by its id.
+    pub fn make_named_call(name: &str) -> ToolCall {
+        ToolCall {
+            id: Some(name.to_string()),
+            arguments: serde_json::json!({}),
+            ..make_tool_call(name)
+        }
+    }
+
+    /// The call `name` (`make_named_call`), waiting for a person's decision, and asking nothing
+    /// after it.
+    pub fn make_waiting_call(name: &str) -> ToolCallState {
+        ToolCallState::pending(make_named_call(name), false, None, None)
+    }
+
+    /// The call `name`, ready to run.
+    pub fn make_ready_call(name: &str) -> ToolCallState {
+        ToolCallState::approved(make_named_call(name))
+    }
+
+    /// The call `name`, running since the epoch.
+    pub fn make_running_call(name: &str) -> ToolCallState {
+        let status = ToolCallStatus::Running { started_at: Default::default(), answers: None };
+        ToolCallState { status, ..make_ready_call(name) }
+    }
+
+    /// The call `name`, ended with an empty result.
+    pub fn make_finished_call(name: &str) -> ToolCallState {
+        let call = make_named_call(name);
+        let result =
+            ToolCallResult::of(&call, Default::default(), String::new(), Default::default());
+        ToolCallState::answered(call, result)
     }
 
     /// The tool `name`, which does what its name says and takes no parameters: asking nobody,

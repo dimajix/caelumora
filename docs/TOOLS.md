@@ -154,7 +154,7 @@ declares (`ToolDescription::accesses`), nothing known unless it says otherwise; 
 more of a call - the file it writes - says better. Two calls conflict where one writes what both
 name, decided conservatively - a placeholder may name anything -, and a call of which nothing is
 known conflicts with every call. The calls of one answer run at once where they do not conflict:
-none before an earlier one it conflicts with has ended (`ToolStep::runnable`). A scheme is named
+none before an earlier one it conflicts with has ended (`ToolStep::to_run`). A scheme is named
 after the kind of entity whose resources it names, where there is one.
 
 What the tools say they touch:

@@ -1,6 +1,6 @@
 # 687 — A tool call's status has no owner of its transitions
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -65,6 +65,85 @@ type with data of its own: it borrows the turn's state, and its tests need a tur
   loop holds the step (`LoopStep::Tools`). Doing this issue first leaves the course's issue the
   step as a part that is cut already.
 
+## The interface
+
+Agreed with the maintainer on 2026-12-10: the owner is `ToolStep`, in the domain, a module of its
+own (`caelumora-domain/src/course/tool_step.rs`); the fixed texts are handed in by a value the
+agents' crate makes, as `prepare_resume` was handed them by a closure.
+
+```rust
+/// Why a call of a tool step ends without its tool's result, which decides what its model is told.
+pub enum Unrun<'a> {
+    Denied, TimedOut, Declined, Unanswered,
+    Skipped { by: &'a str },
+    Abandoned(TurnEnd<'a>),   // moved here from the agents' crate
+    NotExecuted,              // found ready after a restart
+    CutOff,                   // found running after a restart
+}
+impl Unrun<'_> {
+    /// The status a call ended so is recorded with.
+    pub fn status(&self) -> ToolResultStatus;
+}
+
+/// The results of the calls of a step that do not run: worded by their agent, labelled as their
+/// turn.
+pub struct UnrunResults { /* label, words: Box<dyn Fn(&Unrun) -> String> */ }
+impl UnrunResults {
+    /// Calls answered with what `words` says of why, classified `label`.
+    pub fn new(label: Classification, words: impl Fn(&Unrun) -> String + 'static) -> Self;
+}
+
+impl ToolStep {
+    /// Records the decision on approval `id`; the call as decided, `None` if none waits for it.
+    pub fn decide(&mut self, id: ApprovalId, decision: ApprovalStatus,
+                  decided_by: Vec<ApprovalDecision>, unrun: &UnrunResults)
+                  -> Option<&ToolCallState>;
+    /// Records the answers of `by` to questions `id`: the call may run with them.
+    pub fn answer(&mut self, id: QuestionId, by: ActorId, by_name: String,
+                  responses: Vec<Response>) -> Result<ActorEvent, QuestionError>;
+    /// Records that `by` declined to answer questions `id`: the call is answered so.
+    pub fn decline(&mut self, id: QuestionId, by: ActorId, by_name: String,
+                   unrun: &UnrunResults) -> Result<ActorEvent, QuestionError>;
+    /// Takes `participant` off the questions; calls nobody is left to answer go unanswered.
+    pub fn left(&mut self, participant: ActorId, unrun: &UnrunResults) -> Vec<ActorEvent>;
+    /// The calls that may run now, each with its place and its answers.
+    pub fn to_run(&self) -> Vec<(usize, ToolCall, Option<Answers>)>;
+    /// The place of call `id` a user may interrupt alone, and whether it runs.
+    pub fn interruptible_call(&self, id: &str) -> Option<(usize, bool)>;
+    /// Marks the call at `index` as running since now.
+    pub fn start(&mut self, index: usize);
+    /// Records `result` as what the call at `index` gave.
+    pub fn record(&mut self, index: usize, result: ToolCallResult);
+    /// Answers the call at `index`, which `by` interrupted before it ran, as not executed.
+    pub fn skip(&mut self, index: usize, by: &str, unrun: &UnrunResults);
+    /// Answers every open call as abandoned because the turn ended so; returns them as they stood.
+    pub fn abandon(&mut self, end: TurnEnd<'_>, unrun: &UnrunResults) -> Vec<ToolCallState>;
+    /// Answers the calls found ready or running after a restart; returns how many.
+    pub fn resume(&mut self, unrun: &UnrunResults) -> usize;
+}
+```
+
+`decide` answers the call, not the request it now makes: a `QuestionRequested` needs the turn's
+event context, which the step does not hold. The texts of the agents' crate - one function over
+`Unrun` in place of one per case - render only what is used.
+
+## Order
+
+1. `ToolStep` a part of its own, with `Unrun`, `UnrunResults` and the transitions, tested without
+   a turn; `TurnEnd` moved to the domain; `ToolCalls` passes on to the step.
+2. `prepare_resume` asks `ToolStep::resume`, handed an `UnrunResults` per turn, classified as
+   before (`work.classification`).
+3. A call answered as a turn is resumed is labelled as its turn (`work.label()`), as every other
+   call answered without running is, not at its channel's classification
+   (`AgentThreadState::prepare_resume`): a fixed text is written as the turn (issue 168). Changes
+   behaviour, held by a test.
+4. The callers use the step, `ToolCalls` goes: entering and collecting the step and the requests
+   are the turn's (`TurnUnderWay`), until [688](688-the-course-of-a-turn-has-no-owner.md) moves
+   the loop's part. The documents follow.
+
+Whether `ToolStep::calls` and `ToolCallState::status` are closed for writing, as a further step, is
+open.
+
 ## Done when
 
 - Every transition of `ToolCallStatus` but the first - which `admit` decides by the constructors -
@@ -78,3 +157,21 @@ type with data of its own: it borrows the turn's state, and its tests need a tur
   machines only the shell, `AgentMachine` and `Doing` have one type that holds their state and
   their transitions together; the calls of a tool step and the course of a turn
   ([688](688-the-course-of-a-turn-has-no-owner.md)) have none.
+- **2026-12-10** — Interface and order agreed with the maintainer: the owner `ToolStep` in the
+  domain, the texts handed in by `UnrunResults` (not `Answering`, a name taken by the context an
+  actor answers in); the different classification of a call answered as its turn resumes,
+  found in the analysis, a small step of its own (3).
+- **2026-12-10** — Step 1 done, without behaviour changes: `ToolStep` is a part of its own
+  (`caelumora-domain/src/course/tool_step.rs`, `course.rs` became `course/mod.rs`), with `Unrun`,
+  `UnrunResults` and the transitions agreed but `resume`, which comes with its user in step 2;
+  `TurnEnd` moved to the domain. `decide` and `decline` finish a call by `ToolCallState::finish`
+  as every other transition does, where they set its status by hand. The seven texts of a call
+  that does not run are one function over `Unrun` (`unrun_result`), and `ToolCalls` passes on to
+  the step, handing it `UnrunResults` labelled as the turn is as the view is made. `runnable` is
+  the step's own; the documents name `ToolStep::to_run`. The step's tests build no turn; those of
+  `ToolCalls` keep what the turn does: register, requests, the questions a decision asks, collect,
+  and - new - that a call answered without running is labelled as the turn, not as its channel.
+  From the review: the fixtures of calls in each status, of a call named by its id and of
+  questions put to one are in the `testing` modules of `tool` and `question`
+  (`make_waiting_call`, `make_named_call`, `make_questions`), used by the tests of the step, the
+  course and the view.

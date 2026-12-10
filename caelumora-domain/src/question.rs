@@ -412,16 +412,21 @@ pub mod testing {
             thread_id: ThreadId::line(channel_id),
             agent_id,
             tool_call: make_tool_call("ask"),
-            questions: Questions {
-                questions: vec![Question {
-                    header: "Name".to_string(),
-                    question: "Who?".to_string(),
-                    choices: Vec::new(),
-                    multi_select: false,
-                }],
-                ask: vec![Addressee::Actor(addressee)],
-                sensitive: false,
-            },
+            questions: make_questions(addressee),
+        }
+    }
+
+    /// One question without choices, put to `addressee`, not sensitive.
+    pub fn make_questions(addressee: ActorId) -> Questions {
+        Questions {
+            questions: vec![Question {
+                header: "Name".to_string(),
+                question: "Who?".to_string(),
+                choices: Vec::new(),
+                multi_select: false,
+            }],
+            ask: vec![Addressee::Actor(addressee)],
+            sensitive: false,
         }
     }
 }

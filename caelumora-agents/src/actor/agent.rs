@@ -13,7 +13,7 @@ use crate::command::AgentCommand;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
 use crate::tool::Interruption;
-use crate::tool::{cut_off_result, not_executed_result, ToolExecutor, ToolProvider};
+use crate::tool::{unrun_result, ToolExecutor, ToolProvider};
 use crate::turn::{Turn, TurnSnapshot};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
@@ -28,6 +28,7 @@ use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
+use caelumora_domain::course::Unrun;
 use caelumora_domain::history::Heard;
 use caelumora_domain::question::Answers;
 use caelumora_domain::tool::{ToolCall, ToolResultStatus, ToolSet};
@@ -88,8 +89,8 @@ impl AgentActor {
             let left_open = state.prepare_resume(|turn, status| {
                 let texts = turn.work.context.frame.profile.texts(&prompts);
                 match status {
-                    ToolResultStatus::Interrupted => cut_off_result(&texts),
-                    _ => not_executed_result(&texts),
+                    ToolResultStatus::Interrupted => unrun_result(&texts, &Unrun::CutOff),
+                    _ => unrun_result(&texts, &Unrun::NotExecuted),
                 }
             });
             if left_open > 0 {

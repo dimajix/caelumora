@@ -10,12 +10,12 @@
 //! a plan, the turn's end asked for - is the agent's (`caelumora_agents::turn`); what is kept of it
 //! is here, so that a turn resumes where it stood after a restart (issue 85).
 
+mod tool_step;
+
+pub use tool_step::{AfterStep, ToolStep, TurnEnd, Unrun, UnrunResults};
+
 use crate::actor::ActorState;
-use crate::context::KnowledgeRef;
-use crate::message::{Message, MessageId};
 use crate::plan::{Plan, PlanProgress};
-use crate::tool::{ToolCallState, ToolCallStatus};
-use crate::transcript::TranscriptEntry;
 use crate::turn::CommandRequest;
 use serde::{Deserialize, Serialize};
 use std::mem;
@@ -118,37 +118,6 @@ pub enum LoopStep {
     Tools(ToolStep),
 }
 
-/// A tool step (issue 83): the calls of the model's last answer, with their approvals and
-/// results, and what came to the turn while they had no results yet.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ToolStep {
-    /// The message of the turn that carries the calls (issue 557): what a call that opens a thread
-    /// hangs it at.
-    pub message: MessageId,
-    pub calls: Vec<ToolCallState>,
-    /// What came to the turn while its calls had no results, in order: written after the step's
-    /// tool message, since nothing may stand between calls and their results (issue 389).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub after_step: Vec<AfterStep>,
-}
-
-/// What came to a turn while the calls of its step ran, put aside to be written after the step's
-/// tool message (`ToolStep::after_step`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AfterStep {
-    /// A message it was given to read, with the knowledge it is, if it is
-    /// knowledge (`AgentChannelState::given`, issue 389).
-    Given { message: Message, knowledge: Option<KnowledgeRef> },
-    /// A brief it was given (`AgentChannelState::given_brief`, issue 619) - none is known to come
-    /// during a step, which the delegation's order of briefs rules out.
-    Brief { message: Message },
-    /// Who joined or left, as the transcript notes it (`AgentChannelState::note_announced`, issues
-    /// 408, 482), or a change of a message of the whole channel
-    /// (`AgentChannelState::record_change`, issue 602).
-    Noted { entry: TranscriptEntry },
-}
-
 impl Default for TurnKind {
     fn default() -> Self {
         TurnKind::Answer { course: Course::default(), ending: None }
@@ -221,60 +190,6 @@ impl Course {
     }
 }
 
-impl ToolStep {
-    /// The step of `calls`, carried by `message`, with nothing put aside yet.
-    pub fn new(message: MessageId, calls: Vec<ToolCallState>) -> Self {
-        Self { message, calls, after_step: Vec::new() }
-    }
-
-    /// The calls that may run now, each with its place in the step, in the order the model made
-    /// them: those still to run whose every earlier call they conflict with has ended - neither
-    /// running, nor still to run, nor waiting for a person (`ToolCallState::accesses`). What the
-    /// model asks for in one answer may count on the order of the calls' effects, so no call runs
-    /// before an earlier one it conflicts with; a call of which nothing is known conflicts with
-    /// every call (issue 667).
-    pub fn runnable(&self) -> impl Iterator<Item = (usize, &ToolCallState)> {
-        let calls = &self.calls;
-        let free = move |(at, call): &(usize, &ToolCallState)| {
-            let ready = matches!(call.status, ToolCallStatus::Ready { .. });
-            let blocked = calls[..*at].iter().any(|earlier| {
-                !earlier.is_finished() && earlier.accesses.conflicts(&call.accesses)
-            });
-            ready && !blocked
-        };
-        calls.iter().enumerate().filter(free)
-    }
-
-    /// The calls that run or are still to run - also behind one that waits for a person -, in the
-    /// order the model made them, each with its place: what a user may interrupt alone (issue
-    /// 276).
-    pub fn interruptible(&self) -> impl Iterator<Item = (usize, &ToolCallState)> {
-        let open = |(_, call): &(usize, &ToolCallState)| {
-            matches!(call.status, ToolCallStatus::Ready { .. } | ToolCallStatus::Running { .. })
-        };
-        self.calls.iter().enumerate().filter(open)
-    }
-
-    /// Whether every call of it has its result.
-    pub fn finished(&self) -> bool {
-        self.calls.iter().all(ToolCallState::is_finished)
-    }
-
-    /// Whether it waits for a person (issue 602): no call of it runs, none may run (`runnable`),
-    /// and one waits for an approval or for answers.
-    pub fn waits(&self) -> bool {
-        let runs =
-            self.calls.iter().any(|call| matches!(call.status, ToolCallStatus::Running { .. }));
-        let asks = |call: &ToolCallState| {
-            matches!(
-                call.status,
-                ToolCallStatus::WaitingApproval { .. } | ToolCallStatus::WaitingUser { .. }
-            )
-        };
-        !runs && self.runnable().next().is_none() && self.calls.iter().any(asks)
-    }
-}
-
 impl TurnKind {
     /// Where a turn of this kind stands, as its agent tells it while the turn runs (`ActorState`),
     /// derived from what the turn keeps: carrying out a command, or the step of its course - also
@@ -312,76 +227,9 @@ mod tests {
     use super::testing::in_tools;
     use super::*;
     use crate::plan::PlanId;
-    use crate::tool::testing::make_tool_call;
-    use crate::tool::ToolCallResult;
-
-    fn waiting() -> ToolCallState {
-        ToolCallState::pending(make_tool_call("ask"), false, None, None)
-    }
-
-    fn ready() -> ToolCallState {
-        ToolCallState::approved(make_tool_call("run"))
-    }
-
-    fn finished() -> ToolCallState {
-        let call = make_tool_call("ran");
-        let result =
-            ToolCallResult::of(&call, Default::default(), String::new(), Default::default());
-        ToolCallState::answered(call, result)
-    }
-
-    #[test]
-    fn the_calls_that_may_run_are_those_ready_before_the_first_that_waits() {
-        let step_of = |calls| ToolStep::new(MessageId::new(), calls);
-        let step = step_of(vec![finished(), ready(), waiting(), ready()]);
-        let may_run: Vec<usize> = step.runnable().map(|(at, _)| at).collect();
-        assert_eq!(may_run, [1], "none behind the call that waits");
-        assert!(!step.waits(), "one may run");
-
-        let step = step_of(vec![finished(), waiting(), ready()]);
-        assert!(step.waits(), "nothing may run, and not every call has its result");
-        let step = step_of(vec![finished()]);
-        assert!(!step.waits() && step.finished(), "to be collected");
-    }
-
-    /// Issue 667: a call may run once every earlier call it conflicts with has ended - one that
-    /// reads beside one that reads, one that writes elsewhere beside one that waits for a person.
-    #[test]
-    fn a_call_may_run_once_every_earlier_call_it_conflicts_with_has_ended() {
-        use crate::tool::{Access, Accesses};
-        let touching = |call: ToolCallState, accesses: Vec<Access>| {
-            call.touching(Accesses::Declared(accesses))
-        };
-        let (reads, writes) = (Access::read("notes://**"), Access::write("notes://a"));
-        let elsewhere = Access::write("workspace://w/a.rs");
-        let step_of = |calls| ToolStep::new(MessageId::new(), calls);
-        let step = step_of(vec![
-            touching(ready(), vec![reads.clone()]),
-            touching(ready(), vec![reads.clone()]),
-            touching(ready(), vec![writes]),
-        ]);
-        let may_run: Vec<usize> = step.runnable().map(|(at, _)| at).collect();
-        assert_eq!(may_run, [0, 1], "reads beside reads, the write after them");
-
-        let step =
-            step_of(vec![touching(waiting(), vec![reads]), touching(ready(), vec![elsewhere])]);
-        let may_run: Vec<usize> = step.runnable().map(|(at, _)| at).collect();
-        assert_eq!(may_run, [1], "elsewhere beside one that waits for a person");
-        assert!(!step.waits(), "the turn goes on while one may run");
-    }
-
-    /// Issue 276: a user may interrupt alone every call that runs or is still to run, also behind
-    /// one that waits for a person - not one that waits, nor one that ended.
-    #[test]
-    fn what_may_be_interrupted_alone_runs_or_is_still_to_run() {
-        let running = ToolCallState {
-            status: ToolCallStatus::Running { started_at: Default::default(), answers: None },
-            ..ready()
-        };
-        let step = ToolStep::new(MessageId::new(), vec![finished(), running, waiting(), ready()]);
-        let interruptible: Vec<usize> = step.interruptible().map(|(at, _)| at).collect();
-        assert_eq!(interruptible, [1, 3]);
-    }
+    use crate::tool::testing::{
+        make_finished_call, make_ready_call, make_running_call, make_waiting_call,
+    };
 
     #[test]
     fn where_a_turn_stands_is_derived_from_what_it_keeps() {
@@ -389,14 +237,17 @@ mod tests {
         let activity = Loop { step: LoopStep::Activity, ..Loop::default() };
         let busy = TurnKind::Answer { course: Course::Loop(activity), ending: None };
         assert_eq!(busy.standing(), ActorState::Busy);
-        assert_eq!(in_tools(vec![ready()]).standing(), ActorState::ExecutingTools);
-        assert_eq!(in_tools(vec![finished()]).standing(), ActorState::ExecutingTools);
-        assert_eq!(in_tools(vec![waiting(), ready()]).standing(), ActorState::WaitingForUser);
-        let running = ToolCallState {
-            status: ToolCallStatus::Running { started_at: Default::default(), answers: None },
-            ..ready()
-        };
-        let calls = vec![finished(), running, waiting()];
+        assert_eq!(in_tools(vec![make_ready_call("run")]).standing(), ActorState::ExecutingTools);
+        assert_eq!(
+            in_tools(vec![make_finished_call("ran")]).standing(),
+            ActorState::ExecutingTools
+        );
+        assert_eq!(
+            in_tools(vec![make_waiting_call("ask"), make_ready_call("run")]).standing(),
+            ActorState::WaitingForUser
+        );
+        let calls =
+            vec![make_finished_call("ran"), make_running_call("run"), make_waiting_call("ask")];
         assert_eq!(in_tools(calls).standing(), ActorState::ExecutingTools, "a call that runs");
         let ending = |ending| TurnKind::Answer { course: Course::default(), ending: Some(ending) };
         let decided = [Ending::Done { then: Landing::Asleep }, Ending::Cancelled, Ending::Retried];

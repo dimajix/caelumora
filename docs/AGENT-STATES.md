@@ -386,7 +386,7 @@ stateDiagram-v2
 | K11 | `prepare_resume` as the agent is loaded | `Running`: `Interrupted`; `Ready`: `NotExecuted` | none |
 | K12 | the turn ends with calls open (`T21` to `T23`, giving up) - also calls `untold` left `Running` that never started | result `NotExecuted`; the tool message said | withdrawal, the tool message |
 
-A call may run once every earlier call it conflicts with has ended (`ToolStep::runnable`). What
+A call may run once every earlier call it conflicts with has ended (`ToolStep::to_run`). What
 settles a call that waits for a person is taken in only while the turn waits (`T7`): while the
 turn is worked on, the agent takes in only signals, and before each model call what was said in
 the turn's thread (`T25`).

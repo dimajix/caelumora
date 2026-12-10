@@ -1,13 +1,13 @@
 //! What the model is given as the result of a tool call (issues 15, 57): what the tool gave, marked
-//! where the channel does not see it, or what happened instead and what to do next - a call
-//! declined, timed out, interrupted (`Interruption`), never run as its turn ended (`TurnEnd`),
-//! withheld or forbidden.
+//! where the channel does not see it, or what happened instead and what to do next: a call that
+//! did not run - denied, declined, never run as its turn ended (`Unrun`) -, one interrupted
+//! (`Interruption`), withheld or forbidden.
 
 use crate::prompt::NAMESPACE;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::course::{TurnEnd, Unrun, UnrunResults};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::tool::{ToolResultStatus, ToolVisibility};
-use caelumora_domain::turn::GivenUpReason;
 use serde::Serialize;
 use serde_json::Value;
 use std::time::Duration;
@@ -73,42 +73,6 @@ pub fn successful_result(
     })
 }
 
-/// The result for a call a user declined.
-pub(crate) fn denied_result(prompts: &PromptTexts) -> String {
-    unsuccessful_result(ToolResultStatus::Denied, result_text(prompts, "denied", ()))
-}
-
-/// The result for a call nobody approved in time.
-pub(crate) fn timed_out_result(prompts: &PromptTexts) -> String {
-    unsuccessful_result(ToolResultStatus::TimedOut, result_text(prompts, "timed_out", ()))
-}
-
-/// The result for a call whose questions a person declined to answer
-/// (issue 165), by saying so or by writing a message instead.
-pub(crate) fn declined_result(prompts: &PromptTexts) -> String {
-    unsuccessful_result(ToolResultStatus::Declined, result_text(prompts, "declined", ()))
-}
-
-/// The result for a call whose questions nobody asked is left to answer
-/// (issue 482): those asked left the channel, and it was not executed.
-pub(crate) fn unanswered_result(prompts: &PromptTexts) -> String {
-    unsuccessful_result(ToolResultStatus::NotExecuted, result_text(prompts, "unanswered", ()))
-}
-
-/// The result for a call that was approved but had not started when its agent was loaded again
-/// (issue 75): the server or the session stopped before the call ran (issue 377). Never run then -
-/// the model decides.
-pub(crate) fn not_executed_result(prompts: &PromptTexts) -> String {
-    unsuccessful_result(ToolResultStatus::NotExecuted, result_text(prompts, "not_executed", ()))
-}
-
-/// The result for a call that was running when its agent was cut off - the server stopped or
-/// crashed - (issue 20), found so as its turn is resumed: it may have taken effect, and is never
-/// run again - the model checks before it calls it again.
-pub(crate) fn cut_off_result(prompts: &PromptTexts) -> String {
-    unsuccessful_result(ToolResultStatus::Interrupted, result_text(prompts, "cut_off", ()))
-}
-
 /// The result for a call that was running when its turn was cancelled or
 /// given up (issue 161): it was interrupted, and what it did before stays
 /// done. The executor cannot tell how far it got - the model checks before
@@ -149,48 +113,47 @@ impl Interruption {
     }
 }
 
-/// The result for a call that a user, `by`, interrupted before it ran
-/// (issue 276): it was not run, and the turn goes on.
-pub(crate) fn skipped_result(prompts: &PromptTexts, by: &str) -> String {
-    unsuccessful_result(
-        ToolResultStatus::NotExecuted,
-        result_text(prompts, "skipped", context! { by }),
-    )
+/// What the model is given as the result of a call of a step that does not run (issue 687), as
+/// `why` says: denied, timed out, declined, unanswered as whom it asked left (issue 482), skipped
+/// by a user (issue 276), never run as its turn ended (issue 148), not run as its agent was loaded
+/// again (issues 75, 377) - never run then, the model decides -, or cut off while it ran (issue
+/// 20) - it may have taken effect and is never run again, the model checks before it calls it
+/// again.
+pub(crate) fn unrun_result(prompts: &PromptTexts, why: &Unrun<'_>) -> String {
+    let text = |key| result_text(prompts, key, ());
+    let message = match why {
+        Unrun::Denied => text("denied"),
+        Unrun::TimedOut => text("timed_out"),
+        Unrun::Declined => text("declined"),
+        Unrun::Unanswered => text("unanswered"),
+        Unrun::Skipped { by } => result_text(prompts, "skipped", context! { by => *by }),
+        Unrun::Abandoned(end) => prompts
+            .render(&cause_key(end), ())
+            .and_then(|cause| result_text(prompts, "abandoned", context! { cause })),
+        Unrun::NotExecuted => text("not_executed"),
+        Unrun::CutOff => text("cut_off"),
+    };
+    unsuccessful_result(why.status(), message)
 }
 
-/// The result for a call that had no result when its turn ended (issue
-/// 148): it never ran, because of what the text `cause` of `prompts` says -
-/// "the turn ended before it ran, because it was cancelled" (`TurnEnd`).
-pub(crate) fn abandoned_result(prompts: &PromptTexts, cause: &TurnEnd) -> String {
-    let message = prompts
-        .render(&cause.key(), ())
-        .and_then(|cause| result_text(prompts, "abandoned", context! { cause }));
-    unsuccessful_result(ToolResultStatus::NotExecuted, message)
+/// The results of the calls of a step that do not run, worded by `prompts` (`unrun_result`) and
+/// labelled `label`.
+pub(crate) fn unrun_results(prompts: PromptTexts, label: Classification) -> UnrunResults {
+    UnrunResults::new(label, move |why| unrun_result(&prompts, why))
 }
 
-/// Why a turn ended with calls that never ran (issue 148), as the model is
-/// told it.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum TurnEnd<'a> {
-    /// It was taken over as it stood, cancelled or not.
-    Committed { cancelled: bool },
-    /// It was given up for its reason.
-    GivenUp(&'a GivenUpReason),
-}
-
-impl TurnEnd<'_> {
-    /// The key of the text that says why: the kernel's for a turn given up
-    /// (`kernel.given_up_cause`), the agents' otherwise.
-    fn key(&self) -> String {
-        match self {
-            TurnEnd::Committed { cancelled: true } => {
-                format!("{NAMESPACE}.results.ended_because.cancelled")
-            }
-            TurnEnd::Committed { cancelled: false } => {
-                format!("{NAMESPACE}.results.ended_because.ended")
-            }
-            TurnEnd::GivenUp(reason) => reason.cause_key(),
+/// The key of the text that says why a turn ended with calls that never ran (issue 148), as the
+/// model is told it: the kernel's for a turn given up (`kernel.given_up_cause`), the agents'
+/// otherwise.
+fn cause_key(end: &TurnEnd<'_>) -> String {
+    match end {
+        TurnEnd::Committed { cancelled: true } => {
+            format!("{NAMESPACE}.results.ended_because.cancelled")
         }
+        TurnEnd::Committed { cancelled: false } => {
+            format!("{NAMESPACE}.results.ended_because.ended")
+        }
+        TurnEnd::GivenUp(reason) => reason.cause_key(),
     }
 }
 
@@ -225,10 +188,13 @@ mod tests {
 
     #[test]
     fn denial_and_timeout_are_distinguishable() {
-        assert_eq!(parse(&denied_result(&testing::prompts()))["status"], "denied");
-        assert_eq!(parse(&timed_out_result(&testing::prompts()))["status"], "timed_out");
-        assert!(denied_result(&testing::prompts()).contains("Do not repeat it"));
-        assert!(timed_out_result(&testing::prompts()).contains("ask the user whether to try again"));
+        let prompts = testing::prompts();
+        let denied = unrun_result(&prompts, &Unrun::Denied);
+        let timed_out = unrun_result(&prompts, &Unrun::TimedOut);
+        assert_eq!(parse(&denied)["status"], "denied");
+        assert_eq!(parse(&timed_out)["status"], "timed_out");
+        assert!(denied.contains("Do not repeat it"));
+        assert!(timed_out.contains("ask the user whether to try again"));
     }
 
     #[test]
