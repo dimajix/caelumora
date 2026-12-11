@@ -18,7 +18,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::redact_endpoint;
 use caelumora_domain::tool::{
     ToolContent, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
@@ -134,7 +134,7 @@ impl Tool for FetchPageTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Fetch { url, start_line, start_offset, line_count } = arguments(params)?;

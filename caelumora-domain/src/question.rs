@@ -117,7 +117,7 @@ impl QuestionRequest {
 /// kept with the call's result unless they are sensitive. Its `Debug` shows
 /// how many there are, never what they say.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-pub struct Answers {
+pub struct GivenAnswers {
     pub questions: Questions,
     /// Who answered, set by the kernel from whom the answers came - never from what they say.
     pub answered_by: ActorId,
@@ -144,7 +144,7 @@ pub enum Response {
     Declined,
 }
 
-impl Answers {
+impl GivenAnswers {
     /// That `by`, called `by_name`, declined to answer `questions`: every
     /// one of them declined.
     pub fn declined(questions: Questions, by: ActorId, by_name: String) -> Self {
@@ -154,14 +154,14 @@ impl Answers {
 
     /// What of them is kept with the call's result as its record: all of
     /// them, unless the questions are sensitive.
-    pub fn record(&self) -> Option<Answers> {
+    pub fn record(&self) -> Option<GivenAnswers> {
         (!self.questions.sensitive).then(|| self.clone())
     }
 }
 
-impl fmt::Debug for Answers {
+impl fmt::Debug for GivenAnswers {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Answers")
+        f.debug_struct("GivenAnswers")
             .field("answered_by", &self.answered_by)
             .field("responses", &self.responses.len())
             .finish_non_exhaustive()
@@ -609,7 +609,7 @@ mod tests {
 
     #[test]
     fn answers_are_read_back_as_written_and_never_shown_by_debug() {
-        let answers = Answers {
+        let answers = GivenAnswers {
             questions: questions(vec![
                 question(&[], false),
                 question(&["a", "b"], false),
@@ -629,7 +629,7 @@ mod tests {
         let json = serde_json::to_value(&answers).unwrap();
         assert_eq!(json["responses"][0], serde_json::json!({"kind": "text", "text": "hunter2"}));
         assert_eq!(json["responses"][2], serde_json::json!({"kind": "declined"}));
-        assert_eq!(serde_json::from_value::<Answers>(json).unwrap(), answers);
+        assert_eq!(serde_json::from_value::<GivenAnswers>(json).unwrap(), answers);
 
         let shown = format!("{answers:?} {:?}", answers.responses);
         assert!(!shown.contains("hunter2") && !shown.contains("secret"), "{shown}");

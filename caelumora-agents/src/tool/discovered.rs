@@ -130,7 +130,7 @@ mod tests {
     use crate::tool::{ToolOutput, ToolResult};
     use crate::turn::Turn;
     use caelumora_domain::confidentiality::Confidentiality;
-    use caelumora_domain::question::Answers;
+    use caelumora_domain::question::GivenAnswers;
     use caelumora_domain::tool::testing::make_tool_description;
     use caelumora_domain::tool::ToolDescription;
     use serde_json::Value;
@@ -165,7 +165,7 @@ mod tests {
         async fn execute(
             &self,
             _params: &Value,
-            _answers: Option<&Answers>,
+            _answers: Option<&GivenAnswers>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(Value::Null.into())

@@ -9,7 +9,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::image::{Image, ImageModelClient, ImageRequest};
 use caelumora_domain::content;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{
     ToolContent, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
 };
@@ -128,7 +128,7 @@ impl Tool for GenerateImageTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Call { model, prompt, negative_prompt, width, height, seed } = arguments(params)?;

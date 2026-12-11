@@ -13,7 +13,7 @@ use crate::approval::{ApprovalDecision, ApprovalId, ApprovalStatus};
 use crate::confidentiality::Classification;
 use crate::context::KnowledgeRef;
 use crate::message::{Message, MessageId};
-use crate::question::{Answers, QuestionError, QuestionId, Response};
+use crate::question::{GivenAnswers, QuestionError, QuestionId, Response};
 use crate::tool::{ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolResultStatus};
 use crate::transcript::TranscriptEntry;
 use crate::turn::GivenUpReason;
@@ -197,7 +197,8 @@ impl ToolStep {
         questions.check_responses(&responses)?;
         let closed = ActorEvent::QuestionClosed { id, shown_to: questions.shown_to() };
         let questions = questions.clone();
-        let answers = Answers { questions, answered_by: by, answered_by_name: by_name, responses };
+        let answers =
+            GivenAnswers { questions, answered_by: by, answered_by_name: by_name, responses };
         call.status = ToolCallStatus::Ready { answers: Some(answers) };
         Ok(closed)
     }
@@ -221,7 +222,7 @@ impl ToolStep {
             return Err(QuestionError::NotOpen);
         };
         let closed = ActorEvent::QuestionClosed { id, shown_to: questions.shown_to() };
-        let answers = Answers::declined(questions.clone(), by, by_name).record();
+        let answers = GivenAnswers::declined(questions.clone(), by, by_name).record();
         let result = ToolCallResult { answers, ..unrun.result(&call.tool_call, Unrun::Declined) };
         call.finish(result);
         Ok(closed)
@@ -265,7 +266,7 @@ impl ToolStep {
     /// The calls that may run now, in the order the model made them, each with its place in the
     /// step, which `start` and `record` take, and the answers to its questions, if it asked any:
     /// no call runs before an earlier one it conflicts with has ended (`runnable`).
-    pub fn to_run(&self) -> Vec<(usize, ToolCall, Option<Answers>)> {
+    pub fn to_run(&self) -> Vec<(usize, ToolCall, Option<GivenAnswers>)> {
         self.runnable()
             .filter_map(|(index, c)| match &c.status {
                 ToolCallStatus::Ready { answers } => {

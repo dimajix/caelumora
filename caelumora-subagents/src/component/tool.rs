@@ -16,7 +16,7 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
 use caelumora_domain::value::name::Name;
 use serde::{Deserialize, Serialize};
@@ -160,7 +160,7 @@ impl Tool for StartSubagentTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Start { personality, brief } = arguments(params)?;
@@ -219,7 +219,7 @@ impl Tool for AskSubagentTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Ask { thread, text } = arguments(params)?;
@@ -264,7 +264,7 @@ impl Tool for EndSubagentTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let End { thread } = arguments(params)?;

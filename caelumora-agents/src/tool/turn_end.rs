@@ -9,7 +9,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::course::{Landing, Steering};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolParameters, ToolVisibility};
 use serde_json::Value;
 use std::sync::Arc;
@@ -48,7 +48,7 @@ impl Tool for TurnEndTool {
     async fn execute(
         &self,
         _params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         // What the model is told, and what the log says the agent is made to do.

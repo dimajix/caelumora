@@ -10,7 +10,7 @@ use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult}
 use caelumora_agents::turn::Turn;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
 use caelumora_domain::workspace::Workspace;
@@ -81,7 +81,7 @@ impl Tool for ReplaceInFileTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;

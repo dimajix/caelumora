@@ -376,7 +376,7 @@ export interface ToolResult {
    * record; absent for a call that asked nothing, for sensitive questions, and where the content is
    * not shown.
    */
-  answers?: Answers;
+  answers?: GivenAnswers;
   /**
    * Who approved or denied the call, if it needed approval (issue 419): whose answers decided it,
    * each with the rule that answered for them and when; whether it was approved says `status`.
@@ -1374,8 +1374,8 @@ export type QuestionResponse =
   | { kind: 'text'; text: string }
   | { kind: 'declined' };
 
-/** The answers to a call's questions, with the questions and who gave them. */
-export interface Answers {
+/** The answers given to a call's questions, with the questions and who gave them. */
+export interface GivenAnswers {
   questions: Questions;
   answered_by: ActorId;
   answered_by_name: string;

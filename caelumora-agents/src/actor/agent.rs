@@ -29,7 +29,7 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::history::Heard;
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolCall, ToolSet};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::Name;
@@ -149,7 +149,7 @@ impl AgentActor {
     async fn run_call(
         &self,
         call: &ToolCall,
-        answers: Option<&Answers>,
+        answers: Option<&GivenAnswers>,
         turn: Arc<TurnSnapshot>,
         aborted: impl Future<Output = Interruption>,
     ) -> StepEnd {

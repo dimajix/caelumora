@@ -17,7 +17,7 @@ use caelumora_agents::tool::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolParameters, ToolVisibility};
 use serde_json::Value;
 use std::sync::Arc;
@@ -126,7 +126,7 @@ impl Tool for RememberTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (id, change) = TurnMemory::remember(turn, text_argument(params)?).await?;
@@ -151,7 +151,7 @@ impl Tool for UpdateMemoryTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: MemoryId = id_argument(params)?;
@@ -181,7 +181,7 @@ impl Tool for ForgetTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: MemoryId = id_argument(params)?;
@@ -211,7 +211,7 @@ impl Tool for ReclassifyMemoryTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: MemoryId = id_argument(params)?;

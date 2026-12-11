@@ -46,7 +46,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, PromptPart};
 use caelumora_domain::course::{Ending, Landing, ToolStep, MAX_MODEL_CALLS};
 use caelumora_domain::message::{Message, MessageRole};
-use caelumora_domain::question::{Answers, QuestionError};
+use caelumora_domain::question::{GivenAnswers, QuestionError};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallState, ToolSet};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::{GivenUpReason, TurnState};
@@ -78,7 +78,7 @@ pub(super) enum Step {
     Command { request: Box<Envelope>, state: Box<AgentChannelState> },
     /// Run `call` of the turn's tool step - which, its step says (`StepId::Call`) - with the
     /// answers to its questions, reading `turn` as it stood when the call started.
-    RunCall { call: Box<ToolCall>, answers: Option<Answers>, turn: Arc<TurnSnapshot> },
+    RunCall { call: Box<ToolCall>, answers: Option<GivenAnswers>, turn: Arc<TurnSnapshot> },
 }
 
 /// How a step ended, with what it brought.
@@ -863,7 +863,7 @@ impl<'a> AgentMachine<'a> {
     /// in the step and the answers to its questions, at once, reading the turn as it stood as they
     /// started (issue 667): each stored as running before it starts (issue 20), so that a cut-off
     /// leaves a call that may have run, not one told as not executed.
-    fn start_calls(&mut self, to_run: Vec<(usize, ToolCall, Option<Answers>)>) -> Moved {
+    fn start_calls(&mut self, to_run: Vec<(usize, ToolCall, Option<GivenAnswers>)>) -> Moved {
         let snapshot = self.body.turn_under_way(self.state, self.doing.thread()).map(|mut turn| {
             if let Some(step) = turn.tool_step_mut() {
                 to_run.iter().for_each(|(index, ..)| step.start(*index));

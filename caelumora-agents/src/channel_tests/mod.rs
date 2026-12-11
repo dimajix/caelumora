@@ -37,7 +37,7 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
-use caelumora_domain::question::{Answers, Questions};
+use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::testing::make_tool_description;
 use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
 use caelumora_domain::user::UserId;
@@ -476,7 +476,7 @@ impl Tool for Looking {
     async fn execute(
         &self,
         _params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let shelf = &self.shelf;
@@ -508,7 +508,7 @@ impl Tool for Putting {
     async fn execute(
         &self,
         _params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let looking = self.shelf.looking.load(Ordering::SeqCst);
@@ -528,7 +528,7 @@ impl Tool for Calling {
     async fn execute(
         &self,
         _params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({ "calling": turn.calling_message() }).into())
@@ -560,7 +560,7 @@ impl Tool for Whispering {
     async fn execute(
         &self,
         _params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!("psst").into())
@@ -654,7 +654,7 @@ impl Tool for Asking {
     async fn execute(
         &self,
         _params: &Value,
-        answers: Option<&Answers>,
+        answers: Option<&GivenAnswers>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let answers =

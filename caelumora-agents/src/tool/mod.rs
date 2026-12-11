@@ -47,7 +47,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::question::{Answers, Questions};
+use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::{Accesses, ToolDescription, ToolPresentation};
 use serde::Deserialize;
 use serde_json::Value;
@@ -76,7 +76,7 @@ pub trait Tool: Send + Sync + Debug {
     async fn execute(
         &self,
         params: &Value,
-        answers: Option<&Answers>,
+        answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput>;
 

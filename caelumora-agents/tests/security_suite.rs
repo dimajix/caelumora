@@ -60,7 +60,7 @@ use caelumora_domain::group::GroupId;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::query::Query;
-use caelumora_domain::question::{Addressee, Answers, QuestionId, QuestionRequest, Questions};
+use caelumora_domain::question::{Addressee, GivenAnswers, QuestionId, QuestionRequest, Questions};
 use caelumora_domain::remote::{RemoteAuthConfig, RemoteEndpoint};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
@@ -778,7 +778,7 @@ impl Tool for Keeping {
     async fn execute(
         &self,
         _: &Value,
-        _: Option<&Answers>,
+        _: Option<&GivenAnswers>,
         _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
@@ -1531,7 +1531,7 @@ impl Tool for Asking {
     async fn execute(
         &self,
         _: &Value,
-        answers: Option<&Answers>,
+        answers: Option<&GivenAnswers>,
         _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({ "answered": answers.is_some() }).into())
@@ -1856,7 +1856,7 @@ impl Tool for Commands {
     async fn execute(
         &self,
         _: &Value,
-        _: Option<&Answers>,
+        _: Option<&GivenAnswers>,
         _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
@@ -2312,7 +2312,7 @@ impl Tool for Outward {
     async fn execute(
         &self,
         _: &Value,
-        _: Option<&Answers>,
+        _: Option<&GivenAnswers>,
         _: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         panic!("a withheld tool is never run")

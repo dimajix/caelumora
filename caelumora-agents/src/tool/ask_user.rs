@@ -18,7 +18,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
-    Addressee, Answers, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
+    Addressee, GivenAnswers, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
 };
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
 use serde::Deserialize;
@@ -114,7 +114,7 @@ impl Tool for AskUserTool {
     async fn execute(
         &self,
         _params: &Value,
-        answers: Option<&Answers>,
+        answers: Option<&GivenAnswers>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         // The executor runs it only with its answers.
@@ -203,7 +203,7 @@ mod tests {
         let turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         let params = serde_json::json!({ "questions": [{ "header": "Name", "question": "Who?" }, { "header": "Ok", "question": "Go on?", "choices": [{ "label": "yes" }, { "label": "no" }] }], "ask": ["@alice"] });
         let questions = tool.questions(&params).unwrap().expect("it asks");
-        let answers = Answers {
+        let answers = GivenAnswers {
             questions,
             answered_by: ActorId::None,
             answered_by_name: "alice".to_string(),

@@ -95,7 +95,7 @@ mod tests {
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
-    use caelumora_domain::question::{Addressee, Answers, Question, Questions};
+    use caelumora_domain::question::{Addressee, GivenAnswers, Question, Questions};
     use caelumora_domain::tool::testing::make_tool_description;
     use caelumora_domain::turn::TurnState;
     use caelumora_domain::work::Work;
@@ -119,7 +119,7 @@ mod tests {
         async fn execute(
             &self,
             _params: &Value,
-            _answers: Option<&Answers>,
+            _answers: Option<&GivenAnswers>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(json!({"result": "ok"}).into())
@@ -174,7 +174,7 @@ mod tests {
         async fn execute(
             &self,
             _params: &Value,
-            answers: Option<&Answers>,
+            answers: Option<&GivenAnswers>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(json!({"answered_by": answers.map(|a| a.answered_by_name.clone())}).into())
@@ -215,7 +215,7 @@ mod tests {
 
         let mut agent_channel_state = agent_state();
         let context = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
-        let answers = Answers::declined(questions, ActorId::None, "alice".to_string());
+        let answers = GivenAnswers::declined(questions, ActorId::None, "alice".to_string());
         let output =
             asking_tool.execute(&json!({}), Some(&answers), &context.view()).await.unwrap();
         assert_eq!(output.value, json!({"answered_by": "alice"}));

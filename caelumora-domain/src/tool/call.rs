@@ -9,7 +9,7 @@ use crate::confidentiality::Classification;
 use crate::content::ContentRef;
 use crate::context::KnowledgeRef;
 use crate::course::Steering;
-use crate::question::{Answers, QuestionId, Questions};
+use crate::question::{GivenAnswers, QuestionId, Questions};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -155,7 +155,7 @@ pub struct ToolCallResult {
     /// which learns of them only what the tool put into `content`. `None`
     /// for a call that asked nothing, or sensitive questions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub answers: Option<Answers>,
+    pub answers: Option<GivenAnswers>,
     /// Who approved or denied the call, if it needed approval (issue 419):
     /// whose answers decided it, each with the rule that answered for them,
     /// if one did, and when; empty where it timed out or nobody may approve.
@@ -276,7 +276,7 @@ pub enum ToolCallStatus {
     /// restart is not run, but answered as not executed.
     Ready {
         #[serde(skip)]
-        answers: Option<Answers>,
+        answers: Option<GivenAnswers>,
     },
     /// It runs since `started_at`, with the `answers` it was started with (issue 20): stored so
     /// before it starts, and until its end is taken over - held behind an earlier call that runs
@@ -288,7 +288,7 @@ pub enum ToolCallStatus {
     Running {
         started_at: DateTime<Utc>,
         #[serde(skip)]
-        answers: Option<Answers>,
+        answers: Option<GivenAnswers>,
     },
     /// It ended - ran, or was answered before it ran - with its one result
     /// (issue 100).
@@ -346,7 +346,7 @@ impl ToolCallState {
 
     /// Ends it with `result`, its one result (issue 100), which keeps the record of the answers it
     /// was to run with (issue 165), if it had any - unless they are sensitive
-    /// (`Answers::record`) -, of who approved it (issue 419), and of when it started if it was
+    /// (`GivenAnswers::record`) -, of who approved it (issue 419), and of when it started if it was
     /// running and `result` does not say: what is told as having run is what has a start (issue
     /// 145).
     pub(crate) fn finish(&mut self, mut result: ToolCallResult) {

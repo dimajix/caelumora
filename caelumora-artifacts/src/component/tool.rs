@@ -22,7 +22,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
@@ -142,7 +142,7 @@ impl Tool for PublishArtifactTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Publish { path, name, description } = arguments(params)?;

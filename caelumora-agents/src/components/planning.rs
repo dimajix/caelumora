@@ -19,7 +19,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::Steering;
 use caelumora_domain::plan::{Plan, PlanId, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{
     Access, Accesses, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
 };
@@ -160,7 +160,7 @@ impl Tool for CreatePlanTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let incoming = parse_plan(params)?;

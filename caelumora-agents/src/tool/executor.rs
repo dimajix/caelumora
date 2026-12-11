@@ -14,7 +14,7 @@ use caelumora_api::runtime::CallPermit;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentRef;
-use caelumora_domain::question::{Answers, Questions};
+use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::{
     ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolResultStatus, ToolSet,
 };
@@ -104,7 +104,7 @@ impl ToolExecutor {
     pub(crate) async fn execute(
         &self,
         call: &ToolCall,
-        answers: Option<&Answers>,
+        answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
         interrupted: impl Future<Output = Interruption>,
     ) -> (ToolCallResult, TurnChanges) {
@@ -443,7 +443,7 @@ mod tests {
     async fn executed(
         executor: &ToolExecutor,
         call: &ToolCall,
-        answers: Option<&Answers>,
+        answers: Option<&GivenAnswers>,
         turn: &mut TurnUnderWay<'_>,
         interrupted: impl Future<Output = Interruption>,
     ) -> ToolCallResult {
@@ -467,7 +467,7 @@ mod tests {
         async fn execute(
             &self,
             _params: &Value,
-            _answers: Option<&Answers>,
+            _answers: Option<&GivenAnswers>,
             turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok((self.answer)(turn))
@@ -486,7 +486,7 @@ mod tests {
         async fn execute(
             &self,
             _params: &Value,
-            _answers: Option<&Answers>,
+            _answers: Option<&GivenAnswers>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             future::pending().await
@@ -505,7 +505,7 @@ mod tests {
         async fn execute(
             &self,
             _params: &Value,
-            _answers: Option<&Answers>,
+            _answers: Option<&GivenAnswers>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(json!({ "done": true }).into())

@@ -11,7 +11,7 @@ use caelumora_agents::tool::page_parameters;
 use caelumora_agents::tool::{arguments, page_of, TextPosition, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::tool::{ToolParameters, ToolPresentation};
 use serde::Deserialize;
@@ -79,7 +79,7 @@ impl Tool for ReadFileTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;

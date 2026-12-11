@@ -5,7 +5,7 @@
 
 import React from 'react';
 import {Circle, CircleDot, MessageCircleQuestion, Square, SquareCheck} from 'lucide-react';
-import type {Answers, Question, QuestionResponse} from '../types';
+import type {GivenAnswers, Question, QuestionResponse} from '../types';
 import {cn} from '../classNames';
 
 /**
@@ -118,7 +118,7 @@ const RecordedAnswer: React.FC<{question: Question; response: QuestionResponse |
  * declined, and each question with every choice that was offered and the answer marked among them,
  * or the answer written.
  */
-export const AnswersRecord: React.FC<{answers: Answers}> = ({answers}) => {
+export const AnswersRecord: React.FC<{answers: GivenAnswers}> = ({answers}) => {
   const declined = answers.responses.every(r => r.kind === 'declined');
   return (
     <div className="space-y-3">

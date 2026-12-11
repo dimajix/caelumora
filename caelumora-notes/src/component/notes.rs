@@ -32,7 +32,7 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::{
     Access, Accesses, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
@@ -182,7 +182,7 @@ impl Tool for WriteNoteTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (id, change) = TurnNotes::note(turn, self.kind, text_argument(params)?).await?;
@@ -212,7 +212,7 @@ impl Tool for UpdateNoteTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: NoteId = id_argument(params)?;
@@ -240,7 +240,7 @@ impl Tool for RevokeNoteTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: NoteId = id_argument(params)?;
@@ -268,7 +268,7 @@ impl Tool for ReclassifyNoteTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let id: NoteId = id_argument(params)?;
@@ -299,7 +299,7 @@ impl Tool for ReadNotesTool {
     async fn execute(
         &self,
         params: &Value,
-        _answers: Option<&Answers>,
+        _answers: Option<&GivenAnswers>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]

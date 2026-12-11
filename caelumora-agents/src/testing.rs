@@ -32,7 +32,7 @@ use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId, MessageRole};
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptTexts, KERNEL, KERNEL_PROMPTS};
-use caelumora_domain::question::Answers;
+use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::bare_session;
@@ -558,7 +558,7 @@ impl TurnUnderWay<'_> {
         &mut self,
         tool: &dyn Tool,
         params: &Value,
-        answers: Option<&Answers>,
+        answers: Option<&GivenAnswers>,
     ) -> ToolResult<ToolOutput> {
         let output = tool.execute(params, answers, &self.view()).await?;
         self.take_changes(output.changes.clone());
