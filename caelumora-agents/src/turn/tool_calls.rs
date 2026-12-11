@@ -1,13 +1,15 @@
 //! The calls of the turn's tool step (issue 83) as the turn reaches them: taken over as its step,
 //! with the requests they make of a person; the step itself, for whoever moves its calls on, with
 //! what the turn answers a call that does not run (`UnrunResults`); and - once every call has its
-//! result - the step collected, with the tool message that gives the results to the model.
+//! result - the step collected: the tool message that gives the results to the model said, and
+//! what came to the turn while the calls ran written after it.
 //!
 //! How each call goes on to its result is the step's (`ToolStep`, issue 687); the calls are part
 //! of the turn's working state, stored with it so that a step resumes after a restart. Running a
 //! call is the actor's - it owns the executor.
 
 use super::TurnUnderWay;
+use crate::telling::Telling;
 use crate::tool::unrun_results;
 use anyhow::Result;
 use caelumora_domain::actor::ActorEvent;
@@ -69,17 +71,19 @@ impl TurnUnderWay<'_> {
         unrun_results(self.runtime.prompts(), &self.current().work)
     }
 
-    /// Once every call has its result, collects the step: takes it out of the turn, whose loop
-    /// asks the model next, and makes the tool message that gives the results to the model, for
-    /// the turn to say (`close_step`) - `internal` like the step that made the calls. Returns the
-    /// message and the step, whose calls tell the course how it goes on and whose `after_step`
-    /// follows the message. `None` while a call has no result yet, and outside a tool step: there
-    /// is nothing to give.
-    pub(crate) fn collect_calls(&mut self, internal: bool) -> Option<(Message, ToolStep)> {
+    /// Once every call has its result, collects the step (issue 688): takes it out of the turn,
+    /// whose loop asks the model next, says the tool message that gives the results to the model -
+    /// internal like the step that made the calls -, and writes after it what came to the turn
+    /// while the calls ran (`AgentChannelState::write_after_step`, issues 389, 482). Returns the
+    /// step's calls, which tell the course how it goes on (`collected`). `None`, and nothing said,
+    /// while a call has no result yet, and outside a tool step: there is nothing to give.
+    pub(crate) fn collect_step(&mut self, telling: &mut Telling) -> Option<Vec<ToolCallState>> {
+        let internal = self.internal();
         let step = self.current_mut().course_mut()?.running_loop_mut().take_tools()?;
+        let (calls, after_step) = step.into_parts();
         // What a call asked of the course is the step's, read from its calls (`collected`): the
         // message holds what the model is given, and the record of it.
-        let results = step.calls().iter().filter_map(ToolCallState::result);
+        let results = calls.iter().filter_map(ToolCallState::result);
         let tool_results: Vec<_> =
             results.map(|result| ToolCallResult { steering: None, ..result.clone() }).collect();
         let sender_name = self.agent_name.to_string();
@@ -99,7 +103,10 @@ impl TurnUnderWay<'_> {
             turn_id: Some(work.turn_id),
             ..Message::new(work.label())
         };
-        Some((message, step))
+        self.say(message, telling);
+        let thread = self.thread;
+        self.agent_channel_state.write_after_step(thread, after_step);
+        Some(calls)
     }
 }
 
@@ -128,6 +135,12 @@ mod tests {
         let work = Work::new(context, None, Classification::CHANNEL_DEFAULT, Default::default());
         state.begin_turn(ThreadId::default(), work);
         TurnUnderWay::under_way(agent, state)
+    }
+
+    /// The message `turn` said last, as its model is given it.
+    fn said_last(turn: &TurnUnderWay<'_>) -> Message {
+        let messages = turn.agent_channel_state().transcript.messages(ThreadId::default());
+        messages.last().cloned().expect("a message said")
     }
 
     #[tokio::test]
@@ -168,13 +181,16 @@ mod tests {
             Classification::CHANNEL_DEFAULT,
         );
         turn.tool_step_mut().expect("in its step").record(*index, ran);
-        assert!(turn.collect_calls(false).is_none(), "one call still waits");
+        let mut telling = Telling::default();
+        assert!(turn.collect_step(&mut telling).is_none(), "one call still waits");
+        assert_eq!(telling.events().count(), 0, "and nothing is said");
 
         // A denial answers the other without running it, as the turn words and labels it.
         let unrun = turn.unrun_results();
         let step = turn.tool_step_mut().expect("in its step");
         step.decide(request.id, ApprovalStatus::Denied, Vec::new(), &unrun).expect("it waited");
-        let (message, _) = turn.collect_calls(false).expect("every call has its result");
+        turn.collect_step(&mut telling).expect("every call has its result");
+        let message = said_last(&turn);
         let results: Vec<_> =
             message.tool_results.iter().map(|r| (r.tool_name.as_str(), r.status)).collect();
         assert_eq!(results, [("run", ToolResultStatus::Ok), ("ask", ToolResultStatus::Denied)]);
@@ -188,7 +204,12 @@ mod tests {
             "labelled as the turn, not as its channel"
         );
         assert_eq!(message.role, MessageRole::Tool);
-        assert!(turn.collect_calls(false).is_none(), "nothing is left to give");
+        let told = telling.events().filter_map(|event| match event {
+            ActorEvent::CompleteMessageGenerated(told) => Some(told.id),
+            _ => None,
+        });
+        assert_eq!(told.collect::<Vec<_>>(), [message.id], "said as the turn says a message");
+        assert!(turn.collect_step(&mut telling).is_none(), "nothing is left to give");
     }
 
     /// An approved call that asks questions is asked by the turn, under the id the step gave
@@ -252,8 +273,8 @@ mod tests {
         };
         turn.register_calls(MessageId::new(), vec![ToolCallState::answered(call, result)])
             .expect("it answers");
-        let (message, step) = turn.collect_calls(false).expect("every call has its result");
-        assert!(message.tool_results[0].steering.is_none(), "not in the message");
-        assert!(step.calls()[0].result().is_some_and(|r| r.steering.is_some()), "the step's");
+        let calls = turn.collect_step(&mut Telling::default()).expect("every call has its result");
+        assert!(said_last(&turn).tool_results[0].steering.is_none(), "not in the message");
+        assert!(calls[0].result().is_some_and(|r| r.steering.is_some()), "the step's");
     }
 }

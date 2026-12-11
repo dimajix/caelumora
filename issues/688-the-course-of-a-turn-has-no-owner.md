@@ -214,3 +214,9 @@ The two questions above, decided with the maintainer as recommended:
   `TurnUnderWay::running_loop` fails for one, at one place, instead of every caller deciding what
   its absence means - the machine's steps before and after a model call and `register_calls` fail
   the turn then, which no command turn reaches.
+- **2026-12-11** — Step 3 done, without behaviour changes: collecting a tool step is one method of
+  the turn (`TurnUnderWay::collect_step`, replacing `collect_calls`): it takes the step out of the
+  loop, says its tool message, writes after it what was put aside and returns the calls, for the
+  course to read. The machine (`next_call`) and the turn's end (`abandon_tool_calls`) call it;
+  `close_step` is gone. `ToolStep::message` and `after_step` are closed for writing: the step is
+  read by `message()` and taken apart as it is collected (`into_parts`).

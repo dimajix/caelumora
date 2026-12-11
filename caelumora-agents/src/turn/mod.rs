@@ -65,7 +65,7 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::KnowledgeRef;
-use caelumora_domain::course::{AfterStep, Ending, Loop};
+use caelumora_domain::course::{Ending, Loop};
 use caelumora_domain::message::Message;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::turn::TurnState;
@@ -382,20 +382,6 @@ impl<'a> TurnUnderWay<'a> {
         }
         let said = self.push_message(message);
         self.tell(event_for(said, false), telling);
-    }
-
-    /// Closes a tool step collected with its tool message `message` (`collect_calls`): says
-    /// the message, then writes `after_step`, what came to the turn while the step's calls ran
-    /// (`AgentChannelState::write_after_step`, issues 389, 482).
-    pub(crate) fn close_step(
-        &mut self,
-        message: Message,
-        after_step: Vec<AfterStep>,
-        telling: &mut Telling,
-    ) {
-        self.say(message, telling);
-        let thread = self.thread;
-        self.agent_channel_state.write_after_step(thread, after_step);
     }
 }
 

@@ -27,7 +27,7 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::context::{ContextItem, KnowledgeSource};
-use caelumora_domain::course::Course;
+use caelumora_domain::course::{Course, ToolStep};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::store::Stored;
@@ -109,7 +109,7 @@ impl<'a> Turn<'a> {
     /// its step (`ToolStep::message`) - what a call that opens a thread hangs it at. `None` outside
     /// a step of calls.
     pub fn calling_message(&self) -> Option<MessageId> {
-        self.turn().tool_step().map(|step| step.message)
+        self.turn().tool_step().map(ToolStep::message)
     }
 
     /// The digest of `place` within the entity of kind `T` with `id` as the agent last knew it

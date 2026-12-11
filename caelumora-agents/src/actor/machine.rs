@@ -852,15 +852,12 @@ impl<'a> AgentMachine<'a> {
         if !to_run.is_empty() {
             return self.start_calls(to_run);
         }
-        let internal = turn.internal();
-        let Some((tool_message, mut step)) = turn.collect_calls(internal) else {
+        let Some(calls) = turn.collect_step(&mut self.moving.telling) else {
             // It waits for a person: so does the turn, and the agent goes on between turns.
             self.doing = Doing::Nothing;
             return self.handled();
         };
-        let after_step = mem::take(&mut step.after_step);
-        turn.close_step(tool_message, after_step, &mut self.moving.telling);
-        match turn.collected(step.calls()) {
+        match turn.collected(&calls) {
             Ok(events) => {
                 for event in events {
                     turn.tell(event, &mut self.moving.telling);
@@ -1318,7 +1315,6 @@ mod tests {
     use caelumora_domain::command::CommandOutput;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::course::testing::in_tools;
-    use caelumora_domain::course::AfterStep;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::testing::make_tool_call;
@@ -1586,15 +1582,12 @@ mod tests {
         machine.step_ended(StepId::Call(0), giving("a", "of a"));
         let step = machine.under_way().and_then(TurnState::tool_step).expect("a tool step");
         assert!(step.calls().iter().all(|call| call.result().is_some()), "both taken over");
-        let given: Vec<&str> = step
-            .after_step
-            .iter()
-            .filter_map(|after| match after {
-                AfterStep::Given { message, .. } => message.content.as_deref(),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(given, ["of a", "of b"], "in the order the model made the calls");
+        machine.advance();
+        let messages = machine.state().transcript.messages(ThreadId::default());
+        let [.., tool, of_a, of_b] = messages.as_slice() else { panic!("{messages:?}") };
+        assert_eq!(tool.role, MessageRole::Tool, "written after the step's tool message");
+        let given = [of_a, of_b].map(|m| m.content.as_deref());
+        assert_eq!(given, [Some("of a"), Some("of b")], "in the order the model made the calls");
     }
 
     /// Issue 667: while calls run, the agent takes in nothing but the signals - an approval or an

@@ -60,7 +60,7 @@ impl TurnUnderWay<'_> {
         Ok(events)
     }
 
-    /// A tool step of `calls` was collected, its tool message said (`TurnUnderWay::close_step`):
+    /// A tool step of `calls` was collected, its tool message said (`collect_step`):
     /// what its successful calls ask of the course (`ToolCallResult::steering`) is taken, in their
     /// order - a plan adopted, or steps added to the plan in play (`adopt`) -, then the turn's end
     /// decided as the last call that ends it says. Returns the events to announce.

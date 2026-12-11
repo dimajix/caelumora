@@ -24,15 +24,14 @@ use serde::{Deserialize, Serialize};
 /// results, and what came to the turn while they had no results yet.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolStep {
-    /// The message of the turn that carries the calls (issue 557): what a call that opens a thread
-    /// hangs it at.
-    pub message: MessageId,
+    /// Read by `message`.
+    pub(crate) message: MessageId,
     /// Changed by its transitions alone (issue 687), read by `calls`.
     pub(crate) calls: Vec<ToolCallState>,
     /// What came to the turn while its calls had no results, in order: written after the step's
     /// tool message, since nothing may stand between calls and their results (issue 389).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub after_step: Vec<AfterStep>,
+    pub(crate) after_step: Vec<AfterStep>,
 }
 
 /// What came to a turn while the calls of its step ran, put aside to be written after the step's
@@ -125,9 +124,21 @@ impl ToolStep {
         Self { message, calls, after_step: Vec::new() }
     }
 
+    /// The message of the turn that carries its calls (issue 557): what a call that opens a thread
+    /// hangs it at.
+    pub fn message(&self) -> MessageId {
+        self.message
+    }
+
     /// Its calls, in the order the model made them.
     pub fn calls(&self) -> &[ToolCallState] {
         &self.calls
+    }
+
+    /// The step taken apart as it is collected (issue 688): its calls, for the course to read, and
+    /// what came to its turn while they ran, to be written after its tool message.
+    pub fn into_parts(self) -> (Vec<ToolCallState>, Vec<AfterStep>) {
+        (self.calls, self.after_step)
     }
 
     /// Records the decision on the approval `id`, with `decided_by`, whose answers made it (issue

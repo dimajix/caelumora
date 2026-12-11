@@ -134,25 +134,22 @@ impl TurnUnderWay<'_> {
         (answering, abandoned_calls)
     }
 
-    /// Abandons the tool calls of the current step as the turn ends,
-    /// `end` - why it ends (issue 148): those without a result are
-    /// answered as not executed, and the tool message is said like any
-    /// other, internal like the step (issue 258). No call of the turn is
-    /// left unanswered in the transcript, and the results of those that ran
-    /// are not lost with the turn's working state. Returns the calls
-    /// abandoned.
+    /// Abandons the tool calls of the current step as the turn ends, `end` - why it ends (issue
+    /// 148): those without a result are answered as not executed, and the step is collected
+    /// (`collect_step`): its tool message said like any other, internal like the step (issue 258),
+    /// what came during it written after it. No call of the turn is left unanswered in the
+    /// transcript, and the results of those that ran are not lost with the turn's working state.
+    /// Returns the calls abandoned.
     fn abandon_tool_calls(
         &mut self,
         end: TurnEnd<'_>,
         telling: &mut Telling,
     ) -> Vec<ToolCallState> {
-        let internal = self.internal();
         let unrun = self.unrun_results();
         let Some(step) = self.tool_step_mut() else { return Vec::new() };
         let abandoned = step.abandon(end, &unrun);
-        if let Some((message, step)) = self.collect_calls(internal) {
-            self.close_step(message, step.after_step, telling);
-        }
+        // The turn ends: what its calls ask of the course is not taken.
+        self.collect_step(telling);
         abandoned
     }
 }

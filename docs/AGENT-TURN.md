@@ -437,13 +437,13 @@ framed as given to read ([what is given to read](#what-is-given-to-read)), but n
 a message of its id. A tool's call or a command gives what it gives with its output, taken over as
 it ends (`ToolOutput::give`, `AgentCommandOutput::give`), but nothing may stand between the calls of
 a step and their results, which the models refuse: while the calls run, what is given is put aside
-with the step (`ToolStep::after_step`) and written right after the step's tool message - and so is a
-leave noted while the turn waits for a person, and a change of a message of the whole channel
-(`AgentChannelState::record_change`, issue 602). Knowledge that stands given already - the same,
-with the same text and classification, as the model is given it or put aside - is not given a second
-time: `TurnUnderWay::give` records it with the turn and answers that it gave nothing, as a prompt
-part that stands is not given again; a tool or a command that tells so asks before
-(`Turn::given_already`).
+with the step (`ToolStep::after_step`) and written right after the step's tool message, as the turn
+collects the step (`TurnUnderWay::collect_step`) - and so is a leave noted while the turn waits for
+a person, and a change of a message of the whole channel (`AgentChannelState::record_change`, issue
+602). Knowledge that stands given already - the same, with the same text and classification, as the
+model is given it or put aside - is not given a second time: `TurnUnderWay::give` records it with
+the turn and answers that it gave nothing, as a prompt part that stands is not given again; a tool
+or a command that tells so asks before (`Turn::given_already`).
 
 ### A command turn
 

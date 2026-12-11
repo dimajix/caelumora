@@ -1071,7 +1071,8 @@ mod tests {
         }
         let course = turn_slot(state).as_mut().and_then(TurnState::course_mut).expect("answers");
         let step = course.running_loop_mut().take_tools().expect("every call has its result");
-        step.after_step
+        let (_, after_step) = step.into_parts();
+        after_step
     }
 
     /// A state whose part of `thread` holds `turn`.
