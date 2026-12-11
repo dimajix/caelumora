@@ -863,7 +863,7 @@ impl<'a> AgentMachine<'a> {
                     turn.tell(event, &mut self.moving.telling);
                 }
             }
-            Err(e) => self.fail_turn(&e.into()),
+            Err(e) => self.fail_turn(&e),
         }
         self.handled()
     }

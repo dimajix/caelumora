@@ -335,7 +335,11 @@ stateDiagram-v2
 | C7 | `T33` | `Ending::Done{Awake}`, also in a step of a plan | none |
 
 A new inner loop begins its count of model calls anew: each step of a plan, and its final answer,
-may call the model `MAX_MODEL_CALLS` times. What the turn says while at `Step(n)` is internal.
+may call the model `MAX_MODEL_CALLS` times. What the turn says while at `Step(n)` is internal. C1 to
+C6 are the course's own transitions (`Course::answered`, `Course::collected`): it returns what
+happened (`CourseEvent`), which the turn places and tells; where an instruction cannot be worded,
+nothing of the course changes, and the turn is given up as `Failed` (`T35`). C7 the machine decides
+(`AgentMachine::step_ended`).
 
 ## Level 5: the calls of a tool step
 

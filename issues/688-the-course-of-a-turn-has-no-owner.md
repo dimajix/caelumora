@@ -220,3 +220,15 @@ The two questions above, decided with the maintainer as recommended:
   course to read. The machine (`next_call`) and the turn's end (`abandon_tool_calls`) call it;
   `close_step` is gone. `ToolStep::message` and `after_step` are closed for writing: the step is
   read by `message()` and taken apart as it is collected (`into_parts`).
+- **2026-12-11** — Step 4 done: the course's transitions are its own (`Course::answered`,
+  `Course::collected`, `Course::planned_steps`), returning what happened (`CourseEvent`), tested
+  without a turn; `TurnUnderWay::answered` and `collected` hand in the plan's instructions, worded
+  in one place (`plan_instruction`, which `plan_texts` uses too), and follow what the course
+  returns: the instruction placed, the steps told, the end decided. No code outside the domain
+  builds or replaces a course any more. Changes behaviour where an instruction of a plan cannot be
+  worded - a text of the agent's that does not render -, which fails the turn as before: the course
+  is worded before it changes - a plan adopted, steps added to one that was finalizing, all the
+  calls of a step taken or none -, where `adopt` switched to the plan before its first step was
+  worded. A command turn runs no course: the turn's way to it (`TurnUnderWay::course`,
+  `course_mut`) fails for one, at one place, and `running_loop`, `answered` and `collected` build
+  on it - the last two ended a command turn or did nothing before; no command turn reaches them.

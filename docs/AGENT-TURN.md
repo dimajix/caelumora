@@ -268,18 +268,21 @@ the step that comes next (`LoopStep`): the model is to be asked - after any acti
 no step of its own -, or the calls of the model's last answer are to run or be collected
 (`ToolStep`). The loop owns how it goes on: counting its model calls within its limit, trying each
 activity once before a call, entering the tool step of the model's last answer and leaving it once
-every call has its result. The step owns how each of its calls goes on to its result: decided,
-answered, declined, left unanswered, started, recorded, skipped, abandoned, or answered as its turn
-is resumed; a call that does not run it answers by a fixed text the agent words and labels as the
-turn (`UnrunResults`). The course knows no tool, not even by its name, but by what its successful
-calls ask of it, as their step is collected, after its tool message (`Steering`, kept with a call's
-result, `ToolCallResult::steering`): a plan proposed - by `create_plan` - becomes the turn's, or
-adds its steps to the plan in play - worked on at once if the plan was finalizing -, and the turn's
-end asked for - by `stop`, `bye`, `silence` - decides that the turn ends with its step. The tools
-themselves change nothing of the turn: they ask with their output (`ToolOutput::steer`). What a plan
-may cost is bounded by its steps: `create_plan` refuses a plan of more than `Plan::MAX_STEPS`, those
-planned already included - by the plan in play and by the calls of its step that succeeded
-(`Turn::planned_steps`) -, and the plan stays as it was.
+every call has its result. The course owns how it goes on as a step ends - a plan adopted, the next
+step of a plan, the turn's end asked for (`Course::answered`, `Course::collected`): it
+returns what happened (`CourseEvent`) for the turn to place and tell, the instructions of its plan
+worded by the agent and handed in, and changes nothing if one cannot be worded. The step owns how
+each of its calls goes on to its result: decided, answered, declined, left unanswered, started,
+recorded, skipped, abandoned, or answered as its turn is resumed; a call that does not run it
+answers by a fixed text the agent words and labels as the turn (`UnrunResults`). The course knows no
+tool, not even by its name, but by what its successful calls ask of it, as their step is collected,
+after its tool message (`Steering`, kept with a call's result, `ToolCallResult::steering`): a plan
+proposed - by `create_plan` - becomes the turn's, or adds its steps to the plan in play - worked on
+at once if the plan was finalizing -, and the turn's end asked for - by `stop`, `bye`, `silence` -
+decides that the turn ends with its step. The tools themselves change nothing of the turn: they ask
+with their output (`ToolOutput::steer`). What a plan may cost is bounded by its steps: `create_plan`
+refuses a plan of more than `Plan::MAX_STEPS`, those planned already included - by the plan in play
+and by the calls of its step that succeeded (`Turn::planned_steps`) -, and the plan stays as it was.
 
 The agent announces its state to the users as it changes (`StateChanged`), each state once, in its
 own context rather than a turn's: its state is the agent's, not part of an answer. The machine
@@ -1154,6 +1157,7 @@ the library `caelumora-tool-workspace` ([TOOLS.md](TOOLS.md#the-workspace)).
 
 While a plan is executed, the turn tells the model which step to work on next and, after the last,
 to write the final answer, as the plan is adopted and as a step's answer without calls finishes it
+(`Course::collected`, `Course::answered`): the course says which instruction, the turn places it
 (`TurnUnderWay::collected`, `TurnUnderWay::answered`). Such an instruction is a prompt part placed
 after the messages the turn has produced so far - never between a tool call and its result. It is
 given again within its turn, never to later turns, which see the plan through the `create_plan`

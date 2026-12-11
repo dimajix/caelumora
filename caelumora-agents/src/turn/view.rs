@@ -12,7 +12,6 @@
 //! started (`TurnSnapshot`), which holds none of the agent's state beyond - no transcript -: the
 //! step runs without the agent's state lent to it.
 
-use super::course::planned_steps;
 use super::event_for;
 use super::snapshot::TurnSnapshot;
 use crate::situation::Situation;
@@ -92,7 +91,7 @@ impl<'a> Turn<'a> {
     /// How many steps the plan has once the current step is collected, `None` where the turn has
     /// none and none is proposed (issue 412): what `create_plan` checks the size of a plan by.
     pub fn planned_steps(&self) -> Option<usize> {
-        planned_steps(self.turn())
+        self.turn().course().and_then(Course::planned_steps)
     }
 
     /// The results of the calls the turn has made so far, in the order made (issue 616): those of

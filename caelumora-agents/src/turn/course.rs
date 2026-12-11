@@ -1,26 +1,24 @@
-//! How the course of a turn goes on as a step ends, and how its plan is worded for the model
-//! (issue 668): an answer without calls ends the plain loop or a step of the plan in play, and the
-//! plan moves on - the instruction for its next step placed for the model, or the final answer
-//! asked for -; a tool step collected takes what its successful calls ask of the course
-//! (`Steering`): it adopts the plans they propose and ends the turn where one asks it to; and a
-//! plan whose instructions a compaction replaced is named again (`name_plan_again`). What the
-//! course keeps is the domain's (`Course`); the tools themselves change nothing of the turn.
+//! How the turn follows its course as a step ends, and how its plan is worded for the model
+//! (issues 668, 688): the course goes on by its own transitions (`Course::answered`,
+//! `Course::collected`) and returns what happened, and the turn places the instructions of its
+//! plan for the model, tells the steps finished and begun, and decides its end (`follow`). The
+//! instructions are worded here, in one place (`plan_instruction`), by whose texts a plan whose
+//! instructions a compaction replaced is found and named again (`name_plan_again`).
 
 use super::TurnUnderWay;
 use crate::prompt::NAMESPACE;
+use anyhow::Result;
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::context::PromptAt;
-use caelumora_domain::course::{Course, Ending, Landing, Loop, Steering};
+use caelumora_domain::course::{Course, CourseEvent, Ending};
 use caelumora_domain::digest::{prompt, Digest};
 use caelumora_domain::message::MessageRole;
 use caelumora_domain::plan::{Plan, PlanProgress, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::tool::ToolCallState;
-use caelumora_domain::turn::TurnState;
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::HashSet;
-use std::mem;
 
 impl TurnUnderWay<'_> {
     /// The plan in play and where it stands, if any.
@@ -35,113 +33,71 @@ impl TurnUnderWay<'_> {
         self.current().course().is_some_and(Course::internal)
     }
 
-    /// The model answered without calling a tool: the plain loop's answer, or the plan's final
-    /// answer, is done, and the turn is to end (`Ending::Done`); a step of the plan under way is
-    /// finished - announced as `PlanStepFinished` - and the next one begins, or the final answer
-    /// is asked for (`advance`). Returns the events to announce, in order.
+    /// The model answered without calling a tool: the course goes on as it says
+    /// (`Course::answered`) - the plain loop's answer, or the plan's final answer, ends the turn;
+    /// a step of the plan in play is finished, and the next one begins, or the final answer -,
+    /// and the turn follows it (`follow`). Returns the events to announce, in order.
     ///
     /// # Errors
-    /// As `advance`.
-    pub(crate) fn answered(&mut self) -> Result<Vec<ActorEvent>, PromptError> {
-        let Some((plan, PlanProgress::Step(step_index))) = self.plan() else {
-            self.end_as(Ending::Done { then: Landing::Awake });
-            return Ok(Vec::new());
-        };
-        let total_steps = plan.steps.len();
-        let description =
-            plan.steps.get(step_index).map(|s| s.description.clone()).unwrap_or_default();
-        let mut events = vec![ActorEvent::PlanStepFinished {
-            turn_id: self.turn_id(),
-            step_index,
-            total_steps,
-            description,
-        }];
-        events.extend(self.advance(step_index + 1)?);
-        Ok(events)
+    /// If the turn carries out a command, which runs no course, or the instruction for the plan
+    /// cannot be worded: nothing changes then.
+    pub(crate) fn answered(&mut self) -> Result<Vec<ActorEvent>> {
+        let texts = self.situation().texts();
+        let course = self.course_mut()?;
+        let went = course.answered(|plan, at| plan_instruction(&texts, plan, at))?;
+        Ok(self.follow(went))
     }
 
-    /// A tool step of `calls` was collected, its tool message said (`collect_step`):
-    /// what its successful calls ask of the course (`ToolCallResult::steering`) is taken, in their
-    /// order - a plan adopted, or steps added to the plan in play (`adopt`) -, then the turn's end
-    /// decided as the last call that ends it says. Returns the events to announce.
+    /// A tool step of `calls` was collected, its tool message said (`collect_step`): the course
+    /// takes what its successful calls ask of it (`Course::collected`) - a plan adopted, steps
+    /// added to the plan in play, the turn's end -, and the turn follows it (`follow`). Returns
+    /// the events to announce, in order.
     ///
     /// # Errors
-    /// As `advance`.
-    pub(crate) fn collected(
-        &mut self,
-        calls: &[ToolCallState],
-    ) -> Result<Vec<ActorEvent>, PromptError> {
+    /// As `answered`.
+    pub(crate) fn collected(&mut self, calls: &[ToolCallState]) -> Result<Vec<ActorEvent>> {
+        let texts = self.situation().texts();
+        let course = self.course_mut()?;
+        let went = course.collected(calls, |plan, at| plan_instruction(&texts, plan, at))?;
+        Ok(self.follow(went))
+    }
+
+    /// Follows what happened in its course as it went on (`went`), in order: the instruction for a
+    /// step of the plan, or for its final answer, is given to the model - as system text placed
+    /// after the turn's messages so far (`place_turn_prompt`, issue 49), given as a user message
+    /// where the model keeps system messages only at the start -, and the turn's end decided.
+    /// Returns the events to announce: a step finished or begun - the final answer is no step.
+    fn follow(&mut self, went: Vec<CourseEvent>) -> Vec<ActorEvent> {
+        let turn_id = self.turn_id();
         let mut events = Vec::new();
-        let mut ends = None;
-        for call in calls {
-            match steering(call) {
-                Some(Steering::Plan(plan)) => events.extend(self.adopt(plan.clone())?),
-                Some(Steering::End { then }) => ends = Some(*then),
-                None => {}
-            }
-        }
-        if let Some(then) = ends {
-            self.end_as(Ending::Done { then });
-        }
-        Ok(events)
-    }
-
-    /// Adopts `proposed`: as the plan of the plain loop, beginning with its first step, or as
-    /// steps added to the plan in play, its summary the new one - worked on at once if it was
-    /// finalizing, else once the step under way is finished.
-    fn adopt(&mut self, proposed: Plan) -> Result<Option<ActorEvent>, PromptError> {
-        let Some(course) = self.current_mut().course_mut() else { return Ok(None) };
-        match course {
-            Course::Loop(_) => {
-                *course = Course::Plan {
-                    plan: proposed,
-                    at: PlanProgress::Step(0),
-                    inner: Loop::default(),
-                };
-                self.advance(0)
-            }
-            Course::Plan { plan, at, .. } => {
-                let start = plan.steps.len();
-                plan.summary = proposed.summary;
-                plan.steps.extend(proposed.steps);
-                match at {
-                    PlanProgress::Finalizing => self.advance(start),
-                    PlanProgress::Step(_) => Ok(None),
+        for event in went {
+            match event {
+                CourseEvent::StepFinished { step_index, total_steps, description } => {
+                    events.push(ActorEvent::PlanStepFinished {
+                        turn_id,
+                        step_index,
+                        total_steps,
+                        description,
+                    });
+                }
+                CourseEvent::StepStarted { step_index, total_steps, description, instruction } => {
+                    self.place_turn_prompt(MessageRole::System, instruction);
+                    events.push(ActorEvent::PlanStepStarted {
+                        turn_id,
+                        step_index,
+                        total_steps,
+                        description,
+                    });
+                }
+                CourseEvent::Finalizing { instruction } => {
+                    self.place_turn_prompt(MessageRole::System, instruction);
+                }
+                CourseEvent::Ends { then } => {
+                    self.end_as(Ending::Done { then });
                 }
             }
         }
-    }
-
-    /// Moves the plan on to step `next`: gives the model the instruction for it and returns the
-    /// `PlanStepStarted` to announce - or, with no such step, gives it the instruction to write
-    /// the final answer, which is no step and announces nothing (an empty plan finalizes at once).
-    /// Each runs a loop of its own, which may call the model as often as a turn without a plan
-    /// (issue 412). The instructions are system text placed after the turn's messages so far
-    /// (`place_turn_prompt`, issue 49): where the model keeps system messages only at the start,
-    /// they are given as user messages.
-    ///
-    /// # Errors
-    /// `PromptError` if the instruction cannot be had; nothing changes then.
-    fn advance(&mut self, next: usize) -> Result<Option<ActorEvent>, PromptError> {
-        let Some((plan, _)) = self.plan() else { return Ok(None) };
-        let texts = self.situation().texts();
-        let total_steps = plan.steps.len();
-        let step = plan.steps.get(next).cloned();
-        let instruction = match &step {
-            Some(step) => plan_step_instruction(&texts, next + 1, total_steps, step)?,
-            None => plan_finalize_instruction(&texts, plan)?,
-        };
-        if let Some(Course::Plan { at, inner, .. }) = self.current_mut().course_mut() {
-            *at = step.as_ref().map_or(PlanProgress::Finalizing, |_| PlanProgress::Step(next));
-            mem::take(inner);
-        }
-        self.place_turn_prompt(MessageRole::System, instruction);
-        Ok(step.map(|step| ActorEvent::PlanStepStarted {
-            turn_id: self.turn_id(),
-            step_index: next,
-            total_steps,
-            description: step.description,
-        }))
+        events
     }
 
     /// Names the plan in play again after a compaction (issue 284), whose
@@ -204,28 +160,6 @@ impl TurnUnderWay<'_> {
     }
 }
 
-/// What `call` asks of the course, if it ended asking anything: only a call that succeeded does
-/// (`ToolExecutor`).
-fn steering(call: &ToolCallState) -> Option<&Steering> {
-    call.result()?.steering.as_ref()
-}
-
-/// How many steps the plan of `turn` has once its current step is collected - those of the plan
-/// in play and those the calls of the step that ended propose, which it adopts then -,
-/// `None` where there is none in play and none proposed: what a further `create_plan` call checks
-/// the size of a plan by (issue 412), through the view of its turn (`Turn::planned_steps`).
-pub(super) fn planned_steps(turn: &TurnState) -> Option<usize> {
-    let in_play = turn.course().and_then(Course::plan).map(|(plan, _)| plan.steps.len());
-    let step = turn.tool_step().map(|step| step.calls());
-    let proposed = step.unwrap_or_default().iter().filter_map(|call| match steering(call) {
-        Some(Steering::Plan(plan)) => Some(plan.steps.len()),
-        _ => None,
-    });
-    let mut planned = in_play.into_iter().chain(proposed).peekable();
-    planned.peek()?;
-    Some(planned.sum())
-}
-
 /// The digests of every text of a plan, and its overview where it stands
 /// (`TurnUnderWay::plan_wording`).
 pub(super) type PlanWording = (HashSet<Digest>, String);
@@ -238,6 +172,21 @@ fn plan_text(
     values: impl Serialize,
 ) -> Result<String, PromptError> {
     prompts.render(&format!("{NAMESPACE}.plan.{key}"), values)
+}
+
+/// The instruction for `plan` where it stands, `at` (issue 688): to work on its step, or to write
+/// its final answer - what the course has the model given as it moves on (`Course::answered`,
+/// `Course::collected`), and so among the texts a plan is told by (`plan_texts`).
+fn plan_instruction(
+    prompts: &PromptTexts,
+    plan: &Plan,
+    at: PlanProgress,
+) -> Result<String, PromptError> {
+    let PlanProgress::Step(index) = at else { return plan_finalize_instruction(prompts, plan) };
+    match plan.steps.get(index) {
+        Some(step) => plan_step_instruction(prompts, index + 1, plan.steps.len(), step),
+        None => plan_finalize_instruction(prompts, plan),
+    }
 }
 
 /// The instruction to work on step `step_number` of `total_steps`.
@@ -301,11 +250,11 @@ fn plan_overview_instruction(
 fn plan_texts(prompts: &PromptTexts, plan: &Plan) -> Result<Vec<String>, PromptError> {
     let total = plan.steps.len();
     let mut texts = Vec::with_capacity(2 * total + 1);
-    for (i, step) in plan.steps.iter().enumerate() {
-        texts.push(plan_step_instruction(prompts, i + 1, total, step)?);
-        texts.push(plan_overview_instruction(prompts, plan, PlanProgress::Step(i))?);
+    for at in (0..total).map(PlanProgress::Step) {
+        texts.push(plan_instruction(prompts, plan, at)?);
+        texts.push(plan_overview_instruction(prompts, plan, at)?);
     }
-    texts.push(plan_finalize_instruction(prompts, plan)?);
+    texts.push(plan_instruction(prompts, plan, PlanProgress::Finalizing)?);
     Ok(texts)
 }
 
@@ -322,31 +271,11 @@ mod tests {
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::context::ModelProfile;
     use caelumora_domain::context::{ContextItem, Placement, PromptAt, PromptPart};
+    use caelumora_domain::course::testing::{asking, proposing};
+    use caelumora_domain::course::{Landing, Steering};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
-    use caelumora_domain::plan::PlanId;
-    use caelumora_domain::tool::testing::make_tool_call;
-    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_domain::work::Work;
-
-    /// A successful call of `tool` asking `steering` of the course.
-    fn ended(tool: &str, steering: Option<Steering>) -> ToolCallState {
-        let call = ToolCall { id: Some(tool.to_string()), ..make_tool_call(tool) };
-        let result = ToolCallResult::of(
-            &call,
-            ToolResultStatus::Ok,
-            String::new(),
-            Classification::default(),
-        );
-        ToolCallState::answered(call, ToolCallResult { steering, ..result })
-    }
-
-    /// A successful call proposing a plan of `steps`.
-    fn proposing(steps: &[&str]) -> ToolCallState {
-        let steps = steps.iter().map(|d| PlanStep { description: d.to_string() }).collect();
-        let plan = Plan { id: PlanId::new(), summary: "do the thing".to_string(), steps };
-        ended("create_plan", Some(Steering::Plan(plan)))
-    }
 
     /// Has `turn` adopt a plan of `steps`, as a tool step whose `create_plan` call succeeded
     /// is collected; the events to announce.
@@ -412,35 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn each_step_of_a_plan_and_its_final_answer_may_call_the_model_as_often_as_a_turn() {
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
-        turn.set_context(Vec::new(), Vec::new());
-        let running = |turn: &TurnUnderWay| turn.running_loop().cloned().expect("it answers");
-        let use_up = |turn: &mut TurnUnderWay| {
-            let inner = turn.running_loop_mut().expect("it answers");
-            while inner.may_call_model() {
-                inner.count_model_call();
-            }
-        };
-
-        use_up(&mut turn);
-        adopt(&mut turn, &["first", "second"]);
-        assert!(running(&turn).may_call_model(), "the first step begins with calls of its own");
-        use_up(&mut turn);
-        turn.running_loop_mut().expect("it answers").try_activity("compaction");
-        turn.answered().unwrap();
-        assert_eq!(at(&turn), Some(PlanProgress::Step(1)));
-        let second = running(&turn);
-        assert!(second.may_call_model(), "so does the second");
-        assert!(!second.tried("compaction"), "and its activities may be tried again");
-        use_up(&mut turn);
-        turn.answered().unwrap();
-        assert_eq!(at(&turn), Some(PlanProgress::Finalizing));
-        assert!(running(&turn).may_call_model(), "and the final answer");
-    }
-
-    #[test]
     fn a_plan_finalizes_once_its_steps_are_done_and_its_final_answer_ends_the_turn() {
         let mut state = AgentChannelState::default();
         let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
@@ -467,6 +367,17 @@ mod tests {
         assert!(turn.ending().is_none());
         assert!(turn.answered().unwrap().is_empty());
         assert_eq!(turn.ending(), Some(Ending::Done { then: Landing::Awake }), "the plan is over");
+    }
+
+    /// A call that ends the turn with its step decides the turn's end as it asks, once its step
+    /// is collected.
+    #[test]
+    fn a_call_that_ends_the_turn_decides_its_end() {
+        let mut state = AgentChannelState::default();
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
+        let bye = asking("bye", Some(Steering::End { then: Landing::Asleep }));
+        assert!(turn.collected(&[bye]).unwrap().is_empty(), "nothing to announce");
+        assert_eq!(turn.ending(), Some(Ending::Done { then: Landing::Asleep }));
     }
 
     #[tokio::test]
@@ -566,69 +477,6 @@ mod tests {
         let mut turn = TurnUnderWay::under_way(agent, &mut state);
         turn.set_context(Vec::new(), Vec::new());
         assert_eq!(given(&mut turn).len(), 3, "a later turn is not given them");
-    }
-
-    #[test]
-    fn an_empty_plan_finalizes_at_once() {
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
-        assert!(adopt(&mut turn, &[]).is_empty(), "no step to announce");
-        assert_eq!(at(&turn), Some(PlanProgress::Finalizing));
-    }
-
-    /// Issue 668: the course takes what the calls asked of it, never what they are named - a call
-    /// named `stop` that asks nothing ends nothing.
-    #[test]
-    fn the_course_takes_what_the_calls_ask_of_it_not_their_names() {
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
-        let named_so = [ended("stop", None), ended("create_plan", None)];
-        assert!(turn.collected(&named_so).unwrap().is_empty());
-        assert!(turn.plan().is_none() && turn.ending().is_none(), "nothing asked of the course");
-
-        let stop = ended("ending", Some(Steering::End { then: Landing::Asleep }));
-        turn.collected(&[proposing(&["first"]), stop]).unwrap();
-        assert_eq!(at(&turn), Some(PlanProgress::Step(0)), "the plan adopted");
-        assert_eq!(
-            turn.ending(),
-            Some(Ending::Done { then: Landing::Asleep }),
-            "and the turn ends with the step, its agent asleep"
-        );
-    }
-
-    #[test]
-    fn steps_proposed_again_are_added_and_worked_on_once_the_plan_was_finalizing() {
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
-        adopt(&mut turn, &["first"]);
-        assert!(adopt(&mut turn, &["second"]).is_empty(), "added while a step is under way");
-        assert_eq!(turn.plan().map(|(plan, _)| plan.steps.len()), Some(2));
-        assert_eq!(at(&turn), Some(PlanProgress::Step(0)), "the step under way goes on");
-        turn.answered().unwrap();
-        turn.answered().unwrap();
-        assert_eq!(at(&turn), Some(PlanProgress::Finalizing));
-
-        let events = adopt(&mut turn, &["third"]);
-        assert_eq!(at(&turn), Some(PlanProgress::Step(2)), "worked on rather than dropped");
-        assert_eq!(events.iter().map(ActorEvent::kind).collect::<Vec<_>>(), ["PlanStepStarted"]);
-    }
-
-    #[test]
-    fn the_steps_planned_count_the_plan_in_play_and_what_the_step_proposes() {
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
-        assert_eq!(turn.view().planned_steps(), None, "no plan");
-        let calls = vec![proposing(&[]), ToolCallState::approved(make_tool_call("run"))];
-        turn.register_calls(MessageId::new(), calls).expect("it answers");
-        assert_eq!(turn.view().planned_steps(), Some(0), "an empty plan proposed is a plan");
-        adopt(&mut turn, &["first", "second"]);
-        let calls = vec![proposing(&["third"]), ToolCallState::approved(make_tool_call("run"))];
-        turn.register_calls(MessageId::new(), calls).expect("it answers");
-        assert_eq!(
-            turn.view().planned_steps(),
-            Some(3),
-            "the plan's and what a call of the step proposes"
-        );
     }
 
     #[test]

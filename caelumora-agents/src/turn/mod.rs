@@ -65,7 +65,7 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::KnowledgeRef;
-use caelumora_domain::course::{Ending, Loop};
+use caelumora_domain::course::{Course, Ending, Loop};
 use caelumora_domain::message::Message;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::turn::TurnState;
@@ -249,23 +249,37 @@ impl<'a> TurnUnderWay<'a> {
         self.agent_channel_state.said(thread, message)
     }
 
+    /// How the turn works towards its answer (`Course`, issue 668).
+    ///
+    /// # Errors
+    /// If the turn carries out a command: it runs no course.
+    pub(crate) fn course(&self) -> Result<&Course> {
+        self.current().course().context("a command runs no course")
+    }
+
+    /// How the turn works towards its answer, to move it on.
+    ///
+    /// # Errors
+    /// If the turn carries out a command: it runs no course.
+    pub(crate) fn course_mut(&mut self) -> Result<&mut Course> {
+        self.current_mut().course_mut().context("a command runs no course")
+    }
+
     /// The loop of the turn's course that runs now (`Course::running_loop`): the turn's, or that
     /// of the step of its plan under way, each with its own limit of model calls (issue 412).
     ///
     /// # Errors
-    /// If the turn carries out a command: it runs no loop.
+    /// As `course`.
     pub(crate) fn running_loop(&self) -> Result<&Loop> {
-        let course = self.current().course().context("a command runs no loop")?;
-        Ok(course.running_loop())
+        Ok(self.course()?.running_loop())
     }
 
     /// The loop of the turn's course that runs now, to move it on.
     ///
     /// # Errors
-    /// If the turn carries out a command: it runs no loop.
+    /// As `course`.
     pub(crate) fn running_loop_mut(&mut self) -> Result<&mut Loop> {
-        let course = self.current_mut().course_mut().context("a command runs no loop")?;
-        Ok(course.running_loop_mut())
+        Ok(self.course_mut()?.running_loop_mut())
     }
 
     /// Records that the turn read `reference` (issue 17): it is recorded with every message the
@@ -477,6 +491,26 @@ mod tests {
             testing::detached_actor_runtime(agent)
         )
         .is_none());
+    }
+
+    /// A command turn runs no course: what moves a course or its loop on fails for it, at one
+    /// place, rather than each caller deciding what its absence means.
+    #[test]
+    fn a_command_turn_runs_no_course() {
+        use caelumora_domain::turn::CommandRequest;
+        let agent = AgentId::new();
+        let mut state = AgentChannelState::default();
+        let command = CommandRequest {
+            command: "compact".to_string(),
+            args: String::new(),
+            issuer: ActorId::None,
+        };
+        state.begin_command_turn(ThreadId::default(), Work::default(), command);
+        let mut turn = TurnUnderWay::under_way(agent, &mut state);
+        assert!(turn.course().is_err() && turn.running_loop().is_err());
+        assert!(turn.answered().is_err(), "nothing to answer");
+        assert!(turn.collected(&[]).is_err(), "nothing to collect");
+        assert!(turn.register_calls(MessageId::new(), Vec::new()).is_err(), "no tool step");
     }
 
     fn message_classified(classification: &Classification) -> Message {
