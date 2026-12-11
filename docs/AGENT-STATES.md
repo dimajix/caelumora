@@ -199,7 +199,6 @@ stateDiagram-v2
     ModelCall --> Tools: T31 answer with calls
     ModelCall --> Planning: T32 plan moves on
     ModelCall --> Decided: T32 answer done
-    ModelCall --> Decided: T33 stream ended
     Tools --> Calling: T36 calls started
     Tools --> Planning: T37 step collected
     Tools --> Decided: T37 turn-end tool
@@ -236,8 +235,7 @@ it comes once no step of it runs.
 | T27 | `take(HeardDuringTurn)`, no activity due | heard placed, if any; model call counted, `activities_tried` cleared; `Stepping` | none | store; start `Step::CallModel`; `Await` |
 | T30 | `StepEnd::ActivityDone` | branch replaced, if the activity brought it (`take_activity_output`); activity tried; `Between` | `ActivityFinished`, what was recorded (a compaction); `StateChanged(Planning)` | store; `Advance` |
 | T31 | `StepEnd::Answered` with calls | calls registered as the tool step (`LoopStep::Tools`); message said | `ApprovalRequested`, `QuestionRequested`, then the message; `StateChanged` | store; `Advance` |
-| T32 | `StepEnd::Answered` without calls, or its message dropped | message said, if any; the course moves on (`TurnUnderWay::answered`, [Level 4](#level-4-the-course)): a plan's next step, or `Ending::Done` | the message, `PlanStepFinished`, `PlanStepStarted` | store; `Advance` |
-| T33 | `StepEnd::StreamEnded` | what the call was given along seen; `Ending::Done{Awake}` | none | store; `Advance` |
+| T32 | `StepEnd::Answered` without calls, or without a message - dropped by the emit processors, or a stream that ended without one | message said, if any; the course moves on (`TurnUnderWay::answered`, [Level 4](#level-4-the-course)): a plan's next step, or `Ending::Done` | the message, `PlanStepFinished`, `PlanStepStarted` | store; `Advance` |
 | T34 | `StepEnd::Interrupted` | none: the turn stands where it stood, `Between` | `StateChanged(Planning)` for an activity a stop broke off - the agent no longer busy -, else none | store; `Advance` |
 | T35 | `StepEnd::Failed` of a model call or activity; an error in a move of the turn - taking over what a step brought, `plan`, `heard_during_turn` (a prompt, the model request), `next_call`, `collected`, `start_calls`, `end_turn` | given up as `Failed` - while calls run, held instead (`T41`) | tool message of abandoned calls, withdrawals, `TurnGivenUp`; `StateChanged` | store; `Advance` |
 | T36 | `advance` at `ExecutingTools`, calls may run (`ToolStep::to_run`) | each marked `Running`; `Calling` | none | store; start a `Step::RunCall` per call; `Await` |
@@ -262,7 +260,7 @@ only.
 stateDiagram-v2
     direction LR
     [*] --> Undecided
-    Undecided --> DoneAwake: T32 T33 T37
+    Undecided --> DoneAwake: T32 T37
     Undecided --> DoneAsleep: T37 stop or bye
     Undecided --> Cancelled: cancel signal
     Undecided --> Retried: retry signal
@@ -307,9 +305,6 @@ stateDiagram-v2
     Loop --> Done: C6 turn-end tool
     Step --> Done: C6 turn-end tool
     Finalizing --> Done: C6 turn-end tool
-    Loop --> Done: C7 stream ended
-    Step --> Done: C7 stream ended
-    Finalizing --> Done: C7 stream ended
     Done --> [*]
 ```
 
@@ -332,14 +327,12 @@ stateDiagram-v2
 | C4 | `T37`, `Steering::Plan` at `Step(n)` | steps appended, summary replaced; the step under way goes on | none |
 | C5 | `T37`, `Steering::Plan` while finalizing | steps appended; `Step` at the first new one - `Finalizing` again if none was added, the finalize instruction placed again -, a new inner loop | `PlanStepStarted`, none if no step was added |
 | C6 | `T37`, a call's `Steering::End{then}` - the last that asks | `Ending::Done{then}` | none |
-| C7 | `T33` | `Ending::Done{Awake}`, also in a step of a plan | none |
 
 A new inner loop begins its count of model calls anew: each step of a plan, and its final answer,
-may call the model `MAX_MODEL_CALLS` times. What the turn says while at `Step(n)` is internal. C1 to
-C6 are the course's own transitions (`Course::answered`, `Course::collected`): it returns what
-happened (`CourseEvent`), which the turn places and tells; where an instruction cannot be worded,
-nothing of the course changes, and the turn is given up as `Failed` (`T35`). C7 the machine decides
-(`AgentMachine::step_ended`).
+may call the model `MAX_MODEL_CALLS` times. What the turn says while at `Step(n)` is internal. These
+are the course's own transitions (`Course::answered`, `Course::collected`): it returns what happened
+(`CourseEvent`), which the turn places and tells; where an instruction cannot be worded, nothing of
+the course changes, and the turn is given up as `Failed` (`T35`).
 
 ## Level 5: the calls of a tool step
 

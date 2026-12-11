@@ -1,6 +1,6 @@
 # 688 — The course of a turn has no owner of its transitions
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -232,3 +232,9 @@ The two questions above, decided with the maintainer as recommended:
   worded. A command turn runs no course: the turn's way to it (`TurnUnderWay::course`,
   `course_mut`) fails for one, at one place, and `running_loop`, `answered` and `collected` build
   on it - the last two ended a command turn or did nothing before; no command turn reaches them.
+- **2026-12-11** — Step 5 done, and with it the issue: `StepEnd::StreamEnded` is gone. A model call
+  whose stream ends without a complete message is answered without one (`StepEnd::Answered`), as
+  one the emit processors drop is. Changes behaviour in a step of a plan: the plan moves on to its
+  next step, or to its final answer, where the turn ended as `Done`; in the plain loop and while
+  finalizing the turn ends as before. The transitions `T33` and `C7` of
+  [AGENT-STATES.md](../docs/AGENT-STATES.md) are gone with it.

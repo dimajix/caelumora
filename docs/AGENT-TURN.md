@@ -245,15 +245,15 @@ out what only the agent's owner may see (see [CONFIDENTIALITY.md](CONFIDENTIALIT
 they drop is not said, and the calls it carries are not run: a call runs only with the message that
 carries it, which its step keeps (`ToolStep::message`) and a call reads while it runs
 (`Turn::calling_message`, issue 557), labelled as it left the processors; a step whose message was
-dropped ends as one answered without calls does. A processor fails as every component does (see
-[COMPONENTS.md](COMPONENTS.md)): failing closed, it gives the turn up. A complete message is *said*
-(`TurnUnderWay::say`): kept in the turn, then told - once it is stored, with what else the move
-told (`Telling`) -, so that the channel learns of every message the turn keeps as it is made; its
-answer - a message of the model calling no tools, not a step of a plan, with words or without -
-carries what the turn put aside to attach (`ToolOutput::put_aside`,
-issue 282), which the channel claims as it claims an upload. A partial one is only *shown*
-(`TurnUnderWay::show`), sent at once through the actor's output, and never stored. Only the actor
-speaks in the agent's name, no component working in the turn.
+dropped ends as one answered without calls does, as does one whose stream ended without a complete
+message. A processor fails as every component does (see [COMPONENTS.md](COMPONENTS.md)): failing
+closed, it gives the turn up. A complete message is *said* (`TurnUnderWay::say`): kept in the turn,
+then told - once it is stored, with what else the move told (`Telling`) -, so that the channel
+learns of every message the turn keeps as it is made; its answer - a message of the model calling no
+tools, not a step of a plan, with words or without - carries what the turn put aside to attach
+(`ToolOutput::put_aside`, issue 282), which the channel claims as it claims an upload. A partial one
+is only *shown* (`TurnUnderWay::show`), sent at once through the actor's output, and never stored.
+Only the actor speaks in the agent's name, no component working in the turn.
 
 While a plan runs, the messages of its steps are *internal*: kept like every message and published
 as intermediate, but heard by no other participant and not the answer. The answer after the last

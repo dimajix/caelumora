@@ -68,7 +68,7 @@ pub(super) enum Step {
     /// (`StepEnd::Prepared`), from `state`, a copy of the agent's state with the turn begun.
     Prepare { thread: ThreadId, state: Box<AgentChannelState> },
     /// Ask the model with `request`, labelling what it produces and admitting its calls as `turn`
-    /// is (`StepEnd::Answered`, `StepEnd::StreamEnded`).
+    /// is (`StepEnd::Answered`).
     CallModel { request: ModelRequest, turn: Arc<TurnSnapshot> },
     /// Carry out the activity at `activity` among the agent's on the branch and the view of its
     /// turn in `thread` of `state`, a copy of the agent's state (`StepEnd::ActivityDone`).
@@ -86,11 +86,10 @@ pub(super) enum StepEnd {
     /// A new turn's tools and its context (`ContextProvider`).
     Prepared { tool_sets: Vec<ToolSet>, parts: Vec<PromptPart>, knowledge: Vec<KnowledgeRef> },
     /// The model answered: the complete message as it left the emit processors (`None`: they
-    /// dropped it), its calls as the tool guard admitted them, and how what the call was given
-    /// along is classified (`seen`); its partials the step showed.
+    /// dropped it, or the model's stream ended without one - issue 688), its calls as the tool
+    /// guard admitted them, and how what the call was given along is classified (`seen`); its
+    /// partials the step showed.
     Answered { message: Option<Message>, admitted: Vec<ToolCallState>, seen: Vec<Classification> },
-    /// The model's stream ended without a complete message.
-    StreamEnded { seen: Vec<Classification> },
     /// The activity at `activity` was carried out.
     ActivityDone { activity: usize, output: ActivityOutput },
     /// A call ran - or was broken off -, with what it changes of its turn
@@ -241,14 +240,6 @@ impl<'a> AgentMachine<'a> {
             StepEnd::Answered { message, admitted, seen } => {
                 self.or_failed(|machine| machine.answered(message, admitted, &seen));
             }
-            // A stream that ended without a complete message ends the answer as well.
-            StepEnd::StreamEnded { seen } => self.or_failed(|machine| {
-                let mut turn =
-                    machine.body.turn_under_way(machine.state, machine.doing.thread())?;
-                turn.see(&seen);
-                turn.end_as(Ending::Done { then: Landing::Awake });
-                Ok(())
-            }),
             StepEnd::CommandDone(carried_out) => return self.command_done(carried_out),
             StepEnd::ActivityDone { activity, output } => {
                 self.or_failed(|machine| machine.activity_done(activity, output));
@@ -771,12 +762,12 @@ impl<'a> AgentMachine<'a> {
         }
     }
 
-    /// The model answered `message` - `None` if the emit processors dropped it -, after the turn
-    /// saw what the call was given along (`seen`, issue 282): said with its calls, as the tool
-    /// guard `admitted` them, their approvals asked for. A message the emit processors drop is not
-    /// said, and its calls are not run: a call runs only with the message that carries it (issue
-    /// 557). An answer without calls ends a step of a plan - the next one begins with another model
-    /// call - or the answer
+    /// The model answered `message` - `None` if the emit processors dropped it or its stream ended
+    /// without one (issue 688) -, after the turn saw what the call was given along (`seen`, issue
+    /// 282): said with its calls, as the tool guard `admitted` them, their approvals asked for. A
+    /// message the emit processors drop is not said, and its calls are not run: a call runs only
+    /// with the message that carries it (issue 557). An answer without calls ends a step of a
+    /// plan, the next one beginning with another model call, or the answer
     /// (`TurnUnderWay::answered`); one with calls goes on to run them.
     fn answered(
         &mut self,
@@ -1314,9 +1305,11 @@ mod tests {
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::command::CommandOutput;
     use caelumora_domain::confidentiality::Confidentiality;
-    use caelumora_domain::course::testing::in_tools;
+    use caelumora_domain::course::testing::{in_tools, proposing};
+    use caelumora_domain::course::Course;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
+    use caelumora_domain::plan::{Plan, PlanProgress};
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{Access, Accesses, ToolResultStatus};
     use caelumora_domain::work::Work;
@@ -1474,16 +1467,35 @@ mod tests {
         assert!(machine.state().turn(ThreadId::default()).is_none(), "taken over");
     }
 
+    /// Issue 688: an answer without a message - dropped by the emit processors, or a stream that
+    /// ended without one - ends the plain loop, and moves a plan on to its next step rather than
+    /// ending the turn.
     #[test]
-    fn a_stream_that_ends_without_an_answer_ends_the_turn() {
+    fn an_answer_without_a_message_ends_the_plain_loop_and_moves_a_plan_on() {
+        let silent = || StepEnd::Answered { message: None, admitted: Vec::new(), seen: Vec::new() };
         let (body, mut state) = under_way(ActorState::Planning);
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);
-        let moved = machine.step_ended(StepId::Turn, StepEnd::StreamEnded { seen: Vec::new() });
+        let moved = machine.step_ended(StepId::Turn, silent());
         assert_eq!(kinds(&moved), ["store", "tell []"]);
         let done = Some(Ending::Done { then: Landing::Awake });
         assert_eq!(machine.under_way().and_then(TurnState::ending), done, "not another call");
+
+        let (body, mut state) = under_way(ActorState::Planning);
+        let course = state.turn_mut(ThreadId::default()).and_then(TurnState::course_mut);
+        let words = |_: &Plan, _: PlanProgress| Ok(String::new());
+        let adopted =
+            course.expect("it answers").collected(&[proposing(&["first", "second"])], words);
+        adopted.expect("worded");
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        machine.step_ended(StepId::Turn, silent());
+        let turn = machine.under_way().expect("it goes on");
+        assert!(turn.ending().is_none(), "the turn goes on");
+        let at = turn.course().and_then(Course::plan).map(|(_, at)| at);
+        assert_eq!(at, Some(PlanProgress::Step(1)), "with the plan's next step");
     }
 
     /// The model's answer making `calls`, each of a tool of its name touching what its accesses

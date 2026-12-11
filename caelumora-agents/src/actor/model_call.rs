@@ -55,7 +55,8 @@ impl ModelCall {
     /// (`Turn::load_attachments`), and shows its partials as they stream. What the model produces
     /// is derived from what it is given along: classified as the turn is once it has seen it - its
     /// copy sees it -, its calls admitted so (issue 282). The turn sees it with the answer: a call
-    /// broken off raises no label. The stream ends at the first complete message.
+    /// broken off raises no label. The stream ends at the first complete message; one that ends
+    /// without any is an answer without a message.
     ///
     /// A message is "final" (shown to the user as the answer) exactly when it isn't part of
     /// executing an in-progress plan (`Turn::internal`: not yet at the final answer) -
@@ -119,7 +120,8 @@ impl ModelCall {
                 }
             }
         }
-        Ok(StepEnd::StreamEnded { seen })
+        // An answer without a message, as one the emit processors drop is (issue 688).
+        Ok(StepEnd::Answered { message: None, admitted: Vec::new(), seen })
     }
 
     /// A message as it leaves the agent, through the emit processors - a
@@ -420,8 +422,8 @@ mod tests {
     }
 
     /// Issue 686: a model call asks the model on its own - what it streams shown, its message the
-    /// agent's with its calls admitted, broken off as it is told, a stream that ends without an
-    /// answer told so.
+    /// agent's with its calls admitted, broken off as it is told, a stream that ends without a
+    /// message an answer without one.
     #[tokio::test]
     async fn a_model_call_shows_what_streams_and_brings_the_agents_message_its_calls_admitted() {
         let agent = AgentId::new();
@@ -450,7 +452,10 @@ mod tests {
 
         let unanswered = asking(agent, Arc::new(EndsUnanswered), Vec::new());
         let (end, _) = ran(&unanswered, agent, Vec::new(), future::pending()).await.unwrap();
-        assert!(matches!(end, StepEnd::StreamEnded { .. }), "its stream ended without an answer");
+        assert!(
+            matches!(end, StepEnd::Answered { message: None, .. }),
+            "its stream ended without a message: an answer without one"
+        );
     }
 
     /// Issue 557: what the emit processors make of the model's message is what the call brings -
