@@ -12,7 +12,6 @@ use caelumora_api::error::AttachmentError;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::{ActorDescription, ActorId, ActorState};
 use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
-use caelumora_domain::ask::Ask;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, Participant, ThreadId};
 use caelumora_domain::command::CommandDescription;
@@ -21,6 +20,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::confidentiality::{Place, Reading};
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::history::{HistoryEntry, HistoryField, HistoryPage, Reader, Takes};
+use caelumora_domain::inquiry::Inquiry;
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
 use caelumora_domain::query::Filter;
 use caelumora_domain::removal::Removal;
@@ -549,26 +549,26 @@ impl ChannelView {
 
     /// The asks the channel's agents wait for (issues 165, 172, 648), read from their turns as
     /// stored - the record they are put again from after a restart - for a viewer who takes part
-    /// in the channel as a user: the users answer, and are told of every ask as it is put -
+    /// in the channel as a user: the users answer, and are told of every inquiry as it is put -
     /// sensitive questions only if they are asked. None for any other viewer.
     ///
     /// # Errors
     /// `Failed` if an agent's state cannot be read.
-    pub async fn pending_asks(&self) -> ViewResult<Vec<Ask>> {
-        if !self.shows_asks() {
+    pub async fn pending_inquiries(&self) -> ViewResult<Vec<Inquiry>> {
+        if !self.shows_inquiries() {
             return Ok(Vec::new());
         }
         let mut pending = Vec::new();
         for participant in self.participants().await {
-            pending.extend(participant.pending_asks().await?);
+            pending.extend(participant.pending_inquiries().await?);
         }
         Ok(pending)
     }
 
-    /// Whether the viewer is shown the asks the channel's agents wait for: as a user who takes
+    /// Whether the viewer is shown the inquiries the channel's agents wait for: as a user who takes
     /// part in it - the users answer - and reads all of it. Who looks, not whose rights they have:
     /// an agent is never shown its owner's (issue 255).
-    fn shows_asks(&self) -> bool {
+    fn shows_inquiries(&self) -> bool {
         let viewer = self.views().viewer().context().caller_id;
         let takes_part = self
             .channel
@@ -662,7 +662,7 @@ impl ChannelView {
 
     /// What waits in the channel for the viewer (issue 594), if they are a user taking part in it
     /// while it runs: as their actor keeps it (`UserActor::waiting`). Such a viewer is shown the
-    /// asks pending (`shows_asks`): they take part - but for the moment between their
+    /// inquiries pending (`shows_inquiries`): they take part - but for the moment between their
     /// being let go and their actor's end -, and read the whole channel, since a user reads from no
     /// place (issue 603).
     fn waiting(&self) -> Option<Waiting> {
@@ -1093,19 +1093,21 @@ impl ParticipantView {
     ///
     /// # Errors
     /// `Failed` if the agent's state cannot be read.
-    async fn pending_asks(&self) -> ViewResult<Vec<Ask>> {
+    async fn pending_inquiries(&self) -> ViewResult<Vec<Inquiry>> {
         match self.state.agent() {
-            Some(agent) if !self.former => Ok(self.shown(agent.stored().await?.pending_asks())),
+            Some(agent) if !self.former => {
+                Ok(self.shown(agent.stored().await?.pending_inquiries()))
+            }
             _ => Ok(Vec::new()),
         }
     }
 
     /// Of `asks`, those the viewer is shown: sensitive questions only to those asked (issue
     /// 165) - in person, never to an agent of theirs.
-    fn shown(&self, asks: Vec<Ask>) -> Vec<Ask> {
+    fn shown(&self, inquiries: Vec<Inquiry>) -> Vec<Inquiry> {
         let viewer = self.views().viewer().context().caller_id;
-        let shown = |ask: &Ask| ask.shown_to().is_none_or(|asked| asked.contains(&viewer));
-        asks.into_iter().filter(shown).collect()
+        let shown = |inquiry: &Inquiry| inquiry.shown_to().is_none_or(|to| to.contains(&viewer));
+        inquiries.into_iter().filter(shown).collect()
     }
 
     /// What the participant saw in the channel (issue 41): its transcript,
@@ -1201,9 +1203,9 @@ impl ParticipantView {
     /// personality, its owner and a user's profile. What cannot be read is
     /// left out.
     pub async fn snapshot(&self, detail: Detail) -> ChannelParticipantSnapshot {
-        let mut wanted = detail & (Detail::USAGE | Detail::ASKS);
-        if self.former || !self.channel.shows_asks() {
-            wanted.remove(Detail::ASKS);
+        let mut wanted = detail & (Detail::USAGE | Detail::INQUIRIES);
+        if self.former || !self.channel.shows_inquiries() {
+            wanted.remove(Detail::INQUIRIES);
         }
         let state = match self.state.agent() {
             Some(agent) if !wanted.is_empty() => agent
@@ -1237,13 +1239,13 @@ impl ParticipantView {
         }
         let (personality, personality_kind) = personality.unzip();
         let mut usage = None;
-        let mut pending_asks = Vec::new();
+        let mut pending_inquiries = Vec::new();
         if let Some(state) = &state {
             if wanted.contains(Detail::USAGE) {
                 usage = state.used();
             }
-            if wanted.contains(Detail::ASKS) {
-                pending_asks = self.shown(state.pending_asks());
+            if wanted.contains(Detail::INQUIRIES) {
+                pending_inquiries = self.shown(state.pending_inquiries());
             }
         }
         // Where it takes part reads the history: shown where asked.
@@ -1271,7 +1273,7 @@ impl ParticipantView {
             state: self.state(),
             commands: self.commands().await,
             usage,
-            pending_asks,
+            pending_inquiries,
             left: self.left.clone(),
             introduction,
             personality,
@@ -1320,8 +1322,8 @@ mod tests {
     async fn a_channel_tells_a_user_what_waits_for_them_there() {
         use caelumora_domain::actor::{ActorEvent, Envelope};
         use caelumora_domain::approval::ApproverId;
-        use caelumora_domain::ask::testing::make_approval_ask;
-        use caelumora_domain::ask::testing::make_question_ask;
+        use caelumora_domain::inquiry::testing::make_asked_approval;
+        use caelumora_domain::inquiry::testing::make_asked_questions;
         use caelumora_domain::snapshot::Waiting;
         let kernel = owned_kernel(Default::default());
         let (session_loop, owner, other) = running_session_of_a_user(&kernel).await;
@@ -1330,12 +1332,12 @@ mod tests {
         let actor = channel.user_actor(user).expect("the owner's actor runs");
         let agent = AgentId::new();
         let approver = ActorId::Approver(ApproverId::new());
-        let approval = Ask::Approval(make_approval_ask(session, channel.id(), agent));
+        let approval = Inquiry::Approval(make_asked_approval(session, channel.id(), agent));
         let questions =
-            Ask::Questions(make_question_ask(session, channel.id(), agent, owner.caller_id));
+            Inquiry::Questions(make_asked_questions(session, channel.id(), agent, owner.caller_id));
         for (sender, event) in [
-            (approver, ActorEvent::AskPut { ask: approval, to: None }),
-            (ActorId::Agent(agent), ActorEvent::AskPut { ask: questions, to: None }),
+            (approver, ActorEvent::InquiryPut { inquiry: approval, to: None }),
+            (ActorId::Agent(agent), ActorEvent::InquiryPut { inquiry: questions, to: None }),
         ] {
             let context = EventContext { sender_id: sender, ..channel.event_context() };
             actor.take_in_as_routed(Envelope::new(context, event)).await;
@@ -1936,8 +1938,8 @@ mod tests {
         kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
 
         let main = kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();
-        let pending = main.pending_asks().await.unwrap();
-        let [Ask::Approval(asked)] = pending.as_slice() else {
+        let pending = main.pending_inquiries().await.unwrap();
+        let [Inquiry::Approval(asked)] = pending.as_slice() else {
             panic!("only the call that waits, for an approval: {pending:?}")
         };
         assert_eq!(
@@ -2145,10 +2147,10 @@ mod tests {
             context_tokens: 1050,
         };
         let details = |participant: &ChannelParticipantSnapshot| {
-            (participant.usage, participant.pending_asks.len())
+            (participant.usage, participant.pending_inquiries.len())
         };
 
-        let all = main.snapshot(Detail::PARTICIPANTS | Detail::USAGE | Detail::ASKS).await;
+        let all = main.snapshot(Detail::PARTICIPANTS | Detail::USAGE | Detail::INQUIRIES).await;
         let [user, agent] = all.participants.as_slice() else {
             panic!("two participants: {all:?}")
         };

@@ -571,9 +571,9 @@ mod tests {
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::Approval;
-    use caelumora_domain::ask::{Ask, Asked};
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::history::Audience;
+    use caelumora_domain::inquiry::{Asked, Inquiry};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
     use caelumora_domain::tool::testing::make_tool_call;
@@ -1783,8 +1783,8 @@ mod tests {
                 ),
                 (
                     agents[0],
-                    ActorEvent::AskPut {
-                        ask: Ask::Approval(Asked {
+                    ActorEvent::InquiryPut {
+                        inquiry: Inquiry::Approval(Asked {
                             id: Default::default(),
                             session_id: Default::default(),
                             channel_id: Default::default(),

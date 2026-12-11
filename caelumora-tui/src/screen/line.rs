@@ -14,7 +14,7 @@ use crate::printed::{Printed, Said, Saying, Sender};
 use crate::typeable::Typeable;
 use async_trait::async_trait;
 use caelumora_domain::approval::Approval;
-use caelumora_domain::ask::Asked;
+use caelumora_domain::inquiry::Asked;
 use caelumora_domain::question::Questions;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use rustyline::completion::Completer;
@@ -333,13 +333,13 @@ mod tests {
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::{Approval, ArgumentMatcher, ToolMatcher};
-    use caelumora_domain::ask::testing::make_approval_ask;
-    use caelumora_domain::ask::testing::make_question_ask;
-    use caelumora_domain::ask::Asked;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::command::ParameterKind;
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::content::ContentRef;
+    use caelumora_domain::inquiry::testing::make_asked_approval;
+    use caelumora_domain::inquiry::testing::make_asked_questions;
+    use caelumora_domain::inquiry::Asked;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolResultStatus, ToolVisibility};
@@ -425,7 +425,7 @@ mod tests {
     #[test]
     fn questions_are_written_with_how_to_answer_them_if_put_to_the_user() {
         let me = ActorId::User(UserId::new());
-        let asked = make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let asked = make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
         let id = asked.id.0;
         let questions = |asked: &Asked<Questions>, put_to_user| {
             lines_of(&Printed::Questions { asked: Box::new(asked.clone()), put_to_user })
@@ -545,7 +545,8 @@ mod tests {
     #[test]
     fn what_is_asked_is_written_with_its_choices_numbered() {
         let me = ActorId::User(UserId::new());
-        let questions = make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let questions =
+            make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
         let asked = asked_lines(&Asking::questions(questions));
         assert_eq!(asked, ["1. Name: Who?", "Type your answer, or '-' to decline it."]);
     }
@@ -554,7 +555,7 @@ mod tests {
     /// its tool suggests them, in the channel or the session -, and no.
     #[test]
     fn an_approval_is_asked_with_the_calls_alike_in_words() {
-        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
         let shell = ArgumentMatcher::Shell { shell: vec!["ls".to_string()] };
         let arguments = [("command".to_string(), shell)].into_iter().collect();
         let matcher = ToolMatcher { tool: "run_command".to_string(), arguments };
@@ -578,7 +579,7 @@ mod tests {
     /// The calls alike are told on one line, shortened, whatever an argument they compare holds.
     #[test]
     fn the_calls_alike_are_told_on_one_line() {
-        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
         let content = ArgumentMatcher::Equals { equals: format!("a\nb{}", "c".repeat(500)) };
         let arguments = [("content".to_string(), content)].into_iter().collect();
         let matcher = ToolMatcher { tool: "write_file".to_string(), arguments };

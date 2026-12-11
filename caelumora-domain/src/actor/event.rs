@@ -6,11 +6,11 @@
 use super::{ActorId, ActorState};
 use crate::agent::RetryRefused;
 use crate::approval::{ApprovalStatus, ApprovalVerdict};
-use crate::ask::{Answer, Ask, AskId};
 use crate::chain::Position;
 use crate::channel::{ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
 use crate::digest::Digest;
+use crate::inquiry::{Answer, Inquiry, InquiryId};
 use crate::message::{Message, MessageId};
 use crate::turn::GivenUpReason;
 use crate::work::TurnId;
@@ -25,35 +25,35 @@ pub enum ActorEvent {
     /// approvers for an approval, the users for questions, those asked alone if they are
     /// sensitive -, and by an approver to the users - to `to` alone where it names one, a user who
     /// joined while the approval waited (issue 603).
-    AskPut {
-        ask: Ask,
+    InquiryPut {
+        inquiry: Inquiry,
         to: Option<ActorId>,
     },
-    /// A person's answer to the ask `id`, to who decides it (`Answer`): an approval's to the
-    /// approvers, which hold the ask - whether the person may approve its calls they tell as they
-    /// count the answer, from the agent the ask they hold names, and an answer they do not count
-    /// they refuse (`EventRefused`) -; answers to questions to the agent that asked alone, which
-    /// takes only one of those asked. Who answered is the envelope's sender.
-    AskAnswered {
-        id: AskId,
+    /// A person's answer to the inquiry `id`, to who decides it (`Answer`): an approval's to the
+    /// approvers, which hold the inquiry - whether the person may approve its calls they tell as
+    /// they count the answer, from the agent the inquiry they hold names, and an answer they do not
+    /// count they refuse (`EventRefused`) -; answers to questions to the agent that asked alone,
+    /// which takes only one of those asked. Who answered is the envelope's sender.
+    InquiryAnswered {
+        id: InquiryId,
         answer: Answer,
     },
     /// The approver's decision on an approval, to the users and the agent that asked.
-    AskDecided {
+    InquiryDecided {
         verdict: ApprovalVerdict,
         status: ApprovalStatus,
     },
     /// The agent no longer waits for the decision on its approval `id`: the turn that made the call
     /// ended first (issue 148). Sent to the approvers, which take it only from the agent that
     /// asked, forget the approval and close it for the users.
-    AskWithdrawn {
-        id: AskId,
+    InquiryWithdrawn {
+        id: InquiryId,
     },
-    /// Who decides the ask `id` ends it for those it was shown to - `shown_to`, or every user -,
+    /// Who decides the inquiry `id` ends it for those it was shown to (`shown_to`, or every user),
     /// so that their frontends no longer offer to answer: the agent its questions, answered or
     /// declined or its turn ended; an approver an approval withdrawn.
-    AskClosed {
-        id: AskId,
+    InquiryClosed {
+        id: InquiryId,
         shown_to: Option<Vec<ActorId>>,
     },
     /// Asks its receiver to respond to the event whose context it carries
@@ -483,7 +483,7 @@ pub enum SentBy {
     /// actor did not take - and every kind not named for another (`ActorEvent::sent_by` names
     /// each).
     Anyone,
-    /// A person: a command asked of an agent, a nudge, an answer to an ask.
+    /// A person: a command asked of an agent, a nudge, an answer to an inquiry.
     User,
     /// An actor that answers in turns of its own: the steps and the end of its turn, a command it
     /// begins or fails, what it was given, a compaction of its context. Whether it does is the
@@ -612,15 +612,15 @@ impl ActorEvent {
         }
     }
 
-    /// Whether a call waits for it (issue 557): an ask, from its putting to its end - what a
+    /// Whether a call waits for it (issue 557): an inquiry, from its putting to its end - what a
     /// frontend shows of a thread other than the one it shows (`Envelope::is_shown_in_line`).
     pub fn is_waited_for(&self) -> bool {
         match self {
-            ActorEvent::AskPut { .. }
-            | ActorEvent::AskAnswered { .. }
-            | ActorEvent::AskDecided { .. }
-            | ActorEvent::AskWithdrawn { .. }
-            | ActorEvent::AskClosed { .. } => true,
+            ActorEvent::InquiryPut { .. }
+            | ActorEvent::InquiryAnswered { .. }
+            | ActorEvent::InquiryDecided { .. }
+            | ActorEvent::InquiryWithdrawn { .. }
+            | ActorEvent::InquiryClosed { .. } => true,
             ActorEvent::PartialMessageGenerated(_)
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::StateChanged(_)
@@ -682,11 +682,11 @@ impl ActorEvent {
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::WakeupRequested
             | ActorEvent::NudgeRequested { .. } => true,
-            ActorEvent::AskPut { .. }
-            | ActorEvent::AskAnswered { .. }
-            | ActorEvent::AskDecided { .. }
-            | ActorEvent::AskWithdrawn { .. }
-            | ActorEvent::AskClosed { .. }
+            ActorEvent::InquiryPut { .. }
+            | ActorEvent::InquiryAnswered { .. }
+            | ActorEvent::InquiryDecided { .. }
+            | ActorEvent::InquiryWithdrawn { .. }
+            | ActorEvent::InquiryClosed { .. }
             | ActorEvent::ResponseRequested { .. }
             | ActorEvent::CompleteMessageGenerated(_)
             | ActorEvent::TurnFinished { .. }
@@ -792,18 +792,18 @@ impl ActorEvent {
             | ActorEvent::TurnFinished { .. }
             | ActorEvent::TurnGivenUp { .. }
             | ActorEvent::MessageGiven { .. } => SentBy::Turns,
-            // A command for an agent (issue 269), a nudge (issue 278), an answer to an ask (issues
-            // 165, 419): asks are answered by persons (issue 649).
+            // A command for an agent (issue 269), a nudge (issue 278), an answer to an inquiry
+            // (issues 165, 419): asks are answered by persons (issue 649).
             ActorEvent::CommandRequested { .. }
             | ActorEvent::NudgeRequested { .. }
-            | ActorEvent::AskAnswered { .. } => SentBy::User,
-            ActorEvent::AskDecided { .. } => SentBy::Approver,
+            | ActorEvent::InquiryAnswered { .. } => SentBy::User,
+            ActorEvent::InquiryDecided { .. } => SentBy::Approver,
             // Something given to read by a thread's delegate (issue 557).
             ActorEvent::GivenToRead { .. } => SentBy::Delegate,
             // Every kind named here, each decided for: a new kind decides too.
-            ActorEvent::AskPut { .. }
-            | ActorEvent::AskWithdrawn { .. }
-            | ActorEvent::AskClosed { .. }
+            ActorEvent::InquiryPut { .. }
+            | ActorEvent::InquiryWithdrawn { .. }
+            | ActorEvent::InquiryClosed { .. }
             | ActorEvent::ResponseStarted { .. }
             | ActorEvent::StateChanged(_)
             | ActorEvent::PartialMessageGenerated(_)
@@ -835,11 +835,11 @@ impl ActorEvent {
     /// message content.
     pub fn kind(&self) -> &'static str {
         match self {
-            ActorEvent::AskPut { .. } => "AskPut",
-            ActorEvent::AskAnswered { .. } => "AskAnswered",
-            ActorEvent::AskDecided { .. } => "AskDecided",
-            ActorEvent::AskWithdrawn { .. } => "AskWithdrawn",
-            ActorEvent::AskClosed { .. } => "AskClosed",
+            ActorEvent::InquiryPut { .. } => "InquiryPut",
+            ActorEvent::InquiryAnswered { .. } => "InquiryAnswered",
+            ActorEvent::InquiryDecided { .. } => "InquiryDecided",
+            ActorEvent::InquiryWithdrawn { .. } => "InquiryWithdrawn",
+            ActorEvent::InquiryClosed { .. } => "InquiryClosed",
             ActorEvent::ResponseRequested { .. } => "ResponseRequested",
             ActorEvent::ResponseStarted { .. } => "ResponseStarted",
             ActorEvent::StateChanged(_) => "StateChanged",
@@ -998,7 +998,7 @@ mod tests {
             (ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }, SentBy::Channel),
             (ActorEvent::CompleteMessageGenerated(said.clone()), SentBy::Anyone),
             (ActorEvent::NudgeRequested { participant: agent }, SentBy::User),
-            (ActorEvent::AskAnswered { id: AskId::new(), answer: declined }, SentBy::User),
+            (ActorEvent::InquiryAnswered { id: InquiryId::new(), answer: declined }, SentBy::User),
             (ActorEvent::MessageGiven { message: said.clone() }, SentBy::Turns),
             (ActorEvent::GivenToRead { recipient: agent, message: said }, SentBy::Delegate),
         ];

@@ -640,11 +640,11 @@ mod tests {
     use crate::under_way::UnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::ask::testing::make_approval_ask;
-    use caelumora_domain::ask::testing::make_question_ask;
-    use caelumora_domain::ask::Asked;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::command::ParameterKind;
+    use caelumora_domain::inquiry::testing::make_asked_approval;
+    use caelumora_domain::inquiry::testing::make_asked_questions;
+    use caelumora_domain::inquiry::Asked;
     use caelumora_domain::question::testing::make_questions;
     use caelumora_domain::question::{Choice, Question, Questions};
     use caelumora_domain::session::SessionId;
@@ -973,7 +973,7 @@ mod tests {
 
     /// An approval waiting for the user.
     fn approval() -> Asking {
-        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
         let tool_call = ToolCall { description: Some("Run ls".to_string()), ..approval.tool_call };
         Asking::Approval(Asked { tool_call, ..approval })
     }
@@ -1017,7 +1017,7 @@ mod tests {
     /// recommended.
     fn several(labels: &[&str]) -> Asking {
         let me = ActorId::User(UserId::new());
-        let asked = make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let asked = make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
         let choice = |label: &&str| Choice {
             label: label.to_string(),
             description: None,

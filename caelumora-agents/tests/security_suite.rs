@@ -49,7 +49,6 @@ use caelumora_domain::approval::{
     Approval, ApprovalDecision, ApprovalRule, ApprovalRuleId, ApprovalStatus, ArgumentMatcher,
     Reach, RuleDecision, ToolMatcher,
 };
-use caelumora_domain::ask::{Answer, Ask, AskId, Asked};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, HistoryAccess};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
@@ -58,6 +57,7 @@ use caelumora_domain::confidentiality::{Classification, Confidentiality, Visibil
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::external_agent::{ConversationId, TaskId};
 use caelumora_domain::group::GroupId;
+use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::query::Query;
@@ -1618,8 +1618,8 @@ async fn with_a_call_asking_whom(
         .send_message(None, Some("@helper ask".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    let ActorEvent::AskPut { ask: Ask::Questions(asked), to: None } =
-        shown(&mut watch, "AskPut").await
+    let ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), to: None } =
+        shown(&mut watch, "InquiryPut").await
     else {
         unreachable!("questions put")
     };
@@ -1633,15 +1633,15 @@ async fn questions_shown(
     session: SessionId,
     main: ChannelId,
     user: UserId,
-) -> Vec<AskId> {
+) -> Vec<InquiryId> {
     use caelumora_domain::snapshot::Detail;
     let view =
         world.kernel.views(Viewer::new(World::as_user(user))).channel(session, main).await.unwrap();
-    view.snapshot(Detail::PARTICIPANTS | Detail::ASKS)
+    view.snapshot(Detail::PARTICIPANTS | Detail::INQUIRIES)
         .await
         .participants
         .into_iter()
-        .flat_map(|m| m.pending_asks)
+        .flat_map(|m| m.pending_inquiries)
         .map(|q| q.id())
         .collect()
 }
@@ -1731,7 +1731,10 @@ async fn sensitive_questions_reach_only_whom_they_are_put_to() {
     time::sleep(Duration::from_millis(200)).await;
     while let Ok(Some(envelope)) = his.try_recv() {
         assert!(
-            !matches!(envelope.event, ActorEvent::AskPut { .. } | ActorEvent::AskClosed { .. }),
+            !matches!(
+                envelope.event,
+                ActorEvent::InquiryPut { .. } | ActorEvent::InquiryClosed { .. }
+            ),
             "nothing of them reaches him: {}",
             envelope.event.kind()
         );
@@ -1809,21 +1812,24 @@ async fn ask_helper(world: &World, main: &ChannelLoop, user: UserId) -> Outcome 
             let envelope = watch.recv().await.expect("the channel runs");
             let from_approver = matches!(envelope.context.sender_id, ActorId::Approver(_));
             match envelope.event {
-                ActorEvent::AskPut { ask: Ask::Approval(approval), .. } if from_approver => {
-                    asked.approval = Some(approval)
-                }
-                ActorEvent::AskAnswered { answer: Answer::Approval { decision, .. }, .. }
-                    if envelope.context.sender_id == ActorId::User(user) =>
-                {
-                    asked.by_rule = decision.by_rule;
-                }
-                ActorEvent::AskDecided { verdict: decided, status: ApprovalStatus::Approved }
+                ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. }
                     if from_approver =>
                 {
+                    asked.approval = Some(approval)
+                }
+                ActorEvent::InquiryAnswered {
+                    answer: Answer::Approval { decision, .. }, ..
+                } if envelope.context.sender_id == ActorId::User(user) => {
+                    asked.by_rule = decision.by_rule;
+                }
+                ActorEvent::InquiryDecided {
+                    verdict: decided,
+                    status: ApprovalStatus::Approved,
+                } if from_approver => {
                     (asked.approved, asked.decided_by) = (Some(true), decided.decisions);
                     break;
                 }
-                ActorEvent::AskDecided { verdict: decided, status: ApprovalStatus::Denied }
+                ActorEvent::InquiryDecided { verdict: decided, status: ApprovalStatus::Denied }
                     if from_approver =>
                 {
                     (asked.approved, asked.decided_by) = (Some(false), decided.decisions);
@@ -2185,7 +2191,7 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
         .expect("sent");
     let approval = time::timeout(Duration::from_secs(5), async {
         loop {
-            if let ActorEvent::AskPut { ask: Ask::Approval(approval), .. } =
+            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
                 watch.recv().await.expect("the channel runs").event
             {
                 break approval;
@@ -2239,7 +2245,7 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
             };
             assert_eq!(
                 (refused.as_str(), reason),
-                ("AskAnswered", Rejection::Forbidden),
+                ("InquiryAnswered", Rejection::Forbidden),
                 "his answer is refused by the approver, and he is told"
             );
             main.user_actor(world.alice)
@@ -2255,11 +2261,11 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
                         continue;
                     }
                     match envelope.event {
-                        ActorEvent::AskDecided {
+                        ActorEvent::InquiryDecided {
                             verdict: decided,
                             status: ApprovalStatus::Approved,
                         } if decided.id == approval.id => break decided.decisions,
-                        ActorEvent::AskDecided {
+                        ActorEvent::InquiryDecided {
                             verdict: decided,
                             status: ApprovalStatus::Denied,
                         } if decided.id == approval.id => {

@@ -1,13 +1,14 @@
-//! A tool call that waits for people (issue 648): put to them as an `Ask` - for their approval
+//! A tool call that waits for people (issue 648): put to them as an `Inquiry` - for their approval
 //! before it runs, or for their answers to the questions its tool asks - and answered by them
 //! (`Answer`).
 //!
-//! An ask has one lifecycle, whatever it waits for: an agent puts it, people answer it, and who
+//! An inquiry has one lifecycle, whatever it waits for: an agent puts it, people answer it, and who
 //! decides it ends it. Who that is is its kind's: an approval the channel's approver, by its
 //! strategy over who may approve, by its decision or by closing it once its agent no longer waits;
 //! questions the agent that asked, by the first answer that counts, closing them as they are
-//! answered or declined. The turn whose call waits is the record of every ask
-//! (`TurnState::pending_asks`): an agent that resumes it puts its asks again, under the same ids.
+//! answered or declined. The turn whose call waits is the record of every inquiry
+//! (`TurnState::pending_inquiries`): an agent that resumes it puts its inquiries again, under the
+//! same ids.
 
 use crate::actor::ActorId;
 use crate::agent::AgentId;
@@ -19,13 +20,13 @@ use crate::tool::ToolCall;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-define_id!(AskId);
+define_id!(InquiryId);
 
 /// A tool call an agent waits for, as it is put to people: for their approval before it runs, or
 /// for their answers to the questions its tool asks - and so who decides it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Ask {
+pub enum Inquiry {
     /// Whether it may run (issue 13): decided by the channel's approver, by its strategy over who
     /// may approve.
     Approval(Asked<Approval>),
@@ -38,9 +39,9 @@ pub enum Ask {
 /// itself - with how its tool describes it (`ToolCall::description`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Asked<K> {
-    /// The ask's, from the agent's request to its end - not the model's call id, which some
+    /// The inquiry's, from the agent's request to its end - not the model's call id, which some
     /// backends repeat.
-    pub id: AskId,
+    pub id: InquiryId,
     pub session_id: SessionId,
     pub channel_id: ChannelId,
     /// The thread of the turn whose call waits (issue 595).
@@ -51,12 +52,12 @@ pub struct Asked<K> {
     pub asks: K,
 }
 
-impl Ask {
+impl Inquiry {
     /// Its id, whatever it waits for.
-    pub fn id(&self) -> AskId {
+    pub fn id(&self) -> InquiryId {
         match self {
-            Ask::Approval(asked) => asked.id,
-            Ask::Questions(asked) => asked.id,
+            Inquiry::Approval(asked) => asked.id,
+            Inquiry::Questions(asked) => asked.id,
         }
     }
 
@@ -64,8 +65,8 @@ impl Ask {
     /// sensitive questions.
     pub fn shown_to(&self) -> Option<Vec<ActorId>> {
         match self {
-            Ask::Approval(_) => None,
-            Ask::Questions(asked) => asked.asks.shown_to(),
+            Inquiry::Approval(_) => None,
+            Inquiry::Questions(asked) => asked.asks.shown_to(),
         }
     }
 
@@ -73,18 +74,18 @@ impl Ask {
     /// count, as it counts an answer -, questions those they are put to (`Questions::is_asked`).
     pub fn is_asked(&self, viewer: ActorId) -> bool {
         match self {
-            Ask::Approval(_) => true,
-            Ask::Questions(asked) => asked.asks.is_asked(viewer),
+            Inquiry::Approval(_) => true,
+            Inquiry::Questions(asked) => asked.asks.is_asked(viewer),
         }
     }
 }
 
-/// A person's answer to an ask, as their actor sends it, and so whom it goes to: who decides the
-/// ask.
+/// A person's answer to an inquiry, as their actor sends it, and so whom it goes to: who decides
+/// the inquiry.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
-    /// To an approval, for the approvers, which hold the ask - which agent asked they tell from
+    /// To an approval, for the approvers, which hold the inquiry - which agent asked they tell from
     /// it, never from the answer (issue 567): whether they approve, and their part alone (issue
     /// 419) - who, named as then, the rule of theirs that answered if one did, and when -, set by
     /// their actor.
@@ -132,7 +133,7 @@ impl fmt::Debug for Answer {
 /// Asks for the tests of this crate and of others.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
-    use super::{AskId, Asked};
+    use super::{Asked, InquiryId};
     use crate::actor::ActorId;
     use crate::agent::AgentId;
     use crate::approval::Approval;
@@ -145,13 +146,13 @@ pub mod testing {
 
     /// What agent `agent_id` asks to be approved in the line of channel `channel_id` of session
     /// `session_id`: a call of `test_tool`, described so, without a matcher suggested.
-    pub fn make_approval_ask(
+    pub fn make_asked_approval(
         session_id: SessionId,
         channel_id: ChannelId,
         agent_id: AgentId,
     ) -> Asked<Approval> {
         Asked {
-            id: AskId::new(),
+            id: InquiryId::new(),
             session_id,
             channel_id,
             thread_id: ThreadId::line(channel_id),
@@ -166,14 +167,14 @@ pub mod testing {
 
     /// What agent `agent_id` asks in the line of channel `channel_id` of session `session_id` by a
     /// call of `ask`: one question without choices, put to `addressee`.
-    pub fn make_question_ask(
+    pub fn make_asked_questions(
         session_id: SessionId,
         channel_id: ChannelId,
         agent_id: AgentId,
         addressee: ActorId,
     ) -> Asked<Questions> {
         Asked {
-            id: AskId::new(),
+            id: InquiryId::new(),
             session_id,
             channel_id,
             thread_id: ThreadId::line(channel_id),
@@ -186,8 +187,8 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{make_approval_ask, make_question_ask};
-    use super::{Ask, Asked};
+    use super::testing::{make_asked_approval, make_asked_questions};
+    use super::{Asked, Inquiry};
     use crate::actor::ActorId;
     use crate::agent::AgentId;
     use crate::approval::Approval;
@@ -197,25 +198,28 @@ mod tests {
 
     #[test]
     fn an_approval_asks_everyone_and_is_shown_to_everyone() {
-        let ask =
-            Ask::Approval(make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new()));
-        assert!(ask.is_asked(ActorId::User(UserId::new())), "anyone is asked an approval");
-        assert_eq!(ask.shown_to(), None, "an approval is shown to every user");
+        let inquiry = Inquiry::Approval(make_asked_approval(
+            SessionId::new(),
+            ChannelId::new(),
+            AgentId::new(),
+        ));
+        assert!(inquiry.is_asked(ActorId::User(UserId::new())), "anyone is asked an approval");
+        assert_eq!(inquiry.shown_to(), None, "an approval is shown to every user");
     }
 
     #[test]
     fn an_ask_is_written_under_its_kind_with_what_it_asks_beside_the_call() {
-        let plain = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
+        let plain = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
         let explicit = Approval { explicit: true, suggested: None };
-        let ask = Ask::Approval(Asked { asks: explicit, ..plain.clone() });
-        let json = serde_json::to_value(&ask).unwrap();
-        assert_eq!(json["approval"]["id"], serde_json::json!(ask.id()), "{json}");
+        let inquiry = Inquiry::Approval(Asked { asks: explicit, ..plain.clone() });
+        let json = serde_json::to_value(&inquiry).unwrap();
+        assert_eq!(json["approval"]["id"], serde_json::json!(inquiry.id()), "{json}");
         assert_eq!(json["approval"]["explicit"], true, "beside the call: {json}");
-        assert_eq!(serde_json::from_value::<Ask>(json).unwrap(), ask);
-        let json = serde_json::to_value(Ask::Approval(plain.clone())).unwrap();
+        assert_eq!(serde_json::from_value::<Inquiry>(json).unwrap(), inquiry);
+        let json = serde_json::to_value(Inquiry::Approval(plain.clone())).unwrap();
         assert!(json["approval"].get("explicit").is_none(), "nothing written of a plain one");
-        let read = serde_json::from_value::<Ask>(json).unwrap();
-        assert_eq!(read, Ask::Approval(plain), "and nothing written is read as plain");
+        let read = serde_json::from_value::<Inquiry>(json).unwrap();
+        assert_eq!(read, Inquiry::Approval(plain), "and nothing written is read as plain");
     }
 
     #[test]
@@ -223,18 +227,22 @@ mod tests {
         let alice = ActorId::User(UserId::new());
         let bob = ActorId::User(UserId::new());
         let mut asked =
-            make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), alice);
-        let ask = Ask::Questions(asked.clone());
-        assert!(ask.is_asked(alice), "the questions are put to alice");
-        assert!(!ask.is_asked(bob), "they are not put to bob");
-        assert_eq!(ask.shown_to(), None, "questions not sensitive are shown to every user");
+            make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), alice);
+        let inquiry = Inquiry::Questions(asked.clone());
+        assert!(inquiry.is_asked(alice), "the questions are put to alice");
+        assert!(!inquiry.is_asked(bob), "they are not put to bob");
+        assert_eq!(inquiry.shown_to(), None, "questions not sensitive are shown to every user");
         asked.asks.sensitive = true;
-        let sensitive = Ask::Questions(asked);
+        let sensitive = Inquiry::Questions(asked);
         assert_eq!(sensitive.shown_to(), Some(vec![alice]), "sensitive ones to those asked alone");
         let json = serde_json::to_value(&sensitive).unwrap();
         assert_eq!(json["questions"]["id"], serde_json::json!(sensitive.id()), "{json}");
         assert!(json["questions"]["questions"].is_array(), "beside the call: {json}");
         assert_eq!(json["questions"]["sensitive"], true, "{json}");
-        assert_eq!(serde_json::from_value::<Ask>(json).unwrap(), sensitive, "read back as written");
+        assert_eq!(
+            serde_json::from_value::<Inquiry>(json).unwrap(),
+            sensitive,
+            "read back as written"
+        );
     }
 }

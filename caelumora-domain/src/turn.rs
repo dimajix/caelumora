@@ -10,10 +10,10 @@
 
 use crate::actor::{ActorId, ActorState, EventContext};
 use crate::agent::AgentId;
-use crate::ask::{Ask, AskId, Asked};
 use crate::confidentiality::Classification;
 use crate::content::ContentRef;
 use crate::course::{Course, Ending, ToolStep, TurnKind};
+use crate::inquiry::{Asked, Inquiry, InquiryId};
 use crate::message::Message;
 use crate::prompt_catalogue::KERNEL;
 use crate::tool::{ToolCallState, ToolCallStatus};
@@ -256,13 +256,13 @@ impl TurnState {
         self.course_mut()?.tool_step_mut()
     }
 
-    /// The asks of the calls of the current step that still wait for people (issue 648) - for
+    /// The inquiries of the calls of the current step that still wait for people (issue 648) - for
     /// a decision whether they may run, or for the answers to their questions -, as the turn puts
     /// them: the same ids every time, in the name of the agent the turn's context is sent by. The
-    /// turn is their record (issues 165, 172): the asks are put again from it when the turn
+    /// turn is their record (issues 165, 172): the inquiries are put again from it when the turn
     /// resumes, and a client is shown them from it. None for a turn whose context is sent by no
     /// agent.
-    pub fn pending_asks(&self) -> Vec<Ask> {
+    pub fn pending_inquiries(&self) -> Vec<Inquiry> {
         let ActorId::Agent(agent) = self.work.event_context.sender_id else { return Vec::new() };
         let calls = self.tool_step().map(|step| step.calls.as_slice()).unwrap_or_default();
         let context = &self.work.event_context;
@@ -270,10 +270,10 @@ impl TurnState {
             .iter()
             .filter_map(|c| match &c.status {
                 ToolCallStatus::WaitingApproval { id, approval, .. } => {
-                    Some(Ask::Approval(asked(context, agent, *id, c, approval.clone())))
+                    Some(Inquiry::Approval(asked(context, agent, *id, c, approval.clone())))
                 }
                 ToolCallStatus::WaitingAnswers { id, questions } => {
-                    Some(Ask::Questions(asked(context, agent, *id, c, questions.clone())))
+                    Some(Inquiry::Questions(asked(context, agent, *id, c, questions.clone())))
                 }
                 _ => None,
             })
@@ -286,7 +286,7 @@ impl TurnState {
 fn asked<K>(
     context: &EventContext,
     agent_id: AgentId,
-    id: AskId,
+    id: InquiryId,
     call: &ToolCallState,
     asks: K,
 ) -> Asked<K> {

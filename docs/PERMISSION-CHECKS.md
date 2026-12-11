@@ -191,8 +191,8 @@ permission first, then the flow of what it carries.
 | `NudgeRequested` | form only: from a user, naming someone taking part in the thread it is sent in (issue 602) | `Invalid` |
 | `MessageGiven` | from an actor with turns of its own (`SentBy::Turns`, as `Actor::turns` tells); what it was given may flow into the channel (`require_publish`, E,2) | `Invalid`, `ClassificationRefused` |
 | `GivenToRead` (issue 557) | from the delegate of a thread opened, as the thread's delegation says: into it the open brief to its recipient, back where the thread was opened what came of the open brief, of the recipient to the giver; in the delegating chain's name; to whom runs in that thread; a text, without attachments, tool calls or results (structural); the flow of the message as for a message said (E,2) | `Invalid`, `ClassificationRefused` |
-| `AskAnswered` | from a user (structural, issue 649); to questions `AnswerChannel` (E,1), whether its sender was asked is the agent's; to an approval, saying their own part alone (`decision`, issue 419, structural), which agent asked and `ApproveAgent` are the approver's (issue 567) | `Invalid`, `Forbidden` |
-| `AskDecided` | from an approver alone (structural) | `Invalid` |
+| `InquiryAnswered` | from a user (structural, issue 649); to questions `AnswerChannel` (E,1), whether its sender was asked is the agent's; to an approval, saying their own part alone (`decision`, issue 419, structural), which agent asked and `ApproveAgent` are the approver's (issue 567) | `Invalid`, `Forbidden` |
+| `InquiryDecided` | from an approver alone (structural) | `Invalid` |
 | `EventRefused` | to someone else taking part (structural, issue 567) | `Invalid` |
 | everything else | nothing beyond its sender | - |
 

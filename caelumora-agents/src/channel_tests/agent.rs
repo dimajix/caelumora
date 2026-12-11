@@ -15,14 +15,14 @@ use caelumora_domain::agent::{
     AgentChannelState, AgentId, HearsDuringTurn, HearsFrom, RetryRefused,
 };
 use caelumora_domain::approval::{Approval, ApprovalStatus, ApprovalStrategy};
-use caelumora_domain::ask::AskId;
-use caelumora_domain::ask::{Ask, Asked};
 use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::course::{ToolStep, MAX_MODEL_CALLS};
 use caelumora_domain::history::{HistoryEntry, Reader, Takes, EVERY_POSITION};
+use caelumora_domain::inquiry::InquiryId;
+use caelumora_domain::inquiry::{Asked, Inquiry};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
 use caelumora_domain::session::testing::make_session;
@@ -989,7 +989,7 @@ async fn an_agent_taken_in_again_while_waiting_for_approval_withdraws_the_reques
             let entries = entries.unwrap();
             if entries
                 .iter()
-                .any(|node| matches!(node.entry.entry, HistoryEntry::AskWithdrawn { .. }))
+                .any(|node| matches!(node.entry.entry, HistoryEntry::InquiryWithdrawn { .. }))
             {
                 break;
             }
@@ -2167,7 +2167,7 @@ async fn a_plan_runs_its_steps_as_intermediate_messages_and_ends_with_the_final_
     let final_messages = time::timeout(Duration::from_secs(5), async {
         loop {
             let envelope = events.recv().await.expect("the channel is running");
-            assert!(!matches!(envelope.event, ActorEvent::AskPut { .. }), "nobody is asked");
+            assert!(!matches!(envelope.event, ActorEvent::InquiryPut { .. }), "nobody is asked");
             if envelope.context.sender_id != ActorId::Agent(agent) {
                 continue;
             }
@@ -2968,12 +2968,12 @@ async fn a_cancel_ends_a_turn_waiting_for_approval_at_once() {
         loop {
             let envelope = events.recv().await.expect("the channel is running");
             match envelope.event {
-                ActorEvent::AskPut { ask: Ask::Approval(approval), .. }
+                ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. }
                     if matches!(envelope.context.sender_id, ActorId::Approver(_)) =>
                 {
                     requested = Some(approval.id)
                 }
-                ActorEvent::AskClosed { id, .. }
+                ActorEvent::InquiryClosed { id, .. }
                     if matches!(envelope.context.sender_id, ActorId::Approver(_)) =>
                 {
                     break (requested, id)
@@ -3143,7 +3143,7 @@ async fn a_turn_set_aside_is_answered_again_and_given_up_as_its_agent_leaves() {
             let envelope = events.recv().await.expect("the channel is running");
             match envelope.event {
                 ActorEvent::TurnGivenUp { turn_id, reason } => break (turn_id, reason),
-                ActorEvent::AskWithdrawn { id } | ActorEvent::AskClosed { id, .. } => {
+                ActorEvent::InquiryWithdrawn { id } | ActorEvent::InquiryClosed { id, .. } => {
                     assert_eq!(id, asked_again.id)
                 }
                 _ => {}
@@ -3246,7 +3246,7 @@ struct Approving {
     alice: UserId,
     bob: UserId,
     /// The approval asked of the users.
-    approval: AskId,
+    approval: InquiryId,
 }
 
 async fn approving(strategy: ApprovalStrategy, with_bob: bool) -> Approving {
@@ -3282,7 +3282,9 @@ async fn approving(strategy: ApprovalStrategy, with_bob: bool) -> Approving {
     let approval = time::timeout(Duration::from_secs(5), async {
         loop {
             let envelope = shown.recv().await.expect("followed");
-            if let ActorEvent::AskPut { ask: Ask::Approval(approval), .. } = envelope.event {
+            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
+                envelope.event
+            {
                 break approval.id;
             }
         }
@@ -3336,7 +3338,7 @@ async fn an_approval_waits_no_more_for_a_user_who_left() {
     let decided = time::timeout(Duration::from_secs(5), async {
         loop {
             let envelope = shown.recv().await.expect("followed");
-            if let ActorEvent::AskDecided { verdict, status: ApprovalStatus::Approved } =
+            if let ActorEvent::InquiryDecided { verdict, status: ApprovalStatus::Approved } =
                 envelope.event
             {
                 break verdict.id;
@@ -3353,7 +3355,9 @@ async fn approval_requested(events: &mut broadcast::Receiver<Envelope>) -> Asked
     time::timeout(Duration::from_secs(5), async {
         loop {
             let envelope = events.recv().await.expect("the channel is running");
-            if let ActorEvent::AskPut { ask: Ask::Approval(approval), .. } = envelope.event {
+            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
+                envelope.event
+            {
                 if matches!(envelope.context.sender_id, ActorId::Approver(_)) {
                     break approval;
                 }
@@ -3382,7 +3386,7 @@ async fn a_turn_waiting_for_approval_can_be_decided_after_a_restart() {
     let pending: Vec<_> = stored
         .turn(ThreadId::line(channel.id()))
         .expect("a turn under way")
-        .pending_asks()
+        .pending_inquiries()
         .into_iter()
         .map(|r| r.id())
         .collect();
@@ -3525,8 +3529,8 @@ async fn a_turn_asked_for_again_while_it_waits_for_an_approval_withdraws_the_req
     };
     let Stuck { channel, context, agent, helper, mut events, running } =
         with_an_agent(Arc::new(Scripted::new([call, instead])), components).await;
-    let ActorEvent::AskPut { ask: Ask::Approval(approval), .. } =
-        shown_by(&mut events, agent, "AskPut").await
+    let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
+        shown_by(&mut events, agent, "InquiryPut").await
     else {
         unreachable!("an approval put")
     };
@@ -3541,8 +3545,8 @@ async fn a_turn_asked_for_again_while_it_waits_for_an_approval_withdraws_the_req
         .expect("asked");
     assert!(
         matches!(
-            shown_by(&mut events, agent, "AskWithdrawn").await,
-            ActorEvent::AskWithdrawn { id } if id == approval.id
+            shown_by(&mut events, agent, "InquiryWithdrawn").await,
+            ActorEvent::InquiryWithdrawn { id } if id == approval.id
         ),
         "nobody is asked any longer"
     );
@@ -3996,7 +4000,7 @@ async fn an_agent_removed_while_waiting_for_approval_gives_up_its_turn() {
         loop {
             let envelope = events.recv().await.expect("the channel is running");
             if envelope.context.sender_id == ActorId::Agent(agent)
-                && matches!(envelope.event, ActorEvent::AskWithdrawn { .. })
+                && matches!(envelope.event, ActorEvent::InquiryWithdrawn { .. })
             {
                 break;
             }

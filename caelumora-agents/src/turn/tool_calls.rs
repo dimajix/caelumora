@@ -13,16 +13,16 @@ use crate::telling::Telling;
 use crate::tool::unrun_results;
 use anyhow::Result;
 use caelumora_domain::actor::ActorEvent;
-use caelumora_domain::ask::AskId;
 use caelumora_domain::course::{ToolStep, UnrunResults};
+use caelumora_domain::inquiry::InquiryId;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::tool::{ToolCallResult, ToolCallState};
 
 impl TurnUnderWay<'_> {
     /// Takes the calls of the model's last answer, the message `message` carries them, over as the
     /// turn's tool step, as the actor prepared them - some answered already (issue 118) -, and
-    /// returns the asks of those that wait for people (`asks`). Without calls, the turn stands
-    /// where it stood.
+    /// returns the inquiries of those that wait for people (`inquiries`). Without calls, the turn
+    /// stands where it stood.
     ///
     /// # Errors
     /// If the turn carries out a command: it runs no loop (`running_loop`).
@@ -32,21 +32,23 @@ impl TurnUnderWay<'_> {
         calls: Vec<ToolCallState>,
     ) -> Result<Vec<ActorEvent>> {
         self.running_loop_mut()?.enter_tools(message, calls);
-        Ok(self.asks())
+        Ok(self.inquiries())
     }
 
-    /// The asks of the calls of its step that wait for people, as the turn puts them - the same
-    /// ids every time (`TurnState::pending_asks`, issue 648).
-    pub(crate) fn asks(&self) -> Vec<ActorEvent> {
-        let asks = self.current().pending_asks().into_iter();
-        asks.map(|ask| ActorEvent::AskPut { ask, to: None }).collect()
+    /// The inquiries of the calls of its step that wait for people, as the turn puts them - the
+    /// same ids every time (`TurnState::pending_inquiries`, issue 648).
+    pub(crate) fn inquiries(&self) -> Vec<ActorEvent> {
+        let inquiries = self.current().pending_inquiries().into_iter();
+        inquiries.map(|inquiry| ActorEvent::InquiryPut { inquiry, to: None }).collect()
     }
 
-    /// The ask `id` a call of its step waits for, as the turn puts it; `None` if no call waits
+    /// The inquiry `id` a call of its step waits for, as the turn puts it; `None` if no call waits
     /// for it.
-    pub(crate) fn ask(&self, id: AskId) -> Option<ActorEvent> {
-        let mut asks = self.current().pending_asks().into_iter();
-        asks.find(|ask| ask.id() == id).map(|ask| ActorEvent::AskPut { ask, to: None })
+    pub(crate) fn inquiry(&self, id: InquiryId) -> Option<ActorEvent> {
+        let mut inquiries = self.current().pending_inquiries().into_iter();
+        inquiries
+            .find(|inquiry| inquiry.id() == id)
+            .map(|inquiry| ActorEvent::InquiryPut { inquiry, to: None })
     }
 
     /// The tool step the turn stands in, if it does.
@@ -110,9 +112,9 @@ mod tests {
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::approval::{Approval, ApprovalDecision, ApprovalStatus, ToolMatcher};
-    use caelumora_domain::ask::Ask;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::confidentiality::Classification;
+    use caelumora_domain::inquiry::Inquiry;
     use caelumora_domain::question::testing::make_questions;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::{make_named_call, make_tool_description};
@@ -163,7 +165,9 @@ mod tests {
                 ],
             )
             .expect("it answers");
-        let [ActorEvent::AskPut { ask: Ask::Approval(approval), .. }] = requests.as_slice() else {
+        let [ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. }] =
+            requests.as_slice()
+        else {
             panic!("one approval asked for: {requests:?}")
         };
         assert_eq!(approval.tool_call.function_name, "ask");
@@ -229,7 +233,7 @@ mod tests {
                 ],
             )
             .expect("it answers");
-        let [ActorEvent::AskPut { ask: Ask::Approval(approval), .. }, ActorEvent::AskPut { ask: Ask::Questions(asked), to: None }] =
+        let [ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. }, ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), to: None }] =
             requests.as_slice()
         else {
             panic!("an approval first, the questions of the other call: {requests:?}")
@@ -247,14 +251,14 @@ mod tests {
         let decided = step.decide(approval.id, ApprovalStatus::Approved, vec![approved_by], &unrun);
         let asks = decided.and_then(ToolCallState::question_id).expect("it asks now");
         assert_ne!(asks, asked.id, "under an id of their own");
-        let Some(ActorEvent::AskPut { ask: Ask::Questions(asked_after), to: None }) =
-            turn.ask(asks)
+        let Some(ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked_after), to: None }) =
+            turn.inquiry(asks)
         else {
             panic!("the turn asks them")
         };
         assert_eq!(asked_after.tool_call.function_name, "approved");
-        assert_eq!(turn.asks().len(), 2, "both ask now, as a resumed turn would ask again");
-        assert!(turn.ask(AskId::new()).is_none(), "no call waits for those");
+        assert_eq!(turn.inquiries().len(), 2, "both ask now, as a resumed turn would ask again");
+        assert!(turn.inquiry(InquiryId::new()).is_none(), "no call waits for those");
     }
 
     /// Issue 668: what a call asked of the course stays with the step's calls, for the course, and

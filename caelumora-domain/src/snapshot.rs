@@ -18,11 +18,11 @@
 use crate::actor::{ActorId, ActorState};
 use crate::agent::{AgentId, PersonalityId, PersonalityKind};
 use crate::approval::ApprovalRule;
-use crate::ask::Ask;
 use crate::channel::{ChannelId, Opening, ThreadId};
 use crate::command::CommandDescription;
 use crate::confidentiality::Classification;
 use crate::group::GroupId;
+use crate::inquiry::Inquiry;
 use crate::message::{MessageId, TokenUsage};
 use crate::privacy::PrivacyConfig;
 use crate::project::ProjectId;
@@ -50,8 +50,8 @@ bitflags::bitflags! {
         const PARTICIPANTS = 1 << 1;
         /// Of a participant: what its model calls used (issue 209).
         const USAGE = 1 << 2;
-        /// Of a participant: the asks its turn waits for (issues 165, 172, 648).
-        const ASKS = 1 << 3;
+        /// Of a participant: the inquiries its turn waits for (issues 165, 172, 648).
+        const INQUIRIES = 1 << 3;
         /// Of a participant: who it is - its introduction, and of an agent its
         /// personality and owner (issue 244).
         const PROFILE = 1 << 4;
@@ -286,8 +286,8 @@ pub struct ChannelParticipantSnapshot {
     pub usage: Option<TokenUsage>,
     /// The asks an agent participant's turn waits for (issues 165, 172, 648), for a viewer who
     /// takes part in the channel as a user and reads all of it - sensitive questions only if they
-    /// are asked - with `Detail::ASKS`.
-    pub pending_asks: Vec<Ask>,
+    /// are asked - with `Detail::INQUIRIES`.
+    pub pending_inquiries: Vec<Inquiry>,
     /// Who removed a former participant and when (issue 164); `None` for one that
     /// takes part.
     pub left: Option<Removal>,

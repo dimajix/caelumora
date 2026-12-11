@@ -1068,13 +1068,13 @@ mod tests {
     };
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::ApprovalStatus;
-    use caelumora_domain::ask::Answer;
     use caelumora_domain::channel::{
         Brief, BriefStage, ChannelId, ChannelState, Circle, Delegation, Opening, ThreadId,
         ThreadOrigin, Word,
     };
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::history::{HistoryEntry, Recipients};
+    use caelumora_domain::inquiry::Answer;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId, MessageRole};
     use caelumora_domain::tool::testing::make_tool_call;
@@ -1762,12 +1762,12 @@ mod tests {
             by_rule: None,
             at: Utc::now(),
         };
-        let answered = |decision| ActorEvent::AskAnswered {
+        let answered = |decision| ActorEvent::InquiryAnswered {
             id: Default::default(),
             answer: Answer::Approval { approved: true, decision },
         };
         // A decision is the approver's alone.
-        let decided = ActorEvent::AskDecided {
+        let decided = ActorEvent::InquiryDecided {
             verdict: ApprovalVerdict {
                 decisions: vec![part(her)],
                 ..ApprovalVerdict::new(Default::default(), AgentId::new())
@@ -1787,15 +1787,15 @@ mod tests {
         assert_eq!(
             rejected,
             [
-                ("AskAnswered".to_string(), Rejection::Invalid),
-                ("AskDecided".to_string(), Rejection::Invalid)
+                ("InquiryAnswered".to_string(), Rejection::Invalid),
+                ("InquiryDecided".to_string(), Rejection::Invalid)
             ],
             "someone else's answer, or a decision of hers: not let in"
         );
     }
 
-    /// Issues 567, 649: an answer to an ask comes from a user; what an actor did not take goes to
-    /// someone else taking part - not back to itself, nor to someone who takes no part.
+    /// Issues 567, 649: an answer to an inquiry comes from a user; what an actor did not take goes
+    /// to someone else taking part - not back to itself, nor to someone who takes no part.
     #[tokio::test]
     async fn an_answer_comes_from_a_user_and_a_refusal_goes_to_someone_else_taking_part() {
         use caelumora_domain::approval::ApprovalDecision;
@@ -1817,13 +1817,13 @@ mod tests {
         };
         let decision =
             ApprovalDecision { by: agent, name: String::new(), by_rule: None, at: Utc::now() };
-        let approved = ActorEvent::AskAnswered {
+        let approved = ActorEvent::InquiryAnswered {
             id: Default::default(),
             answer: Answer::Approval { approved: true, decision },
         };
         let ActorId::Agent(agent_id) = agent else { unreachable!("an agent") };
         // Questions are put to persons alone, and answered by them (issue 649).
-        let declined = ActorEvent::AskAnswered {
+        let declined = ActorEvent::InquiryAnswered {
             id: Default::default(),
             answer: Answer::Declined { agent_id },
         };
@@ -1844,8 +1844,8 @@ mod tests {
         assert_eq!(
             rejected,
             [
-                ("AskAnswered".to_string(), Rejection::Invalid),
-                ("AskAnswered".to_string(), Rejection::Invalid),
+                ("InquiryAnswered".to_string(), Rejection::Invalid),
+                ("InquiryAnswered".to_string(), Rejection::Invalid),
                 ("EventRefused".to_string(), Rejection::Invalid),
                 ("EventRefused".to_string(), Rejection::Invalid)
             ],

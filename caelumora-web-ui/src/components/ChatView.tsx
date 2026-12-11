@@ -89,7 +89,7 @@ import {PurposeDialog} from './PurposeDialog';
 import {AddParticipantDialog} from './AddParticipantDialog';
 import {ApprovalRuleOffer} from './ApprovalRuleOffer';
 import {QuestionCard} from './QuestionCard';
-import {approvalsAmong, questionsAmong} from '../asks';
+import {approvalsAmong, questionsAmong} from '../inquiries';
 import {approveEverything, approvingEverything, initialChoice, ruleOf, type RuleChoice} from '../approvalRules';
 import {APPROVER_NAME, actorKey, actorPath, agentIdOf, isApprover, sameActor, userActor, userIdOf} from '../actor';
 import {openEventStream} from '../stream';
@@ -595,7 +595,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
         setChannel(snapshot.channel);
         setUsage(Object.fromEntries(snapshot.channel.participants.flatMap(m => m.usage ? [[actorKey(m.id), m.usage]] : [])));
         countedCalls.current = new Set(snapshot.items.flatMap(item => 'said' in item && item.said.id ? [item.said.id] : []));
-        const pending = snapshot.pending_asks ?? [];
+        const pending = snapshot.pending_inquiries ?? [];
         setPendingApprovals(approvalsAmong(pending));
         setPendingQuestions(questionsAmong(pending));
         setAttachmentsVersion(v => v + 1);
@@ -650,33 +650,33 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
           setAnsweredApprovals(prev => prev.filter(answered => answered !== refusedAnswer));
           setAnsweredByRule(prev => Object.fromEntries(Object.entries(prev).filter(([answered]) => answered !== refusedAnswer)));
         }
-      } else if (actorEvent.AskAnswered && 'approval' in actorEvent.AskAnswered.answer) {
+      } else if (actorEvent.InquiryAnswered && 'approval' in actorEvent.InquiryAnswered.answer) {
         // This user's own answer to an approval, as their actor shows it - on this page, in another
         // of theirs, or given by a rule of theirs (issue 13).
-        const id = actorEvent.AskAnswered.id;
-        const {decision} = actorEvent.AskAnswered.answer.approval;
+        const id = actorEvent.InquiryAnswered.id;
+        const {decision} = actorEvent.InquiryAnswered.answer.approval;
         if (userIdOf(envelope.context.sender_id) === user.id) {
           answersByEvent.current[envelope.context.event_id] = id;
           setAnsweredApprovals(prev => prev.includes(id) ? prev : [...prev, id]);
           if (decision.by_rule) setAnsweredByRule(prev => ({...prev, [id]: decision.by_rule!}));
         }
-      } else if (actorEvent.AskPut) {
+      } else if (actorEvent.InquiryPut) {
         // Asked again by an agent that resumed its turn (issue 172), or already in the snapshot:
         // shown once.
-        const ask = actorEvent.AskPut.ask;
+        const inquiry = actorEvent.InquiryPut.inquiry;
         const added = <K,>(asked: Asked<K>) => (prev: Asked<K>[]) =>
           prev.some(known => known.id === asked.id) ? prev : [...prev, asked];
-        if ('approval' in ask) setPendingApprovals(added(ask.approval));
-        else setPendingQuestions(added(ask.questions));
-      } else if (actorEvent.AskDecided || actorEvent.AskClosed) {
+        if ('approval' in inquiry) setPendingApprovals(added(inquiry.approval));
+        else setPendingQuestions(added(inquiry.questions));
+      } else if (actorEvent.InquiryDecided || actorEvent.InquiryClosed) {
         // An approval is over only once the approver says so - decided, or no longer asked for
         // (issue 148); questions once the agent closes them.
-        const ended = actorEvent.AskDecided?.verdict.id ?? actorEvent.AskClosed!.id;
+        const ended = actorEvent.InquiryDecided?.verdict.id ?? actorEvent.InquiryClosed!.id;
         if (isApprover(envelope.context.sender_id)) {
           setPendingApprovals(prev => prev.filter(approval => approval.id !== ended));
           setAnsweredApprovals(prev => prev.filter(id => id !== ended));
         }
-        if (actorEvent.AskClosed) {
+        if (actorEvent.InquiryClosed) {
           setPendingQuestions(prev => prev.filter(q => q.id !== ended));
           setAnsweredQuestions(prev => prev.filter(id => id !== ended));
         }

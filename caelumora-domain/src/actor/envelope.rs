@@ -4,10 +4,10 @@
 //! looks at in its inbox (`Pick`).
 
 use super::{ActorEvent, ActorId, Rejection};
-use crate::ask::Answer;
 use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId};
 use crate::history::{HistoryEntry, Recipients};
+use crate::inquiry::Answer;
 use crate::session::SessionId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -180,17 +180,17 @@ impl Envelope {
         )
     }
 
-    /// Whether it concerns `viewer` wherever they look (issue 594): an ask that asks them
-    /// (`Ask::is_asked`) - an approval names nobody who may approve it, so it asks everyone -, and
-    /// its end: an approval's decision, and the closing of an ask where it was shown to them - to
-    /// every user unless sensitive -, which does not name whom it asked; but not a person's answer,
-    /// which goes to who decides, nor an agent's withdrawal, which goes to the approvers; a message
-    /// heard that addresses them (`addresses`).
+    /// Whether it concerns `viewer` wherever they look (issue 594): an inquiry that asks them
+    /// (`Inquiry::is_asked`) - an approval names nobody who may approve it, so it asks everyone -,
+    /// and its end: an approval's decision, and the closing of an inquiry where it was shown to
+    /// them - to every user unless sensitive -, which does not name whom it asked; but not a
+    /// person's answer, which goes to who decides, nor an agent's withdrawal, which goes to the
+    /// approvers; a message heard that addresses them (`addresses`).
     pub fn concerns(&self, viewer: ActorId) -> bool {
         match &self.event {
-            ActorEvent::AskPut { ask, .. } => ask.is_asked(viewer),
-            ActorEvent::AskDecided { .. } => true,
-            ActorEvent::AskClosed { shown_to, .. } => {
+            ActorEvent::InquiryPut { inquiry, .. } => inquiry.is_asked(viewer),
+            ActorEvent::InquiryDecided { .. } => true,
+            ActorEvent::InquiryClosed { shown_to, .. } => {
                 shown_to.as_ref().is_none_or(|shown_to| shown_to.contains(&viewer))
             }
             _ => self.addresses(viewer),
@@ -410,11 +410,11 @@ impl Envelope {
             ActorEvent::RetryRequested { target, author } => {
                 HistoryEntry::RetryRequested { target: *target, author: *author, by: actor, at }
             }
-            ActorEvent::AskPut { ask, to } => {
-                HistoryEntry::AskPut { ask: ask.clone(), by: actor, at, to: *to }
+            ActorEvent::InquiryPut { inquiry, to } => {
+                HistoryEntry::InquiryPut { inquiry: inquiry.clone(), by: actor, at, to: *to }
             }
-            ActorEvent::AskAnswered { id, answer: Answer::Approval { approved, decision } } => {
-                HistoryEntry::AskAnswered {
+            ActorEvent::InquiryAnswered { id, answer: Answer::Approval { approved, decision } } => {
+                HistoryEntry::InquiryAnswered {
                     id: *id,
                     approved: *approved,
                     decision: decision.clone(),
@@ -422,21 +422,21 @@ impl Envelope {
                     at,
                 }
             }
-            ActorEvent::AskDecided { verdict, status } => HistoryEntry::AskDecided {
+            ActorEvent::InquiryDecided { verdict, status } => HistoryEntry::InquiryDecided {
                 verdict: verdict.clone(),
                 status: *status,
                 by: actor,
                 at,
             },
-            ActorEvent::AskWithdrawn { id } => {
-                HistoryEntry::AskWithdrawn { id: *id, by: actor, at }
+            ActorEvent::InquiryWithdrawn { id } => {
+                HistoryEntry::InquiryWithdrawn { id: *id, by: actor, at }
             }
-            ActorEvent::AskClosed { id, shown_to } => {
-                HistoryEntry::AskClosed { id: *id, shown_to: shown_to.clone(), by: actor, at }
+            ActorEvent::InquiryClosed { id, shown_to } => {
+                HistoryEntry::InquiryClosed { id: *id, shown_to: shown_to.clone(), by: actor, at }
             }
             // The answers to questions go to the tool alone, never into a
             // history (issue 165).
-            ActorEvent::AskAnswered {
+            ActorEvent::InquiryAnswered {
                 answer: Answer::Responses { .. } | Answer::Declined { .. },
                 ..
             }
@@ -531,7 +531,7 @@ impl Envelope {
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::ActivityStarted { .. } => Recipients::participants(false),
             ActorEvent::CommandStarted { to, .. } => Recipients::persons_among([*to]),
-            ActorEvent::AskAnswered { answer, .. } if sender.as_user_id().is_some() => {
+            ActorEvent::InquiryAnswered { answer, .. } if sender.as_user_id().is_some() => {
                 let asker = answer.asker().map(ActorId::Agent);
                 Recipients::only(asker.into_iter().collect())
             }
@@ -775,11 +775,11 @@ mod tests {
     use crate::actor::{ActorState, Rejection, RequestReason, RetryTarget};
     use crate::agent::{AgentId, RetryRefused};
     use crate::approval::ApproverId;
-    use crate::ask::testing::make_approval_ask;
-    use crate::ask::{Ask, AskId};
     use crate::channel::ThreadOrigin;
     use crate::confidentiality::{Classification, Visibility};
     use crate::history::{Audience, KeptItem, Recorded, Takes};
+    use crate::inquiry::testing::make_asked_approval;
+    use crate::inquiry::{Inquiry, InquiryId};
     use crate::message::testing::{id, make_message};
     use crate::message::{Message, MessageId, MessageRole};
     use crate::query::Filter;
@@ -973,8 +973,8 @@ mod tests {
         let origin = ThreadOrigin { thread: ThreadId::line(channel), message: MessageId::new() };
         let opened = ActorEvent::ThreadOpened { thread: other, origin };
         assert!(shown(&in_other, opened), "of the whole channel");
-        let ask = Ask::Approval(make_approval_ask(session, channel, agent));
-        assert!(shown(&in_other, ActorEvent::AskPut { ask, to: None }), "its call waits");
+        let inquiry = Inquiry::Approval(make_asked_approval(session, channel, agent));
+        assert!(shown(&in_other, ActorEvent::InquiryPut { inquiry, to: None }), "its call waits");
     }
 
     /// Issue 619: a brief is what a thread's delegate gives to read in that thread, not what it
@@ -1009,25 +1009,25 @@ mod tests {
     #[test]
     fn what_concerns_a_viewer_is_an_approval_questions_put_to_them_and_what_addresses_them() {
         use crate::approval::{ApprovalDecision, ApprovalStatus, ApprovalVerdict};
-        use crate::ask::testing::make_question_ask;
-        use crate::ask::Answer;
+        use crate::inquiry::testing::make_asked_questions;
+        use crate::inquiry::Answer;
         let (session, channel) = (SessionId::new(), ChannelId::new());
         let agent = AgentId::new();
         let context = EventContext::new(session, channel, ActorId::Agent(agent), "bob");
         let (viewer, other) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let concerns = |event: ActorEvent| Envelope::new(context.clone(), event).concerns(viewer);
-        let ask = make_approval_ask(session, channel, agent);
-        let decided = |status| ActorEvent::AskDecided {
-            verdict: ApprovalVerdict::new(ask.id, agent),
+        let approval = make_asked_approval(session, channel, agent);
+        let decided = |status| ActorEvent::InquiryDecided {
+            verdict: ApprovalVerdict::new(approval.id, agent),
             status,
         };
-        let put = ActorEvent::AskPut { ask: Ask::Approval(ask.clone()), to: None };
+        let put = ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval.clone()), to: None };
         assert!(concerns(put), "every approval");
         assert!(concerns(decided(ApprovalStatus::Approved)), "until its end");
         assert!(concerns(decided(ApprovalStatus::Denied)));
         assert!(concerns(decided(ApprovalStatus::Timeout)));
         assert!(
-            !concerns(ActorEvent::AskWithdrawn { id: ask.id }),
+            !concerns(ActorEvent::InquiryWithdrawn { id: approval.id }),
             "the agent's, to the approvers"
         );
         let decision = ApprovalDecision {
@@ -1036,19 +1036,19 @@ mod tests {
             by_rule: None,
             at: Utc::now(),
         };
-        let answered = ActorEvent::AskAnswered {
-            id: ask.id,
+        let answered = ActorEvent::InquiryAnswered {
+            id: approval.id,
             answer: Answer::Approval { approved: true, decision },
         };
         assert!(!concerns(answered), "another's answer, which goes to the approver");
 
-        let put = |to| ActorEvent::AskPut {
-            ask: Ask::Questions(make_question_ask(session, channel, agent, to)),
+        let put = |to| ActorEvent::InquiryPut {
+            inquiry: Inquiry::Questions(make_asked_questions(session, channel, agent, to)),
             to: None,
         };
         assert!(concerns(put(viewer)), "put to them");
         assert!(!concerns(put(other)), "put to another");
-        let closed = |shown_to| ActorEvent::AskClosed { id: AskId::new(), shown_to };
+        let closed = |shown_to| ActorEvent::InquiryClosed { id: InquiryId::new(), shown_to };
         assert!(concerns(closed(None)), "closed where shown to every user");
         assert!(concerns(closed(Some(vec![viewer]))), "closed where shown to them");
         assert!(!concerns(closed(Some(vec![other]))), "closed where shown to another alone");
@@ -1425,7 +1425,7 @@ mod tests {
         let (user, approver) = (present.users[0], present.approver);
         let refused = |to| ActorEvent::EventRefused {
             to,
-            refused: "AskAnswered".to_string(),
+            refused: "InquiryAnswered".to_string(),
             message: None,
             reason: Rejection::Forbidden,
         };
@@ -1440,17 +1440,17 @@ mod tests {
     #[test]
     fn an_approval_concerns_the_approvers_and_through_them_the_users() {
         use crate::approval::{ApprovalDecision, ApprovalStatus, ApprovalVerdict};
-        use crate::ask::testing::make_approval_ask;
-        use crate::ask::{Answer, Ask};
+        use crate::inquiry::testing::make_asked_approval;
+        use crate::inquiry::{Answer, Inquiry};
         let present = Present::new();
         let (agent, user, approver) = (present.agents[0], present.users[0], present.approver);
         let ActorId::Agent(agent_id) = agent else { unreachable!() };
-        let ask = make_approval_ask(SessionId::new(), ChannelId::new(), agent_id);
-        let put = |to| ActorEvent::AskPut { ask: Ask::Approval(ask.clone()), to };
-        let withdrawn = || ActorEvent::AskWithdrawn { id: ask.id };
-        let closed = || ActorEvent::AskClosed { id: ask.id, shown_to: None };
-        let decided = |status| ActorEvent::AskDecided {
-            verdict: ApprovalVerdict::new(ask.id, agent_id),
+        let approval = make_asked_approval(SessionId::new(), ChannelId::new(), agent_id);
+        let put = |to| ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval.clone()), to };
+        let withdrawn = || ActorEvent::InquiryWithdrawn { id: approval.id };
+        let closed = || ActorEvent::InquiryClosed { id: approval.id, shown_to: None };
+        let decided = |status| ActorEvent::InquiryDecided {
+            verdict: ApprovalVerdict::new(approval.id, agent_id),
             status,
         };
 
@@ -1485,8 +1485,8 @@ mod tests {
             by_rule: None,
             at: Default::default(),
         };
-        let answered = ActorEvent::AskAnswered {
-            id: ask.id,
+        let answered = ActorEvent::InquiryAnswered {
+            id: approval.id,
             answer: Answer::Approval { approved: true, decision },
         };
         assert_eq!(
@@ -1515,17 +1515,18 @@ mod tests {
     /// asked alone.
     #[test]
     fn questions_concern_the_users_asked_and_the_answers_the_agent_asking() {
-        use crate::ask::testing::make_question_ask;
-        use crate::ask::{Answer, Ask};
+        use crate::inquiry::testing::make_asked_questions;
+        use crate::inquiry::{Answer, Inquiry};
         let present = Present::new();
         let (agent, alice) = (present.agents[0], present.users[0]);
         let ActorId::Agent(agent_id) = agent else { unreachable!() };
         let put = |sensitive| {
-            let mut asked = make_question_ask(SessionId::new(), ChannelId::new(), agent_id, alice);
+            let mut asked =
+                make_asked_questions(SessionId::new(), ChannelId::new(), agent_id, alice);
             asked.asks.sensitive = sensitive;
-            ActorEvent::AskPut { ask: Ask::Questions(asked), to: None }
+            ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), to: None }
         };
-        let closed = |shown_to| ActorEvent::AskClosed { id: AskId::new(), shown_to };
+        let closed = |shown_to| ActorEvent::InquiryClosed { id: InquiryId::new(), shown_to };
 
         assert_eq!(
             present.reached(agent, put(false)),
@@ -1540,7 +1541,7 @@ mod tests {
         assert!(present.reached(alice, put(false)).is_empty(), "only an agent asks");
         assert_eq!(present.reached(agent, closed(None)), present.users());
         assert_eq!(present.reached(agent, closed(Some(vec![alice]))), HashSet::from([alice]));
-        let answered = |answer| ActorEvent::AskAnswered { id: AskId::new(), answer };
+        let answered = |answer| ActorEvent::InquiryAnswered { id: InquiryId::new(), answer };
         let responses = Answer::Responses { agent_id, responses: Vec::new() };
         assert_eq!(
             present.reached(alice, answered(responses)),
@@ -1589,15 +1590,15 @@ mod tests {
         let message = make_message(id(1));
         for (event, transient) in [
             (
-                ActorEvent::AskAnswered {
-                    id: AskId::new(),
+                ActorEvent::InquiryAnswered {
+                    id: InquiryId::new(),
                     answer: Answer::Responses { agent_id: AgentId::new(), responses: Vec::new() },
                 },
                 false,
             ),
             (
-                ActorEvent::AskAnswered {
-                    id: AskId::new(),
+                ActorEvent::InquiryAnswered {
+                    id: InquiryId::new(),
                     answer: Answer::Declined { agent_id: AgentId::new() },
                 },
                 false,

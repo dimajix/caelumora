@@ -3,9 +3,9 @@
 
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::Approval;
-use caelumora_domain::ask::Asked;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::content::ContentRef;
+use caelumora_domain::inquiry::Asked;
 use caelumora_domain::message::Message;
 use caelumora_domain::question::Questions;
 use caelumora_domain::text::shortened;

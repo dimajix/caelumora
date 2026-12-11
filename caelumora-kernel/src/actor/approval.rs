@@ -12,8 +12,8 @@ use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::approval::{
     Approval, ApprovalDecision, ApprovalStatus, ApprovalStrategy, ApprovalVerdict, Approver,
 };
-use caelumora_domain::ask::{Answer, Ask, AskId, Asked};
 use caelumora_domain::channel::Participant;
+use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId};
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::store::Stored;
 use caelumora_domain::value::name::Name;
@@ -41,8 +41,8 @@ struct PendingApproval {
     /// (issue 419).
     responses: HashMap<ActorId, (ApprovalStatus, ApprovalDecision)>,
     timeout: DateTime<Utc>,
-    /// The context of the agent's ask, continued in the approver's name, in which everything about
-    /// it is said (`ApproverActor::answering`).
+    /// The context of the agent's inquiry, continued in the approver's name, in which everything
+    /// about it is said (`ApproverActor::answering`).
     answering: Answering,
 }
 
@@ -74,7 +74,7 @@ pub struct ApproverActor {
     channel: Arc<ChannelController>,
     /// Who may approve (issue 14).
     access_policy: Arc<dyn AccessPolicy>,
-    pending: Mutex<HashMap<AskId, PendingApproval>>,
+    pending: Mutex<HashMap<InquiryId, PendingApproval>>,
     /// Cancelled by `stop`: the channel is deleted, and the run ends.
     ended: CancellationToken,
 }
@@ -93,11 +93,11 @@ impl ApproverActor {
         }
     }
 
-    /// The context it answers `request` in (`Answering::to`) - an agent's ask, a user's answer -:
-    /// in its own name, about the call of whoever asked (issue 255); the channel admits what it
-    /// sends answered for by the owner of its channel as it is then (issue 516). What it sends
-    /// passes `Answering::send` unchanged: an approval carries no message, and the approvers see
-    /// the arguments of the call they decide.
+    /// The context it answers `request` in (`Answering::to`), an agent's inquiry or a user's
+    /// answer: in its own name, about the call of whoever asked (issue 255); the channel admits
+    /// what it sends answered for by the owner of its channel as it is then (issue 516). What it
+    /// sends passes `Answering::send` unchanged: an approval carries no message, and the approvers
+    /// see the arguments of the call they decide.
     fn answering(&self, request: &Envelope) -> Answering {
         Answering::to(request, self.id, self.name())
     }
@@ -165,16 +165,19 @@ impl ApproverActor {
     }
 
     /// Asks `user`, who joined the channel (`ParticipantJoined::into_channel`), every approval it
-    /// holds that they have not answered (issue 603), of them alone (`AskPut::to`) and in the
-    /// context of its ask. The channel records their join before their actor runs, and
+    /// holds that they have not answered (issue 603), of them alone (`InquiryPut::to`) and in the
+    /// context of its inquiry. The channel records their join before their actor runs, and
     /// what is asked here enters after it, so that it reaches them; one who answered, left and
     /// came back is not asked again, as their answer still counts.
     async fn ask_newcomer(&self, user: ActorId, output: &dyn EventSender) -> Result<()> {
         let pending = self.pending.lock().await;
         for approval in pending.values().filter(|approval| !approval.responses.contains_key(&user))
         {
-            let ask = Ask::Approval(approval.asked.clone());
-            approval.answering.send(ActorEvent::AskPut { ask, to: Some(user) }, output).await?;
+            let inquiry = Inquiry::Approval(approval.asked.clone());
+            approval
+                .answering
+                .send(ActorEvent::InquiryPut { inquiry, to: Some(user) }, output)
+                .await?;
         }
         Ok(())
     }
@@ -182,7 +185,7 @@ impl ApproverActor {
     /// Answers the pending approvals of `agent` as denied and forgets them.
     async fn discard_pending_of(&self, agent: AgentId, output: &dyn EventSender) -> Result<()> {
         let mut pending = self.pending.lock().await;
-        let ids: Vec<AskId> =
+        let ids: Vec<InquiryId> =
             pending.iter().filter(|(_, p)| p.asked.agent_id == agent).map(|(id, _)| *id).collect();
         for id in ids {
             if let Some(p) = pending.remove(&id) {
@@ -194,13 +197,13 @@ impl ApproverActor {
 
     async fn handle_envelope(&self, env: Envelope, output: &dyn EventSender) -> Result<()> {
         match &env.event {
-            ActorEvent::AskPut { ask: Ask::Approval(asked), .. } => {
+            ActorEvent::InquiryPut { inquiry: Inquiry::Approval(asked), .. } => {
                 self.handle_put(asked.clone(), &env, output).await
             }
-            ActorEvent::AskAnswered { answer: Answer::Approval { .. }, .. } => {
+            ActorEvent::InquiryAnswered { answer: Answer::Approval { .. }, .. } => {
                 self.handle_answer(&env, output).await
             }
-            ActorEvent::AskWithdrawn { id } => {
+            ActorEvent::InquiryWithdrawn { id } => {
                 self.handle_withdrawal(env.context.sender_id, *id, output).await
             }
             ActorEvent::ParticipantJoined { participant, into_channel: true, .. } => {
@@ -213,7 +216,7 @@ impl ApproverActor {
         }
     }
 
-    /// Takes the approval `envelope` puts up and asks the users. An ask it already holds - put
+    /// Takes the approval `envelope` puts up and asks the users. An inquiry it already holds - put
     /// again by an agent that resumed its turn (issue 172) - is only put again: the answers given
     /// so far and the timeout stay. One that nobody taking part may approve is denied at once, not
     /// put to anyone (issue 14).
@@ -243,9 +246,9 @@ impl ApproverActor {
             }
             return Ok(());
         }
-        let ask = Ask::Approval(approval.asked.clone());
+        let inquiry = Inquiry::Approval(approval.asked.clone());
         drop(pending);
-        self.answering(envelope).send(ActorEvent::AskPut { ask, to: None }, output).await
+        self.answering(envelope).send(ActorEvent::InquiryPut { inquiry, to: None }, output).await
     }
 
     /// Counts `answer`, a user's to the approval it names, with their part in it (issue 419): the
@@ -255,8 +258,9 @@ impl ApproverActor {
     /// asked, of an agent it cannot read, or of someone who may not approve - it refuses, and tells
     /// them (`EventRefused`).
     async fn handle_answer(&self, answer: &Envelope, output: &dyn EventSender) -> Result<()> {
-        let ActorEvent::AskAnswered { id, answer: Answer::Approval { approved, decision }, .. } =
-            &answer.event
+        let ActorEvent::InquiryAnswered {
+            id, answer: Answer::Approval { approved, decision }, ..
+        } = &answer.event
         else {
             return Ok(());
         };
@@ -306,7 +310,7 @@ impl ApproverActor {
     async fn handle_withdrawal(
         &self,
         sender: ActorId,
-        id: AskId,
+        id: InquiryId,
         output: &dyn EventSender,
     ) -> Result<()> {
         let mut pending = self.pending.lock().await;
@@ -319,7 +323,7 @@ impl ApproverActor {
             return Ok(());
         }
         let Some(p) = pending.remove(&id) else { return Ok(()) };
-        p.answering.send(ActorEvent::AskClosed { id, shown_to: None }, output).await
+        p.answering.send(ActorEvent::InquiryClosed { id, shown_to: None }, output).await
     }
 
     async fn recheck_all_pending(&self, output: &dyn EventSender) -> Result<()> {
@@ -355,14 +359,14 @@ impl ApproverActor {
             decisions: decided_by,
             ..ApprovalVerdict::new(p.asked.id, p.asked.agent_id)
         };
-        p.answering.send(ActorEvent::AskDecided { verdict, status }, output).await
+        p.answering.send(ActorEvent::InquiryDecided { verdict, status }, output).await
     }
 
     async fn handle_timeouts(&self, output: &dyn EventSender) -> Result<()> {
         let now = Utc::now();
         let timed_out: Vec<PendingApproval> = {
             let mut pending = self.pending.lock().await;
-            let ids: Vec<AskId> =
+            let ids: Vec<InquiryId> =
                 pending.iter().filter(|(_, p)| p.timeout <= now).map(|(id, _)| *id).collect();
             ids.iter().filter_map(|id| pending.remove(id)).collect()
         };
@@ -387,9 +391,9 @@ impl Actor for ApproverActor {
         |event| {
             matches!(
                 event.event,
-                ActorEvent::AskAnswered { .. }
-                    | ActorEvent::AskPut { .. }
-                    | ActorEvent::AskWithdrawn { .. }
+                ActorEvent::InquiryAnswered { .. }
+                    | ActorEvent::InquiryPut { .. }
+                    | ActorEvent::InquiryWithdrawn { .. }
                     | ActorEvent::ParticipantJoined { .. }
                     | ActorEvent::ParticipantLeft { .. }
             )
@@ -472,10 +476,10 @@ mod tests {
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Agent;
-    use caelumora_domain::ask::Asked;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::channel::{Channel, InternalActor};
+    use caelumora_domain::inquiry::Asked;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::SessionId;
@@ -574,7 +578,7 @@ mod tests {
     impl Approving {
         fn asked(&self) -> Asked<Approval> {
             Asked {
-                id: AskId::new(),
+                id: InquiryId::new(),
                 session_id: self.channel.session_id(),
                 channel_id: self.channel.id(),
                 thread_id: ThreadId::line(self.channel.id()),
@@ -595,7 +599,7 @@ mod tests {
             self.input
                 .send(self.from(
                     ActorId::Agent(self.agent),
-                    ActorEvent::AskPut { ask: Ask::Approval(asked.clone()), to: None },
+                    ActorEvent::InquiryPut { inquiry: Inquiry::Approval(asked.clone()), to: None },
                 ))
                 .await
                 .unwrap();
@@ -603,7 +607,7 @@ mod tests {
             assert!(
                 matches!(
                     put.event,
-                    ActorEvent::AskPut { ref ask, .. } if ask.id() == asked.id
+                    ActorEvent::InquiryPut { ref inquiry, .. } if inquiry.id() == asked.id
                 ),
                 "put to the users: {:?}",
                 put.event
@@ -624,7 +628,7 @@ mod tests {
                 by_rule: None,
                 at: Utc::now(),
             };
-            let event = ActorEvent::AskAnswered {
+            let event = ActorEvent::InquiryAnswered {
                 id: asked.id,
                 answer: Answer::Approval { approved, decision: part },
             };
@@ -676,7 +680,7 @@ mod tests {
     /// Whose answers made the decision `decided` tells (issue 419).
     fn decided_by(decided: &Envelope) -> Vec<ActorId> {
         match &decided.event {
-            ActorEvent::AskDecided { verdict: r, .. } => {
+            ActorEvent::InquiryDecided { verdict: r, .. } => {
                 r.decisions.iter().map(|decision| decision.by).collect()
             }
             other => panic!("no decision: {other:?}"),
@@ -700,7 +704,7 @@ mod tests {
         assert!(
             matches!(
                 decided.event,
-                ActorEvent::AskDecided { verdict: ref r, status: ApprovalStatus::Approved }
+                ActorEvent::InquiryDecided { verdict: ref r, status: ApprovalStatus::Approved }
                     if r.id == asked.id && r.agent_id == approving.agent
             ),
             "one id from the agent's ask to the decision: {:?}",
@@ -719,14 +723,14 @@ mod tests {
         let user = ActorId::User(approving.users[0]);
         approving
             .input
-            .send(approving.from(user, ActorEvent::AskWithdrawn { id: withdrawn.id }))
+            .send(approving.from(user, ActorEvent::InquiryWithdrawn { id: withdrawn.id }))
             .await
             .unwrap();
         approving
             .input
             .send(approving.from(
                 ActorId::Agent(approving.agent),
-                ActorEvent::AskWithdrawn { id: withdrawn.id },
+                ActorEvent::InquiryWithdrawn { id: withdrawn.id },
             ))
             .await
             .unwrap();
@@ -734,7 +738,7 @@ mod tests {
         assert!(
             matches!(
                 told.event,
-                ActorEvent::AskClosed { id, shown_to: None } if id == withdrawn.id
+                ActorEvent::InquiryClosed { id, shown_to: None } if id == withdrawn.id
             ),
             "not the user's withdrawal: {:?}",
             told.event
@@ -751,7 +755,7 @@ mod tests {
         let thread = ThreadId::new();
         let mut agents = approving.from(
             ActorId::Agent(approving.agent),
-            ActorEvent::AskPut { ask: Ask::Approval(asked.clone()), to: None },
+            ActorEvent::InquiryPut { inquiry: Inquiry::Approval(asked.clone()), to: None },
         );
         agents.context.thread_id = thread;
         approving.input.send(agents).await.unwrap();
@@ -801,7 +805,7 @@ mod tests {
             matches!(
                 refused.event,
                 ActorEvent::EventRefused { to, reason: Rejection::Forbidden, ref refused, .. }
-                    if to == ActorId::User(approving.users[1]) && refused == "AskAnswered"
+                    if to == ActorId::User(approving.users[1]) && refused == "InquiryAnswered"
             ),
             "refused, and they are told (issue 567): {:?}",
             refused.event
@@ -812,7 +816,7 @@ mod tests {
         assert!(
             matches!(
                 decided.event,
-                ActorEvent::AskDecided { status: ApprovalStatus::Approved, .. }
+                ActorEvent::InquiryDecided { status: ApprovalStatus::Approved, .. }
             ),
             "all who may approve did: {:?}",
             decided.event
@@ -836,7 +840,7 @@ mod tests {
             .input
             .send(approving.from(
                 ActorId::Agent(approving.agent),
-                ActorEvent::AskPut { ask: Ask::Approval(asked.clone()), to: None },
+                ActorEvent::InquiryPut { inquiry: Inquiry::Approval(asked.clone()), to: None },
             ))
             .await
             .unwrap();
@@ -844,7 +848,7 @@ mod tests {
         assert!(
             matches!(
                 decided.event,
-                ActorEvent::AskDecided { verdict: ref r, status: ApprovalStatus::Denied }
+                ActorEvent::InquiryDecided { verdict: ref r, status: ApprovalStatus::Denied }
                     if r.id == asked.id
             ),
             "denied, not put to anyone: {:?}",
@@ -870,7 +874,7 @@ mod tests {
         assert!(
             matches!(
                 decided.event,
-                ActorEvent::AskDecided { verdict: ref r, status: ApprovalStatus::Approved }
+                ActorEvent::InquiryDecided { verdict: ref r, status: ApprovalStatus::Approved }
                     if r.id == asked.id
             ),
             "both approved: {:?}",
@@ -893,7 +897,7 @@ mod tests {
         assert!(
             matches!(
                 decided.event,
-                ActorEvent::AskDecided { verdict: ref r, status: ApprovalStatus::Approved }
+                ActorEvent::InquiryDecided { verdict: ref r, status: ApprovalStatus::Approved }
                     if r.id == asked.id
             ),
             "all who are left approved: {:?}",
@@ -918,7 +922,7 @@ mod tests {
         assert!(
             matches!(
                 decided.event,
-                ActorEvent::AskDecided { verdict: ref r, status: ApprovalStatus::Denied }
+                ActorEvent::InquiryDecided { verdict: ref r, status: ApprovalStatus::Denied }
                     if r.id == asked.id
             ),
             "denied: {:?}",
@@ -961,8 +965,8 @@ mod tests {
         assert!(
             matches!(
                 put.event,
-                ActorEvent::AskPut { ref ask, to: Some(to) }
-                    if ask.id() == asked.id && to == newcomer
+                ActorEvent::InquiryPut { ref inquiry, to: Some(to) }
+                    if inquiry.id() == asked.id && to == newcomer
             ),
             "asked of them alone: {:?}",
             put.event

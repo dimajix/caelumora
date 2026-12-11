@@ -331,7 +331,7 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     let turn = state.thread_mut(ThreadId::default()).turn.as_mut().expect("a turn");
     turn.work.context.frame.prompts.push(system.clone());
     turn.kind = in_tools(vec![ToolCallState::pending(call, Approval::default(), None)]);
-    let asked: Vec<_> = turn.pending_asks().into_iter().map(|ask| ask.id()).collect();
+    let asked: Vec<_> = turn.pending_inquiries().into_iter().map(|ask| ask.id()).collect();
     assert_eq!(asked.len(), 1, "waits for an approval");
 
     let before: Arc<dyn StateStore> = database.backend();
@@ -353,7 +353,7 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     let pending: Vec<_> = loaded
         .turn(ThreadId::default())
         .expect("the turn under way")
-        .pending_asks()
+        .pending_inquiries()
         .into_iter()
         .map(|ask| ask.id())
         .collect();

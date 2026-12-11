@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::tool::ask_user::ASK_USER_KIND;
-use caelumora_domain::ask::{Ask, Asked};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
+use caelumora_domain::inquiry::{Asked, Inquiry};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::tool::testing::make_tool_call;
@@ -50,7 +50,9 @@ async fn questions_requested(events: &mut broadcast::Receiver<Envelope>) -> Aske
     time::timeout(Duration::from_secs(5), async {
         loop {
             let envelope = events.recv().await.expect("the channel is running");
-            if let ActorEvent::AskPut { ask: Ask::Questions(asked), .. } = envelope.event {
+            if let ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), .. } =
+                envelope.event
+            {
                 break asked;
             }
         }
@@ -73,7 +75,10 @@ async fn a_call_waits_for_the_answers_and_the_turn_goes_on_with_them() {
 
     // The turn is their record, as for approvals.
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-    assert_eq!(stored.pending_asks().into_iter().map(|q| q.id()).collect::<Vec<_>>(), [asked.id]);
+    assert_eq!(
+        stored.pending_inquiries().into_iter().map(|q| q.id()).collect::<Vec<_>>(),
+        [asked.id]
+    );
 
     let actor = channel.user_actor(alice).unwrap();
     let error = actor
@@ -280,7 +285,7 @@ async fn questions_nobody_asked_is_left_to_answer_go_unanswered_and_the_turn_goe
     time::timeout(Duration::from_secs(5), async {
         while !matches!(
             events.recv().await.expect("the channel is running").event,
-            ActorEvent::AskClosed { id, .. } if id == asked.id
+            ActorEvent::InquiryClosed { id, .. } if id == asked.id
         ) {}
     })
     .await

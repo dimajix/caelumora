@@ -252,7 +252,7 @@ impl Intake {
     fn settles(&self, envelope: &Envelope, waiting: &BTreeSet<ThreadId>) -> bool {
         waiting.contains(&envelope.context.thread_id)
             && match &envelope.event {
-                ActorEvent::AskDecided { .. } | ActorEvent::AskAnswered { .. } => true,
+                ActorEvent::InquiryDecided { .. } | ActorEvent::InquiryAnswered { .. } => true,
                 ActorEvent::ParticipantLeft { participant, .. } => {
                     *participant != self.runtime.actor_id()
                 }

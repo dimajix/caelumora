@@ -7,10 +7,10 @@ use crate::printed::Printed;
 use crate::typeable::Typeable;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::Approval;
-use caelumora_domain::ask::{AskId, Asked};
 use caelumora_domain::channel::{Channel, ChannelId, JOINED};
 use caelumora_domain::command::ParameterKind;
 use caelumora_domain::event::{EntityChange, GlobalEvent};
+use caelumora_domain::inquiry::{Asked, InquiryId};
 use caelumora_domain::question::Questions;
 use caelumora_domain::session::SessionId;
 use caelumora_kernel::actor::user::Lagged;
@@ -149,12 +149,12 @@ impl Channels {
     }
 
     /// The channel in which approval `id` is pending.
-    pub(crate) fn awaiting(&self, id: AskId) -> Option<&Followed> {
+    pub(crate) fn awaiting(&self, id: InquiryId) -> Option<&Followed> {
         self.followed.iter().find(|followed| followed.is_pending(id))
     }
 
     /// The channel in which approval `id` is pending, to change.
-    pub(crate) fn awaiting_mut(&mut self, id: AskId) -> Option<&mut Followed> {
+    pub(crate) fn awaiting_mut(&mut self, id: InquiryId) -> Option<&mut Followed> {
         self.followed.iter_mut().find(|followed| followed.is_pending(id))
     }
 
@@ -431,9 +431,9 @@ mod tests {
     use caelumora_domain::actor::{ActorEvent, Envelope, EventContext};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::{ApprovalRuleId, ApproverId};
-    use caelumora_domain::ask::testing::make_question_ask;
-    use caelumora_domain::ask::Ask;
     use caelumora_domain::channel::{HistoryAccess, ThreadId, LEFT};
+    use caelumora_domain::inquiry::testing::make_asked_questions;
+    use caelumora_domain::inquiry::Inquiry;
     use caelumora_domain::message::Message;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::UserId;
@@ -586,14 +586,19 @@ mod tests {
             lines(&channels.take_in(envelope_shown(&side, other, event)).await),
             ["In side: other: @owner look"]
         );
-        let theirs = ActorEvent::AskPut {
-            ask: Ask::Questions(make_question_ask(side.session_id(), side.id(), agent_id, other)),
+        let theirs = ActorEvent::InquiryPut {
+            inquiry: Inquiry::Questions(make_asked_questions(
+                side.session_id(),
+                side.id(),
+                agent_id,
+                other,
+            )),
             to: None,
         };
         assert!(lines(&channels.take_in(envelope_shown(&side, agent, theirs)).await).is_empty());
         let approval = approval_in(&side, agent_id);
         let id = approval.id;
-        let event = ActorEvent::AskPut { ask: Ask::Approval(approval), to: None };
+        let event = ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), to: None };
         let told = lines(&channels.take_in(envelope_shown(&side, agent, event)).await);
         assert_eq!(told.first(), Some(&format!("In side: Approval requested, id {}:", id.0)));
 
@@ -651,8 +656,10 @@ mod tests {
         channels.take_in(started(&main, helper, ThreadId::line(main.id()))).await;
         channels.take_in(started(&side, coder, ThreadId::new())).await;
         for channel in [&side, &main] {
-            let put =
-                ActorEvent::AskPut { ask: Ask::Approval(approval_in(channel, coder_id)), to: None };
+            let put = ActorEvent::InquiryPut {
+                inquiry: Inquiry::Approval(approval_in(channel, coder_id)),
+                to: None,
+            };
             channels.take_in(envelope_shown(channel, coder, put)).await;
         }
 
@@ -760,12 +767,12 @@ mod tests {
             .take_in(envelope_shown(
                 &side,
                 agent,
-                ActorEvent::AskPut { ask: Ask::Approval(approval), to: None },
+                ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), to: None },
             ))
             .await;
         let approver = ActorId::Approver(ApproverId::new());
         let withdrawn =
-            || envelope_shown(&side, approver, ActorEvent::AskClosed { id, shown_to: None });
+            || envelope_shown(&side, approver, ActorEvent::InquiryClosed { id, shown_to: None });
         assert_eq!(
             lines(&channels.take_in(withdrawn()).await),
             [format!("In side: Approval {} withdrawn: the turn ended", id.0)]
@@ -778,7 +785,7 @@ mod tests {
             .take_in(envelope_shown(
                 &side,
                 agent,
-                ActorEvent::AskPut { ask: Ask::Approval(approval), to: None },
+                ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), to: None },
             ))
             .await;
         let by_rule = answered(me, id, Some(ApprovalRuleId::new()));
@@ -847,7 +854,7 @@ mod tests {
             Channels::new(Arc::clone(&session_loop), views, Arc::clone(kernel.event_bus()))
                 .await
                 .expect("the owner takes part");
-        let requested = |id: AskId| format!("In side: Approval requested, id {}:", id.0);
+        let requested = |id: InquiryId| format!("In side: Approval requested, id {}:", id.0);
 
         let first = approval_waiting_in(&kernel, &side, agent_id).await;
         let lost = lines(&channels.take_in(Happened::Shown(side.id(), Err(Lagged(3)))).await);
@@ -909,12 +916,13 @@ mod tests {
             .take_in(envelope_shown(
                 &side,
                 agent,
-                ActorEvent::AskPut { ask: Ask::Approval(approval), to: None },
+                ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), to: None },
             ))
             .await;
-        let questions = make_question_ask(side.session_id(), side.id(), agent_id, owner.caller_id);
+        let questions =
+            make_asked_questions(side.session_id(), side.id(), agent_id, owner.caller_id);
         let question_id = questions.id;
-        let put = ActorEvent::AskPut { ask: Ask::Questions(questions), to: None };
+        let put = ActorEvent::InquiryPut { inquiry: Inquiry::Questions(questions), to: None };
         let asked = from(&side, agent, put);
         let actor = channels.followed(side.id()).and_then(Followed::actor).expect("it runs");
         // As the channel routes it: the user's actor keeps it as open, and shows it.

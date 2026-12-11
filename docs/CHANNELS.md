@@ -571,10 +571,10 @@ their positions in the history order them as the user sees them.
 What waits for a user in a channel (issue 594) - the approvals its agents' calls wait for, and the
 questions put to them that are open - is kept by their actor (`UserActor::waiting`), which is given
 what is delivered to them: the questions shown to them, as it keeps them to be answered, and the
-approvals the approver asks, from the ask to its end - decided, closed - or to the user's
+approvals the approver asks, from the inquiry to its end - decided, closed - or to the user's
 answer, by their hand or their rule, whether the approver counts it or not - as the terminal keeps
 it: one answered is theirs to give no more. A user who joins the channel is asked every approval
-still pending that they have not answered, they alone (`AskPut::to`,
+still pending that they have not answered, they alone (`InquiryPut::to`,
 `ApproverActor::ask_newcomer`, issue 603): their join goes to the approver as well, recorded
 before their actor runs, so that what it answers, which enters after it, reaches them. A join
 says whether it is one into the channel (`ParticipantJoined::into_channel`): being drawn into a
@@ -674,8 +674,8 @@ whether what it carries may flow in:
 | `RetryRequested` | `RetryChannel` of the channel; a message, not taken back, or a turn that can be answered again, of an agent taking part in the thread it is made in - the message's, the turn's (issue 602) |
 | `CommandRequested`, `NudgeRequested` | sent by a user, naming an agent (or, for a nudge, anyone else) taking part in the thread it is sent in (issue 602) |
 | `GivenToRead` | sent by the delegate of a thread opened, as its delegation says - the open brief into the thread, what came of it back where the thread was opened -, in the delegating chain's name, to whom runs there; a text, which may flow in (issue 557) |
-| `AskAnswered` | sent by a user (issue 649): to questions, `AnswerChannel` of the channel - whether the sender was asked is the agent's to check -; to an approval, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`), is the approver's to tell, which holds the approval (issues 312, 567) |
-| `AskDecided` | sent by an approver: its decision |
+| `InquiryAnswered` | sent by a user (issue 649): to questions, `AnswerChannel` of the channel - whether the sender was asked is the agent's to check -; to an approval, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`), is the approver's to tell, which holds the approval (issues 312, 567) |
+| `InquiryDecided` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
 | `PlanStepStarted`, `PlanStepFinished`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent in its own name by an actor that answers in turns of its own - an agent's -, as the actor told as its task started (`Actor::turns`), not as its id says; the history records what it keeps of them (issue 284) |
 | `CommandStarted`, `CommandFailed` | sent in its own name by an actor that answers in turns of its own, in a turn or before one (issue 658) |

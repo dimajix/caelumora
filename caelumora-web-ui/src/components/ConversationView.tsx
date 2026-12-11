@@ -85,7 +85,7 @@ function sentText(kind: string): string {
     case 'RetryRequested': return 'Your request for another answer';
     case 'CommandRequested': return 'Your command';
     case 'NudgeRequested': return 'Your request to respond';
-    case 'AskAnswered': return 'Your answer';
+    case 'InquiryAnswered': return 'Your answer';
     default: return 'What you sent';
   }
 }

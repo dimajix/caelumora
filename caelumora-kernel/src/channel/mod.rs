@@ -46,10 +46,10 @@ use caelumora_api::component::{ComponentError, ComponentImpl};
 use caelumora_domain::actor::ActorId;
 #[cfg(any(test, feature = "test-support"))]
 use caelumora_domain::actor::Envelope;
-use caelumora_domain::ask::AskId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, Delegation, Opening, Participant, ThreadId};
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::inquiry::InquiryId;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::question::QuestionError;
 use caelumora_domain::security::{Refused, SecurityAttributes};
@@ -139,7 +139,7 @@ pub enum ChannelError {
     /// are not open, not put to the one answering, or not answered as they
     /// ask. The reason never repeats an answer.
     #[error("questions {question} in channel {channel} cannot be answered: {reason}")]
-    Question { question: AskId, channel: ChannelId, reason: QuestionError },
+    Question { question: InquiryId, channel: ChannelId, reason: QuestionError },
     /// A thread that is not open in the channel - never opened, or closed (issue 557).
     #[error("thread {thread} is not open in channel {channel}")]
     ThreadNotOpen { thread: ThreadId, channel: ChannelId },

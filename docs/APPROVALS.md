@@ -5,15 +5,16 @@ questions its tool asks. Either way the agent's turn waits, nothing blocks, and 
 recorded with the turn. This document describes both. How tool calls are run is in
 [TOOLS.md](TOOLS.md).
 
-Both are one concept, an *ask* (`Ask`, issue 648): a call that waits for people, put to them
-(`AskPut`) and answered by them (`AskAnswered`), under one id from the agent's request to its end.
-What it waits for is its kind - `Ask::Approval` or `Ask::Questions`, each the call as it is put to
-people (`Asked`) with what it asks beside it (`Approval`, `Questions`) -, and so who decides it and
-ends it: an approval the channel's approver, by its strategy over who may approve - by its decision
-(`AskDecided`), or, its agent no longer waiting (`AskWithdrawn`), by closing it (`AskClosed`) -;
-questions the agent that asked, by the first answer that counts, closing them as they are answered
-or declined (`AskClosed`). Only for an approval someone decides between the agent and the people.
-The turn is the record of every ask (`TurnState::pending_asks`).
+Both are one concept, an *inquiry* (`Inquiry`, issue 648): a call that waits for people, put to them
+(`InquiryPut`) and answered by them (`InquiryAnswered`), under one id from the agent's request to
+its end. What it waits for is its kind - `Inquiry::Approval` or `Inquiry::Questions`, each the call
+as it is put to people (`Asked`) with what it asks beside it (`Approval`, `Questions`) -, and so who
+decides it and ends it: an approval the channel's approver, by its strategy over who may approve -
+by its decision (`InquiryDecided`), or, its agent no longer waiting (`InquiryWithdrawn`), by closing
+it (`InquiryClosed`) -; questions the agent that asked, by the first answer that counts, closing
+them as they are answered or declined (`InquiryClosed`). Only for an approval someone decides
+between the agent and the people. The turn is the record of every inquiry
+(`TurnState::pending_inquiries`).
 
 ## Approvals
 
@@ -25,27 +26,27 @@ waits, setting it aside, and answers in its other threads meanwhile (issue 602, 
     first that waits - in the order the model made them, so that none runs before an earlier one
     has ended (see [AGENT-TURN.md](AGENT-TURN.md#in-a-turn)) -, and moves to `WaitingForUser`. Its
     state, the waiting calls included, is stored.
-2.  **Ask.** The agent puts its ask (`AskPut`), with the call as it was admitted - its
+2.  **Ask.** The agent puts its inquiry (`InquiryPut`), with the call as it was admitted - its
     arguments whole and what its tool says it does (`ToolCall::description`, see
     [TOOLS.md](TOOLS.md)). The moderator routes it to the channel's `ApproverActor` only, which
     passes it on to the users - to everybody, so that all see what the agent waits for; only who
-    may approve is asked. An ask nobody taking part may approve is denied at once.
-3.  **Answers.** A user approves or denies through their `UserActor`, naming the ask alone
-    (`AskAnswered`, issue 567), in the thread the ask was put in (issue 602), whose
+    may approve is asked. An inquiry nobody taking part may approve is denied at once.
+3.  **Answers.** A user approves or denies through their `UserActor`, naming the inquiry alone
+    (`InquiryAnswered`, issue 567), in the thread the inquiry was put in (issue 602), whose
     context it is of, which their actor keeps with the ask it was given (issue 603); the
-    moderator routes the answer to the approver only, which holds the ask: it tells which agent
+    moderator routes the answer to the approver only, which holds the inquiry: it tells which agent
     asked, and whether the user may approve its calls. A rule of the user's may answer for them (see
     [Rules of a person](#rules-of-a-person)).
 4.  **Decision.** The approver decides by its `ApprovalStrategy` (`Any`, `Majority`, `All`),
     counting only those who may approve, and decides again when users join or leave. A user who
     joins the channel - not a thread of it - is asked every approval still pending that they have
-    not answered, they alone (`AskPut::to`, issue 603):
-    the channel delivers their join to the approver as well, recording it before their actor runs,
-    so that what the approver answers, which enters after it, reaches them. An approval nobody
-    decides times out after ten minutes. The approver's decision is the only way a decision
-    reaches an agent, and an approval is over only once the approver says so,
-    not when one user answered (`AskDecided`). The approver speaks in its own name, answered for by
-    the owner of its channel, with whoever began the call as initiator.
+    not answered, they alone (`InquiryPut::to`, issue 603): the channel delivers their join to the
+    approver as well, recording it before their actor runs, so that what the approver answers, which
+    enters after it, reaches them. An approval nobody decides times out after ten minutes. The
+    approver's decision is the only way a decision reaches an agent, and an approval is over only
+    once the approver says so, not when one user answered (`InquiryDecided`). The approver speaks in
+    its own name, answered for by the owner of its channel, with whoever began the call as
+    initiator.
 5.  **Resumption.** The agent runs the granted calls, and those that waited behind them, in order,
     and continues its turn.
 
@@ -67,20 +68,19 @@ denied - whether it was, its status says. It is published with the call even whe
 withheld, since every user was told the decision, and never given to the model. The chat shows it
 at the call ("Approved by …", "Denied by …"). The act itself, for an audit across channels, is
 [140](../issues/140-audit-log.md)'s. Approvals are no items of the history (issue 417): the
-history records the asks, decisions and withdrawals only to deliver them again to an actor
+history records the inquiries, decisions and withdrawals only to deliver them again to an actor
 whose inbox fell behind (issue 223), and no page shows them.
 
-A turn that ends while it waits - cancelled, given up - withdraws its asks (`AskWithdrawn`).
-The approver takes a withdrawal only from the agent that asked, forgets the ask without
-deciding it, and closes it for the users (`AskClosed`), so that nobody is asked any longer. A
-stopped agent withdraws nothing; the approver answers its pending asks as it leaves (see
-[CHANNELS.md](CHANNELS.md)). It learns of a join and a leave from the channel alone, as it is
+A turn that ends while it waits - cancelled, given up - withdraws its inquiries
+(`InquiryWithdrawn`). The approver takes a withdrawal only from the agent that asked, forgets the
+inquiry without deciding it, and closes it for the users (`InquiryClosed`), so that nobody is asked
+any longer. A stopped agent withdraws nothing; the approver answers its pending asks as it leaves
+(see [CHANNELS.md](CHANNELS.md)). It learns of a join and a leave from the channel alone, as it is
 delivered what the channel records (`ParticipantJoined`, `ParticipantLeft`, issue 603): those into
-or out of the channel, not of a single thread, decide again what is pending by who may approve
-now. What its inbox misses it reads from the history, so
-nothing of it is lost.
+or out of the channel, not of a single thread, decide again what is pending by who may approve now.
+What its inbox misses it reads from the history, so nothing of it is lost.
 
-The agent's turn is the record of what it waits for: the approver holds its asks only in memory
+The agent's turn is the record of what it waits for: the approver holds its inquiries only in memory
 and starts empty after a restart. An agent that resumes a turn with calls still pending asks again,
 with the same ids. The approver takes an unknown ask up as new; one it still holds it only
 announces again, keeping the answers given so far. Answers given before a restart are lost: the
@@ -138,7 +138,7 @@ is, bounded in length; it may expire. It decides one of two things:
 
 *   **`deny`** - the call never runs. It is answered `forbidden` before anyone is asked, and again
     if the rule was set while the call waited for its approval.
-*   **`ask`** - a person decides this very call, whatever the tool says: the ask is *explicit*,
+*   **`ask`** - a person decides this very call, whatever the tool says: the inquiry is *explicit*,
     and rules a person sets for themselves do not answer it.
 
 A place cannot allow: there is nobody at a place who would stand for an approval. Of the rules of
@@ -217,10 +217,10 @@ it also in someone else's channel. No agent is the system's (issue
 [491](../issues/491-every-entity-has-an-owner.md)).
 
 *   An answer enters the channel from its user, with their own part alone; the approver counts it
-    only if the ask is one it holds and the user may approve the calls of the agent that asked,
+    only if the inquiry is one it holds and the user may approve the calls of the agent that asked,
     asked in the context the channel admits what they send in (`ChannelLoop::context_of`). Any
     other answer it refuses and tells its sender (`EventRefused`, as an actor tells whom an event
-    went to that it does not take): `Invalid` for an ask it does not hold - never asked, decided
+    went to that it does not take): `Invalid` for an inquiry it does not hold - never asked, decided
     or withdrawn - or of an agent it cannot read, `Forbidden` for one who may not approve. A
     decision - granted, denied, timed out - enters the channel only from an approver.
 *   The strategies count only those taking part who may approve, now. An answer of someone who left
@@ -258,7 +258,7 @@ the record of the answers, nothing raw.
     names no user of the channel, or an owner or initiator who does not take part as a user, makes
     the call invalid. A call that needs approval is approved first, then asks. Whoever approves sees
     the arguments, never the answers.
-2.  **Ask.** The agent puts its ask (`AskPut`) under an id of its own - not the model's call
+2.  **Ask.** The agent puts its inquiry (`InquiryPut`) under an id of its own - not the model's call
     id, which some backends repeat. The moderator sends it to the users of the channel - to those
     asked alone if the questions are sensitive - never to the approver or other agents. Only those
     asked answer.
@@ -285,10 +285,10 @@ the record of the answers, nothing raw.
     as their leave reaches the waiting turn: announced in its thread (issue 602). While others asked
     are left, the questions stay open for them; once nobody asked is left, they go unanswered: the
     call is answered as not executed, without running and without a record of answers - also a
-    call still waiting for its approval, whose ask is withdrawn.
+    call still waiting for its approval, whose inquiry is withdrawn.
 6.  **Closing.** Once questions are no longer open, the agent tells those they were shown to
-    (`AskClosed`), and every frontend closes its form. A cancel or a stop ends the waiting as for
-    an approval.
+    (`InquiryClosed`), and every frontend closes its form. A cancel or a stop ends the waiting as
+    for an approval.
 
 The turn is the record of what it waits for: a turn resumed after a restart asks again, with the
 same ids. While a call waits to run, and while it runs, its answers are not stored: a call ready to
@@ -304,7 +304,7 @@ but is never given to a model.
 A tool may ask for what the model must not see - a one-time code, an account to pay to - and marks
 such questions `sensitive`. Then:
 
-*   they are shown to those asked alone: the ask, its closing and the snapshot entry reach
+*   they are shown to those asked alone: the inquiry, its closing and the snapshot entry reach
     nobody else;
 *   their answers are not stored and not logged: the result keeps no record of them, not even who
     declined, and a user's own actor does not echo them to their other frontends;

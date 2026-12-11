@@ -10,9 +10,9 @@
 
 use crate::actor::{ActorEvent, ActorId};
 use crate::approval::{ApprovalDecision, ApprovalStatus};
-use crate::ask::AskId;
 use crate::confidentiality::Classification;
 use crate::context::KnowledgeRef;
+use crate::inquiry::InquiryId;
 use crate::message::{Message, MessageId};
 use crate::question::{GivenAnswers, QuestionError, Response};
 use crate::tool::{ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolResultStatus};
@@ -149,7 +149,7 @@ impl ToolStep {
     /// that approval.
     pub fn decide(
         &mut self,
-        id: AskId,
+        id: InquiryId,
         decision: ApprovalStatus,
         decided_by: Vec<ApprovalDecision>,
         unrun: &UnrunResults,
@@ -162,7 +162,7 @@ impl ToolStep {
         call.decisions = decided_by;
         match (decision, questions) {
             (ApprovalStatus::Approved, Some(questions)) => {
-                call.status = ToolCallStatus::WaitingAnswers { id: AskId::new(), questions };
+                call.status = ToolCallStatus::WaitingAnswers { id: InquiryId::new(), questions };
             }
             (ApprovalStatus::Approved, None) => {
                 call.status = ToolCallStatus::Ready { answers: None }
@@ -186,7 +186,7 @@ impl ToolStep {
     /// `Questions::check_responses` finds. Nothing is recorded then.
     pub fn answer(
         &mut self,
-        id: AskId,
+        id: InquiryId,
         by: ActorId,
         by_name: String,
         responses: Vec<Response>,
@@ -196,7 +196,7 @@ impl ToolStep {
             return Err(QuestionError::NotOpen);
         };
         questions.check_responses(&responses)?;
-        let closed = ActorEvent::AskClosed { id, shown_to: questions.shown_to() };
+        let closed = ActorEvent::InquiryClosed { id, shown_to: questions.shown_to() };
         let questions = questions.clone();
         let answers =
             GivenAnswers { questions, answered_by: by, answered_by_name: by_name, responses };
@@ -213,7 +213,7 @@ impl ToolStep {
     /// `NotOpen` and `NotAsked` as for `answer`.
     pub fn decline(
         &mut self,
-        id: AskId,
+        id: InquiryId,
         by: ActorId,
         by_name: String,
         unrun: &UnrunResults,
@@ -222,7 +222,7 @@ impl ToolStep {
         let ToolCallStatus::WaitingAnswers { questions, .. } = &call.status else {
             return Err(QuestionError::NotOpen);
         };
-        let closed = ActorEvent::AskClosed { id, shown_to: questions.shown_to() };
+        let closed = ActorEvent::InquiryClosed { id, shown_to: questions.shown_to() };
         let answers = GivenAnswers::declined(questions.clone(), by, by_name).record();
         let result = ToolCallResult { answers, ..unrun.result(&call.tool_call, Unrun::Declined) };
         call.finish(result);
@@ -252,7 +252,7 @@ impl ToolStep {
     }
 
     /// The call that waits for the answers to `id`, if `by` was asked them.
-    fn asking(&mut self, id: AskId, by: ActorId) -> Result<&mut ToolCallState, QuestionError> {
+    fn asking(&mut self, id: InquiryId, by: ActorId) -> Result<&mut ToolCallState, QuestionError> {
         let call = self
             .calls
             .iter_mut()
@@ -518,7 +518,7 @@ mod tests {
         let late = id(&step, "late");
         step.decide(late, ApprovalStatus::Timeout, Vec::new(), &unrun).expect("it waited");
         assert!(
-            step.decide(AskId::new(), ApprovalStatus::Denied, Vec::new(), &unrun).is_none(),
+            step.decide(InquiryId::new(), ApprovalStatus::Denied, Vec::new(), &unrun).is_none(),
             "no such call"
         );
         assert!(step.to_run().is_empty(), "the approved call still waits");
@@ -571,12 +571,12 @@ mod tests {
             Some(QuestionError::ResponseCount(1))
         );
         assert_eq!(
-            step.answer(AskId::new(), alice, name("alice"), text()).err(),
+            step.answer(InquiryId::new(), alice, name("alice"), text()).err(),
             Some(QuestionError::NotOpen)
         );
         let closed = step.answer(asked, alice, name("alice"), text()).expect("answered");
         assert!(
-            matches!(closed, ActorEvent::AskClosed { id, shown_to: None } if id == asked),
+            matches!(closed, ActorEvent::InquiryClosed { id, shown_to: None } if id == asked),
             "for everyone it was shown to"
         );
         assert_eq!(
@@ -672,7 +672,7 @@ mod tests {
         // Alice leaves: what she alone was asked goes unanswered, an approval still awaited is
         // withdrawn.
         let settled = step.left(alice, &unrun);
-        let [ActorEvent::AskClosed { id, .. }, ActorEvent::AskWithdrawn { id: withdrawn }] =
+        let [ActorEvent::InquiryClosed { id, .. }, ActorEvent::InquiryWithdrawn { id: withdrawn }] =
             settled.as_slice()
         else {
             panic!("{settled:?}")

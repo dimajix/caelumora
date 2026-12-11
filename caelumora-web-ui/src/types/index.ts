@@ -422,10 +422,10 @@ export interface ChannelSnapshot {
   /** What to read the page before it with over REST (issue 218); `null` if there is none. */
   earlier: number | null;
   /**
-   * The asks the channel's agents wait for (issues 165, 172, 648) - sensitive questions only for
-   * those asked: the stream tells only of asks put while it listens.
+   * The inquiries the channel's agents wait for (issues 165, 172, 648) - sensitive questions only
+   * for those asked: the stream tells only of inquiries put while it listens.
    */
-  pending_asks?: Ask[];
+  pending_inquiries?: Inquiry[];
 }
 
 /** A note as it stands (issue 17). */
@@ -938,21 +938,21 @@ export interface ActorEvent {
    * `to` alone where it names one, a user who joined while it waited (issue 603) -, or questions
    * put by the agent (issue 165).
    */
-  AskPut?: {ask: Ask; to: ActorId | null};
+  InquiryPut?: {inquiry: Inquiry; to: ActorId | null};
   /**
-   * A user's answer to the ask `id`, to who decides it: an approval's to the approver alone, shown
-   * back to that user by their actor - with the rule of theirs that gave it, if one did (issue
-   * 13) -; a decline of questions to the agent that asked.
+   * A user's answer to the inquiry `id`, to who decides it: an approval's to the approver alone,
+   * shown back to that user by their actor - with the rule of theirs that gave it, if one did
+   * (issue 13) -; a decline of questions to the agent that asked.
    */
-  AskAnswered?: {id: string; answer: Answer};
+  InquiryAnswered?: {id: string; answer: Answer};
   /** The approver's decision on an approval. */
-  AskDecided?: {verdict: ApprovalVerdict; status: ApprovalStatus};
+  InquiryDecided?: {verdict: ApprovalVerdict; status: ApprovalStatus};
   /**
-   * Who decides the ask `id` ended it: the agent its questions - answered, declined, or its turn
-   * ended -, the approver an approval its agent no longer waits for (issue 148). Nobody is asked
-   * any longer.
+   * Who decides the inquiry `id` ended it: the agent its questions - answered, declined, or its
+   * turn ended -, the approver an approval its agent no longer waits for (issue 148). Nobody is
+   * asked any longer.
    */
-  AskClosed?: {id: string; shown_to?: ActorId[] | null};
+  InquiryClosed?: {id: string; shown_to?: ActorId[] | null};
   /**
    * The turn `turn_id` ended with its answer, `messages` (issue 258), each
    * said before as a `CompleteMessageGenerated`. A message said outside of
@@ -1379,7 +1379,7 @@ export interface GivenAnswers {
  * A tool call an agent waits for, as it is put to people (issue 648): for a decision whether it may
  * run, or for the answers it runs with.
  */
-export type Ask = {approval: Asked<Approval>} | {questions: Asked<Questions>};
+export type Inquiry = {approval: Asked<Approval>} | {questions: Asked<Questions>};
 
 /** A call put to people: where and by whom it was made, the call, and beside them what `K` asks. */
 export type Asked<K> = K & {
@@ -1407,7 +1407,7 @@ export interface Approval {
 }
 
 /**
- * A person's answer to an ask: to an approval, whether they approve and their part; to the
+ * A person's answer to an inquiry: to an approval, whether they approve and their part; to the
  * questions of an agent, the responses, or that they declined.
  */
 export type Answer =

@@ -237,8 +237,8 @@ impl Actor for AgentActor {
         |event| {
             matches!(
                 event.event,
-                ActorEvent::AskDecided { .. }
-                    | ActorEvent::AskAnswered { .. }
+                ActorEvent::InquiryDecided { .. }
+                    | ActorEvent::InquiryAnswered { .. }
                     | ActorEvent::CompleteMessageGenerated(_)
                     | ActorEvent::MessageModified(_)
                     | ActorEvent::MessageRevoked { .. }

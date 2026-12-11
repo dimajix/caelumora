@@ -29,9 +29,9 @@ use anyhow::Result;
 use caelumora_api::command::{check_arguments, CommandError, CommandSet};
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::approval::{Approval, ApprovalRule, Reach, RuleDecision, ToolMatcher};
-use caelumora_domain::ask::Asked;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::command::UserInput;
+use caelumora_domain::inquiry::Asked;
 use caelumora_domain::question::{Question, Questions, Response};
 #[cfg(test)]
 use caelumora_domain::session::SessionId;
@@ -1035,9 +1035,9 @@ mod tests {
     use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::{Approval, MAX_PERSONAL_RULES};
-    use caelumora_domain::ask::testing::{make_approval_ask, make_question_ask};
-    use caelumora_domain::ask::{Answer, Ask, Asked};
     use caelumora_domain::history::HistoryEntry;
+    use caelumora_domain::inquiry::testing::{make_asked_approval, make_asked_questions};
+    use caelumora_domain::inquiry::{Answer, Asked, Inquiry};
     use caelumora_domain::question::Choice;
     use caelumora_domain::question::Questions;
     use caelumora_kernel::actor::Shown;
@@ -1142,7 +1142,7 @@ mod tests {
         let ActorId::User(user) = me else { unreachable!("a user") };
         let actor = channel.user_actor(user).expect("the owner's actor runs");
         let agent = AgentId::new();
-        let mut questions = make_question_ask(session_loop.id(), channel.id(), agent, me);
+        let mut questions = make_asked_questions(session_loop.id(), channel.id(), agent, me);
         for question in &mut questions.asks.questions {
             question.choices = choices
                 .iter()
@@ -1153,7 +1153,8 @@ mod tests {
                 })
                 .collect();
         }
-        let asked = ActorEvent::AskPut { ask: Ask::Questions(questions.clone()), to: None };
+        let asked =
+            ActorEvent::InquiryPut { inquiry: Inquiry::Questions(questions.clone()), to: None };
         actor.take_in_as_routed(from(&channel, ActorId::Agent(agent), asked)).await;
         let asked = Asking::questions(questions.clone());
         let until = async {
@@ -1403,7 +1404,7 @@ mod tests {
             let answered = async {
                 loop {
                     let envelope = observed.recv().await.expect("observed");
-                    if let ActorEvent::AskAnswered {
+                    if let ActorEvent::InquiryAnswered {
                         answer: Answer::Responses { responses, .. },
                         ..
                     } = envelope.event
@@ -1443,7 +1444,7 @@ mod tests {
     /// What the channel shows as `approval` is asked in `channel`.
     fn requested(channel: &ChannelLoop, approval: Asked<Approval>) -> Occurred {
         let agent = ActorId::Agent(approval.agent_id);
-        let put = ActorEvent::AskPut { ask: Ask::Approval(approval), to: None };
+        let put = ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), to: None };
         let shown = Shown::Envelope(from(channel, agent, put));
         Occurred::InChannels(Box::new(Happened::Shown(channel.id(), Ok(shown))))
     }
@@ -1486,7 +1487,7 @@ mod tests {
             ToolMatcher { tool: "test_tool".to_string(), arguments: Default::default() };
         let asks = Approval { explicit: false, suggested: Some(suggested.clone()) };
         let approval =
-            Asked { asks, ..make_approval_ask(channel.session_id(), channel.id(), agent) };
+            Asked { asks, ..make_asked_approval(channel.session_id(), channel.id(), agent) };
         talk.take_in(requested(&channel, approval)).await;
         let matcher = suggested.clone();
         let from_now_on =
@@ -1524,7 +1525,7 @@ mod tests {
         }
         let asks = Approval { explicit: false, suggested: Some(matcher) };
         let approval =
-            Asked { asks, ..make_approval_ask(channel.session_id(), channel.id(), agent) };
+            Asked { asks, ..make_asked_approval(channel.session_id(), channel.id(), agent) };
         talk.take_in(requested(&channel, approval)).await;
 
         let chosen = lines(&talk.choose(&[1]).await);
@@ -1657,7 +1658,7 @@ mod tests {
         let channel = session_loop.channels().into_iter().next().expect("its first channel");
         let ActorId::User(user) = running.owner.caller_id else { unreachable!("a user") };
         let actor = channel.user_actor(user).expect("the owner's actor runs");
-        let closed = ActorEvent::AskClosed { id: questions.id, shown_to: None };
+        let closed = ActorEvent::InquiryClosed { id: questions.id, shown_to: None };
         actor.take_in_as_routed(from(&channel, ActorId::Agent(questions.agent_id), closed)).await;
         let told = async {
             loop {

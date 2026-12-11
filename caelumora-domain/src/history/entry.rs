@@ -6,11 +6,11 @@ use super::Recipients;
 use crate::actor::{ActorEvent, ActorId, Rejection, RequestReason, RetryTarget};
 use crate::agent::RetryRefused;
 use crate::approval::{ApprovalDecision, ApprovalStatus, ApprovalVerdict};
-use crate::ask::{Answer, Ask, AskId};
 use crate::chain::Position;
 use crate::channel::{ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
 use crate::digest::Digest;
+use crate::inquiry::{Answer, Inquiry, InquiryId};
 use crate::message::{Message, MessageId};
 use crate::turn::GivenUpReason;
 use crate::work::TurnId;
@@ -259,12 +259,12 @@ pub enum HistoryEntry {
     /// `by` put `ask` at `at` (issues 81, 165, 223, 648): an agent, of who decides it - the
     /// approvers for an approval, the users for questions -; an approver, of the users - of `to`
     /// alone where it names one, a user who joined while it waited (issue 603).
-    AskPut { ask: Ask, by: ActorId, at: DateTime<Utc>, to: Option<ActorId> },
+    InquiryPut { inquiry: Inquiry, by: ActorId, at: DateTime<Utc>, to: Option<ActorId> },
     /// `by`, a user, answered the approval `id` at `at` (issues 81, 419, 567): whether they
-    /// approve, with their part - to the approvers, which hold the ask. The answers to questions
-    /// are no entry: they go to the tool alone, never into a history (issue 165).
-    AskAnswered {
-        id: AskId,
+    /// approve, with their part - to the approvers, which hold the inquiry. The answers to
+    /// questions are no entry: they go to the tool alone, never into a history (issue 165).
+    InquiryAnswered {
+        id: InquiryId,
         approved: bool,
         decision: ApprovalDecision,
         by: ActorId,
@@ -272,13 +272,18 @@ pub enum HistoryEntry {
     },
     /// `by`, an approver, decided the approval `verdict.id` with `status` at `at` (issues 81, 419,
     /// 223): to the users and the agent that asked.
-    AskDecided { verdict: ApprovalVerdict, status: ApprovalStatus, by: ActorId, at: DateTime<Utc> },
+    InquiryDecided {
+        verdict: ApprovalVerdict,
+        status: ApprovalStatus,
+        by: ActorId,
+        at: DateTime<Utc>,
+    },
     /// `by`, the agent that asked, withdrew its approval `id` at `at` (issues 148, 223), of the
     /// approvers.
-    AskWithdrawn { id: AskId, by: ActorId, at: DateTime<Utc> },
-    /// `by`, who decides it, ended the ask `id` at `at` for those it was shown to (issues 148,
+    InquiryWithdrawn { id: InquiryId, by: ActorId, at: DateTime<Utc> },
+    /// `by`, who decides it, ended the inquiry `id` at `at` for those it was shown to (issues 148,
     /// 165, 223): an agent its questions, an approver an approval withdrawn.
-    AskClosed { id: AskId, shown_to: Option<Vec<ActorId>>, by: ActorId, at: DateTime<Utc> },
+    InquiryClosed { id: InquiryId, shown_to: Option<Vec<ActorId>>, by: ActorId, at: DateTime<Utc> },
 }
 
 impl AsRef<HistoryEntry> for HistoryEntry {
@@ -333,11 +338,11 @@ impl HistoryEntry {
             // nor a change.
             HistoryEntry::CommandRequested { .. }
             | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::AskPut { .. }
-            | HistoryEntry::AskAnswered { .. }
-            | HistoryEntry::AskDecided { .. }
-            | HistoryEntry::AskWithdrawn { .. }
-            | HistoryEntry::AskClosed { .. } => false,
+            | HistoryEntry::InquiryPut { .. }
+            | HistoryEntry::InquiryAnswered { .. }
+            | HistoryEntry::InquiryDecided { .. }
+            | HistoryEntry::InquiryWithdrawn { .. }
+            | HistoryEntry::InquiryClosed { .. } => false,
         }
     }
 
@@ -368,11 +373,11 @@ impl HistoryEntry {
             | HistoryEntry::ChainCutOff { .. }
             | HistoryEntry::ResponderUndecided { .. }
             | HistoryEntry::NotDrawnIn { .. }
-            | HistoryEntry::AskPut { .. }
-            | HistoryEntry::AskAnswered { .. }
-            | HistoryEntry::AskDecided { .. }
-            | HistoryEntry::AskWithdrawn { .. }
-            | HistoryEntry::AskClosed { .. }
+            | HistoryEntry::InquiryPut { .. }
+            | HistoryEntry::InquiryAnswered { .. }
+            | HistoryEntry::InquiryDecided { .. }
+            | HistoryEntry::InquiryWithdrawn { .. }
+            | HistoryEntry::InquiryClosed { .. }
             | HistoryEntry::EventRejected { .. }
             | HistoryEntry::EventRefused { .. }
             | HistoryEntry::ParticipantJoined { .. }
@@ -426,11 +431,11 @@ impl HistoryEntry {
             | HistoryEntry::ResponseRequested { .. }
             | HistoryEntry::CommandRequested { .. }
             | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::AskPut { .. }
-            | HistoryEntry::AskAnswered { .. }
-            | HistoryEntry::AskDecided { .. }
-            | HistoryEntry::AskWithdrawn { .. }
-            | HistoryEntry::AskClosed { .. } => false,
+            | HistoryEntry::InquiryPut { .. }
+            | HistoryEntry::InquiryAnswered { .. }
+            | HistoryEntry::InquiryDecided { .. }
+            | HistoryEntry::InquiryWithdrawn { .. }
+            | HistoryEntry::InquiryClosed { .. } => false,
         }
     }
 
@@ -478,11 +483,11 @@ impl HistoryEntry {
             | HistoryEntry::ResponseRequested { .. }
             | HistoryEntry::CommandRequested { .. }
             | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::AskPut { .. }
-            | HistoryEntry::AskAnswered { .. }
-            | HistoryEntry::AskDecided { .. }
-            | HistoryEntry::AskWithdrawn { .. }
-            | HistoryEntry::AskClosed { .. } => None,
+            | HistoryEntry::InquiryPut { .. }
+            | HistoryEntry::InquiryAnswered { .. }
+            | HistoryEntry::InquiryDecided { .. }
+            | HistoryEntry::InquiryWithdrawn { .. }
+            | HistoryEntry::InquiryClosed { .. } => None,
         }
     }
 
@@ -535,11 +540,11 @@ impl HistoryEntry {
             | HistoryEntry::ResponseRequested { .. }
             | HistoryEntry::CommandRequested { .. }
             | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::AskPut { .. }
-            | HistoryEntry::AskAnswered { .. }
-            | HistoryEntry::AskDecided { .. }
-            | HistoryEntry::AskWithdrawn { .. }
-            | HistoryEntry::AskClosed { .. } => false,
+            | HistoryEntry::InquiryPut { .. }
+            | HistoryEntry::InquiryAnswered { .. }
+            | HistoryEntry::InquiryDecided { .. }
+            | HistoryEntry::InquiryWithdrawn { .. }
+            | HistoryEntry::InquiryClosed { .. } => false,
         }
     }
 
@@ -578,11 +583,11 @@ impl HistoryEntry {
             | HistoryEntry::ResponseRequested { .. }
             | HistoryEntry::CommandRequested { .. }
             | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::AskPut { .. }
-            | HistoryEntry::AskAnswered { .. }
-            | HistoryEntry::AskDecided { .. }
-            | HistoryEntry::AskWithdrawn { .. }
-            | HistoryEntry::AskClosed { .. } => None,
+            | HistoryEntry::InquiryPut { .. }
+            | HistoryEntry::InquiryAnswered { .. }
+            | HistoryEntry::InquiryDecided { .. }
+            | HistoryEntry::InquiryWithdrawn { .. }
+            | HistoryEntry::InquiryClosed { .. } => None,
         }
     }
 
@@ -653,37 +658,37 @@ impl HistoryEntry {
                     .into_iter()
                     .collect(),
             ),
-            HistoryEntry::AskPut { by: ActorId::Approver(_), to: Some(to), .. } => {
+            HistoryEntry::InquiryPut { by: ActorId::Approver(_), to: Some(to), .. } => {
                 Recipients::persons_among([*to])
             }
-            HistoryEntry::AskPut { by: ActorId::Approver(_), .. } => {
+            HistoryEntry::InquiryPut { by: ActorId::Approver(_), .. } => {
                 Recipients::participants(false)
             }
-            HistoryEntry::AskPut { by: ActorId::Agent(_), ask, .. } => match ask {
-                Ask::Approval(_) => Recipients::APPROVERS,
-                Ask::Questions(asked) => asked
+            HistoryEntry::InquiryPut { by: ActorId::Agent(_), inquiry, .. } => match inquiry {
+                Inquiry::Approval(_) => Recipients::APPROVERS,
+                Inquiry::Questions(asked) => asked
                     .asks
                     .shown_to()
                     .map_or(Recipients::participants(false), Recipients::persons_among),
             },
-            HistoryEntry::AskWithdrawn { by: ActorId::Agent(_), .. } => Recipients::APPROVERS,
-            HistoryEntry::AskAnswered { by: ActorId::User(_), .. } => Recipients::APPROVERS,
-            HistoryEntry::AskDecided { verdict, by: ActorId::Approver(_), .. } => Recipients {
+            HistoryEntry::InquiryWithdrawn { by: ActorId::Agent(_), .. } => Recipients::APPROVERS,
+            HistoryEntry::InquiryAnswered { by: ActorId::User(_), .. } => Recipients::APPROVERS,
+            HistoryEntry::InquiryDecided { verdict, by: ActorId::Approver(_), .. } => Recipients {
                 named: vec![ActorId::Agent(verdict.agent_id)],
                 ..Recipients::participants(false)
             },
-            HistoryEntry::AskClosed {
+            HistoryEntry::InquiryClosed {
                 by: ActorId::Agent(_) | ActorId::Approver(_),
                 shown_to,
                 ..
             } => {
                 shown_to.clone().map_or(Recipients::participants(false), Recipients::persons_among)
             }
-            HistoryEntry::AskPut { .. }
-            | HistoryEntry::AskWithdrawn { .. }
-            | HistoryEntry::AskAnswered { .. }
-            | HistoryEntry::AskDecided { .. }
-            | HistoryEntry::AskClosed { .. } => Recipients::NOBODY,
+            HistoryEntry::InquiryPut { .. }
+            | HistoryEntry::InquiryWithdrawn { .. }
+            | HistoryEntry::InquiryAnswered { .. }
+            | HistoryEntry::InquiryDecided { .. }
+            | HistoryEntry::InquiryClosed { .. } => Recipients::NOBODY,
         }
     }
 
@@ -772,13 +777,15 @@ impl HistoryEntry {
             Self::RetryRequested { target, author, .. } => {
                 ActorEvent::RetryRequested { target, author }
             }
-            Self::AskPut { ask, to, .. } => ActorEvent::AskPut { ask, to },
-            Self::AskAnswered { id, approved, decision, .. } => {
-                ActorEvent::AskAnswered { id, answer: Answer::Approval { approved, decision } }
+            Self::InquiryPut { inquiry, to, .. } => ActorEvent::InquiryPut { inquiry, to },
+            Self::InquiryAnswered { id, approved, decision, .. } => {
+                ActorEvent::InquiryAnswered { id, answer: Answer::Approval { approved, decision } }
             }
-            Self::AskDecided { verdict, status, .. } => ActorEvent::AskDecided { verdict, status },
-            Self::AskWithdrawn { id, .. } => ActorEvent::AskWithdrawn { id },
-            Self::AskClosed { id, shown_to, .. } => ActorEvent::AskClosed { id, shown_to },
+            Self::InquiryDecided { verdict, status, .. } => {
+                ActorEvent::InquiryDecided { verdict, status }
+            }
+            Self::InquiryWithdrawn { id, .. } => ActorEvent::InquiryWithdrawn { id },
+            Self::InquiryClosed { id, shown_to, .. } => ActorEvent::InquiryClosed { id, shown_to },
             Self::Fitted { .. } => return None,
         })
     }
@@ -856,11 +863,11 @@ impl HistoryEntry {
             | HistoryEntry::ResponseRequested { .. }
             | HistoryEntry::CommandRequested { .. }
             | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::AskPut { .. }
-            | HistoryEntry::AskAnswered { .. }
-            | HistoryEntry::AskDecided { .. }
-            | HistoryEntry::AskWithdrawn { .. }
-            | HistoryEntry::AskClosed { .. } => Some(self.clone()),
+            | HistoryEntry::InquiryPut { .. }
+            | HistoryEntry::InquiryAnswered { .. }
+            | HistoryEntry::InquiryDecided { .. }
+            | HistoryEntry::InquiryWithdrawn { .. }
+            | HistoryEntry::InquiryClosed { .. } => Some(self.clone()),
         }
     }
 
@@ -892,12 +899,12 @@ impl HistoryEntry {
             | HistoryEntry::GivenToRead { by, .. }
             | HistoryEntry::CommandRequested { by, .. }
             | HistoryEntry::RetryRequested { by, .. }
-            | HistoryEntry::AskPut { by, .. }
-            | HistoryEntry::AskAnswered { by, .. }
-            | HistoryEntry::AskDecided { by, .. }
+            | HistoryEntry::InquiryPut { by, .. }
+            | HistoryEntry::InquiryAnswered { by, .. }
+            | HistoryEntry::InquiryDecided { by, .. }
             | HistoryEntry::EventRefused { by, .. }
-            | HistoryEntry::AskWithdrawn { by, .. }
-            | HistoryEntry::AskClosed { by, .. } => *by,
+            | HistoryEntry::InquiryWithdrawn { by, .. }
+            | HistoryEntry::InquiryClosed { by, .. } => *by,
             HistoryEntry::ChainCutOff { .. }
             | HistoryEntry::ResponderUndecided { .. }
             | HistoryEntry::NotDrawnIn { .. }
@@ -950,11 +957,11 @@ impl HistoryEntry {
             | HistoryEntry::ResponseRequested { .. }
             | HistoryEntry::CommandRequested { .. }
             | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::AskPut { .. }
-            | HistoryEntry::AskAnswered { .. }
-            | HistoryEntry::AskDecided { .. }
-            | HistoryEntry::AskWithdrawn { .. }
-            | HistoryEntry::AskClosed { .. } => None,
+            | HistoryEntry::InquiryPut { .. }
+            | HistoryEntry::InquiryAnswered { .. }
+            | HistoryEntry::InquiryDecided { .. }
+            | HistoryEntry::InquiryWithdrawn { .. }
+            | HistoryEntry::InquiryClosed { .. } => None,
         }
     }
 }

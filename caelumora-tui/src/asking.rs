@@ -4,7 +4,7 @@
 //! way.
 
 use caelumora_domain::approval::{Approval, Reach, ToolMatcher};
-use caelumora_domain::ask::Asked;
+use caelumora_domain::inquiry::Asked;
 use caelumora_domain::question::{Choice, Question, Questions, Response};
 
 /// What the terminal asks the user to decide now.
@@ -143,9 +143,9 @@ mod tests {
     use super::*;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::ask::testing::make_approval_ask;
-    use caelumora_domain::ask::testing::make_question_ask;
     use caelumora_domain::channel::ChannelId;
+    use caelumora_domain::inquiry::testing::make_asked_approval;
+    use caelumora_domain::inquiry::testing::make_asked_questions;
     use caelumora_domain::question::testing::make_questions;
     use caelumora_domain::question::Questions;
     use caelumora_domain::session::SessionId;
@@ -153,7 +153,7 @@ mod tests {
 
     fn asked(questions: Vec<Question>) -> Asked<Questions> {
         let me = ActorId::User(UserId::new());
-        let asked = make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let asked = make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
         Asked { asks: Questions { questions, ..make_questions(me) }, ..asked }
     }
 
@@ -203,7 +203,7 @@ mod tests {
     /// session.
     #[test]
     fn an_approval_offers_the_calls_alike_from_now_on_where_suggested() {
-        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
         let plain = Asking::Approval(approval.clone());
         assert_eq!(plain.choices(), [Offered::Approve, Offered::Deny], "none suggested");
         let matcher = ToolMatcher { tool: "test_tool".to_string(), arguments: Default::default() };

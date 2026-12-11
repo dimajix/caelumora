@@ -28,9 +28,9 @@ use crate::typeable::read_input;
 use crate::under_way::UnderWay;
 use caelumora_domain::actor::ActorState;
 use caelumora_domain::approval::Approval;
-use caelumora_domain::ask::Asked;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::command::UserInput;
+use caelumora_domain::inquiry::Asked;
 use caelumora_domain::question::Questions;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::value::name::Name;
@@ -696,9 +696,9 @@ mod tests {
     use crate::printed::ErrorKind;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::ask::testing::make_approval_ask;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::confidentiality::Visibility;
+    use caelumora_domain::inquiry::testing::make_asked_approval;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::session::SessionId;
@@ -803,7 +803,7 @@ mod tests {
     /// it (issue 586).
     #[test]
     fn an_approval_is_drawn_with_what_is_decided_whole() {
-        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
         let tool_call = ToolCall {
             description: Some("Run in the workspace:\nls -la".to_string()),
             ..approval.tool_call

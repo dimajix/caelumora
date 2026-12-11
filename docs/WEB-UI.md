@@ -455,7 +455,7 @@ A channel that does not run, its components unreadable, says so and why above th
     is responsible for the agent. It disappears only when the approver ends it - decided, timed out
     or withdrawn. The pending approvals come with the snapshot, and an approval asked anew after a
     restart is shown once. Whether this user answered is known to every page of theirs open, as
-    their actor shows them their answer (`AskAnswered`), but not after a reload. Unless a rule
+    their actor shows them their answer (`InquiryAnswered`), but not after a reload. Unless a rule
     of the place asked for it, a card offers to add a rule derived from the call with the answer
     ("and from now on") - a command line by how many of the words it was proposed with, which words
     a line has being the server's to read; a value too long for a pattern as it is. Where the server

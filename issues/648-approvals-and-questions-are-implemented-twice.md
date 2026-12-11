@@ -68,3 +68,7 @@ who asked for the call.
   `Questions` -, so that whoever handles one kind holds it typed; there is no `AskKind`. The answers
   a call runs with are `question::GivenAnswers`, no longer `Answers`, apart from a person's answer
   to an ask (`ask::Answer`).
+- **2026-12-11** — Renamed with the maintainer before step 2, in a commit of its own: an ask is an
+  *inquiry* - "ask" is a verb, and read as one in `AskId` or `AskPut`. `Ask` is `Inquiry`, `AskId`
+  `InquiryId`, the events `InquiryPut`, `InquiryAnswered`, `InquiryDecided`, `InquiryWithdrawn` and
+  `InquiryClosed`, `pending_asks` `pending_inquiries`; `Asked<K>` keeps its name.

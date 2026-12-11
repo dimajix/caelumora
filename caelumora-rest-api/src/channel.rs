@@ -6,12 +6,12 @@ use crate::session::{ParticipantKind, UNKNOWN};
 use caelumora_domain::actor::{ActorId, ActorState, SpanId};
 use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::approval::ApprovalRule;
-use caelumora_domain::ask::{Ask, AskId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, HistoryAccess, Opening, ThreadId};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::content::ContentId;
+use caelumora_domain::inquiry::{Inquiry, InquiryId};
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
 use caelumora_domain::question::Response;
 use caelumora_domain::removal::Removal;
@@ -34,9 +34,9 @@ pub struct ChannelSnapshot {
     pub items: Vec<HistoryPageItem<Message>>,
     pub earlier: Option<Position>,
     /// The asks the channel's agents wait for (issues 165, 172, 648), as their turns are stored -
-    /// sensitive questions only for those asked: the stream tells only of asks put while it
+    /// sensitive questions only for those asked: the stream tells only of inquiries put while it
     /// listens. Empty for a viewer who does not take part as a user.
-    pub pending_asks: Vec<Ask>,
+    pub pending_inquiries: Vec<Inquiry>,
 }
 
 impl ChannelSnapshot {
@@ -46,15 +46,15 @@ impl ChannelSnapshot {
         mut channel: snapshot::ChannelSnapshot,
         history: HistoryPageResponse<Message>,
     ) -> Self {
-        let mut pending_asks = Vec::new();
+        let mut pending_inquiries = Vec::new();
         for participant in &mut channel.participants {
-            pending_asks.append(&mut participant.pending_asks);
+            pending_inquiries.append(&mut participant.pending_inquiries);
         }
         Self {
             channel: channel.into(),
             items: history.items,
             earlier: history.earlier,
-            pending_asks,
+            pending_inquiries,
         }
     }
 }
@@ -480,7 +480,7 @@ pub struct AnswerQuestionsRequest {
 /// which agent asked the approver tells, which holds the request.
 #[derive(Debug, Deserialize)]
 pub struct SendApprovalRequest {
-    pub approval_id: AskId,
+    pub approval_id: InquiryId,
     pub approved: bool,
 }
 
@@ -533,7 +533,7 @@ mod tests {
             can_retry: false,
             can_cancel: false,
             usage: None,
-            pending_asks: Vec::new(),
+            pending_inquiries: Vec::new(),
             left: None,
             can_delete: false,
             can_leave: false,
@@ -644,13 +644,13 @@ mod tests {
 
     #[test]
     fn a_stream_lists_its_agents_asks_beside_the_channel() {
-        use caelumora_domain::ask::testing::make_approval_ask;
+        use caelumora_domain::inquiry::testing::make_asked_approval;
         use caelumora_domain::session::SessionId;
         let (alice, agent) = (UserId::new(), AgentId::new());
         let channel_id = ChannelId::new();
-        let ask = Ask::Approval(make_approval_ask(SessionId::new(), channel_id, agent));
-        let participant =
-            |id, name: &str, pending_asks: Vec<Ask>| snapshot::ChannelParticipantSnapshot {
+        let inquiry = Inquiry::Approval(make_asked_approval(SessionId::new(), channel_id, agent));
+        let participant = |id, name: &str, pending_inquiries: Vec<Inquiry>| {
+            snapshot::ChannelParticipantSnapshot {
                 id,
                 name: Some(name.to_string()),
                 handle: None,
@@ -661,7 +661,7 @@ mod tests {
                 can_retry: false,
                 can_cancel: false,
                 usage: None,
-                pending_asks,
+                pending_inquiries,
                 left: None,
                 can_delete: false,
                 can_leave: false,
@@ -675,7 +675,8 @@ mod tests {
                 personality_kind: None,
                 owner: None,
                 owner_name: None,
-            };
+            }
+        };
         let channel = snapshot::ChannelSnapshot {
             summary: None,
             briefing: None,
@@ -693,7 +694,7 @@ mod tests {
             can_change: false,
             participants: vec![
                 participant(ActorId::User(alice), "alice", Vec::new()),
-                participant(ActorId::Agent(agent), "Helper", vec![ask.clone()]),
+                participant(ActorId::Agent(agent), "Helper", vec![inquiry.clone()]),
             ],
             former_participants: Vec::new(),
             unread: None,
@@ -707,11 +708,11 @@ mod tests {
         ))
         .unwrap();
 
-        let asks = json["pending_asks"].as_array().map(Vec::len);
-        assert_eq!(asks, Some(1), "listed beside the channel");
-        assert_eq!(json["pending_asks"][0]["approval"]["id"], serde_json::json!(ask.id()));
+        let inquiries = json["pending_inquiries"].as_array().map(Vec::len);
+        assert_eq!(inquiries, Some(1), "listed beside the channel");
+        assert_eq!(json["pending_inquiries"][0]["approval"]["id"], serde_json::json!(inquiry.id()));
         assert!(
-            json["channel"]["participants"][1].get("pending_asks").is_none(),
+            json["channel"]["participants"][1].get("pending_inquiries").is_none(),
             "not repeated at the participant"
         );
     }
@@ -731,7 +732,7 @@ mod tests {
             can_retry: false,
             can_cancel: false,
             usage: None,
-            pending_asks: Vec::new(),
+            pending_inquiries: Vec::new(),
             left,
             can_delete: false,
             can_leave: false,
@@ -800,7 +801,7 @@ mod tests {
             can_retry: false,
             can_cancel: false,
             usage,
-            pending_asks: Vec::new(),
+            pending_inquiries: Vec::new(),
             left: None,
             can_delete: false,
             can_leave: false,
@@ -895,7 +896,7 @@ mod tests {
             can_retry: false,
             can_cancel: false,
             usage: None,
-            pending_asks: Vec::new(),
+            pending_inquiries: Vec::new(),
             left: None,
             can_delete: false,
             can_leave: false,

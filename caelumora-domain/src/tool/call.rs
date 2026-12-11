@@ -5,11 +5,11 @@
 use super::{Accesses, ToolPresentation, ToolVisibility};
 use crate::actor::ActorEvent;
 use crate::approval::{Approval, ApprovalDecision};
-use crate::ask::AskId;
 use crate::confidentiality::Classification;
 use crate::content::ContentRef;
 use crate::context::KnowledgeRef;
 use crate::course::Steering;
+use crate::inquiry::InquiryId;
 use crate::question::{GivenAnswers, Questions};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -259,14 +259,14 @@ pub enum ToolCallStatus {
     /// `approval` asks. `id` is the approval's, from the agent's request to the decision (issue
     /// 81). Approved, it asks its `questions`, if it has any (issue 165).
     WaitingApproval {
-        id: AskId,
+        id: InquiryId,
         approval: Approval,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         questions: Option<Questions>,
     },
     /// A person gives the answers it runs with (issue 165); `id` is the
     /// questions', from the agent's request to the answer.
-    WaitingAnswers { id: AskId, questions: Questions },
+    WaitingAnswers { id: InquiryId, questions: Questions },
     /// It may run, with the `answers` to its questions if it asked any.
     /// They are never stored: a call ready when its turn is resumed after a
     /// restart is not run, but answered as not executed.
@@ -297,7 +297,7 @@ impl ToolCallState {
     pub fn pending(tool_call: ToolCall, approval: Approval, questions: Option<Questions>) -> Self {
         Self {
             tool_call,
-            status: ToolCallStatus::WaitingApproval { id: AskId::new(), approval, questions },
+            status: ToolCallStatus::WaitingApproval { id: InquiryId::new(), approval, questions },
             decisions: Vec::new(),
             accesses: Accesses::Unknown,
         }
@@ -307,7 +307,7 @@ impl ToolCallState {
     pub fn asking(tool_call: ToolCall, questions: Questions) -> Self {
         Self {
             tool_call,
-            status: ToolCallStatus::WaitingAnswers { id: AskId::new(), questions },
+            status: ToolCallStatus::WaitingAnswers { id: InquiryId::new(), questions },
             decisions: Vec::new(),
             accesses: Accesses::Unknown,
         }
@@ -372,7 +372,7 @@ impl ToolCallState {
     }
 
     /// The approval it waits for, if it does.
-    pub fn approval_id(&self) -> Option<AskId> {
+    pub fn approval_id(&self) -> Option<InquiryId> {
         match &self.status {
             ToolCallStatus::WaitingApproval { id, .. } => Some(*id),
             _ => None,
@@ -380,7 +380,7 @@ impl ToolCallState {
     }
 
     /// The questions it waits for the answers to, if it does.
-    pub fn question_id(&self) -> Option<AskId> {
+    pub fn question_id(&self) -> Option<InquiryId> {
         match &self.status {
             ToolCallStatus::WaitingAnswers { id, .. } => Some(*id),
             _ => None,
@@ -392,10 +392,10 @@ impl ToolCallState {
     pub fn withdrawal(&self) -> Option<ActorEvent> {
         match &self.status {
             ToolCallStatus::WaitingApproval { id, .. } => {
-                Some(ActorEvent::AskWithdrawn { id: *id })
+                Some(ActorEvent::InquiryWithdrawn { id: *id })
             }
             ToolCallStatus::WaitingAnswers { id, questions } => {
-                Some(ActorEvent::AskClosed { id: *id, shown_to: questions.shown_to() })
+                Some(ActorEvent::InquiryClosed { id: *id, shown_to: questions.shown_to() })
             }
             _ => None,
         }

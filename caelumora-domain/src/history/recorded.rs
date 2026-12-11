@@ -313,8 +313,6 @@ mod tests {
     use crate::actor::{ActorEvent, EventId, Rejection, RequestReason, RetryTarget};
     use crate::agent::{AgentId, RetryRefused};
     use crate::approval::{ApprovalDecision, ApprovalStatus, ApprovalVerdict};
-    use crate::ask::testing::{make_approval_ask, make_question_ask};
-    use crate::ask::{Answer, Ask, AskId};
     use crate::channel::ChannelId;
     use crate::confidentiality::Classification;
     use crate::context::FrameRef;
@@ -322,6 +320,8 @@ mod tests {
     use crate::digest::message_chain;
     use crate::history::testing::items_of;
     use crate::history::{History, EVERY_POSITION};
+    use crate::inquiry::testing::{make_asked_approval, make_asked_questions};
+    use crate::inquiry::{Answer, Inquiry, InquiryId};
     use crate::message::testing::{id, make_message};
     use crate::message::{Message, MessageRole};
     use crate::tool::testing::make_tool_call;
@@ -690,15 +690,15 @@ mod tests {
         let ActorId::Agent(agent_id) = agent else { panic!("{agent} is no agent") };
         let approver = ActorId::Approver(ApproverId::new());
         let (session, channel) = (SessionId::new(), ChannelId::new());
-        let approval = make_approval_ask(session, channel, agent_id);
-        let decided = |status| ActorEvent::AskDecided {
+        let approval = make_asked_approval(session, channel, agent_id);
+        let decided = |status| ActorEvent::InquiryDecided {
             verdict: ApprovalVerdict::new(approval.id, agent_id),
             status,
         };
         let questions = |sensitive| {
-            let mut asked = make_question_ask(session, channel, agent_id, user);
+            let mut asked = make_asked_questions(session, channel, agent_id, user);
             asked.asks.sensitive = sensitive;
-            ActorEvent::AskPut { ask: Ask::Questions(asked), to: None }
+            ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), to: None }
         };
         let by_agent = [
             ActorEvent::CompleteMessageGenerated(heard.clone()),
@@ -787,12 +787,12 @@ mod tests {
                 by: agent,
                 by_name: "agent".to_string(),
             },
-            ActorEvent::AskPut { ask: Ask::Approval(approval.clone()), to: None },
-            ActorEvent::AskWithdrawn { id: approval.id },
+            ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval.clone()), to: None },
+            ActorEvent::InquiryWithdrawn { id: approval.id },
             questions(false),
             questions(true),
-            ActorEvent::AskClosed { id: AskId::new(), shown_to: None },
-            ActorEvent::AskClosed { id: AskId::new(), shown_to: Some(vec![user]) },
+            ActorEvent::InquiryClosed { id: InquiryId::new(), shown_to: None },
+            ActorEvent::InquiryClosed { id: InquiryId::new(), shown_to: Some(vec![user]) },
         ];
         let mut events: Vec<(ActorId, ActorEvent)> =
             by_agent.into_iter().map(|event| (agent, event)).collect();
@@ -811,7 +811,7 @@ mod tests {
             ),
             (
                 user,
-                ActorEvent::AskAnswered {
+                ActorEvent::InquiryAnswered {
                     id: approval.id,
                     answer: Answer::Approval {
                         approved: true,
@@ -828,13 +828,16 @@ mod tests {
                 approver,
                 ActorEvent::EventRefused {
                     to: user,
-                    refused: "AskAnswered".to_string(),
+                    refused: "InquiryAnswered".to_string(),
                     message: None,
                     reason: Rejection::Forbidden,
                 },
             ),
-            (approver, ActorEvent::AskPut { ask: Ask::Approval(approval.clone()), to: None }),
-            (approver, ActorEvent::AskClosed { id: approval.id, shown_to: None }),
+            (
+                approver,
+                ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval.clone()), to: None },
+            ),
+            (approver, ActorEvent::InquiryClosed { id: approval.id, shown_to: None }),
             (approver, decided(ApprovalStatus::Approved)),
             (approver, decided(ApprovalStatus::Denied)),
             (approver, decided(ApprovalStatus::Timeout)),

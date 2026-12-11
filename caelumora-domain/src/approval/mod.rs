@@ -1,8 +1,8 @@
 //! The approval of tool calls: who is asked and how their answers decide (`Approver`,
-//! `ApprovalStrategy`), what an approval asks (`Approval`, put to people as an `Ask` of
-//! `crate::ask`), and the answers to it and how it stands (`ApprovalVerdict`, `ApprovalDecision`,
-//! `ApprovalStatus`). The standing decisions on calls - the rules - are `rule`'s, the reading of a
-//! command line for them `shell`'s.
+//! `ApprovalStrategy`), what an approval asks (`Approval`, put to people as an `Inquiry` of
+//! `crate::inquiry`), and the answers to it and how it stands (`ApprovalVerdict`,
+//! `ApprovalDecision`, `ApprovalStatus`). The standing decisions on calls - the rules - are
+//! `rule`'s, the reading of a command line for them `shell`'s.
 
 mod rule;
 mod shell;
@@ -15,7 +15,7 @@ pub use rule::{
 
 use crate::actor::ActorId;
 use crate::agent::AgentId;
-use crate::ask::AskId;
+use crate::inquiry::InquiryId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -101,7 +101,7 @@ impl ApprovalStrategy {
     }
 }
 
-/// What an approval asks of people (`Ask::Approval`): whether a call may run. `explicit` if a
+/// What an approval asks of people (`Inquiry::Approval`): whether a call may run. `explicit` if a
 /// rule of a place asked for this very call to be decided by a person - no rule of a person answers
 /// it -; `suggested`, what other calls are like this one, as its tool says - the matcher a rule
 /// derived from it is offered with -, `None` where no rule a person could keep can be derived
@@ -118,7 +118,7 @@ pub struct Approval {
 /// routes to the agent that asked.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApprovalVerdict {
-    pub id: AskId,
+    pub id: InquiryId,
     pub agent_id: AgentId,
     /// Who decided (issue 419): those whose answers made the decision, as the approver counted
     /// them, empty where nobody's did: it timed out, or nobody may approve.
@@ -129,7 +129,7 @@ pub struct ApprovalVerdict {
 impl ApprovalVerdict {
     /// A decision on the approval `id` of agent `agent_id`, before the approver says whose answers
     /// made it.
-    pub fn new(id: AskId, agent_id: AgentId) -> Self {
+    pub fn new(id: InquiryId, agent_id: AgentId) -> Self {
         Self { id, agent_id, decisions: Vec::new() }
     }
 }

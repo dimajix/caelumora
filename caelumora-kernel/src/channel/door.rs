@@ -4,9 +4,9 @@
 use super::thread::Thread;
 use super::ChannelLoop;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget};
-use caelumora_domain::ask::Answer;
 use caelumora_domain::channel::{Channel, ChannelState, Circle};
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::inquiry::Answer;
 use caelumora_domain::message::Message;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::store::Stored;
@@ -95,11 +95,11 @@ impl ChannelLoop {
     ///   an actor with turns of its own - an agent's - taking part in the thread it is made in
     ///   (issues 362, 602), that can be answered again - under way, or its last turn given up with
     ///   nothing after it, in that thread (`retryable_turn`, issue 567);
-    /// - an answer to an ask (`AskAnswered`) comes from a user (issue 649): to an agent's questions
-    ///   (`AnswerChannel`, issue 165) - whether its sender was asked is the agent's to check -; to
-    ///   an approval, with their part alone - which agent asked, and whether they may approve its
-    ///   calls (`ApproveAgent`, issues 14, 312), the approver asks, which holds the request (issue
-    ///   567); a decision comes from an approver alone;
+    /// - an answer to an inquiry (`InquiryAnswered`) comes from a user (issue 649): to an agent's
+    ///   questions (`AnswerChannel`, issue 165) - whether its sender was asked is the agent's to
+    ///   check -; to an approval, with their part alone - which agent asked, and whether they may
+    ///   approve its calls (`ApproveAgent`, issues 14, 312), the approver asks, which holds the
+    ///   approval (issue 567); a decision comes from an approver alone;
     /// - what an actor did not take (`EventRefused`, issue 567), from that actor in its own name,
     ///   to someone else in the channel;
     /// - a command for an agent (issue 269) comes from a user, names an agent taking part in the
@@ -264,7 +264,7 @@ impl ChannelLoop {
             // A person's answer says their part alone (issue 419): who decided is the approver's to
             // say, from their answers - and which agent asked, and whether they may approve its
             // calls, which the approver asks, holding the request (issue 567).
-            ActorEvent::AskAnswered { answer: Answer::Approval { decision, .. }, .. } => {
+            ActorEvent::InquiryAnswered { answer: Answer::Approval { decision, .. }, .. } => {
                 given(decision.by == sender)
             }
             // What an actor did not take it tells whom it was of, someone else in the channel.
@@ -464,7 +464,7 @@ fn action<'a>(
         ActorEvent::RetryRequested { .. } => {
             Some(ActionType::custom(Channel::KIND, &RETRY, channel))
         }
-        ActorEvent::AskAnswered { answer, .. } if answer.asker().is_some() => {
+        ActorEvent::InquiryAnswered { answer, .. } if answer.asker().is_some() => {
             Some(ActionType::custom(Channel::KIND, &ANSWER, channel))
         }
         _ => None,

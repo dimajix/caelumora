@@ -4,7 +4,6 @@
 use super::known::alike;
 use super::{AgentId, AgentThreadState, AttachmentIndex, Branch, BranchReplacement, Known};
 use crate::actor::{ActorEvent, ActorId};
-use crate::ask::Ask;
 use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
@@ -17,6 +16,7 @@ use crate::digest;
 use crate::digest::Digest;
 use crate::external_agent::RemoteState;
 use crate::history::{Heard, HistoryEntry};
+use crate::inquiry::Inquiry;
 use crate::kept::{Kept, KeptKind};
 use crate::message::{executed_calls, Message, MessageId, MessageRole, TokenUsage};
 use crate::prompt_catalogue::PromptCatalogue;
@@ -853,8 +853,8 @@ impl AgentChannelState {
     }
 
     /// The asks its turns wait for (issues 165, 172, 648), in all its threads.
-    pub fn pending_asks(&self) -> Vec<Ask> {
-        self.turns().flat_map(TurnState::pending_asks).collect()
+    pub fn pending_inquiries(&self) -> Vec<Inquiry> {
+        self.turns().flat_map(TurnState::pending_inquiries).collect()
     }
 }
 
@@ -2678,11 +2678,11 @@ mod tests {
         *turn_slot(&mut state) = Some(waiting("first", line));
         state.thread_mut(second).turn = Some(waiting("second", second));
         let threads: BTreeSet<ThreadId> = state
-            .pending_asks()
+            .pending_inquiries()
             .into_iter()
-            .filter_map(|ask| match ask {
-                Ask::Approval(asked) => Some(asked.thread_id),
-                Ask::Questions(_) => None,
+            .filter_map(|inquiry| match inquiry {
+                Inquiry::Approval(asked) => Some(asked.thread_id),
+                Inquiry::Questions(_) => None,
             })
             .collect();
         assert_eq!(threads, BTreeSet::from([line, second]), "an approval from each thread's turn");
@@ -2703,11 +2703,11 @@ mod tests {
         };
         state.thread_mut(third).turn = Some(asking);
         let asked: Vec<ThreadId> = state
-            .pending_asks()
+            .pending_inquiries()
             .into_iter()
-            .filter_map(|ask| match ask {
-                Ask::Questions(asked) => Some(asked.thread_id),
-                Ask::Approval(_) => None,
+            .filter_map(|inquiry| match inquiry {
+                Inquiry::Questions(asked) => Some(asked.thread_id),
+                Inquiry::Approval(_) => None,
             })
             .collect();
         assert_eq!(asked, [third], "and the questions of another thread's");
