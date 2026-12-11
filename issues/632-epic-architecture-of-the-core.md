@@ -82,10 +82,10 @@ of entity kinds, since `ChannelLoop` is where most issues of the later phases wo
    [668](668-the-work-of-a-turn-is-not-composed.md) (on 667),
    [643](643-the-actor-trait-is-an-agents-trait.md),
    [644](644-the-actor-runtime-takes-the-work-at-every-call.md),
-   [645](645-tools-and-commands-are-described-twice.md),
+   [645](645-tools-and-commands-are-described-twice.md) (step 1),
    [649](649-users-and-agents-differ-without-a-reason.md),
    [648](648-approvals-and-questions-are-implemented-twice.md),
-   [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md).
+   [645](645-tools-and-commands-are-described-twice.md) (step 2).
 6. **The record.**
    [650](650-the-history-records-a-copy-of-the-event.md),
    [651](651-who-sees-what-is-decided-by-method-pairs.md),
@@ -93,7 +93,7 @@ of entity kinds, since `ChannelLoop` is where most issues of the later phases wo
    [653](653-the-agent-sides-recording-rules-lie-in-the-domain.md),
    [654](654-a-clearance-is-not-the-flow-rule.md),
    [655](655-a-person-reads-a-channel-whole-or-not-at-all.md) (its questions first); then
-   [647](647-agents-cannot-invoke-the-kernels-operations.md).
+   [645](645-tools-and-commands-are-described-twice.md) (step 3).
 7. **The moderator and delegation.**
    [660](660-the-moderator-is-a-facet-nobody-can-implement.md),
    [661](661-delegation-is-followed-twice.md) (its check first).
@@ -114,7 +114,7 @@ At any time, when the module is changed anyway:
 ## Recorded decisions this epic reopens
 
 Each is recorded in the issue concerned's History as the step that changes it is decided: 28
-(646, 647), 133 (654), 174 (660), 198 (633), 211 (653), 223 (650), 323 cut 1 (642), 323 cut 3
+(645), 133 (654), 174 (660), 198 (633), 211 (653), 223 (650), 323 cut 1 (642), 323 cut 3
 and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches once" (649), 593
 (636, 658, 659), 594 D2 (649), 628 (651), 65 (657). Issues 559 and 604 are closed as accepted by
 656.
@@ -174,3 +174,8 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   (`RunningActors`) and the table of its participants (`ChannelActors`); a refactoring without a
   change of behaviour, before [660](660-the-moderator-is-a-facet-nobody-can-implement.md) and
   [662](662-participation-is-written-per-place.md).
+- **2026-12-11** — [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md)
+  and [647](647-agents-cannot-invoke-the-kernels-operations.md) merged into
+  [645](645-tools-and-commands-are-described-twice.md) as its steps 2 and 3, with the maintainer:
+  one model of operations, which tools and commands both reach, whatever their place. The order
+  above stays, by the steps.

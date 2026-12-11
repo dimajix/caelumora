@@ -1,6 +1,6 @@
 # 646 — A person's invocation of an agent's operation is a turn of its own, beside the tool call, and asks no one
 
-**Status:** open
+**Status:** rejected
 **Type:** feature
 **Priority:** medium
 **Area:** Tools and approvals
@@ -72,3 +72,7 @@ a public act is declared by the operation (with [652](652-a-person-is-told-by-th
   `ExecuteAgentCommand` but `owners_only`) and for reading an agent's tools (`ReadAgentTools`)?
   They are decided by the principal alone (`OwnershipPolicy::check`); no agent sends a command
   today, so nothing differs yet.
+- **2026-12-11** — Closed as an issue of its own at the maintainer's request: merged into
+  [645](645-tools-and-commands-are-described-twice.md), as its step 2, with its problem,
+  decisions and considerations; the work goes on there. The question recorded on 2026-12-06 is
+  taken there, to be decided in that step.

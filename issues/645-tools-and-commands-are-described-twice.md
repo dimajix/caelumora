@@ -1,13 +1,20 @@
-# 645 — Tools and commands are described by two parallel models, and a command's issuer is a user's actor
+# 645 — Tools and commands are two models of one operation, each open to one kind of invoker
 
 **Status:** open
-**Type:** refactoring
+**Type:** feature
 **Priority:** medium
 **Area:** Tools and approvals
 **Epic:** [632](632-epic-architecture-of-the-core.md)
-**Summary:** An operation an actor may invoke is described twice - `ToolDescription` and `CommandDescription` with six more pairs of parallel types and five policy actions for invoking -, the same capability is written as a tool and as a command with two error translations, and `CommandContext` names its issuer `&UserActor` though commands use of it nothing a user alone has.
+**Summary:** An operation an actor may invoke is described by two parallel models and carried out by three mechanisms in an agent's turn, the same capability is written as a tool and as a command, a person makes an agent act with its owner's rights without anyone who answers for the agent agreeing, and an agent cannot invoke the kernel's operations at all, since a command's issuer is a user's actor and channel commands are admitted from users alone.
 
 ## The problem
+
+This issue holds since 2026-12-11 what
+[646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md) and
+[647](647-agents-cannot-invoke-the-kernels-operations.md) held besides (see History); their
+problems are taken over as they were written, 647's opened by its summary.
+
+### Described twice
 
 - Born the same day (issues [583](583-a-command-has-no-object-of-its-own.md),
   [584](584-a-tool-has-no-object-of-its-own.md)): `ToolDescription`/`CommandDescription`,
@@ -23,31 +30,218 @@
   (2), all of which an agent's actor has. This typing, more than a decision, is what makes
   commands for agents impossible.
 
+### Carried out three ways in an agent's turn (646)
+
+- `Tool::execute(params, answers, &mut Turn)`, `AgentCommand::execute(args, &mut Turn)` and
+  `ActivityProvider::carry_out(&mut Turn)` (`caelumora-agents`) are one concept triggered by the
+  model, a person, or the agent when due. The command turn has its own kind
+  (`begin_command_turn`), events (`CommandStarted`/`Executed`/`Failed`) and admission
+  (`ShowAgentCommand`/`ExecuteAgentCommand` at the door).
+- A command's answer is "not withheld as a tool's result is" (COMMANDS.md); the safety of
+  `/memory` or `/private-notes` rests on each command reading only through readers.
+- `ExecuteAgentCommand` is granted to whoever may read the channel unless the command is
+  `owners_only` (`caelumora-security/src/ownership.rs:220`). A participant who does not answer for
+  the agent makes it act with its owner's rights, asked of no one; harmless for `/compact`, not
+  once every operation of an agent can be invoked.
+- `CallTool` is always yes under `OwnershipPolicy`; the decision on a call is the approval rules
+  of the places, a policy without a name.
+
+### The kernel's operations closed to agents (647)
+
+What a person does through the session's channel commands - make a channel, take someone in, let
+them go, run a command in the workspace - an agent cannot do. Channel commands are thin text
+front-ends over the kernel's procedures, as the REST handlers are. `CommandRequested` is admitted
+from users alone (`caelumora-kernel/src/channel/run.rs:1044-1046`), and an agent's tools run on
+the library side, which cannot call kernel code. Epics and issues that need agents acting on their
+own, [612](612-an-agent-cannot-keep-an-appointment.md),
+[617](617-epic-a-company-that-works-on-its-own.md) and
+[618](618-nothing-outside-a-channel-starts-an-agent-s-work.md), find no operation by which an agent
+makes a session or a channel. Ownership is no obstacle: what an agent makes belongs to its owner
+([641](641-who-may-own-what-is-made-is-decided-in-twelve-places.md)).
+
 ## Why it matters
 
-Every change of how an operation is described, refused or shown is made twice; and a command is
-the one place where users and agents are not interchangeable by its type.
+Every change of how an operation is described, refused or shown is made twice, and one concept is
+carried out by three mechanisms. A participant who does not answer for an agent makes it act with
+its owner's rights, asked of no one. And users and agents are meant to be interchangeable where no
+technical reason forbids it: here they are not, by the issuer's type and by what is admitted from
+whom.
+
+## Decided
+
+- **2026-11-29**, with the maintainer (answers 2 and 3 of the architecture review), recorded in 646
+  and 647:
+  - **Approval is needed where someone acts with the rights of one who did not agree.** An
+    operation invoked by a person runs the way a model's call does - the operation's own flag and
+    the rules of the places -, but the invocation counts as the invoker's agreement where they
+    answer for the agent, and meets an `ask` rule of a place; another participant's invocation goes
+    to the approver. A place's `deny` holds for every invocation. `owners_only` becomes "always
+    needs approval". An operation of the kernel a person invokes for themselves needs the policy
+    alone.
+  - Whether a call is a public act is declared by the operation (with
+    [652](652-a-person-is-told-by-the-chat-role.md)).
+  - An agent's call of an operation of the kernel goes through the approval rules like any call;
+    it acts with its owner's rights; an operation whose effect lies in the channel is a public act,
+    heard by the others with its result.
+- **2026-12-11**, with the maintainer: tools are invoked by agents, commands by persons, and both
+  may act at every place - the platform, an agent, the workspace, the world outside -; so they get
+  at least a common core. Whether they become one entry point to an effect altogether - one
+  interface over the different mechanisms that carry operations out, so that every operation is
+  interchangeable between users and agents - is what the considerations below examine.
 
 ## Considerations
+
+### Where an operation runs
+
+Proposed on 2026-12-11, not decided yet: the cut by hosts and the steps 2 and 3 as worded below.
+
+- What decides how an operation is carried out is not where it has its effect, but who alone
+  writes the state it changes - its host: the kernel (sessions, channels, participants: the
+  procedures), an agent's actor (its transcript, its turn; also an external agent's), or a client
+  (the terminal: which channel and thread it follows). The workspace and the world outside are no
+  hosts: either host reaches them through an interface - `WorkspaceController::shell_in` serves
+  `/workspace run` in the kernel, `run_command` in an agent's turn and the REST server alike.
+- The form is that of 583 - `Command`, the description, with a trait per kind that carries it
+  out -, extended: what is common is the description and the invocation; what differs by host is
+  only how it is carried out, given its host's context. `Tool` and `AgentCommand` have one host
+  and one context, `Turn`, and become one kind; the kernel's kind is the channel commands'; the
+  client's is the terminal's. One context for every host would be a god object, and an external
+  agent cannot run kernel code anyway.
+
+### The invocation
+
+- One chain for every invoker: described, found, admitted (one action that carries the invoker),
+  approved (the rule above), brought to its host, carried out, its result classified and withheld,
+  recorded. A model's call, a person's line, an activity when due and an appointment
+  ([612](612-an-agent-cannot-keep-an-appointment.md)) are invocations; REST is a further surface
+  of persons over the same procedures, not unified here.
+- Interchangeable by default; bound to one invoker by its nature, and said so at the operation:
+  the client's operations (an agent has no client); the model's own course - the turn's end
+  (`stop`, `bye`, `silence`), `create_plan`, `sleep` - (a person ending an agent's turn is
+  `/agent cancel`, another operation); a person's decisions - approvals and questions
+  ([649](649-users-and-agents-differ-without-a-reason.md) (b)).
+- Conflicts with issue [28](28-user-commands.md) ("Commands are for users, tools for agents.
+  Letting the model invoke commands would re-open every question about approvals that tools
+  already answer"), as 646 and 647 did; an invocation that goes through the approvals as every
+  call does answers its concern. Recorded in 28's History as the step that changes it is decided
+  ([632](632-epic-architecture-of-the-core.md)).
+
+### One description
 
 - One description of an operation: name, short forms, description, typed parameters (the
   `ToolParameters` tree with a kind hint and each parameter's order and keyword for the line
   form), policy flags. A generic parser turns a command line into the argument object; `/help`,
   completion and the model's tool list are written from the same data; one set finds by name and
   refuses collisions.
+- Of the pairs above, not all are one concept. The parameters are. `ToolVisibility` redacts the
+  record of a call - the call, its arguments, its result -, `CommandVisibility` says to whom an
+  answer goes: both stay, as two properties. Output and error follow the operation (step 2): an
+  error translated twice is so because the operation is written twice. The executors stay per
+  host. Of the sets, the rule against collisions is one already (`ToolProviders::new` names it the
+  commands' rule); finding differs - a tool by its exact name, asked of its provider at every call
+  and offered by situation, a command by the beginning of a line in a set made once.
+- Of the commands - the channel's, the agents', the terminal's - only two take more than one
+  parameter, `/agent create <personality> [as <name>]` and `/subagent <personality> <brief>`; the
+  generic parser earns its keep with step 2, where a person's line becomes the arguments of a
+  call, and with step 3, where a model gives them as JSON. It conflicts with 28 ("handing the
+  provider the raw remainder of the line ... is simpler and more general than a shared argument
+  grammar") and keeps 583 ("where a command parses its arguments - finding whom they name - stays
+  the command's") as long as it splits a line and resolves no names.
+- Since the review: `Tool::execute` and `AgentCommand::execute` take `&Turn<'_>`, and `TurnChanges`
+  is shared by `ToolOutput` and `AgentCommandOutput` already.
+
+### The issuer
+
 - `CommandContext::issuer` becomes the acting participant: its id, its security context, a sender
-  in its own name.
-- Channel commands keep their own run context (channel and session, no turn); only description and
-  issuer are unified here. How a person's invocation runs is
-  [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md).
+  in its own name. Its uses, counted on 2026-12-11: `security_context` 20, `id` 3, `send_call` 1,
+  `request_response` 1. `send_call` sends a person's call; an agent calls in its turn - "a sender
+  in its own name" exists for neither as it is. The change has its user in step 3, and is made
+  there.
+
+### A person's invocation of an agent's operation (646)
+
+- One trait for operations in a turn; a person's request is a call in the request's context, whose
+  initiator is the issuer, run by the `ToolExecutor` with the classification and withholding of its
+  result; an activity is a trigger that invokes one of its component's operations. The command turn
+  and its three events go.
+- The invocation action carries the invoker; folding `ExecuteAgentCommand` into `CallTool` as it
+  stands would lose the `owners_only` check, since `CallTool` is always yes.
+- The approval rules are named as the policy of calls (T9.4 of the review).
+- `/skill` gives a skill in the issuer's name, `load_skill` in the agent's; the one answers a
+  person in words, the other the model with a value. The call knows who invoked it, and the result
+  is told to each as it is read.
+- The request shows who caused the call
+  ([648](648-approvals-and-questions-are-implemented-twice.md)).
+- Stored `CommandExecuted` entries of agent commands become calls (stored data may break).
+
+### The kernel's operations for agents (647)
+
+- The kernel offers the session's channel commands to an agent as an operation set through one
+  extension bound per work, as the workspace's writer is, so that the kernel keeps running them.
+- A command's text reads the channel and session and has to be classified before it reaches a
+  model: the result model of step 2.
+
+### To decide before step 1
+
+1. **The result.** A model is given a value and its classification, a person a text: does an
+   operation give one result that each surface tells, or both?
+2. **The name.** Is the concept an `Operation`, and do "tool" and "command" stay the names of its
+   two surfaces - how a model is offered it, how a person types it? `Procedure` is taken: the
+   kernel's building blocks, on which its operations stand.
+3. **One name per operation.** Is the name a model is offered derived from the command's
+   (`channel create` → `channel_create`), the exact rule of the one standing for the rule of
+   beginnings of the other?
+4. **The description texts**, written today for a model or for a person: one for both, or two?
+5. **Bound to one invoker:** does an operation declare who may invoke it, or does it follow from
+   its host?
+
+### To decide in step 2
+
+An open question from [642](642-kernel-acts-are-variants-instead-of-verbs.md), step 2, recorded in
+646 on 2026-12-06: does its rule - what a participant may do in the place it takes part in, it may
+do as itself - hold for the commands open to every participant (`ShowCommand`, `ExecuteCommand`,
+`ShowAgentCommand`, `ExecuteAgentCommand` but `owners_only`) and for reading an agent's tools
+(`ReadAgentTools`)? They are decided by the principal alone (`OwnershipPolicy::check`); no agent
+sends a command today, so nothing differs yet.
+
+## Steps
+
+1. **One description.** Tools and commands share one description model, its interface decided
+   first (the questions above); the command line is parsed by the typed parameters; `/help`,
+   completion and the model's tool list are written from it. Changes what the REST API gives the
+   web UI of a command, and how `/agent create` splits its line.
+2. **One operation in an agent's turn, invoked by a person too** (was 646). After
+   [648](648-approvals-and-questions-are-implemented-twice.md), so that a request shows who caused
+   the call.
+3. **The kernel's operations for agents** (was 647). The issuer becomes the acting participant;
+   the kernel offers its operations to agents. After
+   [652](652-a-person-is-told-by-the-chat-role.md), which says how a public act is heard.
 
 ## Done when
 
 - Tools and commands share one description model and one set; the command line is parsed by the
-  typed parameters; no command names a user's actor as its issuer. No behaviour changes.
+  typed parameters.
+- Tools, agent commands and activities are one kind of operation; a person's invocation is a call,
+  admitted and approved by the rule above, its result classified and withheld as a tool's; the
+  approval rules are named as a policy.
+- An agent can invoke the session's channel commands as calls, approved and published by the rules
+  of calls; no command names a user's actor as its issuer; the security suite holds the approval
+  of such a call.
+- COMMANDS.md, TOOLS.md and APPROVALS.md describe one model of operations.
 
 ## History
 
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T3.1,
   T3.2).
+- **2026-12-11** — Merged with
+  [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md) (T3.3, T9.4) and
+  [647](647-agents-cannot-invoke-the-kernels-operations.md) (T3.4) at the maintainer's request,
+  after weighing the goal: the description alone removes none of the capabilities written twice,
+  which go only as an operation is one; and the issuer has its user only where agents invoke the
+  kernel's operations. Taken over: their problems, decisions and considerations, the question 646
+  held for its step; 646 is step 2, 647 step 3. Decided with it that tools and commands may
+  both act at every place, with at least a common core (Decided). The title, the summary and the
+  type (`feature`, as 646 and 647 were) changed; the priority stays `medium`, 647's `low` with it.
+  Its "no behaviour changes" no longer holds: step 1 changes what the web UI is given of a
+  command.

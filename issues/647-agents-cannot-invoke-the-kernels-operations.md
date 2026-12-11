@@ -1,6 +1,6 @@
 # 647 — An agent cannot invoke the operations of the kernel that a person runs as channel commands
 
-**Status:** open
+**Status:** rejected
 **Type:** feature
 **Priority:** low
 **Area:** Tools and approvals
@@ -48,3 +48,6 @@ its result.
 
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T3.4).
+- **2026-12-11** — Closed as an issue of its own at the maintainer's request: merged into
+  [645](645-tools-and-commands-are-described-twice.md), as its step 3, with its problem,
+  decisions and considerations; the work goes on there.
