@@ -936,7 +936,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
     asking.ask.flatMap(a => typeof a === 'object' && 'actor' in a ? [a.actor] : []);
   const answerQuestions = async (asked: Asked<Questions>, responses: QuestionResponse[] | null) => {
     try {
-      await api.answerQuestions(sessionId, channelId, asked.id, responses);
+      await api.answerInquiry(sessionId, channelId, asked.id, responses ? {responses} : 'declined');
       setAnsweredQuestions(prev => [...prev, asked.id]);
     } catch (e) {
       reportError(responses ? 'Failed to answer the questions' : 'Failed to decline the questions', e);
@@ -953,7 +953,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
   // stands.
   const handleApproval = async (approval: Asked<Approval>, approved: boolean) => {
     try {
-      await api.respondToApproval(sessionId, channelId, approval.id, approved);
+      await api.answerInquiry(sessionId, channelId, approval.id, {approval: {approved}});
       setAnsweredApprovals(prev => [...prev, approval.id]);
     } catch (e) {
       reportError('Failed to respond to approval', e);

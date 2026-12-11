@@ -16,7 +16,7 @@
 
 import {api} from './api';
 import {addresses, isOwn, isOwnersReasoningAlone, mergeToolResults, withoutQuietCalls} from './messages';
-import type {ActorId, Message, Unread, Waiting} from './types';
+import type {ActorId, Message, Unread} from './types';
 
 /** More new messages than this are shown as such. */
 const MOST_SHOWN = 99;
@@ -104,22 +104,18 @@ export function notifyAddressed(message: Message, channelName: string, onOpen: (
 }
 
 /**
- * How `waiting` is told: `1 approval, 2 sets of questions` - each set a call's, which may ask
- * several -; empty where nothing waits (issue 594).
+ * How `waiting` inquiries are told: `2 waiting for you`; empty where nothing waits (issues 594,
+ * 648).
  */
-export function waitingLabel(waiting: Waiting | undefined): string {
-  const counted = (count: number, one: string, many: string) => count > 0 ? [`${count} ${count === 1 ? one : many}`] : [];
-  return [
-    ...counted(waiting?.approvals ?? 0, 'approval', 'approvals'),
-    ...counted(waiting?.questions ?? 0, 'set of questions', 'sets of questions'),
-  ].join(', ');
+export function waitingLabel(waiting: number | undefined): string {
+  return waiting ? `${waiting} waiting for you` : '';
 }
 
 /**
- * Whether more waits in `after` than in `before`: an approval or questions asked since (issue 594).
+ * Whether more waits in `after` than in `before`: an inquiry put since (issue 594).
  */
-export function waitsMore(before: Waiting | undefined, after: Waiting | undefined): boolean {
-  return (after?.approvals ?? 0) > (before?.approvals ?? 0) || (after?.questions ?? 0) > (before?.questions ?? 0);
+export function waitsMore(before: number | undefined, after: number | undefined): boolean {
+  return (after ?? 0) > (before ?? 0);
 }
 
 /**
@@ -127,7 +123,7 @@ export function waitsMore(before: Waiting | undefined, after: Waiting | undefine
  * as a notification of the browser, if they allowed it - in place of one shown of the channel
  * before; `onOpen` when it is clicked.
  */
-export function notifyWaiting(waiting: Waiting, channelId: string, channelName: string, onOpen: () => void): void {
+export function notifyWaiting(waiting: number, channelId: string, channelName: string, onOpen: () => void): void {
   notify(`Waiting for you in ${channelName}`, waitingLabel(waiting), `waiting:${channelId}`, onOpen);
 }
 

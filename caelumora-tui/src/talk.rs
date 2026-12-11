@@ -31,7 +31,7 @@ use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::approval::{Approval, ApprovalRule, Reach, RuleDecision, ToolMatcher};
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::command::UserInput;
-use caelumora_domain::inquiry::Asked;
+use caelumora_domain::inquiry::{Asked, InquiryReply};
 use caelumora_domain::question::{Question, Questions, Response};
 #[cfg(test)]
 use caelumora_domain::session::SessionId;
@@ -786,7 +786,7 @@ impl Talk {
             Ok(named) => named,
             Err(printed) => return vec![printed],
         };
-        match actor.answer_questions(asked.id, None).await {
+        match actor.answer(asked.id, InquiryReply::Declined).await {
             Ok(_) => Vec::new(),
             Err(e) => vec![error_printed(&e)],
         }
@@ -841,7 +841,7 @@ impl Talk {
             return vec![closed_before_answered(&asked)];
         };
         match acting(followed) {
-            Ok(actor) => match actor.answer_questions(asked.id, Some(responses)).await {
+            Ok(actor) => match actor.answer(asked.id, InquiryReply::Responses(responses)).await {
                 Ok(_) => Vec::new(),
                 Err(e) => vec![error_printed(&e)],
             },

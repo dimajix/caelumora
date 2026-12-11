@@ -23,7 +23,7 @@ import {
   Users,
   UsersRound
 } from 'lucide-react';
-import type {ActorId, AgentResponse, ArtifactResponse, ChannelResponse, GlobalEvent, GroupResponse, ProjectResponse, SessionSnapshot, SkillResponse, Unread, UserResponse, Waiting, WorkspaceResponse} from '../types';
+import type {ActorId, AgentResponse, ArtifactResponse, ChannelResponse, GlobalEvent, GroupResponse, ProjectResponse, SessionSnapshot, SkillResponse, Unread, UserResponse, WorkspaceResponse} from '../types';
 import {api} from '../api';
 import {ApiRequestError, reportError} from '../errors';
 import {asGlobalEvent, dispatchGlobalEvent, saidInChannel, sessionChange, waitingChanged, type Said} from '../globalEvents';
@@ -104,25 +104,21 @@ const UnreadBadge: React.FC<{unread: Unread | undefined}> = ({unread}) => {
  * What waits for the user in all of `session`'s channels together (issue 594), shown while they
  * are folded.
  */
-function waitingIn(session: SessionSnapshot): Waiting {
-  return {
-    approvals: session.channels.reduce((sum, channel) => sum + (channel.waiting?.approvals ?? 0), 0),
-    questions: session.channels.reduce((sum, channel) => sum + (channel.waiting?.questions ?? 0), 0),
-  };
+function waitingIn(session: SessionSnapshot): number {
+  return session.channels.reduce((sum, channel) => sum + (channel.waiting ?? 0), 0);
 }
 
-/** What waits for the user (issue 594) - approvals, questions put to them -, as a badge. */
-const WaitingBadge: React.FC<{waiting: Waiting | undefined}> = ({waiting}) => {
+/** How many inquiries wait for the user (issues 594, 648), as a badge. */
+const WaitingBadge: React.FC<{waiting: number | undefined}> = ({waiting}) => {
   const label = waitingLabel(waiting);
   if (!label) return null;
-  const count = (waiting?.approvals ?? 0) + (waiting?.questions ?? 0);
   return (
     <span
       className="ml-1 shrink-0 inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold leading-4 text-gray-900"
-      title={`Waiting for you: ${label}`}
-      aria-label={`Waiting for you: ${label}`}
+      title={label}
+      aria-label={label}
     >
-      <Hand size={10} aria-hidden="true" />{count}
+      <Hand size={10} aria-hidden="true" />{waiting}
     </span>
   );
 };

@@ -377,8 +377,7 @@ fn session_routes() -> Router<Arc<AppState>> {
             "/sessions/{id}/channels/{cid}/messages/{mid}/attachments/{aid}",
             get(attachments::download_attachment),
         )
-        .route("/sessions/{id}/channels/{cid}/approvals", post(channels::send_approval))
-        .route("/sessions/{id}/channels/{cid}/questions/{qid}", post(channels::answer_questions))
+        .route("/sessions/{id}/channels/{cid}/inquiries/{iid}", post(channels::answer_inquiry))
         .route("/sessions/{id}/channels/{cid}/cancel", post(channels::cancel_channel))
         .route("/sessions/{id}/channels/{cid}/participants", post(channels::add_participant))
         .route(

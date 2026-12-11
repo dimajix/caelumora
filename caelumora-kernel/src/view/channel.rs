@@ -25,7 +25,7 @@ use caelumora_domain::message::{Message, MessageId, TokenUsage};
 use caelumora_domain::query::Filter;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::snapshot::{
-    ChannelParticipantSnapshot, ChannelSnapshot, Detail, ThreadSnapshot, Unread, Waiting,
+    ChannelParticipantSnapshot, ChannelSnapshot, Detail, ThreadSnapshot, Unread,
 };
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::tool::ToolSet;
@@ -660,14 +660,14 @@ impl ChannelView {
         threads
     }
 
-    /// What waits in the channel for the viewer (issue 594), if they are a user taking part in it
-    /// while it runs: as their actor keeps it (`UserActor::waiting`). Such a viewer is shown the
-    /// inquiries pending (`shows_inquiries`): they take part - but for the moment between their
-    /// being let go and their actor's end -, and read the whole channel, since a user reads from no
-    /// place (issue 603).
-    fn waiting(&self) -> Option<Waiting> {
+    /// How many inquiries wait in the channel for the viewer (issue 594), if they are a user taking
+    /// part in it while it runs: as their actor keeps them (`UserActor::inquiries_to_answer`). Such
+    /// a viewer is shown the inquiries pending (`shows_inquiries`): they take part - but for the
+    /// moment between their being let go and their actor's end -, and read the whole channel, since
+    /// a user reads from no place (issue 603).
+    fn waiting(&self) -> Option<usize> {
         let ActorId::User(user) = self.reader() else { return None };
-        Some(self.running()?.user_actor(user)?.waiting())
+        Some(self.running()?.user_actor(user)?.inquiries_to_answer().len())
     }
 
     /// What is new in the channel to the viewer (issue 404), if they are a user: what is new in its
@@ -1324,7 +1324,6 @@ mod tests {
         use caelumora_domain::approval::ApproverId;
         use caelumora_domain::inquiry::testing::make_asked_approval;
         use caelumora_domain::inquiry::testing::make_asked_questions;
-        use caelumora_domain::snapshot::Waiting;
         let kernel = owned_kernel(Default::default());
         let (session_loop, owner, other) = running_session_of_a_user(&kernel).await;
         let (session, channel) = (session_loop.id(), Arc::clone(&session_loop.channels()[0]));
@@ -1348,10 +1347,13 @@ mod tests {
             let view = kernel.views(as_user(user)).channel(session, channel.id()).await.unwrap();
             view.snapshot(detail).await.waiting
         };
-        let both = Waiting { approvals: 1, questions: 1 };
-        assert_eq!(waiting(owner.caller_id, Detail::WAITING).await, Some(both));
+        assert_eq!(
+            waiting(owner.caller_id, Detail::WAITING).await,
+            Some(2),
+            "an approval, questions"
+        );
         assert_eq!(waiting(owner.caller_id, Detail::empty()).await, None, "where asked for");
-        assert_eq!(waiting(other, Detail::WAITING).await, Some(Waiting::default()), "their own");
+        assert_eq!(waiting(other, Detail::WAITING).await, Some(0), "their own");
     }
 
     /// A user follows a channel while it lists them, read as it stands once the watch began - not

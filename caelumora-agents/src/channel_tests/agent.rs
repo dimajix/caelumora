@@ -22,7 +22,7 @@ use caelumora_domain::context::ModelProfile;
 use caelumora_domain::course::{ToolStep, MAX_MODEL_CALLS};
 use caelumora_domain::history::{HistoryEntry, Reader, Takes, EVERY_POSITION};
 use caelumora_domain::inquiry::InquiryId;
-use caelumora_domain::inquiry::{Asked, Inquiry};
+use caelumora_domain::inquiry::{Asked, Inquiry, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
 use caelumora_domain::session::testing::make_session;
@@ -3031,7 +3031,7 @@ async fn a_turn_waiting_for_a_person_is_set_aside_while_the_agent_answers_elsewh
     assert_eq!(texts(&in_line.1), ["In the line."]);
     settled(&helper, ActorState::WaitingForUser).await;
 
-    hers.send_approval(asked.id, true).await.unwrap();
+    hers.answer(asked.id, InquiryReply::Approval { approved: true }).await.unwrap();
     let resumed = answered_in(&mut events, agent).await;
     assert_eq!(resumed.0, thread, "the approval resumes the thread's turn");
     assert_eq!(texts(&resumed.1), ["Done."], "which goes on where it waited");
@@ -3295,10 +3295,10 @@ async fn approving(strategy: ApprovalStrategy, with_bob: bool) -> Approving {
     Approving { session, channel, context, alice, bob: bob.id, approval }
 }
 
-/// Whether `approvals` approvals wait for the user of `actor` within five seconds.
-async fn waiting(actor: &UserActor, approvals: usize) -> bool {
+/// Whether `inquiries` inquiries wait for the user of `actor` within five seconds.
+async fn waiting(actor: &UserActor, inquiries: usize) -> bool {
     time::timeout(Duration::from_secs(5), async {
-        while actor.waiting().approvals != approvals {
+        while actor.inquiries_to_answer().len() != inquiries {
             time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -3318,7 +3318,7 @@ async fn a_user_who_joins_while_an_approval_waits_is_asked_it() {
     let his = channel.user_actor(bob).expect("bob takes part");
     assert!(waiting(&his, 1).await, "and for bob, who joined while it waited");
     let hers = channel.user_actor(alice).expect("alice takes part");
-    assert_eq!(hers.waiting().approvals, 1, "still waiting for alice");
+    assert_eq!(hers.inquiries_to_answer().len(), 1, "still waiting for alice");
 }
 
 /// Issue 603: as a user leaves the channel, the approver, told so by the channel, waits for them
@@ -3330,7 +3330,7 @@ async fn an_approval_waits_no_more_for_a_user_who_left() {
     let hers = channel.user_actor(alice).expect("alice takes part");
     let his = channel.user_actor(bob).expect("bob takes part");
     assert!(waiting(&his, 1).await, "it waits for bob too");
-    hers.send_approval(id, true).await.unwrap();
+    hers.answer(id, InquiryReply::Approval { approved: true }).await.unwrap();
     assert!(waiting(&hers, 0).await, "answered by alice");
 
     let mut shown = hers.watch();
@@ -3416,7 +3416,12 @@ async fn a_turn_waiting_for_approval_can_be_decided_after_a_restart() {
             _ => None,
         })
         .expect("alice");
-    restarted.user_actor(alice).unwrap().send_approval(asked.id, true).await.unwrap();
+    restarted
+        .user_actor(alice)
+        .unwrap()
+        .answer(asked.id, InquiryReply::Approval { approved: true })
+        .await
+        .unwrap();
     let said: Vec<_> =
         answered(&mut events, agent).await.iter().filter_map(|m| m.content.clone()).collect();
     assert_eq!(said, ["Done."], "the call runs and the turn goes on");
@@ -3460,7 +3465,12 @@ async fn a_call_waits_behind_an_earlier_one_that_waits_for_its_approval() {
     );
 
     let ActorId::User(alice) = context.caller_id else { panic!("alice asked") };
-    channel.user_actor(alice).unwrap().send_approval(asked.id, true).await.unwrap();
+    channel
+        .user_actor(alice)
+        .unwrap()
+        .answer(asked.id, InquiryReply::Approval { approved: true })
+        .await
+        .unwrap();
     let finished = answered(&mut events, agent).await;
     let results: Vec<_> = finished.iter().flat_map(|m| m.tool_results.iter()).collect();
     assert_eq!(

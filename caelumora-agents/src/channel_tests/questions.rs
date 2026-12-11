@@ -4,7 +4,7 @@ use super::*;
 use crate::tool::ask_user::ASK_USER_KIND;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
-use caelumora_domain::inquiry::{Asked, Inquiry};
+use caelumora_domain::inquiry::{Asked, Inquiry, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::tool::testing::make_tool_call;
@@ -82,7 +82,7 @@ async fn a_call_waits_for_the_answers_and_the_turn_goes_on_with_them() {
 
     let actor = channel.user_actor(alice).unwrap();
     let error = actor
-        .answer_questions(asked.id, Some(vec![]))
+        .answer(asked.id, InquiryReply::Responses(vec![]))
         .await
         .expect_err("one response per question");
     assert!(
@@ -90,7 +90,10 @@ async fn a_call_waits_for_the_answers_and_the_turn_goes_on_with_them() {
         "{error}"
     );
     actor
-        .answer_questions(asked.id, Some(vec![Response::Text { text: "Kaya".to_string() }]))
+        .answer(
+            asked.id,
+            InquiryReply::Responses(vec![Response::Text { text: "Kaya".to_string() }]),
+        )
         .await
         .expect("answered");
 
@@ -123,7 +126,10 @@ async fn a_call_waits_for_the_answers_and_the_turn_goes_on_with_them() {
         "and so does the history"
     );
     let error = actor
-        .answer_questions(asked.id, Some(vec![Response::Text { text: "again".to_string() }]))
+        .answer(
+            asked.id,
+            InquiryReply::Responses(vec![Response::Text { text: "again".to_string() }]),
+        )
         .await
         .expect_err("closed");
     assert!(
@@ -194,7 +200,10 @@ async fn sensitive_answers_reach_the_tool_alone_and_are_never_stored() {
     channel
         .user_actor(alice_of(&context))
         .unwrap()
-        .answer_questions(asked.id, Some(vec![Response::Text { text: "hunter2".to_string() }]))
+        .answer(
+            asked.id,
+            InquiryReply::Responses(vec![Response::Text { text: "hunter2".to_string() }]),
+        )
         .await
         .expect("answered");
     answered(&mut events, agent).await;
@@ -246,7 +255,10 @@ async fn ask_user_asks_whom_it_names_and_gives_the_model_the_answers() {
     channel
         .user_actor(alice_of(&context))
         .unwrap()
-        .answer_questions(asked.id, Some(vec![Response::Text { text: "Caelumora".to_string() }]))
+        .answer(
+            asked.id,
+            InquiryReply::Responses(vec![Response::Text { text: "Caelumora".to_string() }]),
+        )
         .await
         .expect("answered");
     let said: Vec<_> =

@@ -18,7 +18,7 @@ use caelumora_domain::command::{CommandDescription, CommandVisibility};
 use caelumora_domain::confidentiality::{Classification, LabelCauses};
 use caelumora_domain::context::{ContextItem, KnowledgeRef, KnowledgeSource};
 use caelumora_domain::history::HistoryEntry;
-use caelumora_domain::inquiry::InquiryId;
+use caelumora_domain::inquiry::{InquiryId, InquiryReply};
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
 use caelumora_domain::query::Filter;
 use caelumora_domain::session::SessionId;
@@ -34,10 +34,9 @@ use caelumora_kernel::session::ChannelSpec;
 use caelumora_kernel::view::{Reached, SessionView, Views};
 use caelumora_rest_api::actor::ActorPath;
 use caelumora_rest_api::channel::{
-    AddParticipantRequest, AnswerQuestionsRequest, ChannelParticipantResponse, ChannelResponse,
-    ChannelSnapshot, CommandReplyResponse, CreateChannelRequest, ExecuteCommandRequest,
-    MessageRequest, OpenThreadRequest, ReadRequest, SendApprovalRequest, ThreadParticipantRequest,
-    ThreadResponse, TurnRequest,
+    AddParticipantRequest, ChannelParticipantResponse, ChannelResponse, ChannelSnapshot,
+    CommandReplyResponse, CreateChannelRequest, ExecuteCommandRequest, MessageRequest,
+    OpenThreadRequest, ReadRequest, ThreadParticipantRequest, ThreadResponse, TurnRequest,
 };
 use caelumora_rest_api::context::{
     AgentComponentsResponse, AgentToolsResponse, KnowledgeRefResponse, MessageContextResponse,
@@ -977,48 +976,20 @@ pub(super) async fn agent_components(
     Ok(Json(AgentComponentsResponse { components }))
 }
 
-/// Answers the approval request `approval_id` as the user (`SendApprovalRequest`), naming the
-/// request alone: which agent asked, and whether the user may approve its calls, the approver
-/// tells, which holds the request, and an answer it does not count it refuses on the user's stream
-/// (`EventRefused`, issue 567). Answered `200` once the answer is on its way.
-pub(super) async fn send_approval(
+/// Answers the inquiry `iid` as the user (issues 165, 567, 648) with the reply the body gives
+/// (`InquiryReply`): to an approval, whether they approve - naming it alone: which agent asked, and
+/// whether the user may approve its calls, the approver tells, which holds the approval, and an
+/// answer it does not count it refuses on the user's stream (`EventRefused`) -; to questions, the
+/// responses, or that the user declines them. Answered `200` once the answer is on its way.
+pub(super) async fn answer_inquiry(
     State(state): State<Arc<AppState>>,
-    Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,
+    Path((session_id, channel_id, inquiry_id)): Path<(SessionId, ChannelId, InquiryId)>,
     user: AuthenticatedUser,
-    Json(payload): Json<SendApprovalRequest>,
+    Json(reply): Json<InquiryReply>,
 ) -> Result<StatusCode, ApiError> {
     let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     let user_actor = user_actor_of(&channel, &user)?;
-    let span_id = user_actor
-        .send_approval(payload.approval_id, payload.approved)
-        .await
-        .map_err(|e| ApiError::internal("approval_not_sent", "sending the approval", &e))?;
-    Span::current().record("span_id", field::display(span_id));
-    Ok(StatusCode::OK)
-}
-
-/// Answers the questions `qid` an agent's call put to the user (issue 165),
-/// or declines them: exactly one of `responses` and `declined: true`.
-pub(super) async fn answer_questions(
-    State(state): State<Arc<AppState>>,
-    Path((session_id, channel_id, question_id)): Path<(SessionId, ChannelId, InquiryId)>,
-    user: AuthenticatedUser,
-    Json(payload): Json<AnswerQuestionsRequest>,
-) -> Result<StatusCode, ApiError> {
-    let responses = match (payload.responses, payload.declined) {
-        (Some(responses), false) => Some(responses),
-        (None, true) => None,
-        _ => {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "invalid_answer",
-                "give either the responses or that the questions are declined",
-            ))
-        }
-    };
-    let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
-    let user_actor = user_actor_of(&channel, &user)?;
-    let span_id = user_actor.answer_questions(question_id, responses).await?;
+    let span_id = user_actor.answer(inquiry_id, reply).await?;
     Span::current().record("span_id", field::display(span_id));
     Ok(StatusCode::OK)
 }
@@ -1642,10 +1613,13 @@ mod tests {
         assert!(stopped, "not started to open it");
     }
 
-    /// Issue 594: what waits for a user in a channel - here questions put to them - is given where
-    /// one is asked for alone and where the channels are listed, also with their session.
+    /// Issues 594, 648: how many inquiries wait for a user in a channel - here questions put to
+    /// them - is given where one is asked for alone and where the channels are listed, also with
+    /// their session; the user answers them by their id, with what they reply, and they wait no
+    /// more. An answer that cannot be given is refused as such; one to an approval goes to the
+    /// approver, which holds it.
     #[tokio::test]
-    async fn a_channel_gives_a_user_what_waits_for_them_there() {
+    async fn a_user_is_given_what_waits_for_them_and_answers_it() {
         use caelumora_domain::inquiry::testing::make_asked_questions;
         use caelumora_domain::inquiry::Inquiry;
         let state = state();
@@ -1659,6 +1633,7 @@ mod tests {
         let actor = channel.user_actor(alice).expect("her actor runs");
         let alice_id = ActorId::User(alice);
         let asked = make_asked_questions(session_id, channel_id, AgentId::new(), alice_id);
+        let id = asked.id;
         let sender = ActorId::Agent(asked.agent_id);
         let context = EventContext { sender_id: sender, ..channel.event_context() };
         let event = ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), to: None };
@@ -1666,14 +1641,36 @@ mod tests {
 
         let channels = format!("/sessions/{}/channels", session_id.0);
         let channel_uri = format!("{channels}/{}", channel_id.0);
-        let waits = json!({ "approvals": 0, "questions": 1 });
         let (_, alone) = send(&api, &cookie, Method::GET, &channel_uri, None).await;
-        assert_eq!(alone["waiting"], waits, "asked for alone");
+        assert_eq!(alone["waiting"], 1, "asked for alone");
         let (_, listed) = send(&api, &cookie, Method::GET, &channels, None).await;
-        assert_eq!(listed[0]["waiting"], waits, "listed");
+        assert_eq!(listed[0]["waiting"], 1, "listed");
         let session_uri = format!("/sessions/{}", session_id.0);
         let (_, with_session) = send(&api, &cookie, Method::GET, &session_uri, None).await;
-        assert_eq!(with_session["channels"][0]["waiting"], waits, "listed with its session");
+        assert_eq!(with_session["channels"][0]["waiting"], 1, "listed with its session");
+
+        let answering = format!("{channel_uri}/inquiries/{}", id.0);
+        let reply = |reply| send(&api, &cookie, Method::POST, &answering, Some(reply));
+        let (status, body) = reply(json!({ "responses": [] })).await;
+        assert_eq!((status, &body["code"]), (StatusCode::BAD_REQUEST, &json!("invalid_answer")));
+        let text = json!({ "responses": [{ "kind": "text", "text": "Kaya" }] });
+        assert_eq!(reply(text.clone()).await.0, StatusCode::OK, "answered");
+        let (_, alone) = send(&api, &cookie, Method::GET, &channel_uri, None).await;
+        assert_eq!(alone["waiting"], 0, "waiting no more");
+        let (status, body) = reply(text).await;
+        assert_eq!((status, &body["code"]), (StatusCode::NOT_FOUND, &json!("question_not_found")));
+        let again = make_asked_questions(session_id, channel_id, AgentId::new(), alice_id);
+        let context = EventContext { sender_id: sender, ..channel.event_context() };
+        let event = ActorEvent::InquiryPut { inquiry: Inquiry::Questions(again.clone()), to: None };
+        actor.take_in_as_routed(Envelope::new(context, event)).await;
+        let declining = format!("{channel_uri}/inquiries/{}", again.id.0);
+        let (status, _) =
+            send(&api, &cookie, Method::POST, &declining, Some(json!("declined"))).await;
+        assert_eq!(status, StatusCode::OK, "declined");
+        let approval = format!("{channel_uri}/inquiries/{}", InquiryId::new().0);
+        let approved = json!({ "approval": { "approved": true } });
+        let (status, _) = send(&api, &cookie, Method::POST, &approval, Some(approved)).await;
+        assert_eq!(status, StatusCode::OK, "on its way to the approver, which refuses it");
         state.kernel.stop_session(&system, session_id).await.unwrap();
     }
 

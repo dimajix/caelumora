@@ -568,30 +568,37 @@ their positions in the history order them as the user sees them.
 
 ### What waits for a user
 
-What waits for a user in a channel (issue 594) - the approvals its agents' calls wait for, and the
-questions put to them that are open - is kept by their actor (`UserActor::waiting`), which is given
-what is delivered to them: the questions shown to them, as it keeps them to be answered, and the
-approvals the approver asks, from the inquiry to its end - decided, closed - or to the user's
-answer, by their hand or their rule, whether the approver counts it or not - as the terminal keeps
-it: one answered is theirs to give no more. A user who joins the channel is asked every approval
+What waits for a user in a channel (issue 594) - the inquiries put to them that they have not
+answered: the approvals its agents' calls wait for, and the questions put to them that are open - is
+kept by their actor in one register (`UserActor::inquiries_to_answer`), which is given what is
+delivered to them: the questions shown to them, and the approvals the approver asks, each from its
+putting to its end - decided, closed - or to the user's answer, by their hand or their rule, whether
+the one who decides counts it or not - as the terminal keeps it: one answered is theirs to give no
+more. A user who joins the channel is asked every approval
 still pending that they have not answered, they alone (`InquiryPut::to`,
 `ApproverActor::ask_newcomer`, issue 603): their join goes to the approver as well, recorded
 before their actor runs, so that what it answers, which enters after it, reaches them. A join
 says whether it is one into the channel (`ParticipantJoined::into_channel`): being drawn into a
-thread asks nothing again. One asked anew - by an agent that resumed its turn - is kept
-once, and one the user answered waits for them no more and is not answered by their rule again.
-With each approval the actor keeps the thread it was asked in, where the user answers it
-(`OpenApproval`).
+thread asks nothing again. One put anew - by an agent that resumed its turn - is kept once: an
+approval the user answered waits for them no more and is not answered by their rule again, since
+the approver keeps the answer; questions are open again, since the agent that asks them anew has
+none (issue 580). With each inquiry the actor keeps the thread it was put in, where the user
+answers it (`OpenInquiry`), by one method whatever it asks (`UserActor::answer`, with an
+`InquiryReply`).
 
-*   **Given by the views.** A channel's snapshot gives it to a user taking part (`Waiting`,
-    `Detail::WAITING`), read from their running actor. Nothing where the channel does not run,
-    though its chat shows what the agents' stored turns wait for (issue 603): nobody can answer
-    there, and as it runs, the agents ask again and what waits is told.
+*   **Given by the views.** A channel's snapshot gives a user taking part how many inquiries wait
+    for them (`ChannelSnapshot::waiting`, `Detail::WAITING`), read from their running actor. Nothing
+    where the channel does not run, though its chat shows what the agents' stored turns wait for
+    (issue 603): nobody can answer there, and as it runs, the agents ask again and what waits is
+    told.
 *   **Announced as it changes.** As what waits for the user changes, once their actor took in or
     sent what changed it, the actor announces it on the event bus (`channel::WAITING_CHANGED`,
     `ChannelController::announce_waiting_changed`), naming the user and nothing of what waits; their
     frontend reads what waits now. An approval asked anew, or questions put to another, announce
-    nothing.
+    nothing. What is announced is a count, compared once per envelope the actor handles: where one
+    inquiry ends - the user answered it from elsewhere, as through the REST API - and another is
+    put before the actor's next pass, the count stays and nothing is announced. That takes
+    milliseconds and is left as it is: the inquiry put is shown where the channel is open.
 
 ## Acting in a channel
 

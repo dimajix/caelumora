@@ -57,7 +57,7 @@ use caelumora_domain::confidentiality::{Classification, Confidentiality, Visibil
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::external_agent::{ConversationId, TaskId};
 use caelumora_domain::group::GroupId;
-use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId};
+use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::query::Query;
@@ -1661,11 +1661,10 @@ async fn questions_are_answered_by_whom_they_are_put_to() {
         [questions.id],
         "everyone taking part sees what the agent waits for"
     );
-    let name = || Some(vec![Response::Text { text: "Alice".to_string() }]);
+    let name = || InquiryReply::Responses(vec![Response::Text { text: "Alice".to_string() }]);
 
-    let (refused, asked) = world
-        .asked(main.user_actor(world.bob).unwrap().answer_questions(questions.id, name()))
-        .await;
+    let (refused, asked) =
+        world.asked(main.user_actor(world.bob).unwrap().answer(questions.id, name())).await;
     let asked = asked.lines();
     let refused = refused.expect_err("not put to him");
     assert!(
@@ -1681,7 +1680,7 @@ async fn questions_are_answered_by_whom_they_are_put_to() {
         .asked(async {
             main.user_actor(world.alice)
                 .unwrap()
-                .answer_questions(questions.id, name())
+                .answer(questions.id, name())
                 .await
                 .expect("put to her");
             asked_for(&world, "alice: AnswerChannel(alice's) yes").await;
@@ -1713,7 +1712,10 @@ async fn sensitive_questions_reach_only_whom_they_are_put_to() {
     let refused = main
         .user_actor(world.bob)
         .unwrap()
-        .answer_questions(questions.id, Some(vec![Response::Text { text: "Bob".to_string() }]))
+        .answer(
+            questions.id,
+            InquiryReply::Responses(vec![Response::Text { text: "Bob".to_string() }]),
+        )
         .await
         .expect_err("never shown to him");
     assert!(
@@ -1725,7 +1727,10 @@ async fn sensitive_questions_reach_only_whom_they_are_put_to() {
     );
     main.user_actor(world.alice)
         .unwrap()
-        .answer_questions(questions.id, Some(vec![Response::Text { text: "Alice".to_string() }]))
+        .answer(
+            questions.id,
+            InquiryReply::Responses(vec![Response::Text { text: "Alice".to_string() }]),
+        )
         .await
         .expect("put to her");
     time::sleep(Duration::from_millis(200)).await;
@@ -2235,7 +2240,7 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
         .asked(async {
             main.user_actor(world.bob)
                 .unwrap()
-                .send_approval(approval.id, false)
+                .answer(approval.id, InquiryReply::Approval { approved: false })
                 .await
                 .expect("sent");
             let ActorEvent::EventRefused { refused, reason, .. } =
@@ -2250,7 +2255,7 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
             );
             main.user_actor(world.alice)
                 .unwrap()
-                .send_approval(approval.id, true)
+                .answer(approval.id, InquiryReply::Approval { approved: true })
                 .await
                 .expect("sent");
             time::timeout(Duration::from_secs(5), async {

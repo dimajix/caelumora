@@ -13,7 +13,7 @@ use caelumora_domain::approval::Approval;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::command::{agents_commands, ParameterKind};
 use caelumora_domain::history::{HistoryEntry, HistoryPage, HistoryPageItem};
-use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId};
+use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::mention::MentionDirectory;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::Filter;
@@ -83,7 +83,7 @@ pub(crate) struct Followed {
     /// (`catch_up`), and those shown (issue 165) -, until they close: so that questions are shown
     /// once, also those asked anew by an agent that resumed its turn, and `/answer` and `/decline`
     /// with an id find the channel they wait in. Which are open is their actor's to tell
-    /// (`UserActor::questions_to_answer`).
+    /// (`UserActor::inquiries_to_answer`).
     known_questions: HashSet<InquiryId>,
     /// Whether the user may approve the calls of an agent, by agent, as the channel's view told it
     /// once (`may_approve`).
@@ -728,7 +728,7 @@ impl Followed {
     /// tells; between two runs of it, as if they were, so that what is being answered is kept until
     /// a run tells.
     pub(crate) fn is_to_answer(&self, id: InquiryId) -> bool {
-        self.actor().is_none_or(|actor| actor.questions_to_answer().iter().any(|q| q.id == id))
+        self.actor().is_none_or(|actor| actor.inquiries_to_answer().iter().any(|i| i.id() == id))
     }
 
     /// Whether questions `id` of this channel are known - open for the user as what waits was read
@@ -741,14 +741,14 @@ impl Followed {
     /// theirs in the channel; from then on it is theirs to answer no more, until it ends.
     ///
     /// # Errors
-    /// As `UserActor::send_approval`.
+    /// As `UserActor::answer`.
     pub(crate) async fn approve(
         &mut self,
         actor: &UserActor,
         id: InquiryId,
         approved: bool,
     ) -> Result<()> {
-        actor.send_approval(id, approved).await?;
+        actor.answer(id, InquiryReply::Approval { approved }).await?;
         self.mark_answered(id);
         Ok(())
     }
@@ -847,9 +847,16 @@ impl Followed {
     }
 
     /// The open questions put to the user, in the order they were asked, as their actor tells
-    /// (`UserActor::questions_to_answer`); none between two runs of it.
+    /// (`UserActor::inquiries_to_answer`); none between two runs of it. The approvals among what
+    /// the actor tells the terminal reads from the agents' turns instead (`pending_approvals`): it
+    /// knows them before its run, and those asked while it did not run.
     fn put_to_user(&self) -> Vec<Asked<Questions>> {
-        self.actor().map(|actor| actor.questions_to_answer()).unwrap_or_default()
+        let inquiries = self.actor().map(|actor| actor.inquiries_to_answer()).unwrap_or_default();
+        let questions = inquiries.into_iter().filter_map(|inquiry| match inquiry {
+            Inquiry::Questions(asked) => Some(asked),
+            Inquiry::Approval(_) => None,
+        });
+        questions.collect()
     }
 
     /// The answer under way of `agent` in the thread followed, if it gives one.
@@ -1718,7 +1725,7 @@ mod tests {
     }
 
     /// What the terminal asks the user, and `/answer` and `/decline` name: questions put to them
-    /// alone.
+    /// alone - not an approval among what waits for them, which the terminal knows otherwise.
     #[tokio::test]
     async fn only_questions_put_to_the_user_are_theirs_to_answer() {
         let (mut followed, channel, me) = followed().await;
@@ -1732,12 +1739,17 @@ mod tests {
             ActorId::User(UserId::new()),
         );
         let (id, other_id) = (mine.id, elsewhere.id);
+        let approver = ActorId::Approver(ApproverId::new());
+        let approval = Inquiry::Approval(approval_in(&channel, agent_id));
+        let approval = ActorEvent::InquiryPut { inquiry: approval, to: None };
+        routed(&mut followed, from(&channel, approver, approval)).await;
         for questions in [mine, elsewhere] {
             let put = ActorEvent::InquiryPut { inquiry: Inquiry::Questions(questions), to: None };
             routed(&mut followed, from(&channel, agent, put)).await;
         }
         assert!(!followed.is_to_answer(other_id), "not the user's to answer");
-        assert_eq!(ids(&followed.questions_to_answer()), [id], "not those put to another");
+        let questions = ids(&followed.questions_to_answer());
+        assert_eq!(questions, [id], "not those put to another, nor an approval");
     }
 
     /// What waits for the user - an approval, questions put to them, a message that mentions

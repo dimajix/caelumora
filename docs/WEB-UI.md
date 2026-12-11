@@ -198,8 +198,9 @@ is seen here on the next listing. A message that addresses the user is shown as 
 the browser where they allowed it - asked for by the bell at the foot of the sidebar - unless its
 channel is on screen.
 
-What waits for the user in a channel (issue 594) - approvals, questions put to them - is shown
-beside it as a mark with a hand and the number, a folded session's channels summed. The server
+How many inquiries wait for the user in a channel (issue 594) - approvals, questions put to
+them - is shown beside it as a mark with a hand and the number ("2 waiting for you"), a folded
+session's channels summed. The server
 counts it (`waiting` of the snapshot); as the global stream tells that it changed for the user
 (`waiting_changed`), the list fetches the session again, and where more waits than before shows a
 notification of the browser, as for a message addressing them, unless the channel is on screen

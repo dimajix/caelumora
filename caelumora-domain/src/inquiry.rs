@@ -1,6 +1,6 @@
 //! A tool call that waits for people (issue 648): put to them as an `Inquiry` - for their approval
-//! before it runs, or for their answers to the questions its tool asks - and answered by them
-//! (`Answer`).
+//! before it runs, or for their answers to the questions its tool asks - and answered by them: what
+//! a person replies (`InquiryReply`), made by their actor into their answer (`Answer`).
 //!
 //! An inquiry has one lifecycle, whatever it waits for: an agent puts it, people answer it, and who
 //! decides it ends it. Who that is is its kind's: an approval the channel's approver, by its
@@ -130,7 +130,35 @@ impl fmt::Debug for Answer {
     }
 }
 
-/// Asks for the tests of this crate and of others.
+/// What a person replies to an inquiry, before their actor makes it their answer (`Answer`), adding
+/// what only it knows: their part in an approval, the agent that asked questions.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InquiryReply {
+    /// To an approval: whether they approve the call.
+    Approval { approved: bool },
+    /// To questions: one response per question, in their order.
+    Responses(Vec<Response>),
+    /// To questions: declined.
+    Declined,
+}
+
+/// Shows what a reply is, never what responses say: they may be sensitive.
+impl fmt::Debug for InquiryReply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            InquiryReply::Approval { approved } => {
+                f.debug_struct("Approval").field("approved", approved).finish()
+            }
+            InquiryReply::Responses(responses) => {
+                f.debug_tuple("Responses").field(&responses.len()).finish()
+            }
+            InquiryReply::Declined => f.write_str("Declined"),
+        }
+    }
+}
+
+/// Inquiries for the tests of this crate and of others.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
     use super::{Asked, InquiryId};
@@ -244,5 +272,21 @@ mod tests {
             sensitive,
             "read back as written"
         );
+    }
+
+    #[test]
+    fn a_reply_is_written_under_its_kind() {
+        use super::InquiryReply;
+        use crate::question::Response;
+        let approved = InquiryReply::Approval { approved: true };
+        let json = serde_json::to_value(&approved).unwrap();
+        assert_eq!(json, serde_json::json!({ "approval": { "approved": true } }));
+        let responses = InquiryReply::Responses(vec![Response::Text { text: "Kaya".to_string() }]);
+        let json = serde_json::to_value(&responses).unwrap();
+        assert_eq!(json, serde_json::json!({ "responses": [{ "kind": "text", "text": "Kaya" }] }));
+        assert_eq!(serde_json::to_value(InquiryReply::Declined).unwrap(), "declined");
+        let read = serde_json::from_value::<InquiryReply>(serde_json::json!("declined")).unwrap();
+        assert_eq!(read, InquiryReply::Declined);
+        assert_eq!(format!("{responses:?}"), "Responses(1)", "never what it says");
     }
 }

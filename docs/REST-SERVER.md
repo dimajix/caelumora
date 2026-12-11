@@ -134,7 +134,7 @@ list (`AccessEntry`), is a bare UUID.
 | `GET …/messages/{mid}/attachments/{aid}` | Download an attachment of a message the user sees in the history, or what one of its tool results the user is shown gave or showed its model: a png, jpeg or webp image inline, anything else as a download |
 | `PUT …/read` | Mark the channel's line read up to a message (`message_id`): the newest of someone else the user was shown; `404 message_not_found` for one their view of the history does not reach |
 | `GET`, `PUT`, `DELETE …/messages/{mid}`; `PUT …/messages/{mid}/classification`; `POST …/messages/{mid}/retry` | Read a message as it stands (`404 message_not_found` where the user's view of the history does not reach it); modify or take back one's own message - a modification names its `attachments` as they are to stand, so that one naming none removes them all -; reclassify a message; ask the agent that said it to answer again, in the thread it was said in |
-| `POST …/approvals`, `POST …/questions/{qid}` | Approve or deny a tool call; answer or decline the questions of an agent's call |
+| `POST …/inquiries/{iid}` | Answer an inquiry of an agent's call with an `InquiryReply`: approve or deny it, or answer or decline its questions |
 | `POST …/cancel` | End the current turn of every agent in the channel |
 | `POST …/threads` | Open a thread at a message of the line (`message`), its circle open, founded with the user and agents of theirs (`founders`) - one new to the channel takes part in the thread alone (issue 595): `201` with the thread as the channel lists it, `404 message_not_found` for a message not said in the line |
 | `POST …/threads/{tid}/cancel` | End the turns under way in one thread alone and keep it quiet (issue 595), under the channel's `CancelChannel`: `404 thread_not_found` for a thread not open |
@@ -185,7 +185,7 @@ Some rules hold across the endpoints:
     An access list is given to whoever may change what it is of. What is new in a channel to the
     user (`unread`) is given wherever channels are, listed or fetched: it is what a list is read
     for; what is new in each of its threads wherever its threads are given. What waits for the
-    user in a channel (`waiting`: approvals, questions put to them, issue 594) is given where
+    user in a channel (`waiting`: how many inquiries put to them, issue 594) is given where
     channels are listed and where one is fetched alone, not in the snapshot of its stream, which
     holds what waits itself; a client fetches it again on the channel's `waiting_changed` naming
     the user.

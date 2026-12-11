@@ -24,12 +24,11 @@ use caelumora_domain::command::{addressed, CommandDescription, CommandVisibility
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::history::Takes;
-use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId};
+use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::mention::{handle_of, is_group_handle};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::question::{QuestionError, Questions, Response};
+use caelumora_domain::question::{QuestionError, Response};
 use caelumora_domain::session::SessionId;
-use caelumora_domain::snapshot::Waiting;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
@@ -37,7 +36,6 @@ use caelumora_security::{
     AccessPolicy, AccessQuestions, ActionType, SecurityContext, Verb, APPROVE,
 };
 use chrono::Utc;
-use std::collections::HashMap;
 use std::future;
 use std::sync;
 use std::sync::{Arc, PoisonError};
@@ -60,7 +58,7 @@ pub struct UserActor {
     /// approve the calls of an agent in this channel is asked first.
     access_policy: Arc<dyn AccessPolicy>,
     channel: Arc<ChannelController>,
-    // Envelopes built by `send_message` / `send_approval`, forwarded into the
+    // Envelopes built by `send_message` / `answer`, forwarded into the
     // channel by `run`.
     user_rx: Mutex<Receiver<Envelope>>,
     user_tx: Sender<Envelope>,
@@ -74,27 +72,31 @@ pub struct UserActor {
     /// Where its run stands, so that its start and end are shown once each
     /// (issue 386).
     run: sync::Mutex<Run>,
-    /// The questions shown to this user that are open (issue 165), as the agents asked them and
-    /// until they close them, in the order they were first asked: those put to the user are what
-    /// they may answer, and what a message of theirs declines. Those the user answered or declined
-    /// are forgotten as the answer is sent, so that they are not offered again until they close,
-    /// and come back only where an agent asks them anew (issue 580). Each with the thread it was
-    /// asked in (issue 602), where it is answered: its context is that thread's.
-    open_questions: sync::Mutex<Vec<(Asked<Questions>, ThreadId)>>,
-    /// The approvals the approver asked of the users (issue 594), until they end - decided,
-    /// withdrawn -, each with the thread it was asked in and whether this user answered it
-    /// (`OpenApproval`). Asked anew - by an agent that resumed its turn, or of the user as they
-    /// joined (issue 603) -, one is kept once.
-    open_approvals: sync::Mutex<HashMap<InquiryId, OpenApproval>>,
+    /// The inquiries shown to this user that are open (issues 165, 594, 648), in the order they
+    /// were first put, until who decides them ends them - the approver the approvals it asks of
+    /// the users, the agents their questions -, each with the thread it was put in and whether
+    /// this user answered it (`OpenInquiry`). Put anew - by an agent that resumed its turn, or of
+    /// the user as they joined (issue 603) -, one is kept once.
+    open_inquiries: sync::Mutex<Vec<OpenInquiry>>,
 }
 
-/// An approval asked of the users that is open (issues 594, 603), as a user's actor keeps it: the
-/// thread it was asked in, where the user answers it, and whether they did - by their hand or their
-/// rule -, after which it waits for them no more and is not answered by their rule again.
-#[derive(Debug, Clone, Copy)]
-struct OpenApproval {
+/// An inquiry shown to a user that is open (issues 165, 594, 603), as their actor keeps it: the
+/// thread it was put in (issue 602), where the user answers it, and whether they did - by their
+/// hand or their rule, or questions by a message of theirs -, after which it waits for them no
+/// more and is answered no more. Put anew, an approval stays answered, for the approver keeps the
+/// answer; questions are open again, for the agent that asks them anew has none (issue 580).
+#[derive(Debug)]
+struct OpenInquiry {
+    inquiry: Inquiry,
     thread: ThreadId,
     answered: bool,
+}
+
+impl OpenInquiry {
+    /// Whether it waits for `user`: put to them, and not answered by them.
+    fn waits_for(&self, user: ActorId) -> bool {
+        !self.answered && self.inquiry.is_asked(user)
+    }
 }
 
 /// The channel as a user follows it (issues 104, 220, 386): what their
@@ -202,8 +204,7 @@ impl UserActor {
             outbox,
             ended: CancellationToken::new(),
             run: sync::Mutex::new(Run::Before),
-            open_questions: sync::Mutex::new(Vec::new()),
-            open_approvals: sync::Mutex::new(HashMap::new()),
+            open_inquiries: sync::Mutex::new(Vec::new()),
         })
     }
 
@@ -229,98 +230,142 @@ impl UserActor {
         self.envelope(event, span_id, ThreadId::line(self.channel_id))
     }
 
-    /// The questions put to this user that are open, forgotten, each with the agent that asked
-    /// and the thread it was asked in: a message declines them all, each in its thread.
-    fn take_open_questions(&self) -> Vec<(InquiryId, AgentId, ThreadId)> {
-        let mut open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-        let (asked, others): (Vec<_>, Vec<_>) =
-            open.drain(..).partition(|(asked, _)| asked.asks.is_asked(self.id()));
-        *open = others;
-        asked.into_iter().map(|(asked, thread)| (asked.id, asked.agent_id, thread)).collect()
+    /// Marks the questions waiting for this user declined, and answers each with the agent that
+    /// asked and the thread it was put in: a message of theirs declines them all, each in its
+    /// thread; an approval waits on.
+    fn decline_open_questions(&self) -> Vec<(InquiryId, AgentId, ThreadId)> {
+        let mut open = self.open_inquiries.lock().unwrap_or_else(PoisonError::into_inner);
+        let waiting = open.iter_mut().filter(|open| open.waits_for(self.id()));
+        let questions = waiting.filter_map(|open| match &open.inquiry {
+            Inquiry::Questions(asked) => {
+                open.answered = true;
+                Some((asked.id, asked.agent_id, open.thread))
+            }
+            _ => None,
+        });
+        questions.collect()
     }
 
-    /// The open questions put to this user that they have not answered or declined yet, the oldest
-    /// first: what they may answer, and what a message of theirs declines.
-    pub fn questions_to_answer(&self) -> Vec<Asked<Questions>> {
-        let open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-        let asked = open.iter().map(|(asked, _)| asked);
-        asked.filter(|asked| asked.asks.is_asked(self.id())).cloned().collect()
+    /// The open inquiries put to this user that they have not answered, the oldest first: what
+    /// waits for them in the channel (issue 594), what they may answer, and - questions - what a
+    /// message of theirs declines.
+    pub fn inquiries_to_answer(&self) -> Vec<Inquiry> {
+        let open = self.open_inquiries.lock().unwrap_or_else(PoisonError::into_inner);
+        let to_answer = open.iter().filter(|open| open.waits_for(self.id()));
+        to_answer.map(|open| open.inquiry.clone()).collect()
     }
 
-    /// What waits for this user in the channel (issue 594): the approvals asked of the users that
-    /// have neither ended nor been answered by them, and the questions put to them that are open,
-    /// as `questions_to_answer` gives them.
-    pub fn waiting(&self) -> Waiting {
-        let open = self.open_approvals.lock().unwrap_or_else(PoisonError::into_inner);
-        let approvals = open.values().filter(|approval| !approval.answered).count();
-        drop(open);
-        let open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-        let questions = open.iter().filter(|(asked, _)| asked.asks.is_asked(self.id()));
-        Waiting { approvals, questions: questions.count() }
+    /// Keeps `inquiry`, as `envelope` puts it, among the open ones - an approval only as the
+    /// approver asks it of the users -, and answers whether this user answered it already: once
+    /// for an approval put anew, never for questions, which are open again (`OpenInquiry`).
+    fn keep_open(&self, inquiry: &Inquiry, envelope: &Envelope) -> bool {
+        let questions = matches!(inquiry, Inquiry::Questions(_));
+        if !questions && !matches!(envelope.context.sender_id, ActorId::Approver(_)) {
+            return false;
+        }
+        let thread = envelope.context.thread_id;
+        let mut open = self.open_inquiries.lock().unwrap_or_else(PoisonError::into_inner);
+        let put = OpenInquiry { inquiry: inquiry.clone(), thread, answered: false };
+        match open.iter_mut().find(|open| open.inquiry.id() == inquiry.id()) {
+            Some(known) if questions => *known = put,
+            Some(known) => return known.answered,
+            None => open.push(put),
+        }
+        false
     }
 
-    /// Forgets the approval `id` (issue 594): it ended.
-    fn close_approval(&self, id: InquiryId) {
-        self.open_approvals.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+    /// Marks the approval `id` answered by this user, and answers the thread it was put in; `None`
+    /// for an approval it does not keep.
+    fn answered_approval(&self, id: InquiryId) -> Option<ThreadId> {
+        let mut open = self.open_inquiries.lock().unwrap_or_else(PoisonError::into_inner);
+        let approval = open
+            .iter_mut()
+            .find(|open| matches!(open.inquiry, Inquiry::Approval(_)) && open.inquiry.id() == id)?;
+        approval.answered = true;
+        Some(approval.thread)
+    }
+
+    /// Marks the questions `id` answered by this user, with `responses` or declined with `None`,
+    /// and answers the agent that asked them and the thread they were put in; why not, where
+    /// they are not open to this user, not put to them, or not answered as they ask.
+    fn answered_questions(
+        &self,
+        id: InquiryId,
+        responses: Option<&[Response]>,
+    ) -> Result<(AgentId, ThreadId), ChannelError> {
+        let refused =
+            |reason| ChannelError::Question { question: id, channel: self.channel_id, reason };
+        let mut open = self.open_inquiries.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = open.iter_mut().find(|open| !open.answered && open.inquiry.id() == id);
+        let Some(OpenInquiry { inquiry: Inquiry::Questions(asked), thread, answered }) = found
+        else {
+            return Err(refused(QuestionError::NotOpen));
+        };
+        if !asked.asks.is_asked(self.id()) {
+            return Err(refused(QuestionError::NotAsked));
+        }
+        if let Some(responses) = responses {
+            asked.asks.check_responses(responses).map_err(refused)?;
+        }
+        *answered = true;
+        Ok((asked.agent_id, *thread))
     }
 
     /// Announces that what waits for this user changed (issue 594), where it differs from
     /// `announced`, what was announced last in the run, which it becomes: once the actor took in or
-    /// sent what changed it - an approval or questions asked or ended, an answer of the user's, a
-    /// message of theirs declining questions.
-    fn announce_waiting(&self, announced: &mut Waiting) {
-        let waiting = self.waiting();
+    /// sent what changed it - an inquiry put or ended, an answer of the user's, a message of theirs
+    /// declining questions. A count: one inquiry ended and another put within one pass leave it
+    /// as it was, and announce nothing (`CHANNELS.md`, *What waits for a user*).
+    fn announce_waiting(&self, announced: &mut usize) {
+        let open = self.open_inquiries.lock().unwrap_or_else(PoisonError::into_inner);
+        let waiting = open.iter().filter(|open| open.waits_for(self.id())).count();
+        drop(open);
         if *announced != waiting {
             *announced = waiting;
             self.channel.announce_waiting_changed(self.id());
         }
     }
 
-    /// Answers the questions `id` put to this user with `responses`, one per question (issue 165) -
-    /// or, with `None`, declines them. Looked at here, so that the user learns at once if the
-    /// answer cannot be given: whether the questions are open and put to them, and whether
-    /// `responses` answer them as asked. Once the answer is sent, the questions are the user's to
-    /// answer no more, as those a message declines (issue 580). Whether they may answer in the
-    /// channel at all (`AnswerChannel`) is the channel's to decide as it admits the answer, which
-    /// tells them of a rejection (`EventRejected`, issue 304); the questions stay forgotten then,
-    /// since the reason is a standing one, and asking them again would only be rejected again. The
-    /// agent asking checks again what it takes. Sent in the thread the questions were asked in
-    /// (issue 602), whose context they are of. Returns the `span_id`, as `send_message` does.
+    /// Answers the inquiry `id` with `reply` (issues 165, 567), in the thread it was put in (issue
+    /// 602) - the line for an approval this actor does not keep -, and returns the `span_id`, as
+    /// `send_message` does. Once sent, the inquiry is this user's to answer no more (issue 580),
+    /// also where the channel rejects the answer (`EventRejected`, issue 304): the reason is a
+    /// standing one, and answering again would only be rejected again.
+    ///
+    /// To an approval the user says whether they approve, with their part alone - their own, never
+    /// one of their rules (`ApprovalDecision::by_rule`, issue 419): which agent asked, and whether
+    /// they may approve its calls, the approver tells, which holds the approval and counts an
+    /// answer whatever thread it comes in; one it does not count it refuses (`EventRefused`). An
+    /// answer to questions is looked at here, so that the user learns at once if it cannot be
+    /// given: whether they are open and put to the user, and whether the responses answer them as
+    /// asked. Whether the user may answer in the channel at all (`AnswerChannel`) is the channel's
+    /// to decide as it admits the answer; the agent asking checks again what it takes. A reply of
+    /// the other kind is not one to what the inquiry asks: an approval reply goes to the approver
+    /// however this actor knows the id, which refuses it as it holds no such approval; responses
+    /// or a decline to an approval are refused here, as to questions not open.
     ///
     /// # Errors
-    /// `ChannelError::Question` with why the answer cannot be given; an
-    /// error if the channel is gone.
-    pub async fn answer_questions(
-        &self,
-        id: InquiryId,
-        responses: Option<Vec<Response>>,
-    ) -> Result<SpanId> {
+    /// `ChannelError::Question` with why questions cannot be answered so; an error if the channel
+    /// is gone.
+    pub async fn answer(&self, id: InquiryId, reply: InquiryReply) -> Result<SpanId> {
         self.channel_loop()?;
-        let refused =
-            |reason| ChannelError::Question { question: id, channel: self.channel_id, reason };
-        let (asked, thread) = {
-            let mut open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-            let at = open
-                .iter()
-                .position(|(asked, _)| asked.id == id)
-                .ok_or_else(|| refused(QuestionError::NotOpen))?;
-            let questions = &open[at].0.asks;
-            if !questions.is_asked(self.id()) {
-                return Err(refused(QuestionError::NotAsked).into());
+        let (answer, thread) = match reply {
+            InquiryReply::Approval { approved } => {
+                let decision = self.decision(None);
+                (Answer::Approval { approved, decision }, self.answered_approval(id))
             }
-            if let Some(responses) = &responses {
-                questions.check_responses(responses).map_err(refused)?;
+            InquiryReply::Responses(responses) => {
+                let (agent_id, thread) = self.answered_questions(id, Some(&responses))?;
+                (Answer::Responses { agent_id, responses }, Some(thread))
             }
-            open.remove(at)
+            InquiryReply::Declined => {
+                let (agent_id, thread) = self.answered_questions(id, None)?;
+                (Answer::Declined { agent_id }, Some(thread))
+            }
         };
-        let agent_id = asked.agent_id;
-        let answer = match responses {
-            Some(responses) => Answer::Responses { agent_id, responses },
-            None => Answer::Declined { agent_id },
-        };
-        let event = ActorEvent::InquiryAnswered { id, answer };
         let span_id = SpanId::new();
-        self.send(self.envelope(event, span_id, thread)).await?;
+        let event = ActorEvent::InquiryAnswered { id, answer };
+        self.send(self.envelope(event, span_id, self.in_thread(thread))).await?;
         Ok(span_id)
     }
 
@@ -373,7 +418,7 @@ impl UserActor {
         // channel does not wake by itself (issue 90). Said outside of any
         // turn, the message is answered by itself (issue 258).
         let span_id = SpanId::new();
-        for (id, agent_id, asked_in) in self.take_open_questions() {
+        for (id, agent_id, asked_in) in self.decline_open_questions() {
             let answer = Answer::Declined { agent_id };
             let declined = ActorEvent::InquiryAnswered { id, answer };
             self.send(self.envelope(declined, span_id, asked_in)).await?;
@@ -641,30 +686,6 @@ impl UserActor {
         }
     }
 
-    /// Sends this user's answer to the approval request `id` (issue 567): whether they approve,
-    /// with their part alone - their own, never one of their rules (`ApprovalDecision::by_rule`,
-    /// issue 419). Which agent asked, and whether they may approve its calls, the approver tells,
-    /// which holds the request: an answer it does not count it refuses (`EventRefused`). Sent in
-    /// the thread the approval was asked in (issue 602), as this actor keeps it (`OpenApproval`,
-    /// issue 603) - the line for one it does not know; the approver counts an answer to a request
-    /// it holds whatever thread it comes in. Returns the `span_id`, as `send_message` does.
-    ///
-    /// # Errors
-    /// An error if the channel is gone.
-    pub async fn send_approval(&self, id: InquiryId, approved: bool) -> Result<SpanId> {
-        self.channel_loop()?;
-        let decision = self.decision(None);
-        let span_id = SpanId::new();
-        let answer =
-            ActorEvent::InquiryAnswered { id, answer: Answer::Approval { approved, decision } };
-        let thread = {
-            let open = self.open_approvals.lock().unwrap_or_else(PoisonError::into_inner);
-            open.get(&id).map(|approval| approval.thread)
-        };
-        self.send(self.envelope(answer, span_id, self.in_thread(thread))).await?;
-        Ok(span_id)
-    }
-
     /// This user's part in an approval, now - by their rule `by_rule` if
     /// one answers for them (issue 419).
     fn decision(&self, by_rule: Option<ApprovalRuleId>) -> ApprovalDecision {
@@ -723,6 +744,7 @@ impl UserActor {
         let approved = decision == RuleDecision::Allow;
         info!(rule = %rule_id, approved, "UserActor {} answers approval {} by a rule", self.id(), asked.id);
         let decision = self.decision(Some(rule_id));
+        self.answered_approval(asked.id);
         let answer = Answer::Approval { approved, decision };
         let answer = ActorEvent::InquiryAnswered { id: asked.id, answer };
         Some(self.envelope(answer, envelope.context.span_id, envelope.context.thread_id))
@@ -894,10 +916,10 @@ impl UserActor {
             .await
     }
 
-    /// Hands `maybe_event` to whoever watches, and answers a request for approval that a rule of
-    /// the user's answers (issue 13): sent as the user's own answer would be, and shown to the user
-    /// as theirs. Keeps what waits for the user: the questions shown to them, and the approvals the
-    /// approver asks, until they end (issue 594). `true` once the actor is to end - its inbox
+    /// Hands `maybe_event` to whoever watches, and answers an approval that a rule of the user's
+    /// answers (issue 13): sent as the user's own answer would be, and shown to the user as theirs.
+    /// Keeps what waits for the user: the inquiries shown to them, until who decides them ends them
+    /// (issue 594). `true` once the actor is to end - its inbox
     /// closed, or the channel is gone.
     async fn handle_actor_envelope(
         &self,
@@ -907,46 +929,30 @@ impl UserActor {
         let Some(event) = maybe_event else { return true };
         debug!("UserActor {} received {}", self.id(), event.describe());
         let answer = match &event.event {
-            ActorEvent::InquiryPut { inquiry: Inquiry::Approval(asked), .. } => {
-                let answered = matches!(event.context.sender_id, ActorId::Approver(_))
-                    && self
-                        .open_approvals
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .entry(asked.id)
-                        .or_insert(OpenApproval {
-                            thread: event.context.thread_id,
-                            answered: false,
-                        })
-                        .answered;
-                if answered {
-                    None
-                } else {
-                    self.answer_by_rule(&event, asked).await
+            ActorEvent::InquiryPut { inquiry, .. } => {
+                let answered = self.keep_open(inquiry, &event);
+                match inquiry {
+                    Inquiry::Approval(asked) if !answered => {
+                        self.answer_by_rule(&event, asked).await
+                    }
+                    _ => None,
                 }
             }
             ActorEvent::InquiryDecided { verdict, .. } => {
-                self.close_approval(verdict.id);
-                None
-            }
-            ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), .. } => {
-                // Asked anew by an agent that resumed its turn: kept where it was first asked.
-                let open_one = (asked.clone(), event.context.thread_id);
-                let mut open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-                match open.iter_mut().find(|(open, _)| open.id == asked.id) {
-                    Some(known) => *known = open_one,
-                    None => open.push(open_one),
-                }
+                let mut open = self.open_inquiries.lock().unwrap_or_else(PoisonError::into_inner);
+                open.retain(|open| open.inquiry.id() != verdict.id);
                 None
             }
             ActorEvent::InquiryClosed { id, .. } => {
                 // An approval is ended by the approver alone, which decides it; questions by their
                 // agent.
-                if matches!(event.context.sender_id, ActorId::Approver(_)) {
-                    self.close_approval(*id);
-                }
-                let mut open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-                open.retain(|(asked, _)| asked.id != *id);
+                let by_approver = matches!(event.context.sender_id, ActorId::Approver(_));
+                let ends = |inquiry: &Inquiry| match inquiry {
+                    Inquiry::Approval(_) => by_approver,
+                    Inquiry::Questions(_) => true,
+                };
+                let mut open = self.open_inquiries.lock().unwrap_or_else(PoisonError::into_inner);
+                open.retain(|open| open.inquiry.id() != *id || !ends(&open.inquiry));
                 None
             }
             _ => None,
@@ -965,21 +971,13 @@ impl UserActor {
     /// wake the channel and to nudge an agent (issue 278), which are not said to anyone, and
     /// answers to questions, which are for the tool asking alone (issue 165): their closing tells
     /// the user's frontends that they were answered. Shown here rather than when it is queued, so
-    /// that it falls within the run it is said in (issue 386). An answer of theirs to an approval
-    /// is the end of its waiting for them (issue 594).
+    /// that it falls within the run it is said in (issue 386).
     ///
     /// `false` once the channel's inbox is gone - the only way the
     /// in-memory transport fails - and with it the channel: the actor then
     /// ends (issue 79).
     async fn forward(&self, envelope: Envelope, tx: &dyn EventSender) -> bool {
         debug!(span_id = %envelope.context.span_id, "UserActor {} sends {}", self.id(), envelope.event.kind());
-        if let ActorEvent::InquiryAnswered { id, answer: Answer::Approval { .. } } = &envelope.event
-        {
-            let mut open = self.open_approvals.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(approval) = open.get_mut(id) {
-                approval.answered = true;
-            }
-        }
         if !matches!(
             envelope.event,
             ActorEvent::WakeupRequested
@@ -1092,7 +1090,7 @@ impl Actor for UserActor {
 
         info!("UserActor {} is starting", self.id());
         // What waits for the user as it was announced last (issue 594): nothing as the run begins.
-        let mut announced = Waiting::default();
+        let mut announced = 0;
         // Until the channel closes this actor's inbox - the user left, or
         // the channel stopped - or the actor is told to stop.
         loop {
@@ -1157,6 +1155,7 @@ mod tests {
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::event::GlobalEvent;
     use caelumora_domain::inquiry::testing::make_asked_questions;
+    use caelumora_domain::question::Questions;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
@@ -1284,7 +1283,7 @@ mod tests {
             "what it said, as it forwarded it, not the request to wake the channel (issue 220)"
         );
 
-        actor.send_approval(Default::default(), true).await.unwrap();
+        actor.answer(Default::default(), InquiryReply::Approval { approved: true }).await.unwrap();
         channel_inbox.recv().await.expect("forwarded");
         assert_eq!(
             following.try_recv().ok().flatten().map(|e| e.event.kind()),
@@ -1388,7 +1387,7 @@ mod tests {
         let (answered, asked) = asked_of(actor.id());
         assert!(!actor.handle_actor_envelope(Some(asked_there(asked)), &nowhere()).await);
         let responses = vec![Response::Text { text: "Kaya".to_string() }];
-        actor.answer_questions(answered.id, Some(responses)).await.expect("answered");
+        actor.answer(answered.id, InquiryReply::Responses(responses)).await.expect("answered");
         let answer = channel_inbox.recv().await.expect("the answer");
         assert_eq!(answer.context.thread_id, thread, "where the questions were asked");
 
@@ -1410,6 +1409,32 @@ mod tests {
         running.await.unwrap().unwrap();
     }
 
+    /// A message of the user's declines the questions waiting for them - not an approval, which
+    /// waits on, and not questions put to another.
+    #[tokio::test]
+    async fn a_message_declines_the_questions_waiting_but_no_approval() {
+        use caelumora_domain::approval::ApproverId;
+        use caelumora_domain::inquiry::testing::make_asked_approval;
+        let (actor, _channel) = user_actor().await;
+        let approval = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
+        let mut put = envelope_from(ActorId::Approver(ApproverId::new()));
+        put.event =
+            ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval.clone()), to: None };
+        assert!(!actor.handle_actor_envelope(Some(put), &nowhere()).await);
+        let (_, mine) = asked_of(actor.id());
+        let (theirs, of_another) = asked_of(ActorId::User(UserId::new()));
+        for envelope in [mine, of_another] {
+            assert!(!actor.handle_actor_envelope(Some(envelope), &nowhere()).await);
+        }
+        assert_eq!(actor.inquiries_to_answer().len(), 2, "the approval and the questions");
+
+        actor.send_message(None, Some("rather not".to_string()), None, Vec::new()).await.unwrap();
+        let ids: Vec<InquiryId> = actor.inquiries_to_answer().iter().map(Inquiry::id).collect();
+        assert_eq!(ids, [approval.id], "the approval waits on");
+        let declined = actor.answer(theirs.id, InquiryReply::Declined).await;
+        assert!(declined.is_err(), "nor were questions put to another the user's to decline");
+    }
+
     /// The questions to answer are those put to the user, the oldest first, until they close;
     /// one asked anew keeps its place.
     #[tokio::test]
@@ -1422,7 +1447,7 @@ mod tests {
             assert!(!actor.handle_actor_envelope(Some(envelope), &nowhere()).await);
         }
         let ids = |actor: &UserActor| -> Vec<InquiryId> {
-            actor.questions_to_answer().iter().map(|asked| asked.id).collect()
+            actor.inquiries_to_answer().iter().map(Inquiry::id).collect()
         };
         assert_eq!(ids(&actor), [first.id, second.id], "put to the user, the first asked first");
 
@@ -1441,9 +1466,12 @@ mod tests {
         let (questions, asked) = asked_of(actor.id());
         assert!(!actor.handle_actor_envelope(Some(asked.clone()), &nowhere()).await);
         let responses = vec![Response::Text { text: "Kaya".to_string() }];
-        actor.answer_questions(questions.id, Some(responses.clone())).await.expect("answered");
-        assert!(actor.questions_to_answer().is_empty(), "answered");
-        let again = actor.answer_questions(questions.id, Some(responses)).await;
+        actor
+            .answer(questions.id, InquiryReply::Responses(responses.clone()))
+            .await
+            .expect("answered");
+        assert!(actor.inquiries_to_answer().is_empty(), "answered");
+        let again = actor.answer(questions.id, InquiryReply::Responses(responses)).await;
         assert!(
             matches!(
                 again.expect_err("answered once").downcast_ref::<ChannelError>(),
@@ -1459,10 +1487,10 @@ mod tests {
             reason: Rejection::Forbidden,
         };
         assert!(!actor.handle_actor_envelope(Some(rejected), &nowhere()).await);
-        assert!(actor.questions_to_answer().is_empty(), "not given back by a rejection");
+        assert!(actor.inquiries_to_answer().is_empty(), "not given back by a rejection");
 
         assert!(!actor.handle_actor_envelope(Some(asked), &nowhere()).await);
-        let ids: Vec<InquiryId> = actor.questions_to_answer().iter().map(|q| q.id).collect();
+        let ids: Vec<InquiryId> = actor.inquiries_to_answer().iter().map(Inquiry::id).collect();
         assert_eq!(ids, [questions.id], "asked anew");
     }
 
@@ -1519,22 +1547,22 @@ mod tests {
         };
         let approval = make_asked_approval(SessionId::new(), ChannelId::new(), agent);
         let asked = asking(&approval);
-        let waits = |approvals, questions| Waiting { approvals, questions };
+        let waiting = || actor.inquiries_to_answer().len();
 
         inbox.send(asked.clone()).await.unwrap();
         assert_eq!(next_waiting().await, actor.id(), "naming the user");
-        assert_eq!(actor.waiting(), waits(1, 0), "the approval asked");
+        assert_eq!(waiting(), 1, "the approval asked");
         inbox.send(asked.clone()).await.unwrap();
         let (questions, put_to_them) = asked_of(actor.id());
         let (_, put_to_another) = asked_of(ActorId::User(UserId::new()));
         inbox.send(put_to_another).await.unwrap();
         inbox.send(put_to_them).await.unwrap();
         next_waiting().await;
-        assert_eq!(actor.waiting(), waits(1, 1), "asked anew, and put to another: unchanged");
+        assert_eq!(waiting(), 2, "and the questions; asked anew, or of another: unchanged");
 
-        actor.send_approval(approval.id, true).await.unwrap();
+        actor.answer(approval.id, InquiryReply::Approval { approved: true }).await.unwrap();
         next_waiting().await;
-        assert_eq!(actor.waiting(), waits(0, 1), "answered by the user");
+        assert_eq!(waiting(), 1, "answered by the user");
         inbox.send(asked).await.unwrap();
         let decided = make_asked_approval(SessionId::new(), ChannelId::new(), agent);
         inbox.send(asking(&decided)).await.unwrap();
@@ -1545,11 +1573,11 @@ mod tests {
         };
         inbox.send(from(approver, verdict)).await.unwrap();
         next_waiting().await;
-        assert_eq!(actor.waiting(), waits(0, 1), "decided");
+        assert_eq!(waiting(), 1, "decided");
         let closed = ActorEvent::InquiryClosed { id: questions.id, shown_to: None };
         inbox.send(from(ActorId::Agent(agent), closed)).await.unwrap();
         next_waiting().await;
-        assert_eq!(actor.waiting(), waits(0, 0), "the questions closed");
+        assert_eq!(waiting(), 0, "the questions closed");
 
         let withdrawn = make_asked_approval(SessionId::new(), ChannelId::new(), agent);
         inbox.send(asking(&withdrawn)).await.unwrap();
@@ -1557,20 +1585,20 @@ mod tests {
         let withdrawal = ActorEvent::InquiryClosed { id: withdrawn.id, shown_to: None };
         inbox.send(from(approver, withdrawal)).await.unwrap();
         next_waiting().await;
-        assert_eq!(actor.waiting(), waits(0, 0), "withdrawn");
+        assert_eq!(waiting(), 0, "withdrawn");
         let (answered, asked) = asked_of(actor.id());
         inbox.send(asked).await.unwrap();
         next_waiting().await;
         let responses = vec![Response::Text { text: "Kaya".to_string() }];
-        actor.answer_questions(answered.id, Some(responses)).await.unwrap();
+        actor.answer(answered.id, InquiryReply::Responses(responses)).await.unwrap();
         next_waiting().await;
-        assert_eq!(actor.waiting(), waits(0, 0), "answered");
+        assert_eq!(waiting(), 0, "answered");
         let (_, asked) = asked_of(actor.id());
         inbox.send(asked).await.unwrap();
         next_waiting().await;
         actor.send_message(None, Some("rather not".to_string()), None, Vec::new()).await.unwrap();
         next_waiting().await;
-        assert_eq!(actor.waiting(), waits(0, 0), "declined by a message");
+        assert_eq!(waiting(), 0, "declined by a message");
         let more = announced.drain().await;
         assert!(more.iter().all(|event| changed_for(event).is_none()), "nothing more announced");
         actor.stop();
@@ -1592,11 +1620,11 @@ mod tests {
         let put = ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval.clone()), to: None };
 
         actor.handle_actor_envelope(from(approver, put), &nowhere()).await;
-        assert_eq!(actor.waiting().approvals, 1, "asked");
+        assert_eq!(actor.inquiries_to_answer().len(), 1, "asked");
         actor.handle_actor_envelope(from(agent, closing()), &nowhere()).await;
-        assert_eq!(actor.waiting().approvals, 1, "not ended by its agent");
+        assert_eq!(actor.inquiries_to_answer().len(), 1, "not ended by its agent");
         actor.handle_actor_envelope(from(approver, closing()), &nowhere()).await;
-        assert_eq!(actor.waiting().approvals, 0, "ended by the approver");
+        assert_eq!(actor.inquiries_to_answer().len(), 0, "ended by the approver");
     }
 
     /// Issue 603: the user answers an approval in the thread it was asked in, as their actor keeps
@@ -1628,10 +1656,10 @@ mod tests {
         asked.context.thread_id = thread;
         assert!(!actor.handle_actor_envelope(Some(asked), &nowhere()).await);
 
-        actor.send_approval(approval.id, true).await.unwrap();
+        actor.answer(approval.id, InquiryReply::Approval { approved: true }).await.unwrap();
         let answer = channel_inbox.recv().await.expect("the answer");
         assert_eq!(answer.context.thread_id, thread, "where it was asked");
-        actor.send_approval(InquiryId::new(), true).await.unwrap();
+        actor.answer(InquiryId::new(), InquiryReply::Approval { approved: true }).await.unwrap();
         let unknown = channel_inbox.recv().await.expect("the answer");
         assert_eq!(unknown.context.thread_id, ThreadId::line(actor.channel_id), "in the line");
         actor.stop();
@@ -1712,7 +1740,7 @@ mod tests {
         actor.stop();
         running.await.unwrap().unwrap();
         assert!(channel_inbox.try_recv().is_err(), "answered once");
-        assert_eq!(actor.waiting(), Waiting::default(), "waiting for nobody");
+        assert!(actor.inquiries_to_answer().is_empty(), "waiting for nobody");
         let changed = announced.drain().await.into_iter().filter(|event| {
             event.about::<Channel>().and_then(|(_, c)| c.data::<ActorId>(WAITING_CHANGED)).is_some()
         });

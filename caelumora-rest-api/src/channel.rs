@@ -11,9 +11,8 @@ use caelumora_domain::channel::{ChannelId, HistoryAccess, Opening, ThreadId};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::content::ContentId;
-use caelumora_domain::inquiry::{Inquiry, InquiryId};
+use caelumora_domain::inquiry::Inquiry;
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
-use caelumora_domain::question::Response;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::snapshot;
 use caelumora_domain::template::InternalActorTemplate;
@@ -181,11 +180,12 @@ pub struct ChannelResponse {
     /// `ThreadDelegated` (issue 621) and `ThreadClosed`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub threads: Vec<ThreadResponse>,
-    /// What waits in it for the requesting user (issue 594), where channels are listed and where
+    /// How many inquiries wait in it for the requesting user (issues 594, 648) - approvals and
+    /// questions put to them that they have not answered -, where channels are listed and where
     /// one is asked for alone: absent in a channel that does not run, or that they do not take
     /// part in. Fetched again on the channel's `waiting_changed` naming them.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub waiting: Option<WaitingResponse>,
+    pub waiting: Option<usize>,
 }
 
 /// An open thread of a channel (issue 595): where it hangs, who opened it, whether who takes part
@@ -237,23 +237,6 @@ impl From<snapshot::Unread> for UnreadResponse {
     }
 }
 
-/// What waits for the requesting user in a channel (issue 594): the approvals its agents' calls
-/// wait for, and the questions put to them, open.
-#[derive(Debug, Serialize)]
-pub struct WaitingResponse {
-    /// The approvals asked of the users that have neither ended nor been answered by the user.
-    pub approvals: usize,
-    /// The requests of questions put to the user that are open, each of one call, which may ask
-    /// several questions.
-    pub questions: usize,
-}
-
-impl From<snapshot::Waiting> for WaitingResponse {
-    fn from(waiting: snapshot::Waiting) -> Self {
-        Self { approvals: waiting.approvals, questions: waiting.questions }
-    }
-}
-
 /// Up to where the user read a channel (issue 404): the newest message of
 /// someone else they were shown.
 #[derive(Debug, Deserialize)]
@@ -291,7 +274,7 @@ impl From<snapshot::ChannelSnapshot> for ChannelResponse {
                 .collect(),
             unread: view.unread.map(UnreadResponse::from),
             threads: view.threads.into_iter().map(ThreadResponse::from).collect(),
-            waiting: view.waiting.map(WaitingResponse::from),
+            waiting: view.waiting,
         }
     }
 }
@@ -463,25 +446,6 @@ pub struct AttachmentQuery {
 #[derive(Debug, Deserialize)]
 pub struct TurnRequest {
     pub turn_id: TurnId,
-}
-
-/// The answers of the user to questions an agent's call asks (issue 165):
-/// one response per question, in their order - or `declined`, without
-/// responses.
-#[derive(Debug, Deserialize)]
-pub struct AnswerQuestionsRequest {
-    #[serde(default)]
-    pub responses: Option<Vec<Response>>,
-    #[serde(default)]
-    pub declined: bool,
-}
-
-/// A user's answer to an approval request (issue 567): the request it answers, by its id alone -
-/// which agent asked the approver tells, which holds the request.
-#[derive(Debug, Deserialize)]
-pub struct SendApprovalRequest {
-    pub approval_id: InquiryId,
-    pub approved: bool,
 }
 
 /// A user command to run in a channel (issue 28): the input line after the slash. Which command it

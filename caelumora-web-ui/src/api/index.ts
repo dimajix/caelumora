@@ -43,7 +43,7 @@ import type {
   ContentRef,
   ProfileRequest,
   ProfileResponse,
-  QuestionResponse,
+  InquiryReply,
   UserResponse
 } from '../types';
 import type {Classification} from '../confidentiality';
@@ -1403,29 +1403,15 @@ export const api = {
   },
 
   /**
-   * Answers the questions `questionId` of an agent's call (issue 165) - one response per question -
-   * or, with `null`, declines them.
+   * Answers the inquiry `inquiryId` of an agent's call (issues 165, 567, 648) with `reply`: whether
+   * you approve it, or the responses to its questions, or that you decline them.
    */
-  async answerQuestions(sessionId: string, channelId: string, questionId: string, responses: QuestionResponse[] | null): Promise<void> {
-    const payload = responses === null ? { declined: true } : { responses };
-    const res = await request(`/sessions/${sessionId}/channels/${channelId}/questions/${questionId}`, {
+  async answerInquiry(sessionId: string, channelId: string, inquiryId: string, reply: InquiryReply): Promise<void> {
+    const res = await request(`/sessions/${sessionId}/channels/${channelId}/inquiries/${inquiryId}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(reply),
     });
-    await ensureOk(res, 'Failed to answer the questions');
-  },
-
-  async respondToApproval(sessionId: string, channelId: string, approvalId: string, approved: boolean): Promise<void> {
-    const payload = {
-      approval_id: approvalId,
-      approved: approved
-    };
-    const res = await request(`/sessions/${sessionId}/channels/${channelId}/approvals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    await ensureOk(res, 'Failed to respond to approval');
+    await ensureOk(res, 'Failed to answer');
   }
 };

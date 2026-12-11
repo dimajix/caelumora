@@ -8,22 +8,22 @@ import {ME, call, message, result} from './testing';
 import {readUpTo, waitingLabel, waitsMore} from './unread';
 
 describe('waitsMore', () => {
-  it('tells an approval or questions asked since', () => {
-    expect(waitsMore(undefined, {approvals: 1, questions: 0})).toBe(true);
-    expect(waitsMore({approvals: 1, questions: 0}, {approvals: 1, questions: 1})).toBe(true);
+  it('tells an inquiry put since', () => {
+    expect(waitsMore(undefined, 1)).toBe(true);
+    expect(waitsMore(1, 2)).toBe(true);
   });
 
   it('is not what ended, nor what stays', () => {
-    expect(waitsMore({approvals: 1, questions: 1}, {approvals: 0, questions: 1})).toBe(false);
-    expect(waitsMore({approvals: 1, questions: 0}, {approvals: 1, questions: 0})).toBe(false);
+    expect(waitsMore(2, 1)).toBe(false);
+    expect(waitsMore(1, 1)).toBe(false);
   });
 });
 
 describe('waitingLabel', () => {
   it('counts what waits, and is empty where nothing does', () => {
-    expect(waitingLabel({approvals: 1, questions: 2})).toBe('1 approval, 2 sets of questions');
-    expect(waitingLabel({approvals: 0, questions: 1})).toBe('1 set of questions');
-    expect(waitingLabel({approvals: 0, questions: 0})).toBe('');
+    expect(waitingLabel(3)).toBe('3 waiting for you');
+    expect(waitingLabel(1)).toBe('1 waiting for you');
+    expect(waitingLabel(0)).toBe('');
     expect(waitingLabel(undefined)).toBe('');
   });
 });

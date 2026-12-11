@@ -272,20 +272,12 @@ export interface ChannelResponse {
    */
   threads?: ChannelThread[];
   /**
-   * What waits in it for you (issue 594), where channels are listed and where it is fetched alone:
-   * absent where it does not run, or you take no part in it. Fetched again on its
-   * `waiting_changed` naming you.
+   * How many inquiries wait in it for you (issues 594, 648) - approvals and questions put to you
+   * that you have not answered -, where channels are listed and where it is fetched alone: absent
+   * where it does not run, or you take no part in it. Fetched again on its `waiting_changed`
+   * naming you.
    */
-  waiting?: Waiting;
-}
-
-/**
- * What waits for you in a channel (issue 594): the approvals its agents' calls wait for, and the
- * questions put to you, open.
- */
-export interface Waiting {
-  approvals: number;
-  questions: number;
+  waiting?: number;
 }
 
 /** Whether who takes part in a thread may grow (issue 602): `closed` for a sub-agent's. */
@@ -1380,6 +1372,12 @@ export interface GivenAnswers {
  * run, or for the answers it runs with.
  */
 export type Inquiry = {approval: Asked<Approval>} | {questions: Asked<Questions>};
+
+/**
+ * What you reply to an inquiry (`InquiryReply` on the server): whether you approve an approval; the
+ * responses to questions, one per question in their order, or that you decline them.
+ */
+export type InquiryReply = {approval: {approved: boolean}} | {responses: QuestionResponse[]} | 'declined';
 
 /** A call put to people: where and by whom it was made, the call, and beside them what `K` asks. */
 export type Asked<K> = K & {

@@ -72,3 +72,14 @@ who asked for the call.
   *inquiry* - "ask" is a verb, and read as one in `AskId` or `AskPut`. `Ask` is `Inquiry`, `AskId`
   `InquiryId`, the events `InquiryPut`, `InquiryAnswered`, `InquiryDecided`, `InquiryWithdrawn` and
   `InquiryClosed`, `pending_asks` `pending_inquiries`; `Asked<K>` keeps its name.
+- **2026-12-11** — Step 2 done: the user's actor keeps one register of the inquiries shown to the
+  user (`OpenInquiry`), gives those to answer (`UserActor::inquiries_to_answer`) and answers any of
+  them by one method (`UserActor::answer`) with what the user replies (`InquiryReply`), which the
+  REST API takes at one route (`POST …/inquiries/{iid}`). What waits for a user is one count
+  (`ChannelSnapshot::waiting`, "2 waiting for you" in the web UI); `snapshot::Waiting` is gone. Put
+  anew, an approval stays answered - the approver keeps the answer -, questions are open again -
+  the agent that asks them anew has none.
+- **2026-12-11** — Decided with the maintainer after step 2: the register of the user's actor
+  becomes a part of its own (`OpenInquiries`), tested without a kernel, in a refactoring step
+  before step 3; that one count of what waits may miss a change where one inquiry ends and another
+  is put within one pass of the actor is accepted and documented (`CHANNELS.md`).

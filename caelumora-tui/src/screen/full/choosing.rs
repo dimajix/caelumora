@@ -143,7 +143,7 @@ impl Choosing {
 
     /// What tells, on the rule, that what is asked waits, where it is put aside, and how to take
     /// it up again - and of questions, that a message declines them
-    /// (`UserActor::questions_to_answer`); `None` where it is shown.
+    /// (`UserActor::inquiries_to_answer`); `None` where it is shown.
     pub(super) fn waiting(&self) -> Option<String> {
         match &self.posed {
             Posed::Shown(_) => None,
