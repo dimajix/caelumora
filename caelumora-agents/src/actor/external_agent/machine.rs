@@ -23,7 +23,8 @@ use anyhow::{Error, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::CommandResult;
 use caelumora_api::logging::agent_span;
-use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope};
+use caelumora_api::runtime::WorkRuntime;
+use caelumora_domain::actor::{ActorEvent, ActorState, Envelope};
 use caelumora_domain::agent::{AgentChannelState, RetryRefused};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
@@ -35,6 +36,7 @@ use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::work::{TurnId, Work};
 use std::collections::{BTreeSet, HashSet};
 use std::mem;
+use std::sync::Arc;
 use tokio::time::Instant;
 use tracing::{debug, info, trace, warn, Span};
 
@@ -85,18 +87,19 @@ pub(super) enum EffectId {
 
 /// An effect of the external agent, with what it reads, copied as it starts.
 pub(super) enum Effect {
-    /// Its context provider assembles the prompt parts for `work`, from `state`.
-    Gather { state: Box<AgentChannelState>, work: Box<Work> },
-    /// Sends `outbound` in the conversation `conversation`, for `initiator`.
+    /// Its context provider assembles the prompt parts for `work`, served as `work_runtime`, from
+    /// `state`.
+    Gather { state: Box<AgentChannelState>, work: Box<Work>, work_runtime: Arc<dyn WorkRuntime> },
+    /// Sends `outbound` in the conversation `conversation`, in the name of `work_runtime`.
     Send {
-        initiator: ActorId,
+        work_runtime: Arc<dyn WorkRuntime>,
         conversation: Option<ConversationId>,
         outbound: Box<OutboundMessage>,
     },
-    /// Follows the open task `task` again, for `initiator`.
-    Follow { initiator: ActorId, task: TaskId },
-    /// Asks the remote agent, for `initiator`, to cancel `task`.
-    Cancel { initiator: ActorId, task: TaskId },
+    /// Follows the open task `task` again, in the name of `work_runtime`.
+    Follow { work_runtime: Arc<dyn WorkRuntime>, task: TaskId },
+    /// Asks the remote agent, in the name of `work_runtime`, to cancel `task`.
+    Cancel { work_runtime: Arc<dyn WorkRuntime>, task: TaskId },
     /// Carries out the command `request` asks for, on `state`.
     Command { request: Box<Envelope>, state: Box<AgentChannelState> },
 }
@@ -320,8 +323,8 @@ impl<'a> ExternalMachine<'a> {
             Ok(Asked::Refused(reason)) => return self.finish(exchange, Ok(Ending::Failed(reason))),
             Ok(Asked::Asking(asking)) => match asking.cancel.clone() {
                 // Closed in its state already: cancelled at the remote agent before it goes on.
-                Some((initiator, task)) => {
-                    self.cancel_at_remote(initiator, task);
+                Some((work_runtime, task)) => {
+                    self.cancel_at_remote(work_runtime, task);
                     Exchanging::CancellingAsked(asking)
                 }
                 None if asking.is_empty() => {
@@ -352,7 +355,7 @@ impl<'a> ExternalMachine<'a> {
                 let outbound = exchange.outbound(self.state, asking, &prompts);
                 trace!("External agent {} is given {:?}", body.id(), outbound);
                 let send = Effect::Send {
-                    initiator: exchange.work().initiator(),
+                    work_runtime: Arc::clone(exchange.work_runtime()),
                     conversation: self.state.remote.conversation.clone(),
                     outbound: Box::new(outbound),
                 };
@@ -468,9 +471,9 @@ impl<'a> ExternalMachine<'a> {
             return self.end_answer(Ok(ending));
         }
         if let Some(task) = exchange.close_task(self.state) {
-            let initiator = exchange.work().initiator();
+            let work_runtime = Arc::clone(exchange.work_runtime());
             *at = Exchanging::CancellingTask(task.clone());
-            self.cancel_at_remote(initiator, task);
+            self.cancel_at_remote(work_runtime, task);
             return self.moved(Next::Await);
         }
         let ending = match self.life {
@@ -522,11 +525,12 @@ impl<'a> ExternalMachine<'a> {
         self.moved(Next::Advance)
     }
 
-    /// Has the remote agent asked, for `initiator`, to cancel `task` - closed in the agent's state
-    /// already -, once what the move told is out (`Effect::Cancel`).
-    fn cancel_at_remote(&mut self, initiator: ActorId, task: TaskId) {
+    /// Has the remote agent asked, in the name of `work_runtime`, to cancel `task` - closed in the
+    /// agent's state already -, once what the move told is out (`Effect::Cancel`).
+    fn cancel_at_remote(&mut self, work_runtime: Arc<dyn WorkRuntime>, task: TaskId) {
         self.cancelling.insert(task.clone());
-        self.moving.start(EffectId::Cancel(task.clone()), Effect::Cancel { initiator, task });
+        let cancel = Effect::Cancel { work_runtime, task: task.clone() };
+        self.moving.start(EffectId::Cancel(task), cancel);
     }
 }
 
@@ -560,8 +564,9 @@ impl ExternalMachine<'_> {
                 continue;
             }
             self.open.follow(task.clone(), self.state.remote.unsaid_of(&task));
-            let initiator = self.initiator_of(&task);
-            self.moving.start(EffectId::Task(task.clone()), Effect::Follow { initiator, task });
+            let work_runtime = self.work_runtime_of(&task);
+            let follow = Effect::Follow { work_runtime, task: task.clone() };
+            self.moving.start(EffectId::Task(task), follow);
         }
     }
 
@@ -786,20 +791,22 @@ impl ExternalMachine<'_> {
         }
     }
 
-    /// Who began the request the open `task` answers - as a turn answers the initiator of its
-    /// request (issue 211) - else, for a task stored before its request was kept, the agent itself.
-    /// In whose name and with whose rights it is done the kernel decides (issue 516).
-    fn initiator_of(&self, task: &TaskId) -> ActorId {
-        self.state.remote.work_of(task).map_or_else(|| self.body.id(), |work| work.initiator())
+    /// The work the open `task` is done as, bound (`ActorRuntime::work`) - as a turn answers the
+    /// initiator of its request (issue 211) - else, for a task stored before its request was kept,
+    /// work in the agent's own name (`ActorRuntime::own_work`). In whose name and with whose rights
+    /// it is done the kernel decides (issue 516).
+    fn work_runtime_of(&self, task: &TaskId) -> Arc<dyn WorkRuntime> {
+        let runtime = &self.body.runtime;
+        self.state.remote.work_of(task).map_or_else(|| runtime.own_work(), |w| runtime.work(&w))
     }
 
     /// Closes `task` in its state and has the remote agent asked to cancel it, in the authority of
     /// whoever began it, once what the move told is out (`Effect::Cancel`): a cancel that does not
     /// get through leaves a task nobody waits for any more.
     fn cancel_remote(&mut self, task: &TaskId) {
-        let initiator = self.initiator_of(task);
+        let work_runtime = self.work_runtime_of(task);
         self.state.remote.close(task);
-        self.cancel_at_remote(initiator, task.clone());
+        self.cancel_at_remote(work_runtime, task.clone());
     }
 }
 
@@ -822,7 +829,8 @@ fn gather(
     asking: Asking,
 ) -> Exchanging {
     let work = Box::new(exchange.work().clone());
-    let gather = Effect::Gather { state: Box::new(state.clone()), work };
+    let work_runtime = Arc::clone(exchange.work_runtime());
+    let gather = Effect::Gather { state: Box::new(state.clone()), work, work_runtime };
     moving.start(EffectId::Answer(exchange.work().turn_id), gather);
     Exchanging::Gathering(asking)
 }
@@ -1048,7 +1056,7 @@ fn published(doing: &Doing, state: &AgentChannelState, thread: ThreadId) -> Publ
 mod tests {
     use super::*;
     use anyhow::anyhow;
-    use caelumora_domain::actor::RequestReason;
+    use caelumora_domain::actor::{ActorId, RequestReason};
     use caelumora_domain::command::CommandOutput;
     use caelumora_domain::external_agent::OpenTaskState;
 

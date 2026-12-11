@@ -204,7 +204,7 @@ plugin's section and service, so that a library whose kinds share a setting or a
 own need not become a plugin for it.
 
 The typed calls (`config`, `provide`) lie on `dyn LibraryBuilder`, the trait's erased ones beside
-them (`section`, `provide_erased`), as `ActorRuntime::reader` lies over `reader_of`.
+them (`section`, `provide_erased`), as `WorkRuntime::reader` lies over `reader_of`.
 
 The kernel is not built where a kind of a library provides a facet the kernel builds in its own
 name, a moderator of a channel or a command of a session, or uses a service that is neither a

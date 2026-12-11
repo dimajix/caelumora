@@ -626,7 +626,7 @@ impl KernelBuilder {
         self.services.insert(service.key(), service, self.origin)
     }
 
-    /// Binds the reader `T` to every piece of work of an agent (`ActorRuntime::reader`, issue 516):
+    /// Binds the reader `T` to every piece of work of an agent (`WorkRuntime::reader`, issue 516):
     /// what of a plugin's service the work reads by, made by `bind` from the work's session as the
     /// work reads it - `None` where it is not offered -, so that it acts in the work's context.
     ///
@@ -642,7 +642,7 @@ impl KernelBuilder {
         self.extensions.insert(Face::Reader, self.origin, bind)
     }
 
-    /// Binds the writer `T` to every piece of work of an agent (`ActorRuntime::writer`): what of a
+    /// Binds the writer `T` to every piece of work of an agent (`WorkRuntime::writer`): what of a
     /// plugin's service the work acts by, made as `extend_readers` makes a reader.
     ///
     /// # Errors
@@ -657,7 +657,7 @@ impl KernelBuilder {
     }
 
     /// Lets the writer `T`, bound by `extend_writers`, commit what a turn stages as `C` (issue
-    /// 518): handed it when the turn completes (`ActorRuntime::commit_staged`).
+    /// 518): handed it when the turn completes (`WorkRuntime::commit_staged`).
     ///
     /// # Errors
     /// If no writer is bound as `T`; `RegisteredTwice` if what is staged as `C` is committed

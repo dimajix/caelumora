@@ -42,11 +42,12 @@ drawn in [CRATES.md](CRATES.md):
     channel through its runtime alone. What a library is given and declares - the kernel's API - is
     a crate of its own, `caelumora-api`.
 *   **`caelumora-api`** - the kernel's API (issue 516): what a library is given and declares - an
-    actor and its `ActorRuntime`, the readers, a workspace's files and shell, the components as a
-    library declares and is given them, the `LibraryBuilder`, the facets of the language model and
-    its profile, of an image model and of a decision model - and the errors they answer in, with how
-    they are told to a person. The models' facets are here, though a plugin serves them, since the
-    models belong to the platform; an optional feature gives its faces in its own crate (see
+    actor and its `ActorRuntime` with each piece of its work bound (`WorkRuntime`), the readers, a
+    workspace's files and shell, the components as a library declares and is given them, the
+    `LibraryBuilder`, the facets of the language model and its profile, of an image model and of a
+    decision model - and the errors they answer in, with how they are told to a person. The models'
+    facets are here, though a plugin serves them, since the models belong to the platform; an
+    optional feature gives its faces in its own crate (see
     [PLUGINS.md](PLUGINS.md#what-a-plugin-is)). It depends on the domain alone; the kernel
     implements its traits, and a library links it and the domain, never the kernel.
 *   **`caelumora-agents`** - what an agent does in a channel (issue 370): both kinds of agent - a
@@ -365,7 +366,7 @@ plugin `caelumora-model`, which talks to a model the platform offers (issue 520)
 by the agent's `ToolExecutor` with the tools of its providers, each an object of its own (`Tool`);
 it is no component, so that what it checks is never a personality's choice, and what of a call is
 the kernel's to decide - whether it may be called, what the rules of its places say, what may flow
-where - it asks of the kernel (`ActorRuntime::admit_tool_call`, `may_publish`, issue 516).
+where - it asks of the kernel (`WorkRuntime::admit_tool_call`, `may_publish`, issue 516).
 
 Components are wired by type, much like Spring beans: a component asks for the facets it needs, and
 the container builds whatever provides them. User commands such as `/help` are components as well,

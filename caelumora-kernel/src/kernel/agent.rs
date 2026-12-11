@@ -1,49 +1,38 @@
 //! `AgentRuntime`: the kernel's implementation of the interface it gives the actor of an agent
 //! (`caelumora_api::runtime::ActorRuntime`, issue 516).
 
+use super::work::AgentWork;
 use super::{Kernel, ParticipantRuntime};
 use crate::component::BuildContext;
 use crate::controller::{AgentController, LivePersonality};
-use crate::view::{SessionView, Viewer, Views};
-use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentResult;
-use caelumora_api::component::Face;
 use caelumora_api::error::AttachmentResult;
-use caelumora_api::reader::{ChannelReader, SessionReader, ViewError, ViewResult};
-use caelumora_api::runtime::{ActorRuntime, CallPermit};
-use caelumora_api::staging::{CommitError, CommitResult};
+use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentChannelState, Personality};
-use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId, RuleDecision};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, ChannelState, ThreadId, ThreadOrigin};
 use caelumora_domain::component::ComponentConfig;
-use caelumora_domain::confidentiality::{Classification, Place};
-use caelumora_domain::content::{ContentId, ContentRef};
+use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::prompt_catalogue::PromptCatalogue;
-use caelumora_domain::question::{QuestionError, Questions};
-use caelumora_domain::secret::Secrets;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
-use caelumora_domain::tool::{ToolCall, ToolContent};
-use caelumora_domain::turn::StagedChanges;
-use caelumora_domain::type_map::{ErasedArc, TypeKey};
+use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::time_zone::TimeZone;
-use caelumora_security::{ActionType, Enforcement, SecurityContext};
-use chrono::Utc;
+use caelumora_domain::work::Work;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::sync::Arc;
-use tracing::warn;
 
 /// The `ActorRuntime` of an agent in its channel (issue 516): its participant's runtime, which
 /// builds the context it acts in, with the session's controller of the agent and the instance's of
 /// its personality. What only an agent asks of the kernel it answers itself; what every participant
-/// needs it asks of its participant's runtime.
+/// needs it asks of its participant's runtime; what a piece of the agent's work asks, the work
+/// bound as an `AgentWork` answers (issue 644).
 #[derive(Debug)]
 pub struct AgentRuntime {
     /// The kernel of the process, whose services it answers by - held, as its channel's runtime
@@ -64,75 +53,6 @@ impl AgentRuntime {
     ) -> Self {
         let kernel = Arc::clone(participant.kernel());
         Self { kernel, participant, agent, personality }
-    }
-
-    /// The context the agent acts in now, for `initiator` (`ParticipantRuntime::acting_for`).
-    fn acting_for(&self, initiator: ActorId) -> SecurityContext {
-        self.participant.acting_for(initiator)
-    }
-
-    /// The views a piece of work of the agent reads through, for `initiator`, from its channel at
-    /// `classification`: in its context, from its place. `None` while the channel is still being
-    /// built or once it or its session is gone.
-    fn views_of_work(&self, initiator: ActorId, classification: Classification) -> Option<Views> {
-        let session_loop = self.participant.channel_loop()?.session_loop()?;
-        let channel = self.participant.channel_id;
-        let from = Place { channel, classification, session: session_loop.privacy() };
-        Some(session_loop.views(Viewer::from_place(self.acting_for(initiator), from)))
-    }
-
-    /// The extension of the type `key` names, bound as `face`, that a plugin or the kernel binds to
-    /// the agent's work for `initiator` at `classification` (`KernelBuilder::extend_readers`,
-    /// `extend_writers`): the service, acting as `session` reads. Its session is reached as
-    /// `session` reaches it - asking `GetSession` - and not handed out. `None` if none is bound as
-    /// that face, if it is not offered there, if the agent may not read its session or reading it
-    /// failed - either logged, since the work goes on without the service -, or while the channel
-    /// is not attached to it.
-    async fn extension_of(
-        &self,
-        face: Face,
-        initiator: ActorId,
-        classification: Classification,
-        key: TypeKey,
-    ) -> Option<ErasedArc> {
-        let session = match self.session_of_work(initiator, classification).await {
-            Ok(session) => session?,
-            Err(e) => {
-                warn!(
-                    actor = %self.participant.actor,
-                    "The session of a work could not be read for its services: {e}"
-                );
-                return None;
-            }
-        };
-        self.kernel.extensions().made(face, key, session).await
-    }
-
-    /// The agent's session as a piece of work for `initiator` reads it from its channel at
-    /// `classification` (`views_of_work`), asking `GetSession`: what the work reads elsewhere and
-    /// what its extensions are made from. `None` while the channel is not attached to its session,
-    /// or once either is gone.
-    ///
-    /// # Errors
-    /// The agent may not read it, or reading it failed.
-    async fn session_of_work(
-        &self,
-        initiator: ActorId,
-        classification: Classification,
-    ) -> ViewResult<Option<SessionView>> {
-        let Some(views) = self.views_of_work(initiator, classification) else { return Ok(None) };
-        views.session(self.participant.session_id).await.map(Some)
-    }
-
-    /// The rule of a place that decides `call` now, if one does, with what it decides of it: the
-    /// strongest of the system's, the session's and the channel's.
-    fn place_rule(&self, call: &ToolCall) -> Option<(ApprovalRuleId, RuleDecision)> {
-        let session = self.participant.session_controller().load();
-        let channel = self.participant.channel_controller().load();
-        let system = self.kernel.approval_rules().iter();
-        let rules = system.chain(&session.approval_rules).chain(&channel.approval_rules);
-        ApprovalRule::decide(rules, call, session.id, channel.id, Utc::now())
-            .map(|(rule, decision)| (rule.id, decision))
     }
 }
 
@@ -254,21 +174,6 @@ impl ActorRuntime for AgentRuntime {
         self.kernel.transcript_store().message(agent, channel, id).await
     }
 
-    async fn commit_staged(
-        &self,
-        initiator: ActorId,
-        classification: Classification,
-        staged: &StagedChanges,
-        kind: &str,
-        after: MessageId,
-    ) -> CommitResult<()> {
-        let reached = self.session_of_work(initiator, classification).await;
-        let session = reached
-            .map_err(CommitError::Unreachable)?
-            .ok_or_else(|| CommitError::NotOffered(kind.to_string()))?;
-        self.kernel.extensions().commit(session, staged, kind, after).await
-    }
-
     async fn load_attachments(
         &self,
         messages: &mut [Message],
@@ -276,111 +181,6 @@ impl ActorRuntime for AgentRuntime {
     ) -> AttachmentResult<Vec<Classification>> {
         let channel = self.participant.channel_id;
         self.kernel.attachment_manager().load(channel, messages, profile).await
-    }
-
-    async fn create_content(
-        &self,
-        initiator: ActorId,
-        classification: Classification,
-        files: Vec<ToolContent>,
-    ) -> AttachmentResult<Vec<ContentRef>> {
-        let context = &self.acting_for(initiator);
-        let channel = self.participant.channel();
-        let attachments = self.kernel.attachment_manager();
-        attachments.create_content(context, &channel, classification, files).await
-    }
-
-    fn can_keep_content(
-        &self,
-        initiator: ActorId,
-        classification: &Classification,
-        files: &[ToolContent],
-    ) -> bool {
-        let context = &self.acting_for(initiator);
-        let channel = self.participant.channel();
-        let attachments = self.kernel.attachment_manager();
-        attachments.can_keep_content(context, &channel, classification, files)
-    }
-
-    async fn copy_attachment(
-        &self,
-        initiator: ActorId,
-        classification: Classification,
-        message: MessageId,
-        id: ContentId,
-    ) -> ViewResult<ContentRef> {
-        let Some(view) = self.channel(initiator, classification).await? else {
-            // Not the model's to correct, as no channel to read is for the attachment tools.
-            return Err(ViewError::Failed(anyhow!("the agent's channel is not attached")));
-        };
-        // Read as the channel holds it: the agent side names it, the kernel knows it.
-        let attachment = view.attachment(message, id).await?;
-        let context = &self.acting_for(initiator);
-        let channel = self.participant.channel();
-        Ok(self.kernel.attachment_manager().copy(context, &channel, &attachment).await?)
-    }
-
-    async fn session(
-        &self,
-        initiator: ActorId,
-        classification: Classification,
-    ) -> ViewResult<Option<Box<dyn SessionReader>>> {
-        let session = self.session_of_work(initiator, classification).await?;
-        Ok(session.map(|session| Box::new(session) as Box<dyn SessionReader>))
-    }
-
-    async fn channel(
-        &self,
-        initiator: ActorId,
-        classification: Classification,
-    ) -> ViewResult<Option<Box<dyn ChannelReader>>> {
-        let Some(views) = self.views_of_work(initiator, classification) else { return Ok(None) };
-        let (session, channel) = (self.participant.session_id, self.participant.channel_id);
-        Ok(Some(Box::new(views.channel(session, channel).await?)))
-    }
-
-    async fn admit_tool_call(&self, initiator: ActorId, call: &ToolCall) -> CallPermit {
-        let context = &self.acting_for(initiator);
-        let call_tool = ActionType::CallTool(call);
-        if self.kernel.access_policy().require(context, call_tool, |_| ()).await.is_err() {
-            return CallPermit::Forbidden;
-        }
-        match self.place_rule(call) {
-            Some((rule, RuleDecision::Deny)) => CallPermit::Denied(rule),
-            Some((_, RuleDecision::Ask)) => CallPermit::Ask,
-            Some((_, RuleDecision::Allow)) | None => CallPermit::Open,
-        }
-    }
-
-    fn rule_denying(&self, call: &ToolCall) -> Option<ApprovalRuleId> {
-        match self.place_rule(call)? {
-            (rule, RuleDecision::Deny) => Some(rule),
-            (_, RuleDecision::Ask | RuleDecision::Allow) => None,
-        }
-    }
-
-    fn address_questions(
-        &self,
-        initiator: ActorId,
-        questions: Questions,
-    ) -> Option<Result<Questions, QuestionError>> {
-        let context = &self.acting_for(initiator);
-        Some(self.participant.channel_loop()?.address_questions(questions, context))
-    }
-
-    fn may_publish(
-        &self,
-        initiator: ActorId,
-        classification: &Classification,
-        into: &Classification,
-    ) -> bool {
-        let context = &self.acting_for(initiator);
-        self.kernel.confidentiality().may_publish(context, classification, into)
-    }
-
-    fn secrets(&self, initiator: ActorId) -> Arc<dyn Secrets> {
-        let context = self.acting_for(initiator);
-        Arc::new(self.kernel.secret_manager().for_context(context))
     }
 
     fn prompts(&self) -> &Arc<PromptCatalogue> {
@@ -400,22 +200,15 @@ impl ActorRuntime for AgentRuntime {
         builder.build_with_defaults(config, defaults, facets, &context).await
     }
 
-    async fn reader_of(
-        &self,
-        initiator: ActorId,
-        classification: Classification,
-        key: TypeKey,
-    ) -> Option<ErasedArc> {
-        self.extension_of(Face::Reader, initiator, classification, key).await
+    fn work(&self, work: &Work) -> Arc<dyn WorkRuntime> {
+        let participant = self.participant.clone();
+        Arc::new(AgentWork::new(participant, work.initiator(), work.classification.clone()))
     }
 
-    async fn writer_of(
-        &self,
-        initiator: ActorId,
-        classification: Classification,
-        key: TypeKey,
-    ) -> Option<ErasedArc> {
-        self.extension_of(Face::Writer, initiator, classification, key).await
+    fn own_work(&self) -> Arc<dyn WorkRuntime> {
+        let participant = self.participant.clone();
+        let classification = self.channel_classification();
+        Arc::new(AgentWork::new(participant, self.participant.actor, classification))
     }
 }
 

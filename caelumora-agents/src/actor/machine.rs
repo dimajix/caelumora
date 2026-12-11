@@ -913,7 +913,7 @@ impl<'a> AgentMachine<'a> {
     /// a cancelled turn whatever was asked.
     ///
     /// What the turn staged for a system service - its notes, its memory - is committed by the
-    /// kernel (`ActorRuntime::commit_staged`, issues 518, 607), which announces it, and the turn
+    /// kernel (`WorkRuntime::commit_staged`, issues 518, 607), which announces it, and the turn
     /// is stored, before what it said and its `TurnFinished` are told (issue 65): whoever reacts
     /// to it - another agent whose turn it starts, a user interface reloading notes - reads the
     /// state as the turn left it. The requests of the calls it abandoned are withdrawn (issue

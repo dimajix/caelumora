@@ -9,7 +9,8 @@ use crate::external::{ExternalEvent, OutboundMessage, Said};
 use crate::telling::Telling;
 use anyhow::Result;
 use caelumora_api::actor::Answering;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
+use caelumora_api::runtime::WorkRuntime;
+use caelumora_domain::actor::{ActorEvent, Envelope};
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
@@ -20,6 +21,7 @@ use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::work::{TurnId, Work};
 use std::mem;
+use std::sync::Arc;
 use tracing::{info, trace};
 
 /// How an exchange with the remote agent ended.
@@ -59,7 +61,7 @@ pub(super) enum Asked {
 pub(super) struct Asking {
     /// The task that asked back before its channel was lowered, closed instead of taken up - for
     /// the caller to cancel remotely, in the authority of whoever began it.
-    pub(super) cancel: Option<(ActorId, TaskId)>,
+    pub(super) cancel: Option<(Arc<dyn WorkRuntime>, TaskId)>,
     said: Vec<Said>,
     answers: Option<TaskId>,
 }
@@ -89,6 +91,8 @@ pub(super) enum Taken {
 pub(super) struct Exchange {
     answering: Answering,
     work: Work,
+    /// The work as the kernel serves it (`ActorRuntime::work`, issue 644), bound as it begins.
+    work_runtime: Arc<dyn WorkRuntime>,
     /// The one thread the agent keeps to, whose branch of its transcript it gives.
     thread: ThreadId,
     task: Option<TaskId>,
@@ -107,13 +111,20 @@ impl Exchange {
     ) -> Self {
         let (answering, work) = body.work_for(request);
         let work = work.given_as(body.profile);
+        let work_runtime = body.runtime.work(&work);
         telling.tell(&answering, ActorEvent::ResponseStarted { turn_id: work.turn_id });
-        Self { answering, work, thread, task: None, answer: Answer::default() }
+        let answer = Answer::default();
+        Self { answering, work, work_runtime, thread, task: None, answer }
     }
 
     /// The work it is done as.
     pub(super) fn work(&self) -> &Work {
         &self.work
+    }
+
+    /// The work it is done as, as the kernel serves it: in whose name it asks the remote agent.
+    pub(super) fn work_runtime(&self) -> &Arc<dyn WorkRuntime> {
+        &self.work_runtime
     }
 
     /// What it asks the remote agent, which brings what is classified `brings`: refused if that
@@ -132,7 +143,7 @@ impl Exchange {
         brings: Classification,
     ) -> Result<Asked> {
         let work = &mut self.work;
-        if !body.runtime.may_publish(work.initiator(), &brings, &work.classification) {
+        if !self.work_runtime.may_publish(&brings, &work.classification) {
             return Ok(Asked::Refused(format!("its answers are classified {brings}, which may not be published in this channel ({})", work.classification)));
         }
         work.see(&brings);
@@ -147,7 +158,7 @@ impl Exchange {
                 if body.lowered(&begun).is_some() {
                     info!("External agent {} does not take up the task that asked back: the channel was lowered since", body.id());
                     state.remote.close(&asking);
-                    cancel = Some((begun.initiator(), asking));
+                    cancel = Some((body.runtime.work(&begun), asking));
                 }
             }
         }

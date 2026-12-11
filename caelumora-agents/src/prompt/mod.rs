@@ -488,7 +488,8 @@ mod tests {
         ));
         let work = Work::default().given_as(Gemma.profile());
         let thread = ThreadId::line(actor_runtime.channel_id());
-        let situation = Situation::new(&work, thread, &[], &*actor_runtime);
+        let work_runtime = actor_runtime.work(&work);
+        let situation = Situation::new(&work, &*work_runtime, thread, &[], &*actor_runtime);
         let time = built.get_all::<dyn PromptProvider>().unwrap().remove(0);
         assert!(
             time.get_prompt(&situation).await.unwrap().text.starts_with("[Now]\n"),
@@ -503,8 +504,9 @@ mod tests {
             "and what the work words itself, by its profile"
         );
         let elsewhere = Work::default();
+        let elsewhere_runtime = actor_runtime.work(&elsewhere);
         assert!(
-            denied(&Situation::new(&elsewhere, thread, &[], &*actor_runtime))
+            denied(&Situation::new(&elsewhere, &*elsewhere_runtime, thread, &[], &*actor_runtime))
                 .contains("The user declined"),
             "work of another profile, as it"
         );

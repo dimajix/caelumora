@@ -10,7 +10,9 @@
 
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{about_agent_commands, agent_runtime, calling, register_scripted};
+use caelumora_agents::testing::{
+    about_agent_commands, agent_runtime, calling, register_scripted, work_for,
+};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandError;
 use caelumora_api::command::{Command, CommandProvider, CommandResult};
@@ -295,8 +297,8 @@ async fn a_board_read_entry_by_entry_holds_what_was_released_and_else_answers_as
     noted(&world, helper, closed, NoteKind::Public, &["noted in closed"]).await;
 
     let runtime = agent_runtime(participant_runtime_in(&open, ActorId::Agent(helper)));
-    let alice = ActorId::User(world.alice);
-    let reader = runtime.reader::<dyn NotesReader>(alice, open.classification()).await.unwrap();
+    let work = runtime.work(&work_for(ActorId::User(world.alice), open.classification()));
+    let reader = work.reader::<dyn NotesReader>().await.unwrap();
     let read = reader.published_in(main).await.expect("released there");
     let texts: Vec<&str> = read[0].notes.iter().map(|n| n.text.as_str()).collect();
     assert_eq!(texts, ["noted openly"], "what was released alone");
@@ -391,8 +393,8 @@ async fn an_agent_reads_its_own_notes_and_its_private_notes_of_other_channels_th
     side.remove_participant(&hers, ActorId::Agent(helper)).await.unwrap();
 
     let runtime = agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
-    let alice = ActorId::User(world.alice);
-    let reader = runtime.reader::<dyn NotesReader>(alice, main.classification()).await;
+    let work = runtime.work(&work_for(ActorId::User(world.alice), main.classification()));
+    let reader = work.reader::<dyn NotesReader>().await;
     let reader = reader.expect("its notes are read here");
     let elsewhere = reader.own_private_elsewhere().await;
     assert_eq!(
@@ -416,16 +418,13 @@ async fn a_change_of_notes_not_the_turns_to_make_is_refused_as_it_is_committed()
     ask_to_note(&world, &session, helper).await;
     let main = &session.channels()[0];
     let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
-    let bob = ActorId::User(world.bob);
-    let classification = main.classification();
+    let work = runtime.work(&work_for(ActorId::User(world.bob), main.classification()));
     let commit = |change: Change<NoteId>| {
-        let runtime = &runtime;
-        let classification = classification.clone();
+        let work = &work;
         async move {
             let mut staged = StagedChanges::default();
             staged.push(&NoteChange { kind: NoteKind::Public, change }).unwrap();
-            let kind = NoteChange::KIND;
-            runtime.commit_staged(bob, classification, &staged, kind, MessageId::new()).await
+            work.commit_staged(&staged, NoteChange::KIND, MessageId::new()).await
         }
     };
     let text = |id| Change::Add {
@@ -434,7 +433,7 @@ async fn a_change_of_notes_not_the_turns_to_make_is_refused_as_it_is_committed()
         classification: Classification::CHANNEL_DEFAULT,
     };
 
-    let writer = runtime.writer::<dyn NotesWriter>(bob, classification.clone()).await;
+    let writer = work.writer::<dyn NotesWriter>().await;
     let writer = writer.expect("its writer");
     let fresh = writer.reserve_id(NoteKind::Public).await.unwrap();
     assert_eq!(fresh, NoteId(2), "counted on from the notes as stored");
@@ -459,13 +458,7 @@ async fn a_change_of_notes_not_the_turns_to_make_is_refused_as_it_is_committed()
     for change in [text(2), text(2)] {
         both.push(&NoteChange { kind: NoteKind::Public, change }).unwrap();
     }
-    let twice = runtime.commit_staged(
-        bob,
-        classification.clone(),
-        &both,
-        NoteChange::KIND,
-        MessageId::new(),
-    );
+    let twice = work.commit_staged(&both, NoteChange::KIND, MessageId::new());
     twice.await.expect_err("number 2 added twice, and the good first change not kept either");
     let standing = stored(&world, helper, main.id()).await.public.current();
     assert_eq!(standing.len(), 1, "nothing of it: all or none");
@@ -770,8 +763,8 @@ async fn an_agent_knows_its_private_notes_of_a_channel_its_owner_may_not_read() 
     hers_alone.remove_participant(&hers, ActorId::Agent(helper)).await.unwrap();
 
     let runtime = agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
-    let bob = ActorId::User(world.bob);
-    let reader = runtime.reader::<dyn NotesReader>(bob, main.classification()).await.unwrap();
+    let work = runtime.work(&work_for(ActorId::User(world.bob), main.classification()));
+    let reader = work.reader::<dyn NotesReader>().await.unwrap();
     let known: Vec<_> = reader.own_private_elsewhere().await.into_iter().map(|c| c.name).collect();
     assert_eq!(known, ["hers"], "through itself, though bob may not read it");
     let by_owner = world

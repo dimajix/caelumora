@@ -9,7 +9,9 @@
 )]
 
 use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{about_agent_commands, agent_runtime, calling, register_scripted};
+use caelumora_agents::testing::{
+    about_agent_commands, agent_runtime, calling, register_scripted, work_for,
+};
 use caelumora_api::command::CommandError;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentId, Personality};
@@ -225,8 +227,7 @@ async fn reclassifying_an_entry_asks_the_memorys_owner_as_the_tool_asks_and_as_i
     ask_to_remember(&world, &session, helper).await;
     let main = &session.channels()[0];
     let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
-    let bob = ActorId::User(world.bob);
-    let classification = main.classification();
+    let work = runtime.work(&work_for(ActorId::User(world.bob), main.classification()));
     let public = Classification::PUBLIC;
     let mut staged = StagedChanges::default();
     let reclassify = Change::Reclassify { id: MemoryId(1), classification: public.clone() };
@@ -234,11 +235,10 @@ async fn reclassifying_an_entry_asks_the_memorys_owner_as_the_tool_asks_and_as_i
 
     let (_, asked) = world
         .asked(async {
-            let writer = runtime.writer::<dyn MemoryWriter>(bob, classification.clone()).await;
+            let writer = work.writer::<dyn MemoryWriter>().await;
             assert!(writer.expect("its writer").may_reclassify(&public).await, "hers to release");
             let after = MessageId::new();
-            let kind = MemoryChange::KIND;
-            runtime.commit_staged(bob, classification, &staged, kind, after).await.expect("done");
+            work.commit_staged(&staged, MemoryChange::KIND, after).await.expect("done");
         })
         .await;
     let asked = asked.lines();

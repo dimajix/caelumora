@@ -14,7 +14,7 @@
 //! given a `Situation` rather than a `TurnUnderWay`, so that they serve both kinds of agent.
 
 use caelumora_api::reader::{ChannelReader, SessionReader, ViewResult};
-use caelumora_api::runtime::ActorRuntime;
+use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{ActorId, RequestReason};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{ChannelId, ThreadId};
@@ -39,22 +39,25 @@ pub struct Situation<'a> {
     branch_thread_id: ThreadId,
     /// The tool sets the work began with (`AgentChannelState::tool_sets`).
     tool_sets: &'a [ToolSet],
-    /// The runtime of the agent's actor: what it asks of its channel and
-    /// what it navigates.
+    /// The work as the kernel serves it (`ActorRuntime::work`, issue 644): what it reads and what
+    /// it asks the kernel to decide.
+    work_runtime: &'a dyn WorkRuntime,
+    /// The runtime of the agent's actor: the texts its work words for its model.
     runtime: &'a dyn ActorRuntime,
 }
 
 impl<'a> Situation<'a> {
-    /// `work` of the agent of `runtime` on the branch of `branch_thread_id`, offered `tool_sets`,
-    /// read through the actor's `runtime`.
+    /// `work` of the agent of `runtime`, served as `work_runtime`, on the branch of
+    /// `branch_thread_id`, offered `tool_sets`.
     pub(crate) fn new(
         work: &'a Work,
+        work_runtime: &'a dyn WorkRuntime,
         branch_thread_id: ThreadId,
         tool_sets: &'a [ToolSet],
         runtime: &'a dyn ActorRuntime,
     ) -> Self {
         let agent_id = runtime.agent().id;
-        Self { agent_id, work, branch_thread_id, tool_sets, runtime }
+        Self { agent_id, work, work_runtime, branch_thread_id, tool_sets, runtime }
     }
 
     /// The same work, offered `tool_sets` instead: as it is once they are offered - what a turn's
@@ -100,8 +103,8 @@ impl<'a> Situation<'a> {
     }
 
     /// Who began the chain the work answers (`EventContext::initiator_id`, issue 432): what the
-    /// kernel is told with every call it is asked in the work's name, for the record - never for
-    /// rights, which the kernel builds itself (issue 516).
+    /// kernel is told of the work once, as it is bound, for the record - never for rights, which
+    /// the kernel builds itself (issues 516, 644).
     pub fn initiator(&self) -> ActorId {
         self.work.initiator()
     }
@@ -140,36 +143,35 @@ impl<'a> Situation<'a> {
     /// attached to its channel, or once the session is gone.
     ///
     /// # Errors
-    /// As `ActorRuntime::session`: the agent may not read it, or reading
+    /// As `WorkRuntime::session`: the agent may not read it, or reading
     /// it failed.
     pub async fn session(&self) -> ViewResult<Option<Box<dyn SessionReader>>> {
-        self.runtime.session(self.initiator(), self.work.classification.clone()).await
+        self.work_runtime.session().await
     }
 
-    /// The reader `T` a plugin or the kernel binds to the work (`ActorRuntime::reader`, issue 516):
+    /// The reader `T` a plugin or the kernel binds to the work (`WorkRuntime::reader`, issue 516):
     /// what of the plugin's service the work reads by - the skills' `SkillReader`, say -, in its
     /// context. Asked for where it is used and not kept: it acts in the context of the call. `None`
     /// if none is bound, if it is not offered here, or where the work reaches no session or may not
     /// read it. What acts is the turn's (`Turn::writer`).
     pub async fn reader<T: ?Sized + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
-        self.runtime.reader(self.initiator(), self.work.classification.clone()).await
+        self.work_runtime.reader().await
     }
 
     /// Whether a turn of this work would be given the writer `T` bound to it (`Turn::writer`):
     /// what a tool provider asks before it offers what acts by it (issue 516), handed nothing.
     pub async fn has_writer<T: ?Sized + Send + Sync + 'static>(&self) -> bool {
-        let classification = self.work.classification.clone();
-        self.runtime.writer::<T>(self.initiator(), classification).await.is_some()
+        self.work_runtime.writer::<T>().await.is_some()
     }
 
-    /// The agent's channel as the work reads it from there (`ActorRuntime::channel`, issue 399):
+    /// The agent's channel as the work reads it from there (`WorkRuntime::channel`, issue 399):
     /// its participants, its history, at the classification the work began with. `None` where the
     /// work reaches no session.
     ///
     /// # Errors
     /// What following the views to it reports.
     pub async fn channel(&self) -> ViewResult<Option<Box<dyn ChannelReader>>> {
-        self.runtime.channel(self.initiator(), self.work.classification.clone()).await
+        self.work_runtime.channel().await
     }
 
     /// How the agent's model is given its context (issue 135): what a
@@ -203,9 +205,20 @@ impl<'a> Situation<'a> {
         self.tool_sets.iter().flat_map(|set| &set.tools)
     }
 
-    /// The secrets that may be read in the work's name (`ActorRuntime::secrets`, issue 516): what
+    /// The secrets that may be read in the work's name (`WorkRuntime::secrets`, issue 516): what
     /// a component that talks to a remote system resolves its credentials by.
     pub fn secrets(&self) -> Arc<dyn Secrets> {
-        self.runtime.secrets(self.initiator())
+        self.work_runtime.secrets()
+    }
+
+    /// Whether what is classified `classification` may flow, in the work's name, into what is
+    /// classified `into` (`WorkRuntime::may_publish`, issue 516): what the tool executor asks of a
+    /// set of tools before it offers it (issue 180).
+    pub(crate) fn may_publish(
+        &self,
+        classification: &Classification,
+        into: &Classification,
+    ) -> bool {
+        self.work_runtime.may_publish(classification, into)
     }
 }

@@ -9,10 +9,8 @@ use super::TurnUnderWay;
 use crate::telling::Telling;
 use caelumora_api::actor::Answering;
 use caelumora_api::error::describe_chain;
-use caelumora_api::runtime::ActorRuntime;
-use caelumora_domain::actor::ActorId;
+use caelumora_api::runtime::WorkRuntime;
 use caelumora_domain::agent::AgentId;
-use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::TurnEnd;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::tool::ToolCallState;
@@ -42,11 +40,9 @@ pub(crate) struct CommittedTurn {
 /// agent's channel it took in (issue 518).
 #[derive(Debug)]
 pub(crate) struct StagedCommit {
-    /// The runtime of the agent's actor, through which the kernel is asked.
-    runtime: Arc<dyn ActorRuntime>,
+    /// The turn's work as the kernel serves it (`ActorRuntime::work`), in whose name it commits.
+    work_runtime: Arc<dyn WorkRuntime>,
     agent: AgentId,
-    initiator: ActorId,
-    classification: Classification,
     staged: StagedChanges,
     after: MessageId,
 }
@@ -55,11 +51,9 @@ impl StagedCommit {
     /// Has the kernel commit what was staged. The turn's answer is out already, so what cannot be
     /// committed costs the turn's changes of that kind, not the turn: it is logged.
     pub(crate) async fn commit(self) {
-        let Self { runtime, agent, initiator, classification, staged, after } = self;
+        let Self { work_runtime, agent, staged, after } = self;
         for kind in staged.kinds() {
-            let committed = runtime
-                .commit_staged(initiator, classification.clone(), &staged, kind, after)
-                .await;
+            let committed = work_runtime.commit_staged(&staged, kind, after).await;
             if let Err(e) = committed {
                 warn!(
                     "Agent {agent}: what its turn staged as '{kind}' is lost: {}",
@@ -90,8 +84,7 @@ impl TurnUnderWay<'_> {
     pub(crate) fn commit(mut self, cancelled: bool, telling: &mut Telling) -> CommittedTurn {
         let abandoned_calls = self.abandon_tool_calls(TurnEnd::Committed { cancelled }, telling);
         let answering = self.answering();
-        let initiator = self.situation().initiator();
-        let classification = self.situation().classification();
+        let work_runtime = Arc::clone(&self.work_runtime);
         let thread = self.thread;
         let turn = self.agent_channel_state.thread_mut(thread).turn.take().unwrap_or_default();
         let turn_id = turn.work.turn_id;
@@ -102,8 +95,7 @@ impl TurnUnderWay<'_> {
         self.agent_channel_state.finish_turn(self.thread, turn_id);
         let after = self.agent_channel_state.last_message.unwrap_or_default();
         let agent = self.agent_id;
-        let runtime = Arc::clone(&self.runtime);
-        let staged = StagedCommit { runtime, agent, initiator, classification, staged, after };
+        let staged = StagedCommit { work_runtime, agent, staged, after };
         CommittedTurn { final_messages, answering, abandoned_calls, staged }
     }
 

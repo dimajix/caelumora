@@ -541,10 +541,9 @@ mod tests {
             ("late.txt", Bytes::from(late)),
         ]
         .map(|(name, bytes)| ToolContent { name: name.to_string(), bytes });
-        let kept = runtime
-            .create_content(ActorId::User(world.alice), classification.clone(), given.to_vec())
-            .await
-            .unwrap();
+        let work =
+            runtime.work(&testing::work_for(ActorId::User(world.alice), classification.clone()));
+        let kept = work.create_content(classification.clone(), given.to_vec()).await.unwrap();
         assert_eq!(kept[1].media_type, "text/plain", "by its first bytes");
         let mut state = AgentChannelState::default();
         let unrecorded =
@@ -581,10 +580,9 @@ mod tests {
         let classification = main.classification();
         let page =
             ToolContent { name: "page.txt".to_string(), bytes: Bytes::from_static(b"text\n") };
-        let kept = runtime
-            .create_content(ActorId::User(world.alice), classification.clone(), vec![page])
-            .await
-            .unwrap();
+        let work =
+            runtime.work(&testing::work_for(ActorId::User(world.alice), classification.clone()));
+        let kept = work.create_content(classification.clone(), vec![page]).await.unwrap();
         let mut state = AgentChannelState::default();
         let unrecorded =
             Message { attachments: kept, classification, ..make_message(MessageId::new()) };

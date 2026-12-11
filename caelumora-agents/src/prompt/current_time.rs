@@ -102,13 +102,10 @@ mod tests {
     async fn told(provider: &CurrentTimeComponent, zone: TimeZone) -> Prompt {
         let mut work = Work::default();
         work.context.frame.time_zone = zone;
+        let runtime = detached_actor_runtime(AgentId::new());
+        let work_runtime = runtime.work(&work);
         provider
-            .get_prompt(&Situation::new(
-                &work,
-                ThreadId::default(),
-                &[],
-                &*detached_actor_runtime(AgentId::new()),
-            ))
+            .get_prompt(&Situation::new(&work, &*work_runtime, ThreadId::default(), &[], &*runtime))
             .await
             .unwrap()
     }

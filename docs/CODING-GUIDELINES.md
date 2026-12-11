@@ -54,9 +54,10 @@ against this list, rule by rule, before it is reported (the self-review of
 *   A library of the agent side - `caelumora-agents`, a crate that brings an agent's components -
     links `caelumora-api`, the domain and other libraries, never the kernel, `caelumora-security` or
     `caelumora-store` - but as a dev-dependency, for the world of its tests -: it registers through
-    its `LibraryBuilder` alone, asks the kernel through `ActorRuntime`, `Situation` and `Turn`,
-    and reads through the readers ([ARCHITECTURE.md](ARCHITECTURE.md#principles);
-    `scripts/library-deps.sh` checks its dependencies).
+    its `LibraryBuilder` alone, asks the kernel through `ActorRuntime` and the `WorkRuntime` of a
+    piece of work, `Situation` and `Turn`, and reads through the readers
+    ([ARCHITECTURE.md](ARCHITECTURE.md#principles); `scripts/library-deps.sh` checks its
+    dependencies).
 *   A new action that acts in someone's name, or a change to what an action asks, comes with its
     test in the security suite (`caelumora-kernel/tests/security_suite.rs`, an agent's in
     `caelumora-agents/tests/security_suite.rs`, see
@@ -441,8 +442,8 @@ holds (`Session`, `Channel`) share their work by three rules:
     in a user's name too (`ChannelLoop::user_actor`), and is not an actor's. What an actor needs of
     its channel and does not find on its runtime is added there. `ParticipantRuntime::channel_loop`
     stays the kernel's (`pub(crate)`): for the user's and the approver's actors, which act for a
-    person as the frontends do, for the views, and for the runtime of an agent (`AgentRuntime`),
-    which answers what the agent asks of its channel.
+    person as the frontends do, for the views, and for the runtime of an agent's work
+    (`AgentWork`), which answers what the agent's work asks of its channel.
 *   **A loop gives out what it holds; a manager is given coordinates and properties.** An operation
     of a manager or a controller on what lies in a channel takes the channel by its coordinates - an
     id, an `Address<Channel>` - or by its document (`Session`, `Channel`), the properties it needs;
@@ -456,7 +457,7 @@ holds (`Session`, `Channel`) share their work by three rules:
 *   **One name, one kind of thing.** In the kernel, `channel()` and `session()` return the entity's
     document as it is now; `channel_loop()` and `session_loop()` the running object above; loading
     any stored entity is `load_…` (`ActorRuntime::load_channel_state`). On the interface of the
-    agent side - `ActorRuntime`, `Situation` -, which holds no document of the kernel, `channel` and
+    agent side - `WorkRuntime`, `Situation` -, which holds no document of the kernel, `channel` and
     `session` are the readers of the entity, in the name of a piece of work (`ChannelReader`,
     `SessionReader`, issue 516).
 *   **Found by id, by name, for someone.** What a running object holds is found by its id under the

@@ -116,12 +116,16 @@ mod tests {
             position: PromptPosition::BeforeTurnInput,
             prompts: testing::prompts(),
         };
+        let runtime = detached_actor_runtime(AgentId::new());
+        let work_runtime = runtime.work(&work);
+        let tool_sets = state.tool_sets(&work);
         let prompt = provider
             .get_prompt(&Situation::new(
                 &work,
+                &*work_runtime,
                 ThreadId::default(),
-                state.tool_sets(&work),
-                &*detached_actor_runtime(AgentId::new()),
+                tool_sets,
+                &*runtime,
             ))
             .await
             .unwrap();

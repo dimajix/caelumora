@@ -2669,19 +2669,19 @@ async fn what_a_tool_kept_is_found_by_its_agent_alone_until_its_channel_recorded
     let session = world.shared_session(&[helper, other], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let runtime_of = |agent| agent_runtime(participant_runtime_in(&main, ActorId::Agent(agent)));
-    let alice = ActorId::User(world.alice);
-    let classification = main.classification();
+    let work = agent_testing::work_for(ActorId::User(world.alice), main.classification());
     let page = ToolContent { name: "page.txt".to_string(), bytes: b"a page\n".to_vec().into() };
     let kept = runtime_of(helper)
-        .create_content(alice, classification.clone(), vec![page])
+        .work(&work)
+        .create_content(main.classification(), vec![page])
         .await
         .unwrap()
         .remove(0);
     let found_by = |agent| {
-        let (runtime, classification) = (runtime_of(agent), classification.clone());
+        let work = runtime_of(agent).work(&work);
         let id = kept.id;
         async move {
-            let channel = runtime.channel(alice, classification).await.unwrap().unwrap();
+            let channel = work.channel().await.unwrap().unwrap();
             channel.attachment(MessageId::new(), id).await
         }
     };
@@ -2774,12 +2774,13 @@ async fn an_attachment_is_copied_as_its_channel_holds_it_and_nothing_else() {
     let main = Arc::clone(&session.channels()[0]);
     let elsewhere = world.shared_session(&[], &[]).await;
     let runtime = agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
-    let (alice, classification) = (ActorId::User(world.alice), main.classification());
+    let alice = ActorId::User(world.alice);
+    let work = runtime.work(&agent_testing::work_for(alice, main.classification()));
     let said = said_with_attachment(&world, &main, "notes.txt", b"line one\n").await;
     let other =
         said_with_attachment(&world, &elsewhere.channels()[0], "notes.txt", b"other\n").await;
     let (notes, others) = (&said.attachments[0], &other.attachments[0]);
-    let copy = |message, id| runtime.copy_attachment(alice, classification.clone(), message, id);
+    let copy = |message, id| work.copy_attachment(message, id);
 
     let (copied, asked) = world.asked(copy(said.id, notes.id)).await;
     let copied = copied.expect("an attachment of its channel");

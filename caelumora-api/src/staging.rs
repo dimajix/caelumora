@@ -22,7 +22,7 @@ pub trait Committing<C: StagedChange>: Send + Sync {
 }
 
 /// What committing what a turn staged fails with (`Committing::commit`,
-/// `ActorRuntime::commit_staged`).
+/// `WorkRuntime::commit_staged`).
 #[derive(Debug, thiserror::Error)]
 pub enum CommitError {
     /// Nothing commits what was staged of the kind here: no writer is bound to commit it, or

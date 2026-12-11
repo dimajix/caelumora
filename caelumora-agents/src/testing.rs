@@ -256,6 +256,13 @@ pub fn agent_runtime(runtime: ParticipantRuntime) -> Arc<dyn ActorRuntime> {
     Arc::new(AgentRuntime::in_test(runtime))
 }
 
+/// A piece of work for `initiator`, read from its channel at `classification`: what a test binds
+/// an agent's runtime to (`ActorRuntime::work`) where it acts in a work's name without a turn.
+pub fn work_for(initiator: ActorId, classification: Classification) -> Work {
+    let event_context = EventContext { initiator_id: initiator, ..EventContext::default() };
+    Work { event_context, classification, ..Work::default() }
+}
+
 /// The prompt catalogue with the kernel's texts and the agents', as the kernel and `AgentsLibrary`
 /// add them - for what resolves a context in a test.
 pub fn catalogue() -> Arc<PromptCatalogue> {

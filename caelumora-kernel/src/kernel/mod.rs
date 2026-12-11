@@ -10,7 +10,8 @@
 //! - A `ParticipantRuntime` (`actor`) is what a participant's actor runs with: the context it
 //!   acts in and what concerns this actor alone (issues 69, 359, 516).
 //! - An `ActorRuntime` (`agent`) is what the actor of an agent runs with, on the agent side: the
-//!   one interface its kind is given, which the kernel's `AgentRuntime` serves (issue 516).
+//!   one interface its kind is given, which the kernel's `AgentRuntime` serves (issue 516); each
+//!   piece of its work is bound as a `WorkRuntime`, which `AgentWork` serves (`work`, issue 644).
 //! - What the plugins and the kernel bind to the views of an agent's work is kept as its extensions
 //!   (`extension`, issue 516); where the stores keep the work's session and channel on the host is
 //!   one of the kernel's (`directories`, issue 577).
@@ -24,6 +25,7 @@ mod builder;
 mod channel;
 mod directories;
 mod extension;
+mod work;
 
 pub use acting::Acting;
 pub(crate) use acting::{owner_context, ActingKind};
@@ -226,7 +228,7 @@ impl Kernel {
     }
 
     /// What the plugins and the kernel bind to an agent's work (issue 516), which the actor's
-    /// runtime makes as its work asks (`ActorRuntime::reader`, `writer`).
+    /// runtime makes as its work asks (`WorkRuntime::reader`, `writer`).
     fn extensions(&self) -> &Extensions {
         &self.extensions
     }

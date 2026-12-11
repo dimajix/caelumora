@@ -135,14 +135,11 @@ mod tests {
         };
         let state = AgentChannelState::default();
         let work = Work::default();
+        let runtime = detached_actor_runtime(AgentId::new());
+        let work_runtime = runtime.work(&work);
         let (parts, knowledge) = provider
             .current_context(
-                &Situation::new(
-                    &work,
-                    ThreadId::default(),
-                    &[],
-                    &*detached_actor_runtime(AgentId::new()),
-                ),
+                &Situation::new(&work, &*work_runtime, ThreadId::default(), &[], &*runtime),
                 &state,
             )
             .await
@@ -180,11 +177,9 @@ mod tests {
     ) -> Vec<PromptPart> {
         let work = Work::default();
         let runtime = detached_actor_runtime(AgentId::new());
-        provider
-            .current_context(&Situation::new(&work, ThreadId::default(), &[], &*runtime), state)
-            .await
-            .unwrap()
-            .0
+        let work_runtime = runtime.work(&work);
+        let situation = Situation::new(&work, &*work_runtime, ThreadId::default(), &[], &*runtime);
+        provider.current_context(&situation, state).await.unwrap().0
     }
 
     #[tokio::test]

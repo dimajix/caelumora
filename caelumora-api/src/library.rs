@@ -32,7 +32,7 @@ pub trait Library: Send + Sync {
 
 /// What a library registers with (issue 516), as the kernel serves it: its component kinds, its
 /// kinds of agent, its texts, its section of the configuration and the services it offers its own
-/// kinds. Typed on `dyn LibraryBuilder` (`config`, `provide`), as `ActorRuntime::reader` is.
+/// kinds. Typed on `dyn LibraryBuilder` (`config`, `provide`), as `WorkRuntime::reader` is.
 pub trait LibraryBuilder {
     /// The component kinds, to register the library's with, marked as a library's.
     fn components(&mut self) -> LibraryComponents<'_>;

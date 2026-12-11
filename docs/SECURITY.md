@@ -482,8 +482,9 @@ three parts:
     [ARCHITECTURE.md](ARCHITECTURE.md#principles)), holds none and names none (issue
     [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)). The channel's door builds
     the context it admits an envelope in (see [What enters a channel](#what-enters-a-channel)), the
-    agent's runtime the context of every call its work makes of the kernel (`ActorRuntime`), from
-    the participant the channel resolved, with the initiator the work names - for the record. A
+    agent's runtime the context of every call a piece of its work makes of the kernel - through the
+    work bound once (`ActorRuntime::work`, a `WorkRuntime`, issue 644) -, from the participant the
+    channel resolved, with the initiator the work names - for the record. A
     piece of work has one context: the views a turn navigates and the components it calls ask in the
     turn's; a component's own is only for what it reads while it is built. So what the agent reads,
     the tools it calls, the credentials they reach with and the clearance it is judged by are its
@@ -494,7 +495,7 @@ three parts:
     whatever it read to whoever it answers next - so what it may read is fixed by its owner, not by
     who happens to ask.
 2.  **The owner checks the request**, where a call is admitted (`ToolExecutor::admit`, which asks
-    the kernel what is the kernel's, `ActorRuntime::admit_tool_call`): the policy, the owner's rules
+    the kernel what is the kernel's, `WorkRuntime::admit_tool_call`): the policy, the owner's rules
     for the place - evaluated in their name, as their own answer - and the approval of the owner or
     whom the agent's list lets read it (see [APPROVALS.md](APPROVALS.md#who-may-approve)). A
     personality's limiting roles narrow the agent further. A tool that needs no approval is the
@@ -670,17 +671,17 @@ checked once more where it is touched, in the same name.
 Against a library the kernel ensures two things: that it reads nothing it may not reach through its
 channel and the views, and that nothing it says or keeps in its channel lies above the channel. What
 it names of its channel is checked to be its channel's: an attachment to copy is read as the channel
-holds it (`ActorRuntime::copy_attachment`); an attachment its model is given along is read only
+holds it (`WorkRuntime::copy_attachment`); an attachment its model is given along is read only
 from the channel's key space (`ActorRuntime::load_attachments`), and so is what a tool's result
 gave and showed as the channel admits it (issue 549) - what lies there and the agent did not hear,
 it cannot name, since its key holds a random id.
 
 What a library states and does on its side is its word, which the kernel trusts and does not
 check: the labels of what it writes below those bounds - its messages, the content it keeps -, the
-classification of the place it stages for (`ActorRuntime::commit_staged`), the bounds it checks on
+classification of the place it stages for (`WorkRuntime::commit_staged`), the bounds it checks on
 its side - a tool's `requires_approval` and `ToolVisibility`, the personalities a sub-agent may be
 of -, that it asks the kernel whether a tool call is admitted and keeps to the answer
-(`ActorRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system
+(`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system
 runs if the library runs it -, and an agent's transcript. That what it writes is classified at
 least as what it has seen is kept by `caelumora-agents` (`Work::see`). The kernel would have to
 track every turn and read a library's configuration to check these, taking the agents' logic over.
@@ -826,7 +827,7 @@ channel is read.
 The agent side reads through **readers** (`SessionReader`, `ChannelReader`, `ParticipantReader`,
 issue [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): the part of the views
 an agent's work reads through, which the views implement. A turn is handed a reader of its session
-(`ActorRuntime::session`), never a view, so that it reaches no policy, no manager and no context
+(`WorkRuntime::session`), never a view, so that it reaches no policy, no manager and no context
 through what it reads. What a system service offers an agent's work of its kind - the kernel for its
 own, the workspace - it binds to every piece of work as its extensions
 (`KernelBuilder::extend_readers`, `extend_writers`): traits of its own, made from the work's session
@@ -936,7 +937,7 @@ refused use, is not passed over to a fallback. A process of a workspace storage 
 program's environment (`environment: inherit`, for a program of one person, see
 [WORKSPACE.md](WORKSPACE.md#storages)) reads it without asking, what the backend `env` reads among
 it. A component of a library holds no `SecretManager`: it is handed the secrets that may be read in
-the name of the work it serves (`Secrets`, bound by the kernel, `ActorRuntime::secrets`, issue 516),
+the name of the work it serves (`Secrets`, bound by the kernel, `WorkRuntime::secrets`, issue 516),
 and each read is checked in that name. What resolving asks of the vault a reference names is asked
 three times: where a configuration that names it is written, in the writer's name, before the verb;
 where it is built, in its owner's; and at every use, in the name of whoever acts

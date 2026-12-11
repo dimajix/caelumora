@@ -44,7 +44,7 @@ use caelumora_api::actor::{Actor, Turns};
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::ModelProfileProvider;
-use caelumora_api::runtime::ActorRuntime;
+use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, ActorState, Envelope};
 use caelumora_domain::agent::AgentChannelState;
@@ -134,7 +134,7 @@ impl ExternalAgentActor {
         // else as the channel - has to enter the channel: asked here, and
         // before every exchange, as the channel may have been lowered since
         // (issue 212).
-        if !body.runtime.may_publish(body.id(), &classification, &channel_classification) {
+        if !body.runtime.own_work().may_publish(&classification, &channel_classification) {
             return Err(anyhow!(
                 "the answers of external agent {} are classified {}, which may not be published in channel {} ({})",
                 body.agent_id(), classification, channel, channel_classification
@@ -152,8 +152,8 @@ impl ExternalAgentActor {
         })
     }
 
-    /// The prompt parts its context provider assembles for `work` (issues 204, 214), with the
-    /// knowledge they hold.
+    /// The prompt parts its context provider assembles for `work`, served as `work_runtime`
+    /// (issues 204, 214, 644), with the knowledge they hold.
     ///
     /// # Errors
     /// If its context provider cannot assemble them.
@@ -161,8 +161,9 @@ impl ExternalAgentActor {
         &self,
         state: &AgentChannelState,
         work: &Work,
+        work_runtime: &dyn WorkRuntime,
     ) -> Result<(Vec<PromptPart>, Vec<KnowledgeRef>)> {
-        let situation = self.body.situation(work, self.thread(), state);
+        let situation = self.body.situation(work, work_runtime, self.thread(), state);
         self.body.current_context(&situation, state).await
     }
 }
@@ -411,33 +412,35 @@ impl<'m> Effects<ExternalMachine<'m>> for ExternalAgentActor {
         _: &'a dyn EventSender,
     ) -> BoxStream<'a, Brought> {
         match effect {
-            Effect::Gather { state, work } => {
+            Effect::Gather { state, work, work_runtime } => {
                 let gathered = async move {
                     tokio::select! {
                         biased;
                         _ = aborted.broken_off() => Brought::Interrupted,
-                        gathered = self.context(&state, &work) => Brought::Gathered(gathered),
+                        gathered = self.context(&state, &work, &*work_runtime) => {
+                            Brought::Gathered(gathered)
+                        }
                     }
                 };
                 stream::once(gathered).boxed()
             }
-            Effect::Send { initiator, conversation, outbound } => {
-                let secrets = self.body.runtime.secrets(initiator);
+            Effect::Send { work_runtime, conversation, outbound } => {
+                let secrets = work_runtime.secrets();
                 let sent = async move {
                     self.remote.send(secrets, conversation.as_ref(), *outbound).await
                 };
                 streamed(sent, aborted)
             }
-            Effect::Follow { initiator, task } => {
-                let secrets = self.body.runtime.secrets(initiator);
+            Effect::Follow { work_runtime, task } => {
+                let secrets = work_runtime.secrets();
                 let resumed = async move { self.remote.resume(secrets, &task).await };
                 streamed(resumed, aborted)
             }
-            Effect::Cancel { initiator, task } => {
+            Effect::Cancel { work_runtime, task } => {
                 let cancelled = async move {
                     // Not broken off: kept until it ends.
                     let _kept = aborted;
-                    let secrets = self.body.runtime.secrets(initiator);
+                    let secrets = work_runtime.secrets();
                     if let Err(e) = self.remote.cancel(secrets, &task).await {
                         warn!("External agent {} cannot cancel its task: {:#}", self.id(), e);
                     }

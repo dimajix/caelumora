@@ -102,10 +102,7 @@ impl AgentActor {
         let model_client = components.one::<dyn LanguageModelClient>().await?;
         let activities = components.get_all::<dyn ActivityProvider>()?;
         let emit_out_processors = components.get_all::<dyn EmitOutProcessor>()?;
-        let tool_executor = Arc::new(ToolExecutor::new(
-            components.get_all::<dyn ToolProvider>()?,
-            Arc::clone(&body.runtime),
-        )?);
+        let tool_executor = Arc::new(ToolExecutor::new(components.get_all::<dyn ToolProvider>()?)?);
         let model_call = ModelCall::new(
             model_client,
             emit_out_processors,
@@ -312,7 +309,9 @@ impl Actor for AgentActor {
         let work =
             Work::new(at, None, runtime.channel_classification(), runtime.session_time_zone());
         let thread = work.event_context.thread_id;
-        self.tool_executor.tool_sets(&self.body.situation(&work, thread, &state)).await
+        let work_runtime = runtime.work(&work);
+        let situation = self.body.situation(&work, &*work_runtime, thread, &state);
+        self.tool_executor.tool_sets(&situation).await
     }
 
     fn stop(&self) {

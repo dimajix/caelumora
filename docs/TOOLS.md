@@ -131,9 +131,9 @@ See [CONFIDENTIALITY.md](CONFIDENTIALITY.md#tool-results).
 An agent's tool calls are run by its `ToolExecutor`, built with the `ToolProvider`s of its
 components. The executor is no component: how a call runs is its tool's business, but whether it
 runs and what the model is told is never the choice of whoever may write a personality. What of a
-call is the kernel's to decide it asks of the kernel, through the agent's runtime (issue 516):
+call is the kernel's to decide it asks of the kernel, through the turn's work (issues 516, 644):
 whether the policy permits the call (`CallTool`) and what the rules of its places say, once, as the
-call is admitted (`ActorRuntime::admit_tool_call`, see
+call is admitted (`WorkRuntime::admit_tool_call`, see
 [Checked before anyone is asked](APPROVALS.md#checked-before-anyone-is-asked)); whether a rule
 denies it now, again as it runs (`rule_denying`); and what may flow where (`may_publish`). It finds
 a call's tool among the tools its providers have now (`ToolProviders::find`), the one of the
@@ -266,7 +266,7 @@ A tool may give its model files besides its value (`ToolOutput::files`, issue 51
 generated, a text too long for its result: each a name and its bytes. A tool hands over bytes; the
 executor has them kept, so that what is checked is checked once for every tool and no tool reaches
 the storage. They are kept only for a result that goes to the model, not one withheld, as the
-result's (`ToolCallResult::files`, through `ActorRuntime::create_content`): in the agent's name,
+result's (`ToolCallResult::files`, through `WorkRuntime::create_content`): in the agent's name,
 classified as the result, in the channel's key space, byte for byte and whatever they are, each
 labelled as its bytes say, never as the tool or a name claims, at most as many as a message may
 carry attachments, and all of them or none. Keeping is not interpreting: what a tool expects of what

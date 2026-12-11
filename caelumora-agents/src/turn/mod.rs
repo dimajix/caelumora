@@ -58,7 +58,7 @@ use crate::telling::Telling;
 use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::{CommandError, CommandResult};
-use caelumora_api::runtime::ActorRuntime;
+use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Branch, BranchReplacement};
 use caelumora_domain::channel::ThreadId;
@@ -91,6 +91,9 @@ pub struct TurnUnderWay<'a> {
     /// changes of (issue 518). Its own: the components see what the turn's
     /// view hands out, never the runtime (issue 128).
     runtime: Arc<dyn ActorRuntime>,
+    /// The turn's work as the kernel serves it (`ActorRuntime::work`, issue 644), bound as the turn
+    /// is had: in whose name it reads, and commits what it staged.
+    work_runtime: Arc<dyn WorkRuntime>,
 }
 
 impl<'a> TurnUnderWay<'a> {
@@ -104,10 +107,10 @@ impl<'a> TurnUnderWay<'a> {
         thread: ThreadId,
         runtime: Arc<dyn ActorRuntime>,
     ) -> Option<Self> {
-        agent_channel_state.turn(thread)?;
+        let work_runtime = runtime.work(&agent_channel_state.turn(thread)?.work);
         let agent = runtime.agent();
         let (agent_id, agent_name) = (agent.id, agent.name.to_string());
-        Some(Self { agent_id, agent_name, agent_channel_state, thread, runtime })
+        Some(Self { agent_id, agent_name, agent_channel_state, thread, runtime, work_runtime })
     }
 
     /// The situation of the turn, to read (issues 204, 399): what the turn
@@ -117,7 +120,7 @@ impl<'a> TurnUnderWay<'a> {
     pub fn situation(&self) -> Situation<'_> {
         let work = &self.current().work;
         let tool_sets = self.agent_channel_state.tool_sets(work);
-        Situation::new(work, self.thread, tool_sets, &*self.runtime)
+        Situation::new(work, &*self.work_runtime, self.thread, tool_sets, &*self.runtime)
     }
 
     /// The agent's state in its channel as it stands, the turn's working state in it: what the

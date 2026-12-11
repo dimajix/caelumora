@@ -122,7 +122,7 @@ pub type ExternalStream = BoxStream<'static, ExternalAgentResult<ExternalEvent>>
 
 /// An agent that runs elsewhere, as an external personality reaches it (issue 179). Every call
 /// carries the secrets that may be read in the name it is made in, bound by the kernel
-/// (`ActorRuntime::secrets`, issue 516), so that credentials are resolved for whoever acts -
+/// (`WorkRuntime::secrets`, issue 516), so that credentials are resolved for whoever acts -
 /// shared, as what follows a task after the call resolves them too.
 #[async_trait]
 pub trait ExternalAgent: Send + Sync + Debug {

@@ -391,12 +391,13 @@ change them or run commands, through its writer the turn's view hands out (`Work
 situation's to hand out (`Situation::reader`, the skills' `SkillReader`), what it acts by the turn's
 view (`Turn::writer`, the `SkillWriter`, the `ArtifactPublisher`) - each bound to the views of
 the work, asking `GetSession` as `session` does, `None` where the work reaches no session or may not
-read it, and asked for where it is used. All are reached through the actor's `ActorRuntime`, which
-the situation and the turn hold and which their components never see: they are given their methods
-(issue 370). What a turn changes of a system service - the agent's notes, its memory - it stages by
-the kind of the change (a `StagedChange`, with the output of a tool's call or a command,
+read it, and asked for where it is used. All are reached through the work as the kernel serves it,
+bound once from the actor's `ActorRuntime` (`ActorRuntime::work`, a `WorkRuntime`, issue 644),
+which the situation and the turn hold and which their components never see: they are given their
+methods (issue 370). What a turn changes of a system service - the agent's notes, its memory - it
+stages by the kind of the change (a `StagedChange`, with the output of a tool's call or a command,
 `TurnChanges::stage`), kept with its working state, and the kernel hands it to the
-writer bound to commit that kind when the turn completes (`ActorRuntime::commit_staged`, issues 518,
+writer bound to commit that kind when the turn completes (`WorkRuntime::commit_staged`, issues 518,
 607): one way to stage for all of them.
 
 ### Beginning and ending a turn

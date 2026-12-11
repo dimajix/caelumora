@@ -19,7 +19,7 @@ use anyhow::Result;
 use caelumora_api::actor::Answering;
 use caelumora_api::error::AttachmentResult;
 use caelumora_api::reader::ViewResult;
-use caelumora_api::runtime::ActorRuntime;
+use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
@@ -41,13 +41,17 @@ use std::sync::Arc;
 #[derive(Debug, Clone)]
 pub struct Turn<'a> {
     snapshot: Arc<TurnSnapshot>,
+    /// The turn's work as the kernel serves it (`ActorRuntime::work`, issue 644), bound as the view
+    /// is made: in whose name the view acts.
+    work_runtime: Arc<dyn WorkRuntime>,
     runtime: &'a dyn ActorRuntime,
 }
 
 impl<'a> Turn<'a> {
-    /// The view of the turn `snapshot` copied, acting through `runtime`.
+    /// The view of the turn `snapshot` copied, acting through `runtime` in the name of its work.
     pub(crate) fn new(snapshot: Arc<TurnSnapshot>, runtime: &'a dyn ActorRuntime) -> Self {
-        Self { snapshot, runtime }
+        let work_runtime = runtime.work(&snapshot.turn.work);
+        Self { snapshot, work_runtime, runtime }
     }
 
     /// This view, its copy of the turn having seen what is classified as each of `seen`
@@ -61,7 +65,15 @@ impl<'a> Turn<'a> {
     /// Where the turn's work stands (issues 204, 399): who works, for whom, bound by what.
     pub fn situation(&self) -> Situation<'_> {
         let snapshot = &*self.snapshot;
-        Situation::new(&snapshot.turn.work, snapshot.thread, &snapshot.tool_sets, self.runtime)
+        let work = &snapshot.turn.work;
+        let tool_sets = &snapshot.tool_sets;
+        Situation::new(work, &*self.work_runtime, snapshot.thread, tool_sets, self.runtime)
+    }
+
+    /// The turn's work as the kernel serves it (`ActorRuntime::work`, issue 644): what the agent's
+    /// tool executor asks the kernel to decide of a call in the turn's name, never a tool.
+    pub(crate) fn work_runtime(&self) -> &dyn WorkRuntime {
+        &*self.work_runtime
     }
 
     /// The agent's name, as the channel knows it.
@@ -129,34 +141,32 @@ impl<'a> Turn<'a> {
         self.snapshot.attachments.named(reference)
     }
 
-    /// The writer `T` a plugin or the kernel binds to the turn's work (`ActorRuntime::writer`,
+    /// The writer `T` a plugin or the kernel binds to the turn's work (`WorkRuntime::writer`,
     /// issue 516): what of the plugin's service a tool acts by - the skills' `SkillWriter`, say -,
     /// in the work's context. Asked for where it is used and not kept, as `Situation::reader` is.
     /// `None` if none is bound, if it is not offered here, or where the work reaches no session or
     /// may not read it.
     pub async fn writer<T: ?Sized + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
-        let situation = self.situation();
-        self.runtime.writer(situation.initiator(), situation.classification()).await
+        self.work_runtime.writer().await
     }
 
     /// The attachment `id` of message `message` in the agent's channel, copied in the turn's name
-    /// for what the agent says there (`ActorRuntime::copy_attachment`, issues 282, 549).
+    /// for what the agent says there (`WorkRuntime::copy_attachment`, issues 282, 549).
     ///
     /// # Errors
-    /// As `ActorRuntime::copy_attachment`.
+    /// As `WorkRuntime::copy_attachment`.
     pub async fn copy_attachment(
         &self,
         message: MessageId,
         id: ContentId,
     ) -> ViewResult<ContentRef> {
-        let (initiator, within) = (self.situation().initiator(), self.situation().classification());
-        self.runtime.copy_attachment(initiator, within, message, id).await
+        self.work_runtime.copy_attachment(message, id).await
     }
 
     /// Whether `files`, what a tool gives, classified `classification`, would be kept in the
-    /// turn's name (`ActorRuntime::can_keep_content`, issue 553).
+    /// turn's name (`WorkRuntime::can_keep_content`, issue 553).
     pub fn can_keep_content(&self, classification: &Classification, files: &[ToolContent]) -> bool {
-        self.runtime.can_keep_content(self.situation().initiator(), classification, files)
+        self.work_runtime.can_keep_content(classification, files)
     }
 
     /// The messages the turn's model is given for `items`: a message as it is, a prompt part as a

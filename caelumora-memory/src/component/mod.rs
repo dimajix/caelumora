@@ -162,7 +162,7 @@ mod tests {
     use crate::NAMESPACE;
     use crate::PROMPTS;
     use caelumora_agents::library::AgentsLibrary;
-    use caelumora_agents::testing::{prompts_with, tool_named};
+    use caelumora_agents::testing::{prompts_with, tool_named, work_for};
     use caelumora_agents::tool::ToolError;
     use caelumora_agents::tool::{FixedTools, Tool};
     use caelumora_agents::turn::TurnUnderWay;
@@ -1060,18 +1060,15 @@ mod tests {
             for change in changes {
                 staged.push(change).unwrap();
             }
-            let classification = at.1.clone();
-            async move {
-                let initiator = ActorId::User(owner);
-                let after = MessageId::new();
-                runtime.commit_staged(initiator, classification, &staged, kind, after).await
-            }
+            let work = runtime.work(&work_for(ActorId::User(owner), at.1.clone()));
+            async move { work.commit_staged(&staged, kind, MessageId::new()).await }
         };
         let reserve = || async {
             let runtime: Arc<dyn ActorRuntime> =
                 Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &team, agent)));
-            let writer = runtime.writer::<dyn MemoryWriter>(ActorId::User(owner), team.1.clone());
-            writer.await.expect("its writer").reserve_id().await.unwrap()
+            let work = runtime.work(&work_for(ActorId::User(owner), team.1.clone()));
+            let writer = work.writer::<dyn MemoryWriter>().await;
+            writer.expect("its writer").reserve_id().await.unwrap()
         };
         let invalid = |result| matches!(result, Err(CommitError::Invalid(_)));
         let new = |id, classification| {

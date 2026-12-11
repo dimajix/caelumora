@@ -7,7 +7,7 @@ use caelumora_agents::external::testing::{register_remote, ScriptedExternalAgent
 use caelumora_agents::external::{ExternalAgentError, ExternalEvent};
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{
-    agent_runtime, calling, prompts_with, register_answering, register_scripted, Answer,
+    agent_runtime, calling, prompts_with, register_answering, register_scripted, work_for, Answer,
 };
 use caelumora_agents::tool::{tool_text, ToolProvider};
 use caelumora_api::command::CommandError;
@@ -160,8 +160,8 @@ async fn writer_of(
 ) -> Arc<dyn SubAgentWriter> {
     let runtime = agent_runtime(participant_runtime_in(main, actor));
     let internal = Classification::general(Confidentiality::Internal);
-    let writer = runtime.writer::<dyn SubAgentWriter>(ActorId::User(user), internal).await;
-    writer.unwrap()
+    let work = runtime.work(&work_for(ActorId::User(user), internal));
+    work.writer::<dyn SubAgentWriter>().await.unwrap()
 }
 
 /// A session of alice's with a lead of hers, whose agents do not answer - no turn ends, so that no

@@ -378,7 +378,7 @@ mod tests {
         emit_out_processors: Vec<ComponentImpl<dyn EmitOutProcessor>>,
     ) -> ModelCall {
         let runtime = detached_actor_runtime(agent);
-        let executor = ToolExecutor::new(Vec::new(), Arc::clone(&runtime)).expect("no tools");
+        let executor = ToolExecutor::new(Vec::new()).expect("no tools");
         let client = ComponentImpl {
             id: "model".to_string(),
             fail_policy: Default::default(),

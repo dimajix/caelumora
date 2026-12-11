@@ -22,7 +22,7 @@ use caelumora_api::command::CommandSet;
 use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::ModelProfileProvider;
-use caelumora_api::runtime::ActorRuntime;
+use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RetryTarget,
 };
@@ -174,12 +174,12 @@ impl AgentBody {
     }
 
     /// The channel's classification as it is now, if `work` - begun under another - may no longer
-    /// flow into it (`ActorRuntime::may_publish`, in the work's name, as its tools' results are
+    /// flow into it (`WorkRuntime::may_publish`, in the work's name, as its tools' results are
     /// admitted): once the channel was lowered below the classification the work began with
     /// (issues 141, 212); `None` while it flows.
     pub(super) fn lowered(&self, work: &Work) -> Option<Classification> {
         let channel = self.runtime.channel_classification();
-        let flows = self.runtime.may_publish(work.initiator(), &work.classification, &channel);
+        let flows = self.runtime.work(work).may_publish(&work.classification, &channel);
         (!flows).then_some(channel)
     }
 
@@ -200,16 +200,19 @@ impl AgentBody {
         (answering, work)
     }
 
-    /// The situation of `work` on the branch of `thread`, as the agent's components read it, with
-    /// the tools it was offered as its `state` in the channel keeps them - for work that is no turn
-    /// of `state`, as an external agent's answer is.
+    /// The situation of `work`, served as `work_runtime` (`ActorRuntime::work`), on the branch of
+    /// `thread`, as the agent's components read it, with the tools it was offered as its `state` in
+    /// the channel keeps them - for work that is no turn of `state`, as an external agent's answer
+    /// is.
     pub(super) fn situation<'a>(
         &'a self,
         work: &'a Work,
+        work_runtime: &'a dyn WorkRuntime,
         thread: ThreadId,
         state: &'a AgentChannelState,
     ) -> Situation<'a> {
-        Situation::new(work, thread, state.tool_sets(work), &*self.runtime)
+        let tool_sets = state.tool_sets(work);
+        Situation::new(work, work_runtime, thread, tool_sets, &*self.runtime)
     }
 
     /// The prompt parts and the knowledge they hold that its context provider assembles for
