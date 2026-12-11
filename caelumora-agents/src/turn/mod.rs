@@ -77,10 +77,6 @@ use std::sync::{Arc, LazyLock};
 /// What a turn reads as when none runs.
 static NO_TURN: LazyLock<TurnState> = LazyLock::new(TurnState::default);
 
-/// How many times a turn, or a step of its plan, may ask its model; then it
-/// is given up (issues 411, 412).
-pub(crate) const MAX_MODEL_CALLS: u32 = 25;
-
 #[derive(Debug)]
 pub struct TurnUnderWay<'a> {
     agent_id: AgentId,
@@ -253,46 +249,23 @@ impl<'a> TurnUnderWay<'a> {
         self.agent_channel_state.said(thread, message)
     }
 
-    /// Whether the turn may still call its model: not once the loop that runs (`Course::active`)
-    /// made `MAX_MODEL_CALLS` (issue 157) - the turn's, or that of the step of its plan under way,
-    /// each its own (issue 412). The count is stored with the turn: a resumed turn goes on from
-    /// where it was.
-    pub(crate) fn may_call_model(&self) -> bool {
-        self.active().is_none_or(|active| active.model_calls < MAX_MODEL_CALLS)
+    /// The loop of the turn's course that runs now (`Course::running_loop`): the turn's, or that
+    /// of the step of its plan under way, each with its own limit of model calls (issue 412).
+    ///
+    /// # Errors
+    /// If the turn carries out a command: it runs no loop.
+    pub(crate) fn running_loop(&self) -> Result<&Loop> {
+        let course = self.current().course().context("a command runs no loop")?;
+        Ok(course.running_loop())
     }
 
-    /// Counts a call of the model, made once `may_call_model` allowed it. The
-    /// activities may be tried again before the next one.
-    pub(crate) fn count_model_call(&mut self) {
-        if let Some(active) = self.active_mut() {
-            active.model_calls += 1;
-            active.activities_tried.clear();
-        }
-    }
-
-    /// Whether the turn tried the activity of the component `component`
-    /// since its last model call (issue 464): it tries each once before a
-    /// call.
-    pub(crate) fn tried_activity(&self, component: &str) -> bool {
-        self.active().is_some_and(|active| active.activities_tried.iter().any(|t| t == component))
-    }
-
-    /// Records that the turn tried the activity of the component `component` before its next
-    /// model call (`tried_activity`).
-    pub(crate) fn try_activity(&mut self, component: &str) {
-        if let Some(active) = self.active_mut() {
-            active.activities_tried.push(component.to_string());
-        }
-    }
-
-    /// The loop of the turn's course that runs now, if it answers.
-    fn active(&self) -> Option<&Loop> {
-        Some(self.current().course()?.active())
-    }
-
-    /// The loop of the turn's course that runs now, if it answers, to change.
-    fn active_mut(&mut self) -> Option<&mut Loop> {
-        Some(self.current_mut().course_mut()?.active_mut())
+    /// The loop of the turn's course that runs now, to move it on.
+    ///
+    /// # Errors
+    /// If the turn carries out a command: it runs no loop.
+    pub(crate) fn running_loop_mut(&mut self) -> Result<&mut Loop> {
+        let course = self.current_mut().course_mut().context("a command runs no loop")?;
+        Ok(course.running_loop_mut())
     }
 
     /// Records that the turn read `reference` (issue 17): it is recorded with every message the
@@ -526,24 +499,6 @@ mod tests {
             classification: classification.clone(),
             ..make_message(MessageId::new())
         }
-    }
-
-    #[test]
-    fn a_resumed_turn_keeps_its_count_of_model_calls() {
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
-        for _ in 1..MAX_MODEL_CALLS {
-            assert!(turn.may_call_model());
-            turn.count_model_call();
-        }
-
-        // Stored and loaded again, as after a restart.
-        let stored = serde_json::to_value(&state).unwrap();
-        let mut state: AgentChannelState = serde_json::from_value(stored).unwrap();
-        let mut turn = TurnUnderWay::under_way(AgentId::default(), &mut state);
-        assert!(turn.may_call_model(), "the last one it may make");
-        turn.count_model_call();
-        assert!(!turn.may_call_model(), "the limit holds across the restart");
     }
 
     /// Issue 282: what a turn put aside goes with its next message of the model that others hear,

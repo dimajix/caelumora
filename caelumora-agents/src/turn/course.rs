@@ -416,25 +416,28 @@ mod tests {
         let mut state = AgentChannelState::default();
         let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         turn.set_context(Vec::new(), Vec::new());
+        let running = |turn: &TurnUnderWay| turn.running_loop().cloned().expect("it answers");
         let use_up = |turn: &mut TurnUnderWay| {
-            while turn.may_call_model() {
-                turn.count_model_call();
+            let inner = turn.running_loop_mut().expect("it answers");
+            while inner.may_call_model() {
+                inner.count_model_call();
             }
         };
 
         use_up(&mut turn);
         adopt(&mut turn, &["first", "second"]);
-        assert!(turn.may_call_model(), "the first step begins with calls of its own");
+        assert!(running(&turn).may_call_model(), "the first step begins with calls of its own");
         use_up(&mut turn);
-        turn.try_activity("compaction");
+        turn.running_loop_mut().expect("it answers").try_activity("compaction");
         turn.answered().unwrap();
         assert_eq!(at(&turn), Some(PlanProgress::Step(1)));
-        assert!(turn.may_call_model(), "so does the second");
-        assert!(!turn.tried_activity("compaction"), "and its activities may be tried again");
+        let second = running(&turn);
+        assert!(second.may_call_model(), "so does the second");
+        assert!(!second.tried("compaction"), "and its activities may be tried again");
         use_up(&mut turn);
         turn.answered().unwrap();
         assert_eq!(at(&turn), Some(PlanProgress::Finalizing));
-        assert!(turn.may_call_model(), "and the final answer");
+        assert!(running(&turn).may_call_model(), "and the final answer");
     }
 
     #[test]
@@ -616,11 +619,11 @@ mod tests {
         let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
         assert_eq!(turn.view().planned_steps(), None, "no plan");
         let calls = vec![proposing(&[]), ToolCallState::approved(make_tool_call("run"))];
-        turn.register_calls(MessageId::new(), calls);
+        turn.register_calls(MessageId::new(), calls).expect("it answers");
         assert_eq!(turn.view().planned_steps(), Some(0), "an empty plan proposed is a plan");
         adopt(&mut turn, &["first", "second"]);
         let calls = vec![proposing(&["third"]), ToolCallState::approved(make_tool_call("run"))];
-        turn.register_calls(MessageId::new(), calls);
+        turn.register_calls(MessageId::new(), calls).expect("it answers");
         assert_eq!(
             turn.view().planned_steps(),
             Some(3),

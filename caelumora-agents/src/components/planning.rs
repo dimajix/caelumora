@@ -292,7 +292,8 @@ mod tests {
         turn.register_calls(
             MessageId::new(),
             vec![earlier, ToolCallState::approved(make_tool_call("x"))],
-        );
+        )
+        .expect("it answers");
 
         let result = create_plan.execute(&params, None, &turn.view()).await.expect("accepted");
         assert_eq!(result.value["status"], "steps_added", "an earlier call of its step planned");
@@ -330,7 +331,8 @@ mod tests {
         turn.register_calls(
             MessageId::new(),
             vec![earlier, ToolCallState::approved(make_tool_call("x"))],
-        );
+        )
+        .expect("it answers");
         let result = create_plan.execute(&steps(2), None, &turn.view()).await;
         assert!(
             matches!(result, Err(ToolError::InvalidParameter(_))),

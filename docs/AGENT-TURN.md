@@ -128,7 +128,7 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     (`ActivityProvider`), such as compacting its context (see [Compaction](#compaction)). Before
     every call the actor asks its activities, in the order of its components, whether one is due,
     and carries out the first one due that it did not try since its last call - each at most once
-    before a call (`Loop::activities_tried`). `Busy` is no step a turn keeps, but where the agent
+    before a call (`Loop::tried`). `Busy` is no step a turn keeps, but where the agent
     stands while the activity runs (issue 688). It tells the users what it does
     (`ActivityStarted`) and what came of it (`ActivityFinished`), and returns to `Planning`, which
     asks for the next one due - stored before `ActivityFinished` is sent, so that whoever reacts to
@@ -266,11 +266,13 @@ its own (`Loop`) - which may call the model `MAX_MODEL_CALLS` times, as a turn w
 (issue 412). A step that would call it once more gives the turn up, as a turn does. A loop stands at
 the step that comes next (`LoopStep`): the model is to be asked - after any activity due, which is
 no step of its own -, or the calls of the model's last answer are to run or be collected
-(`ToolStep`). The step owns how each of its calls goes on to its result: decided, answered,
-declined, left unanswered, started, recorded, skipped, abandoned, or answered as its turn is
-resumed; a call that does not run it answers by a fixed text the agent words and labels as the turn
-(`UnrunResults`). The course knows no tool, not even by its name, but by what its successful calls
-ask of it, as their step is collected, after its tool message (`Steering`, kept with a call's
+(`ToolStep`). The loop owns how it goes on: counting its model calls within its limit, trying each
+activity once before a call, entering the tool step of the model's last answer and leaving it once
+every call has its result. The step owns how each of its calls goes on to its result: decided,
+answered, declined, left unanswered, started, recorded, skipped, abandoned, or answered as its turn
+is resumed; a call that does not run it answers by a fixed text the agent words and labels as the
+turn (`UnrunResults`). The course knows no tool, not even by its name, but by what its successful
+calls ask of it, as their step is collected, after its tool message (`Steering`, kept with a call's
 result, `ToolCallResult::steering`): a plan proposed - by `create_plan` - becomes the turn's, or
 adds its steps to the plan in play - worked on at once if the plan was finalizing -, and the turn's
 end asked for - by `stop`, `bye`, `silence` - decides that the turn ends with its step. The tools

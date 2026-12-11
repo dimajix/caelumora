@@ -3,23 +3,22 @@
 //! worked through step by step, each holding its own part of the turn's stored state - and how it
 //! ends once that is decided (`Ending`).
 //!
-//! A loop stands at the step that comes next (`LoopStep`): the model is to be asked - after any
-//! activity due (issue 284), which is carried out as a step of the agent's and stored as no step
-//! of its own -, or the calls of the model's last answer are to run, wait for a person, or are to
-//! be collected (`ToolStep`). What a successful call asks of the
-//! course is its `Steering`. What the course does as a step ends - a plan adopted, the next step of
-//! a plan, the turn's end asked for - is the agent's (`caelumora_agents::turn`); what is kept of it
-//! is here, so that a turn resumes where it stood after a restart (issue 85).
+//! A loop stands at the step that comes next and goes on by transitions of its own (`Loop`, issue
+//! 688), the calls of its tool step by theirs (`ToolStep`, issue 687). What a successful call asks
+//! of the course is its `Steering`. What the course does as a step ends - a plan adopted, the next
+//! step of a plan, the turn's end asked for - is the agent's (`caelumora_agents::turn`); what is
+//! kept of it is here, so that a turn resumes where it stood after a restart (issue 85).
 
 mod tool_step;
+mod turn_loop;
 
 pub use tool_step::{AfterStep, ToolStep, TurnEnd, Unrun, UnrunResults};
+pub use turn_loop::{Loop, LoopStep, MAX_MODEL_CALLS};
 
 use crate::actor::ActorState;
 use crate::plan::{Plan, PlanProgress};
 use crate::turn::CommandRequest;
 use serde::{Deserialize, Serialize};
-use std::mem;
 
 /// The two kinds of turn (issue 269): an answer, which works towards it by its course, or a
 /// command carried out, without a model or tools.
@@ -92,33 +91,6 @@ pub enum Course {
     Plan { plan: Plan, at: PlanProgress, inner: Loop },
 }
 
-/// A loop of model calls and tools - the plain loop, or that of a plan's step or of its final
-/// answer: what it counted since it began, and the step that comes next.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Loop {
-    /// How often it asked its model (issues 157, 411).
-    pub model_calls: u32,
-    /// The activities it tried since its last model call, each by the id of the component that
-    /// does it (issues 284, 464): each is tried once before a call, not again when it changed
-    /// nothing.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub activities_tried: Vec<String>,
-    pub step: LoopStep,
-}
-
-/// Where a loop stands: the step that comes next.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum LoopStep {
-    /// The model is to be asked - after any activity due, which is asked for again before every
-    /// call (issue 688): a turn stored while one was carried out resumes here and carries it out
-    /// again.
-    #[default]
-    CallModel,
-    /// The calls of the model's last answer: to run, waiting for a person, or with their results.
-    Tools(ToolStep),
-}
-
 impl Default for TurnKind {
     fn default() -> Self {
         TurnKind::Answer { course: Course::default(), ending: None }
@@ -131,30 +103,16 @@ impl Default for Course {
     }
 }
 
-impl Loop {
-    /// Takes its tool step out, the loop asking the model next; `None`, and nothing changed, in
-    /// another step.
-    pub fn take_tools(&mut self) -> Option<ToolStep> {
-        match mem::take(&mut self.step) {
-            LoopStep::Tools(step) => Some(step),
-            other => {
-                self.step = other;
-                None
-            }
-        }
-    }
-}
-
 impl Course {
     /// The loop that runs now: the plain loop, or that of the plan's step or final answer.
-    pub fn active(&self) -> &Loop {
+    pub fn running_loop(&self) -> &Loop {
         match self {
             Course::Loop(inner) | Course::Plan { inner, .. } => inner,
         }
     }
 
     /// The loop that runs now, to change.
-    pub fn active_mut(&mut self) -> &mut Loop {
+    pub fn running_loop_mut(&mut self) -> &mut Loop {
         match self {
             Course::Loop(inner) | Course::Plan { inner, .. } => inner,
         }
@@ -176,18 +134,12 @@ impl Course {
 
     /// The tool step its loop stands in, if it does.
     pub fn tool_step(&self) -> Option<&ToolStep> {
-        match &self.active().step {
-            LoopStep::Tools(step) => Some(step),
-            LoopStep::CallModel => None,
-        }
+        self.running_loop().tool_step()
     }
 
     /// The tool step its loop stands in, if it does, to change.
     pub fn tool_step_mut(&mut self) -> Option<&mut ToolStep> {
-        match &mut self.active_mut().step {
-            LoopStep::Tools(step) => Some(step),
-            LoopStep::CallModel => None,
-        }
+        self.running_loop_mut().tool_step_mut()
     }
 }
 
@@ -199,7 +151,7 @@ impl TurnKind {
     pub fn standing(&self) -> ActorState {
         match self {
             TurnKind::Command { .. } => ActorState::CarryingOutCommand,
-            TurnKind::Answer { course, .. } => match &course.active().step {
+            TurnKind::Answer { course, .. } => match &course.running_loop().step {
                 LoopStep::CallModel => ActorState::Planning,
                 LoopStep::Tools(step) if step.waits() => ActorState::WaitingForUser,
                 LoopStep::Tools(_) => ActorState::ExecutingTools,
@@ -211,15 +163,16 @@ impl TurnKind {
 /// Turns standing in a tool step, for the tests of this crate and of others.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
-    use super::{Course, Loop, LoopStep, ToolStep, TurnKind};
+    use super::{Course, Loop, TurnKind};
     use crate::message::MessageId;
     use crate::tool::ToolCallState;
 
     /// An answering turn whose plain loop stands in a tool step of `calls`, carried by a message
     /// of its own, nothing put aside.
     pub fn in_tools(calls: Vec<ToolCallState>) -> TurnKind {
-        let step = LoopStep::Tools(ToolStep::new(MessageId::new(), calls));
-        TurnKind::Answer { course: Course::Loop(Loop { step, ..Loop::default() }), ending: None }
+        let mut inner = Loop::default();
+        inner.enter_tools(MessageId::new(), calls);
+        TurnKind::Answer { course: Course::Loop(inner), ending: None }
     }
 }
 

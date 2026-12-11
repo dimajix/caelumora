@@ -203,3 +203,14 @@ The two questions above, decided with the maintainer as recommended:
   asking its model, hearing first what was said meanwhile, and carries it out again;
   `ActivityStarted` is told before `StateChanged(Busy)`; an activity a stop breaks off has the
   agent tell `StateChanged(Planning)` as the run ends, where it told nothing before.
+- **2026-12-10** — Step 2 done, without behaviour changes: `Loop` and `LoopStep` are a part of
+  their own (`caelumora-domain/src/course/turn_loop.rs`), with `MAX_MODEL_CALLS` and the
+  transitions agreed, its fields closed for writing; `take_tools` takes the step only once every
+  call has its result, which `TurnUnderWay::collect_calls` checked before. `TurnUnderWay` keeps
+  the way to it (`running_loop`, `running_loop_mut`); the machine counts, tries and asks the limit
+  on the loop. Unlike the interface, the loop offers no `step()`, which nothing outside the domain
+  reads. `Course::active` and `active_mut` are renamed `running_loop` and `running_loop_mut`, as
+  the turn's way to the loop is named, one name for one concept. A command turn runs no loop:
+  `TurnUnderWay::running_loop` fails for one, at one place, instead of every caller deciding what
+  its absence means - the machine's steps before and after a model call and `register_calls` fail
+  the turn then, which no command turn reaches.

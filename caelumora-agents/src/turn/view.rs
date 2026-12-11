@@ -267,9 +267,9 @@ mod tests {
         assert_eq!(turn.view().calling_message(), None, "outside a step of calls");
 
         let (first, second) = (MessageId::new(), MessageId::new());
-        turn.register_calls(first, vec![ready()]);
+        turn.register_calls(first, vec![ready()]).expect("it answers");
         assert_eq!(turn.view().calling_message(), Some(first));
-        turn.register_calls(second, vec![ready()]);
+        turn.register_calls(second, vec![ready()]).expect("it answers");
         assert_eq!(turn.view().calling_message(), Some(second), "each step's own");
     }
 
@@ -329,7 +329,8 @@ mod tests {
         let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
         turn.say(step("first step"), &mut Telling::default());
         let ended = ToolCallState::answered(call.clone(), result("current step"));
-        turn.register_calls(MessageId::new(), vec![ended, ToolCallState::approved(call.clone())]);
+        turn.register_calls(MessageId::new(), vec![ended, ToolCallState::approved(call.clone())])
+            .expect("it answers");
 
         let contents: Vec<_> = turn.view().tool_results().into_iter().map(|r| r.content).collect();
         assert_eq!(contents, ["first step", "current step"], "the turn's own, ended");

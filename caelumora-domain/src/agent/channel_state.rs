@@ -1005,6 +1005,7 @@ mod tests {
     use crate::tool::{ToolCallResult, ToolResultStatus};
     use crate::user::UserId;
     use crate::workspace::{Workspace, WorkspaceId};
+    use std::slice;
 
     /// Issue 659: a part belongs to the membership the join it took in began; one of another, or
     /// of none it knows, is stale, with the membership there now - none where it takes part no
@@ -1060,12 +1061,17 @@ mod tests {
         turn_slot(state).as_mut().and_then(TurnState::tool_step_mut).expect("in a tool step")
     }
 
-    /// Takes the tool step out of the turn under way in `ThreadId::default()`, as its agent
-    /// collects it, the loop asking the model next: what was put aside during it, to be written
+    /// Records `results`, by their places, in the tool step of the turn under way in
+    /// `ThreadId::default()`, and takes the step out as its agent collects it once every call has
+    /// its result, the loop asking the model next: what was put aside during it, to be written
     /// after its tool message (`write_after_step`).
-    fn take_step(state: &mut AgentChannelState) -> Vec<AfterStep> {
+    fn take_step(state: &mut AgentChannelState, results: &[ToolCallResult]) -> Vec<AfterStep> {
+        for (index, result) in results.iter().enumerate() {
+            step_slot(state).record(index, result.clone());
+        }
         let course = turn_slot(state).as_mut().and_then(TurnState::course_mut).expect("answers");
-        course.active_mut().take_tools().map(|step| step.after_step).unwrap_or_default()
+        let step = course.running_loop_mut().take_tools().expect("every call has its result");
+        step.after_step
     }
 
     /// A state whose part of `thread` holds `turn`.
@@ -1640,7 +1646,7 @@ mod tests {
             "loaded".to_string(),
             Classification::PUBLIC,
         );
-        let after_step = take_step(&mut state);
+        let after_step = take_step(&mut state, slice::from_ref(&result));
         let results = Message {
             role: MessageRole::Tool,
             tool_results: vec![result],
@@ -1745,14 +1751,14 @@ mod tests {
             "the first given"
         );
         assert!(!state.given(ThreadId::default(), text.clone(), Some(skill)), "the second not");
-        let after_step = take_step(&mut state);
-        let results = calls
+        let results: Vec<_> = calls
             .iter()
             .map(|call| {
                 let loaded = "loaded".to_string();
                 ToolCallResult::of(call, ToolResultStatus::Ok, loaded, Classification::PUBLIC)
             })
             .collect();
+        let after_step = take_step(&mut state, &results);
         state.said(
             ThreadId::default(),
             Message {
@@ -1795,12 +1801,13 @@ mod tests {
         assert_eq!(last(&state, "a.txt"), None, "nothing known");
 
         let calls = a_step_calling(&mut state, &["read_file"]);
-        take_step(&mut state);
+        let read = vec![result(&calls[0], "a.txt", digest("one"))];
+        take_step(&mut state, &read);
         let read = state.said(
             ThreadId::default(),
             Message {
                 role: MessageRole::Tool,
-                tool_results: vec![result(&calls[0], "a.txt", digest("one"))],
+                tool_results: read,
                 ..said("", Classification::PUBLIC)
             },
         );
@@ -1824,18 +1831,19 @@ mod tests {
             "as put aside to be given after the step"
         );
 
-        take_step(&mut state);
+        take_step(&mut state, &[]);
         assert!(state.record_change(TranscriptEntry::Revoked { message: read.id, at: Utc::now() }));
         assert_eq!(last(&state, "a.txt"), None, "taken back, as the model is no longer given it");
 
         let lowered = state.turn(ThreadId::default()).unwrap().work.turn_id;
         let calls = a_step_calling(&mut state, &["read_file"]);
-        take_step(&mut state);
+        let read = vec![result(&calls[0], "a.txt", digest("three"))];
+        take_step(&mut state, &read);
         state.said(
             ThreadId::default(),
             Message {
                 role: MessageRole::Tool,
-                tool_results: vec![result(&calls[0], "a.txt", digest("three"))],
+                tool_results: read,
                 ..said("", Classification::PUBLIC)
             },
         );
@@ -1880,7 +1888,7 @@ mod tests {
             "unanswered".to_string(),
             Classification::PUBLIC,
         );
-        let after_step = take_step(&mut state);
+        let after_step = take_step(&mut state, slice::from_ref(&result));
         state.said(
             ThreadId::default(),
             Message {

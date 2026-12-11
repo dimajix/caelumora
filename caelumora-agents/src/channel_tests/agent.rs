@@ -9,7 +9,6 @@ use crate::testing::{activities_until_the_turn_ends, saying};
 use crate::tool::calculator::CALCULATOR_KIND;
 use crate::tool::sleep::SLEEP_KIND;
 use crate::tool::turn_end::TURN_END_KIND;
-use crate::turn::MAX_MODEL_CALLS;
 use anyhow::Result;
 use caelumora_api::model::{LanguageModelClient, ModelError, ModelProfileProvider, ModelResult};
 use caelumora_domain::agent::{
@@ -20,7 +19,7 @@ use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
-use caelumora_domain::course::ToolStep;
+use caelumora_domain::course::{ToolStep, MAX_MODEL_CALLS};
 use caelumora_domain::history::{HistoryEntry, Reader, Takes, EVERY_POSITION};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
@@ -4457,7 +4456,7 @@ async fn an_activity_cut_short_by_a_stop_is_carried_out_again_as_the_turn_resume
         stored
             .turn(ThreadId::line(channel.id()))
             .and_then(TurnState::course)
-            .is_some_and(|course| course.active().activities_tried.is_empty()),
+            .is_some_and(|course| !course.running_loop().tried("hanging")),
         "not tried, since it was not done"
     );
 

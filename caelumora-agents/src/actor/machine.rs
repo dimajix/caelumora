@@ -31,9 +31,7 @@ use crate::command::AgentCommandOutput;
 use crate::error::failure_message;
 use crate::telling::Telling;
 use crate::tool::Interruption;
-use crate::turn::{
-    CommittedTurn, ModelRequest, TurnChanges, TurnSnapshot, TurnUnderWay, MAX_MODEL_CALLS,
-};
+use crate::turn::{CommittedTurn, ModelRequest, TurnChanges, TurnSnapshot, TurnUnderWay};
 use anyhow::{Context, Error, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::CommandResult;
@@ -46,7 +44,7 @@ use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, PromptPart};
-use caelumora_domain::course::{Ending, Landing, ToolStep};
+use caelumora_domain::course::{Ending, Landing, ToolStep, MAX_MODEL_CALLS};
 use caelumora_domain::message::{Message, MessageRole};
 use caelumora_domain::question::{Answers, QuestionError};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallState, ToolSet};
@@ -717,7 +715,8 @@ impl<'a> AgentMachine<'a> {
     /// `CallLimit` (issue 411), before its context is compacted for a call it will not make;
     /// else what was said meanwhile in its `thread` is taken in first (`Next::Hear`).
     fn plan(&mut self, thread: ThreadId) -> Moved {
-        match self.body.turn_under_way(self.state, Some(thread)).map(|turn| turn.may_call_model()) {
+        let under_way = self.body.turn_under_way(self.state, Some(thread));
+        match under_way.and_then(|turn| Ok(turn.running_loop()?.may_call_model())) {
             Ok(true) => self.moved(Next::Hear(thread)),
             Ok(false) => {
                 warn!(
@@ -750,7 +749,7 @@ impl<'a> AgentMachine<'a> {
                 let text = self.body.runtime.prompts().render(HEARD_WHILE_WORKING, ())?;
                 turn.place_turn_prompt(MessageRole::System, text);
             }
-            if let Some(activity) = due_activity(self.activities, &turn) {
+            if let Some(activity) = due_activity(self.activities, &turn)? {
                 let name = self.activities[activity].activity().to_string();
                 let started =
                     ActorEvent::ActivityStarted { turn_id: turn.turn_id(), activity: name };
@@ -758,7 +757,7 @@ impl<'a> AgentMachine<'a> {
                 let state = Box::new(turn.agent_channel_state().clone());
                 return Ok(Step::CarryOut { activity, thread: turn.thread(), state });
             }
-            turn.count_model_call();
+            turn.running_loop_mut()?.count_model_call();
             let request = turn.model_request()?;
             Ok(Step::CallModel { request, turn: Arc::new(turn.snapshot()) })
         });
@@ -791,7 +790,7 @@ impl<'a> AgentMachine<'a> {
         let calls = message.as_ref().is_some_and(|m| !m.tool_calls.is_empty());
         if let Some(message) = message {
             if calls {
-                for request in turn.register_calls(message.id, admitted) {
+                for request in turn.register_calls(message.id, admitted)? {
                     turn.tell(request, telling);
                 }
             }
@@ -820,7 +819,7 @@ impl<'a> AgentMachine<'a> {
         let said = turn
             .take_activity_output(&name, output)
             .with_context(|| format!("component '{}' failed at {}", component.id, name))?;
-        turn.try_activity(&component.id);
+        turn.running_loop_mut()?.try_activity(&component.id);
         let finished =
             ActorEvent::ActivityFinished { turn_id: turn.turn_id(), activity: name, output: said };
         turn.tell(finished, &mut self.moving.telling);
@@ -1015,15 +1014,19 @@ impl<'a> AgentMachine<'a> {
 
 /// The first of `activities` due before the next model call of `turn` that the turn did not try
 /// since its last call (issue 464), by its place among them.
+///
+/// # Errors
+/// If the turn carries out a command: it runs no loop (`TurnUnderWay::running_loop`).
 fn due_activity(
     activities: &[ComponentImpl<dyn ActivityProvider>],
     turn: &TurnUnderWay<'_>,
-) -> Option<usize> {
+) -> Result<Option<usize>> {
+    let running = turn.running_loop()?;
     let situation = turn.situation();
     let branch = turn.branch();
-    activities.iter().position(|activity| {
-        !turn.tried_activity(&activity.id) && activity.is_due(&situation, &branch)
-    })
+    Ok(activities
+        .iter()
+        .position(|activity| !running.tried(&activity.id) && activity.is_due(&situation, &branch)))
 }
 
 /// Records the approver's `decision` on the approval `response` names, with whose answers made it

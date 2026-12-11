@@ -5,7 +5,7 @@
 //! The actor asks its activities before every call of its model whether one is due, and carries out
 //! the first one due in the state `Busy`, telling the channel that it does so (`ActivityStarted`)
 //! and what came of it (`ActivityFinished`); then it asks again, until none is due, and makes the
-//! call. Each is tried at most once before a call (`TurnUnderWay::try_activity`). An activity reads
+//! call. Each is tried at most once before a call (`Loop::try_activity`). An activity reads
 //! the branch of the agent's transcript it works on and the view of its turn, and changes nothing
 //! (issue 667): how it replaces the start of its branch comes with its output, which the actor
 //! writes; where the agent goes on after it - its next call - is the actor's.
