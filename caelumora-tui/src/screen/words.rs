@@ -4,9 +4,10 @@
 use crate::asking::{Asking, Offered};
 use crate::printed::ErrorKind;
 use caelumora_api::workspace::shell::process_state;
-use caelumora_domain::approval::{ApprovalRequest, ArgumentMatcher, Reach, ToolMatcher};
+use caelumora_domain::approval::{Approval, ArgumentMatcher, Reach, ToolMatcher};
+use caelumora_domain::ask::Asked;
 use caelumora_domain::content::ContentRef;
-use caelumora_domain::question::{Choice, Question, QuestionRequest};
+use caelumora_domain::question::{Choice, Question, Questions};
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::workspace::ProcessStatus;
@@ -171,8 +172,8 @@ fn choice_words(choice: &Choice) -> String {
 /// What is asked, in words: the call to be approved, or the next question with its number.
 pub(super) fn what_is_asked(asking: &Asking) -> String {
     match asking {
-        Asking::Approval(request) => {
-            format!("Approve? {}", one_line(&to_decide(&request.tool_call)))
+        Asking::Approval(approval) => {
+            format!("Approve? {}", one_line(&to_decide(&approval.tool_call)))
         }
         Asking::Question { .. } => {
             asking.question().map(|(index, q)| question_line(index, q)).unwrap_or_default()
@@ -223,10 +224,10 @@ pub(super) fn missed(events: u64) -> String {
     format!("{events} events of this channel missed.")
 }
 
-/// What tells how to answer the approval `request` by a command, the beginning of its id naming
-/// it - also where it is asked (`Asking`), in the channel talked in.
-pub(super) fn how_to_approve(request: &ApprovalRequest) -> String {
-    let id = short_id(&request.id.0);
+/// What tells how to answer `approval` by a command, the beginning of its id naming it - also
+/// where it is asked (`Asking`), in the channel talked in.
+pub(super) fn how_to_approve(approval: &Asked<Approval>) -> String {
+    let id = short_id(&approval.id.0);
     format!("Type '/approve {id}' or '/deny {id}' to respond.")
 }
 
@@ -236,10 +237,10 @@ pub(super) fn short_id(id: &Uuid) -> String {
     id.simple().to_string()[..SHORT_ID].to_string()
 }
 
-/// The rows that ask the questions of `request`, each with its choices below it.
-pub(super) fn question_rows(request: &QuestionRequest) -> Vec<String> {
+/// The rows that ask the questions `asked`, each with its choices below it.
+pub(super) fn question_rows(asked: &Asked<Questions>) -> Vec<String> {
     let mut rows = Vec::new();
-    for (index, question) in request.questions.questions.iter().enumerate() {
+    for (index, question) in asked.asks.questions.iter().enumerate() {
         rows.push(question_line(index, question));
         for (number, choice) in question.choices.iter().enumerate() {
             rows.push(format!("   {}) {}", number + 1, choice_words(choice)));
@@ -248,15 +249,15 @@ pub(super) fn question_rows(request: &QuestionRequest) -> Vec<String> {
     rows
 }
 
-/// What tells how to answer the questions of `request` if they are `put_to_user` - with a
-/// warning where they are sensitive -, else that they are put to others.
-pub(super) fn how_to_answer(request: &QuestionRequest, put_to_user: bool) -> Vec<String> {
-    let id = short_id(&request.id.0);
+/// What tells how to answer the questions `asked` if they are `put_to_user` - with a warning
+/// where they are sensitive -, else that they are put to others.
+pub(super) fn how_to_answer(asked: &Asked<Questions>, put_to_user: bool) -> Vec<String> {
+    let id = short_id(&asked.id.0);
     if !put_to_user {
         return vec!["They are put to others.".to_string()];
     }
     let mut how = Vec::new();
-    if request.questions.sensitive {
+    if asked.asks.sensitive {
         how.push(
             "Sensitive: the answers go to the tool alone - but what you type is shown on this \
              terminal."

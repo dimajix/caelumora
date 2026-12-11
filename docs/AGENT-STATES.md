@@ -43,7 +43,7 @@ machine in memory, some stored with the agent's state in its channel, and some d
 | `PlanProgress` | stored, in `Course::Plan` | `Step(n)`, `Finalizing` | where the plan stands |
 | `Loop` | stored, in `Course` | `model_calls`, `activities_tried`, `step` | the loop that runs now |
 | `LoopStep` | stored, in `Loop` | `CallModel`, `Tools(ToolStep)` | the step that comes next |
-| `ToolCallStatus` | stored, per call of a `ToolStep` | `WaitingApproval`, `WaitingUser`, `Ready`, `Running`, `Finished` | where each call stands |
+| `ToolCallStatus` | stored, per call of a `ToolStep` | `WaitingApproval`, `WaitingAnswers`, `Ready`, `Running`, `Finished` | where each call stands |
 | `ActorState` | derived (`Doing::standing`) | `Idle`, `Sleeping`, `WaitingForUser`, `CarryingOutCommand`, `Planning`, `Busy`, `ExecutingTools` | where the agent stands as a whole, as it tells it |
 | `Published` | derived, in `AgentControl` | standing, thread answered in, turns under way | what the actor's synchronous methods answer from |
 
@@ -155,13 +155,13 @@ while the run is to end.
 
 | T | Trigger | Change | Tells | Effects |
 |---|---|---|---|---|
-| T1 | `start` | each stale thread (`AgentBody::stale_threads`): turn given up as `Left`, part renewed (`AgentBody::renew`); `Doing` is the turn that goes on by itself, if awake (`Doing::resuming`) | `TurnGivenUp`, withdrawals of the stale turns; `ApprovalRequested`, `QuestionRequested` again for every turn not decided; `StateChanged` where it starts, unless the end of the turn it goes on with is decided | store if stale; `Advance`. Before: `prepare_resume` has answered calls `Running` as interrupted, `Ready` as not executed, and dropped a command turn |
+| T1 | `start` | each stale thread (`AgentBody::stale_threads`): turn given up as `Left`, part renewed (`AgentBody::renew`); `Doing` is the turn that goes on by itself, if awake (`Doing::resuming`) | `TurnGivenUp`, withdrawals of the stale turns; `AskPut` again for every turn not decided; `StateChanged` where it starts, unless the end of the turn it goes on with is decided | store if stale; `Advance`. Before: `prepare_resume` has answered calls `Running` as interrupted, `Ready` as not executed, and dropped a command turn |
 | T2 | `advance`, batch held | none | none | `TakeIn` |
 | T3 | `advance`, `Life::Leaving` | every turn given up as `Left`; `asleep = false`; `ended` | `TurnGivenUp`, withdrawals, per turn | store; `Exit` |
 | T4 | `advance`, `Life::Stopping` | `ended`; every turn stays where it stands | none | store; `Exit` |
 | T5 | `advance`, nothing worked on | `Doing::Turn(Between)` for a waiting turn whose end a cancel or retry decided, asleep or not; else, awake, one that goes on by itself | `StateChanged`, unless the turn's end is decided | store; `Advance` |
 | T6 | `advance`, nothing worked on, none to take up | none | `StateChanged` if changed | `Wait{until: None}` |
-| T7 | `take(TakenIn)` with what settles a waiting turn | approval decided, questions answered or declined, or someone left (`settle_waiting`, see [Level 5](#level-5-the-calls-of-a-tool-step)) | `QuestionRequested`, `QuestionClosed`, withdrawals | store; `Advance` |
+| T7 | `take(TakenIn)` with what settles a waiting turn | approval decided, questions answered or declined, or someone left (`settle_waiting`, see [Level 5](#level-5-the-calls-of-a-tool-step)) | `AskPut`, `AskClosed`, withdrawals | store; `Advance` |
 | T8 | `take(TakenIn)` with a command not carried out | the rest of the batch held, as at `T9` | `CommandFailed` to the issuer | `TakeIn` |
 | T9 | `take(TakenIn)` with a command | command turn begun (`begin_command_turn`); `Doing::Command`; the rest of the batch held | `CommandStarted` to the issuer; `StateChanged(CarryingOutCommand)` if awake | store held; start `Step::Command`; `Await` |
 | T10 | `StepEnd::CommandDone` | output taken over and turn committed - or, failed, the turn dropped; `Doing::Nothing` | what it recorded, then `CommandExecuted` or `CommandFailed`; `StateChanged` if changed | commit staged; store; `TakeIn` |
@@ -234,7 +234,7 @@ it comes once no step of it runs.
 | T26 | `take(HeardDuringTurn)`, an activity due | heard placed for the model, if any; `CarryingOut` | `ActivityStarted`, `StateChanged(Busy)` | store; start `Step::CarryOut`; `Await` |
 | T27 | `take(HeardDuringTurn)`, no activity due | heard placed, if any; model call counted, `activities_tried` cleared; `Stepping` | none | store; start `Step::CallModel`; `Await` |
 | T30 | `StepEnd::ActivityDone` | branch replaced, if the activity brought it (`take_activity_output`); activity tried; `Between` | `ActivityFinished`, what was recorded (a compaction); `StateChanged(Planning)` | store; `Advance` |
-| T31 | `StepEnd::Answered` with calls | calls registered as the tool step (`LoopStep::Tools`); message said | `ApprovalRequested`, `QuestionRequested`, then the message; `StateChanged` | store; `Advance` |
+| T31 | `StepEnd::Answered` with calls | calls registered as the tool step (`LoopStep::Tools`); message said | `AskPut`, then the message; `StateChanged` | store; `Advance` |
 | T32 | `StepEnd::Answered` without calls, or without a message - dropped by the emit processors, or a stream that ended without one | message said, if any; the course moves on (`TurnUnderWay::answered`, [Level 4](#level-4-the-course)): a plan's next step, or `Ending::Done` | the message, `PlanStepFinished`, `PlanStepStarted` | store; `Advance` |
 | T34 | `StepEnd::Interrupted` | none: the turn stands where it stood, `Between` | `StateChanged(Planning)` for an activity a stop broke off - the agent no longer busy -, else none | store; `Advance` |
 | T35 | `StepEnd::Failed` of a model call or activity; an error in a move of the turn - taking over what a step brought, `plan`, `heard_during_turn` (a prompt, the model request), `next_call`, `collected`, `start_calls`, `end_turn` | given up as `Failed` - while calls run, held instead (`T41`) | tool message of abandoned calls, withdrawals, `TurnGivenUp`; `StateChanged` | store; `Advance` |
@@ -341,15 +341,15 @@ stateDiagram-v2
     direction TB
     [*] --> Finished: K1 refused as admitted
     [*] --> WaitingApproval: K2
-    [*] --> WaitingUser: K2
+    [*] --> WaitingAnswers: K2
     [*] --> Ready: K2
-    WaitingApproval --> WaitingUser: K3 approved, asks questions
+    WaitingApproval --> WaitingAnswers: K3 approved, asks questions
     WaitingApproval --> Ready: K3 approved
     WaitingApproval --> Finished: K4 denied or timed out
-    WaitingUser --> Ready: K5 answered
-    WaitingUser --> Finished: K6 declined
+    WaitingAnswers --> Ready: K5 answered
+    WaitingAnswers --> Finished: K6 declined
     WaitingApproval --> Finished: K7 the one asked left
-    WaitingUser --> Finished: K7 the one asked left
+    WaitingAnswers --> Finished: K7 the one asked left
     Ready --> Running: K8 T36 T39
     Ready --> Finished: K9 interrupted alone
     Running --> Finished: K10 its end taken over
@@ -357,7 +357,7 @@ stateDiagram-v2
     Running --> Finished: K12 abandoned
     Ready --> Finished: K11 resumed
     WaitingApproval --> Finished: K12 abandoned
-    WaitingUser --> Finished: K12 abandoned
+    WaitingAnswers --> Finished: K12 abandoned
     Ready --> Finished: K12 abandoned
     Finished --> [*]: T37 collected
 ```
@@ -365,11 +365,11 @@ stateDiagram-v2
 | K | Trigger | Change | Tells |
 |---|---|---|---|
 | K1 | `ToolExecutor::admit`: not offered, forbidden, denied by a rule, tool gone, invalid arguments, questions failed | answered before it runs | none |
-| K2 | `ToolExecutor::admit` | waits for approval, for answers, or ready | `ApprovalRequested`, `QuestionRequested` (`T31`) |
-| K3 | `ApprovalGranted`, taken while the turn waits (`T7`) | asks its questions, or ready | `QuestionRequested` |
-| K4 | `ApprovalDenied`, `ApprovalTimedOut` (`T7`) | result `Denied`, `TimedOut` | none |
-| K5 | `QuestionAnswered` (`T7`) | ready with the answers | `QuestionClosed` |
-| K6 | `QuestionDeclined` (`T7`) | result `Declined` | `QuestionClosed` |
+| K2 | `ToolExecutor::admit` | waits for approval, for answers, or ready | `AskPut` (`T31`) |
+| K3 | `AskDecided` approved, taken while the turn waits (`T7`) | asks its questions, or ready | `AskPut` |
+| K4 | `AskDecided` denied or timed out (`T7`) | result `Denied`, `TimedOut` | none |
+| K5 | `AskAnswered` with responses (`T7`) | ready with the answers | `AskClosed` |
+| K6 | `AskAnswered` declined (`T7`) | result `Declined` | `AskClosed` |
 | K7 | `ParticipantLeft` of the last who could answer (`T7`) | result `NotExecuted`, unanswered | withdrawal |
 | K8 | `start_calls` | `Running` since now, stored before the step starts | none |
 | K9 | `InterruptCall` signal for a call still to run | result `NotExecuted` (`ToolStep::skip`) | none |

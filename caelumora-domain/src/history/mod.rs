@@ -217,12 +217,11 @@ impl Chain<Recorded> {
             | HistoryEntry::ResponseRequested { .. }
             | HistoryEntry::CommandRequested { .. }
             | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::ApprovalRequested { .. }
-            | HistoryEntry::ApprovalAnswered { .. }
-            | HistoryEntry::ApprovalDecided { .. }
-            | HistoryEntry::ApprovalRequestWithdrawn { .. }
-            | HistoryEntry::QuestionRequested { .. }
-            | HistoryEntry::QuestionClosed { .. } => true,
+            | HistoryEntry::AskPut { .. }
+            | HistoryEntry::AskAnswered { .. }
+            | HistoryEntry::AskDecided { .. }
+            | HistoryEntry::AskWithdrawn { .. }
+            | HistoryEntry::AskClosed { .. } => true,
         };
         if applies {
             self.push_with(recorded, digest::history_chain);

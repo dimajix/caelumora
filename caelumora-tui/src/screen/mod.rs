@@ -15,7 +15,7 @@ pub(crate) use full::FullScreen;
 pub(crate) use line::LineScreen;
 
 use crate::activity::{Activity, PlaceId};
-use crate::asking::Asked;
+use crate::asking::Posed;
 use crate::printed::Printed;
 use crate::typeable::Typeable;
 use async_trait::async_trait;
@@ -32,9 +32,9 @@ pub(crate) trait Screen: Send {
     /// 615).
     fn show_activity(&mut self, activity: &Activity);
 
-    /// Shows what is asked of the user now, `asked` - as waiting only, where it is put aside
+    /// Shows what is asked of the user now, `posed` - as waiting only, where it is put aside
     /// (issue 571).
-    fn ask(&mut self, asked: Option<&Asked>);
+    fn ask(&mut self, posed: Option<&Posed>);
 
     /// Takes what the user can type now, `typeable`, to complete what they type from (issue 579).
     fn offer(&mut self, typeable: Arc<Typeable>);

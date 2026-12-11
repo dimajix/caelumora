@@ -1,7 +1,8 @@
 //! The approval of tool calls: who is asked and how their answers decide (`Approver`,
-//! `ApprovalStrategy`), and a request with its answers and how it stands (`ApprovalRequest`,
-//! `ApprovalVerdict`, `ApprovalDecision`, `ApprovalStatus`). The standing decisions on calls - the
-//! rules - are `rule`'s, the reading of a command line for them `shell`'s.
+//! `ApprovalStrategy`), what an approval asks (`Approval`, put to people as an `Ask` of
+//! `crate::ask`), and the answers to it and how it stands (`ApprovalVerdict`, `ApprovalDecision`,
+//! `ApprovalStatus`). The standing decisions on calls - the rules - are `rule`'s, the reading of a
+//! command line for them `shell`'s.
 
 mod rule;
 mod shell;
@@ -14,9 +15,7 @@ pub use rule::{
 
 use crate::actor::ActorId;
 use crate::agent::AgentId;
-use crate::channel::{ChannelId, ThreadId};
-use crate::session::SessionId;
-use crate::tool::ToolCall;
+use crate::ask::AskId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -37,8 +36,6 @@ impl Approver {
         Self { id: ApproverId::new(), strategy }
     }
 }
-
-define_id!(ApprovalId);
 
 /// How an approver decides by the answers of those who may approve (`decide`).
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -104,34 +101,24 @@ impl ApprovalStrategy {
     }
 }
 
-/// A tool call an agent waits for, as it is put to those who may approve it: where and by whom it
-/// was made, and the call itself, with how its tool describes it (`ToolCall::description`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ApprovalRequest {
-    pub id: ApprovalId,
-    pub session_id: SessionId,
-    pub channel_id: ChannelId,
-    /// The thread of the turn whose call waits for it (issue 595).
-    pub thread_id: ThreadId,
-    pub agent_id: AgentId,
-    pub tool_call: ToolCall,
-    /// Whether a rule of a place asked for this very call to be decided by
-    /// a person (issue 13): no rule of a person answers it.
+/// What an approval asks of people (`Ask::Approval`): whether a call may run. `explicit` if a
+/// rule of a place asked for this very call to be decided by a person - no rule of a person answers
+/// it -; `suggested`, what other calls are like this one, as its tool says - the matcher a rule
+/// derived from it is offered with -, `None` where no rule a person could keep can be derived
+/// (issue 400).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Approval {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub explicit: bool,
-    /// What other calls are like this one, as its tool says (issue 13): the
-    /// matcher a rule derived from it is offered with. `None` for a request
-    /// asked before there were any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested: Option<ToolMatcher>,
 }
 
-/// The approver's decision on the approval `id` of the call of agent `agent_id` (issue 567: a
-/// user's answer is `ActorEvent::ApprovalAnswered`, which names the request alone) - which
-/// `agent_id` routes to the agent that asked.
+/// The approver's decision on the approval `id` of the call of agent `agent_id` - which `agent_id`
+/// routes to the agent that asked.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApprovalVerdict {
-    pub id: ApprovalId,
+    pub id: AskId,
     pub agent_id: AgentId,
     /// Who decided (issue 419): those whose answers made the decision, as the approver counted
     /// them, empty where nobody's did: it timed out, or nobody may approve.
@@ -140,9 +127,9 @@ pub struct ApprovalVerdict {
 }
 
 impl ApprovalVerdict {
-    /// A decision on the request `id` of agent `agent_id`, before the approver says whose answers
+    /// A decision on the approval `id` of agent `agent_id`, before the approver says whose answers
     /// made it.
-    pub fn new(id: ApprovalId, agent_id: AgentId) -> Self {
+    pub fn new(id: AskId, agent_id: AgentId) -> Self {
         Self { id, agent_id, decisions: Vec::new() }
     }
 }
@@ -168,35 +155,6 @@ pub enum ApprovalStatus {
     Approved,
     Denied,
     Timeout,
-}
-
-/// Approval requests for the tests of this crate and of others.
-#[cfg(any(test, feature = "test-support"))]
-pub mod testing {
-    use super::*;
-    use crate::tool::testing::make_tool_call;
-
-    /// What agent `agent_id` asks to be approved in channel `channel_id` of session `session_id`:
-    /// a call of `test_tool`, described so, without a matcher suggested.
-    pub fn make_approval_request(
-        session_id: SessionId,
-        channel_id: ChannelId,
-        agent_id: AgentId,
-    ) -> ApprovalRequest {
-        ApprovalRequest {
-            id: ApprovalId::new(),
-            session_id,
-            channel_id,
-            thread_id: ThreadId::line(channel_id),
-            agent_id,
-            tool_call: ToolCall {
-                description: Some("call test_tool".to_string()),
-                ..make_tool_call("test_tool")
-            },
-            explicit: false,
-            suggested: None,
-        }
-    }
 }
 
 #[cfg(test)]

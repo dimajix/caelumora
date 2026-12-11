@@ -17,8 +17,9 @@ use caelumora_domain::actor::{
 };
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::approval::{
-    ApprovalDecision, ApprovalId, ApprovalRequest, ApprovalRule, ApprovalRuleId, RuleDecision,
+    Approval, ApprovalDecision, ApprovalRule, ApprovalRuleId, RuleDecision,
 };
+use caelumora_domain::ask::{Answer, Ask, AskId, Asked};
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::command::{addressed, CommandDescription, CommandVisibility};
 use caelumora_domain::confidentiality::Classification;
@@ -26,7 +27,7 @@ use caelumora_domain::content::ContentId;
 use caelumora_domain::history::Takes;
 use caelumora_domain::mention::{handle_of, is_group_handle};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::question::{QuestionError, QuestionId, QuestionRequest, Response};
+use caelumora_domain::question::{QuestionError, Questions, Response};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Waiting;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
@@ -79,12 +80,12 @@ pub struct UserActor {
     /// are forgotten as the answer is sent, so that they are not offered again until they close,
     /// and come back only where an agent asks them anew (issue 580). Each with the thread it was
     /// asked in (issue 602), where it is answered: its context is that thread's.
-    open_questions: sync::Mutex<Vec<(QuestionRequest, ThreadId)>>,
+    open_questions: sync::Mutex<Vec<(Asked<Questions>, ThreadId)>>,
     /// The approvals the approver asked of the users (issue 594), until they end - decided,
     /// withdrawn -, each with the thread it was asked in and whether this user answered it
     /// (`OpenApproval`). Asked anew - by an agent that resumed its turn, or of the user as they
     /// joined (issue 603) -, one is kept once.
-    open_approvals: sync::Mutex<HashMap<ApprovalId, OpenApproval>>,
+    open_approvals: sync::Mutex<HashMap<AskId, OpenApproval>>,
 }
 
 /// An approval asked of the users that is open (issues 594, 603), as a user's actor keeps it: the
@@ -230,20 +231,20 @@ impl UserActor {
 
     /// The questions put to this user that are open, forgotten, each with the agent that asked
     /// and the thread it was asked in: a message declines them all, each in its thread.
-    fn take_open_questions(&self) -> Vec<(QuestionId, AgentId, ThreadId)> {
+    fn take_open_questions(&self) -> Vec<(AskId, AgentId, ThreadId)> {
         let mut open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
         let (asked, others): (Vec<_>, Vec<_>) =
-            open.drain(..).partition(|(request, _)| request.questions.is_asked(self.id()));
+            open.drain(..).partition(|(asked, _)| asked.asks.is_asked(self.id()));
         *open = others;
-        asked.into_iter().map(|(request, thread)| (request.id, request.agent_id, thread)).collect()
+        asked.into_iter().map(|(asked, thread)| (asked.id, asked.agent_id, thread)).collect()
     }
 
     /// The open questions put to this user that they have not answered or declined yet, the oldest
     /// first: what they may answer, and what a message of theirs declines.
-    pub fn questions_to_answer(&self) -> Vec<QuestionRequest> {
+    pub fn questions_to_answer(&self) -> Vec<Asked<Questions>> {
         let open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-        let asked = open.iter().map(|(request, _)| request);
-        asked.filter(|request| request.questions.is_asked(self.id())).cloned().collect()
+        let asked = open.iter().map(|(asked, _)| asked);
+        asked.filter(|asked| asked.asks.is_asked(self.id())).cloned().collect()
     }
 
     /// What waits for this user in the channel (issue 594): the approvals asked of the users that
@@ -254,12 +255,12 @@ impl UserActor {
         let approvals = open.values().filter(|approval| !approval.answered).count();
         drop(open);
         let open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-        let questions = open.iter().filter(|(request, _)| request.questions.is_asked(self.id()));
+        let questions = open.iter().filter(|(asked, _)| asked.asks.is_asked(self.id()));
         Waiting { approvals, questions: questions.count() }
     }
 
     /// Forgets the approval `id` (issue 594): it ended.
-    fn close_approval(&self, id: ApprovalId) {
+    fn close_approval(&self, id: AskId) {
         self.open_approvals.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
     }
 
@@ -291,32 +292,33 @@ impl UserActor {
     /// error if the channel is gone.
     pub async fn answer_questions(
         &self,
-        id: QuestionId,
+        id: AskId,
         responses: Option<Vec<Response>>,
     ) -> Result<SpanId> {
         self.channel_loop()?;
         let refused =
             |reason| ChannelError::Question { question: id, channel: self.channel_id, reason };
-        let (request, thread) = {
+        let (asked, thread) = {
             let mut open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
             let at = open
                 .iter()
-                .position(|(request, _)| request.id == id)
+                .position(|(asked, _)| asked.id == id)
                 .ok_or_else(|| refused(QuestionError::NotOpen))?;
-            let (request, _) = &open[at];
-            if !request.questions.is_asked(self.id()) {
+            let questions = &open[at].0.asks;
+            if !questions.is_asked(self.id()) {
                 return Err(refused(QuestionError::NotAsked).into());
             }
             if let Some(responses) = &responses {
-                request.questions.check_responses(responses).map_err(refused)?;
+                questions.check_responses(responses).map_err(refused)?;
             }
             open.remove(at)
         };
-        let agent_id = request.agent_id;
-        let event = match responses {
-            Some(responses) => ActorEvent::QuestionAnswered { id, agent_id, responses },
-            None => ActorEvent::QuestionDeclined { id, agent_id },
+        let agent_id = asked.agent_id;
+        let answer = match responses {
+            Some(responses) => Answer::Responses { agent_id, responses },
+            None => Answer::Declined { agent_id },
         };
+        let event = ActorEvent::AskAnswered { id, answer };
         let span_id = SpanId::new();
         self.send(self.envelope(event, span_id, thread)).await?;
         Ok(span_id)
@@ -372,7 +374,8 @@ impl UserActor {
         // turn, the message is answered by itself (issue 258).
         let span_id = SpanId::new();
         for (id, agent_id, asked_in) in self.take_open_questions() {
-            let declined = ActorEvent::QuestionDeclined { id, agent_id };
+            let answer = Answer::Declined { agent_id };
+            let declined = ActorEvent::AskAnswered { id, answer };
             self.send(self.envelope(declined, span_id, asked_in)).await?;
         }
         self.send(self.envelope(ActorEvent::WakeupRequested, span_id, thread)).await?;
@@ -648,11 +651,12 @@ impl UserActor {
     ///
     /// # Errors
     /// An error if the channel is gone.
-    pub async fn send_approval(&self, id: ApprovalId, approved: bool) -> Result<SpanId> {
+    pub async fn send_approval(&self, id: AskId, approved: bool) -> Result<SpanId> {
         self.channel_loop()?;
         let decision = self.decision(None);
         let span_id = SpanId::new();
-        let answer = ActorEvent::ApprovalAnswered { id, approved, decision };
+        let answer =
+            ActorEvent::AskAnswered { id, answer: Answer::Approval { approved, decision } };
         let thread = {
             let open = self.open_approvals.lock().unwrap_or_else(PoisonError::into_inner);
             open.get(&id).map(|approval| approval.thread)
@@ -667,7 +671,7 @@ impl UserActor {
         ApprovalDecision { by: self.id(), name: self.name().to_string(), by_rule, at: Utc::now() }
     }
 
-    /// The answer the user's rules give to `request`, which `envelope`
+    /// The answer the user's rules give to the approval `asked`, which `envelope`
     /// carries (issue 13), as an envelope of this user's - the way a click
     /// would be sent, carrying the rule. `None` if the approver did not ask,
     /// a rule of a place asked for the user's own decision (`explicit`), no
@@ -679,18 +683,21 @@ impl UserActor {
     async fn answer_by_rule(
         &self,
         envelope: &Envelope,
-        request: &ApprovalRequest,
+        asked: &Asked<Approval>,
     ) -> Option<Envelope> {
-        if request.explicit || !matches!(envelope.context.sender_id, ActorId::Approver(_)) {
+        if asked.asks.explicit {
+            return None;
+        }
+        if !matches!(envelope.context.sender_id, ActorId::Approver(_)) {
             return None;
         }
         let (rule_id, decision) = {
             let profile = self.user.profile();
             let (rule, decision) = ApprovalRule::decide(
                 profile.approval_rules(),
-                &request.tool_call,
-                request.session_id,
-                request.channel_id,
+                &asked.tool_call,
+                asked.session_id,
+                asked.channel_id,
                 Utc::now(),
             )?;
             (rule.id, decision)
@@ -698,10 +705,10 @@ impl UserActor {
         if decision == RuleDecision::Ask {
             return None;
         }
-        let agent = match self.participant_runtime.agent_attributes(request.agent_id).await {
+        let agent = match self.participant_runtime.agent_attributes(asked.agent_id).await {
             Ok(attributes) => attributes,
             Err(e) => {
-                warn!("UserActor {} cannot read agent {}: {}", self.id(), request.agent_id, e);
+                warn!("UserActor {} cannot read agent {}: {}", self.id(), asked.agent_id, e);
                 return None;
             }
         };
@@ -710,13 +717,14 @@ impl UserActor {
             .may::<Agent>(&self.security_context(), Verb::Custom(&APPROVE), &agent)
             .await
         {
-            debug!(rule = %rule_id, "UserActor {} may not approve the calls of agent {}; its rule does not answer", self.id(), request.agent_id);
+            debug!(rule = %rule_id, "UserActor {} may not approve the calls of agent {}; its rule does not answer", self.id(), asked.agent_id);
             return None;
         }
         let approved = decision == RuleDecision::Allow;
-        info!(rule = %rule_id, approved, "UserActor {} answers approval {} by a rule", self.id(), request.id);
+        info!(rule = %rule_id, approved, "UserActor {} answers approval {} by a rule", self.id(), asked.id);
         let decision = self.decision(Some(rule_id));
-        let answer = ActorEvent::ApprovalAnswered { id: request.id, approved, decision };
+        let answer = Answer::Approval { approved, decision };
+        let answer = ActorEvent::AskAnswered { id: asked.id, answer };
         Some(self.envelope(answer, envelope.context.span_id, envelope.context.thread_id))
     }
 
@@ -899,13 +907,13 @@ impl UserActor {
         let Some(event) = maybe_event else { return true };
         debug!("UserActor {} received {}", self.id(), event.describe());
         let answer = match &event.event {
-            ActorEvent::ApprovalRequested { request, .. } => {
+            ActorEvent::AskPut { ask: Ask::Approval(asked), .. } => {
                 let answered = matches!(event.context.sender_id, ActorId::Approver(_))
                     && self
                         .open_approvals
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .entry(request.id)
+                        .entry(asked.id)
                         .or_insert(OpenApproval {
                             thread: event.context.thread_id,
                             answered: false,
@@ -914,32 +922,31 @@ impl UserActor {
                 if answered {
                     None
                 } else {
-                    self.answer_by_rule(&event, request).await
+                    self.answer_by_rule(&event, asked).await
                 }
             }
-            ActorEvent::ApprovalGranted(verdict)
-            | ActorEvent::ApprovalDenied(verdict)
-            | ActorEvent::ApprovalTimedOut(verdict) => {
+            ActorEvent::AskDecided { verdict, .. } => {
                 self.close_approval(verdict.id);
                 None
             }
-            ActorEvent::ApprovalRequestWithdrawn { id } => {
-                self.close_approval(*id);
-                None
-            }
-            ActorEvent::QuestionRequested(request) => {
+            ActorEvent::AskPut { ask: Ask::Questions(asked), .. } => {
                 // Asked anew by an agent that resumed its turn: kept where it was first asked.
-                let asked = (request.clone(), event.context.thread_id);
+                let open_one = (asked.clone(), event.context.thread_id);
                 let mut open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-                match open.iter_mut().find(|(open, _)| open.id == request.id) {
-                    Some(known) => *known = asked,
-                    None => open.push(asked),
+                match open.iter_mut().find(|(open, _)| open.id == asked.id) {
+                    Some(known) => *known = open_one,
+                    None => open.push(open_one),
                 }
                 None
             }
-            ActorEvent::QuestionClosed { id, .. } => {
+            ActorEvent::AskClosed { id, .. } => {
+                // An approval is ended by the approver alone, which decides it; questions by their
+                // agent.
+                if matches!(event.context.sender_id, ActorId::Approver(_)) {
+                    self.close_approval(*id);
+                }
                 let mut open = self.open_questions.lock().unwrap_or_else(PoisonError::into_inner);
-                open.retain(|(request, _)| request.id != *id);
+                open.retain(|(asked, _)| asked.id != *id);
                 None
             }
             _ => None,
@@ -966,7 +973,7 @@ impl UserActor {
     /// ends (issue 79).
     async fn forward(&self, envelope: Envelope, tx: &dyn EventSender) -> bool {
         debug!(span_id = %envelope.context.span_id, "UserActor {} sends {}", self.id(), envelope.event.kind());
-        if let ActorEvent::ApprovalAnswered { id, .. } = &envelope.event {
+        if let ActorEvent::AskAnswered { id, answer: Answer::Approval { .. } } = &envelope.event {
             let mut open = self.open_approvals.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(approval) = open.get_mut(id) {
                 approval.answered = true;
@@ -976,7 +983,7 @@ impl UserActor {
             envelope.event,
             ActorEvent::WakeupRequested
                 | ActorEvent::NudgeRequested { .. }
-                | ActorEvent::QuestionAnswered { .. }
+                | ActorEvent::AskAnswered { answer: Answer::Responses { .. }, .. }
         ) {
             self.show(Shown::Envelope(envelope.clone()));
         }
@@ -1145,9 +1152,10 @@ mod tests {
     use crate::session::testing::test_kernel;
     use crate::transport::memory::{InMemoryEventReceiver, InMemoryEventSender};
     use caelumora_domain::actor::{EventContext, Rejection};
+    use caelumora_domain::approval::ApprovalStatus;
+    use caelumora_domain::ask::testing::make_question_ask;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::event::GlobalEvent;
-    use caelumora_domain::question::testing::make_question_request;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
@@ -1279,7 +1287,7 @@ mod tests {
         channel_inbox.recv().await.expect("forwarded");
         assert_eq!(
             following.try_recv().ok().flatten().map(|e| e.event.kind()),
-            Some("ApprovalAnswered"),
+            Some("AskAnswered"),
             "everything it sends"
         );
 
@@ -1343,12 +1351,12 @@ mod tests {
     }
 
     /// A question of an agent, put to `addressee`, as the agent's actor routes it.
-    fn asked_of(addressee: ActorId) -> (QuestionRequest, Envelope) {
-        let request =
-            make_question_request(SessionId::new(), ChannelId::new(), AgentId::new(), addressee);
-        let mut envelope = envelope_from(ActorId::Agent(request.agent_id));
-        envelope.event = ActorEvent::QuestionRequested(request.clone());
-        (request, envelope)
+    fn asked_of(addressee: ActorId) -> (Asked<Questions>, Envelope) {
+        let asked =
+            make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), addressee);
+        let mut envelope = envelope_from(ActorId::Agent(asked.agent_id));
+        envelope.event = ActorEvent::AskPut { ask: Ask::Questions(asked.clone()), to: None };
+        (asked, envelope)
     }
 
     /// Issue 602: questions are answered in the thread they were asked in, whose context they are
@@ -1386,7 +1394,13 @@ mod tests {
         assert!(!actor.handle_actor_envelope(Some(asked_there(asked)), &nowhere()).await);
         actor.send_message(None, Some("rather not".to_string()), None, Vec::new()).await.unwrap();
         let declined = channel_inbox.recv().await.expect("the decline");
-        assert!(matches!(declined.event, ActorEvent::QuestionDeclined { .. }), "declined first");
+        assert!(
+            matches!(
+                declined.event,
+                ActorEvent::AskAnswered { answer: Answer::Declined { .. }, .. }
+            ),
+            "declined first"
+        );
         assert_eq!(declined.context.thread_id, thread, "where they were asked");
         let said = channel_inbox.recv().await.expect("the wakeup");
         assert_ne!(said.context.thread_id, thread, "the message where it is said, the line");
@@ -1405,13 +1419,13 @@ mod tests {
         for envelope in [asked_first.clone(), asked_of_another, asked_second, asked_first] {
             assert!(!actor.handle_actor_envelope(Some(envelope), &nowhere()).await);
         }
-        let ids = |actor: &UserActor| -> Vec<QuestionId> {
-            actor.questions_to_answer().iter().map(|request| request.id).collect()
+        let ids = |actor: &UserActor| -> Vec<AskId> {
+            actor.questions_to_answer().iter().map(|asked| asked.id).collect()
         };
         assert_eq!(ids(&actor), [first.id, second.id], "put to the user, the first asked first");
 
         let mut closed = envelope_from(ActorId::Agent(first.agent_id));
-        closed.event = ActorEvent::QuestionClosed { id: first.id, shown_to: None };
+        closed.event = ActorEvent::AskClosed { id: first.id, shown_to: None };
         assert!(!actor.handle_actor_envelope(Some(closed), &nowhere()).await);
         assert_eq!(ids(&actor), [second.id], "until it closes");
     }
@@ -1422,12 +1436,12 @@ mod tests {
     #[tokio::test]
     async fn questions_answered_are_to_answer_no_more_until_asked_anew() {
         let (actor, _channel) = user_actor().await;
-        let (request, asked) = asked_of(actor.id());
+        let (questions, asked) = asked_of(actor.id());
         assert!(!actor.handle_actor_envelope(Some(asked.clone()), &nowhere()).await);
         let responses = vec![Response::Text { text: "Kaya".to_string() }];
-        actor.answer_questions(request.id, Some(responses.clone())).await.expect("answered");
+        actor.answer_questions(questions.id, Some(responses.clone())).await.expect("answered");
         assert!(actor.questions_to_answer().is_empty(), "answered");
-        let again = actor.answer_questions(request.id, Some(responses)).await;
+        let again = actor.answer_questions(questions.id, Some(responses)).await;
         assert!(
             matches!(
                 again.expect_err("answered once").downcast_ref::<ChannelError>(),
@@ -1438,7 +1452,7 @@ mod tests {
 
         let mut rejected = envelope_from(ActorId::System);
         rejected.event = ActorEvent::EventRejected {
-            rejected: "QuestionAnswered".to_string(),
+            rejected: "AskAnswered".to_string(),
             message: None,
             reason: Rejection::Forbidden,
         };
@@ -1446,8 +1460,8 @@ mod tests {
         assert!(actor.questions_to_answer().is_empty(), "not given back by a rejection");
 
         assert!(!actor.handle_actor_envelope(Some(asked), &nowhere()).await);
-        let ids: Vec<QuestionId> = actor.questions_to_answer().iter().map(|q| q.id).collect();
-        assert_eq!(ids, [request.id], "asked anew");
+        let ids: Vec<AskId> = actor.questions_to_answer().iter().map(|q| q.id).collect();
+        assert_eq!(ids, [questions.id], "asked anew");
     }
 
     /// Issue 594: what waits for the user - the approvals the approver asks until they end or the
@@ -1457,8 +1471,8 @@ mod tests {
     /// another.
     #[tokio::test]
     async fn what_waits_for_the_user_is_announced_as_it_changes() {
-        use caelumora_domain::approval::testing::make_approval_request;
         use caelumora_domain::approval::{ApprovalVerdict, ApproverId};
+        use caelumora_domain::ask::testing::make_approval_ask;
         use caelumora_domain::channel::{Channel, WAITING_CHANGED};
         let kernel = test_kernel();
         let mut announced = kernel.event_bus().subscribe_all();
@@ -1495,11 +1509,11 @@ mod tests {
         let approver = ActorId::Approver(ApproverId::new());
         let from = |sender, event| Envelope { event, ..envelope_from(sender) };
         let agent = AgentId::new();
-        let asking = |request: &ApprovalRequest| {
-            from(approver, ActorEvent::ApprovalRequested { request: request.clone(), to: None })
+        let asking = |approval: &Asked<Approval>| {
+            from(approver, ActorEvent::AskPut { ask: Ask::Approval(approval.clone()), to: None })
         };
-        let request = make_approval_request(SessionId::new(), ChannelId::new(), agent);
-        let asked = asking(&request);
+        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), agent);
+        let asked = asking(&approval);
         let waits = |approvals, questions| Waiting { approvals, questions };
 
         inbox.send(asked.clone()).await.unwrap();
@@ -1513,26 +1527,29 @@ mod tests {
         next_waiting().await;
         assert_eq!(actor.waiting(), waits(1, 1), "asked anew, and put to another: unchanged");
 
-        actor.send_approval(request.id, true).await.unwrap();
+        actor.send_approval(approval.id, true).await.unwrap();
         next_waiting().await;
         assert_eq!(actor.waiting(), waits(0, 1), "answered by the user");
         inbox.send(asked).await.unwrap();
-        let decided = make_approval_request(SessionId::new(), ChannelId::new(), agent);
+        let decided = make_approval_ask(SessionId::new(), ChannelId::new(), agent);
         inbox.send(asking(&decided)).await.unwrap();
         next_waiting().await;
-        let verdict = ActorEvent::ApprovalGranted(ApprovalVerdict::new(decided.id, agent));
+        let verdict = ActorEvent::AskDecided {
+            verdict: ApprovalVerdict::new(decided.id, agent),
+            status: ApprovalStatus::Approved,
+        };
         inbox.send(from(approver, verdict)).await.unwrap();
         next_waiting().await;
         assert_eq!(actor.waiting(), waits(0, 1), "decided");
-        let closed = ActorEvent::QuestionClosed { id: questions.id, shown_to: None };
+        let closed = ActorEvent::AskClosed { id: questions.id, shown_to: None };
         inbox.send(from(ActorId::Agent(agent), closed)).await.unwrap();
         next_waiting().await;
         assert_eq!(actor.waiting(), waits(0, 0), "the questions closed");
 
-        let withdrawn = make_approval_request(SessionId::new(), ChannelId::new(), agent);
+        let withdrawn = make_approval_ask(SessionId::new(), ChannelId::new(), agent);
         inbox.send(asking(&withdrawn)).await.unwrap();
         next_waiting().await;
-        let withdrawal = ActorEvent::ApprovalRequestWithdrawn { id: withdrawn.id };
+        let withdrawal = ActorEvent::AskClosed { id: withdrawn.id, shown_to: None };
         inbox.send(from(approver, withdrawal)).await.unwrap();
         next_waiting().await;
         assert_eq!(actor.waiting(), waits(0, 0), "withdrawn");
@@ -1555,12 +1572,34 @@ mod tests {
         running.await.unwrap().unwrap();
     }
 
+    /// Issue 648: an approval stops waiting for the user once the approver, which decides it,
+    /// closes it - not as its agent sends a closing, which only questions are ended by.
+    #[tokio::test]
+    async fn an_approval_is_ended_by_the_approver_not_by_its_agent() {
+        use caelumora_domain::approval::ApproverId;
+        use caelumora_domain::ask::testing::make_approval_ask;
+        let (actor, _channel) = user_actor().await;
+        let approver = ActorId::Approver(ApproverId::new());
+        let from = |sender, event| Some(Envelope { event, ..envelope_from(sender) });
+        let ask = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
+        let agent = ActorId::Agent(ask.agent_id);
+        let closing = || ActorEvent::AskClosed { id: ask.id, shown_to: None };
+        let put = ActorEvent::AskPut { ask: Ask::Approval(ask.clone()), to: None };
+
+        actor.handle_actor_envelope(from(approver, put), &nowhere()).await;
+        assert_eq!(actor.waiting().approvals, 1, "asked");
+        actor.handle_actor_envelope(from(agent, closing()), &nowhere()).await;
+        assert_eq!(actor.waiting().approvals, 1, "not ended by its agent");
+        actor.handle_actor_envelope(from(approver, closing()), &nowhere()).await;
+        assert_eq!(actor.waiting().approvals, 0, "ended by the approver");
+    }
+
     /// Issue 603: the user answers an approval in the thread it was asked in, as their actor keeps
     /// it, and one it does not know in the line.
     #[tokio::test]
     async fn an_approval_is_answered_where_it_was_asked() {
-        use caelumora_domain::approval::testing::make_approval_request;
         use caelumora_domain::approval::ApproverId;
+        use caelumora_domain::ask::testing::make_approval_ask;
         let (actor, _channel) = user_actor().await;
         let actor = Arc::new(actor);
         let (_inbox, rx) = mpsc::channel(1);
@@ -1577,16 +1616,16 @@ mod tests {
             }
         });
         let thread = ThreadId::new();
-        let request = make_approval_request(SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
         let mut asked = envelope_from(ActorId::Approver(ApproverId::new()));
-        asked.event = ActorEvent::ApprovalRequested { request: request.clone(), to: None };
+        asked.event = ActorEvent::AskPut { ask: Ask::Approval(approval.clone()), to: None };
         asked.context.thread_id = thread;
         assert!(!actor.handle_actor_envelope(Some(asked), &nowhere()).await);
 
-        actor.send_approval(request.id, true).await.unwrap();
+        actor.send_approval(approval.id, true).await.unwrap();
         let answer = channel_inbox.recv().await.expect("the answer");
         assert_eq!(answer.context.thread_id, thread, "where it was asked");
-        actor.send_approval(ApprovalId::new(), true).await.unwrap();
+        actor.send_approval(AskId::new(), true).await.unwrap();
         let unknown = channel_inbox.recv().await.expect("the answer");
         assert_eq!(unknown.context.thread_id, ThreadId::line(actor.channel_id), "in the line");
         actor.stop();
@@ -1598,8 +1637,8 @@ mod tests {
     #[tokio::test]
     async fn an_approval_a_rule_answers_waits_for_nobody_and_is_answered_once() {
         use caelumora_domain::agent::testing::make_personality;
-        use caelumora_domain::approval::testing::make_approval_request;
         use caelumora_domain::approval::{ApproverId, Reach, ToolMatcher};
+        use caelumora_domain::ask::testing::make_approval_ask;
         use caelumora_domain::channel::{Channel, WAITING_CHANGED};
         use caelumora_store::testing::stored_agent;
         let kernel = test_kernel();
@@ -1634,9 +1673,9 @@ mod tests {
                     .await
             }
         });
-        let request = make_approval_request(SessionId::new(), ChannelId::new(), theirs.id);
+        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), theirs.id);
         let asked = Envelope {
-            event: ActorEvent::ApprovalRequested { request: request.clone(), to: None },
+            event: ActorEvent::AskPut { ask: Ask::Approval(approval.clone()), to: None },
             ..envelope_from(ActorId::Approver(ApproverId::new()))
         };
 
@@ -1645,7 +1684,8 @@ mod tests {
         assert!(
             matches!(
                 answer.map(|a| a.event),
-                Some(ActorEvent::ApprovalAnswered { id, .. }) if id == request.id
+                Some(ActorEvent::AskAnswered { id, answer: Answer::Approval { .. } })
+                    if id == approval.id
             ),
             "answered by the rule"
         );

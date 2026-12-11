@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response, Sse};
 use axum::{extract::State, http::StatusCode};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
+use caelumora_domain::ask::AskId;
 use caelumora_domain::channel::{moderation_components, ChannelId, ThreadId, ThreadOrigin};
 use caelumora_domain::command::{CommandDescription, CommandVisibility};
 use caelumora_domain::confidentiality::{Classification, LabelCauses};
@@ -20,7 +21,6 @@ use caelumora_domain::context::{ContextItem, KnowledgeRef, KnowledgeSource};
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
 use caelumora_domain::query::Filter;
-use caelumora_domain::question::QuestionId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::value::name::Name;
@@ -345,7 +345,7 @@ impl ChannelFollower {
             .snapshot(
                 Detail::PARTICIPANTS
                     | Detail::USAGE
-                    | Detail::APPROVALS
+                    | Detail::ASKS
                     | Detail::BRIEFING
                     | Detail::UNREAD
                     | Detail::THREADS,
@@ -1001,7 +1001,7 @@ pub(super) async fn send_approval(
 /// or declines them: exactly one of `responses` and `declined: true`.
 pub(super) async fn answer_questions(
     State(state): State<Arc<AppState>>,
-    Path((session_id, channel_id, question_id)): Path<(SessionId, ChannelId, QuestionId)>,
+    Path((session_id, channel_id, question_id)): Path<(SessionId, ChannelId, AskId)>,
     user: AuthenticatedUser,
     Json(payload): Json<AnswerQuestionsRequest>,
 ) -> Result<StatusCode, ApiError> {
@@ -1646,7 +1646,8 @@ mod tests {
     /// one is asked for alone and where the channels are listed, also with their session.
     #[tokio::test]
     async fn a_channel_gives_a_user_what_waits_for_them_there() {
-        use caelumora_domain::question::testing::make_question_request;
+        use caelumora_domain::ask::testing::make_question_ask;
+        use caelumora_domain::ask::Ask;
         let state = state();
         let api = api(Arc::clone(&state), &[]);
         let cookie = login(&api, "alice").await;
@@ -1657,10 +1658,10 @@ mod tests {
         let channel = session.channel(channel_id).expect("the channel runs");
         let actor = channel.user_actor(alice).expect("her actor runs");
         let alice_id = ActorId::User(alice);
-        let asked = make_question_request(session_id, channel_id, AgentId::new(), alice_id);
+        let asked = make_question_ask(session_id, channel_id, AgentId::new(), alice_id);
         let sender = ActorId::Agent(asked.agent_id);
         let context = EventContext { sender_id: sender, ..channel.event_context() };
-        let event = ActorEvent::QuestionRequested(asked);
+        let event = ActorEvent::AskPut { ask: Ask::Questions(asked), to: None };
         actor.take_in_as_routed(Envelope::new(context, event)).await;
 
         let channels = format!("/sessions/{}/channels", session_id.0);

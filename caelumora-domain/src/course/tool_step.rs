@@ -9,11 +9,12 @@
 //! agent admits it (`ToolExecutor::admit`), which gives the step each call in the status admitted.
 
 use crate::actor::{ActorEvent, ActorId};
-use crate::approval::{ApprovalDecision, ApprovalId, ApprovalStatus};
+use crate::approval::{ApprovalDecision, ApprovalStatus};
+use crate::ask::AskId;
 use crate::confidentiality::Classification;
 use crate::context::KnowledgeRef;
 use crate::message::{Message, MessageId};
-use crate::question::{GivenAnswers, QuestionError, QuestionId, Response};
+use crate::question::{GivenAnswers, QuestionError, Response};
 use crate::tool::{ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolResultStatus};
 use crate::transcript::TranscriptEntry;
 use crate::turn::GivenUpReason;
@@ -148,7 +149,7 @@ impl ToolStep {
     /// that approval.
     pub fn decide(
         &mut self,
-        id: ApprovalId,
+        id: AskId,
         decision: ApprovalStatus,
         decided_by: Vec<ApprovalDecision>,
         unrun: &UnrunResults,
@@ -158,10 +159,10 @@ impl ToolStep {
             return None;
         };
         let questions = questions.take();
-        call.approval = decided_by;
+        call.decisions = decided_by;
         match (decision, questions) {
             (ApprovalStatus::Approved, Some(questions)) => {
-                call.status = ToolCallStatus::WaitingUser { id: QuestionId::new(), questions };
+                call.status = ToolCallStatus::WaitingAnswers { id: AskId::new(), questions };
             }
             (ApprovalStatus::Approved, None) => {
                 call.status = ToolCallStatus::Ready { answers: None }
@@ -185,17 +186,17 @@ impl ToolStep {
     /// `Questions::check_responses` finds. Nothing is recorded then.
     pub fn answer(
         &mut self,
-        id: QuestionId,
+        id: AskId,
         by: ActorId,
         by_name: String,
         responses: Vec<Response>,
     ) -> Result<ActorEvent, QuestionError> {
         let call = self.asking(id, by)?;
-        let ToolCallStatus::WaitingUser { questions, .. } = &call.status else {
+        let ToolCallStatus::WaitingAnswers { questions, .. } = &call.status else {
             return Err(QuestionError::NotOpen);
         };
         questions.check_responses(&responses)?;
-        let closed = ActorEvent::QuestionClosed { id, shown_to: questions.shown_to() };
+        let closed = ActorEvent::AskClosed { id, shown_to: questions.shown_to() };
         let questions = questions.clone();
         let answers =
             GivenAnswers { questions, answered_by: by, answered_by_name: by_name, responses };
@@ -212,16 +213,16 @@ impl ToolStep {
     /// `NotOpen` and `NotAsked` as for `answer`.
     pub fn decline(
         &mut self,
-        id: QuestionId,
+        id: AskId,
         by: ActorId,
         by_name: String,
         unrun: &UnrunResults,
     ) -> Result<ActorEvent, QuestionError> {
         let call = self.asking(id, by)?;
-        let ToolCallStatus::WaitingUser { questions, .. } = &call.status else {
+        let ToolCallStatus::WaitingAnswers { questions, .. } = &call.status else {
             return Err(QuestionError::NotOpen);
         };
-        let closed = ActorEvent::QuestionClosed { id, shown_to: questions.shown_to() };
+        let closed = ActorEvent::AskClosed { id, shown_to: questions.shown_to() };
         let answers = GivenAnswers::declined(questions.clone(), by, by_name).record();
         let result = ToolCallResult { answers, ..unrun.result(&call.tool_call, Unrun::Declined) };
         call.finish(result);
@@ -237,7 +238,7 @@ impl ToolStep {
         let mut events = Vec::new();
         for call in &mut self.calls {
             let questions = match &mut call.status {
-                ToolCallStatus::WaitingUser { questions, .. }
+                ToolCallStatus::WaitingAnswers { questions, .. }
                 | ToolCallStatus::WaitingApproval { questions: Some(questions), .. } => questions,
                 _ => continue,
             };
@@ -251,14 +252,14 @@ impl ToolStep {
     }
 
     /// The call that waits for the answers to `id`, if `by` was asked them.
-    fn asking(&mut self, id: QuestionId, by: ActorId) -> Result<&mut ToolCallState, QuestionError> {
+    fn asking(&mut self, id: AskId, by: ActorId) -> Result<&mut ToolCallState, QuestionError> {
         let call = self
             .calls
             .iter_mut()
             .find(|c| c.question_id() == Some(id))
             .ok_or(QuestionError::NotOpen)?;
         match &call.status {
-            ToolCallStatus::WaitingUser { questions, .. } if questions.is_asked(by) => Ok(call),
+            ToolCallStatus::WaitingAnswers { questions, .. } if questions.is_asked(by) => Ok(call),
             _ => Err(QuestionError::NotAsked),
         }
     }
@@ -384,7 +385,7 @@ impl ToolStep {
         let asks = |call: &ToolCallState| {
             matches!(
                 call.status,
-                ToolCallStatus::WaitingApproval { .. } | ToolCallStatus::WaitingUser { .. }
+                ToolCallStatus::WaitingApproval { .. } | ToolCallStatus::WaitingAnswers { .. }
             )
         };
         !runs && self.runnable().next().is_none() && self.calls.iter().any(asks)
@@ -394,7 +395,7 @@ impl ToolStep {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::approval::ToolMatcher;
+    use crate::approval::{Approval, ToolMatcher};
     use crate::question::testing::make_questions;
     use crate::question::{Addressee, Questions};
     use crate::tool::testing::{
@@ -497,14 +498,15 @@ mod tests {
     /// 419), worded and labelled as handed in; an approved one may run.
     #[test]
     fn a_decision_answers_a_call_or_lets_it_run() {
-        let matcher = |name: &str| {
-            Some(ToolMatcher::proposed(
+        let suggesting = |name: &str| Approval {
+            explicit: false,
+            suggested: Some(ToolMatcher::proposed(
                 &make_tool_description(name),
                 &make_named_call(name).arguments,
-            ))
+            )),
         };
         let pending =
-            |name: &str| ToolCallState::pending(make_named_call(name), false, matcher(name), None);
+            |name: &str| ToolCallState::pending(make_named_call(name), suggesting(name), None);
         let mut step = step_of(vec![pending("denied"), pending("late"), pending("approved")]);
         let id = |step: &ToolStep, name: &str| named(step, name).approval_id().expect("waits");
         let bob = decision_of(ActorId::User(UserId::new()), "bob");
@@ -516,7 +518,7 @@ mod tests {
         let late = id(&step, "late");
         step.decide(late, ApprovalStatus::Timeout, Vec::new(), &unrun).expect("it waited");
         assert!(
-            step.decide(ApprovalId::new(), ApprovalStatus::Denied, Vec::new(), &unrun).is_none(),
+            step.decide(AskId::new(), ApprovalStatus::Denied, Vec::new(), &unrun).is_none(),
             "no such call"
         );
         assert!(step.to_run().is_empty(), "the approved call still waits");
@@ -543,8 +545,7 @@ mod tests {
         let mut step = step_of(vec![
             ToolCallState::pending(
                 make_named_call("approved"),
-                false,
-                None,
+                Approval::default(),
                 Some(make_questions(alice)),
             ),
             ToolCallState::asking(make_named_call("asking"), make_questions(alice)),
@@ -570,12 +571,12 @@ mod tests {
             Some(QuestionError::ResponseCount(1))
         );
         assert_eq!(
-            step.answer(QuestionId::new(), alice, name("alice"), text()).err(),
+            step.answer(AskId::new(), alice, name("alice"), text()).err(),
             Some(QuestionError::NotOpen)
         );
         let closed = step.answer(asked, alice, name("alice"), text()).expect("answered");
         assert!(
-            matches!(closed, ActorEvent::QuestionClosed { id, shown_to: None } if id == asked),
+            matches!(closed, ActorEvent::AskClosed { id, shown_to: None } if id == asked),
             "for everyone it was shown to"
         );
         assert_eq!(
@@ -660,8 +661,7 @@ mod tests {
             ToolCallState::asking(make_named_call("alice"), make_questions(alice)),
             ToolCallState::pending(
                 make_named_call("approving"),
-                false,
-                None,
+                Approval::default(),
                 Some(make_questions(alice)),
             ),
             ToolCallState::asking(make_named_call("bob"), make_questions(bob)),
@@ -672,7 +672,7 @@ mod tests {
         // Alice leaves: what she alone was asked goes unanswered, an approval still awaited is
         // withdrawn.
         let settled = step.left(alice, &unrun);
-        let [ActorEvent::QuestionClosed { id, .. }, ActorEvent::ApprovalRequestWithdrawn { id: withdrawn }] =
+        let [ActorEvent::AskClosed { id, .. }, ActorEvent::AskWithdrawn { id: withdrawn }] =
             settled.as_slice()
         else {
             panic!("{settled:?}")
@@ -686,7 +686,7 @@ mod tests {
         assert!(unanswered.answers.is_none(), "nobody answered or declined");
         let approving = named(&step, "approving").result().map(|r| r.status);
         assert_eq!(approving, Some(ToolResultStatus::NotExecuted), "nobody is left to answer");
-        let ToolCallStatus::WaitingUser { questions, .. } = &named(&step, "both").status else {
+        let ToolCallStatus::WaitingAnswers { questions, .. } = &named(&step, "both").status else {
             panic!("still open")
         };
         assert_eq!(questions.asked(), [bob], "to bob alone");
@@ -761,7 +761,7 @@ mod tests {
     fn calls_found_running_or_ready_as_their_turn_resumes_are_answered_without_running() {
         let approved_by = vec![decision_of(ActorId::User(UserId::new()), "alice")];
         let running =
-            ToolCallState { approval: approved_by.clone(), ..make_running_call("running") };
+            ToolCallState { decisions: approved_by.clone(), ..make_running_call("running") };
         let calls = vec![
             running,
             make_ready_call("ready"),

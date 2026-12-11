@@ -551,7 +551,7 @@ asks what, in whose name and by which reason is mapped, check by check, in
 4.  **Every act has one owner, and only the owner asks, once**: a tool call the `ToolExecutor` as it
     admits it, a command of an agent the agent as it carries it out, a command of the session the
     `CommandExecutor`, a secret the `SecretManager`, a skill the `SkillManager` and its controller,
-    an answer to an approval request the approver, which holds the request: the channel lets it in
+    an answer to an approval the approver, which holds the approval: the channel lets it in
     by its form alone (rule 3), and the approver asks whether its sender may approve the calls of
     the agent that asked as it counts it (issues 312, 567). A component reading beyond its channel
     leaves it to the views, and what a system service keeps - an agent's note, an entry of its

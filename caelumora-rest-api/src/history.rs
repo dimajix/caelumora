@@ -316,12 +316,11 @@ impl<M> HistoryItemResponse<M> {
             // Recorded to be delivered again, never in a page (issue 223).
             HistoryEntry::CommandRequested { .. }
             | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::ApprovalRequested { .. }
-            | HistoryEntry::ApprovalAnswered { .. }
-            | HistoryEntry::ApprovalDecided { .. }
-            | HistoryEntry::ApprovalRequestWithdrawn { .. }
-            | HistoryEntry::QuestionRequested { .. }
-            | HistoryEntry::QuestionClosed { .. } => None,
+            | HistoryEntry::AskPut { .. }
+            | HistoryEntry::AskAnswered { .. }
+            | HistoryEntry::AskDecided { .. }
+            | HistoryEntry::AskWithdrawn { .. }
+            | HistoryEntry::AskClosed { .. } => None,
         }
     }
 

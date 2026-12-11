@@ -2,11 +2,12 @@
 //! way of drawing shows its own way (issue 569).
 
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::approval::ApprovalRequest;
+use caelumora_domain::approval::Approval;
+use caelumora_domain::ask::Asked;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::message::Message;
-use caelumora_domain::question::QuestionRequest;
+use caelumora_domain::question::Questions;
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
@@ -47,11 +48,11 @@ pub(crate) enum Printed {
         result: Box<ToolCallResult>,
     },
     /// An approval requested, with how to answer it.
-    Approval(Box<ApprovalRequest>),
+    Approval(Box<Asked<Approval>>),
     /// Questions a tool asks, with how to answer them if they are put to the user.
     Questions {
         /// The questions.
-        request: Box<QuestionRequest>,
+        asked: Box<Asked<Questions>>,
         /// Whether they are put to the user.
         put_to_user: bool,
     },

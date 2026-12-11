@@ -5,7 +5,7 @@
 
 import React, {useState} from 'react';
 import {HelpCircle, Lock} from 'lucide-react';
-import type {Question, QuestionRequest, QuestionResponse} from '../types';
+import type {Asked, Question, QuestionResponse, Questions} from '../types';
 import {ChoiceRows, QuestionHeading} from './QuestionView';
 
 /** What the user has given so far for one question. */
@@ -27,7 +27,8 @@ function responseOf(question: Question, draft: Draft): QuestionResponse | null {
 }
 
 interface QuestionCardProps {
-  request: QuestionRequest;
+  /** The call that waits for the answers: its questions, and whether they are sensitive. */
+  waiting: Asked<Questions>;
   /** Whether the questions are put to this user: only then are there controls. */
   asked: boolean;
   /** Who they are put to and still take part, by name: one who left answers nothing (issue 482). */
@@ -38,8 +39,8 @@ interface QuestionCardProps {
   onAnswer: (responses: QuestionResponse[] | null) => Promise<void>;
 }
 
-export const QuestionCard: React.FC<QuestionCardProps> = ({request, asked, askedNames, answered, onAnswer}) => {
-  const {questions, sensitive} = request.questions;
+export const QuestionCard: React.FC<QuestionCardProps> = ({waiting, asked, askedNames, answered, onAnswer}) => {
+  const {questions, sensitive} = waiting;
   const [drafts, setDrafts] = useState<Draft[]>(() => questions.map(() => EMPTY));
   const [sending, setSending] = useState(false);
   const responses = questions.map((q, i) => responseOf(q, drafts[i] ?? EMPTY));
@@ -68,7 +69,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({request, asked, asked
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg border border-blue-200 dark:border-blue-900/50 shadow-xs p-4 space-y-4">
       <div className="flex items-center justify-between text-xs text-gray-500">
-        <span className="font-mono font-bold">{request.tool_call.function_name}</span>
+        <span className="font-mono font-bold">{waiting.tool_call.function_name}</span>
         {sensitive && (
           <span className="flex items-center gap-1" title="The answers go to the tool alone">
             <Lock size={12} /> sensitive
@@ -125,7 +126,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({request, asked, asked
           <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
             <HelpCircle size={12} />
             {sensitive
-              ? `Your answers go to the tool ${request.tool_call.function_name} alone; the agent does not see them.`
+              ? `Your answers go to the tool ${waiting.tool_call.function_name} alone; the agent does not see them.`
               : 'Your answers go to the agent. Writing a message instead declines the questions.'}
           </p>
           <div className="flex gap-2">

@@ -27,10 +27,11 @@ use crate::screen::words::{
 use crate::typeable::read_input;
 use crate::under_way::UnderWay;
 use caelumora_domain::actor::ActorState;
-use caelumora_domain::approval::ApprovalRequest;
+use caelumora_domain::approval::Approval;
+use caelumora_domain::ask::Asked;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::command::UserInput;
-use caelumora_domain::question::QuestionRequest;
+use caelumora_domain::question::Questions;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::value::name::Name;
 use ratatui::buffer::Buffer;
@@ -268,8 +269,8 @@ pub(super) fn kept(printed: &Printed, elsewhere: Option<&Name>, voices: &mut Voi
             let (channel_id, result) = (*channel_id, result.clone());
             return Kept::Ending { channel_id, result, alone };
         }
-        Printed::Approval(request) => approval_lines(request),
-        Printed::Questions { request, put_to_user } => questions_lines(request, *put_to_user),
+        Printed::Approval(approval) => approval_lines(approval),
+        Printed::Questions { asked, put_to_user } => questions_lines(asked, *put_to_user),
         Printed::Notice(notice) => text_lines(notice, Look::Notice),
         Printed::Error { kind, message } => {
             text_lines(&format!("{}: {message}", error_word(*kind)), Look::Failed)
@@ -637,11 +638,11 @@ fn marked_parts<'a>(text: &'a str, marked: &[Range<usize>]) -> Vec<(&'a str, boo
     parts
 }
 
-/// The lines that show `request` for approval - what is decided whole, a line each of its own -,
-/// and how to answer it.
-fn approval_lines(request: &ApprovalRequest) -> Vec<Line<'static>> {
+/// The lines that show `approval` to be decided, and how to answer it: what is decided whole, a
+/// line each of its own.
+fn approval_lines(approval: &Asked<Approval>) -> Vec<Line<'static>> {
     let mut lines = vec![Line::default()];
-    let decided = to_decide(&request.tool_call);
+    let decided = to_decide(&approval.tool_call);
     for (index, row) in decided.split('\n').enumerate() {
         let lead = match index {
             0 => Span::styled("Approval requested: ", Look::Request),
@@ -649,20 +650,19 @@ fn approval_lines(request: &ApprovalRequest) -> Vec<Line<'static>> {
         };
         lines.push(Line::from(vec![lead, Span::raw(row.to_string())]));
     }
-    if request.explicit {
+    if approval.asks.explicit {
         lines.push(Line::styled(EXPLICIT, Look::Secondary));
     }
-    lines.push(Line::styled(how_to_approve(request), Look::Secondary));
+    lines.push(Line::styled(how_to_approve(approval), Look::Secondary));
     lines
 }
 
-/// The lines that show the questions of `request`, and how to answer them if they are
-/// `put_to_user`.
-fn questions_lines(request: &QuestionRequest, put_to_user: bool) -> Vec<Line<'static>> {
-    let header = format!("Questions of {}:", request.tool_call.function_name);
+/// The lines that show the questions `asked`, and how to answer them if they are `put_to_user`.
+fn questions_lines(asked: &Asked<Questions>, put_to_user: bool) -> Vec<Line<'static>> {
+    let header = format!("Questions of {}:", asked.tool_call.function_name);
     let mut lines = vec![Line::default(), Line::styled(header, Look::Request)];
-    lines.extend(question_rows(request).into_iter().map(Line::from));
-    let how = how_to_answer(request, put_to_user);
+    lines.extend(question_rows(asked).into_iter().map(Line::from));
+    let how = how_to_answer(asked, put_to_user);
     lines.extend(how.into_iter().map(|how| Line::styled(how, Look::Secondary)));
     lines
 }
@@ -696,7 +696,7 @@ mod tests {
     use crate::printed::ErrorKind;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::testing::make_approval_request;
+    use caelumora_domain::ask::testing::make_approval_ask;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::confidentiality::Visibility;
     use caelumora_domain::message::testing::make_message;
@@ -803,13 +803,13 @@ mod tests {
     /// it (issue 586).
     #[test]
     fn an_approval_is_drawn_with_what_is_decided_whole() {
-        let request = make_approval_request(SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
         let tool_call = ToolCall {
             description: Some("Run in the workspace:\nls -la".to_string()),
-            ..request.tool_call
+            ..approval.tool_call
         };
-        let request = ApprovalRequest { tool_call, ..request };
-        let lines = texts(&styled(&Printed::Approval(Box::new(request))));
+        let approval = Asked { tool_call, ..approval };
+        let lines = texts(&styled(&Printed::Approval(Box::new(approval))));
         assert_eq!(lines[..3], ["", "Approval requested: Run in the workspace:", "  ls -la"]);
     }
 

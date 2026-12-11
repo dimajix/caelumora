@@ -11,7 +11,7 @@ use crate::situation::Situation;
 use crate::turn::{Turn, TurnChanges};
 use caelumora_api::component::{ComponentImpl, ComponentResult};
 use caelumora_api::runtime::CallPermit;
-use caelumora_domain::approval::ToolMatcher;
+use caelumora_domain::approval::{Approval, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::question::{GivenAnswers, Questions};
@@ -257,7 +257,7 @@ impl ToolExecutor {
     /// itself (issue 118) and the questions it asks (issue 165). Otherwise a user is asked
     /// (`WaitingApproval`) if a rule of a place asks for it - explicitly, for a decision of their
     /// own - or if its tool, as the turn began with it (issue 137), requires approval; the
-    /// questions are asked once it is approved, or at once (`WaitingUser`), and a call that asks
+    /// questions are asked once it is approved, or at once (`WaitingAnswers`), and a call that asks
     /// nothing is `Ready`. A call that comes so far is stamped with what its tool says it does
     /// (`ToolCall::description`, issue 586), which whoever decides on it is shown and its channel
     /// shows with it, and keeps what it reads and writes, as its tool says (`Tool::accesses`, issue
@@ -339,7 +339,7 @@ impl ToolExecutor {
         let admitted = match questions {
             _ if asks => {
                 let suggested = suggested(tool.as_ref(), call);
-                ToolCallState::pending(call.clone(), explicit, suggested, questions)
+                ToolCallState::pending(call.clone(), Approval { explicit, suggested }, questions)
             }
             Some(questions) => ToolCallState::asking(call.clone(), questions),
             None => ToolCallState::approved(call.clone()),
@@ -799,7 +799,10 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(asked.status(), ToolCallStatus::WaitingApproval { explicit: true, .. }),
+            matches!(
+                asked.status(),
+                ToolCallStatus::WaitingApproval { approval: Approval { explicit: true, .. }, .. }
+            ),
             "the channel's, of a tool that would not ask: {asked:?}"
         );
         let both = admitted(
@@ -837,7 +840,10 @@ mod tests {
         );
         let default = admitted(guarded(access_policy, true, Places::default()).await).await;
         assert!(
-            matches!(default.status(), ToolCallStatus::WaitingApproval { explicit: false, .. }),
+            matches!(
+                default.status(),
+                ToolCallStatus::WaitingApproval { approval: Approval { explicit: false, .. }, .. }
+            ),
             "the tool's own default is no rule: {default:?}"
         );
     }
@@ -905,7 +911,7 @@ mod tests {
         let with =
             |text: String| ToolCall { arguments: json!({ "text": text }), ..call("test_tool") };
         let suggested = |admitted: ToolCallState| match admitted.status() {
-            ToolCallStatus::WaitingApproval { suggested, .. } => suggested.clone(),
+            ToolCallStatus::WaitingApproval { approval, .. } => approval.suggested.clone(),
             other => panic!("its tool requires approval, got {other:?}"),
         };
         let long = suggested(
@@ -934,7 +940,7 @@ mod tests {
         assert!(
             matches!(
                 asking.executor.admit(&mut asked, &turn.view()).await.status(),
-                ToolCallStatus::WaitingApproval { explicit: false, .. }
+                ToolCallStatus::WaitingApproval { approval: Approval { explicit: false, .. }, .. }
             ),
             "its tool requires approval"
         );

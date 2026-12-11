@@ -30,8 +30,9 @@ import {
 import type {
   ActorId,
   ActorState,
-  ApprovalRequest,
+  Approval,
   ApprovalRule,
+  Asked,
   ChannelParticipant,
   ChannelResponse,
   ChannelThread,
@@ -42,8 +43,8 @@ import type {
   HistoryPage,
   Message,
   PublishedNotes,
-  QuestionRequest,
   QuestionResponse,
+  Questions,
   TokenUsage,
   ToolCall,
   UserResponse,
@@ -88,6 +89,7 @@ import {PurposeDialog} from './PurposeDialog';
 import {AddParticipantDialog} from './AddParticipantDialog';
 import {ApprovalRuleOffer} from './ApprovalRuleOffer';
 import {QuestionCard} from './QuestionCard';
+import {approvalsAmong, questionsAmong} from '../asks';
 import {approveEverything, approvingEverything, initialChoice, ruleOf, type RuleChoice} from '../approvalRules';
 import {APPROVER_NAME, actorKey, actorPath, agentIdOf, isApprover, sameActor, userActor, userIdOf} from '../actor';
 import {openEventStream} from '../stream';
@@ -266,19 +268,19 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
   // The messages whose calls `usage` holds already: those of the snapshot,
   // and those added as they arrived - a message can arrive twice.
   const countedCalls = useRef<Set<string>>(new Set());
-  const [pendingApprovals, setPendingApprovals] = useState<ApprovalRequest[]>([]);
+  const [pendingApprovals, setPendingApprovals] = useState<Asked<Approval>[]>([]);
   // The pending approvals this user answered, still waiting for the decision.
   const [answeredApprovals, setAnsweredApprovals] = useState<string[]>([]);
   // Of those, the ones a rule of this user's answered (issue 13), by id.
   const [answeredByRule, setAnsweredByRule] = useState<Record<string, string>>({});
   // The approval each answer of this user's was to, by the answer's event id (issue 567): what a
-  // refusal of it names as its correlation, so that the request it was to is answered no longer.
+  // refusal of it names as its correlation, so that the approval it was to is answered no longer.
   const answersByEvent = useRef<Record<string, string>>({});
-  // The rule each card is to add with its answer, by request id.
+  // The rule each card is to add with its answer, by approval id.
   const [ruleChoices, setRuleChoices] = useState<Record<string, RuleChoice | null>>({});
   // The questions the agents' calls wait for the answers to (issue 165),
   // and those this user answered, until the agent closes them.
-  const [pendingQuestions, setPendingQuestions] = useState<QuestionRequest[]>([]);
+  const [pendingQuestions, setPendingQuestions] = useState<Asked<Questions>[]>([]);
   const [answeredQuestions, setAnsweredQuestions] = useState<string[]>([]);
   // This user's own rules (issue 13) - for the brave mode, shown while it
   // lasts; they follow the global stream.
@@ -593,8 +595,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
         setChannel(snapshot.channel);
         setUsage(Object.fromEntries(snapshot.channel.participants.flatMap(m => m.usage ? [[actorKey(m.id), m.usage]] : [])));
         countedCalls.current = new Set(snapshot.items.flatMap(item => 'said' in item && item.said.id ? [item.said.id] : []));
-        setPendingApprovals(snapshot.pending_approvals ?? []);
-        setPendingQuestions(snapshot.pending_questions ?? []);
+        const pending = snapshot.pending_asks ?? [];
+        setPendingApprovals(approvalsAmong(pending));
+        setPendingQuestions(questionsAmong(pending));
         setAttachmentsVersion(v => v + 1);
       } catch (e) {
         reportError('Failed to read the channel state', e);
@@ -647,35 +650,36 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
           setAnsweredApprovals(prev => prev.filter(answered => answered !== refusedAnswer));
           setAnsweredByRule(prev => Object.fromEntries(Object.entries(prev).filter(([answered]) => answered !== refusedAnswer)));
         }
-      } else if (actorEvent.ApprovalAnswered) {
-        // This user's own answer, as their actor shows it - on this page, in another of theirs, or
-        // given by a rule of theirs (issue 13).
-        const {id, decision} = actorEvent.ApprovalAnswered;
+      } else if (actorEvent.AskAnswered && 'approval' in actorEvent.AskAnswered.answer) {
+        // This user's own answer to an approval, as their actor shows it - on this page, in another
+        // of theirs, or given by a rule of theirs (issue 13).
+        const id = actorEvent.AskAnswered.id;
+        const {decision} = actorEvent.AskAnswered.answer.approval;
         if (userIdOf(envelope.context.sender_id) === user.id) {
           answersByEvent.current[envelope.context.event_id] = id;
           setAnsweredApprovals(prev => prev.includes(id) ? prev : [...prev, id]);
           if (decision.by_rule) setAnsweredByRule(prev => ({...prev, [id]: decision.by_rule!}));
         }
-      } else if (actorEvent.ApprovalRequested) {
+      } else if (actorEvent.AskPut) {
         // Asked again by an agent that resumed its turn (issue 172), or already in the snapshot:
         // shown once.
-        const requested = actorEvent.ApprovalRequested.request;
-        setPendingApprovals(prev => prev.some(req => req.id === requested.id) ? prev : [...prev, requested]);
-      } else if (actorEvent.ApprovalGranted || actorEvent.ApprovalDenied || actorEvent.ApprovalTimedOut || actorEvent.ApprovalRequestWithdrawn) {
-        // Over only once the approver says so - decided, or no longer asked for (issue 148).
-        const ended = (actorEvent.ApprovalGranted ?? actorEvent.ApprovalDenied ?? actorEvent.ApprovalTimedOut ?? actorEvent.ApprovalRequestWithdrawn)!.id;
+        const ask = actorEvent.AskPut.ask;
+        const added = <K,>(asked: Asked<K>) => (prev: Asked<K>[]) =>
+          prev.some(known => known.id === asked.id) ? prev : [...prev, asked];
+        if ('approval' in ask) setPendingApprovals(added(ask.approval));
+        else setPendingQuestions(added(ask.questions));
+      } else if (actorEvent.AskDecided || actorEvent.AskClosed) {
+        // An approval is over only once the approver says so - decided, or no longer asked for
+        // (issue 148); questions once the agent closes them.
+        const ended = actorEvent.AskDecided?.verdict.id ?? actorEvent.AskClosed!.id;
         if (isApprover(envelope.context.sender_id)) {
-          setPendingApprovals(prev => prev.filter(req => req.id !== ended));
+          setPendingApprovals(prev => prev.filter(approval => approval.id !== ended));
           setAnsweredApprovals(prev => prev.filter(id => id !== ended));
         }
-      } else if (actorEvent.QuestionRequested) {
-        // Asked again by an agent that resumed its turn, or already in the snapshot: shown once.
-        const requested = actorEvent.QuestionRequested;
-        setPendingQuestions(prev => prev.some(q => q.id === requested.id) ? prev : [...prev, requested]);
-      } else if (actorEvent.QuestionClosed) {
-        const closed = actorEvent.QuestionClosed.id;
-        setPendingQuestions(prev => prev.filter(q => q.id !== closed));
-        setAnsweredQuestions(prev => prev.filter(id => id !== closed));
+        if (actorEvent.AskClosed) {
+          setPendingQuestions(prev => prev.filter(q => q.id !== ended));
+          setAnsweredQuestions(prev => prev.filter(id => id !== ended));
+        }
       } else if (actorEvent.TurnFinished || actorEvent.TurnGivenUp) {
         readUsage();
       } else if (actorEvent.CommandExecuted) {
@@ -928,12 +932,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
 
   // Only those questions are put to answer them (issue 165); everybody else
   // they reach sees what the agent waits for.
-  const askedOf = (request: QuestionRequest) =>
-    request.questions.ask.flatMap(a => typeof a === 'object' && 'actor' in a ? [a.actor] : []);
-  const answerQuestions = async (request: QuestionRequest, responses: QuestionResponse[] | null) => {
+  const askedOf = (asking: Questions) =>
+    asking.ask.flatMap(a => typeof a === 'object' && 'actor' in a ? [a.actor] : []);
+  const answerQuestions = async (asked: Asked<Questions>, responses: QuestionResponse[] | null) => {
     try {
-      await api.answerQuestions(sessionId, channelId, request.id, responses);
-      setAnsweredQuestions(prev => [...prev, request.id]);
+      await api.answerQuestions(sessionId, channelId, asked.id, responses);
+      setAnsweredQuestions(prev => [...prev, asked.id]);
     } catch (e) {
       reportError(responses ? 'Failed to answer the questions' : 'Failed to decline the questions', e);
     }
@@ -941,13 +945,13 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
 
   // Only who may approve the agent's calls is asked (issue 14); everybody
   // else sees what it waits for.
-  const mayApprove = (approval: ApprovalRequest) =>
+  const mayApprove = (approval: Asked<Approval>) =>
     participants.some(m => agentIdOf(m.id) === approval.agent_id && m.can_approve);
 
   // The answer first - the person decides this call now - then the rule
   // they chose to derive from it (issue 13); if the rule fails, the answer
   // stands.
-  const handleApproval = async (approval: ApprovalRequest, approved: boolean) => {
+  const handleApproval = async (approval: Asked<Approval>, approved: boolean) => {
     try {
       await api.respondToApproval(sessionId, channelId, approval.id, approved);
       setAnsweredApprovals(prev => [...prev, approval.id]);
@@ -988,7 +992,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
    * What waits for the user in a conversation (issues 165, 172): the questions and the approvals
    * of `questions` and `approvals`, between its list and the field to write in.
    */
-  const waiting = (questions: QuestionRequest[], approvals: ApprovalRequest[]) => (
+  const waiting = (questions: Asked<Questions>[], approvals: Asked<Approval>[]) => (
     <>
       {questions.length > 0 && (
         <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border-t border-blue-200 dark:border-blue-900/50 space-y-4">
@@ -996,14 +1000,14 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
             <MessageCircleQuestion size={16} />
             Questions of an agent
           </h4>
-          {questions.map(request => (
+          {questions.map(asked => (
             <QuestionCard
-              key={request.id}
-              request={request}
-              asked={askedOf(request).some(id => sameActor(id, me))}
-              askedNames={askedOf(request).flatMap(id => participants.find(m => sameActor(m.id, id))?.name ?? [])}
-              answered={answeredQuestions.includes(request.id)}
-              onAnswer={responses => answerQuestions(request, responses)}
+              key={asked.id}
+              waiting={asked}
+              asked={askedOf(asked).some(id => sameActor(id, me))}
+              askedNames={askedOf(asked).flatMap(id => participants.find(m => sameActor(m.id, id))?.name ?? [])}
+              answered={answeredQuestions.includes(asked.id)}
+              onAnswer={responses => answerQuestions(asked, responses)}
             />
           ))}
         </div>
@@ -1038,7 +1042,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
               {approval.explicit && (
                 <p className="text-xs text-yellow-800 dark:text-yellow-200 mb-3 flex items-center gap-1">
                   <ShieldAlert size={12} />
-                  A rule of this session or channel asks for this call to be decided by a person, each time.
+                  A rule of the system, this session or this channel asks for this call to be decided by a person, each time.
                 </p>
               )}
               {answeredApprovals.includes(approval.id) ? (

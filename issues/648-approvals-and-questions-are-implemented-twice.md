@@ -1,6 +1,6 @@
 # 648 — Approvals and questions are one concept implemented twice, and a request does not say who caused the call
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Tools and approvals
@@ -49,3 +49,22 @@ who asked for the call.
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T4), with
   the maintainer's answer to its question 4c.
+- **2026-12-11** — Decided with the maintainer, in three steps: (1) one ask - `Ask` with
+  `AskKind::{Approval, Questions}` and one id `AskId`, five events (`AskPut`, `AskAnswered`,
+  `AskDecided`, `AskWithdrawn`, `AskClosed`; `AskDecided` and `AskWithdrawn` an approval's alone,
+  since only there the approver decides between the agent and the people), the history's entries
+  alike, `TurnState::pending_asks`; (2) one registry in the user's actor, one
+  `UserActor::answer` with one REST route, one count in `Waiting`; (3) the ask shows who caused the
+  call. The deciders stay two; the approver is not given questions: routing them through it would
+  bring the users nothing a change at the agent could not.
+- **2026-12-11** — Step 1 done. Beside the plan: a person's answer names the agent it goes to only
+  for questions (`Answer::Responses { agent_id, .. }`, `Answer::Declined { agent_id }`), not on
+  the event - the actor of a user does not always know the agent of an approval it answers, and
+  the approver tells it from the ask it holds (issue 567). `AskAnswered` comes from users alone at
+  the door (issue 649). An approval stops waiting for a user on the approver's closing alone, not on
+  one its agent might send. An ask is an enum of its kinds, `Ask::{Approval, Questions}`, each the
+  call as it is put to people (`Asked<K>`) with what it asks beside it - an approval
+  `approval::Approval`, also in the call's `ToolCallStatus::WaitingApproval`, questions
+  `Questions` -, so that whoever handles one kind holds it typed; there is no `AskKind`. The answers
+  a call runs with are `question::GivenAnswers`, no longer `Answers`, apart from a person's answer
+  to an ask (`ask::Answer`).

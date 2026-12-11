@@ -9,12 +9,13 @@ use super::words::{
 };
 use super::{Screen, Typed};
 use crate::activity::Activity;
-use crate::asking::{Asked, Asking};
+use crate::asking::{Asking, Posed};
 use crate::printed::{Printed, Said, Saying, Sender};
 use crate::typeable::Typeable;
 use async_trait::async_trait;
-use caelumora_domain::approval::ApprovalRequest;
-use caelumora_domain::question::QuestionRequest;
+use caelumora_domain::approval::Approval;
+use caelumora_domain::ask::Asked;
+use caelumora_domain::question::Questions;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use rustyline::completion::Completer;
 use rustyline::error::ReadlineError;
@@ -95,8 +96,8 @@ impl Screen for LineScreen {
     fn show_activity(&mut self, _activity: &Activity) {}
 
     /// Writes what is asked once, as it is shown, with its choices numbered and how to answer.
-    fn ask(&mut self, asked: Option<&Asked>) {
-        let shown = asked.and_then(Asked::shown);
+    fn ask(&mut self, posed: Option<&Posed>) {
+        let shown = posed.and_then(Posed::shown);
         if self.shown.as_ref() == shown {
             return;
         }
@@ -228,8 +229,8 @@ fn lines_of(printed: &Printed) -> Vec<String> {
         Printed::Answering { sender } => vec![format!("{sender} is answering.")],
         Printed::ToolCall { sender, call, .. } => vec![call_line(&sender.name, call)],
         Printed::ToolResult { result, .. } => vec![result_line(result)],
-        Printed::Approval(request) => approval_lines(request),
-        Printed::Questions { request, put_to_user } => questions_lines(request, *put_to_user),
+        Printed::Approval(approval) => approval_lines(approval),
+        Printed::Questions { asked, put_to_user } => questions_lines(asked, *put_to_user),
         Printed::Notice(text)
         | Printed::Output(text)
         | Printed::Help(text)
@@ -268,14 +269,14 @@ fn result_line(result: &ToolCallResult) -> String {
     format!("{} {told}", result.tool_name)
 }
 
-/// The lines that show `request` for approval, and how to answer it.
-fn approval_lines(request: &ApprovalRequest) -> Vec<String> {
-    let id = request.id.0;
-    let mut lines = vec![format!("Approval requested, id {id}:"), to_decide(&request.tool_call)];
-    if request.explicit {
+/// The lines that show `approval` to be decided, and how to answer it.
+fn approval_lines(approval: &Asked<Approval>) -> Vec<String> {
+    let id = approval.id.0;
+    let mut lines = vec![format!("Approval requested, id {id}:"), to_decide(&approval.tool_call)];
+    if approval.asks.explicit {
         lines.push(EXPLICIT.to_string());
     }
-    lines.push(how_to_approve(request));
+    lines.push(how_to_approve(approval));
     lines
 }
 
@@ -301,13 +302,13 @@ fn asked_lines(asking: &Asking) -> Vec<String> {
     lines
 }
 
-/// The lines that show the questions of `request` (issue 165), and how to answer them if they
-/// are `put_to_user`.
-fn questions_lines(request: &QuestionRequest, put_to_user: bool) -> Vec<String> {
-    let id = request.id.0;
-    let mut lines = vec![format!("Questions of {}, id {id}:", request.tool_call.function_name)];
-    lines.extend(question_rows(request));
-    lines.extend(how_to_answer(request, put_to_user));
+/// The lines that show the questions `asked` (issue 165), and how to answer them if they are
+/// `put_to_user`.
+fn questions_lines(asked: &Asked<Questions>, put_to_user: bool) -> Vec<String> {
+    let id = asked.id.0;
+    let mut lines = vec![format!("Questions of {}, id {id}:", asked.tool_call.function_name)];
+    lines.extend(question_rows(asked));
+    lines.extend(how_to_answer(asked, put_to_user));
     lines
 }
 
@@ -331,14 +332,14 @@ mod tests {
     use caelumora_api::workspace::shell::SHELL_PRESENTATION;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::testing::make_approval_request;
-    use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
+    use caelumora_domain::approval::{Approval, ArgumentMatcher, ToolMatcher};
+    use caelumora_domain::ask::testing::make_approval_ask;
+    use caelumora_domain::ask::testing::make_question_ask;
+    use caelumora_domain::ask::Asked;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::command::ParameterKind;
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::content::ContentRef;
-    use caelumora_domain::question::testing::make_question_request;
-    use caelumora_domain::question::Questions;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolResultStatus, ToolVisibility};
@@ -424,23 +425,21 @@ mod tests {
     #[test]
     fn questions_are_written_with_how_to_answer_them_if_put_to_the_user() {
         let me = ActorId::User(UserId::new());
-        let request = make_question_request(SessionId::new(), ChannelId::new(), AgentId::new(), me);
-        let id = request.id.0;
-        let questions = |request: &QuestionRequest, put_to_user| {
-            lines_of(&Printed::Questions { request: Box::new(request.clone()), put_to_user })
+        let asked = make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let id = asked.id.0;
+        let questions = |asked: &Asked<Questions>, put_to_user| {
+            lines_of(&Printed::Questions { asked: Box::new(asked.clone()), put_to_user })
         };
-        let theirs = questions(&request, false);
+        let theirs = questions(&asked, false);
         assert_eq!(theirs.last().map(String::as_str), Some("They are put to others."));
-        let mine = questions(&request, true);
+        let mine = questions(&asked, true);
         assert_eq!(mine.first(), Some(&format!("Questions of ask, id {id}:")));
         assert_eq!(mine.get(1).map(String::as_str), Some("1. Name: Who?"));
         let short = &id.simple().to_string()[..8];
         assert!(mine.last().is_some_and(|line| line.contains(&format!("'/answer {short}'"))));
         assert!(!mine.join("\n").contains("Sensitive"), "{mine:?}");
-        let sensitive = QuestionRequest {
-            questions: Questions { sensitive: true, ..request.questions.clone() },
-            ..request
-        };
+        let mut sensitive = asked.clone();
+        sensitive.asks.sensitive = true;
         assert!(questions(&sensitive, true).join("\n").contains("Sensitive"));
         assert!(!questions(&sensitive, false).join("\n").contains("Sensitive"), "not the user's");
     }
@@ -546,8 +545,8 @@ mod tests {
     #[test]
     fn what_is_asked_is_written_with_its_choices_numbered() {
         let me = ActorId::User(UserId::new());
-        let request = make_question_request(SessionId::new(), ChannelId::new(), AgentId::new(), me);
-        let asked = asked_lines(&Asking::questions(request));
+        let questions = make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let asked = asked_lines(&Asking::questions(questions));
         assert_eq!(asked, ["1. Name: Who?", "Type your answer, or '-' to decline it."]);
     }
 
@@ -555,15 +554,16 @@ mod tests {
     /// its tool suggests them, in the channel or the session -, and no.
     #[test]
     fn an_approval_is_asked_with_the_calls_alike_in_words() {
-        let request = make_approval_request(SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
         let shell = ArgumentMatcher::Shell { shell: vec!["ls".to_string()] };
         let arguments = [("command".to_string(), shell)].into_iter().collect();
         let matcher = ToolMatcher { tool: "run_command".to_string(), arguments };
-        let request = ApprovalRequest { suggested: Some(matcher), ..request };
+        let approval =
+            Asked { asks: Approval { explicit: false, suggested: Some(matcher) }, ..approval };
         let alike =
             "Yes, and from now on for calls of run_command with command beginning with `ls`";
         assert_eq!(
-            asked_lines(&Asking::Approval(request)),
+            asked_lines(&Asking::Approval(approval)),
             [
                 "Approve? call test_tool".to_string(),
                 "   1) Yes".to_string(),
@@ -578,12 +578,13 @@ mod tests {
     /// The calls alike are told on one line, shortened, whatever an argument they compare holds.
     #[test]
     fn the_calls_alike_are_told_on_one_line() {
-        let request = make_approval_request(SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
         let content = ArgumentMatcher::Equals { equals: format!("a\nb{}", "c".repeat(500)) };
         let arguments = [("content".to_string(), content)].into_iter().collect();
         let matcher = ToolMatcher { tool: "write_file".to_string(), arguments };
-        let request = ApprovalRequest { suggested: Some(matcher), ..request };
-        let asked = asked_lines(&Asking::Approval(request));
+        let approval =
+            Asked { asks: Approval { explicit: false, suggested: Some(matcher) }, ..approval };
+        let asked = asked_lines(&Asking::Approval(approval));
         assert!(asked[2].contains("content being `a⏎bccc"), "{asked:?}");
         assert!(asked[2].chars().count() < 260 && asked[2].contains('…'), "{asked:?}");
     }

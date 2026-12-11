@@ -1497,7 +1497,7 @@ mod tests {
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Agent;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
-    use caelumora_domain::approval::ApprovalStrategy;
+    use caelumora_domain::approval::{Approval, ApprovalStrategy};
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::channel::{
@@ -3471,7 +3471,7 @@ mod tests {
             state
         };
         let planning = TurnKind::default;
-        let call = || ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        let call = || ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
         let waiting_for_a_person = || in_tools(vec![call()]);
         let executing_tools = || in_tools(vec![ToolCallState::approved(make_tool_call("run"))]);
         let states = kernel.state_store();

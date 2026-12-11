@@ -503,6 +503,7 @@ pub mod testing {
     use super::{
         ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolDescription, ToolParameters,
     };
+    use crate::approval::Approval;
     use serde_json::Value;
 
     /// A call of the tool `function_name`, without arguments, shown as the tool's are.
@@ -523,7 +524,7 @@ pub mod testing {
     /// The call `name` (`make_named_call`), waiting for a person's decision, and asking nothing
     /// after it.
     pub fn make_waiting_call(name: &str) -> ToolCallState {
-        ToolCallState::pending(make_named_call(name), false, None, None)
+        ToolCallState::pending(make_named_call(name), Approval::default(), None)
     }
 
     /// The call `name`, ready to run.

@@ -3,18 +3,19 @@
 //! mean - which both ways of drawing word alike (`screen/words.rs`), each styling them its own
 //! way.
 
-use caelumora_domain::approval::{ApprovalRequest, Reach, ToolMatcher};
-use caelumora_domain::question::{Choice, Question, QuestionRequest, Response};
+use caelumora_domain::approval::{Approval, Reach, ToolMatcher};
+use caelumora_domain::ask::Asked;
+use caelumora_domain::question::{Choice, Question, Questions, Response};
 
 /// What the terminal asks the user to decide now.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Asking {
     /// An approval pending in the channel talked in.
-    Approval(ApprovalRequest),
-    /// The next of the questions of `request` put to the user, `responses` given to those before.
+    Approval(Asked<Approval>),
+    /// The next of the questions `asked` put to the user, `responses` given to those before.
     Question {
         /// The questions.
-        request: QuestionRequest,
+        asked: Asked<Questions>,
         /// The responses given so far, one per question before the next.
         responses: Vec<Response>,
     },
@@ -41,51 +42,51 @@ pub(crate) enum Offered {
 
 /// What is asked of the user, as the terminal holds it: shown, or put aside to type on.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Asked {
+pub(crate) enum Posed {
     /// Shown, and answered by a choice or a line typed.
     Shown(Asking),
     /// Put aside: shown as waiting only, and no line typed an answer to it.
     Aside(Asking),
 }
 
-impl Asked {
+impl Posed {
     /// What is asked.
     pub(crate) fn asking(&self) -> &Asking {
         match self {
-            Asked::Shown(asking) | Asked::Aside(asking) => asking,
+            Posed::Shown(asking) | Posed::Aside(asking) => asking,
         }
     }
 
     /// What is asked, where it is shown; `None` where it is put aside.
     pub(crate) fn shown(&self) -> Option<&Asking> {
         match self {
-            Asked::Shown(asking) => Some(asking),
-            Asked::Aside(_) => None,
+            Posed::Shown(asking) => Some(asking),
+            Posed::Aside(_) => None,
         }
     }
 
     /// It, put aside.
     pub(crate) fn put_aside(self) -> Self {
-        Asked::Aside(self.into_asking())
+        Posed::Aside(self.into_asking())
     }
 
     /// It, taken up again.
     pub(crate) fn taken_up(self) -> Self {
-        Asked::Shown(self.into_asking())
+        Posed::Shown(self.into_asking())
     }
 
     /// What is asked, taken out.
     pub(crate) fn into_asking(self) -> Asking {
         match self {
-            Asked::Shown(asking) | Asked::Aside(asking) => asking,
+            Posed::Shown(asking) | Posed::Aside(asking) => asking,
         }
     }
 }
 
 impl Asking {
-    /// Questions `request` put to the user, the first of them asked.
-    pub(crate) fn questions(request: QuestionRequest) -> Self {
-        Asking::Question { request, responses: Vec::new() }
+    /// Questions `asked` put to the user, the first of them asked.
+    pub(crate) fn questions(asked: Asked<Questions>) -> Self {
+        Asking::Question { asked, responses: Vec::new() }
     }
 
     /// The choices it is answered by, by what they mean: for an approval, the call approved - and,
@@ -94,11 +95,11 @@ impl Asking {
     /// UI offers them; for a question, its choices - none for one answered in words.
     pub(crate) fn choices(&self) -> Vec<Offered> {
         match self {
-            Asking::Approval(request) => {
+            Asking::Approval(approval) => {
                 let mut offered = vec![Offered::Approve];
-                if let Some(alike) = request.suggested.as_ref().filter(|_| !request.explicit) {
+                if let Approval { explicit: false, suggested: Some(alike) } = &approval.asks {
                     for reach in
-                        [Reach::Channel(request.channel_id), Reach::Session(request.session_id)]
+                        [Reach::Channel(approval.channel_id), Reach::Session(approval.session_id)]
                     {
                         offered.push(Offered::ApproveFromNowOn { matcher: alike.clone(), reach });
                     }
@@ -125,13 +126,13 @@ impl Asking {
         matches!(self, Asking::Question { .. })
     }
 
-    /// The question asked, with its index among those of its request; `None` for an approval.
+    /// The question asked, with its index among its questions; `None` for an approval.
     pub(crate) fn question(&self) -> Option<(usize, &Question)> {
         match self {
             Asking::Approval(_) => None,
-            Asking::Question { request, responses } => {
+            Asking::Question { asked, responses } => {
                 let index = responses.len();
-                request.questions.questions.get(index).map(|question| (index, question))
+                asked.asks.questions.get(index).map(|question| (index, question))
             }
         }
     }
@@ -142,17 +143,18 @@ mod tests {
     use super::*;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::testing::make_approval_request;
+    use caelumora_domain::ask::testing::make_approval_ask;
+    use caelumora_domain::ask::testing::make_question_ask;
     use caelumora_domain::channel::ChannelId;
-    use caelumora_domain::question::testing::make_question_request;
+    use caelumora_domain::question::testing::make_questions;
     use caelumora_domain::question::Questions;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::UserId;
 
-    fn request(questions: Vec<Question>) -> QuestionRequest {
+    fn asked(questions: Vec<Question>) -> Asked<Questions> {
         let me = ActorId::User(UserId::new());
-        let request = make_question_request(SessionId::new(), ChannelId::new(), AgentId::new(), me);
-        QuestionRequest { questions: Questions { questions, ..request.questions }, ..request }
+        let asked = make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        Asked { asks: Questions { questions, ..make_questions(me) }, ..asked }
     }
 
     fn question(header: &str, choices: &[&str], multi_select: bool) -> Question {
@@ -177,7 +179,7 @@ mod tests {
     fn questions_are_asked_one_after_the_other() {
         let questions =
             vec![question("Store", &["Postgres", "SQLite"], false), question("Name", &[], false)];
-        let asking = Asking::questions(request(questions));
+        let asking = Asking::questions(asked(questions));
         let header = |asking: &Asking| asking.question().map(|(at, q)| (at, q.header.clone()));
         assert_eq!(header(&asking), Some((0, "Store".to_string())));
         let labels: Vec<String> = asking
@@ -190,8 +192,8 @@ mod tests {
             .collect();
         assert_eq!(labels, ["Postgres", "SQLite"]);
         assert!(!asking.multi_select() && asking.takes_words());
-        let Asking::Question { request, .. } = asking else { unreachable!("questions") };
-        let next = Asking::Question { request, responses: vec![Response::Declined] };
+        let Asking::Question { asked, .. } = asking else { unreachable!("questions") };
+        let next = Asking::Question { asked, responses: vec![Response::Declined] };
         assert_eq!(header(&next), Some((1, "Name".to_string())));
         assert!(next.choices().is_empty(), "answered in words");
     }
@@ -201,11 +203,12 @@ mod tests {
     /// session.
     #[test]
     fn an_approval_offers_the_calls_alike_from_now_on_where_suggested() {
-        let request = make_approval_request(SessionId::new(), ChannelId::new(), AgentId::new());
-        let plain = Asking::Approval(request.clone());
+        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
+        let plain = Asking::Approval(approval.clone());
         assert_eq!(plain.choices(), [Offered::Approve, Offered::Deny], "none suggested");
         let matcher = ToolMatcher { tool: "test_tool".to_string(), arguments: Default::default() };
-        let suggested = ApprovalRequest { suggested: Some(matcher.clone()), ..request };
+        let asks = Approval { explicit: false, suggested: Some(matcher.clone()) };
+        let suggested = Asked { asks, ..approval };
         let alike = |reach| Offered::ApproveFromNowOn { matcher: matcher.clone(), reach };
         assert_eq!(
             Asking::Approval(suggested.clone()).choices(),
@@ -216,7 +219,8 @@ mod tests {
                 Offered::Deny,
             ]
         );
-        let explicit = ApprovalRequest { explicit: true, ..suggested };
+        let asks = Approval { explicit: true, suggested: Some(matcher.clone()) };
+        let explicit = Asked { asks, ..suggested };
         assert_eq!(Asking::Approval(explicit).choices(), [Offered::Approve, Offered::Deny]);
     }
 }

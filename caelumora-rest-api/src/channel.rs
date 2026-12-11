@@ -5,14 +5,15 @@ use crate::history::{HistoryPageItem, HistoryPageResponse};
 use crate::session::{ParticipantKind, UNKNOWN};
 use caelumora_domain::actor::{ActorId, ActorState, SpanId};
 use caelumora_domain::agent::PersonalityKind;
-use caelumora_domain::approval::{ApprovalId, ApprovalRequest, ApprovalRule};
+use caelumora_domain::approval::ApprovalRule;
+use caelumora_domain::ask::{Ask, AskId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, HistoryAccess, Opening, ThreadId};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::content::ContentId;
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
-use caelumora_domain::question::{QuestionRequest, Response};
+use caelumora_domain::question::Response;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::snapshot;
 use caelumora_domain::template::InternalActorTemplate;
@@ -32,35 +33,28 @@ pub struct ChannelSnapshot {
     pub channel: ChannelResponse,
     pub items: Vec<HistoryPageItem<Message>>,
     pub earlier: Option<Position>,
-    /// The approvals the channel's agents wait for (issue 172), as their
-    /// turns are stored: the stream tells only of requests made while it
+    /// The asks the channel's agents wait for (issues 165, 172, 648), as their turns are stored -
+    /// sensitive questions only for those asked: the stream tells only of asks put while it
     /// listens. Empty for a viewer who does not take part as a user.
-    pub pending_approvals: Vec<ApprovalRequest>,
-    /// The questions the channel's agents wait for the answers to (issue
-    /// 165), as their turns are stored - sensitive ones only for those
-    /// asked. Empty for a viewer who does not take part as a user.
-    pub pending_questions: Vec<QuestionRequest>,
+    pub pending_asks: Vec<Ask>,
 }
 
 impl ChannelSnapshot {
-    /// The snapshot of a channel's stream: `channel`, whose agents carry
-    /// their pending approvals - listed beside the channel, as the API has
-    /// them - and the last page of its history.
+    /// The snapshot of a channel's stream: `channel`, whose agents carry their pending asks -
+    /// listed beside the channel, as the API has them - and the last page of its history.
     pub fn of(
         mut channel: snapshot::ChannelSnapshot,
         history: HistoryPageResponse<Message>,
     ) -> Self {
-        let (mut pending_approvals, mut pending_questions) = (Vec::new(), Vec::new());
+        let mut pending_asks = Vec::new();
         for participant in &mut channel.participants {
-            pending_approvals.append(&mut participant.pending_approvals);
-            pending_questions.append(&mut participant.pending_questions);
+            pending_asks.append(&mut participant.pending_asks);
         }
         Self {
             channel: channel.into(),
             items: history.items,
             earlier: history.earlier,
-            pending_approvals,
-            pending_questions,
+            pending_asks,
         }
     }
 }
@@ -486,7 +480,7 @@ pub struct AnswerQuestionsRequest {
 /// which agent asked the approver tells, which holds the request.
 #[derive(Debug, Deserialize)]
 pub struct SendApprovalRequest {
-    pub approval_id: ApprovalId,
+    pub approval_id: AskId,
     pub approved: bool,
 }
 
@@ -539,8 +533,7 @@ mod tests {
             can_retry: false,
             can_cancel: false,
             usage: None,
-            pending_approvals: Vec::new(),
-            pending_questions: Vec::new(),
+            pending_asks: Vec::new(),
             left: None,
             can_delete: false,
             can_leave: false,
@@ -650,14 +643,14 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_lists_its_agents_approvals_beside_the_channel() {
-        use caelumora_domain::approval::testing::make_approval_request;
+    fn a_stream_lists_its_agents_asks_beside_the_channel() {
+        use caelumora_domain::ask::testing::make_approval_ask;
         use caelumora_domain::session::SessionId;
         let (alice, agent) = (UserId::new(), AgentId::new());
         let channel_id = ChannelId::new();
-        let request = make_approval_request(SessionId::new(), channel_id, agent);
-        let participant = |id, name: &str, pending_approvals: Vec<ApprovalRequest>| {
-            snapshot::ChannelParticipantSnapshot {
+        let ask = Ask::Approval(make_approval_ask(SessionId::new(), channel_id, agent));
+        let participant =
+            |id, name: &str, pending_asks: Vec<Ask>| snapshot::ChannelParticipantSnapshot {
                 id,
                 name: Some(name.to_string()),
                 handle: None,
@@ -668,8 +661,7 @@ mod tests {
                 can_retry: false,
                 can_cancel: false,
                 usage: None,
-                pending_approvals,
-                pending_questions: Vec::new(),
+                pending_asks,
                 left: None,
                 can_delete: false,
                 can_leave: false,
@@ -683,8 +675,7 @@ mod tests {
                 personality_kind: None,
                 owner: None,
                 owner_name: None,
-            }
-        };
+            };
         let channel = snapshot::ChannelSnapshot {
             summary: None,
             briefing: None,
@@ -702,7 +693,7 @@ mod tests {
             can_change: false,
             participants: vec![
                 participant(ActorId::User(alice), "alice", Vec::new()),
-                participant(ActorId::Agent(agent), "Helper", vec![request.clone()]),
+                participant(ActorId::Agent(agent), "Helper", vec![ask.clone()]),
             ],
             former_participants: Vec::new(),
             unread: None,
@@ -716,11 +707,11 @@ mod tests {
         ))
         .unwrap();
 
-        let approvals = json["pending_approvals"].as_array().map(Vec::len);
-        assert_eq!(approvals, Some(1), "listed beside the channel");
-        assert_eq!(json["pending_approvals"][0]["id"], serde_json::json!(request.id));
+        let asks = json["pending_asks"].as_array().map(Vec::len);
+        assert_eq!(asks, Some(1), "listed beside the channel");
+        assert_eq!(json["pending_asks"][0]["approval"]["id"], serde_json::json!(ask.id()));
         assert!(
-            json["channel"]["participants"][1].get("pending_approvals").is_none(),
+            json["channel"]["participants"][1].get("pending_asks").is_none(),
             "not repeated at the participant"
         );
     }
@@ -740,8 +731,7 @@ mod tests {
             can_retry: false,
             can_cancel: false,
             usage: None,
-            pending_approvals: Vec::new(),
-            pending_questions: Vec::new(),
+            pending_asks: Vec::new(),
             left,
             can_delete: false,
             can_leave: false,
@@ -810,8 +800,7 @@ mod tests {
             can_retry: false,
             can_cancel: false,
             usage,
-            pending_approvals: Vec::new(),
-            pending_questions: Vec::new(),
+            pending_asks: Vec::new(),
             left: None,
             can_delete: false,
             can_leave: false,
@@ -906,8 +895,7 @@ mod tests {
             can_retry: false,
             can_cancel: false,
             usage: None,
-            pending_approvals: Vec::new(),
-            pending_questions: Vec::new(),
+            pending_asks: Vec::new(),
             left: None,
             can_delete: false,
             can_leave: false,

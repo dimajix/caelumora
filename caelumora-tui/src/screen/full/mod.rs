@@ -19,7 +19,7 @@ mod styled;
 
 use super::{Screen, Typed};
 use crate::activity::{next_place, Activity};
-use crate::asking::Asked;
+use crate::asking::Posed;
 use crate::printed::Printed;
 use crate::typeable::Typeable;
 use async_trait::async_trait;
@@ -276,8 +276,8 @@ impl Screen for FullScreen {
         self.window.offer(typeable);
     }
 
-    fn ask(&mut self, asked: Option<&Asked>) {
-        self.changed |= self.window.ask(asked);
+    fn ask(&mut self, posed: Option<&Posed>) {
+        self.changed |= self.window.ask(posed);
     }
 
     fn clear_input(&mut self) {
@@ -343,17 +343,17 @@ impl Window {
         self.activity = activity.clone();
     }
 
-    /// Shows what is asked, `asked` - waiting only where it is put aside -, chosen among anew where
+    /// Shows what is asked, `posed` - waiting only where it is put aside -, chosen among anew where
     /// something else is asked; answers whether that changed what is shown.
-    fn ask(&mut self, asked: Option<&Asked>) -> bool {
-        let showing = self.choosing.as_ref().map(Choosing::asked);
-        if showing == asked {
+    fn ask(&mut self, posed: Option<&Posed>) -> bool {
+        let showing = self.choosing.as_ref().map(Choosing::posed);
+        if showing == posed {
             return false;
         }
-        let same = showing.map(Asked::asking) == asked.map(Asked::asking);
-        match (self.choosing.as_mut(), asked) {
-            (Some(choosing), Some(asked)) if same => choosing.show_as(asked.clone()),
-            _ => self.choosing = asked.cloned().map(Choosing::new),
+        let same = showing.map(Posed::asking) == posed.map(Posed::asking);
+        match (self.choosing.as_mut(), posed) {
+            (Some(choosing), Some(posed)) if same => choosing.show_as(posed.clone()),
+            _ => self.choosing = posed.cloned().map(Choosing::new),
         }
         true
     }
@@ -640,12 +640,13 @@ mod tests {
     use crate::under_way::UnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::testing::make_approval_request;
-    use caelumora_domain::approval::ApprovalRequest;
+    use caelumora_domain::ask::testing::make_approval_ask;
+    use caelumora_domain::ask::testing::make_question_ask;
+    use caelumora_domain::ask::Asked;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::command::ParameterKind;
-    use caelumora_domain::question::testing::make_question_request;
-    use caelumora_domain::question::{Choice, Question, QuestionRequest, Questions};
+    use caelumora_domain::question::testing::make_questions;
+    use caelumora_domain::question::{Choice, Question, Questions};
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
@@ -778,7 +779,7 @@ mod tests {
         assert_eq!(rows[4], format!("── Esc ends the turn {}", "─".repeat(9)));
         assert_eq!(rows[5], "> hi");
         assert_eq!(cursor, Position::new(4, 5));
-        window.ask(Some(&Asked::Shown(approval())));
+        window.ask(Some(&Posed::Shown(approval())));
         let (rows, _) = drawn(&mut window, 30, 8);
         assert!(!rows.concat().contains("Esc ends"), "Esc puts what is asked aside: {rows:?}");
     }
@@ -892,7 +893,7 @@ mod tests {
         assert_eq!(cursor, Position::new(2, FOOTER_HEIGHT - 2));
 
         // What is asked takes the room: the footer gives way, the line typed keeps its row.
-        window.ask(Some(&Asked::Shown(several(&["a", "b", "c", "d"]))));
+        window.ask(Some(&Posed::Shown(several(&["a", "b", "c", "d"]))));
         let (rows, cursor) = drawn(&mut window, 60, FOOTER_HEIGHT);
         let last = usize::from(FOOTER_HEIGHT) - 1;
         assert_eq!(rows[last], ">", "the line typed last: {rows:?}");
@@ -972,9 +973,9 @@ mod tests {
 
     /// An approval waiting for the user.
     fn approval() -> Asking {
-        let request = make_approval_request(SessionId::new(), ChannelId::new(), AgentId::new());
-        let tool_call = ToolCall { description: Some("Run ls".to_string()), ..request.tool_call };
-        Asking::Approval(ApprovalRequest { tool_call, ..request })
+        let approval = make_approval_ask(SessionId::new(), ChannelId::new(), AgentId::new());
+        let tool_call = ToolCall { description: Some("Run ls".to_string()), ..approval.tool_call };
+        Asking::Approval(Asked { tool_call, ..approval })
     }
 
     /// What is asked is shown above the status line, its choices below it, the cursor on the
@@ -984,8 +985,8 @@ mod tests {
     fn what_is_asked_is_chosen_among_by_keys() {
         let mut window = Window::default();
         let asking = approval();
-        assert!(window.ask(Some(&Asked::Shown(asking.clone()))));
-        assert!(!window.ask(Some(&Asked::Shown(asking.clone()))), "nothing changed");
+        assert!(window.ask(Some(&Posed::Shown(asking.clone()))));
+        assert!(!window.ask(Some(&Posed::Shown(asking.clone()))), "nothing changed");
         let (rows, _) = drawn(&mut window, 60, 8);
         assert_eq!(&rows[2..6], ["Approve? Run ls", "❯ 1. Yes", "  2. No", rows[5].as_str()]);
         assert!(rows[5].starts_with("↑↓ choose · Enter answers · Esc puts it aside"), "{rows:?}");
@@ -1002,9 +1003,9 @@ mod tests {
     fn what_is_put_aside_waits_on_the_rule() {
         let mut window = Window::default();
         let asking = approval();
-        window.ask(Some(&Asked::Shown(asking.clone())));
+        window.ask(Some(&Posed::Shown(asking.clone())));
         assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), Some(Typed::PutAside));
-        window.ask(Some(&Asked::Aside(asking.clone())));
+        window.ask(Some(&Posed::Aside(asking.clone())));
         let (rows, _) = drawn(&mut window, 60, 4);
         assert!(rows[2].contains("an approval waits · Esc shows it"), "{rows:?}");
         assert_eq!(window.take_key(&key(KeyCode::Char('1')), SIZE), None, "typed, not chosen");
@@ -1016,7 +1017,7 @@ mod tests {
     /// recommended.
     fn several(labels: &[&str]) -> Asking {
         let me = ActorId::User(UserId::new());
-        let request = make_question_request(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let asked = make_question_ask(SessionId::new(), ChannelId::new(), AgentId::new(), me);
         let choice = |label: &&str| Choice {
             label: label.to_string(),
             description: None,
@@ -1028,8 +1029,8 @@ mod tests {
             choices: labels.iter().map(choice).collect(),
             multi_select: true,
         };
-        let questions = Questions { questions: vec![question], ..request.questions.clone() };
-        Asking::questions(QuestionRequest { questions, ..request })
+        let questions = Questions { questions: vec![question], ..make_questions(me) };
+        Asking::questions(Asked { asks: questions, ..asked })
     }
 
     /// Where several choices may be taken, digits and Space check them, and Enter takes those
@@ -1037,7 +1038,7 @@ mod tests {
     #[test]
     fn several_choices_are_checked_and_taken_together() {
         let mut window = Window::default();
-        window.ask(Some(&Asked::Shown(several(&["a", "b", "c"]))));
+        window.ask(Some(&Posed::Shown(several(&["a", "b", "c"]))));
         let (rows, _) = drawn(&mut window, 60, 10);
         assert!(rows.contains(&"❯ [ ] 2. b (recommended)".to_string()), "{rows:?}");
         window.take_key(&key(KeyCode::Char('3')), SIZE);
@@ -1100,9 +1101,9 @@ mod tests {
         assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), None, "the candidates put away");
         assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), Some(Typed::Cancelled), "then");
 
-        for asked in [Asked::Shown(approval()), Asked::Aside(approval())] {
-            window.ask(Some(&asked));
-            assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), None, "{asked:?}, typed");
+        for posed in [Posed::Shown(approval()), Posed::Aside(approval())] {
+            window.ask(Some(&posed));
+            assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), None, "{posed:?}, typed");
         }
         window.take_key(&key(KeyCode::Backspace), SIZE);
         assert_eq!(window.take_key(&key(KeyCode::Esc), SIZE), Some(Typed::TakenUp), "put aside");
@@ -1178,7 +1179,7 @@ mod tests {
     #[test]
     fn a_click_chooses_what_it_is_on() {
         let mut window = Window::default();
-        window.ask(Some(&Asked::Shown(approval())));
+        window.ask(Some(&Posed::Shown(approval())));
         let (rows, _) = drawn(&mut window, 60, 8);
         assert_eq!(&rows[3..5], ["❯ 1. Yes", "  2. No"]);
         assert_eq!(clicked(&mut window, 4, 4), Some(Typed::Chosen(vec![1])));
@@ -1202,7 +1203,7 @@ mod tests {
     #[test]
     fn a_click_checks_where_several_may_be_chosen() {
         let mut window = Window::default();
-        window.ask(Some(&Asked::Shown(several(&["a", "a long choice that wraps"]))));
+        window.ask(Some(&Posed::Shown(several(&["a", "a long choice that wraps"]))));
         let (rows, _) = drawn(&mut window, 30, 20);
         let long = rows.iter().position(|row| row.contains("2. a long")).expect("shown");
         let long = u16::try_from(long).expect("a row");

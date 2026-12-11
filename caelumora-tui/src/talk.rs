@@ -17,7 +17,7 @@
 //! Each press of a series goes on after the stage the press before reached.
 
 use crate::activity::{Activity, PlaceId};
-use crate::asking::{Asked, Asking, Offered};
+use crate::asking::{Asking, Offered, Posed};
 use crate::channels::{Channels, Happened};
 use crate::commands::{commands, terminal_help, TerminalCommand};
 use crate::followed::Followed;
@@ -28,10 +28,11 @@ use crate::typeable::{read_input, Typeable};
 use anyhow::Result;
 use caelumora_api::command::{check_arguments, CommandError, CommandSet};
 use caelumora_domain::actor::ActorEvent;
-use caelumora_domain::approval::{ApprovalRequest, ApprovalRule, Reach, RuleDecision, ToolMatcher};
+use caelumora_domain::approval::{Approval, ApprovalRule, Reach, RuleDecision, ToolMatcher};
+use caelumora_domain::ask::Asked;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::command::UserInput;
-use caelumora_domain::question::{Question, QuestionRequest, Response};
+use caelumora_domain::question::{Question, Questions, Response};
 #[cfg(test)]
 use caelumora_domain::session::SessionId;
 use caelumora_domain::value::command_name::CommandName;
@@ -141,7 +142,7 @@ pub(crate) struct Talk {
     /// What is asked of the user now (`ask_next`), shown or put aside: while questions are shown,
     /// every line but a command answers the next; while an approval is, the number of a choice
     /// answers it.
-    asked: Option<Asked>,
+    posed: Option<Posed>,
     /// The sessions of the directory, which the commands on sessions reach.
     sessions: Sessions,
     /// The user's controller, which keeps their rules (`approve_from_now_on`), and their
@@ -185,7 +186,7 @@ impl Talk {
         let typeable = Arc::new(Typeable::default());
         let mut talk = Talk {
             channels,
-            asked: None,
+            posed: None,
             sessions,
             user,
             commands,
@@ -310,9 +311,9 @@ impl Talk {
         if changes_typeable {
             self.read_typeable().await;
         }
-        if let Some(Asking::Question { request, .. }) = self.asking() {
-            if !self.is_open(request) {
-                printed.push(closed_before_answered(request));
+        if let Some(Asking::Question { asked, .. }) = self.asking() {
+            if !self.is_open(asked) {
+                printed.push(closed_before_answered(asked));
             }
         }
         self.ask_next().await;
@@ -320,29 +321,29 @@ impl Talk {
     }
 
     /// What is asked of the user now, shown or put aside.
-    pub(crate) fn asked(&self) -> Option<&Asked> {
-        self.asked.as_ref()
+    pub(crate) fn posed(&self) -> Option<&Posed> {
+        self.posed.as_ref()
     }
 
     /// Puts what is asked aside: shown as waiting only, and no line an answer to it, until it is
     /// taken up again (`take_up`, `/question answer`) or something else is asked.
     pub(crate) fn put_aside(&mut self) {
-        self.asked = self.asked.take().map(Asked::put_aside);
+        self.posed = self.posed.take().map(Posed::put_aside);
     }
 
     /// Takes what was put aside up again.
     pub(crate) fn take_up(&mut self) {
-        self.asked = self.asked.take().map(Asked::taken_up);
+        self.posed = self.posed.take().map(Posed::taken_up);
     }
 
     /// What is asked of the user, shown or put aside.
     fn asking(&self) -> Option<&Asking> {
-        self.asked.as_ref().map(Asked::asking)
+        self.posed.as_ref().map(Posed::asking)
     }
 
     /// What is asked of the user and shown: what a line typed answers.
     fn shown(&self) -> Option<&Asking> {
-        self.asked.as_ref().and_then(Asked::shown)
+        self.posed.as_ref().and_then(Posed::shown)
     }
 
     /// Takes the choices of what is asked, by their indices, `chosen`, as the answer to it - each
@@ -354,14 +355,14 @@ impl Talk {
         let offered = asking.choices();
         let chosen: Vec<&Offered> = chosen.iter().filter_map(|index| offered.get(*index)).collect();
         let printed = match (&asking, chosen.as_slice()) {
-            (Asking::Approval(request), [Offered::Approve]) => {
-                self.approve(request, true).await.err().into_iter().collect()
+            (Asking::Approval(approval), [Offered::Approve]) => {
+                self.approve(approval, true).await.err().into_iter().collect()
             }
-            (Asking::Approval(request), [Offered::Deny]) => {
-                self.approve(request, false).await.err().into_iter().collect()
+            (Asking::Approval(approval), [Offered::Deny]) => {
+                self.approve(approval, false).await.err().into_iter().collect()
             }
-            (Asking::Approval(request), [Offered::ApproveFromNowOn { matcher, reach }]) => {
-                self.approve_from_now_on(request, matcher, *reach).await
+            (Asking::Approval(approval), [Offered::ApproveFromNowOn { matcher, reach }]) => {
+                self.approve_from_now_on(approval, matcher, *reach).await
             }
             (Asking::Question { .. }, chosen) => {
                 let labels = chosen.iter().filter_map(|offered| match offered {
@@ -382,12 +383,12 @@ impl Talk {
     /// asked, also when put aside.
     async fn ask_next(&mut self) {
         let still = match self.asking() {
-            Some(Asking::Approval(request)) => self.is_pending(request),
-            Some(Asking::Question { request, .. }) => self.is_open(request),
+            Some(Asking::Approval(approval)) => self.is_pending(approval),
+            Some(Asking::Question { asked, .. }) => self.is_open(asked),
             None => false,
         };
         if !still {
-            self.asked = self.next_to_ask().await.map(Asked::Shown);
+            self.posed = self.next_to_ask().await.map(Posed::Shown);
         }
     }
 
@@ -396,23 +397,23 @@ impl Talk {
     /// (`Followed::may_approve`), else the oldest questions still theirs to answer there.
     async fn next_to_ask(&mut self) -> Option<Asking> {
         let talked_in = self.channels.talked_in_mut()?;
-        for request in talked_in.pending_approvals().to_vec() {
-            if talked_in.may_approve(request.agent_id).await {
-                return Some(Asking::Approval(request));
+        for approval in talked_in.pending_approvals().to_vec() {
+            if talked_in.may_approve(approval.agent_id).await {
+                return Some(Asking::Approval(approval));
             }
         }
         talked_in.questions_to_answer().into_iter().next().map(Asking::questions)
     }
 
-    /// Whether the approval `request` is still pending for the user.
-    fn is_pending(&self, request: &ApprovalRequest) -> bool {
-        self.channels.awaiting(request.id).is_some()
+    /// Whether `approval` is still pending for the user.
+    fn is_pending(&self, approval: &Asked<Approval>) -> bool {
+        self.channels.awaiting(approval.id).is_some()
     }
 
-    /// Whether the questions `request` are still the user's to answer in their channel.
-    fn is_open(&self, request: &QuestionRequest) -> bool {
-        let channel = self.channels.followed(request.channel_id);
-        channel.is_some_and(|f| f.is_to_answer(request.id))
+    /// Whether the questions `asked` are still the user's to answer in their channel.
+    fn is_open(&self, asked: &Asked<Questions>) -> bool {
+        let channel = self.channels.followed(asked.channel_id);
+        channel.is_some_and(|f| f.is_to_answer(asked.id))
     }
 
     /// What goes on in the session followed (`Channels::activity`).
@@ -551,7 +552,7 @@ impl Talk {
         let left = self.channels.talked_in().map(Followed::channel_id);
         let printed = self.channels.switch(channel_id).await;
         if self.channels.talked_in().map(Followed::channel_id) != left {
-            self.asked = None;
+            self.posed = None;
         }
         printed
     }
@@ -666,7 +667,7 @@ impl Talk {
         printed.push(Printed::Notice(format!("Talking in the session {id} now")));
         printed.extend(followed.opening().await);
         self.channels = followed;
-        self.asked = None;
+        self.posed = None;
         if let Err(e) = self.sessions.stop(left).await {
             printed.push(error_printed(&e.into()));
         }
@@ -677,7 +678,7 @@ impl Talk {
     /// terminal prints of it.
     pub(crate) async fn answer_approval(&mut self, named: &str, approved: bool) -> Vec<Printed> {
         let approved = match self.approval_named(named) {
-            Ok(request) => self.approve(&request, approved).await,
+            Ok(approval) => self.approve(&approval, approved).await,
             Err(printed) => Err(printed),
         };
         approved.err().into_iter().collect()
@@ -685,47 +686,47 @@ impl Talk {
 
     /// The approval `named` by the beginning of its id among those pending in the channels
     /// followed - without one, the approval asked -; what tells why not, where none or several are.
-    fn approval_named(&self, named: &str) -> Result<ApprovalRequest, Printed> {
+    fn approval_named(&self, named: &str) -> Result<Asked<Approval>, Printed> {
         let prefix = named.trim();
         if prefix.is_empty() {
             return match self.asking() {
-                Some(Asking::Approval(request)) => Ok(request.clone()),
+                Some(Asking::Approval(approval)) => Ok(approval.clone()),
                 _ => Err(Printed::Plain(
                     "No approval is asked of you: name one by the beginning of its id".to_string(),
                 )),
             };
         }
         let pending = self.channels.pending_approvals();
-        let named = beginning_with(pending, |request| request.id.0.to_string(), prefix);
+        let named = beginning_with(pending, |approval| approval.id.0.to_string(), prefix);
         named.cloned().map_err(|not| Printed::Plain(not.told("pending approvals")))
     }
 
-    /// Answers the approval `request` - `approved` or not - in the channel followed where it is
-    /// pending (`Followed::approve`); once answered, it is asked no more.
+    /// Answers `approval` - `approved` or not - in the channel followed where it is pending
+    /// (`Followed::approve`); once answered, it is asked no more.
     ///
     /// # Errors
     /// What the terminal prints where it is pending no more, the user's actor there is between two
     /// runs, or the answer cannot be sent.
-    async fn approve(&mut self, request: &ApprovalRequest, approved: bool) -> Result<(), Printed> {
-        let Some(followed) = self.channels.awaiting_mut(request.id) else {
-            return Err(Printed::Plain(format!("No pending approval with id {}", request.id.0)));
+    async fn approve(&mut self, approval: &Asked<Approval>, approved: bool) -> Result<(), Printed> {
+        let Some(followed) = self.channels.awaiting_mut(approval.id) else {
+            return Err(Printed::Plain(format!("No pending approval with id {}", approval.id.0)));
         };
         let actor = acting(followed)?;
-        followed.approve(&actor, request.id, approved).await.map_err(|e| error_printed(&e))
+        followed.approve(&actor, approval.id, approved).await.map_err(|e| error_printed(&e))
     }
 
-    /// Approves the call of `request`, then adds the user's rule that approves the calls `matcher`
+    /// Approves the call of `approval`, then adds the user's rule that approves the calls `matcher`
     /// is about from now on within `reach` (`UserController::add_approval_rule`), and answers what
     /// the terminal prints of it: the answer first, as the web UI gives it - where the rule cannot
     /// be added, the answer stands, and the user is told so, with what of the cause may be told
     /// (`error_printed`).
     async fn approve_from_now_on(
         &mut self,
-        request: &ApprovalRequest,
+        approval: &Asked<Approval>,
         matcher: &ToolMatcher,
         reach: Reach,
     ) -> Vec<Printed> {
-        if let Err(printed) = self.approve(request, true).await {
+        if let Err(printed) = self.approve(approval, true).await {
             return vec![printed];
         }
         let rule = ApprovalRule::new(matcher.clone(), RuleDecision::Allow, reach, None);
@@ -759,9 +760,9 @@ impl Talk {
     /// channels followed (`Channels::questions_to_answer`) - without one, those asked, also when
     /// put aside -, with the user's actor in their channel; what tells why not, where none or
     /// several are, or no run of it.
-    fn questions_named(&self, named: &str) -> Result<(QuestionRequest, Arc<UserActor>), Printed> {
+    fn questions_named(&self, named: &str) -> Result<(Asked<Questions>, Arc<UserActor>), Printed> {
         let asked = match self.asking() {
-            Some(Asking::Question { request, .. }) => Some(request.id.0.to_string()),
+            Some(Asking::Question { asked, .. }) => Some(asked.id.0.to_string()),
             _ => None,
         };
         let named = match (named.trim(), asked) {
@@ -773,19 +774,19 @@ impl Talk {
             (named, _) => named.to_string(),
         };
         let to_answer = self.channels.questions_to_answer();
-        let (followed, request) = beginning_with(to_answer, |(_, q)| q.id.0.to_string(), &named)
+        let (followed, asked) = beginning_with(to_answer, |(_, q)| q.id.0.to_string(), &named)
             .map_err(|not| Printed::Plain(not.told("open questions put to you")))?;
-        Ok((request, acting(followed)?))
+        Ok((asked, acting(followed)?))
     }
 
     /// Declines the questions `id` names (`questions_named`) - without one, those asked -, and
     /// answers what the terminal prints of it; once declined, they are asked no more.
     pub(crate) async fn decline_questions(&self, id: &str) -> Vec<Printed> {
-        let (request, actor) = match self.questions_named(id) {
+        let (asked, actor) = match self.questions_named(id) {
             Ok(named) => named,
             Err(printed) => return vec![printed],
         };
-        match actor.answer_questions(request.id, None).await {
+        match actor.answer_questions(asked.id, None).await {
             Ok(_) => Vec::new(),
             Err(e) => vec![error_printed(&e)],
         }
@@ -796,14 +797,14 @@ impl Talk {
     /// are none.
     pub(crate) fn begin_answering(&mut self, id: &str) -> Vec<Printed> {
         match self.questions_named(id) {
-            Ok((request, _)) => {
+            Ok((named, _)) => {
                 let asked = matches!(
                     self.asking(),
-                    Some(Asking::Question { request: asked, .. }) if asked.id == request.id
+                    Some(Asking::Question { asked, .. }) if asked.id == named.id
                 );
                 match asked {
                     true => self.take_up(),
-                    false => self.asked = Some(Asked::Shown(Asking::questions(request))),
+                    false => self.posed = Some(Posed::Shown(Asking::questions(named))),
                 }
                 Vec::new()
             }
@@ -825,29 +826,29 @@ impl Talk {
     /// which they are asked no more. Between two runs of the user's actor there, only that nothing
     /// can be done there now, the last question still asked.
     async fn answer_question(&mut self, response: Response) -> Vec<Printed> {
-        let Some(Asking::Question { request, mut responses }) =
-            self.asked.take().map(Asked::into_asking)
+        let Some(Asking::Question { asked, mut responses }) =
+            self.posed.take().map(Posed::into_asking)
         else {
             return Vec::new();
         };
         responses.push(response);
-        if responses.len() < request.questions.questions.len() {
-            self.asked = Some(Asked::Shown(Asking::Question { request, responses }));
+        if responses.len() < asked.asks.questions.len() {
+            self.posed = Some(Posed::Shown(Asking::Question { asked, responses }));
             return Vec::new();
         }
         // Closed with its channel, if it is followed no more.
-        let Some(followed) = self.channels.followed(request.channel_id) else {
-            return vec![closed_before_answered(&request)];
+        let Some(followed) = self.channels.followed(asked.channel_id) else {
+            return vec![closed_before_answered(&asked)];
         };
         match acting(followed) {
-            Ok(actor) => match actor.answer_questions(request.id, Some(responses)).await {
+            Ok(actor) => match actor.answer_questions(asked.id, Some(responses)).await {
                 Ok(_) => Vec::new(),
                 Err(e) => vec![error_printed(&e)],
             },
             // The last answer is given again once the user's actor runs.
             Err(no_run) => {
                 responses.pop();
-                self.asked = Some(Asked::Shown(Asking::Question { request, responses }));
+                self.posed = Some(Posed::Shown(Asking::Question { asked, responses }));
                 vec![no_run]
             }
         }
@@ -960,9 +961,9 @@ impl Talk {
     }
 }
 
-/// What tells that the questions of `request` closed before the user answered them.
-fn closed_before_answered(request: &QuestionRequest) -> Printed {
-    Printed::Notice(format!("Questions {} closed before you answered", request.id.0))
+/// What tells that the questions `asked` closed before the user answered them.
+fn closed_before_answered(asked: &Asked<Questions>) -> Printed {
+    Printed::Notice(format!("Questions {} closed before you answered", asked.id.0))
 }
 
 /// The user's actor in `followed` as it runs now (`Followed::actor`); between two runs of it, what
@@ -1024,7 +1025,7 @@ fn error_printed(error: &anyhow::Error) -> Printed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::followed::testing::{an_agent_in, approval, from};
+    use crate::followed::testing::{an_agent_in, approval_in, from};
     use crate::home;
     use crate::screen::testing::lines;
     use crate::sessions::shown_id;
@@ -1033,10 +1034,12 @@ mod tests {
     };
     use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::MAX_PERSONAL_RULES;
+    use caelumora_domain::approval::{Approval, MAX_PERSONAL_RULES};
+    use caelumora_domain::ask::testing::{make_approval_ask, make_question_ask};
+    use caelumora_domain::ask::{Answer, Ask, Asked};
     use caelumora_domain::history::HistoryEntry;
-    use caelumora_domain::question::testing::make_question_request;
     use caelumora_domain::question::Choice;
+    use caelumora_domain::question::Questions;
     use caelumora_kernel::actor::Shown;
     use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::kernel::Kernel;
@@ -1133,14 +1136,14 @@ mod tests {
         session_loop: &SessionLoop,
         running: &Running,
         choices: &[&str],
-    ) -> QuestionRequest {
+    ) -> Asked<Questions> {
         let me = running.owner.caller_id;
         let channel = session_loop.channels().into_iter().next().expect("its first channel");
         let ActorId::User(user) = me else { unreachable!("a user") };
         let actor = channel.user_actor(user).expect("the owner's actor runs");
         let agent = AgentId::new();
-        let mut request = make_question_request(session_loop.id(), channel.id(), agent, me);
-        for question in &mut request.questions.questions {
+        let mut questions = make_question_ask(session_loop.id(), channel.id(), agent, me);
+        for question in &mut questions.asks.questions {
             question.choices = choices
                 .iter()
                 .map(|label| Choice {
@@ -1150,9 +1153,9 @@ mod tests {
                 })
                 .collect();
         }
-        let asked = ActorEvent::QuestionRequested(request.clone());
+        let asked = ActorEvent::AskPut { ask: Ask::Questions(questions.clone()), to: None };
         actor.take_in_as_routed(from(&channel, ActorId::Agent(agent), asked)).await;
-        let asked = Asking::questions(request.clone());
+        let asked = Asking::questions(questions.clone());
         let until = async {
             while talk.asking() != Some(&asked) {
                 let occurred = talk.next().await;
@@ -1160,7 +1163,7 @@ mod tests {
             }
         };
         time::timeout(Duration::from_secs(5), until).await.expect("asked");
-        request
+        questions
     }
 
     /// What the terminal prints of `input` typed in `talk`, as lines.
@@ -1400,7 +1403,11 @@ mod tests {
             let answered = async {
                 loop {
                     let envelope = observed.recv().await.expect("observed");
-                    if let ActorEvent::QuestionAnswered { responses, .. } = envelope.event {
+                    if let ActorEvent::AskAnswered {
+                        answer: Answer::Responses { responses, .. },
+                        ..
+                    } = envelope.event
+                    {
                         break responses;
                     }
                 }
@@ -1430,17 +1437,14 @@ mod tests {
 
     /// What the channel shows as agent `agent` asks for approval in `channel`.
     fn approval_requested(channel: &ChannelLoop, agent: AgentId) -> Occurred {
-        requested(channel, approval(channel, agent))
+        requested(channel, approval_in(channel, agent))
     }
 
-    /// What the channel shows as `request` is asked for approval in `channel`.
-    fn requested(channel: &ChannelLoop, request: ApprovalRequest) -> Occurred {
-        let agent = ActorId::Agent(request.agent_id);
-        let shown = Shown::Envelope(from(
-            channel,
-            agent,
-            ActorEvent::ApprovalRequested { request, to: None },
-        ));
+    /// What the channel shows as `approval` is asked in `channel`.
+    fn requested(channel: &ChannelLoop, approval: Asked<Approval>) -> Occurred {
+        let agent = ActorId::Agent(approval.agent_id);
+        let put = ActorEvent::AskPut { ask: Ask::Approval(approval), to: None };
+        let shown = Shown::Envelope(from(channel, agent, put));
         Occurred::InChannels(Box::new(Happened::Shown(channel.id(), Ok(shown))))
     }
 
@@ -1480,9 +1484,10 @@ mod tests {
         let agent = an_agent_in(&running.kernel, &session_loop, &running.owner, channel.id()).await;
         let suggested =
             ToolMatcher { tool: "test_tool".to_string(), arguments: Default::default() };
-        let request =
-            ApprovalRequest { suggested: Some(suggested.clone()), ..approval(&channel, agent) };
-        talk.take_in(requested(&channel, request)).await;
+        let asks = Approval { explicit: false, suggested: Some(suggested.clone()) };
+        let approval =
+            Asked { asks, ..make_approval_ask(channel.session_id(), channel.id(), agent) };
+        talk.take_in(requested(&channel, approval)).await;
         let matcher = suggested.clone();
         let from_now_on =
             Offered::ApproveFromNowOn { matcher, reach: Reach::Channel(channel.id()) };
@@ -1517,8 +1522,10 @@ mod tests {
                 ApprovalRule::new(matcher.clone(), RuleDecision::Allow, Reach::Everywhere, None);
             controller.add_approval_rule(&context, rule.expect("a rule")).await.expect("added");
         }
-        let request = ApprovalRequest { suggested: Some(matcher), ..approval(&channel, agent) };
-        talk.take_in(requested(&channel, request)).await;
+        let asks = Approval { explicit: false, suggested: Some(matcher) };
+        let approval =
+            Asked { asks, ..make_approval_ask(channel.session_id(), channel.id(), agent) };
+        talk.take_in(requested(&channel, approval)).await;
 
         let chosen = lines(&talk.choose(&[1]).await);
         assert_eq!(chosen.len(), 2, "{chosen:?}");
@@ -1646,12 +1653,12 @@ mod tests {
     #[tokio::test]
     async fn questions_that_close_while_answered_are_told() {
         let (mut talk, session_loop, running) = talking().await;
-        let request = put_to_the_owner(&mut talk, &session_loop, &running, &[]).await;
+        let questions = put_to_the_owner(&mut talk, &session_loop, &running, &[]).await;
         let channel = session_loop.channels().into_iter().next().expect("its first channel");
         let ActorId::User(user) = running.owner.caller_id else { unreachable!("a user") };
         let actor = channel.user_actor(user).expect("the owner's actor runs");
-        let closed = ActorEvent::QuestionClosed { id: request.id, shown_to: None };
-        actor.take_in_as_routed(from(&channel, ActorId::Agent(request.agent_id), closed)).await;
+        let closed = ActorEvent::AskClosed { id: questions.id, shown_to: None };
+        actor.take_in_as_routed(from(&channel, ActorId::Agent(questions.agent_id), closed)).await;
         let told = async {
             loop {
                 let occurred = talk.next().await;

@@ -570,7 +570,8 @@ mod tests {
     use crate::testing::StandIn;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::ApprovalRequest;
+    use caelumora_domain::approval::Approval;
+    use caelumora_domain::ask::{Ask, Asked};
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::history::Audience;
     use caelumora_domain::message::testing::make_message;
@@ -1782,17 +1783,16 @@ mod tests {
                 ),
                 (
                     agents[0],
-                    ActorEvent::ApprovalRequested {
-                        request: ApprovalRequest {
-                            suggested: None,
-                            explicit: false,
+                    ActorEvent::AskPut {
+                        ask: Ask::Approval(Asked {
                             id: Default::default(),
                             session_id: Default::default(),
                             channel_id: Default::default(),
                             thread_id: Default::default(),
                             agent_id: AgentId::new(),
                             tool_call: call.clone(),
-                        },
+                            asks: Approval::default(),
+                        }),
                         to: None,
                     },
                 ),

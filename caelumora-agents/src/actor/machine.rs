@@ -40,6 +40,7 @@ use caelumora_api::logging::{agent_span, envelope_span};
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, RetryTarget};
 use caelumora_domain::agent::{AgentChannelState, RetryRefused};
 use caelumora_domain::approval::{ApprovalStatus, ApprovalVerdict};
+use caelumora_domain::ask::Answer;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
@@ -212,8 +213,8 @@ impl<'a> AgentMachine<'a> {
             .collect();
         for thread in resumed {
             let Some(turn) = self.body.turn(self.state, thread) else { continue };
-            for request in turn.requests() {
-                turn.tell(request, &mut self.moving.telling);
+            for ask in turn.asks() {
+                turn.tell(ask, &mut self.moving.telling);
             }
         }
         self.moved(Next::Advance)
@@ -573,10 +574,11 @@ impl<'a> AgentMachine<'a> {
         let sender = envelope.context.sender_id;
         let sender_name = &envelope.context.sender_name;
         let settled = match envelope.event.clone() {
-            ActorEvent::ApprovalGranted(r) => decided(id, &mut turn, r, ApprovalStatus::Approved),
-            ActorEvent::ApprovalDenied(r) => decided(id, &mut turn, r, ApprovalStatus::Denied),
-            ActorEvent::ApprovalTimedOut(r) => decided(id, &mut turn, r, ApprovalStatus::Timeout),
-            ActorEvent::QuestionAnswered { id: questions, responses, .. } => turn
+            ActorEvent::AskDecided { verdict, status } => decided(id, &mut turn, verdict, status),
+            ActorEvent::AskAnswered {
+                id: questions,
+                answer: Answer::Responses { responses, .. },
+            } => turn
                 .tool_step_mut()
                 .ok_or(QuestionError::NotOpen)
                 .and_then(|step| step.answer(questions, sender, sender_name.clone(), responses))
@@ -588,7 +590,7 @@ impl<'a> AgentMachine<'a> {
                     );
                 })
                 .ok(),
-            ActorEvent::QuestionDeclined { id: questions, .. } => {
+            ActorEvent::AskAnswered { id: questions, answer: Answer::Declined { .. } } => {
                 let unrun = turn.unrun_results();
                 turn.tool_step_mut()
                     .ok_or(QuestionError::NotOpen)
@@ -927,7 +929,7 @@ impl<'a> AgentMachine<'a> {
         let CommittedTurn { final_messages, answering, abandoned_calls, staged } =
             turn.commit(cancelled, &mut self.moving.telling);
         self.moving.commit([staged]);
-        withdraw_requests(&answering, &abandoned_calls, &mut self.moving.telling);
+        withdraw_asks(&answering, &abandoned_calls, &mut self.moving.telling);
         let finished =
             ActorEvent::TurnFinished { turn_id, messages: final_messages, deferred: false };
         self.moving.telling.tell(&answering, finished);
@@ -994,7 +996,7 @@ impl<'a> AgentMachine<'a> {
         let turn_id = under_way.work.turn_id;
         let Some(turn) = self.body.turn(self.state, thread) else { return };
         let (answering, abandoned_calls) = turn.give_up(recorded.clone(), &mut self.moving.telling);
-        withdraw_requests(&answering, &abandoned_calls, &mut self.moving.telling);
+        withdraw_asks(&answering, &abandoned_calls, &mut self.moving.telling);
         self.moving.telling.tell(&answering, ActorEvent::TurnGivenUp { turn_id, reason: recorded });
         self.moving.change();
     }
@@ -1017,34 +1019,34 @@ fn due_activity(
         .position(|activity| !running.tried(&activity.id) && activity.is_due(&situation, &branch)))
 }
 
-/// Records the approver's `decision` on the approval `response` names, with whose answers made it
-/// (issue 419), and returns the requests it leads to; `None` if no call waits for it - one answered
+/// Records the approver's `decision` on the approval `verdict` names, with whose answers made it
+/// (issue 419), and returns the asks it leads to; `None` if no call waits for it - one answered
 /// while the approver decided, whose request it withdrew (issue 482), is left out as an answer no
 /// longer open is.
 fn decided(
     agent: ActorId,
     turn: &mut TurnUnderWay<'_>,
-    response: ApprovalVerdict,
+    verdict: ApprovalVerdict,
     decision: ApprovalStatus,
 ) -> Option<Vec<ActorEvent>> {
-    let id = response.id;
+    let id = verdict.id;
     let unrun = turn.unrun_results();
     let step = turn.tool_step_mut();
-    let decided = step.and_then(|step| step.decide(id, decision, response.decisions, &unrun));
+    let decided = step.and_then(|step| step.decide(id, decision, verdict.decisions, &unrun));
     let Some(asks) = decided.map(ToolCallState::question_id) else {
         info!("Agent {} leaves out a decision on approval {}: no call waits for it", agent, id);
         return None;
     };
     // An approved call that asks questions now: the turn asks them.
-    Some(asks.and_then(|asks| turn.question_request(asks)).into_iter().collect())
+    Some(asks.and_then(|asks| turn.ask(asks)).into_iter().collect())
 }
 
-/// Withdraws the requests of the calls a turn `abandoned` as it ended, in its contexts
+/// Withdraws the asks of the calls a turn `abandoned` as it ended, in its contexts
 /// (`answering`), so that nobody is asked any longer to decide on, or answer for, a call that will
 /// not run (issue 148): every abandoned call that waited for an approval - the approver ignores
 /// what it does not hold - and every one that waited for answers, whose questions are closed for
 /// those they were shown to (issue 165).
-fn withdraw_requests(answering: &Answering, abandoned: &[ToolCallState], telling: &mut Telling) {
+fn withdraw_asks(answering: &Answering, abandoned: &[ToolCallState], telling: &mut Telling) {
     for withdrawn in abandoned.iter().filter_map(ToolCallState::withdrawal) {
         telling.tell(answering, withdrawn);
     }
@@ -1303,6 +1305,7 @@ mod tests {
     use anyhow::anyhow;
     use caelumora_domain::actor::RequestReason;
     use caelumora_domain::agent::AgentChannelState;
+    use caelumora_domain::approval::Approval;
     use caelumora_domain::command::CommandOutput;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::course::testing::{in_tools, proposing};
@@ -1325,7 +1328,7 @@ mod tests {
         match step {
             ActorState::Planning => {}
             ActorState::WaitingForUser => {
-                let asks = ToolCallState::pending(make_tool_call("ask"), false, None, None);
+                let asks = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
                 state.turn_mut(line).expect("begun").kind = in_tools(vec![asks]);
             }
             step => panic!("no turn made to stand at {step:?}"),
@@ -1615,7 +1618,7 @@ mod tests {
         let message = Message { tool_calls: vec![call("a"), call("b")], ..answer("calls") };
         let admitted = vec![
             ToolCallState::approved(call("a")).touching(touching("notes://**")),
-            ToolCallState::pending(call("b"), false, None, None)
+            ToolCallState::pending(call("b"), Approval::default(), None)
                 .touching(touching("workspace://**")),
         ];
         let answered = StepEnd::Answered { message: Some(message), admitted, seen: Vec::new() };
@@ -2181,7 +2184,7 @@ mod tests {
         machine.start(&[]);
         let call = ToolCall::new(Some("a".to_string()), "a", serde_json::Value::Null);
         let message = Message { tool_calls: vec![call.clone()], ..answer("calls") };
-        let admitted = vec![ToolCallState::pending(call, false, None, None)];
+        let admitted = vec![ToolCallState::pending(call, Approval::default(), None)];
         let answered = StepEnd::Answered { message: Some(message), admitted, seen: Vec::new() };
         machine.step_ended(StepId::Turn, answered);
         assert_eq!(machine.standing(), ActorState::WaitingForUser, "its call waits");

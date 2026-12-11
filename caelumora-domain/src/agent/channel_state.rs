@@ -4,7 +4,7 @@
 use super::known::alike;
 use super::{AgentId, AgentThreadState, AttachmentIndex, Branch, BranchReplacement, Known};
 use crate::actor::{ActorEvent, ActorId};
-use crate::approval::ApprovalRequest;
+use crate::ask::Ask;
 use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
@@ -20,7 +20,6 @@ use crate::history::{Heard, HistoryEntry};
 use crate::kept::{Kept, KeptKind};
 use crate::message::{executed_calls, Message, MessageId, MessageRole, TokenUsage};
 use crate::prompt_catalogue::PromptCatalogue;
-use crate::question::QuestionRequest;
 use crate::store::state::{Part, State, StateKind};
 use crate::store::Journaled;
 use crate::tool::ToolSet;
@@ -853,14 +852,9 @@ impl AgentChannelState {
         mem::take(&mut self.to_tell)
     }
 
-    /// The approvals its turns wait for (issue 172), in all its threads.
-    pub fn pending_approvals(&self) -> Vec<ApprovalRequest> {
-        self.turns().flat_map(TurnState::pending_approvals).collect()
-    }
-
-    /// The questions its turns wait for the answers to (issue 165), in all its threads.
-    pub fn pending_questions(&self) -> Vec<QuestionRequest> {
-        self.turns().flat_map(TurnState::pending_questions).collect()
+    /// The asks its turns wait for (issues 165, 172, 648), in all its threads.
+    pub fn pending_asks(&self) -> Vec<Ask> {
+        self.turns().flat_map(TurnState::pending_asks).collect()
     }
 }
 
@@ -991,6 +985,7 @@ mod tests {
     use super::*;
     use crate::actor::{ActorState, EventContext};
     use crate::agent::AgentId;
+    use crate::approval::Approval;
     use crate::confidentiality::Confidentiality;
     use crate::context::{ContextResolver, KnowledgeSource};
     use crate::course::testing::in_tools;
@@ -1019,7 +1014,7 @@ mod tests {
         let work =
             || Work::new(EventContext::default(), None, Classification::PUBLIC, Default::default());
         state.begin_turn(there, work());
-        let waits = ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        let waits = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
         state.turn_mut(there).unwrap().kind = in_tools(vec![waits]);
         assert_eq!(state.resumes_in(), None, "a turn that waits for a person waits");
         let line = ThreadId::default();
@@ -1193,7 +1188,7 @@ mod tests {
         assert!(decoded.threads.is_empty(), "no turn, nor any part of a thread");
 
         let thread = ThreadId::default();
-        let asking = ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        let asking = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
         let turn = TurnState { kind: in_tools(vec![asking]), ..TurnState::default() };
         let mut waiting = in_thread(thread, Some(turn));
         waiting.said(thread, Message::new(Classification::CHANNEL_DEFAULT));
@@ -2413,7 +2408,6 @@ mod tests {
 
     #[test]
     fn an_agent_keeps_what_the_heads_of_its_transcript_reach() {
-        use crate::message::testing::{id, make_message};
         let line = ThreadId::default();
         let mut state = AgentChannelState::default();
         state.transcript.extend(line, (1..=3).map(|n| make_message(id(n))).collect());
@@ -2549,7 +2543,6 @@ mod tests {
     #[test]
     fn what_changed_in_an_agents_channel_state_replays_onto_what_was_stored() {
         use crate::content::testing::make_content_ref;
-        use crate::message::testing::{id, make_message};
         let mut state = AgentChannelState::default();
         state.transcript.push(ThreadId::default(), make_message(id(1)));
         let mut copy = stored(&mut state);
@@ -2562,7 +2555,7 @@ mod tests {
             }],
         );
         state.asleep = true;
-        let asking = ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        let asking = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
         *turn_slot(&mut state) =
             Some(TurnState { kind: in_tools(vec![asking]), ..TurnState::default() });
         let measures = CallMeasures { prompt_tokens: Some(5), ..CallMeasures::default() };
@@ -2616,7 +2609,6 @@ mod tests {
 
     #[test]
     fn what_is_perceived_is_seen_by_a_turn_under_way() {
-        use crate::message::testing::{id, make_message};
         let mut state = AgentChannelState::default();
         state.perceive(ThreadId::default(), vec![make_message(id(1))]);
         assert_eq!(
@@ -2646,7 +2638,6 @@ mod tests {
 
     #[test]
     fn a_turn_in_one_thread_is_not_moved_by_what_happens_in_another() {
-        use crate::message::testing::{id, make_message};
         let mut state = AgentChannelState::default();
         begin(&mut state, Vec::new());
         let before = state.turn(ThreadId::default()).map(|t| t.work.context.clone());
@@ -2672,7 +2663,8 @@ mod tests {
 
     #[test]
     fn what_its_turns_wait_for_is_found_in_every_thread() {
-        let call = |name: &str| ToolCallState::pending(make_tool_call(name), false, None, None);
+        let call =
+            |name: &str| ToolCallState::pending(make_tool_call(name), Approval::default(), None);
         let agent = ActorId::Agent(AgentId::new());
         // Its turn waiting in `thread`, as a turn begun there knows its thread.
         let waiting = |name: &str, thread: ThreadId| {
@@ -2685,8 +2677,14 @@ mod tests {
         let mut state = in_thread(line, None);
         *turn_slot(&mut state) = Some(waiting("first", line));
         state.thread_mut(second).turn = Some(waiting("second", second));
-        let threads: BTreeSet<ThreadId> =
-            state.pending_approvals().iter().map(|request| request.thread_id).collect();
+        let threads: BTreeSet<ThreadId> = state
+            .pending_asks()
+            .into_iter()
+            .filter_map(|ask| match ask {
+                Ask::Approval(asked) => Some(asked.thread_id),
+                Ask::Questions(_) => None,
+            })
+            .collect();
         assert_eq!(threads, BTreeSet::from([line, second]), "an approval from each thread's turn");
 
         let questions = Questions {
@@ -2704,8 +2702,14 @@ mod tests {
             ..waiting("third", third)
         };
         state.thread_mut(third).turn = Some(asking);
-        let asked: Vec<ThreadId> =
-            state.pending_questions().iter().map(|request| request.thread_id).collect();
+        let asked: Vec<ThreadId> = state
+            .pending_asks()
+            .into_iter()
+            .filter_map(|ask| match ask {
+                Ask::Questions(asked) => Some(asked.thread_id),
+                Ask::Approval(_) => None,
+            })
+            .collect();
         assert_eq!(asked, [third], "and the questions of another thread's");
     }
 
@@ -2742,7 +2746,6 @@ mod tests {
     #[test]
     fn the_attachments_of_its_transcript_are_numbered_on_its_copy_alone() {
         use crate::content::testing::make_content_ref;
-        use crate::message::testing::{id, make_message};
         let a = make_content_ref("a.png", b"a");
         let b = make_content_ref("b.png", b"b");
         let c = make_content_ref("c.png", b"c");
@@ -2791,7 +2794,6 @@ mod tests {
 
     #[test]
     fn the_classifications_given_to_a_remote_agent_are_kept_across_its_calls() {
-        use crate::message::testing::{id, make_message};
         let classified = |n, level| Message {
             classification: Classification::general(level),
             ..make_message(id(n))
@@ -2836,7 +2838,6 @@ mod tests {
     #[test]
     fn what_changed_in_an_external_agents_state_replays_onto_what_was_stored() {
         use crate::external_agent::{ConversationId, OpenTask, OpenTaskState, TaskId};
-        use crate::message::testing::{id, make_message};
         let mut state = AgentChannelState::default();
         state.transcript.extend(ThreadId::default(), vec![make_message(id(1))]);
         let mut copy = stored(&mut state);

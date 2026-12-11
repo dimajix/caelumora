@@ -4,6 +4,7 @@
 
 use super::{AgentChannelState, AgentId, AgentThreadState, Personality, PersonalityId};
 use crate::actor::{ActorId, EventContext};
+use crate::approval::Approval;
 use crate::channel::{ChannelId, ThreadId};
 use crate::context::ContextRef;
 use crate::course::testing::in_tools;
@@ -56,7 +57,7 @@ pub fn waiting_for_approval(
     turn.work.event_context = EventContext::new(session_id, channel_id, sender, sender.to_string());
     let calls = calls.into_iter().map(|call| {
         let description = Some(format!("call {}", call.function_name));
-        ToolCallState::pending(ToolCall { description, ..call }, false, None, None)
+        ToolCallState::pending(ToolCall { description, ..call }, Approval::default(), None)
     });
     turn.kind = in_tools(calls.collect());
     let waiting = AgentThreadState { turn: Some(turn), ..Default::default() };

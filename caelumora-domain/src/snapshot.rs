@@ -11,14 +11,14 @@
 //! detail costs - reading every agent's state, say - is paid only where it
 //! is shown. A detail is taken where it is asked for and its part is
 //! there, and nothing else: `USAGE` without `PARTICIPANTS` gives no usage, since
-//! there are no participants to carry it. A list not asked for is empty. What
-//! a participant's details read - its usage and pending approvals - comes
-//! from its agent's state, read once for all of them; who it is
-//! (`PROFILE`) from its personality, its owner and a user's profile.
+//! there are no participants to carry it. A list not asked for is empty. What a participant's
+//! details read - its usage and pending asks - comes from its agent's state, read once for all of
+//! them; who it is (`PROFILE`) from its personality, its owner and a user's profile.
 
 use crate::actor::{ActorId, ActorState};
 use crate::agent::{AgentId, PersonalityId, PersonalityKind};
-use crate::approval::{ApprovalRequest, ApprovalRule};
+use crate::approval::ApprovalRule;
+use crate::ask::Ask;
 use crate::channel::{ChannelId, Opening, ThreadId};
 use crate::command::CommandDescription;
 use crate::confidentiality::Classification;
@@ -26,7 +26,6 @@ use crate::group::GroupId;
 use crate::message::{MessageId, TokenUsage};
 use crate::privacy::PrivacyConfig;
 use crate::project::ProjectId;
-use crate::question::QuestionRequest;
 use crate::removal::Removal;
 use crate::scope::Scope;
 use crate::security::{Grant, Subject};
@@ -51,9 +50,8 @@ bitflags::bitflags! {
         const PARTICIPANTS = 1 << 1;
         /// Of a participant: what its model calls used (issue 209).
         const USAGE = 1 << 2;
-        /// Of a participant: the approvals its turn waits for (issue 172), and the
-        /// questions (issue 165).
-        const APPROVALS = 1 << 3;
+        /// Of a participant: the asks its turn waits for (issues 165, 172, 648).
+        const ASKS = 1 << 3;
         /// Of a participant: who it is - its introduction, and of an agent its
         /// personality and owner (issue 244).
         const PROFILE = 1 << 4;
@@ -286,14 +284,10 @@ pub struct ChannelParticipantSnapshot {
     /// no tokens (an external agent, a user), before its first call, and if
     /// the agent's state could not be read.
     pub usage: Option<TokenUsage>,
-    /// The approvals an agent participant's turn waits for (issue 172), for a
-    /// viewer who takes part in the channel as a user and reads all of it -
-    /// with `Detail::APPROVALS`.
-    pub pending_approvals: Vec<ApprovalRequest>,
-    /// The questions an agent participant's turn waits for the answers to (issue
-    /// 165), for the same viewer - sensitive ones only if they are asked -
-    /// with `Detail::APPROVALS`.
-    pub pending_questions: Vec<QuestionRequest>,
+    /// The asks an agent participant's turn waits for (issues 165, 172, 648), for a viewer who
+    /// takes part in the channel as a user and reads all of it - sensitive questions only if they
+    /// are asked - with `Detail::ASKS`.
+    pub pending_asks: Vec<Ask>,
     /// Who removed a former participant and when (issue 164); `None` for one that
     /// takes part.
     pub left: Option<Removal>,

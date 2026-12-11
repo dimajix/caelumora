@@ -9,14 +9,15 @@ use anyhow::Result;
 use caelumora_api::reader::ViewResult;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::agent::AgentId;
-use caelumora_domain::approval::{ApprovalId, ApprovalRequest};
+use caelumora_domain::approval::Approval;
+use caelumora_domain::ask::{Answer, Ask, AskId, Asked};
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::command::{agents_commands, ParameterKind};
 use caelumora_domain::history::{HistoryEntry, HistoryPage, HistoryPageItem};
 use caelumora_domain::mention::MentionDirectory;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::Filter;
-use caelumora_domain::question::{QuestionId, QuestionRequest};
+use caelumora_domain::question::Questions;
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::turn::GivenUpReason;
@@ -56,18 +57,17 @@ pub(crate) struct Followed {
     views: Views,
     /// What the user's actor in the channel shows, across its runs.
     watch: ChannelWatch,
-    /// The approval requests pending - those the agents' turns waited for as they were last read
+    /// The approvals pending - those the agents' turns waited for as they were last read
     /// (`catch_up`), in the order of the participants and their calls, then those shown, in the
-    /// order they were requested -, until the approver ends them - decided, timed out or
-    /// withdrawn -, the user answered them (`answered_approvals`), or the turns read anew no longer
-    /// hold them, as the web UI keeps them - but for an answer the approver refuses, after which
-    /// the web UI offers the request again and the terminal does not (`answered_approvals`): so
-    /// that `/approve` and `/deny` find the channel a request waits in, `/switch` shows it again,
-    /// and the terminal asks what is the user's to decide. Which agent asked, and whether an
-    /// answer counts, the approver tells, which holds the request (issue 567). Covers both plan
-    /// proposals and regular tool calls - both flow through the same generic `ApprovalRequested`
-    /// event.
-    pending_approvals: Vec<ApprovalRequest>,
+    /// order they were asked -, until the approver ends them - decided, timed out or withdrawn -,
+    /// the user answered them (`answered_approvals`), or the turns read anew no longer hold them,
+    /// as the web UI keeps them - but for an answer the approver refuses, after which the web UI
+    /// offers the approval again and the terminal does not (`answered_approvals`): so that
+    /// `/approve` and `/deny` find the channel an approval waits in, `/switch` shows it again, and
+    /// the terminal asks what is the user's to decide. Which agent asked, and whether an answer
+    /// counts, the approver tells, which holds the approval (issue 567). Covers both plan
+    /// proposals and regular tool calls - both flow through the same generic `AskPut` event.
+    pending_approvals: Vec<Asked<Approval>>,
     /// The approvals the user answered - by hand as the answer is sent (`approve`), or by a rule
     /// of theirs as the channel shows it -, until the approver ends them (issue 580): not pending
     /// for the user any more, also where the turns read anew still hold them, since they do not
@@ -78,13 +78,13 @@ pub(crate) struct Followed {
     /// approve, which asking again would only have refused again; where it cannot read the agent
     /// that asked, the answer might count later, and that rare case waits for the approval to
     /// end: timed out, decided by others, or withdrawn.
-    answered_approvals: HashSet<ApprovalId>,
+    answered_approvals: HashSet<AskId>,
     /// The questions known - those put to the user that were open as what waits was read
     /// (`catch_up`), and those shown (issue 165) -, until they close: so that questions are shown
     /// once, also those asked anew by an agent that resumed its turn, and `/answer` and `/decline`
     /// with an id find the channel they wait in. Which are open is their actor's to tell
     /// (`UserActor::questions_to_answer`).
-    known_questions: HashSet<QuestionId>,
+    known_questions: HashSet<AskId>,
     /// Whether the user may approve the calls of an agent, by agent, as the channel's view told it
     /// once (`may_approve`).
     approvable: HashMap<AgentId, bool>,
@@ -182,7 +182,7 @@ impl Followed {
 
     /// Reads anew what waits for the user in the channel (issue 565), and answers what is printed
     /// of what it did not know: the approvals pending, as the agents' turns hold them
-    /// (`ChannelView::pending_approvals`), but those the user answered, which take the place of
+    /// (`ChannelView::pending_asks`), but those the user answered, which take the place of
     /// those known - one that ended meanwhile is known no more -, and the open questions put to the
     /// user, as their actor tells, which become known. Read as the channel is followed, and where
     /// what it showed may have been lost - its watch lagged, or a run of the user's actor began -,
@@ -214,8 +214,8 @@ impl Followed {
             printed.push(self.back_to_the_line());
         }
         if let Some(mut pending) = self.read_pending_approvals().await {
-            pending.retain(|request| !self.answered_approvals.contains(&request.id));
-            let unknown = pending.iter().filter(|request| !self.is_pending(request.id));
+            pending.retain(|approval| !self.answered_approvals.contains(&approval.id));
+            let unknown = pending.iter().filter(|approval| !self.is_pending(approval.id));
             printed.extend(unknown.map(approval_printed));
             self.pending_approvals = pending;
         }
@@ -478,7 +478,9 @@ impl Followed {
             return false;
         }
         let of_their_own = match &envelope.event {
-            ActorEvent::ApprovalAnswered { .. } => envelope.context.sender_id == self.me(),
+            ActorEvent::AskAnswered { answer: Answer::Approval { .. }, .. } => {
+                envelope.context.sender_id == self.me()
+            }
             ActorEvent::CompleteMessageGenerated(message) => {
                 message.sender_id == self.me() && message.is_a_persons_call()
             }
@@ -495,7 +497,7 @@ impl Followed {
     /// they see only now.
     fn take_in_own(&mut self, event: &ActorEvent) -> Vec<Printed> {
         match event {
-            ActorEvent::ApprovalAnswered { id, decision, .. } => {
+            ActorEvent::AskAnswered { id, answer: Answer::Approval { decision, .. } } => {
                 self.mark_answered(*id);
                 decision
                     .by_rule
@@ -649,43 +651,42 @@ impl Followed {
             }
             // Shown once: known as what waits was read (`catch_up`), or asked again by an agent
             // that resumed its turn - and not at all where the user answered it.
-            ActorEvent::ApprovalRequested { request, .. }
-                if self.is_pending(request.id) || self.answered_approvals.contains(&request.id) =>
+            ActorEvent::AskPut { ask: Ask::Approval(approval), .. }
+                if self.is_pending(approval.id)
+                    || self.answered_approvals.contains(&approval.id) =>
             {
                 Vec::new()
             }
-            ActorEvent::ApprovalRequested { request, .. } => {
-                self.pending_approvals.push(request.clone());
-                vec![approval_printed(request)]
+            ActorEvent::AskPut { ask: Ask::Approval(approval), .. } => {
+                self.pending_approvals.push(approval.clone());
+                vec![approval_printed(approval)]
             }
-            // Another's answer alone decides nothing; it goes to the approver alone.
-            ActorEvent::ApprovalAnswered { .. } => Vec::new(),
-            // The approval is over: the approver decided, or it is no longer asked for.
-            ActorEvent::ApprovalGranted(response)
-            | ActorEvent::ApprovalDenied(response)
-            | ActorEvent::ApprovalTimedOut(response) => {
-                self.end_approval(response.id);
+            // Shown once: known as what waits was read (`catch_up`), or asked anew by an agent
+            // that resumed its turn.
+            ActorEvent::AskPut { ask: Ask::Questions(asked), .. } => {
+                match self.known_questions.insert(asked.id) {
+                    true => vec![questions_printed(asked, self.me())],
+                    false => Vec::new(),
+                }
+            }
+            // Another's answer alone decides nothing; it goes to who decides.
+            ActorEvent::AskAnswered { .. } => Vec::new(),
+            // The approval is over: the approver decided.
+            ActorEvent::AskDecided { verdict, .. } => {
+                self.end_approval(verdict.id);
                 Vec::new()
             }
-            ActorEvent::ApprovalRequestWithdrawn { id } => {
-                let withdrawn = self.end_approval(*id).is_some();
+            // An approval no longer asked for, or questions no longer open.
+            ActorEvent::AskClosed { id, .. } => {
+                self.known_questions.remove(id);
+                // An approval is ended by the approver alone, which decides it.
+                let by_approver = matches!(envelope.context.sender_id, ActorId::Approver(_));
+                let withdrawn = by_approver && self.end_approval(*id).is_some();
                 let id = id.0;
                 withdrawn
                     .then(|| Printed::Notice(format!("Approval {id} withdrawn: the turn ended")))
                     .into_iter()
                     .collect()
-            }
-            // Shown once: known as what waits was read (`catch_up`), or asked anew by an agent
-            // that resumed its turn.
-            ActorEvent::QuestionRequested(request) => {
-                match self.known_questions.insert(request.id) {
-                    true => vec![questions_printed(request, self.me())],
-                    false => Vec::new(),
-                }
-            }
-            ActorEvent::QuestionClosed { id, .. } => {
-                self.known_questions.remove(id);
-                Vec::new()
             }
             // What came back from a thread, given to read where it was opened (issue 557).
             ActorEvent::GivenToRead { message, .. } => {
@@ -714,25 +715,25 @@ impl Followed {
 
     /// Whether approval `id` is known as pending - read as what waits (`catch_up`), or shown
     /// since -, is not over, and the user has not answered it.
-    pub(crate) fn is_pending(&self, id: ApprovalId) -> bool {
-        self.pending_approvals.iter().any(|request| request.id == id)
+    pub(crate) fn is_pending(&self, id: AskId) -> bool {
+        self.pending_approvals.iter().any(|approval| approval.id == id)
     }
 
     /// The approvals known as pending (`is_pending`), in the order they became known.
-    pub(crate) fn pending_approvals(&self) -> &[ApprovalRequest] {
+    pub(crate) fn pending_approvals(&self) -> &[Asked<Approval>] {
         &self.pending_approvals
     }
 
     /// Whether questions `id` of this channel are still the user's to answer, as their actor
     /// tells; between two runs of it, as if they were, so that what is being answered is kept until
     /// a run tells.
-    pub(crate) fn is_to_answer(&self, id: QuestionId) -> bool {
+    pub(crate) fn is_to_answer(&self, id: AskId) -> bool {
         self.actor().is_none_or(|actor| actor.questions_to_answer().iter().any(|q| q.id == id))
     }
 
     /// Whether questions `id` of this channel are known - open for the user as what waits was read
     /// (`catch_up`), or shown since -, and not closed.
-    pub(crate) fn knows_questions(&self, id: QuestionId) -> bool {
+    pub(crate) fn knows_questions(&self, id: AskId) -> bool {
         self.known_questions.contains(&id)
     }
 
@@ -744,7 +745,7 @@ impl Followed {
     pub(crate) async fn approve(
         &mut self,
         actor: &UserActor,
-        id: ApprovalId,
+        id: AskId,
         approved: bool,
     ) -> Result<()> {
         actor.send_approval(id, approved).await?;
@@ -774,10 +775,18 @@ impl Followed {
 
     /// The approvals pending in the channel, as the views read them in the user's name; `None`,
     /// logged, if they cannot be read.
-    async fn read_pending_approvals(&self) -> Option<Vec<ApprovalRequest>> {
-        let read = async { self.view().await?.pending_approvals().await };
+    async fn read_pending_approvals(&self) -> Option<Vec<Asked<Approval>>> {
+        let read = async { self.view().await?.pending_asks().await };
         match read.await {
-            Ok(pending) => Some(pending),
+            Ok(pending) => Some(
+                pending
+                    .into_iter()
+                    .filter_map(|ask| match ask {
+                        Ask::Approval(approval) => Some(approval),
+                        Ask::Questions(_) => None,
+                    })
+                    .collect(),
+            ),
             Err(error) => {
                 let channel_id = self.channel_id();
                 warn!("The terminal could not read the approvals pending in channel {channel_id}: {error:#}");
@@ -787,21 +796,21 @@ impl Followed {
     }
 
     /// Takes approval `id` out of those pending; `None` if it was not.
-    fn take_pending(&mut self, id: ApprovalId) -> Option<ApprovalRequest> {
-        let at = self.pending_approvals.iter().position(|request| request.id == id)?;
+    fn take_pending(&mut self, id: AskId) -> Option<Asked<Approval>> {
+        let at = self.pending_approvals.iter().position(|approval| approval.id == id)?;
         Some(self.pending_approvals.remove(at))
     }
 
     /// Takes approval `id`, which the user answered, out of those pending, and keeps it among
     /// those answered until it ends.
-    fn mark_answered(&mut self, id: ApprovalId) {
+    fn mark_answered(&mut self, id: AskId) {
         self.take_pending(id);
         self.answered_approvals.insert(id);
     }
 
-    /// Forgets approval `id`, which the approver ended; the request if it was pending for the
+    /// Forgets approval `id`, which the approver ended; the approval if it was pending for the
     /// user, `None` if it was not, or they answered it.
-    fn end_approval(&mut self, id: ApprovalId) -> Option<ApprovalRequest> {
+    fn end_approval(&mut self, id: AskId) -> Option<Asked<Approval>> {
         self.answered_approvals.remove(&id);
         self.take_pending(id)
     }
@@ -831,15 +840,15 @@ impl Followed {
 
     /// The open questions put to the user that are known (`knows_questions`) - what the terminal
     /// asks and names -, in the order they were asked.
-    pub(crate) fn questions_to_answer(&self) -> Vec<QuestionRequest> {
+    pub(crate) fn questions_to_answer(&self) -> Vec<Asked<Questions>> {
         let mut put_to_user = self.put_to_user();
-        put_to_user.retain(|q| self.knows_questions(q.id));
+        put_to_user.retain(|asked| self.knows_questions(asked.id));
         put_to_user
     }
 
     /// The open questions put to the user, in the order they were asked, as their actor tells
     /// (`UserActor::questions_to_answer`); none between two runs of it.
-    fn put_to_user(&self) -> Vec<QuestionRequest> {
+    fn put_to_user(&self) -> Vec<Asked<Questions>> {
         self.actor().map(|actor| actor.questions_to_answer()).unwrap_or_default()
     }
 
@@ -1100,15 +1109,15 @@ fn given_up(sender: &str, reason: &GivenUpReason) -> Printed {
     }
 }
 
-/// What shows `request` for approval.
-fn approval_printed(request: &ApprovalRequest) -> Printed {
-    Printed::Approval(Box::new(request.clone()))
+/// What shows `approval` to be decided.
+fn approval_printed(approval: &Asked<Approval>) -> Printed {
+    Printed::Approval(Box::new(approval.clone()))
 }
 
-/// What shows the questions of `request` (issue 165), and whether they are put to `me`.
-fn questions_printed(request: &QuestionRequest, me: ActorId) -> Printed {
-    let put_to_user = request.questions.is_asked(me);
-    Printed::Questions { request: Box::new(request.clone()), put_to_user }
+/// What shows the questions `asked` (issue 165), and whether they are put to `me`.
+fn questions_printed(asked: &Asked<Questions>, me: ActorId) -> Printed {
+    let put_to_user = asked.asks.is_asked(me);
+    Printed::Questions { asked: Box::new(asked.clone()), put_to_user }
 }
 
 /// What `message` says, sent by the user `me` or another, in a message of the kind `saying`, with
@@ -1148,10 +1157,9 @@ pub(crate) mod testing {
     use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
     use caelumora_domain::agent::testing::{make_personality, waiting_for_approval};
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::testing::make_approval_request;
-    use caelumora_domain::approval::{
-        ApprovalDecision, ApprovalId, ApprovalRequest, ApprovalRuleId,
-    };
+    use caelumora_domain::approval::{Approval, ApprovalDecision, ApprovalRuleId};
+    use caelumora_domain::ask::testing::make_approval_ask;
+    use caelumora_domain::ask::{Answer, AskId, Asked};
     use caelumora_domain::channel::{ChannelId, HistoryAccess};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
@@ -1208,14 +1216,10 @@ pub(crate) mod testing {
     }
 
     /// The answer of `by` to the approval request `id`, given by their rule `by_rule` if any.
-    pub(crate) fn answered(
-        by: ActorId,
-        id: ApprovalId,
-        by_rule: Option<ApprovalRuleId>,
-    ) -> ActorEvent {
+    pub(crate) fn answered(by: ActorId, id: AskId, by_rule: Option<ApprovalRuleId>) -> ActorEvent {
         let decision =
             ApprovalDecision { by, name: by.to_string(), by_rule, at: Default::default() };
-        ActorEvent::ApprovalAnswered { id, approved: true, decision }
+        ActorEvent::AskAnswered { id, answer: Answer::Approval { approved: true, decision } }
     }
 
     /// An agent of the user of `owner`, stored in `kernel`, which they take into `session_loop`
@@ -1244,7 +1248,7 @@ pub(crate) mod testing {
         kernel: &Kernel,
         channel: &ChannelLoop,
         agent: AgentId,
-    ) -> ApprovalId {
+    ) -> AskId {
         let calls = vec![make_tool_call("test_tool")];
         let mut state = waiting_for_approval(channel.session_id(), channel.id(), agent, calls);
         kernel
@@ -1252,32 +1256,36 @@ pub(crate) mod testing {
             .put((agent, channel.id()), &mut state)
             .await
             .expect("the state is stored");
-        state.pending_approvals().first().expect("the call waits").id
+        state.pending_asks().first().expect("the call waits").id()
     }
 
-    pub(crate) fn approval(channel: &ChannelLoop, agent_id: AgentId) -> ApprovalRequest {
-        make_approval_request(channel.session_id(), channel.id(), agent_id)
+    /// An approval agent `agent_id` asks in the line of `channel`.
+    pub(crate) fn approval_in(channel: &ChannelLoop, agent_id: AgentId) -> Asked<Approval> {
+        make_approval_ask(channel.session_id(), channel.id(), agent_id)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::testing::{
-        an_agent_in, answered, approval, approval_waiting_in, from, message, next_taken_in, routed,
+        an_agent_in, answered, approval_in, approval_waiting_in, from, message, next_taken_in,
+        routed,
     };
     use super::*;
     use crate::screen::testing::lines;
     use anyhow::Error;
     use caelumora_domain::actor::{ActorState, EventContext, Rejection};
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::{ApprovalRuleId, ApprovalVerdict, ApproverId};
+    use caelumora_domain::approval::{ApprovalRuleId, ApprovalStatus, ApprovalVerdict, ApproverId};
+    use caelumora_domain::ask::testing::{make_approval_ask, make_question_ask};
+    use caelumora_domain::ask::{Ask, Asked};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{HistoryAccess, ThreadOrigin};
     use caelumora_domain::confidentiality::Visibility;
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageRole;
-    use caelumora_domain::question::testing::make_question_request;
+    use caelumora_domain::question::Questions;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_kernel::channel::{ChannelError, ThreadSpec};
@@ -1338,8 +1346,8 @@ mod tests {
     }
 
     /// The ids of the questions `requests`.
-    fn ids(requests: &[QuestionRequest]) -> Vec<QuestionId> {
-        requests.iter().map(|request| request.id).collect()
+    fn ids(asked: &[Asked<Questions>]) -> Vec<AskId> {
+        asked.iter().map(|asked| asked.id).collect()
     }
 
     /// Whether `followed` shows what `wanted` asks for within five seconds, passing over what it
@@ -1429,15 +1437,14 @@ mod tests {
         let approver = ActorId::Approver(ApproverId::new());
         let refused = ActorEvent::EventRefused {
             to: me,
-            refused: "ApprovalAnswered".to_string(),
+            refused: "AskAnswered".to_string(),
             message: None,
             reason: Rejection::Forbidden,
         };
         let told = lines(&followed.take_in(&from(&channel, approver, refused)).await);
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(
-            told[0].starts_with("Refused: ")
-                && told[0].contains("did not take your ApprovalAnswered"),
+            told[0].starts_with("Refused: ") && told[0].contains("did not take your AskAnswered"),
             "{told:?}"
         );
     }
@@ -1496,10 +1503,10 @@ mod tests {
         assert!(followed.concerns_user(&in_other(mentioning.clone())), "it addresses them");
         assert_eq!(lines(&followed.take_in(&in_other(mentioning)).await), ["other: @owner, look"]);
         assert_eq!(followed.last_answer, None, "no answer of the line to ask for again");
-        let request =
-            ActorEvent::ApprovalRequested { request: approval(&channel, agent_id), to: None };
-        assert!(followed.concerns_user(&in_other(request.clone())));
-        assert_eq!(followed.take_in(&in_other(request)).await.len(), 1, "its call waits");
+        let put =
+            ActorEvent::AskPut { ask: Ask::Approval(approval_in(&channel, agent_id)), to: None };
+        assert!(followed.concerns_user(&in_other(put.clone())));
+        assert_eq!(followed.take_in(&in_other(put)).await.len(), 1, "its call waits");
         // An answer begun in another thread ends with its turn there.
         let turn_id = TurnId::new();
         assert!(followed
@@ -1560,9 +1567,9 @@ mod tests {
             matches!(error, ChannelError::MessageNotFound { message, .. } if message == in_it.id),
             "the thread's answer to ask for again: {error}"
         );
-        let request =
-            ActorEvent::ApprovalRequested { request: approval(&channel, agent_id), to: None };
-        assert_eq!(followed.take_in(&from(&channel, agent, request)).await.len(), 1, "it waits");
+        let put =
+            ActorEvent::AskPut { ask: Ask::Approval(approval_in(&channel, agent_id)), to: None };
+        assert_eq!(followed.take_in(&from(&channel, agent, put)).await.len(), 1, "it waits");
         let mentioning = Message { addressees: vec![me], ..message(agent, "@owner, here") };
         let mentioning = ActorEvent::CompleteMessageGenerated(mentioning);
         let shown = lines(&followed.take_in(&from(&channel, agent, mentioning)).await);
@@ -1583,41 +1590,50 @@ mod tests {
         let (mut followed, channel, me) = followed().await;
         let agent_id = AgentId::new();
         let agent = ActorId::Agent(agent_id);
-        let request = approval(&channel, agent_id);
-        let id = request.id;
+        let approval = approval_in(&channel, agent_id);
+        let id = approval.id;
         let shown = lines(
             &followed
                 .take_in(&from(
                     &channel,
                     agent,
-                    ActorEvent::ApprovalRequested { request, to: None },
+                    ActorEvent::AskPut { ask: Ask::Approval(approval), to: None },
                 ))
                 .await,
         );
         assert!(shown.first().is_some_and(|line| line.contains(&id.0.to_string())), "{shown:?}");
-        let withdrawn = ActorEvent::ApprovalRequestWithdrawn { id };
+        let withdrawn = ActorEvent::AskClosed { id, shown_to: None };
+        let approver = ActorId::Approver(ApproverId::new());
+        assert!(
+            followed.take_in(&from(&channel, agent, withdrawn.clone())).await.is_empty(),
+            "an approval is not ended by its agent"
+        );
         assert_eq!(
-            lines(&followed.take_in(&from(&channel, agent, withdrawn.clone())).await),
+            lines(&followed.take_in(&from(&channel, approver, withdrawn.clone())).await),
             [format!("Approval {} withdrawn: the turn ended", id.0)]
         );
-        assert!(followed.take_in(&from(&channel, agent, withdrawn)).await.is_empty(), "told once");
+        assert!(
+            followed.take_in(&from(&channel, approver, withdrawn)).await.is_empty(),
+            "told once"
+        );
         assert!(!followed.is_pending(id), "no longer pending");
 
         // Over once the approver tells the verdict, or that it timed out; another user's answer
         // alone decides nothing.
         let approver = ActorId::Approver(ApproverId::new());
         let other = ActorId::User(UserId::new());
-        let decided = |id| ApprovalVerdict::new(id, agent_id);
-        let over: [fn(ApprovalVerdict) -> ActorEvent; 3] =
-            [ActorEvent::ApprovalGranted, ActorEvent::ApprovalDenied, ActorEvent::ApprovalTimedOut];
-        for verdict in over {
-            let request = approval(&channel, agent_id);
-            let id = request.id;
+        let decided = |id, status| ActorEvent::AskDecided {
+            verdict: ApprovalVerdict::new(id, agent_id),
+            status,
+        };
+        for status in [ApprovalStatus::Approved, ApprovalStatus::Denied, ApprovalStatus::Timeout] {
+            let approval = approval_in(&channel, agent_id);
+            let id = approval.id;
             followed
                 .take_in(&from(
                     &channel,
                     agent,
-                    ActorEvent::ApprovalRequested { request, to: None },
+                    ActorEvent::AskPut { ask: Ask::Approval(approval), to: None },
                 ))
                 .await;
             assert!(followed
@@ -1625,15 +1641,19 @@ mod tests {
                 .await
                 .is_empty());
             assert!(followed
-                .take_in(&from(&channel, approver, verdict(decided(id))))
+                .take_in(&from(&channel, approver, decided(id, status)))
                 .await
                 .is_empty());
             assert!(!followed.is_pending(id), "over");
         }
-        let request = approval(&channel, agent_id);
-        let id = request.id;
+        let approval = approval_in(&channel, agent_id);
+        let id = approval.id;
         followed
-            .take_in(&from(&channel, agent, ActorEvent::ApprovalRequested { request, to: None }))
+            .take_in(&from(
+                &channel,
+                agent,
+                ActorEvent::AskPut { ask: Ask::Approval(approval), to: None },
+            ))
             .await;
         followed.take_in(&from(&channel, other, answered(other, id, None))).await;
         assert!(followed.is_pending(id), "still pending after another's answer");
@@ -1646,11 +1666,15 @@ mod tests {
     async fn an_approval_answered_by_a_rule_of_the_user_is_told_to_them_alone() {
         let (mut followed, channel, me) = followed().await;
         let agent_id = AgentId::new();
-        let request = approval(&channel, agent_id);
-        let id = request.id;
+        let approval = approval_in(&channel, agent_id);
+        let id = approval.id;
         let agent = ActorId::Agent(agent_id);
         followed
-            .take_in(&from(&channel, agent, ActorEvent::ApprovalRequested { request, to: None }))
+            .take_in(&from(
+                &channel,
+                agent,
+                ActorEvent::AskPut { ask: Ask::Approval(approval), to: None },
+            ))
             .await;
         let answer = |by: ActorId, by_rule| from(&channel, by, answered(by, id, by_rule));
         let other = ActorId::User(UserId::new());
@@ -1670,14 +1694,15 @@ mod tests {
         let (mut followed, channel, me) = followed().await;
         let agent_id = AgentId::new();
         let agent = ActorId::Agent(agent_id);
-        let request = make_question_request(channel.session_id(), channel.id(), agent_id, me);
-        let id = request.id;
-        let asked = from(&channel, agent, ActorEvent::QuestionRequested(request));
+        let questions = make_question_ask(channel.session_id(), channel.id(), agent_id, me);
+        let id = questions.id;
+        let put = ActorEvent::AskPut { ask: Ask::Questions(questions), to: None };
+        let asked = from(&channel, agent, put);
         assert!(!routed(&mut followed, asked.clone()).await.is_empty());
         assert!(routed(&mut followed, asked).await.is_empty(), "asked anew");
         assert!(followed.is_to_answer(id));
         assert_eq!(ids(&followed.questions_to_answer()), [id]);
-        let closed = from(&channel, agent, ActorEvent::QuestionClosed { id, shown_to: None });
+        let closed = from(&channel, agent, ActorEvent::AskClosed { id, shown_to: None });
         routed(&mut followed, closed).await;
         assert!(!followed.is_to_answer(id));
         assert!(followed.questions_to_answer().is_empty());
@@ -1690,17 +1715,17 @@ mod tests {
         let (mut followed, channel, me) = followed().await;
         let agent_id = AgentId::new();
         let agent = ActorId::Agent(agent_id);
-        let mine = make_question_request(channel.session_id(), channel.id(), agent_id, me);
-        let elsewhere = make_question_request(
+        let mine = make_question_ask(channel.session_id(), channel.id(), agent_id, me);
+        let elsewhere = make_question_ask(
             channel.session_id(),
             channel.id(),
             agent_id,
             ActorId::User(UserId::new()),
         );
         let (id, other_id) = (mine.id, elsewhere.id);
-        for request in [mine, elsewhere] {
-            routed(&mut followed, from(&channel, agent, ActorEvent::QuestionRequested(request)))
-                .await;
+        for questions in [mine, elsewhere] {
+            let put = ActorEvent::AskPut { ask: Ask::Questions(questions), to: None };
+            routed(&mut followed, from(&channel, agent, put)).await;
         }
         assert!(!followed.is_to_answer(other_id), "not the user's to answer");
         assert_eq!(ids(&followed.questions_to_answer()), [id], "not those put to another");
@@ -1714,18 +1739,18 @@ mod tests {
         let agent_id = AgentId::new();
         let agent = ActorId::Agent(agent_id);
         let other = ActorId::User(UserId::new());
-        let request = approval(&channel, agent_id);
-        let mine = make_question_request(channel.session_id(), channel.id(), agent_id, me);
-        let theirs = make_question_request(channel.session_id(), channel.id(), agent_id, other);
-        let ids = [request.id.0, mine.id.0, theirs.id.0].map(|id| id.to_string());
+        let approval = approval_in(&channel, agent_id);
+        let mine = make_question_ask(channel.session_id(), channel.id(), agent_id, me);
+        let theirs = make_question_ask(channel.session_id(), channel.id(), agent_id, other);
+        let ids = [approval.id.0, mine.id.0, theirs.id.0].map(|id| id.to_string());
         let mentioning = Message { addressees: vec![me], ..message(other, "@owner look") };
         let asked = [
-            ActorEvent::ApprovalRequested { request, to: None },
-            ActorEvent::QuestionRequested(mine),
+            ActorEvent::AskPut { ask: Ask::Approval(approval), to: None },
+            ActorEvent::AskPut { ask: Ask::Questions(mine), to: None },
             ActorEvent::CompleteMessageGenerated(mentioning),
         ];
         let not_asked = [
-            ActorEvent::QuestionRequested(theirs),
+            ActorEvent::AskPut { ask: Ask::Questions(theirs), to: None },
             ActorEvent::CompleteMessageGenerated(message(other, "hello")),
         ];
         for event in asked {
@@ -1752,13 +1777,17 @@ mod tests {
         let agent_id = AgentId::new();
         let agent = ActorId::Agent(agent_id);
         let other = ActorId::User(UserId::new());
-        let request = approval(&channel, agent_id);
-        let id = request.id;
-        let withdrawn = from(&channel, agent, ActorEvent::ApprovalRequestWithdrawn { id });
+        let approval = approval_in(&channel, agent_id);
+        let id = approval.id;
+        let closing = ActorEvent::AskClosed { id, shown_to: None };
+        let withdrawn = from(&channel, ActorId::Approver(ApproverId::new()), closing);
         let by_rule = |by| from(&channel, by, answered(by, id, Some(ApprovalRuleId::new())));
         let typed = from(&channel, me, answered(me, id, None));
         let approver = ActorId::Approver(ApproverId::new());
-        let granted = ActorEvent::ApprovalGranted(ApprovalVerdict::new(id, agent_id));
+        let granted = ActorEvent::AskDecided {
+            verdict: ApprovalVerdict::new(id, agent_id),
+            status: ApprovalStatus::Approved,
+        };
         let granted = from(&channel, approver, granted);
         assert!(followed.concerns_user(&withdrawn));
         assert!(followed.concerns_user(&granted), "decided");
@@ -1768,7 +1797,11 @@ mod tests {
 
         assert!(followed.take_in(&withdrawn).await.is_empty(), "not shown: nothing told");
         followed
-            .take_in(&from(&channel, agent, ActorEvent::ApprovalRequested { request, to: None }))
+            .take_in(&from(
+                &channel,
+                agent,
+                ActorEvent::AskPut { ask: Ask::Approval(approval), to: None },
+            ))
             .await;
         assert!(followed.take_in(&typed).await.is_empty(), "typed by the user: nothing told");
         assert_eq!(followed.take_in(&by_rule(me)).await.len(), 1, "given by their rule: told");
@@ -1787,9 +1820,10 @@ mod tests {
         let me = ctx.caller_id;
         let agent = ActorId::Agent(agent_id);
         let id = approval_waiting_in(&kernel, &channel, agent_id).await;
-        let questions = make_question_request(channel.session_id(), channel.id(), agent_id, me);
+        let questions = make_question_ask(channel.session_id(), channel.id(), agent_id, me);
         let question_id = questions.id;
-        let asked = from(&channel, agent, ActorEvent::QuestionRequested(questions));
+        let asked =
+            from(&channel, agent, ActorEvent::AskPut { ask: Ask::Questions(questions), to: None });
         let ActorId::User(user) = me else { unreachable!("a user") };
         let actor = channel.user_actor(user).expect("the owner's actor runs");
         actor.take_in_as_routed(asked.clone()).await;
@@ -1803,17 +1837,25 @@ mod tests {
         let shown_again = [id.0, question_id.0].map(|id| waiting.contains(&id.to_string()));
         assert_eq!(shown_again, [true, true], "{waiting}");
 
-        let requested = ApprovalRequest { id, ..approval(&channel, agent_id) };
-        let requested =
-            from(&channel, agent, ActorEvent::ApprovalRequested { request: requested, to: None });
+        let requested = Ask::Approval(Asked {
+            id,
+            ..make_approval_ask(channel.session_id(), channel.id(), agent_id)
+        });
+        let requested = from(&channel, agent, ActorEvent::AskPut { ask: requested, to: None });
         assert!(followed.take_in(&requested).await.is_empty(), "the approval, known");
         assert!(followed.take_in(&asked).await.is_empty(), "the questions, known");
 
         // Asked after the channel was followed, not shown yet: shown as the channel shows them,
         // and not shown again as waiting before.
-        let later = make_question_request(channel.session_id(), channel.id(), agent_id, me);
+        let later = make_question_ask(channel.session_id(), channel.id(), agent_id, me);
         let later_id = later.id.0.to_string();
-        actor.take_in_as_routed(from(&channel, agent, ActorEvent::QuestionRequested(later))).await;
+        actor
+            .take_in_as_routed(from(
+                &channel,
+                agent,
+                ActorEvent::AskPut { ask: Ask::Questions(later), to: None },
+            ))
+            .await;
         assert!(!lines(&followed.waiting()).join("\n").contains(&later_id), "not known yet");
         let shown = next_taken_in(&mut followed).await;
         assert!(lines(&shown).join("\n").contains(&later_id), "{shown:?}");
@@ -1840,9 +1882,11 @@ mod tests {
         assert!(!followed.is_pending(id), "answered");
         assert!(followed.catch_up().await.is_empty(), "not told again as the turns are read anew");
         assert!(!followed.is_pending(id), "though the turn still holds it");
-        let requested = ApprovalRequest { id, ..approval(&channel, agent_id) };
-        let requested =
-            from(&channel, agent, ActorEvent::ApprovalRequested { request: requested, to: None });
+        let requested = Ask::Approval(Asked {
+            id,
+            ..make_approval_ask(channel.session_id(), channel.id(), agent_id)
+        });
+        let requested = from(&channel, agent, ActorEvent::AskPut { ask: requested, to: None });
         assert!(
             followed.take_in(&requested).await.is_empty(),
             "nor as the agent asks for it again"
@@ -1850,7 +1894,10 @@ mod tests {
         assert!(!followed.is_pending(id) && followed.waiting().is_empty(), "nor waiting");
 
         let approver = ActorId::Approver(ApproverId::new());
-        let granted = ActorEvent::ApprovalGranted(ApprovalVerdict::new(id, agent_id));
+        let granted = ActorEvent::AskDecided {
+            verdict: ApprovalVerdict::new(id, agent_id),
+            status: ApprovalStatus::Approved,
+        };
         assert!(followed.take_in(&from(&channel, approver, granted)).await.is_empty());
         followed.catch_up().await;
         assert!(followed.is_pending(id), "once it ended, known as the turns hold it");
@@ -1875,7 +1922,7 @@ mod tests {
         followed.approve(&actor, id, true).await.expect("the answer is sent");
         let refused = ActorEvent::EventRefused {
             to: me,
-            refused: "ApprovalAnswered".to_string(),
+            refused: "AskAnswered".to_string(),
             message: None,
             reason: Rejection::Invalid,
         };
@@ -1883,7 +1930,10 @@ mod tests {
         followed.catch_up().await;
         assert!(!followed.is_pending(id) && followed.waiting().is_empty(), "refused, still so");
 
-        let granted = ActorEvent::ApprovalGranted(ApprovalVerdict::new(id, agent_id));
+        let granted = ActorEvent::AskDecided {
+            verdict: ApprovalVerdict::new(id, agent_id),
+            status: ApprovalStatus::Approved,
+        };
         followed.take_in(&from(&channel, approver, granted)).await;
         followed.catch_up().await;
         assert!(followed.is_pending(id), "ended, known anew as the turns hold it");
@@ -1900,9 +1950,10 @@ mod tests {
         let agent_id = AgentId::new();
         let agent = ActorId::Agent(agent_id);
         assert!(followed.catch_up().await.is_empty(), "nothing waits");
-        let questions = make_question_request(channel.session_id(), channel.id(), agent_id, me);
+        let questions = make_question_ask(channel.session_id(), channel.id(), agent_id, me);
         let id = questions.id.0.to_string();
-        let asked = from(&channel, agent, ActorEvent::QuestionRequested(questions));
+        let asked =
+            from(&channel, agent, ActorEvent::AskPut { ask: Ask::Questions(questions), to: None });
         let actor = followed.actor().expect("the owner's actor runs");
         actor.take_in_as_routed(asked).await;
 
@@ -2462,13 +2513,13 @@ mod tests {
         let mut followed =
             Followed::new(Arc::clone(&channel), views).await.expect("they take part");
         let first = followed.actor().expect("their actor runs");
-        let request =
-            make_question_request(channel.session_id(), channel.id(), AgentId::new(), other);
-        let id = request.id;
+        let questions =
+            make_question_ask(channel.session_id(), channel.id(), AgentId::new(), other);
+        let id = questions.id;
         let asked = from(
             &channel,
-            ActorId::Agent(request.agent_id),
-            ActorEvent::QuestionRequested(request),
+            ActorId::Agent(questions.agent_id),
+            ActorEvent::AskPut { ask: Ask::Questions(questions), to: None },
         );
         routed(&mut followed, asked).await;
         assert_eq!(ids(&followed.questions_to_answer()), [id], "theirs to answer");

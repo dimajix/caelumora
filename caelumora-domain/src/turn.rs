@@ -8,15 +8,15 @@
 //! keeps by the kind of the change (`StagedChanges`, issue 518), committed by
 //! the kernel when the turn completes.
 
-use crate::actor::{ActorId, ActorState};
-use crate::approval::ApprovalRequest;
+use crate::actor::{ActorId, ActorState, EventContext};
+use crate::agent::AgentId;
+use crate::ask::{Ask, AskId, Asked};
 use crate::confidentiality::Classification;
 use crate::content::ContentRef;
 use crate::course::{Course, Ending, ToolStep, TurnKind};
 use crate::message::Message;
 use crate::prompt_catalogue::KERNEL;
-use crate::question::QuestionRequest;
-use crate::tool::ToolCallStatus;
+use crate::tool::{ToolCallState, ToolCallStatus};
 use crate::work::Work;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -256,58 +256,48 @@ impl TurnState {
         self.course_mut()?.tool_step_mut()
     }
 
-    /// The approval requests of the calls of the current step that still
-    /// wait for a decision, as the turn asks for them - the same ids every
-    /// time, in the name of the agent the turn's context is sent by. The
-    /// turn is their record (issue 172): the approver is asked again from
-    /// it when the turn resumes, and a client is shown them from it. None
-    /// for a turn whose context is sent by no agent.
-    pub fn pending_approvals(&self) -> Vec<ApprovalRequest> {
+    /// The asks of the calls of the current step that still wait for people (issue 648) - for
+    /// a decision whether they may run, or for the answers to their questions -, as the turn puts
+    /// them: the same ids every time, in the name of the agent the turn's context is sent by. The
+    /// turn is their record (issues 165, 172): the asks are put again from it when the turn
+    /// resumes, and a client is shown them from it. None for a turn whose context is sent by no
+    /// agent.
+    pub fn pending_asks(&self) -> Vec<Ask> {
         let ActorId::Agent(agent) = self.work.event_context.sender_id else { return Vec::new() };
         let calls = self.tool_step().map(|step| step.calls.as_slice()).unwrap_or_default();
+        let context = &self.work.event_context;
         calls
             .iter()
             .filter_map(|c| match &c.status {
-                ToolCallStatus::WaitingApproval { id, explicit, suggested, .. } => {
-                    Some(ApprovalRequest {
-                        id: *id,
-                        session_id: self.work.event_context.session_id,
-                        channel_id: self.work.event_context.channel_id,
-                        thread_id: self.work.event_context.thread_id,
-                        agent_id: agent,
-                        tool_call: c.tool_call.clone(),
-                        explicit: *explicit,
-                        suggested: suggested.clone(),
-                    })
+                ToolCallStatus::WaitingApproval { id, approval, .. } => {
+                    Some(Ask::Approval(asked(context, agent, *id, c, approval.clone())))
+                }
+                ToolCallStatus::WaitingAnswers { id, questions } => {
+                    Some(Ask::Questions(asked(context, agent, *id, c, questions.clone())))
                 }
                 _ => None,
             })
             .collect()
     }
+}
 
-    /// The questions the calls of the current step still wait for the
-    /// answers to (issue 165), as the turn asks them - the same ids every
-    /// time, in the name of the agent the turn's context is sent by. The
-    /// turn is their record, as for approvals. None for a turn whose
-    /// context is sent by no agent.
-    pub fn pending_questions(&self) -> Vec<QuestionRequest> {
-        let ActorId::Agent(agent) = self.work.event_context.sender_id else { return Vec::new() };
-        let calls = self.tool_step().map(|step| step.calls.as_slice()).unwrap_or_default();
-        calls
-            .iter()
-            .filter_map(|c| match &c.status {
-                ToolCallStatus::WaitingUser { id, questions } => Some(QuestionRequest {
-                    id: *id,
-                    session_id: self.work.event_context.session_id,
-                    channel_id: self.work.event_context.channel_id,
-                    thread_id: self.work.event_context.thread_id,
-                    agent_id: agent,
-                    tool_call: c.tool_call.clone(),
-                    questions: questions.clone(),
-                }),
-                _ => None,
-            })
-            .collect()
+/// Call `call` of agent `agent_id`, made in `context`, as it is put to people under the id `id`,
+/// waiting for what `asks` says.
+fn asked<K>(
+    context: &EventContext,
+    agent_id: AgentId,
+    id: AskId,
+    call: &ToolCallState,
+    asks: K,
+) -> Asked<K> {
+    Asked {
+        id,
+        session_id: context.session_id,
+        channel_id: context.channel_id,
+        thread_id: context.thread_id,
+        agent_id,
+        tool_call: call.tool_call.clone(),
+        asks,
     }
 }
 

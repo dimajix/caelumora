@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::tool::ask_user::ASK_USER_KIND;
+use caelumora_domain::ask::{Ask, Asked};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::message::testing::make_message;
-use caelumora_domain::question::{QuestionError, QuestionRequest};
+use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
 use caelumora_domain::transcript::TranscriptEntry;
@@ -45,12 +46,12 @@ fn a_call_asking(sensitive: bool) -> (Message, Message, ComponentConfig) {
 }
 
 /// The questions the users are asked, from `events`.
-async fn questions_requested(events: &mut broadcast::Receiver<Envelope>) -> QuestionRequest {
+async fn questions_requested(events: &mut broadcast::Receiver<Envelope>) -> Asked<Questions> {
     time::timeout(Duration::from_secs(5), async {
         loop {
             let envelope = events.recv().await.expect("the channel is running");
-            if let ActorEvent::QuestionRequested(request) = envelope.event {
-                break request;
+            if let ActorEvent::AskPut { ask: Ask::Questions(asked), .. } = envelope.event {
+                break asked;
             }
         }
     })
@@ -68,14 +69,11 @@ async fn a_call_waits_for_the_answers_and_the_turn_goes_on_with_them() {
     let asked = questions_requested(&mut events).await;
     settled(&helper, ActorState::WaitingForUser).await;
     let alice = alice_of(&context);
-    assert_eq!(asked.questions.asked(), [ActorId::User(alice)], "the owner, found among the users");
+    assert_eq!(asked.asks.asked(), [ActorId::User(alice)], "the owner, found among the users");
 
     // The turn is their record, as for approvals.
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-    assert_eq!(
-        stored.pending_questions().into_iter().map(|q| q.id).collect::<Vec<_>>(),
-        [asked.id]
-    );
+    assert_eq!(stored.pending_asks().into_iter().map(|q| q.id()).collect::<Vec<_>>(), [asked.id]);
 
     let actor = channel.user_actor(alice).unwrap();
     let error = actor
@@ -185,7 +183,7 @@ async fn sensitive_answers_reach_the_tool_alone_and_are_never_stored() {
     let Stuck { channel, context, agent, helper, mut events, running } =
         with_an_agent(Arc::new(Scripted::new([call, done])), components).await;
     let asked = questions_requested(&mut events).await;
-    assert_eq!(asked.shown_to(), Some(vec![ActorId::User(alice_of(&context))]));
+    assert_eq!(asked.asks.shown_to(), Some(vec![ActorId::User(alice_of(&context))]));
     settled(&helper, ActorState::WaitingForUser).await;
 
     channel
@@ -238,7 +236,7 @@ async fn ask_user_asks_whom_it_names_and_gives_the_model_the_answers() {
     // Nobody called carol takes part: the first call is answered at
     // once, and the model asks alice.
     let asked = questions_requested(&mut events).await;
-    assert_eq!(asked.questions.asked(), [ActorId::User(alice_of(&context))]);
+    assert_eq!(asked.asks.asked(), [ActorId::User(alice_of(&context))]);
     settled(&helper, ActorState::WaitingForUser).await;
     channel
         .user_actor(alice_of(&context))
@@ -282,7 +280,7 @@ async fn questions_nobody_asked_is_left_to_answer_go_unanswered_and_the_turn_goe
     time::timeout(Duration::from_secs(5), async {
         while !matches!(
             events.recv().await.expect("the channel is running").event,
-            ActorEvent::QuestionClosed { id, .. } if id == asked.id
+            ActorEvent::AskClosed { id, .. } if id == asked.id
         ) {}
     })
     .await

@@ -19,6 +19,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::actor::{ActorEvent, Envelope, EventContext};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{Agent, AgentChannelState, AgentId, Personality, PersonalityId};
+use caelumora_domain::approval::Approval;
 use caelumora_domain::chain::{HeldFrom, Node, Position};
 use caelumora_domain::channel::testing::make_channel;
 use caelumora_domain::channel::{
@@ -1462,7 +1463,7 @@ async fn work_under_way_is_indexed(store: &dyn StateStore) {
         state
     };
     let waiting =
-        || in_tools(vec![ToolCallState::pending(make_tool_call("ask"), false, None, None)]);
+        || in_tools(vec![ToolCallState::pending(make_tool_call("ask"), Approval::default(), None)]);
     // Cut off while a call runs: under way, not waiting (issue 20).
     let running = make_running_call("run");
     let mut planning = in_turn(TurnKind::default());

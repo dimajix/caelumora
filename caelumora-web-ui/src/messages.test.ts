@@ -22,7 +22,7 @@ describe('isShownInLine', () => {
   });
 
   it('shows of another thread what waits for a person, and what happens in the whole channel', () => {
-    const asked = {QuestionClosed: {id: 'question-1'}};
+    const asked = {AskClosed: {id: 'question-1'}};
     expect(isShownInLine(envelope(asked, AGENT, THREAD), ME)).toBe(true);
     const opened = {ThreadOpened: {thread: THREAD, origin: {thread: CHANNEL, message: 'm1'}}};
     expect(isShownInLine(envelope(opened, AGENT, THREAD), ME)).toBe(true);

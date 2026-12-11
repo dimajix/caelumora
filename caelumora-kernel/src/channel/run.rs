@@ -1067,6 +1067,8 @@ mod tests {
         RetryTarget, SpanId,
     };
     use caelumora_domain::agent::AgentId;
+    use caelumora_domain::approval::ApprovalStatus;
+    use caelumora_domain::ask::Answer;
     use caelumora_domain::channel::{
         Brief, BriefStage, ChannelId, ChannelState, Circle, Delegation, Opening, ThreadId,
         ThreadOrigin, Word,
@@ -1760,16 +1762,18 @@ mod tests {
             by_rule: None,
             at: Utc::now(),
         };
-        let answered = |decision| ActorEvent::ApprovalAnswered {
+        let answered = |decision| ActorEvent::AskAnswered {
             id: Default::default(),
-            approved: true,
-            decision,
+            answer: Answer::Approval { approved: true, decision },
         };
         // A decision is the approver's alone.
-        let decided = ActorEvent::ApprovalGranted(ApprovalVerdict {
-            decisions: vec![part(her)],
-            ..ApprovalVerdict::new(Default::default(), AgentId::new())
-        });
+        let decided = ActorEvent::AskDecided {
+            verdict: ApprovalVerdict {
+                decisions: vec![part(her)],
+                ..ApprovalVerdict::new(Default::default(), AgentId::new())
+            },
+            status: ApprovalStatus::Approved,
+        };
         for event in [answered(part(bob)), decided] {
             channel.process_envelope(from_her(event), &actors).await;
         }
@@ -1783,14 +1787,14 @@ mod tests {
         assert_eq!(
             rejected,
             [
-                ("ApprovalAnswered".to_string(), Rejection::Invalid),
-                ("ApprovalGranted".to_string(), Rejection::Invalid)
+                ("AskAnswered".to_string(), Rejection::Invalid),
+                ("AskDecided".to_string(), Rejection::Invalid)
             ],
             "someone else's answer, or a decision of hers: not let in"
         );
     }
 
-    /// Issue 567: an answer to an approval comes from a user; what an actor did not take goes to
+    /// Issues 567, 649: an answer to an ask comes from a user; what an actor did not take goes to
     /// someone else taking part - not back to itself, nor to someone who takes no part.
     #[tokio::test]
     async fn an_answer_comes_from_a_user_and_a_refusal_goes_to_someone_else_taking_part() {
@@ -1813,10 +1817,19 @@ mod tests {
         };
         let decision =
             ApprovalDecision { by: agent, name: String::new(), by_rule: None, at: Utc::now() };
-        let answered =
-            ActorEvent::ApprovalAnswered { id: Default::default(), approved: true, decision };
+        let approved = ActorEvent::AskAnswered {
+            id: Default::default(),
+            answer: Answer::Approval { approved: true, decision },
+        };
+        let ActorId::Agent(agent_id) = agent else { unreachable!("an agent") };
+        // Questions are put to persons alone, and answered by them (issue 649).
+        let declined = ActorEvent::AskAnswered {
+            id: Default::default(),
+            answer: Answer::Declined { agent_id },
+        };
 
-        channel.process_envelope(sent(agent, answered), &actors).await;
+        channel.process_envelope(sent(agent, approved), &actors).await;
+        channel.process_envelope(sent(agent, declined), &actors).await;
         for to in [agent, stranger] {
             channel.process_envelope(sent(agent, refused(to)), &actors).await;
         }
@@ -1831,11 +1844,13 @@ mod tests {
         assert_eq!(
             rejected,
             [
-                ("ApprovalAnswered".to_string(), Rejection::Invalid),
+                ("AskAnswered".to_string(), Rejection::Invalid),
+                ("AskAnswered".to_string(), Rejection::Invalid),
                 ("EventRefused".to_string(), Rejection::Invalid),
                 ("EventRefused".to_string(), Rejection::Invalid)
             ],
-            "an agent's answer, a refusal to itself or to a stranger: not let in"
+            "an agent's answers, to an approval and to questions, a refusal to itself or to a \
+             stranger: not let in"
         );
         let mut told = Vec::new();
         while let Some(envelope) = hers.try_recv().await {

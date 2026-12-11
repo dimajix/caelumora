@@ -4,7 +4,7 @@
 
 use super::styled::Look;
 use super::{wrapped_rows, Typed};
-use crate::asking::{Asked, Asking};
+use crate::asking::{Asking, Posed};
 use crate::screen::words::{offered_words, what_is_asked};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::text::Line;
@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 #[derive(Debug)]
 pub(super) struct Choosing {
     /// What is asked, shown or put aside.
-    asked: Asked,
+    posed: Posed,
     /// The index of the choice the cursor stands on.
     cursor: usize,
     /// The indices of the choices checked, where several may be chosen.
@@ -36,22 +36,22 @@ pub(super) enum Taken {
 }
 
 impl Choosing {
-    /// `asked` to be chosen among, the cursor on the choice recommended, or else the first.
-    pub(super) fn new(asked: Asked) -> Self {
-        let question = asked.asking().question();
+    /// `posed` to be chosen among, the cursor on the choice recommended, or else the first.
+    pub(super) fn new(posed: Posed) -> Self {
+        let question = posed.asking().question();
         let recommended = question.and_then(|(_, q)| q.choices.iter().position(|c| c.recommended));
-        Self { asked, cursor: recommended.unwrap_or(0), checked: BTreeSet::new() }
+        Self { posed, cursor: recommended.unwrap_or(0), checked: BTreeSet::new() }
     }
 
     /// What is asked, shown or put aside.
-    pub(super) fn asked(&self) -> &Asked {
-        &self.asked
+    pub(super) fn posed(&self) -> &Posed {
+        &self.posed
     }
 
-    /// Shows what is asked as `asked` tells - shown or put aside -, the cursor and the checks where
+    /// Shows what is asked as `posed` tells - shown or put aside -, the cursor and the checks where
     /// they stand.
-    pub(super) fn show_as(&mut self, asked: Asked) {
-        self.asked = asked;
+    pub(super) fn show_as(&mut self, posed: Posed) {
+        self.posed = posed;
     }
 
     /// Takes in `key`, pressed while nothing is typed: Up and Down move between the choices, the
@@ -59,10 +59,10 @@ impl Choosing {
     /// chooses the one the cursor stands on - or those checked -, and Esc puts what is asked aside;
     /// put aside, Esc takes it up again, and the line typed takes every other key.
     pub(super) fn take_key(&mut self, key: &KeyEvent) -> Taken {
-        let asking = match &self.asked {
-            Asked::Shown(asking) => asking,
-            Asked::Aside(_) if key.code == KeyCode::Esc => return Taken::Typed(Typed::TakenUp),
-            Asked::Aside(_) => return Taken::Passed,
+        let asking = match &self.posed {
+            Posed::Shown(asking) => asking,
+            Posed::Aside(_) if key.code == KeyCode::Esc => return Taken::Typed(Typed::TakenUp),
+            Posed::Aside(_) => return Taken::Passed,
         };
         let count = asking.choices().len();
         let several = asking.multi_select();
@@ -96,7 +96,7 @@ impl Choosing {
     /// Takes in a click on `row` of its rows as drawn `width` wide: one on a choice chooses it - or
     /// checks it, where several may be chosen -, one elsewhere is passed.
     pub(super) fn take_click(&mut self, row: u16, width: u16) -> Taken {
-        let count = self.asked.asking().choices().len();
+        let count = self.posed.asking().choices().len();
         let mut row = usize::from(row);
         for (index, line) in self.rows().iter().enumerate() {
             let height = wrapped_rows(line, width);
@@ -115,7 +115,7 @@ impl Choosing {
     /// the cursor stands on led by an arrow, those checked with an x -, and the keys that answer;
     /// none where it is put aside.
     pub(super) fn rows(&self) -> Vec<Line<'static>> {
-        let Asked::Shown(asking) = &self.asked else { return Vec::new() };
+        let Posed::Shown(asking) = &self.posed else { return Vec::new() };
         let several = asking.multi_select();
         let mut rows = vec![Line::styled(what_is_asked(asking), Look::Asking)];
         for (index, offered) in asking.choices().iter().enumerate() {
@@ -145,12 +145,12 @@ impl Choosing {
     /// it up again - and of questions, that a message declines them
     /// (`UserActor::questions_to_answer`); `None` where it is shown.
     pub(super) fn waiting(&self) -> Option<String> {
-        match &self.asked {
-            Asked::Shown(_) => None,
-            Asked::Aside(Asking::Approval(_)) => {
+        match &self.posed {
+            Posed::Shown(_) => None,
+            Posed::Aside(Asking::Approval(_)) => {
                 Some("an approval waits · Esc shows it".to_string())
             }
-            Asked::Aside(Asking::Question { .. }) => {
+            Posed::Aside(Asking::Question { .. }) => {
                 Some("questions wait · Esc shows them · a message declines them".to_string())
             }
         }
@@ -159,7 +159,7 @@ impl Choosing {
     /// Chooses the choice `index` - or, where several may be chosen, checks it, or takes its check
     /// away, the cursor moved to it.
     fn choose(&mut self, index: usize) -> Taken {
-        if !self.asked.asking().multi_select() {
+        if !self.posed.asking().multi_select() {
             return Taken::Typed(Typed::Chosen(vec![index]));
         }
         self.cursor = index;

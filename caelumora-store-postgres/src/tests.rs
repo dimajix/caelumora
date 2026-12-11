@@ -11,7 +11,7 @@ use caelumora_api::component::Services;
 use caelumora_domain::actor::testing::context_in;
 use caelumora_domain::actor::{ActorId, ActorState, EventContext};
 use caelumora_domain::agent::{AgentChannelState, AgentId};
-use caelumora_domain::approval::ApproverId;
+use caelumora_domain::approval::{Approval, ApproverId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, ChannelState};
@@ -330,8 +330,8 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
         ToolCall { id: Some("1".to_string()), arguments: json!({}), ..make_tool_call("search") };
     let turn = state.thread_mut(ThreadId::default()).turn.as_mut().expect("a turn");
     turn.work.context.frame.prompts.push(system.clone());
-    turn.kind = in_tools(vec![ToolCallState::pending(call, false, None, None)]);
-    let asked: Vec<_> = turn.pending_approvals().into_iter().map(|request| request.id).collect();
+    turn.kind = in_tools(vec![ToolCallState::pending(call, Approval::default(), None)]);
+    let asked: Vec<_> = turn.pending_asks().into_iter().map(|ask| ask.id()).collect();
     assert_eq!(asked.len(), 1, "waits for an approval");
 
     let before: Arc<dyn StateStore> = database.backend();
@@ -353,9 +353,9 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     let pending: Vec<_> = loaded
         .turn(ThreadId::default())
         .expect("the turn under way")
-        .pending_approvals()
+        .pending_asks()
         .into_iter()
-        .map(|request| request.id)
+        .map(|ask| ask.id())
         .collect();
     assert_eq!(pending, asked, "the same request, asked again from the turn");
     assert_eq!(

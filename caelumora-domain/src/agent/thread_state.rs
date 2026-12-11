@@ -81,6 +81,7 @@ impl AgentThreadState {
 mod tests {
     use super::*;
     use crate::actor::{ActorId, ActorState};
+    use crate::approval::Approval;
     use crate::course::testing::in_tools;
     use crate::course::{Course, Ending, Landing, TurnKind};
     use crate::tool::testing::{
@@ -152,7 +153,7 @@ mod tests {
             ..Default::default()
         };
         let ready = || ToolCallState::approved(make_tool_call("run"));
-        let asking = || ToolCallState::pending(make_tool_call("ask"), false, None, None);
+        let asking = || ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
         let running = || ToolCallState {
             status: ToolCallStatus::Running { started_at: Utc::now(), answers: None },
             ..ready()

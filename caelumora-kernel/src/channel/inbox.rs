@@ -416,10 +416,11 @@ impl EventReceiver for InboxReceiver {
 mod tests {
     use super::*;
     use caelumora_domain::actor::{ActorEvent, EventContext, RequestReason};
-    use caelumora_domain::approval::ApprovalVerdict;
+    use caelumora_domain::approval::{ApprovalStatus, ApprovalVerdict};
+    use caelumora_domain::ask::Answer;
+    use caelumora_domain::ask::AskId;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
-    use caelumora_domain::question::QuestionId;
     use caelumora_domain::work::TurnId;
     use std::ops::Range;
     use std::time::Duration;
@@ -543,15 +544,11 @@ mod tests {
         let (inbox, mut rx) = open(&history, Heard::default());
         let live = |event| Envelope::new(EventContext::default(), event);
         inbox.deliver(live(ActorEvent::ResponseStarted { turn_id: TurnId::new() }));
-        inbox.deliver(live(ActorEvent::QuestionDeclined {
-            id: QuestionId::new(),
-            agent_id: Default::default(),
+        inbox.deliver(live(ActorEvent::AskAnswered {
+            id: AskId::new(),
+            answer: Answer::Declined { agent_id: Default::default() },
         }));
-        assert_eq!(
-            all_of(&mut rx).await,
-            ["QuestionDeclined", "0"],
-            "the answer, queued, comes first"
-        );
+        assert_eq!(all_of(&mut rx).await, ["AskAnswered", "0"], "the answer, queued, comes first");
     }
 
     /// Issue 223: a search takes what it looks for from the queue or the
@@ -564,33 +561,45 @@ mod tests {
         let response = ApprovalVerdict::new(Default::default(), Default::default());
         for n in 0..CAPACITY + 50 {
             let event = if n == CAPACITY + 20 {
-                ActorEvent::ApprovalGranted(response.clone())
+                ActorEvent::AskDecided {
+                    verdict: response.clone(),
+                    status: ApprovalStatus::Approved,
+                }
             } else {
                 said(n)
             };
             inbox.deliver(history.record(event));
         }
         let found = rx
-            .recv_matching(&|e| matches!(e.event, ActorEvent::ApprovalGranted(_)))
+            .recv_matching(&|e| {
+                matches!(e.event, ActorEvent::AskDecided { status: ApprovalStatus::Approved, .. })
+            })
             .await
             .expect("in the history");
         assert_eq!(found.context.position, Some(Position::new((CAPACITY + 20) as u64)));
         let rest = all_of(&mut rx).await;
         assert_eq!(rest.len(), CAPACITY + 49, "the rest");
-        assert!(!rest.contains(&"ApprovalGranted".to_string()), "without what was taken");
+        assert!(!rest.contains(&"AskDecided".to_string()), "without what was taken");
         assert_eq!(rx.heard(), Heard::at(history.end()));
 
         let waiting = tokio::spawn(async move {
-            rx.recv_matching(&|e| matches!(e.event, ActorEvent::ApprovalDenied(_)))
-                .await
-                .map(|e| e.event.kind())
+            rx.recv_matching(&|e| {
+                matches!(e.event, ActorEvent::AskDecided { status: ApprovalStatus::Denied, .. })
+            })
+            .await
+            .map(|e| e.event.kind())
         });
         time::sleep(Duration::from_millis(20)).await;
         inbox.deliver(history.record(said(1)));
-        inbox.deliver(history.record(ActorEvent::ApprovalDenied(response)));
+        inbox.deliver(
+            history.record(ActorEvent::AskDecided {
+                verdict: response,
+                status: ApprovalStatus::Denied,
+            }),
+        );
         assert_eq!(
             time::timeout(Duration::from_secs(5), waiting).await.unwrap().unwrap(),
-            Some("ApprovalDenied"),
+            Some("AskDecided"),
             "what arrives meanwhile"
         );
     }

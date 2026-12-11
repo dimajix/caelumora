@@ -393,7 +393,7 @@ async fn talk(
     screen.print(vec![Printed::Notice(started)]);
     // What is under way and asked as the channels were followed, before anything happens in them.
     screen.show_activity(&talk.activity());
-    screen.ask(talk.asked());
+    screen.ask(talk.posed());
     screen.offer(talk.typeable());
     // The stage the last Ctrl-C reached, while no other input followed it (issue 627).
     let mut interrupted: Option<Stage> = None;
@@ -449,7 +449,7 @@ async fn talk(
         screen.print(printed);
         // Another channel may be talked in now, something else asked, and other things typed.
         screen.show_activity(&talk.activity());
-        screen.ask(talk.asked());
+        screen.ask(talk.posed());
         screen.offer(talk.typeable());
     }
     Ok(())

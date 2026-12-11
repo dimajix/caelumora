@@ -704,12 +704,12 @@ mod tests {
     use caelumora_api::component::ComponentError;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::Agent;
+    use caelumora_domain::ask::AskId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::content::ContentId;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::project::ProjectId;
-    use caelumora_domain::question::QuestionId;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::secret::SecretError;
     use caelumora_domain::session::SessionId;
@@ -976,9 +976,8 @@ mod tests {
             answer(ChannelError::NotCleared { participant: someone, channel }),
             (403, "not_cleared".to_string())
         );
-        let question = |reason| {
-            answer(ChannelError::Question { question: QuestionId::new(), channel, reason })
-        };
+        let question =
+            |reason| answer(ChannelError::Question { question: AskId::new(), channel, reason });
         assert_eq!(question(QuestionError::NotOpen), (404, "question_not_found".to_string()));
         assert_eq!(question(QuestionError::NotAsked), (403, "not_asked".to_string()));
         assert_eq!(question(QuestionError::ResponseCount(2)), (400, "invalid_answer".to_string()));

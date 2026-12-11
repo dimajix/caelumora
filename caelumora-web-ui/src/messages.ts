@@ -485,8 +485,8 @@ export function isShownInLine(envelope: Envelope, me: ActorId): boolean {
   const event = envelope.event;
   if (envelope.context.thread_id === envelope.context.channel_id) return true;
   if (typeof event === 'string') return false;
-  const waitedFor = event.ApprovalRequested || event.ApprovalAnswered || event.ApprovalGranted || event.ApprovalDenied
-    || event.ApprovalTimedOut || event.ApprovalRequestWithdrawn || event.QuestionRequested || event.QuestionClosed;
+  const answeredApproval = event.AskAnswered !== undefined && 'approval' in event.AskAnswered.answer;
+  const waitedFor = event.AskPut || answeredApproval || event.AskDecided || event.AskClosed;
   const said = event.CompleteMessageGenerated;
   const addressesMe = said !== undefined && isHeard(said) && addresses(said, me);
   return Boolean(waitedFor || isOfWholeChannel(envelope) || addressesMe);

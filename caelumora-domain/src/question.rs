@@ -10,15 +10,9 @@
 //! the tool lets it fill in.
 
 use crate::actor::ActorId;
-use crate::agent::AgentId;
-use crate::channel::{ChannelId, ThreadId};
 use crate::mention::{handle_of, MentionDirectory};
-use crate::session::SessionId;
-use crate::tool::ToolCall;
 use serde::{Deserialize, Serialize};
 use std::fmt;
-
-define_id!(QuestionId);
 
 /// The most questions one call asks.
 pub const MAX_QUESTIONS: usize = 5;
@@ -87,29 +81,6 @@ pub enum Addressee {
     /// A user of the channel: whom a handle or the owner was found to be
     /// when the call was admitted.
     Actor(ActorId),
-}
-
-/// The questions of a call put to the users of a channel: what the agent
-/// asks for, from the call admitted until the questions are closed.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct QuestionRequest {
-    pub id: QuestionId,
-    pub session_id: SessionId,
-    pub channel_id: ChannelId,
-    /// The thread of the turn whose call waits for the answers (issue 595).
-    pub thread_id: ThreadId,
-    pub agent_id: AgentId,
-    pub tool_call: ToolCall,
-    /// With every addressee found: `Addressee::Actor`.
-    pub questions: Questions,
-}
-
-impl QuestionRequest {
-    /// To whom alone the questions are shown, if not to every user of the
-    /// channel: to those asked, if they are sensitive.
-    pub fn shown_to(&self) -> Option<Vec<ActorId>> {
-        self.questions.shown_to()
-    }
 }
 
 /// The answers a call runs with: the questions they answer, who gave them,
@@ -395,26 +366,6 @@ fn has_duplicates(labels: &[&str]) -> bool {
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
     use super::*;
-    use crate::tool::testing::make_tool_call;
-
-    /// What agent `agent_id` asks in channel `channel_id` of session `session_id` by a call of
-    /// `ask`: one question without choices, put to `addressee`.
-    pub fn make_question_request(
-        session_id: SessionId,
-        channel_id: ChannelId,
-        agent_id: AgentId,
-        addressee: ActorId,
-    ) -> QuestionRequest {
-        QuestionRequest {
-            id: QuestionId::new(),
-            session_id,
-            channel_id,
-            thread_id: ThreadId::line(channel_id),
-            agent_id,
-            tool_call: make_tool_call("ask"),
-            questions: make_questions(addressee),
-        }
-    }
 
     /// One question without choices, put to `addressee`, not sensitive.
     pub fn make_questions(addressee: ActorId) -> Questions {
@@ -434,6 +385,7 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::AgentId;
     use crate::user::UserId;
 
     fn choice(label: &str) -> Choice {

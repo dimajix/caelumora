@@ -1,17 +1,17 @@
 //! What happens in a channel as an actor sends it or is sent it (`ActorEvent`): messages and turns,
-//! commands, approvals and questions - with why an actor is asked to answer (`RequestReason`), what
-//! an answer asked for again is about (`RetryTarget`), and why the channel did not let an event in
-//! (`Rejection`).
+//! commands, asks for approvals and questions - with why an actor is asked to answer
+//! (`RequestReason`), what an answer asked for again is about (`RetryTarget`), and why the channel
+//! did not let an event in (`Rejection`).
 
 use super::{ActorId, ActorState};
-use crate::agent::{AgentId, RetryRefused};
-use crate::approval::{ApprovalDecision, ApprovalId, ApprovalRequest, ApprovalVerdict};
+use crate::agent::RetryRefused;
+use crate::approval::{ApprovalStatus, ApprovalVerdict};
+use crate::ask::{Answer, Ask, AskId};
 use crate::chain::Position;
 use crate::channel::{ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
 use crate::digest::Digest;
 use crate::message::{Message, MessageId};
-use crate::question::{QuestionId, QuestionRequest, Response};
 use crate::turn::GivenUpReason;
 use crate::work::TurnId;
 use chrono::{DateTime, Utc};
@@ -21,56 +21,39 @@ use std::ops::Not;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ActorEvent {
-    /// An agent's call waits for a decision on `request` (issue 13): asked by the agent of the
-    /// approvers, and by an approver of the users - of `to` alone where it names one, a user who
-    /// joined while the request waited (issue 603).
-    ApprovalRequested {
-        request: ApprovalRequest,
+    /// An agent's call waits for people (issue 648): `ask` put by the agent to who decides it - the
+    /// approvers for an approval, the users for questions, those asked alone if they are
+    /// sensitive -, and by an approver to the users - to `to` alone where it names one, a user who
+    /// joined while the approval waited (issue 603).
+    AskPut {
+        ask: Ask,
         to: Option<ActorId>,
     },
-    /// A user's answer to the approval request `id` (issue 567): whether they approve, and their
-    /// part alone (`decision`, issue 419). Sent to the approvers, which hold the request: which
-    /// agent asked, and whether the user may approve its calls, the approver tells as it counts
-    /// the answer, and an answer it does not count it refuses (`EventRefused`).
-    ApprovalAnswered {
-        id: ApprovalId,
-        approved: bool,
-        decision: ApprovalDecision,
+    /// A person's answer to the ask `id`, to who decides it (`Answer`): an approval's to the
+    /// approvers, which hold the ask - whether the person may approve its calls they tell as they
+    /// count the answer, from the agent the ask they hold names, and an answer they do not count
+    /// they refuse (`EventRefused`) -; answers to questions to the agent that asked alone, which
+    /// takes only one of those asked. Who answered is the envelope's sender.
+    AskAnswered {
+        id: AskId,
+        answer: Answer,
     },
-    /// The approver's decision on a request, to the users and the agent that asked.
-    ApprovalGranted(ApprovalVerdict),
-    ApprovalDenied(ApprovalVerdict),
-    ApprovalTimedOut(ApprovalVerdict),
-    /// The agent no longer waits for the decision on its request `id`: the
-    /// turn that made the call ended first (issue 148). Sent by the agent to
-    /// the approvers, which take it only from the agent that asked, and by
-    /// an approver to the users, so that nobody is asked any longer.
-    ApprovalRequestWithdrawn {
-        id: ApprovalId,
+    /// The approver's decision on an approval, to the users and the agent that asked.
+    AskDecided {
+        verdict: ApprovalVerdict,
+        status: ApprovalStatus,
     },
-    /// An agent's call asks its questions (issue 165): sent by the agent to
-    /// the users - to those asked alone if the questions are sensitive.
-    QuestionRequested(QuestionRequest),
-    /// A user's answers to the questions `id` of agent `agent_id`, sent to
-    /// that agent alone; who gave them is the envelope's sender.
-    QuestionAnswered {
-        id: QuestionId,
-        agent_id: AgentId,
-        responses: Vec<Response>,
+    /// The agent no longer waits for the decision on its approval `id`: the turn that made the call
+    /// ended first (issue 148). Sent to the approvers, which take it only from the agent that
+    /// asked, forget the approval and close it for the users.
+    AskWithdrawn {
+        id: AskId,
     },
-    /// A user declines to answer the questions `id` of agent `agent_id` -
-    /// by saying so, or by writing a message instead - sent to that agent
-    /// alone.
-    QuestionDeclined {
-        id: QuestionId,
-        agent_id: AgentId,
-    },
-    /// The agent no longer waits for the answers to its questions `id`:
-    /// they were answered or declined, or its turn ended first. Sent to the
-    /// users it asked them of - `shown_to`, or every user - so that their
-    /// frontends no longer offer to answer.
-    QuestionClosed {
-        id: QuestionId,
+    /// Who decides the ask `id` ends it for those it was shown to - `shown_to`, or every user -,
+    /// so that their frontends no longer offer to answer: the agent its questions, answered or
+    /// declined or its turn ended; an approver an approval withdrawn.
+    AskClosed {
+        id: AskId,
         shown_to: Option<Vec<ActorId>>,
     },
     /// Asks its receiver to respond to the event whose context it carries
@@ -496,17 +479,17 @@ pub enum RequestReason {
 /// door asks of its sender before anything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SentBy {
-    /// Any actor taking part: what is said and changes of it, answers to questions, requests to
-    /// answer again, what an actor did not take - and every kind not named for another
-    /// (`ActorEvent::sent_by` names each).
+    /// Any actor taking part: what is said and changes of it, requests to answer again, what an
+    /// actor did not take - and every kind not named for another (`ActorEvent::sent_by` names
+    /// each).
     Anyone,
-    /// A person: a command asked of an agent, a nudge, an answer to an approval request.
+    /// A person: a command asked of an agent, a nudge, an answer to an ask.
     User,
     /// An actor that answers in turns of its own: the steps and the end of its turn, a command it
     /// begins or fails, what it was given, a compaction of its context. Whether it does is the
     /// actor's to tell (`Actor::turns`), not its id's: the channel hands it to `admits`.
     Turns,
-    /// The channel's approver: what came of an approval request.
+    /// The channel's approver: what came of an approval.
     Approver,
     /// A thread's delegate: what it gives to read.
     Delegate,
@@ -590,11 +573,10 @@ impl ActorEvent {
         }
     }
 
-    /// The event as it leaves its sender for the channel (issues 54, 133):
-    /// the messages it carries without what only their owner sees
-    /// (`Message::published`). `None` if it carried a single message of which
-    /// nothing is left to show. Approval requests are left as they are: the
-    /// approvers see the arguments of a call they are asked to decide.
+    /// The event as it leaves its sender for the channel (issues 54, 133): the messages it carries
+    /// without what only their owner sees (`Message::published`). `None` if it carried a single
+    /// message of which nothing is left to show. Asks are left as they are: the approvers see the
+    /// arguments of a call they are asked to decide.
     pub fn published(self) -> Option<ActorEvent> {
         let publish =
             |message: Message, wrap: fn(Message) -> ActorEvent| message.published().map(wrap);
@@ -630,21 +612,15 @@ impl ActorEvent {
         }
     }
 
-    /// Whether a call waits for it (issue 557): an approval or a question, from its request to its
-    /// end - what a frontend shows of a thread other than the one it shows
-    /// (`Envelope::is_shown_in_line`).
+    /// Whether a call waits for it (issue 557): an ask, from its putting to its end - what a
+    /// frontend shows of a thread other than the one it shows (`Envelope::is_shown_in_line`).
     pub fn is_waited_for(&self) -> bool {
         match self {
-            ActorEvent::ApprovalRequested { .. }
-            | ActorEvent::ApprovalAnswered { .. }
-            | ActorEvent::ApprovalGranted(_)
-            | ActorEvent::ApprovalDenied(_)
-            | ActorEvent::ApprovalTimedOut(_)
-            | ActorEvent::ApprovalRequestWithdrawn { .. }
-            | ActorEvent::QuestionRequested(_)
-            | ActorEvent::QuestionAnswered { .. }
-            | ActorEvent::QuestionDeclined { .. }
-            | ActorEvent::QuestionClosed { .. } => true,
+            ActorEvent::AskPut { .. }
+            | ActorEvent::AskAnswered { .. }
+            | ActorEvent::AskDecided { .. }
+            | ActorEvent::AskWithdrawn { .. }
+            | ActorEvent::AskClosed { .. } => true,
             ActorEvent::PartialMessageGenerated(_)
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::StateChanged(_)
@@ -706,15 +682,11 @@ impl ActorEvent {
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::WakeupRequested
             | ActorEvent::NudgeRequested { .. } => true,
-            ActorEvent::ApprovalRequested { .. }
-            | ActorEvent::ApprovalGranted(_)
-            | ActorEvent::ApprovalDenied(_)
-            | ActorEvent::ApprovalTimedOut(_)
-            | ActorEvent::ApprovalRequestWithdrawn { .. }
-            | ActorEvent::QuestionRequested(_)
-            | ActorEvent::QuestionAnswered { .. }
-            | ActorEvent::QuestionDeclined { .. }
-            | ActorEvent::QuestionClosed { .. }
+            ActorEvent::AskPut { .. }
+            | ActorEvent::AskAnswered { .. }
+            | ActorEvent::AskDecided { .. }
+            | ActorEvent::AskWithdrawn { .. }
+            | ActorEvent::AskClosed { .. }
             | ActorEvent::ResponseRequested { .. }
             | ActorEvent::CompleteMessageGenerated(_)
             | ActorEvent::TurnFinished { .. }
@@ -742,7 +714,6 @@ impl ActorEvent {
             | ActorEvent::NotDrawnIn { .. }
             | ActorEvent::EventRejected { .. }
             | ActorEvent::EventRefused { .. }
-            | ActorEvent::ApprovalAnswered { .. }
             | ActorEvent::MessageGiven { .. }
             | ActorEvent::GivenToRead { .. }
             | ActorEvent::MessageWithdrawn { .. }
@@ -821,23 +792,18 @@ impl ActorEvent {
             | ActorEvent::TurnFinished { .. }
             | ActorEvent::TurnGivenUp { .. }
             | ActorEvent::MessageGiven { .. } => SentBy::Turns,
-            // A command for an agent (issue 269), a nudge (issue 278), an answer to an approval
-            // request (issue 419).
+            // A command for an agent (issue 269), a nudge (issue 278), an answer to an ask (issues
+            // 165, 419): asks are answered by persons (issue 649).
             ActorEvent::CommandRequested { .. }
             | ActorEvent::NudgeRequested { .. }
-            | ActorEvent::ApprovalAnswered { .. } => SentBy::User,
-            ActorEvent::ApprovalGranted(_)
-            | ActorEvent::ApprovalDenied(_)
-            | ActorEvent::ApprovalTimedOut(_) => SentBy::Approver,
+            | ActorEvent::AskAnswered { .. } => SentBy::User,
+            ActorEvent::AskDecided { .. } => SentBy::Approver,
             // Something given to read by a thread's delegate (issue 557).
             ActorEvent::GivenToRead { .. } => SentBy::Delegate,
             // Every kind named here, each decided for: a new kind decides too.
-            ActorEvent::ApprovalRequested { .. }
-            | ActorEvent::ApprovalRequestWithdrawn { .. }
-            | ActorEvent::QuestionRequested(_)
-            | ActorEvent::QuestionAnswered { .. }
-            | ActorEvent::QuestionDeclined { .. }
-            | ActorEvent::QuestionClosed { .. }
+            ActorEvent::AskPut { .. }
+            | ActorEvent::AskWithdrawn { .. }
+            | ActorEvent::AskClosed { .. }
             | ActorEvent::ResponseStarted { .. }
             | ActorEvent::StateChanged(_)
             | ActorEvent::PartialMessageGenerated(_)
@@ -869,16 +835,11 @@ impl ActorEvent {
     /// message content.
     pub fn kind(&self) -> &'static str {
         match self {
-            ActorEvent::ApprovalRequested { .. } => "ApprovalRequested",
-            ActorEvent::ApprovalAnswered { .. } => "ApprovalAnswered",
-            ActorEvent::ApprovalGranted(_) => "ApprovalGranted",
-            ActorEvent::ApprovalDenied(_) => "ApprovalDenied",
-            ActorEvent::ApprovalTimedOut(_) => "ApprovalTimedOut",
-            ActorEvent::ApprovalRequestWithdrawn { .. } => "ApprovalRequestWithdrawn",
-            ActorEvent::QuestionRequested(_) => "QuestionRequested",
-            ActorEvent::QuestionAnswered { .. } => "QuestionAnswered",
-            ActorEvent::QuestionDeclined { .. } => "QuestionDeclined",
-            ActorEvent::QuestionClosed { .. } => "QuestionClosed",
+            ActorEvent::AskPut { .. } => "AskPut",
+            ActorEvent::AskAnswered { .. } => "AskAnswered",
+            ActorEvent::AskDecided { .. } => "AskDecided",
+            ActorEvent::AskWithdrawn { .. } => "AskWithdrawn",
+            ActorEvent::AskClosed { .. } => "AskClosed",
             ActorEvent::ResponseRequested { .. } => "ResponseRequested",
             ActorEvent::ResponseStarted { .. } => "ResponseStarted",
             ActorEvent::StateChanged(_) => "StateChanged",
@@ -925,7 +886,7 @@ impl ActorEvent {
 
 /// Why the channel did not let an event in (`ActorEvent::EventRejected`, issue 304), or the actor
 /// it went to did not take it (`ActorEvent::EventRefused`, issue 567) - the approver an answer to
-/// a request it does not hold as `Invalid`, one of someone who may not approve as `Forbidden` -,
+/// an approval it does not hold as `Invalid`, one of someone who may not approve as `Forbidden` -,
 /// worded for its sender, as the web UI and the TUI word it after "… was not let in:" or "… was
 /// not taken:".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -1030,12 +991,14 @@ mod tests {
         let (user, agent) = (ActorId::User(UserId::new()), ActorId::Agent(AgentId::new()));
         let delegate = ActorId::Delegate(ThreadId::new());
         let said = make_message(MessageId::new());
+        let declined = Answer::Declined { agent_id: AgentId::new() };
         let rules = [
             (ActorEvent::ThreadClosed { thread: ThreadId::new() }, SentBy::Channel),
             (ActorEvent::ResponderUndecided { message: MessageId::new() }, SentBy::Channel),
             (ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }, SentBy::Channel),
             (ActorEvent::CompleteMessageGenerated(said.clone()), SentBy::Anyone),
             (ActorEvent::NudgeRequested { participant: agent }, SentBy::User),
+            (ActorEvent::AskAnswered { id: AskId::new(), answer: declined }, SentBy::User),
             (ActorEvent::MessageGiven { message: said.clone() }, SentBy::Turns),
             (ActorEvent::GivenToRead { recipient: agent, message: said }, SentBy::Delegate),
         ];

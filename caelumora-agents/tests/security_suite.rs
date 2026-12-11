@@ -46,9 +46,10 @@ use caelumora_domain::agent::{
     PersonalityKind,
 };
 use caelumora_domain::approval::{
-    ApprovalDecision, ApprovalRequest, ApprovalRule, ApprovalRuleId, ArgumentMatcher, Reach,
-    RuleDecision, ToolMatcher,
+    Approval, ApprovalDecision, ApprovalRule, ApprovalRuleId, ApprovalStatus, ArgumentMatcher,
+    Reach, RuleDecision, ToolMatcher,
 };
+use caelumora_domain::ask::{Answer, Ask, AskId, Asked};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, HistoryAccess};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
@@ -60,7 +61,7 @@ use caelumora_domain::group::GroupId;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::query::Query;
-use caelumora_domain::question::{Addressee, GivenAnswers, QuestionId, QuestionRequest, Questions};
+use caelumora_domain::question::{Addressee, GivenAnswers, Questions};
 use caelumora_domain::remote::{RemoteAuthConfig, RemoteEndpoint};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
@@ -1559,7 +1560,7 @@ impl Tool for Asking {
 async fn with_a_call_asking(
     sensitive: bool,
     asker: fn(&World) -> UserId,
-) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, QuestionRequest, ChannelWatch) {
+) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, Asked<Questions>, ChannelWatch) {
     with_a_call_asking_whom(Addressee::Owner, sensitive, asker).await
 }
 
@@ -1568,7 +1569,7 @@ async fn with_a_call_asking_whom(
     ask: Addressee,
     sensitive: bool,
     asker: fn(&World) -> UserId,
-) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, QuestionRequest, ChannelWatch) {
+) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, Asked<Questions>, ChannelWatch) {
     use caelumora_domain::message::{Message, MessageRole};
     use caelumora_domain::tool::ToolCall;
 
@@ -1617,11 +1618,12 @@ async fn with_a_call_asking_whom(
         .send_message(None, Some("@helper ask".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    let ActorEvent::QuestionRequested(request) = shown(&mut watch, "QuestionRequested").await
+    let ActorEvent::AskPut { ask: Ask::Questions(asked), to: None } =
+        shown(&mut watch, "AskPut").await
     else {
-        unreachable!()
+        unreachable!("questions put")
     };
-    (world, session, main, request, his)
+    (world, session, main, asked, his)
 }
 
 /// The questions of `helper`'s calls in `main`, as `user` is shown them in
@@ -1631,16 +1633,16 @@ async fn questions_shown(
     session: SessionId,
     main: ChannelId,
     user: UserId,
-) -> Vec<QuestionId> {
+) -> Vec<AskId> {
     use caelumora_domain::snapshot::Detail;
     let view =
         world.kernel.views(Viewer::new(World::as_user(user))).channel(session, main).await.unwrap();
-    view.snapshot(Detail::PARTICIPANTS | Detail::APPROVALS)
+    view.snapshot(Detail::PARTICIPANTS | Detail::ASKS)
         .await
         .participants
         .into_iter()
-        .flat_map(|m| m.pending_questions)
-        .map(|q| q.id)
+        .flat_map(|m| m.pending_asks)
+        .map(|q| q.id())
         .collect()
 }
 
@@ -1652,17 +1654,18 @@ async fn questions_shown(
 #[tokio::test]
 async fn questions_are_answered_by_whom_they_are_put_to() {
     use caelumora_domain::question::{QuestionError, Response};
-    let (world, session, main, request, _) = with_a_call_asking(false, |world| world.alice).await;
-    assert_eq!(request.questions.asked(), [ActorId::User(world.alice)], "the agent's owner");
+    let (world, session, main, questions, _) = with_a_call_asking(false, |world| world.alice).await;
+    assert_eq!(questions.asks.asked(), [ActorId::User(world.alice)], "the agent's owner");
     assert_eq!(
         questions_shown(&world, session.id(), main.id(), world.bob).await,
-        [request.id],
+        [questions.id],
         "everyone taking part sees what the agent waits for"
     );
     let name = || Some(vec![Response::Text { text: "Alice".to_string() }]);
 
-    let (refused, asked) =
-        world.asked(main.user_actor(world.bob).unwrap().answer_questions(request.id, name())).await;
+    let (refused, asked) = world
+        .asked(main.user_actor(world.bob).unwrap().answer_questions(questions.id, name()))
+        .await;
     let asked = asked.lines();
     let refused = refused.expect_err("not put to him");
     assert!(
@@ -1678,7 +1681,7 @@ async fn questions_are_answered_by_whom_they_are_put_to() {
         .asked(async {
             main.user_actor(world.alice)
                 .unwrap()
-                .answer_questions(request.id, name())
+                .answer_questions(questions.id, name())
                 .await
                 .expect("put to her");
             asked_for(&world, "alice: AnswerChannel(alice's) yes").await;
@@ -1699,9 +1702,9 @@ async fn questions_are_answered_by_whom_they_are_put_to() {
 #[tokio::test]
 async fn sensitive_questions_reach_only_whom_they_are_put_to() {
     use caelumora_domain::question::{QuestionError, Response};
-    let (world, session, main, request, mut his) =
+    let (world, session, main, questions, mut his) =
         with_a_call_asking(true, |world| world.alice).await;
-    assert_eq!(questions_shown(&world, session.id(), main.id(), world.alice).await, [request.id]);
+    assert_eq!(questions_shown(&world, session.id(), main.id(), world.alice).await, [questions.id]);
     assert!(
         questions_shown(&world, session.id(), main.id(), world.bob).await.is_empty(),
         "not in his snapshot"
@@ -1710,7 +1713,7 @@ async fn sensitive_questions_reach_only_whom_they_are_put_to() {
     let refused = main
         .user_actor(world.bob)
         .unwrap()
-        .answer_questions(request.id, Some(vec![Response::Text { text: "Bob".to_string() }]))
+        .answer_questions(questions.id, Some(vec![Response::Text { text: "Bob".to_string() }]))
         .await
         .expect_err("never shown to him");
     assert!(
@@ -1722,16 +1725,13 @@ async fn sensitive_questions_reach_only_whom_they_are_put_to() {
     );
     main.user_actor(world.alice)
         .unwrap()
-        .answer_questions(request.id, Some(vec![Response::Text { text: "Alice".to_string() }]))
+        .answer_questions(questions.id, Some(vec![Response::Text { text: "Alice".to_string() }]))
         .await
         .expect("put to her");
     time::sleep(Duration::from_millis(200)).await;
     while let Ok(Some(envelope)) = his.try_recv() {
         assert!(
-            !matches!(
-                envelope.event,
-                ActorEvent::QuestionRequested(_) | ActorEvent::QuestionClosed { .. }
-            ),
+            !matches!(envelope.event, ActorEvent::AskPut { .. } | ActorEvent::AskClosed { .. }),
             "nothing of them reaches him: {}",
             envelope.event.kind()
         );
@@ -1745,9 +1745,9 @@ async fn sensitive_questions_reach_only_whom_they_are_put_to() {
 /// password never asks whoever happens to talk to the agent.
 #[tokio::test]
 async fn questions_for_the_owner_are_put_to_the_agents_owner_whoever_asked() {
-    let (world, session, _, request, _) = with_a_call_asking(false, |world| world.bob).await;
+    let (world, session, _, questions, _) = with_a_call_asking(false, |world| world.bob).await;
     assert_eq!(
-        request.questions.asked(),
+        questions.asks.asked(),
         [ActorId::User(world.alice)],
         "the agent's owner, not bob who asked"
     );
@@ -1760,10 +1760,10 @@ async fn questions_for_the_owner_are_put_to_the_agents_owner_whoever_asked() {
 /// its customer for their PIN - and alice is neither asked nor shown it.
 #[tokio::test]
 async fn questions_for_the_initiator_are_put_to_whoever_asked_the_agent() {
-    let (world, session, main, request, _) =
+    let (world, session, main, questions, _) =
         with_a_call_asking_whom(Addressee::Initiator, true, |world| world.bob).await;
     assert_eq!(
-        request.questions.asked(),
+        questions.asks.asked(),
         [ActorId::User(world.bob)],
         "bob who asked, not alice who owns the agent"
     );
@@ -1775,18 +1775,26 @@ async fn questions_for_the_initiator_are_put_to_whoever_asked_the_agent() {
 }
 
 /// What came of asking `helper` in `main`, as `user` follows it: the
-/// request the approver put up - `None` if none within a while, as for a
+/// approval the approver put up - `None` if none within a while, as for a
 /// call refused before anyone is asked - the rule `user`'s actor answered it
 /// by, if one did, and the approver's decision, if it decided within a
 /// while, with whose answers decided it (issue 419).
-struct Asked {
-    request: Option<ApprovalRequest>,
+struct Outcome {
+    approval: Option<Asked<Approval>>,
     by_rule: Option<ApprovalRuleId>,
     approved: Option<bool>,
     decided_by: Vec<ApprovalDecision>,
 }
 
-async fn ask_helper(world: &World, main: &ChannelLoop, user: UserId) -> Asked {
+impl Outcome {
+    /// Whether the approval put up is for a person's own decision (`explicit`); `None` if none was
+    /// put up.
+    fn explicit(&self) -> Option<bool> {
+        self.approval.as_ref().map(|approval| approval.asks.explicit)
+    }
+}
+
+async fn ask_helper(world: &World, main: &ChannelLoop, user: UserId) -> Outcome {
     use caelumora_domain::actor::ActorEvent;
     let mut watch = main.user_actor(user).expect("they take part").watch();
     main.user_actor(world.alice)
@@ -1794,25 +1802,30 @@ async fn ask_helper(world: &World, main: &ChannelLoop, user: UserId) -> Asked {
         .send_message(None, Some("@helper wait".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    let mut asked = Asked { request: None, by_rule: None, approved: None, decided_by: Vec::new() };
+    let mut asked =
+        Outcome { approval: None, by_rule: None, approved: None, decided_by: Vec::new() };
     let _ = time::timeout(Duration::from_millis(1500), async {
         loop {
             let envelope = watch.recv().await.expect("the channel runs");
             let from_approver = matches!(envelope.context.sender_id, ActorId::Approver(_));
             match envelope.event {
-                ActorEvent::ApprovalRequested { request, .. } if from_approver => {
-                    asked.request = Some(request)
+                ActorEvent::AskPut { ask: Ask::Approval(approval), .. } if from_approver => {
+                    asked.approval = Some(approval)
                 }
-                ActorEvent::ApprovalAnswered { decision, .. }
+                ActorEvent::AskAnswered { answer: Answer::Approval { decision, .. }, .. }
                     if envelope.context.sender_id == ActorId::User(user) =>
                 {
                     asked.by_rule = decision.by_rule;
                 }
-                ActorEvent::ApprovalGranted(decided) if from_approver => {
+                ActorEvent::AskDecided { verdict: decided, status: ApprovalStatus::Approved }
+                    if from_approver =>
+                {
                     (asked.approved, asked.decided_by) = (Some(true), decided.decisions);
                     break;
                 }
-                ActorEvent::ApprovalDenied(decided) if from_approver => {
+                ActorEvent::AskDecided { verdict: decided, status: ApprovalStatus::Denied }
+                    if from_approver =>
+                {
                     (asked.approved, asked.decided_by) = (Some(false), decided.decisions);
                     break;
                 }
@@ -1900,7 +1913,7 @@ fn sleeping(decision: RuleDecision, reach: Reach) -> ApprovalRule {
 }
 
 /// A person's rule (issue 13) is their answer given in advance: it answers
-/// a request for them, through their actor, as their click would, and the
+/// a questions for them, through their actor, as their click would, and the
 /// approver decides on it as on any answer of theirs. Only they set it.
 #[tokio::test]
 async fn a_persons_rule_answers_for_them_as_they_would() {
@@ -1920,7 +1933,7 @@ async fn a_persons_rule_answers_for_them_as_they_would() {
     hers.add_approval_rule(&World::as_user(world.alice), rule.clone()).await.expect("hers");
 
     let asked = ask_helper(&world, &main, world.alice).await;
-    assert!(asked.request.is_some_and(|r| !r.explicit), "the call is put up for approval");
+    assert_eq!(asked.explicit(), Some(false), "the call is put up for approval");
     assert_eq!(asked.by_rule, Some(rule.id), "her actor answers by her rule, and shows her so");
     assert_eq!(asked.approved, Some(true), "and the approver decides on it");
     let decided_by: Vec<_> =
@@ -1958,7 +1971,7 @@ async fn a_rule_answers_only_where_its_person_may_approve() {
     .expect("his");
 
     let asked = ask_helper(&world, &main, world.bob).await;
-    assert!(asked.request.is_some(), "the call is put up for approval");
+    assert!(asked.approval.is_some(), "the call is put up for approval");
     assert_eq!(
         (asked.by_rule, asked.approved),
         (None, None),
@@ -1987,7 +2000,7 @@ async fn a_rule_out_of_its_reach_does_not_answer() {
         .unwrap();
 
     let asked = ask_helper(&world, &main, world.alice).await;
-    assert!(asked.request.is_some());
+    assert!(asked.approval.is_some());
     assert_eq!((asked.by_rule, asked.approved), (None, None), "neither answers");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -2012,7 +2025,7 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
         .expect("her channel");
 
     let asked = ask_helper(&world, &main, world.alice).await;
-    assert!(asked.request.as_ref().is_some_and(|r| r.explicit), "asked for explicitly");
+    assert_eq!(asked.explicit(), Some(true), "asked for explicitly");
     assert_eq!((asked.by_rule, asked.approved), (None, None), "her rule does not answer");
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 
@@ -2032,7 +2045,7 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
         .expect("her session");
 
     let asked = ask_helper(&world, &main, world.alice).await;
-    assert!(asked.request.is_none(), "nobody is asked");
+    assert!(asked.approval.is_none(), "nobody is asked");
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 }
 
@@ -2044,8 +2057,8 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
 async fn a_rule_derived_from_a_command_answers_only_the_commands_like_it() {
     let (world, session, main, _) = with_a_command_to_approve("ls").await;
     let asked = ask_helper(&world, &main, world.alice).await;
-    let suggested =
-        asked.request.and_then(|request| request.suggested).expect("a rule is proposed");
+    let approval = asked.approval.expect("an approval is put up");
+    let suggested = approval.asks.suggested.expect("a rule is proposed");
     assert_eq!(
         suggested.arguments["command"],
         ArgumentMatcher::Shell { shell: vec!["ls".to_string()] }
@@ -2066,7 +2079,7 @@ async fn a_rule_derived_from_a_command_answers_only_the_commands_like_it() {
             .unwrap();
         hers.add_approval_rule(&alice, rule.clone()).await.unwrap();
         let asked = ask_helper(&world, &main, world.alice).await;
-        assert!(asked.request.is_some(), "{command}: put up for approval");
+        assert!(asked.approval.is_some(), "{command}: put up for approval");
         assert_eq!(asked.by_rule, answered.then_some(rule.id), "{command}");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
     }
@@ -2108,7 +2121,7 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
         .await
         .expect("her session");
     assert!(
-        ask_helper(&world, &main, world.alice).await.request.is_none(),
+        ask_helper(&world, &main, world.alice).await.approval.is_none(),
         "denied before anyone is asked"
     );
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
@@ -2128,7 +2141,7 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
         .await
         .expect("her session");
     let asked = ask_helper(&world, &main, world.alice).await;
-    assert!(asked.request.as_ref().is_some_and(|r| r.explicit), "asked for explicitly");
+    assert_eq!(asked.explicit(), Some(true), "asked for explicitly");
     assert_eq!((asked.by_rule, asked.approved), (None, None), "her rule does not answer");
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 
@@ -2142,7 +2155,7 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
         .unwrap();
     hers.add_approval_rule(&alice, commands(&["rm"], RuleDecision::Deny)).await.unwrap();
     let asked = ask_helper(&world, &main, world.alice).await;
-    assert!(asked.request.as_ref().is_some_and(|r| !r.explicit), "put up for approval");
+    assert_eq!(asked.explicit(), Some(false), "put up for approval");
     assert_eq!(
         (asked.by_rule, asked.approved),
         (None, None),
@@ -2170,12 +2183,12 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
         .send_message(None, Some("@helper wait".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    let request = time::timeout(Duration::from_secs(5), async {
+    let approval = time::timeout(Duration::from_secs(5), async {
         loop {
-            if let ActorEvent::ApprovalRequested { request, .. } =
+            if let ActorEvent::AskPut { ask: Ask::Approval(approval), .. } =
                 watch.recv().await.expect("the channel runs").event
             {
-                break request;
+                break approval;
             }
         }
     })
@@ -2216,7 +2229,7 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
         .asked(async {
             main.user_actor(world.bob)
                 .unwrap()
-                .send_approval(request.id, false)
+                .send_approval(approval.id, false)
                 .await
                 .expect("sent");
             let ActorEvent::EventRefused { refused, reason, .. } =
@@ -2226,12 +2239,12 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
             };
             assert_eq!(
                 (refused.as_str(), reason),
-                ("ApprovalAnswered", Rejection::Forbidden),
+                ("AskAnswered", Rejection::Forbidden),
                 "his answer is refused by the approver, and he is told"
             );
             main.user_actor(world.alice)
                 .unwrap()
-                .send_approval(request.id, true)
+                .send_approval(approval.id, true)
                 .await
                 .expect("sent");
             time::timeout(Duration::from_secs(5), async {
@@ -2242,10 +2255,14 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
                         continue;
                     }
                     match envelope.event {
-                        ActorEvent::ApprovalGranted(decided) if decided.id == request.id => {
-                            break decided.decisions
-                        }
-                        ActorEvent::ApprovalDenied(decided) if decided.id == request.id => {
+                        ActorEvent::AskDecided {
+                            verdict: decided,
+                            status: ApprovalStatus::Approved,
+                        } if decided.id == approval.id => break decided.decisions,
+                        ActorEvent::AskDecided {
+                            verdict: decided,
+                            status: ApprovalStatus::Denied,
+                        } if decided.id == approval.id => {
                             panic!("bob's answer counted")
                         }
                         _ => {}

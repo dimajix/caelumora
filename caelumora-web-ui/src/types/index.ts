@@ -422,12 +422,10 @@ export interface ChannelSnapshot {
   /** What to read the page before it with over REST (issue 218); `null` if there is none. */
   earlier: number | null;
   /**
-   * The approvals the channel's agents wait for (issue 172): the stream tells only of requests made
-   * while it listens.
+   * The asks the channel's agents wait for (issues 165, 172, 648) - sensitive questions only for
+   * those asked: the stream tells only of asks put while it listens.
    */
-  pending_approvals?: ApprovalRequest[];
-  /** The questions the channel's agents wait for the answers to (issue 165), as for approvals. */
-  pending_questions?: QuestionRequest[];
+  pending_asks?: Ask[];
 }
 
 /** A note as it stands (issue 17). */
@@ -936,31 +934,25 @@ export interface ActorEvent {
   PartialMessageGenerated?: Message;
   CompleteMessageGenerated?: Message;
   /**
-   * An agent's call waits for a decision on `request`: asked by an approver of the users - of `to`
-   * alone where it names one, a user who joined while it waited (issue 603).
+   * An agent's call waits for people (issue 648): an approval put by an approver to the users - to
+   * `to` alone where it names one, a user who joined while it waited (issue 603) -, or questions
+   * put by the agent (issue 165).
    */
-  ApprovalRequested?: {request: ApprovalRequest; to: ActorId | null};
+  AskPut?: {ask: Ask; to: ActorId | null};
   /**
-   * A user's answer to the approval request `id` (issue 567), to the approver alone: shown back to
-   * that user by their actor - with the rule of theirs that gave it, if one did (issue 13).
+   * A user's answer to the ask `id`, to who decides it: an approval's to the approver alone, shown
+   * back to that user by their actor - with the rule of theirs that gave it, if one did (issue
+   * 13) -; a decline of questions to the agent that asked.
    */
-  ApprovalAnswered?: { id: string; approved: boolean; decision: ApprovalDecision };
-  /** The approver's decision. */
-  ApprovalGranted?: ApprovalVerdict;
-  ApprovalDenied?: ApprovalVerdict;
-  ApprovalTimedOut?: ApprovalVerdict;
+  AskAnswered?: {id: string; answer: Answer};
+  /** The approver's decision on an approval. */
+  AskDecided?: {verdict: ApprovalVerdict; status: ApprovalStatus};
   /**
-   * The agent no longer waits for the decision on request `id`: its turn
-   * ended first (issue 148). Nobody is asked any longer.
+   * Who decides the ask `id` ended it: the agent its questions - answered, declined, or its turn
+   * ended -, the approver an approval its agent no longer waits for (issue 148). Nobody is asked
+   * any longer.
    */
-  ApprovalRequestWithdrawn?: { id: string };
-  /** An agent's call asks questions of users of the channel (issue 165). */
-  QuestionRequested?: QuestionRequest;
-  /**
-   * The agent no longer waits for the answers to questions `id`: answered, declined, or its turn
-   * ended.
-   */
-  QuestionClosed?: { id: string; shown_to?: ActorId[] | null };
+  AskClosed?: {id: string; shown_to?: ActorId[] | null};
   /**
    * The turn `turn_id` ended with its answer, `messages` (issue 258), each
    * said before as a `CompleteMessageGenerated`. A message said outside of
@@ -1333,7 +1325,8 @@ export interface Candidate {
   refusal?: CandidateRefusal;
 }
 
-export type ApprovalStatus = 'Approved' | 'Denied';
+/** How the approver decided an approval. */
+export type ApprovalStatus = 'Approved' | 'Denied' | 'Timeout';
 
 /** An answer offered to a question (issue 165). */
 export interface Choice {
@@ -1382,37 +1375,45 @@ export interface GivenAnswers {
   responses: QuestionResponse[];
 }
 
-/** Questions an agent's call waits for the answers to (issue 165). */
-export interface QuestionRequest {
-  id: string;
-  session_id: string;
-  channel_id: string;
-  /** The thread of the turn whose call waits for the answers (issue 595). */
-  thread_id: string;
-  agent_id: string;
-  tool_call: ToolCall;
-  questions: Questions;
-}
+/**
+ * A tool call an agent waits for, as it is put to people (issue 648): for a decision whether it may
+ * run, or for the answers it runs with.
+ */
+export type Ask = {approval: Asked<Approval>} | {questions: Asked<Questions>};
 
-export interface ApprovalRequest {
+/** A call put to people: where and by whom it was made, the call, and beside them what `K` asks. */
+export type Asked<K> = K & {
   id: string;
   session_id: string;
   channel_id: string;
-  /** The thread of the turn whose call waits for it (issue 595). */
+  /** The thread of the turn whose call waits (issue 595). */
   thread_id: string;
   agent_id: string;
   tool_call: ToolCall;
+};
+
+/** What an approval asks beside the call (issue 13). */
+export interface Approval {
   /**
-   * A rule of the session or channel asked for this very call to be decided by a person (issue 13);
-   * left out when not.
+   * A rule of a place - the system, the session or the channel - asked for this very call to be
+   * decided by a person; left out when not.
    */
   explicit?: boolean;
   /**
-   * What other calls are like this one, as its tool says (issue 13): what a rule derived from it is
-   * offered with; left out where no rule can be (issue 400).
+   * What other calls are like this one, as its tool says: what a rule derived from it is offered
+   * with; left out where no rule can be (issue 400).
    */
   suggested?: ToolMatcher;
 }
+
+/**
+ * A person's answer to an ask: to an approval, whether they approve and their part; to the
+ * questions of an agent, the responses, or that they declined.
+ */
+export type Answer =
+  | {approval: {approved: boolean; decision: ApprovalDecision}}
+  | {responses: {agent_id: string; responses: QuestionResponse[]}}
+  | {declined: {agent_id: string}};
 
 /**
  * What calls a rule is about: the tool by name - `*` for every tool - and, per argument, how its

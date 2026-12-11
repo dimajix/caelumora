@@ -2,7 +2,7 @@
 // the server's to decide; this only says what a rule is about, and which of
 // the user's own rules approve everything here, to show while they do.
 
-import type {ApprovalRequest, ApprovalRule, ArgumentMatcher, Reach, ToolMatcher} from './types';
+import type {Approval, ApprovalRule, ArgumentMatcher, Asked, Reach, ToolMatcher} from './types';
 
 /** Whether `rule` reaches the channel `channelId` of session `sessionId`. */
 export function inReach(rule: ApprovalRule, sessionId: string, channelId: string): boolean {
@@ -85,10 +85,10 @@ export function initialChoice(suggested: ToolMatcher): RuleChoice {
   return {matcher: suggested, reach: 'channel', minutes: null};
 }
 
-/** The rule `choice` makes, deciding as the user answered. */
-export function ruleOf(choice: RuleChoice, approved: boolean, request: ApprovalRequest): ApprovalRule {
+/** The rule `choice` makes of `approval`, deciding as the user answered. */
+export function ruleOf(choice: RuleChoice, approved: boolean, approval: Asked<Approval>): ApprovalRule {
   const reach: Reach = choice.reach === 'everywhere' ? 'everywhere'
-    : choice.reach === 'session' ? {session: request.session_id} : {channel: request.channel_id};
+    : choice.reach === 'session' ? {session: approval.session_id} : {channel: approval.channel_id};
   return {
     matcher: choice.matcher,
     decision: approved ? 'allow' : 'deny',

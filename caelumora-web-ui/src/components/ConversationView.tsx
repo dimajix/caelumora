@@ -83,10 +83,9 @@ function sentText(kind: string): string {
     case 'MessageRevoked': return 'Taking a message back';
     case 'MessageReclassified': return 'The new classification of a message';
     case 'RetryRequested': return 'Your request for another answer';
-    case 'QuestionAnswered': case 'QuestionDeclined': return 'Your answer to the questions';
     case 'CommandRequested': return 'Your command';
     case 'NudgeRequested': return 'Your request to respond';
-    case 'ApprovalAnswered': return 'Your answer to an approval';
+    case 'AskAnswered': return 'Your answer';
     default: return 'What you sent';
   }
 }

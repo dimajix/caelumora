@@ -557,38 +557,32 @@ fn history_entry(previous: Option<&Digest>, entry: &HistoryEntry) -> Digest {
             e.json(&serde_json::json!([target, author, by]));
             e.finish()
         }
-        HistoryEntry::ApprovalRequested { request, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-approval-requested.v1");
+        HistoryEntry::AskPut { ask, by, .. } => {
+            let mut e = Encoder::new("caelumora.history-ask-put.v1");
             e.opt_digest(previous);
-            e.json(&serde_json::json!([request, by]));
+            e.json(&serde_json::json!([ask, by]));
             e.finish()
         }
-        HistoryEntry::ApprovalAnswered { id, approved, decision, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-approval-answered.v1");
+        HistoryEntry::AskAnswered { id, approved, decision, by, .. } => {
+            let mut e = Encoder::new("caelumora.history-ask-answered.v1");
             e.opt_digest(previous);
             e.json(&serde_json::json!([id, approved, decision, by]));
             e.finish()
         }
-        HistoryEntry::ApprovalDecided { response, status, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-approval-decided.v1");
+        HistoryEntry::AskDecided { verdict, status, by, .. } => {
+            let mut e = Encoder::new("caelumora.history-ask-decided.v1");
             e.opt_digest(previous);
-            e.json(&serde_json::json!([response, status, by]));
+            e.json(&serde_json::json!([verdict, status, by]));
             e.finish()
         }
-        HistoryEntry::ApprovalRequestWithdrawn { id, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-approval-request-withdrawn.v1");
+        HistoryEntry::AskWithdrawn { id, by, .. } => {
+            let mut e = Encoder::new("caelumora.history-ask-withdrawn.v1");
             e.opt_digest(previous);
             e.json(&serde_json::json!([id, by]));
             e.finish()
         }
-        HistoryEntry::QuestionRequested { request, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-question-requested.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([request, by]));
-            e.finish()
-        }
-        HistoryEntry::QuestionClosed { id, shown_to, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-question-closed.v1");
+        HistoryEntry::AskClosed { id, shown_to, by, .. } => {
+            let mut e = Encoder::new("caelumora.history-ask-closed.v1");
             e.opt_digest(previous);
             e.json(&serde_json::json!([id, shown_to, by]));
             e.finish()

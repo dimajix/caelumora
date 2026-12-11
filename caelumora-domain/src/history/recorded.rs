@@ -312,7 +312,9 @@ mod tests {
     use crate::actor::testing::context_in;
     use crate::actor::{ActorEvent, EventId, Rejection, RequestReason, RetryTarget};
     use crate::agent::{AgentId, RetryRefused};
-    use crate::approval::{ApprovalDecision, ApprovalRequest, ApprovalVerdict};
+    use crate::approval::{ApprovalDecision, ApprovalStatus, ApprovalVerdict};
+    use crate::ask::testing::{make_approval_ask, make_question_ask};
+    use crate::ask::{Answer, Ask, AskId};
     use crate::channel::ChannelId;
     use crate::confidentiality::Classification;
     use crate::context::FrameRef;
@@ -322,7 +324,6 @@ mod tests {
     use crate::history::{History, EVERY_POSITION};
     use crate::message::testing::{id, make_message};
     use crate::message::{Message, MessageRole};
-    use crate::question::{QuestionId, QuestionRequest};
     use crate::tool::testing::make_tool_call;
     use crate::turn::GivenUpReason;
     use crate::user::UserId;
@@ -676,8 +677,7 @@ mod tests {
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     fn recorded_events(agent: ActorId, user: ActorId) -> Vec<(ActorId, ActorEvent)> {
         use crate::approval::ApproverId;
-        use crate::question::{Addressee, Question, Questions};
-        use crate::tool::ToolCall;
+        use crate::session::SessionId;
         let turn_id = TurnId::new();
         let heard = Message {
             sender_id: agent,
@@ -689,36 +689,16 @@ mod tests {
         let transcript = message_chain(None, &heard);
         let ActorId::Agent(agent_id) = agent else { panic!("{agent} is no agent") };
         let approver = ActorId::Approver(ApproverId::new());
-        let call =
-            ToolCall { id: None, arguments: serde_json::json!({}), ..make_tool_call("noop") };
-        let approval = ApprovalRequest {
-            suggested: None,
-            explicit: false,
-            id: Default::default(),
-            session_id: Default::default(),
-            channel_id: Default::default(),
-            thread_id: Default::default(),
-            agent_id,
-            tool_call: call.clone(),
+        let (session, channel) = (SessionId::new(), ChannelId::new());
+        let approval = make_approval_ask(session, channel, agent_id);
+        let decided = |status| ActorEvent::AskDecided {
+            verdict: ApprovalVerdict::new(approval.id, agent_id),
+            status,
         };
-        let response = ApprovalVerdict::new(approval.id, agent_id);
-        let questions = |sensitive| QuestionRequest {
-            id: QuestionId::new(),
-            session_id: Default::default(),
-            channel_id: Default::default(),
-            thread_id: Default::default(),
-            agent_id,
-            tool_call: call.clone(),
-            questions: Questions {
-                questions: vec![Question {
-                    header: "Name".to_string(),
-                    question: "Who?".to_string(),
-                    choices: Vec::new(),
-                    multi_select: false,
-                }],
-                ask: vec![Addressee::Actor(user)],
-                sensitive,
-            },
+        let questions = |sensitive| {
+            let mut asked = make_question_ask(session, channel, agent_id, user);
+            asked.asks.sensitive = sensitive;
+            ActorEvent::AskPut { ask: Ask::Questions(asked), to: None }
         };
         let by_agent = [
             ActorEvent::CompleteMessageGenerated(heard.clone()),
@@ -807,12 +787,12 @@ mod tests {
                 by: agent,
                 by_name: "agent".to_string(),
             },
-            ActorEvent::ApprovalRequested { request: approval.clone(), to: None },
-            ActorEvent::ApprovalRequestWithdrawn { id: approval.id },
-            ActorEvent::QuestionRequested(questions(false)),
-            ActorEvent::QuestionRequested(questions(true)),
-            ActorEvent::QuestionClosed { id: QuestionId::new(), shown_to: None },
-            ActorEvent::QuestionClosed { id: QuestionId::new(), shown_to: Some(vec![user]) },
+            ActorEvent::AskPut { ask: Ask::Approval(approval.clone()), to: None },
+            ActorEvent::AskWithdrawn { id: approval.id },
+            questions(false),
+            questions(true),
+            ActorEvent::AskClosed { id: AskId::new(), shown_to: None },
+            ActorEvent::AskClosed { id: AskId::new(), shown_to: Some(vec![user]) },
         ];
         let mut events: Vec<(ActorId, ActorEvent)> =
             by_agent.into_iter().map(|event| (agent, event)).collect();
@@ -831,14 +811,16 @@ mod tests {
             ),
             (
                 user,
-                ActorEvent::ApprovalAnswered {
+                ActorEvent::AskAnswered {
                     id: approval.id,
-                    approved: true,
-                    decision: ApprovalDecision {
-                        by: user,
-                        name: "user".to_string(),
-                        by_rule: None,
-                        at: Default::default(),
+                    answer: Answer::Approval {
+                        approved: true,
+                        decision: ApprovalDecision {
+                            by: user,
+                            name: "user".to_string(),
+                            by_rule: None,
+                            at: Default::default(),
+                        },
                     },
                 },
             ),
@@ -846,16 +828,16 @@ mod tests {
                 approver,
                 ActorEvent::EventRefused {
                     to: user,
-                    refused: "ApprovalAnswered".to_string(),
+                    refused: "AskAnswered".to_string(),
                     message: None,
                     reason: Rejection::Forbidden,
                 },
             ),
-            (approver, ActorEvent::ApprovalRequested { request: approval.clone(), to: None }),
-            (approver, ActorEvent::ApprovalRequestWithdrawn { id: approval.id }),
-            (approver, ActorEvent::ApprovalGranted(response.clone())),
-            (approver, ActorEvent::ApprovalDenied(response.clone())),
-            (approver, ActorEvent::ApprovalTimedOut(response)),
+            (approver, ActorEvent::AskPut { ask: Ask::Approval(approval.clone()), to: None }),
+            (approver, ActorEvent::AskClosed { id: approval.id, shown_to: None }),
+            (approver, decided(ApprovalStatus::Approved)),
+            (approver, decided(ApprovalStatus::Denied)),
+            (approver, decided(ApprovalStatus::Timeout)),
         ]);
         events
     }

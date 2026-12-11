@@ -4,12 +4,13 @@
 
 use super::{Accesses, ToolPresentation, ToolVisibility};
 use crate::actor::ActorEvent;
-use crate::approval::{ApprovalDecision, ApprovalId, ToolMatcher};
+use crate::approval::{Approval, ApprovalDecision};
+use crate::ask::AskId;
 use crate::confidentiality::Classification;
 use crate::content::ContentRef;
 use crate::context::KnowledgeRef;
 use crate::course::Steering;
-use crate::question::{GivenAnswers, QuestionId, Questions};
+use crate::question::{GivenAnswers, Questions};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -237,7 +238,7 @@ pub struct ToolCallState {
     /// the decision on, whatever the call waits for next, and taken into its
     /// result as it ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) approval: Vec<ApprovalDecision>,
+    pub(crate) decisions: Vec<ApprovalDecision>,
     /// What it reads and writes (issue 667), as its tool said of it as it was admitted
     /// (`Tool::accesses`): no call runs before an earlier one it conflicts with has ended. Left out
     /// where nothing is known - so also in a call stored before it was kept -, and then it
@@ -254,23 +255,18 @@ pub struct ToolCallState {
     reason = "kept once per call of a step; boxing the result would only cost an allocation"
 )]
 pub enum ToolCallStatus {
-    /// A person decides whether it may run (issue 13), shown the call and its description - a
-    /// decision of their own if `explicit`, which no rule of a person answers - and offered a rule
-    /// for the calls `suggested` matches, if one can be derived from the call (issue 400). `id` is
-    /// the approval's, from the agent's request to the decision (issue 81). Approved, it asks its
-    /// `questions`, if it has any (issue 165).
+    /// A person decides whether it may run (issue 13), shown the call and its description, as
+    /// `approval` asks. `id` is the approval's, from the agent's request to the decision (issue
+    /// 81). Approved, it asks its `questions`, if it has any (issue 165).
     WaitingApproval {
-        id: ApprovalId,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        explicit: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        suggested: Option<ToolMatcher>,
+        id: AskId,
+        approval: Approval,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         questions: Option<Questions>,
     },
     /// A person gives the answers it runs with (issue 165); `id` is the
     /// questions', from the agent's request to the answer.
-    WaitingUser { id: QuestionId, questions: Questions },
+    WaitingAnswers { id: AskId, questions: Questions },
     /// It may run, with the `answers` to its questions if it asked any.
     /// They are never stored: a call ready when its turn is resumed after a
     /// restart is not run, but answered as not executed.
@@ -296,33 +292,23 @@ pub enum ToolCallStatus {
 }
 
 impl ToolCallState {
-    /// `tool_call`, waiting for a person's decision (`ToolCallStatus::WaitingApproval`),
-    /// and then to ask `questions`.
-    pub fn pending(
-        tool_call: ToolCall,
-        explicit: bool,
-        suggested: Option<ToolMatcher>,
-        questions: Option<Questions>,
-    ) -> Self {
+    /// `tool_call`, waiting for a person's decision as `approval` asks
+    /// (`ToolCallStatus::WaitingApproval`), and then to ask `questions`.
+    pub fn pending(tool_call: ToolCall, approval: Approval, questions: Option<Questions>) -> Self {
         Self {
             tool_call,
-            status: ToolCallStatus::WaitingApproval {
-                id: ApprovalId::new(),
-                explicit,
-                suggested,
-                questions,
-            },
-            approval: Vec::new(),
+            status: ToolCallStatus::WaitingApproval { id: AskId::new(), approval, questions },
+            decisions: Vec::new(),
             accesses: Accesses::Unknown,
         }
     }
 
-    /// `tool_call`, waiting for the answers to `questions` (`ToolCallStatus::WaitingUser`).
+    /// `tool_call`, waiting for the answers to `questions` (`ToolCallStatus::WaitingAnswers`).
     pub fn asking(tool_call: ToolCall, questions: Questions) -> Self {
         Self {
             tool_call,
-            status: ToolCallStatus::WaitingUser { id: QuestionId::new(), questions },
-            approval: Vec::new(),
+            status: ToolCallStatus::WaitingAnswers { id: AskId::new(), questions },
+            decisions: Vec::new(),
             accesses: Accesses::Unknown,
         }
     }
@@ -330,13 +316,13 @@ impl ToolCallState {
     /// `tool_call`, to be run as it is.
     pub fn approved(tool_call: ToolCall) -> Self {
         let status = ToolCallStatus::Ready { answers: None };
-        Self { tool_call, status, approval: Vec::new(), accesses: Accesses::Unknown }
+        Self { tool_call, status, decisions: Vec::new(), accesses: Accesses::Unknown }
     }
 
     /// `tool_call`, answered with `result` before it ran: it is not run.
     pub fn answered(tool_call: ToolCall, result: ToolCallResult) -> Self {
         let status = ToolCallStatus::Finished(result);
-        Self { tool_call, status, approval: Vec::new(), accesses: Accesses::Unknown }
+        Self { tool_call, status, decisions: Vec::new(), accesses: Accesses::Unknown }
     }
 
     /// It, reading and writing what `accesses` names (issue 667).
@@ -357,13 +343,13 @@ impl ToolCallState {
                 answers.as_ref()
             }
             ToolCallStatus::WaitingApproval { .. }
-            | ToolCallStatus::WaitingUser { .. }
+            | ToolCallStatus::WaitingAnswers { .. }
             | ToolCallStatus::Finished(_) => None,
         };
         if let Some(answers) = answers {
             result.answers = answers.record();
         }
-        result.approval = self.approval.clone();
+        result.approval = self.decisions.clone();
         self.status = ToolCallStatus::Finished(result);
     }
 
@@ -386,7 +372,7 @@ impl ToolCallState {
     }
 
     /// The approval it waits for, if it does.
-    pub fn approval_id(&self) -> Option<ApprovalId> {
+    pub fn approval_id(&self) -> Option<AskId> {
         match &self.status {
             ToolCallStatus::WaitingApproval { id, .. } => Some(*id),
             _ => None,
@@ -394,23 +380,22 @@ impl ToolCallState {
     }
 
     /// The questions it waits for the answers to, if it does.
-    pub fn question_id(&self) -> Option<QuestionId> {
+    pub fn question_id(&self) -> Option<AskId> {
         match &self.status {
-            ToolCallStatus::WaitingUser { id, .. } => Some(*id),
+            ToolCallStatus::WaitingAnswers { id, .. } => Some(*id),
             _ => None,
         }
     }
 
-    /// The event that withdraws the request it waits for, if it waits for a
-    /// person: its approval's, or its questions, closed for those they were
-    /// shown to.
+    /// The event that withdraws the ask it waits for, if it waits for people: its approval,
+    /// withdrawn of the approvers; its questions, closed for those they were shown to.
     pub fn withdrawal(&self) -> Option<ActorEvent> {
         match &self.status {
             ToolCallStatus::WaitingApproval { id, .. } => {
-                Some(ActorEvent::ApprovalRequestWithdrawn { id: *id })
+                Some(ActorEvent::AskWithdrawn { id: *id })
             }
-            ToolCallStatus::WaitingUser { id, questions } => {
-                Some(ActorEvent::QuestionClosed { id: *id, shown_to: questions.shown_to() })
+            ToolCallStatus::WaitingAnswers { id, questions } => {
+                Some(ActorEvent::AskClosed { id: *id, shown_to: questions.shown_to() })
             }
             _ => None,
         }
@@ -420,6 +405,7 @@ impl ToolCallState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::approval::ToolMatcher;
     use crate::tool::testing::{make_tool_call, make_tool_description};
 
     #[test]
@@ -442,17 +428,22 @@ mod tests {
         };
         let waiting = ToolCallState::pending(
             call.clone(),
-            true,
-            Some(ToolMatcher::proposed(
-                &make_tool_description(&call.function_name),
-                &call.arguments,
-            )),
+            Approval {
+                explicit: true,
+                suggested: Some(ToolMatcher::proposed(
+                    &make_tool_description(&call.function_name),
+                    &call.arguments,
+                )),
+            },
             None,
         );
         let read: ToolCallState =
             serde_json::from_str(&serde_json::to_string(&waiting).unwrap()).unwrap();
         assert_eq!(read.approval_id(), waiting.approval_id());
-        assert!(matches!(read.status(), ToolCallStatus::WaitingApproval { explicit: true, .. }));
+        assert!(matches!(
+            read.status(),
+            ToolCallStatus::WaitingApproval { approval: Approval { explicit: true, .. }, .. }
+        ));
         assert_eq!(read.tool_call.description.as_deref(), Some("Delete it?"), "with its call");
         let ready: ToolCallState = serde_json::from_str(
             &serde_json::to_string(&ToolCallState::approved(call.clone())).unwrap(),

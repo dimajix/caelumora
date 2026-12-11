@@ -288,7 +288,7 @@ mod tests {
     /// A turn begun on `state`, whose model called `send_mail` and `delete`
     /// in one step: `send_mail` ran, `delete` waits for its approval.
     fn a_turn_with_an_open_step(state: &mut AgentChannelState) -> TurnUnderWay<'_> {
-        use caelumora_domain::approval::ToolMatcher;
+        use caelumora_domain::approval::{Approval, ToolMatcher};
         let mut turn = TurnUnderWay::begun(AgentId::default(), state);
         let call = |id: &str, name: &str| ToolCall {
             id: Some(id.to_string()),
@@ -306,11 +306,13 @@ mod tests {
             ToolCallState::approved(calls[0].clone()),
             ToolCallState::pending(
                 calls[1].clone(),
-                false,
-                Some(ToolMatcher::proposed(
-                    &make_tool_description(&calls[1].function_name),
-                    &calls[1].arguments,
-                )),
+                Approval {
+                    explicit: false,
+                    suggested: Some(ToolMatcher::proposed(
+                        &make_tool_description(&calls[1].function_name),
+                        &calls[1].arguments,
+                    )),
+                },
                 None,
             ),
         ];

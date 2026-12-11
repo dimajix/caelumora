@@ -237,11 +237,8 @@ impl Actor for AgentActor {
         |event| {
             matches!(
                 event.event,
-                ActorEvent::ApprovalGranted(_)
-                    | ActorEvent::ApprovalDenied(_)
-                    | ActorEvent::ApprovalTimedOut(_)
-                    | ActorEvent::QuestionAnswered { .. }
-                    | ActorEvent::QuestionDeclined { .. }
+                ActorEvent::AskDecided { .. }
+                    | ActorEvent::AskAnswered { .. }
                     | ActorEvent::CompleteMessageGenerated(_)
                     | ActorEvent::MessageModified(_)
                     | ActorEvent::MessageRevoked { .. }
