@@ -16,6 +16,7 @@ use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -57,10 +58,13 @@ impl ReplaceInFileTool {
         Ok(Self {
             description: tool(
                 prompts,
-                (REPLACE_IN_FILE, "Replaces a passage of a file of the workspace."),
-                parameters,
-                requires_approval,
-                FILE_EDIT_PRESENTATION,
+                OperationDescription {
+                    summary: Some("Replaces a passage of a file of the workspace.".to_string()),
+                    parameters,
+                    requires_approval,
+                    presentation: FILE_EDIT_PRESENTATION,
+                    ..OperationDescription::new(OperationName::of_tool_name(REPLACE_IN_FILE))
+                },
                 (),
             )?,
         })

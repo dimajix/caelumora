@@ -15,6 +15,7 @@ use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -60,10 +61,13 @@ impl ReadFileTool {
             Parameters::new([Parameter::required("path")].into_iter().chain(page_parameters()));
         let description = tool(
             prompts,
-            (READ_FILE, "Reads a file of the workspace."),
-            parameters,
-            requires_approval,
-            FILE_READ_PRESENTATION,
+            OperationDescription {
+                summary: Some("Reads a file of the workspace.".to_string()),
+                parameters,
+                requires_approval,
+                presentation: FILE_READ_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(READ_FILE))
+            },
             (),
         )?;
         Ok(Self { description, params: Arc::clone(params), prompts: prompts.clone() })

@@ -40,10 +40,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
 use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::operation::Parameters;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::ToolPresentation;
-use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::Workspace;
 use serde::Serialize;
 use std::sync::Arc;
@@ -63,26 +60,16 @@ pub(super) fn tools(
     Ok(tools)
 }
 
-/// The description of a tool of this component, told a person as `summary`, `values` told its
-/// texts for a model (issue 57), as the model is offered it.
+/// `tool`, a tool of this component, described for a model by its texts (issue 57), rendered with
+/// `values`, as the model is offered it (`described`).
 ///
 /// # Errors
 /// `PromptError` if one of its texts cannot be had.
 fn tool(
     prompts: &PromptTexts,
-    (name, summary): (&str, &str),
-    parameters: Parameters,
-    requires_approval: bool,
-    presentation: ToolPresentation,
+    tool: OperationDescription,
     values: impl Serialize,
 ) -> Result<OperationDescription, PromptError> {
-    let tool = OperationDescription {
-        summary: Some(summary.to_string()),
-        parameters,
-        requires_approval,
-        presentation,
-        ..OperationDescription::new(OperationName::of_tool_name(name))
-    };
     described(prompts, NAMESPACE, WORKSPACE_KIND, tool, values)
 }
 

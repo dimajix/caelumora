@@ -421,9 +421,10 @@ sends a command today, so nothing differs yet.
   and again when it runs (`ToolExecutor::tool_of`). Every built-in tool has a `summary`, written
   in code; a remote side's tool has none. The web UI's type carries `invokers`; it reads it
   nowhere yet. `/memory` and `/private-notes` become operations a person alone invokes with
-  commit 5, where they become tools. Nothing a model is told changes; the digest of the tool sets
-  holding a tool of the model's alone changes once, since its description now says so, and so do
-  the records of what a model was offered (read as before: an older record's tools are anyone's).
+  commit 5, where they become tools. Nothing a model is told changes; the digest of every tool set
+  holding a built-in tool changes once, since each such tool's description now holds its summary
+  (and some their invokers), and so do the records of what a model was offered (read as before:
+  an older record's tools are anyone's).
 - **2026-12-12** — Step 2, commit 4: one action invokes an agent's operation,
   `ActionType::InvokeOperation` - in place of `ShowAgentCommand` and `ExecuteAgentCommand`, which
   the ownership policy decided alike -, asked in the invoker's context as they are offered the
@@ -437,3 +438,12 @@ sends a command today, so nothing differs yet.
   (no inquiry, also where a rule asks), `Ask { explicit }` for any other person's call or where a
   rule asks, `Denied` for every invoker. A model's call is decided as before; no person's call is
   made yet (commit 5). No stored data breaks: no policy or rule names the actions.
+- **2026-12-12** — What the review of step 2's commit 3 found, fixed: whether a call's tool is
+  offered to its invoker is one check, made first as it is admitted and as it is run, before the
+  kernel is asked anything (`ToolExecutor::offered`: a model's call by its turn's offer, any
+  other's by the tool's `invokers`), so that a person's call of a tool for persons alone, which
+  the model is not offered, is not refused as unknown; `tool_of` only finds the tool. The shared
+  builders of the workspace's, the attachments', the sub-agents', the skills' and the notes' tools
+  take an `OperationDescription`, as `described` does, instead of a name and a summary. The
+  compaction operation and TOOLS.md say it is declared a person's for when `/compact` becomes it;
+  TOOLS.md no longer lists the model's own tools by name. Two summaries reworded.

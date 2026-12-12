@@ -90,13 +90,13 @@ person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by a
     command's, since a person's text is not varied by model -, a remote side's tool its
     instructions alone; each surface is told the other's where its own is missing
     (`told_a_person`, `told_a_model`).
-*   **Who may invoke it** (`Invokers`): anyone, unless it is bound to one by its nature - the
-    model's own course, the end of its turn (`stop`, `bye`, `silence`), its plan (`create_plan`), a
-    pause (`sleep`), its questions to the users (`ask_user`), is the model's alone; compacting the
-    agent's context is a person's, beside the agent itself as it is due. A model is offered only
-    what it may invoke, and a call of what its invoker may not invoke is answered as one of an
-    unknown tool (`ToolExecutor`). The agent itself invokes only the operation of an activity of
-    its own ([AGENT-TURN.md](AGENT-TURN.md#compaction)), which every operation admits.
+*   **Who may invoke it** (`Invokers`): anyone, unless it is bound to one by its nature - what
+    belongs to the model's own course, its turn's end, its plan, its questions, is the model's
+    alone; the operation that compacts the agent's context is declared a person's, for when
+    `/compact` becomes it. A model is offered only what it may invoke, and a call of a tool not
+    offered to its invoker is answered as one of an unknown tool, before the kernel is asked
+    anything (`ToolExecutor`). The agent itself invokes only the operation of an activity of its
+    own ([AGENT-TURN.md](AGENT-TURN.md#compaction)), which every operation admits.
 *   **Its parameters** in their order (`Parameters`), offered to a model as one object and read from
     a person's line by the same description (below, and
     [COMMANDS.md](COMMANDS.md#commands-are-components)).

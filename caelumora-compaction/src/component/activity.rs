@@ -8,8 +8,9 @@
 //! size gives nothing to measure against: its agent does not compact on its own, which the
 //! component says once.
 //!
-//! The operation is invoked by the agent alone (`Invoker::Agent`): it is no tool its model is
-//! offered, nor a command a person issues - `/compact` is a command of its own (`command`).
+//! The operation is no tool its model is offered: it is declared a person's (`Invokers::Person`),
+//! for when `/compact` becomes it - today a command of its own (`command`) -, and the agent
+//! itself invokes it as its activity (`Invoker::Agent`), which is always admitted.
 
 use super::{nothing_to_compact, CompactionComponent, COMPACT_SUMMARY};
 use async_trait::async_trait;
@@ -45,7 +46,8 @@ impl Compact {
     pub(super) fn new(compaction: Arc<CompactionComponent>) -> Self {
         let description = OperationDescription {
             summary: Some(COMPACT_SUMMARY.to_string()),
-            // Not the model's: the agent compacts as it is due, a person when they ask.
+            // Not the model's: the agent compacts as it is due (its activity, always admitted),
+            // and the operation is declared a person's for when `/compact` becomes it.
             invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(COMPACT_NAME))
         };

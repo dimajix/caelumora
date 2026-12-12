@@ -73,30 +73,16 @@ struct CopyTo {
     path: Option<String>,
 }
 
-/// The description of the tool `name`, told a person as `summary`, taking `parameters`, which asks
-/// for approval if `requires_approval`, its texts for a model from `prompts`.
+/// `tool`, a tool of this component, described for a model by its texts from `prompts`
+/// (`described`).
 ///
 /// # Errors
 /// `PromptError` if one of its texts cannot be had.
 fn described_as(
     prompts: &PromptTexts,
-    (name, summary): (&str, &str),
-    parameters: Parameters,
-    requires_approval: bool,
+    tool: OperationDescription,
 ) -> Result<OperationDescription, PromptError> {
-    described(
-        prompts,
-        NAMESPACE,
-        ATTACHMENTS_KIND,
-        OperationDescription {
-            summary: Some(summary.to_string()),
-            parameters,
-            requires_approval,
-            presentation: ToolPresentation::default(),
-            ..OperationDescription::new(OperationName::of_tool_name(name))
-        },
-        context! { copied_to => COPIED_TO },
-    )
+    described(prompts, NAMESPACE, ATTACHMENTS_KIND, tool, context! { copied_to => COPIED_TO })
 }
 
 /// The parameter every tool takes: the attachment's number.
@@ -202,9 +188,13 @@ impl ViewAttachmentTool {
         Ok(Self {
             description: described_as(
                 prompts,
-                (VIEW_ATTACHMENT, "Shows the agent an image attached in the channel again."),
-                parameters,
-                false,
+                OperationDescription {
+                    summary: Some(
+                        "Shows the agent an image attached in the channel again.".to_string(),
+                    ),
+                    parameters,
+                    ..OperationDescription::new(OperationName::of_tool_name(VIEW_ATTACHMENT))
+                },
             )?,
         })
     }
@@ -254,9 +244,11 @@ impl ReadAttachmentTool {
         let parameters = Parameters::new([reference()].into_iter().chain(page_parameters()));
         let description = described_as(
             prompts,
-            (READ_ATTACHMENT, "Reads the text of an attachment of the channel."),
-            parameters,
-            false,
+            OperationDescription {
+                summary: Some("Reads the text of an attachment of the channel.".to_string()),
+                parameters,
+                ..OperationDescription::new(OperationName::of_tool_name(READ_ATTACHMENT))
+            },
         )?;
         Ok(Self { description, prompts: prompts.clone() })
     }
@@ -318,9 +310,14 @@ impl CopyAttachmentTool {
         Ok(Self {
             description: described_as(
                 prompts,
-                (COPY_ATTACHMENT, "Copies an attachment of the channel into the workspace."),
-                parameters,
-                true,
+                OperationDescription {
+                    summary: Some(
+                        "Copies an attachment of the channel into the workspace.".to_string(),
+                    ),
+                    parameters,
+                    requires_approval: true,
+                    ..OperationDescription::new(OperationName::of_tool_name(COPY_ATTACHMENT))
+                },
             )?,
         })
     }
@@ -384,15 +381,17 @@ impl AttachTool {
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
         let parameters = Parameters::new([reference()]);
-        let description = OperationDescription {
-            presentation: ToolPresentation::QUIET,
-            ..described_as(
-                prompts,
-                (ATTACH, "Attaches an attachment of the channel to the agent's next answer."),
+        let description = described_as(
+            prompts,
+            OperationDescription {
+                summary: Some(
+                    "Attaches an attachment of the channel to the agent's next answer.".to_string(),
+                ),
                 parameters,
-                false,
-            )?
-        };
+                presentation: ToolPresentation::QUIET,
+                ..OperationDescription::new(OperationName::of_tool_name(ATTACH))
+            },
+        )?;
         let attached = tool_text(prompts, NAMESPACE, ATTACHMENTS_KIND, "attached", ())?;
         Ok(Self { description, attached })
     }

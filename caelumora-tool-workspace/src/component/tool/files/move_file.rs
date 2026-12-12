@@ -16,6 +16,7 @@ use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -54,10 +55,13 @@ impl MoveFileTool {
         Ok(Self {
             description: tool(
                 prompts,
-                (MOVE_FILE, "Moves or renames a file of the workspace."),
-                parameters,
-                requires_approval,
-                FILE_MOVE_PRESENTATION,
+                OperationDescription {
+                    summary: Some("Moves or renames a file of the workspace.".to_string()),
+                    parameters,
+                    requires_approval,
+                    presentation: FILE_MOVE_PRESENTATION,
+                    ..OperationDescription::new(OperationName::of_tool_name(MOVE_FILE))
+                },
                 (),
             )?,
         })

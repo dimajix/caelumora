@@ -66,63 +66,51 @@ pub(super) fn tools(
     requires_approval: ApprovalMode,
 ) -> Result<FixedTools, PromptError> {
     let prompts = &skills.prompts;
-    let tool = |name: &str, summary: &str, parameters, requires_approval, presentation| {
-        let tool = OperationDescription {
-            summary: Some(summary.to_string()),
-            parameters,
-            requires_approval,
-            presentation,
-            ..OperationDescription::new(OperationName::of_tool_name(name))
-        };
-        described(prompts, NAMESPACE, SKILLS_KIND, tool, ())
-    };
+    let tool = |tool| described(prompts, NAMESPACE, SKILLS_KIND, tool, ());
     let writes = requires_approval.required(false);
     let tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(ListSkillsTool {
-            description: tool(
-                LIST_SKILLS_TOOL_NAME,
-                "Lists the skills the agent can load here.",
-                Parameters::default(),
-                false,
-                SKILL_LIST_PRESENTATION,
-            )?,
+            description: tool(OperationDescription {
+                summary: Some("Lists the skills the agent can load here.".to_string()),
+                presentation: SKILL_LIST_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(LIST_SKILLS_TOOL_NAME))
+            })?,
         }),
         Arc::new(LoadSkillTool {
-            description: tool(
-                LOAD_SKILL_TOOL_NAME,
-                "Gives the agent a skill to follow, by its name.",
-                Parameters::new([Parameter::required("name")]),
-                false,
-                SKILL_PRESENTATION,
-            )?,
+            description: tool(OperationDescription {
+                summary: Some("Gives the agent a skill to follow, by its name.".to_string()),
+                parameters: Parameters::new([Parameter::required("name")]),
+                presentation: SKILL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(LOAD_SKILL_TOOL_NAME))
+            })?,
             skills: Arc::clone(skills),
         }),
         Arc::new(CreateSkillTool {
-            description: tool(
-                CREATE_SKILL_TOOL_NAME,
-                "Writes down a new skill of the agent's owner's.",
-                Parameters::new([
+            description: tool(OperationDescription {
+                summary: Some("Writes down a new skill of the agent's owner's.".to_string()),
+                parameters: Parameters::new([
                     Parameter::required("name"),
                     Parameter::required("description"),
                     Parameter::required("body"),
                     Parameter::required("scope"),
                 ]),
-                writes,
-                SKILL_PRESENTATION,
-            )?,
+                requires_approval: writes,
+                presentation: SKILL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(CREATE_SKILL_TOOL_NAME))
+            })?,
         }),
         Arc::new(UpdateSkillTool {
-            description: tool(
-                UPDATE_SKILL_TOOL_NAME,
-                "Changes a skill of the agent's owner's.",
-                Parameters::new([
+            description: tool(OperationDescription {
+                summary: Some("Changes a skill of the agent's owner's.".to_string()),
+                parameters: Parameters::new([
                     Parameter::required("name"),
                     Parameter::optional("description"),
                     Parameter::optional("body"),
                 ]),
-                writes,
-                SKILL_PRESENTATION,
-            )?,
+                requires_approval: writes,
+                presentation: SKILL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(UPDATE_SKILL_TOOL_NAME))
+            })?,
         }),
     ];
     let description = tool_text(prompts, NAMESPACE, SKILLS_KIND, "description", ())?;

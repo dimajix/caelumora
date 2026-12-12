@@ -32,7 +32,7 @@ const TURN_END_TOOLS: [(&str, Landing, &str); 3] = [
     (
         BYE_TOOL_NAME,
         Landing::Asleep,
-        "Ends the agent's turn with a goodbye; it sleeps until woken.",
+        "Ends the agent's turn after its goodbye; it sleeps until it is woken.",
     ),
     (SILENCE_TOOL_NAME, Landing::Awake, "Ends the agent's turn without an answer; it stays awake."),
 ];

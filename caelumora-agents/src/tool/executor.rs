@@ -15,6 +15,7 @@ use caelumora_api::runtime::CallPermit;
 use caelumora_domain::approval::{Approval, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentRef;
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::{
     ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolResultStatus, ToolSet,
@@ -31,12 +32,6 @@ use tracing::{debug, error, info, warn};
 fn suggested(tool: &dyn Tool, call: &ToolCall) -> Option<ToolMatcher> {
     let matcher = tool.matcher(&call.arguments);
     matcher.check().is_ok().then_some(matcher)
-}
-
-/// Whether `call` names a tool `turn` was offered (issue 180): a tool of a
-/// set withheld in the turn's channel, or of none, is not called by name.
-fn offered(call: &ToolCall, turn: &Turn<'_>) -> bool {
-    turn.situation().tools().any(|tool| tool.is_tool_named(&call.function_name))
 }
 
 /// Runs an agent's tool calls with the tools of its components' providers (`ToolProviders`), and
@@ -92,17 +87,32 @@ impl ToolExecutor {
         addressed.map(Some).map_err(|e| ToolError::InvalidParameter(e.to_string()))
     }
 
-    /// The tool `call` names, as the tools are now, if its invoker may invoke it (`Invokers`,
-    /// issue 645): a call of one it may not is answered as one of an unknown tool, as a call of one
-    /// not offered is.
+    /// Whether `call` names a tool offered to its invoker (issues 180, 645): a model's call one
+    /// `turn` was offered - a tool of a set withheld in the turn's channel, or of none, is not
+    /// called by name, nor one for persons alone -; any other's one the providers have now that
+    /// its invoker may invoke (`Invokers`). A call of a tool not offered to its invoker is answered
+    /// as one of an unknown tool, before the kernel is asked anything of it.
+    fn offered(&self, call: &ToolCall, turn: &Turn<'_>) -> bool {
+        match call.invoker {
+            Invoker::Model => {
+                turn.situation().tools().any(|tool| tool.is_tool_named(&call.function_name))
+            }
+            invoker => {
+                self.tool_of(call).is_some_and(|tool| tool.description().invokers.admits(&invoker))
+            }
+        }
+    }
+
+    /// The tool `call` names, as the tools are now (`ToolProviders::find`): `None` where it is gone
+    /// since it was offered.
     fn tool_of(&self, call: &ToolCall) -> Option<Arc<dyn Tool>> {
-        let tool = self.providers.find(&call.function_name)?;
-        tool.description().invokers.admits(&call.invoker).then_some(tool)
+        self.providers.find(&call.function_name)
     }
 
     /// Runs `call` with the tool of its name as the tools are now (`ToolProviders::find`) if it may
-    /// be run now, with the `answers` to the questions its tool asked, reading its turn through
-    /// `turn`, and answers it either way - with what the call changes of its turn, where it is to
+    /// be run now - offered to its invoker (`offered`), no rule of a place denying it (`check`) -,
+    /// with the `answers` to the questions its tool asked, reading its turn through `turn`, and
+    /// answers it either way - with what the call changes of its turn, where it is to
     /// be taken over (`admitted`), nothing otherwise (issue 667).
     /// A call of a tool that is gone since it was admitted never ran: it has no timing. Once
     /// `interrupted` ends - the turn is cancelled or stopped (issue 161), or a user interrupts
@@ -260,26 +270,28 @@ impl ToolExecutor {
         work.create_content(classification.clone(), files).await.map_err(not_kept)
     }
 
-    /// The state `call`, made in `turn`, starts with, as it is admitted (issue 155): a call that
+    /// The state `call`, invoked in `turn`, starts with, as it is admitted (issue 155): a call that
     /// cannot succeed is answered at once (`Finished`) rather than put to a user who could only
-    /// approve it in vain - in the order `execute` would find out: first what the kernel's policy
-    /// of calls decides of it (`WorkRuntime::admit_tool_call`, issues 516, 645) - the policy
-    /// (`CallTool`) and a rule of a place that denies it (issue 13; `execute` asks the rules
-    /// again) -, then the call itself (issue 118) and the questions it asks (issue 165). Otherwise
-    /// a user is asked (`WaitingApproval`) if the policy asks for it - a rule of a place,
-    /// explicitly, for a decision of their own, or a person who does not answer for the agent
-    /// invoked it - or if its tool, as the turn began with it (issue 137), requires approval; not
-    /// where a person who answers for the agent invoked it, whose invocation is their agreement,
-    /// kept as who approved it. The questions are asked once it is approved, or at once
-    /// (`WaitingAnswers`), and a call that asks nothing is `Ready`. A call that comes so far is
-    /// stamped with what its tool says it does (`ToolCall::description`, issue 586), which whoever
-    /// decides on it is shown and its channel shows with it, and keeps what it reads and writes, as
-    /// its tool says (`Tool::accesses`, issue 667); one answered before has neither.
+    /// approve it in vain - in the order `execute` would find out: first whether its tool is
+    /// offered to its invoker (`offered`, issue 645), as one of an unknown tool where not, before
+    /// the kernel is asked anything; then what the kernel's policy of calls decides of it
+    /// (`WorkRuntime::admit_tool_call`, issues 516, 645) - the policy (`CallTool`) and a rule of a
+    /// place that denies it (issue 13; `execute` asks the rules again) -, then the call itself
+    /// (issue 118) and the questions it asks (issue 165). Otherwise a user is asked
+    /// (`WaitingApproval`) if the policy asks for it - a rule of a place, explicitly, for a
+    /// decision of their own, or a person who does not answer for the agent invoked it - or if its
+    /// tool, as the turn began with it (issue 137), requires approval; not where a person who
+    /// answers for the agent invoked it, whose invocation is their agreement, kept as who approved
+    /// it. The questions are asked once it is approved, or at once (`WaitingAnswers`), and a call
+    /// that asks nothing is `Ready`. A call that comes so far is stamped with what its tool says it
+    /// does (`ToolCall::description`, issue 586), which whoever decides on it is shown and its
+    /// channel shows with it, and keeps what it reads and writes, as its tool says
+    /// (`Tool::accesses`, issue 667); one answered before has neither.
     pub(crate) async fn admit(&self, call: &mut ToolCall, turn: &Turn<'_>) -> ToolCallState {
         let agent = turn.situation().agent_id();
-        if !offered(call, turn) {
+        if !self.offered(call, turn) {
             info!(
-                "Tool call '{}' by agent {} names a tool it was not offered",
+                "Tool call '{}' by agent {} names a tool not offered to its invoker",
                 call.function_name, agent
             );
             let result =
@@ -315,7 +327,7 @@ impl ToolExecutor {
         // The tool as the tools are now: one offered may be gone since the turn began.
         let Some(tool) = self.tool_of(call) else {
             info!(
-                "Tool call '{}' by agent {} names a tool that is gone, or not its invoker's",
+                "Tool call '{}' by agent {} names a tool that is gone",
                 call.function_name, agent
             );
             let result =
@@ -393,7 +405,7 @@ impl ToolExecutor {
     /// admitted (`admit`), once (issue 304); that its caller is an agent, the runtime it acts
     /// through says, which the kernel makes for an agent alone (issue 516).
     async fn check(&self, call: &ToolCall, turn: &Turn<'_>) -> ToolResult<()> {
-        if !offered(call, turn) {
+        if !self.offered(call, turn) {
             return Err(ToolError::UnknownTool(call.function_name.clone()));
         }
         // A rule that denies may have been set while the call waited.
@@ -882,8 +894,6 @@ mod tests {
     /// explicitly, since no rule asks; the model's call of the same tool runs.
     #[tokio::test]
     async fn a_call_a_person_invoked_without_agreeing_is_put_to_approval() {
-        use caelumora_domain::operation::Invoker;
-        use caelumora_domain::user::UserId;
         let guarded = guarded(Arc::new(AllowAllPolicy::new()), false, Places::default()).await;
         let mut agent_channel_state = guarded.agent_turn().await;
         let turn = guarded.turn(&mut agent_channel_state);
@@ -1281,8 +1291,9 @@ mod tests {
         assert!(ran.started_at.is_none(), "it never ran");
     }
 
-    /// Issue 645: a call of a tool its invoker may not invoke is answered as unknown, as it is
-    /// admitted and again when it runs, and never runs - a person's call of the model's own tool.
+    /// Issue 645: a call of a tool not offered to its invoker is answered as unknown, as it is
+    /// admitted and again when it runs, before the kernel is asked anything - here a policy that
+    /// would forbid it -, and never runs: a person's call of the model's own tool.
     #[tokio::test]
     async fn a_call_of_a_tool_its_invoker_may_not_invoke_is_answered_as_unknown() {
         let models = Answering {
@@ -1294,7 +1305,7 @@ mod tests {
         };
         let provider = FixedTools::new("tools".to_string(), vec![Arc::new(models)]);
         let guarded = guarding(
-            Arc::new(AllowAllPolicy::new()),
+            Arc::new(DenyAllPolicy),
             vec![("tools", Arc::new(provider))],
             Places::default(),
         )
@@ -1312,15 +1323,49 @@ mod tests {
                 admitted.status(),
                 ToolCallStatus::Finished(r) if r.status == ToolResultStatus::UnknownTool
             ),
-            "{admitted:?}"
+            "unknown, not forbidden: the kernel is not asked: {admitted:?}"
         );
         let ran = executed(&guarded.executor, &persons(), None, &mut turn, future::pending()).await;
         assert_eq!(ran.status, ToolResultStatus::UnknownTool);
         assert!(ran.started_at.is_none(), "it never ran");
-        let models = guarded.executor.admit(&mut call("models"), &turn.view()).await;
+    }
+
+    /// Issue 645: a tool for persons alone, which the model is not offered, is offered to a
+    /// person: their call of it is admitted - put to approval, since nobody answering for the agent
+    /// invoked it -, the model's is answered as unknown.
+    #[tokio::test]
+    async fn a_tool_for_persons_is_offered_to_a_person_and_not_to_the_model() {
+        let persons_tool = Answering {
+            description: OperationDescription {
+                invokers: Invokers::Person,
+                ..tool("persons", false, None)
+            },
+            answer: |_| json!({ "done": true }).into(),
+        };
+        let provider = FixedTools::new("tools".to_string(), vec![Arc::new(persons_tool)]);
+        let guarded = guarding(
+            Arc::new(AllowAllPolicy::new()),
+            vec![("tools", Arc::new(provider))],
+            Places::default(),
+        )
+        .await;
+        let mut agent_channel_state = guarded.agent_turn().await;
+        let turn = guarded.turn(&mut agent_channel_state);
+        let mut persons =
+            ToolCall { invoker: Invoker::Person(ActorId::User(UserId::new())), ..call("persons") };
+
+        let admitted = guarded.executor.admit(&mut persons, &turn.view()).await;
         assert!(
-            matches!(models.status(), ToolCallStatus::Ready { .. }),
-            "the model's own call runs"
+            matches!(admitted.status(), ToolCallStatus::WaitingApproval { .. }),
+            "offered to a person: {admitted:?}"
+        );
+        let models = guarded.executor.admit(&mut call("persons"), &turn.view()).await;
+        assert!(
+            matches!(
+                models.status(),
+                ToolCallStatus::Finished(r) if r.status == ToolResultStatus::UnknownTool
+            ),
+            "not offered to the model: {models:?}"
         );
     }
 

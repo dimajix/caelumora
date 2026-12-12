@@ -14,6 +14,7 @@ use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -52,10 +53,13 @@ impl ListFilesTool {
         Ok(Self {
             description: tool(
                 prompts,
-                (LIST_FILES, "Lists the files of a directory of the workspace."),
-                parameters,
-                requires_approval,
-                FILE_LIST_PRESENTATION,
+                OperationDescription {
+                    summary: Some("Lists the files of a directory of the workspace.".to_string()),
+                    parameters,
+                    requires_approval,
+                    presentation: FILE_LIST_PRESENTATION,
+                    ..OperationDescription::new(OperationName::of_tool_name(LIST_FILES))
+                },
                 (),
             )?,
         })

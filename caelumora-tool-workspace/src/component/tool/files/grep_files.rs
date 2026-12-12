@@ -17,6 +17,7 @@ use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -131,10 +132,13 @@ impl GrepFilesTool {
         let values = context! { max_matches => MAX_MATCHES, default_matches => DEFAULT_MATCHES };
         let description = tool(
             prompts,
-            (GREP_FILES, "Searches the files of the workspace for a pattern."),
-            parameters,
-            requires_approval,
-            FILE_SEARCH_PRESENTATION,
+            OperationDescription {
+                summary: Some("Searches the files of the workspace for a pattern.".to_string()),
+                parameters,
+                requires_approval,
+                presentation: FILE_SEARCH_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(GREP_FILES))
+            },
             values,
         )?;
         Ok(Self { description })

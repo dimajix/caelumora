@@ -18,7 +18,6 @@ use caelumora_api::operation::{self, Operation};
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
 use serde::{Deserialize, Serialize};
@@ -92,21 +91,13 @@ async fn writer(turn: &Turn<'_>) -> ToolResult<Arc<dyn SubAgentWriter>> {
         .ok_or_else(|| ToolError::ExecutionFailed("no sub-agent can be started here".to_string()))
 }
 
-/// The description of the tool `name`, told a person as `summary`, with `parameters`, asked for as
-/// `requires_approval` says, its texts for a model from `prompts`, rendered with `values`.
+/// `tool`, a tool of this component, described for a model by its texts from `prompts`, rendered
+/// with `values` (`described`).
 fn tool(
     prompts: &PromptTexts,
-    (name, summary, parameters): (&str, &str, Parameters),
-    requires_approval: bool,
+    tool: OperationDescription,
     values: impl Serialize,
 ) -> Result<OperationDescription, PromptError> {
-    let tool = OperationDescription {
-        summary: Some(summary.to_string()),
-        parameters,
-        requires_approval,
-        presentation: ToolPresentation::default(),
-        ..OperationDescription::new(OperationName::of_tool_name(name))
-    };
     described(prompts, NAMESPACE, SUBAGENTS_KIND, tool, values)
 }
 
@@ -138,8 +129,12 @@ impl StartSubagentTool {
         let values = context! { personalities => names, ask => ASK_SUBAGENT, end => END_SUBAGENT };
         let description = tool(
             prompts,
-            (START_SUBAGENT, "Starts a sub-agent on a brief in a thread of its own.", parameters),
-            requires_approval,
+            OperationDescription {
+                summary: Some("Starts a sub-agent on a brief in a thread of its own.".to_string()),
+                parameters,
+                requires_approval,
+                ..OperationDescription::new(OperationName::of_tool_name(START_SUBAGENT))
+            },
             values,
         )?;
         let started = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "started", ())?;
@@ -207,8 +202,11 @@ impl AskSubagentTool {
         let values = context! { start => START_SUBAGENT };
         let description = tool(
             prompts,
-            (ASK_SUBAGENT, "Asks a sub-agent the agent started again.", parameters),
-            false,
+            OperationDescription {
+                summary: Some("Asks a sub-agent the agent started a further question.".to_string()),
+                parameters,
+                ..OperationDescription::new(OperationName::of_tool_name(ASK_SUBAGENT))
+            },
             values,
         )?;
         let asked = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "asked", ())?;
@@ -259,8 +257,11 @@ impl EndSubagentTool {
         let values = context! { start => START_SUBAGENT };
         let description = tool(
             prompts,
-            (END_SUBAGENT, "Ends a sub-agent the agent started.", parameters),
-            false,
+            OperationDescription {
+                summary: Some("Ends a sub-agent the agent started.".to_string()),
+                parameters,
+                ..OperationDescription::new(OperationName::of_tool_name(END_SUBAGENT))
+            },
             values,
         )?;
         let ended = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "ended", ())?;

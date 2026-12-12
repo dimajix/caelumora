@@ -22,6 +22,7 @@ use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::Workspace;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use serde::Deserialize;
@@ -93,13 +94,16 @@ pub(super) fn tools(
     let run_command = RunCommandTool {
         description: tool(
             prompts,
-            (RUN_COMMAND, "Runs a shell command in the session's workspace."),
-            Parameters::new([
-                Parameter::required("command").taking(ValueSchema::shell()),
-                Parameter::optional("wait_secs").taking(ValueSchema::number()),
-            ]),
-            params.requires_approval.required(false),
-            SHELL_PRESENTATION,
+            OperationDescription {
+                summary: Some("Runs a shell command in the session's workspace.".to_string()),
+                parameters: Parameters::new([
+                    Parameter::required("command").taking(ValueSchema::shell()),
+                    Parameter::optional("wait_secs").taking(ValueSchema::number()),
+                ]),
+                requires_approval: params.requires_approval.required(false),
+                presentation: SHELL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(RUN_COMMAND))
+            },
             &values,
         )?,
         params: Arc::clone(params),
@@ -108,14 +112,19 @@ pub(super) fn tools(
     let command_output = CommandOutputTool {
         description: tool(
             prompts,
-            (COMMAND_OUTPUT, "Reads the output of a command running in the workspace."),
-            Parameters::new([
-                Parameter::required("id"),
-                Parameter::optional("offset").taking(ValueSchema::number()),
-                Parameter::optional("wait_secs").taking(ValueSchema::number()),
-            ]),
-            false,
-            SHELL_PRESENTATION,
+            OperationDescription {
+                summary: Some(
+                    "Reads the output of a command running in the workspace.".to_string(),
+                ),
+                parameters: Parameters::new([
+                    Parameter::required("id"),
+                    Parameter::optional("offset").taking(ValueSchema::number()),
+                    Parameter::optional("wait_secs").taking(ValueSchema::number()),
+                ]),
+                requires_approval: false,
+                presentation: SHELL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(COMMAND_OUTPUT))
+            },
             &values,
         )?,
         params: Arc::clone(params),
@@ -124,10 +133,13 @@ pub(super) fn tools(
     let kill_command = KillCommandTool {
         description: tool(
             prompts,
-            (KILL_COMMAND, "Ends a command running in the workspace."),
-            Parameters::new([Parameter::required("id")]),
-            false,
-            SHELL_PRESENTATION,
+            OperationDescription {
+                summary: Some("Ends a command running in the workspace.".to_string()),
+                parameters: Parameters::new([Parameter::required("id")]),
+                requires_approval: false,
+                presentation: SHELL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(KILL_COMMAND))
+            },
             &values,
         )?,
         params: Arc::clone(params),

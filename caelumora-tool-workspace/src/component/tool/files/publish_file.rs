@@ -14,6 +14,7 @@ use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -57,10 +58,16 @@ impl PublishFileTool {
         Ok(Self {
             description: tool(
                 prompts,
-                (PUBLISH_FILE, "Publishes a file of the workspace for the channel to download."),
-                parameters,
-                false,
-                FILE_PUBLISH_PRESENTATION,
+                OperationDescription {
+                    summary: Some(
+                        "Publishes a file of the workspace for the channel to download."
+                            .to_string(),
+                    ),
+                    parameters,
+                    requires_approval: false,
+                    presentation: FILE_PUBLISH_PRESENTATION,
+                    ..OperationDescription::new(OperationName::of_tool_name(PUBLISH_FILE))
+                },
                 (),
             )?,
         })
