@@ -170,11 +170,11 @@ impl Tool for FetchPageTool {
     }
 
     /// The calls that fetch a page of the same host; as the parameters tell for any other.
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        let url = params.get("url").and_then(Value::as_str);
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        let url = arguments.get("url").and_then(Value::as_str);
         match url.and_then(same_host) {
             Some(matcher) => matcher,
-            None => ToolMatcher::proposed(&self.description, params),
+            None => ToolMatcher::proposed(&self.description, arguments),
         }
     }
 }

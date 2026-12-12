@@ -1,6 +1,7 @@
-//! What an operation is and takes (issue 645): one description for a tool and a command alike
-//! (`OperationDescription`, `description`), and its parameters, in the order a line gives them,
-//! each with what a person types and a model is told of it.
+//! What an operation is, what it takes, and who invoked a call of it (issue 645): one description
+//! for a tool and a command alike (`OperationDescription`, `description`), its parameters, in the
+//! order a line gives them, each with what a person types and a model is told of it, and the
+//! `Invoker` of a call.
 //!
 //! A tool is offered to a model as one object of its parameters (`Parameters::schema`); a command
 //! is typed by a person as a line, its parameters in their order, a keyword before one that has it

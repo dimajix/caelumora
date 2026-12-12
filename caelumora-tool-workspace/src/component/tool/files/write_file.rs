@@ -8,7 +8,7 @@ use super::{changing_alike, digest, of_file, path, unchanged, write, writing_fil
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
@@ -67,8 +67,8 @@ impl Operation for WriteFileTool {
 #[async_trait]
 impl Tool for WriteFileTool {
     /// What a call writes: the file it names (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        writing_files(params, &["path"])
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        writing_files(arguments, &["path"])
     }
 
     async fn execute(
@@ -92,13 +92,13 @@ impl Tool for WriteFileTool {
         Ok(of_file(turn, workspace, &at, Some(digest), value))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Write { path, content } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Write { path, content } = operation::arguments(self.description(), arguments)?;
         Ok(Some(format!("Write '{path}' in the workspace ({} bytes):\n{content}", content.len())))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        changing_alike(&self.description, &["path"], params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        changing_alike(&self.description, &["path"], arguments)
     }
 }
 

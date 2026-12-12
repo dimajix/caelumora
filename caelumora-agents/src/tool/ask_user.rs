@@ -16,7 +16,7 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
@@ -123,8 +123,8 @@ impl Tool for AskUserTool {
         Ok(serde_json::json!({ "answered_by": answers.answered_by_name, "responses": answers.responses }).into())
     }
 
-    fn questions(&self, params: &Value) -> ToolResult<Option<Questions>> {
-        let AskUser { questions, ask } = arguments(self.description(), params)?;
+    fn questions(&self, arguments: &Value) -> ToolResult<Option<Questions>> {
+        let AskUser { questions, ask } = operation::arguments(self.description(), arguments)?;
         Ok(Some(Questions {
             questions,
             ask: ask.into_iter().map(Addressee::Handle).collect(),

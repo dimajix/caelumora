@@ -13,7 +13,7 @@ use crate::component::WorkspaceParams;
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
 };
@@ -195,13 +195,13 @@ impl Tool for RunCommandTool {
     }
 
     /// What the call does, as an approver reads it and its channel shows it: the command, whole.
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Run { command, .. } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Run { command, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(run_description(&command)))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        followed_alike(&self.description, params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        followed_alike(&self.description, arguments)
     }
 }
 
@@ -232,13 +232,13 @@ impl Tool for CommandOutputTool {
         Ok(standing(&self.params, &self.prompts, state, workspace))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Follow { id, .. } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Follow { id, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(format!("Follow process {id}")))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        followed_alike(&self.description, params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        followed_alike(&self.description, arguments)
     }
 }
 
@@ -269,13 +269,13 @@ impl Tool for KillCommandTool {
         Ok(standing(&self.params, &self.prompts, state, workspace))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Follow { id, .. } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Follow { id, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(format!("Kill process {id}")))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        followed_alike(&self.description, params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        followed_alike(&self.description, arguments)
     }
 }
 

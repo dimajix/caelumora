@@ -18,7 +18,7 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_api::reader::ChannelReader;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
@@ -335,8 +335,8 @@ impl Tool for CopyAttachmentTool {
         ))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let CopyTo { reference, path } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let CopyTo { reference, path } = operation::arguments(self.description(), arguments)?;
         Ok(Some(match path {
             Some(path) => format!("Copy attachment '{reference}' into the workspace as '{path}'"),
             None => {

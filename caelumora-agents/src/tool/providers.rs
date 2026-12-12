@@ -191,7 +191,7 @@ mod tests {
             Ok(json!({"answered_by": invocation.answers.map(|a| a.answered_by_name.clone())})
                 .into())
         }
-        fn questions(&self, _params: &Value) -> ToolResult<Option<Questions>> {
+        fn questions(&self, _arguments: &Value) -> ToolResult<Option<Questions>> {
             Ok(Some(Questions {
                 questions: vec![Question {
                     header: "Name".to_string(),

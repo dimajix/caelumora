@@ -8,7 +8,7 @@ use super::{changing_alike, knowing, known, path, writing_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
@@ -73,8 +73,8 @@ impl Operation for MoveFileTool {
 #[async_trait]
 impl Tool for MoveFileTool {
     /// What a call writes: where it moves from, and where to (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        writing_files(params, &["from", "to"])
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        writing_files(arguments, &["from", "to"])
     }
 
     async fn execute(
@@ -105,14 +105,14 @@ impl Tool for MoveFileTool {
         Ok(of_workspace(knowing(moved, knew), workspace))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Move { from, to } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Move { from, to } = operation::arguments(self.description(), arguments)?;
         let how = if renames(&path(&from)?, &path(&to)?) { "Rename" } else { "Move" };
         Ok(Some(format!("{how} '{from}' to '{to}' in the workspace")))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        changing_alike(&self.description, &["from", "to"], params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        changing_alike(&self.description, &["from", "to"], arguments)
     }
 }
 

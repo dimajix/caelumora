@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use caelumora_agents::tool::page_parameters;
 use caelumora_agents::tool::{page_of, Invocation, TextPosition, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::Accesses;
@@ -73,8 +73,8 @@ impl Operation for ReadFileTool {
 #[async_trait]
 impl Tool for ReadFileTool {
     /// What a call reads: the file it names (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        reading_files(params, "path", false)
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        reading_files(arguments, "path", false)
     }
 
     async fn execute(
@@ -99,10 +99,10 @@ impl Tool for ReadFileTool {
         Ok(of_file(turn, workspace, &at, Some(digest), result))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
         Ok(Some(format!(
             "Read '{}' in the workspace",
-            arguments::<Read>(self.description(), params)?.path
+            operation::arguments::<Read>(self.description(), arguments)?.path
         )))
     }
 }

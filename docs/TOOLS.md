@@ -12,8 +12,8 @@ Every tool is an object of its own, a `Tool` (issue 584): an operation a model i
 its description (`Operation`, see [below](#one-description-of-an-operation)), carries out a call
 (`execute`) - given what it is invoked with (`Invocation`): its arguments, which every operation
 reads as the struct that names its parameters (`caelumora_api::operation::arguments`), the answers
-to its questions, and who invoked it (`Invoker`, kept on the call as `ToolCall::invoker`; its model
-so far, or the agent itself where an activity carries the tool out - compacting its context,
+to its questions, and who invoked it (`Invoker`, kept on the call as `ToolCall::invoker`: its model
+unless named, or the agent itself where an activity carries the tool out - compacting its context,
 [AGENT-TURN.md](AGENT-TURN.md#in-a-turn)) -, and says what a call does in words for a person
 (`describe`), which calls are like a given one (`matcher`, for a rule derived from it), what a call
 asks a person before it runs (`questions`), and what a call reads and writes (`accesses`). A

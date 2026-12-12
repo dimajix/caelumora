@@ -677,7 +677,7 @@ impl Tool for Asking {
         }
         Ok(serde_json::json!({ "answered_by": answers.answered_by_name, "responses": answers.responses }).into())
     }
-    fn questions(&self, _params: &Value) -> ToolResult<Option<Questions>> {
+    fn questions(&self, _arguments: &Value) -> ToolResult<Option<Questions>> {
         use caelumora_domain::question::{Addressee, Question};
         Ok(Some(Questions {
             questions: vec![Question {

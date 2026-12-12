@@ -6,11 +6,9 @@
 
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::value::operation_name::OperationName;
-use serde::de::value::{Error as ValueError, MapDeserializer};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::fmt::Debug;
-use std::iter;
 
 /// An operation that can be carried out (issues 583, 645), of whichever kind: what every operation
 /// says of itself, by which it is found - a tool by the name a call gives, a command by the line
@@ -33,7 +31,7 @@ pub struct ArgumentsError {
     pub reason: String,
 }
 
-/// The arguments `args` of a call of `operation` read as `T`, the struct that names its
+/// The arguments `arguments` of a call of `operation` read as `T`, the struct that names its
 /// parameters - the one way an operation reads its arguments, whoever invoked it (issues 111,
 /// 645), which may borrow its texts of them. No arguments at all (`Null`) read as an empty object,
 /// so that an operation whose parameters are all optional takes a model's call that gives none; a
@@ -45,16 +43,13 @@ pub struct ArgumentsError {
 /// its parameters read them.
 pub fn arguments<'a, T: Deserialize<'a>>(
     operation: &OperationDescription,
-    args: &'a Value,
+    arguments: &'a Value,
 ) -> Result<T, ArgumentsError> {
-    let read = match args {
-        Value::Null => {
-            T::deserialize(MapDeserializer::<_, ValueError>::new(iter::empty::<(&str, &str)>()))
-                .map_err(|e| e.to_string())
-        }
-        args => T::deserialize(args).map_err(|e| e.to_string()),
+    let read = match arguments {
+        Value::Null => T::deserialize(Value::Object(Map::new())),
+        arguments => T::deserialize(arguments),
     };
-    read.map_err(|reason| ArgumentsError { operation: operation.name.clone(), reason })
+    read.map_err(|e| ArgumentsError { operation: operation.name.clone(), reason: e.to_string() })
 }
 
 #[cfg(test)]
@@ -67,7 +62,8 @@ mod tests {
     }
 
     /// Arguments are read as the struct that names the parameters; what does not fit is told as
-    /// serde tells it, and no arguments at all are none.
+    /// serde tells it, what the struct does not name is passed over, and no arguments at all are
+    /// none.
     #[test]
     fn arguments_are_read_as_a_struct_and_none_are_an_empty_object() {
         #[derive(Deserialize, Debug, PartialEq)]
@@ -76,8 +72,8 @@ mod tests {
             #[serde(default)]
             pinned: bool,
         }
-        let args = json!({ "text": "milk" });
-        let read: Note = arguments(&note(), &args).unwrap();
+        let given = json!({ "text": "milk", "extra": 1 });
+        let read: Note = arguments(&note(), &given).unwrap();
         assert_eq!(read, Note { text: "milk", pinned: false }, "borrowed, defaults applied");
         let wrong = json!({ "text": 3 });
         let refused = arguments::<Note>(&note(), &wrong).unwrap_err();

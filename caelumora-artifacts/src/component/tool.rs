@@ -20,7 +20,7 @@ use caelumora_agents::tool::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -131,8 +131,8 @@ impl Operation for PublishArtifactTool {
 impl Tool for PublishArtifactTool {
     /// What the call does, as an approver reads it and its channel shows it: which file is
     /// published as what.
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Publish { path, name, .. } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Publish { path, name, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(match name {
             Some(name) => format!("Publish '{path}' in the workspace as the artifact '{name}'"),
             None => format!("Publish '{path}' in the workspace as an artifact"),

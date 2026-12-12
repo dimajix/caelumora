@@ -389,3 +389,14 @@ sends a command today, so nothing differs yet.
   operation's failure, told as a tool's ("tool execution failed: … could not compact its context:
   …"). The plan's `turn://transcript` access is left to the commit that makes `compact` a call.
   No stored data breaks.
+- **2026-12-12** — What the review of step 2's first commit found, fixed without behaviour
+  changes: the doc texts of `Invoker` and `ToolCall::invoker` say what holds, not until when; the
+  module docs of `operation` name the invoker in their first sentence; `Invoker::is_model` is the
+  crate's; the one reader reads no arguments at all as `Value::Object` of nothing; tests hold
+  that a model's call is written without its invoker and read back as the model's, and that the
+  reader passes over what a struct does not name. The argument object is `arguments` in the other
+  methods of `Tool` (`questions`, `matcher`, `accesses`, `describe`) and in the readers tools
+  share, where the reader is called by its module (`operation::arguments`). Left for the review
+  of the whole work: a tool hands its description to the reader at every read (the plan's
+  choice), and `/workspace run` records its call as the person's (`Invoker::Person`) only with
+  the call turn (commit 5).

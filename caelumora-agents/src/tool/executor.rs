@@ -520,8 +520,8 @@ mod tests {
         ) -> ToolResult<ToolOutput> {
             Ok(json!({ "done": true }).into())
         }
-        fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-            Ok(Some(format!("Do it with {params}")))
+        fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+            Ok(Some(format!("Do it with {arguments}")))
         }
     }
 

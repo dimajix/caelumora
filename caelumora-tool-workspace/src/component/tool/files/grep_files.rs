@@ -8,7 +8,7 @@ use super::{of_file, path, reading_files, text, READ_LIMIT};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
@@ -150,8 +150,8 @@ impl Operation for GrepFilesTool {
 #[async_trait]
 impl Tool for GrepFilesTool {
     /// What a call reads: the files under the path it names (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        reading_files(params, "path", true)
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        reading_files(arguments, "path", true)
     }
 
     async fn execute(
@@ -184,8 +184,8 @@ impl Tool for GrepFilesTool {
         Ok(of_file(turn, workspace, &at, None, found))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Grep { pattern, path, .. } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Grep { pattern, path, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(format!("Search the workspace's '{}' for:\n{pattern}", path.unwrap_or_default())))
     }
 }

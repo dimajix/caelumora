@@ -174,8 +174,8 @@ impl Tool for CreatePlanTool {
         Ok(output.steer(Steering::Plan(incoming)))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let plan = parse_plan(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let plan = parse_plan(self.description(), arguments)?;
         let steps = plan
             .steps
             .iter()

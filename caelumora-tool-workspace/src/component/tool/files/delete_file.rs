@@ -8,7 +8,7 @@ use super::{changing_alike, path, writing_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
@@ -59,8 +59,8 @@ impl Operation for DeleteFileTool {
 #[async_trait]
 impl Tool for DeleteFileTool {
     /// What a call writes: what it names (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        writing_files(params, &["path"])
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        writing_files(arguments, &["path"])
     }
 
     async fn execute(
@@ -80,14 +80,14 @@ impl Tool for DeleteFileTool {
         Ok(of_workspace(value.into(), workspace))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
         Ok(Some(format!(
             "Delete '{}' from the workspace",
-            arguments::<Delete>(self.description(), params)?.path
+            operation::arguments::<Delete>(self.description(), arguments)?.path
         )))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        changing_alike(&self.description, &["path"], params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        changing_alike(&self.description, &["path"], arguments)
     }
 }

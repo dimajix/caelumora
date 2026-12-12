@@ -14,7 +14,7 @@ use caelumora_agents::tool::{
     described, tool_text, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -149,8 +149,8 @@ impl Operation for StartSubagentTool {
 
 #[async_trait]
 impl Tool for StartSubagentTool {
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Start { personality, .. } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Start { personality, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(format!("Start a sub-agent of '{personality}'")))
     }
 

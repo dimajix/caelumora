@@ -25,7 +25,7 @@ use caelumora_agents::tool::{
     ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
@@ -355,8 +355,9 @@ impl Tool for CreateSkillTool {
         ))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Create { name, description, body, scope } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Create { name, description, body, scope } =
+            operation::arguments(self.description(), arguments)?;
         let scope = SkillScope::of(&scope)?;
         Ok(Some(format!("Write the skill \"{name}\" ({}): {description}\n\n{body}", scope.told())))
     }
@@ -405,8 +406,8 @@ impl Tool for UpdateSkillTool {
         ))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Update { name, description, body } = Update::of(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Update { name, description, body } = Update::of(self.description(), arguments)?;
         let mut text = format!("Change the skill \"{name}\"");
         if let Some(description) = description {
             text.push_str(&format!(" - what it is for, from now on: {description}"));

@@ -4,10 +4,9 @@
 use crate::actor::ActorId;
 use serde::{Deserialize, Serialize};
 
-/// Who invoked a call (issue 645): its agent's model - every call until a person may invoke an
-/// agent's operation -, a person by a command, or the agent of its own accord, as an activity is
-/// due. Kept with the call (`ToolCall::invoker`), so that what the call does and how it is told
-/// may follow who asked for it.
+/// Who invoked a call (issue 645): its agent's model - the default -, a person by a command, or the
+/// agent of its own accord, as an activity is due. Kept with the call (`ToolCall::invoker`), so
+/// that what the call does and how it is told may follow who asked for it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Invoker {
@@ -21,9 +20,8 @@ pub enum Invoker {
 }
 
 impl Invoker {
-    /// Whether the agent's model invoked it - a call as every call was before a person could
-    /// invoke one.
-    pub fn is_model(&self) -> bool {
+    /// Whether the agent's model invoked it, the default.
+    pub(crate) fn is_model(&self) -> bool {
         *self == Invoker::Model
     }
 }

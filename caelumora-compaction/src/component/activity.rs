@@ -8,8 +8,8 @@
 //! size gives nothing to measure against: its agent does not compact on its own, which the
 //! component says once.
 //!
-//! The operation is invoked by the agent alone so far (`Invoker::Agent`): it is no tool its model
-//! is offered, nor a command a person issues - `/compact` is a command of its own (`command`).
+//! The operation is invoked by the agent alone (`Invoker::Agent`): it is no tool its model is
+//! offered, nor a command a person issues - `/compact` is a command of its own (`command`).
 
 use super::{nothing_to_compact, CompactionComponent, COMPACT_SUMMARY};
 use async_trait::async_trait;

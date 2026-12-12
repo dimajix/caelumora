@@ -77,34 +77,34 @@ pub trait Tool: Operation {
     async fn execute(&self, invocation: &Invocation<'_>, turn: &Turn<'_>)
         -> ToolResult<ToolOutput>;
 
-    /// What a call with `params` asks a person before it runs (issue 165): the answers are handed
-    /// to `execute`, and reach the model only as far as the tool puts them into its result. By
-    /// default nothing; an error is the call's, as with `describe`.
-    fn questions(&self, _params: &Value) -> ToolResult<Option<Questions>> {
+    /// What a call with `arguments` asks a person before it runs (issue 165): the answers are
+    /// handed to `execute`, and reach the model only as far as the tool puts them into its result.
+    /// By default nothing; an error is the call's, as with `describe`.
+    fn questions(&self, _arguments: &Value) -> ToolResult<Option<Questions>> {
         Ok(None)
     }
 
-    /// What other calls are like a call with `params` (issue 13): the matcher a rule derived from
-    /// it is offered with. By default as the tool's parameters tell (`ToolMatcher::proposed`):
+    /// What other calls are like a call with `arguments` (issue 13): the matcher a rule derived
+    /// from it is offered with. By default as the tool's parameters tell (`ToolMatcher::proposed`):
     /// every argument exactly, one written in a language by its meaning; a tool that knows more of
     /// what makes two calls alike says better.
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        ToolMatcher::proposed(self.description(), params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        ToolMatcher::proposed(self.description(), arguments)
     }
 
-    /// What a call with `params` reads and writes (issue 667): no call of a turn's step runs
+    /// What a call with `arguments` reads and writes (issue 667): no call of a turn's step runs
     /// before an earlier one it conflicts with has ended. By default what the tool's description
     /// declares (`OperationDescription::accesses`); a tool that knows more of the call - the file
     /// it writes - says better.
-    fn accesses(&self, _params: &Value) -> Accesses {
+    fn accesses(&self, _arguments: &Value) -> Accesses {
         self.description().accesses.clone()
     }
 
-    /// What a call with `params` does, in words for a person: put to whoever decides on it, and
+    /// What a call with `arguments` does, in words for a person: put to whoever decides on it, and
     /// shown with the call (`ToolCall::description`, issue 586). By default nothing - the call is
     /// shown by its arguments -, for a tool that says nothing of a call beyond them. An error is
     /// the call's: arguments the tool cannot describe it cannot run with either.
-    fn describe(&self, _params: &Value) -> ToolResult<Option<String>> {
+    fn describe(&self, _arguments: &Value) -> ToolResult<Option<String>> {
         Ok(None)
     }
 }

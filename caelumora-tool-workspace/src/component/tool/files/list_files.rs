@@ -8,7 +8,7 @@ use super::{of_file, path, reading_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_api::workspace::files::FileEntry;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -71,8 +71,8 @@ impl Operation for ListFilesTool {
 #[async_trait]
 impl Tool for ListFilesTool {
     /// What a call reads: the directory it names, and all under it (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        reading_files(params, "path", true)
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        reading_files(arguments, "path", true)
     }
 
     async fn execute(
@@ -90,10 +90,10 @@ impl Tool for ListFilesTool {
         Ok(of_file(turn, workspace, &at, None, value))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
         Ok(Some(format!(
             "List '{}' in the workspace",
-            arguments::<At>(self.description(), params)?.path.unwrap_or_default()
+            operation::arguments::<At>(self.description(), arguments)?.path.unwrap_or_default()
         )))
     }
 }

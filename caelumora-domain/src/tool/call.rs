@@ -37,9 +37,8 @@ pub struct ToolCall {
     /// (`withhold_arguments`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Who invoked it (issue 645): its agent's model unless named - the only invoker of an agent's
-    /// call so far. A person's own call (`/workspace run`) is told apart by the message it is in,
-    /// theirs.
+    /// Who invoked it (issue 645): its agent's model unless named. A person's own call
+    /// (`/workspace run`) is told apart by the message it is in, theirs.
     #[serde(default, skip_serializing_if = "Invoker::is_model")]
     pub invoker: Invoker,
 }
@@ -423,6 +422,23 @@ mod tests {
 
         let denied = ToolCallResult { status: ToolResultStatus::Denied, ..result };
         assert!(serde_json::to_string(&denied).unwrap().contains("\"status\":\"denied\""));
+    }
+
+    /// A call its model invoked is written without its invoker, and one stored without it is read
+    /// back as its model's; one a person invoked keeps who.
+    #[test]
+    fn a_call_is_its_models_unless_it_names_its_invoker() {
+        use crate::actor::ActorId;
+        use crate::user::UserId;
+        let call = make_tool_call("echo");
+        let written = serde_json::to_value(&call).unwrap();
+        assert!(written.get("invoker").is_none(), "the model is not written: {written}");
+        let read: ToolCall = serde_json::from_value(written).unwrap();
+        assert_eq!(read.invoker, Invoker::Model);
+        let alice = ActorId::User(UserId::new());
+        let asked = ToolCall { invoker: Invoker::Person(alice), ..call };
+        let read: ToolCall = serde_json::from_value(serde_json::to_value(&asked).unwrap()).unwrap();
+        assert_eq!(read.invoker, Invoker::Person(alice));
     }
 
     #[test]

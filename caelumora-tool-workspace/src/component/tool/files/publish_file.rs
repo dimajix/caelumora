@@ -9,7 +9,7 @@ use super::{digest, of_file, path, reading_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::Accesses;
@@ -76,8 +76,8 @@ impl Operation for PublishFileTool {
 #[async_trait]
 impl Tool for PublishFileTool {
     /// What a call reads: the file it offers, as it is now - it changes nothing (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        reading_files(params, "path", false)
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        reading_files(arguments, "path", false)
     }
 
     async fn execute(
@@ -116,8 +116,8 @@ impl Tool for PublishFileTool {
         Ok(of_file(turn, workspace, &at, None, result))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Publish { path, name, .. } = arguments(self.description(), params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Publish { path, name, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(match name {
             Some(name) => format!("Offer '{path}' in the workspace for download as '{name}'"),
             None => format!("Offer '{path}' in the workspace for download"),

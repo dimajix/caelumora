@@ -2,7 +2,7 @@
 //! text - each read as every argument is (`caelumora_api::operation::arguments`).
 
 use super::{ToolError, ToolResult};
-use caelumora_api::operation::arguments;
+use caelumora_api::operation;
 use caelumora_domain::confidentiality::{Classification, Compartment, Confidentiality};
 use caelumora_domain::operation::OperationDescription;
 use serde::de::DeserializeOwned;
@@ -10,25 +10,25 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// The parameter `id` of `tool`, which takes the number of an entry, e.g. a note to revoke, of its
-/// call's arguments `args`.
+/// call's `arguments`.
 pub fn id_argument<T: DeserializeOwned>(
     tool: &OperationDescription,
-    args: &Value,
+    arguments: &Value,
 ) -> ToolResult<T> {
     #[derive(Deserialize)]
     struct Id<T> {
         id: T,
     }
-    let Id { id } = arguments(tool, args)?;
+    let Id { id } = operation::arguments(tool, arguments)?;
     Ok(id)
 }
 
 /// The parameters `level` and `compartments` of `tool`, which reclassifies something (issue 133),
-/// of its call's arguments `args`, as a classification. One that cannot be - a public one with
+/// of its call's `arguments`, as a classification. One that cannot be - a public one with
 /// compartments - is the model's to correct.
 pub fn classification_argument(
     tool: &OperationDescription,
-    args: &Value,
+    arguments: &Value,
 ) -> ToolResult<Classification> {
     #[derive(Deserialize)]
     struct Asked {
@@ -36,19 +36,19 @@ pub fn classification_argument(
         #[serde(default)]
         compartments: Vec<String>,
     }
-    let Asked { level, compartments } = arguments(tool, args)?;
+    let Asked { level, compartments } = operation::arguments(tool, arguments)?;
     Classification::new(level, compartments.into_iter().map(Compartment::new))
         .map_err(|e| ToolError::InvalidParameter(e.to_string()))
 }
 
-/// The parameter `text` of `tool`, which notes or remembers something, of its call's arguments
-/// `args`, trimmed; an empty one is no text.
-pub fn text_argument(tool: &OperationDescription, args: &Value) -> ToolResult<String> {
+/// The parameter `text` of `tool`, which notes or remembers something, of its call's
+/// `arguments`, trimmed; an empty one is no text.
+pub fn text_argument(tool: &OperationDescription, arguments: &Value) -> ToolResult<String> {
     #[derive(Deserialize)]
     struct Text {
         text: String,
     }
-    let Text { text } = arguments(tool, args)?;
+    let Text { text } = operation::arguments(tool, arguments)?;
     let text = text.trim();
     if text.is_empty() {
         return Err(ToolError::InvalidParameter("'text' must not be empty".to_string()));

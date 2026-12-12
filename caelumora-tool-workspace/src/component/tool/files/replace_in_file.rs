@@ -8,7 +8,7 @@ use super::{changing_alike, of_file, path, text, unchanged, write, writing_files
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{self, arguments, Operation};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
@@ -76,8 +76,8 @@ impl Operation for ReplaceInFileTool {
 #[async_trait]
 impl Tool for ReplaceInFileTool {
     /// What a call writes: the file it names (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        writing_files(params, &["path"])
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        writing_files(arguments, &["path"])
     }
 
     async fn execute(
@@ -107,16 +107,16 @@ impl Tool for ReplaceInFileTool {
         Ok(of_file(turn, workspace, &at, Some(digest), value))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
         let Replace { path, old_text, new_text, replace_all } =
-            arguments(self.description(), params)?;
+            operation::arguments(self.description(), arguments)?;
         let how = if replace_all { "every occurrence" } else { "once" };
         Ok(Some(format!(
             "Replace in '{path}' in the workspace, {how}:\n--- old\n{old_text}\n+++ new\n{new_text}"
         )))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        changing_alike(&self.description, &["path"], params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        changing_alike(&self.description, &["path"], arguments)
     }
 }
