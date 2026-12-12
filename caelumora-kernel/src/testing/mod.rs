@@ -722,21 +722,24 @@ impl World {
         agents: &[AgentId],
         waiting: &[AgentId],
     ) -> Arc<SessionLoop> {
-        let made = self.make_session_of(others, agents, waiting, ApprovalStrategy::Any).await;
-        let id = made.expect("the session is made");
-        self.kernel
-            .open_session(&Self::as_user(self.alice), id)
-            .await
-            .expect("alice opens her session")
+        self.open_made(
+            self.make_session_of(others, agents, waiting, Some(ApprovalStrategy::Any)).await,
+        )
+        .await
     }
 
-    /// As `shared_session`, its channel's approver deciding by `strategy` (issue 645).
+    /// As `shared_session`, its channel's approver deciding by `strategy` (issue 645) - `None`: a
+    /// channel without one.
     pub async fn shared_session_deciding_by(
         &self,
         agents: &[AgentId],
-        strategy: ApprovalStrategy,
+        strategy: Option<ApprovalStrategy>,
     ) -> Arc<SessionLoop> {
-        let made = self.make_session_of(&[self.bob], agents, &[], strategy).await;
+        self.open_made(self.make_session_of(&[self.bob], agents, &[], strategy).await).await
+    }
+
+    /// The session `make_session_of` `made`, opened by alice, who made it.
+    async fn open_made(&self, made: Result<SessionId>) -> Arc<SessionLoop> {
         let id = made.expect("the session is made");
         self.kernel
             .open_session(&Self::as_user(self.alice), id)
@@ -750,17 +753,17 @@ impl World {
     /// # Errors
     /// What `Kernel::create_session` reports.
     pub async fn try_shared_session(&self, agents: &[AgentId]) -> Result<SessionId> {
-        self.make_session_of(&[self.bob], agents, &[], ApprovalStrategy::Any).await
+        self.make_session_of(&[self.bob], agents, &[], Some(ApprovalStrategy::Any)).await
     }
 
-    /// The session `session_of` makes, its channel's approver deciding by `strategy`, made by
-    /// alice; its id.
+    /// The session `session_of` makes, its channel's approver deciding by `strategy` - `None`: a
+    /// channel without one -, made by alice; its id.
     async fn make_session_of(
         &self,
         others: &[UserId],
         agents: &[AgentId],
         waiting: &[AgentId],
-        strategy: ApprovalStrategy,
+        strategy: Option<ApprovalStrategy>,
     ) -> Result<SessionId> {
         let alice = ActorId::User(self.alice);
         let users: Vec<Participant> =
@@ -783,7 +786,10 @@ impl World {
             None,
         );
         channel.participants = in_channel;
-        channel.internal_actors = vec![InternalActor::Approver(Approver::new(strategy))];
+        channel.internal_actors = strategy
+            .map(|strategy| InternalActor::Approver(Approver::new(strategy)))
+            .into_iter()
+            .collect();
         let session =
             Session { participants: in_session.clone(), channels: vec![channel.id], ..session };
         let id = session.id;

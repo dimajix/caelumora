@@ -1451,12 +1451,13 @@ async fn which_components_an_agent_was_built_from_is_read_by_its_owner_alone() {
 /// once it is asked, in a session alice shares with bob and he opened;
 /// with the session's main channel.
 async fn with_a_call_to_approve() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
-    with_a_call_to_approve_deciding_by(ApprovalStrategy::Any).await
+    with_a_call_to_approve_deciding_by(Some(ApprovalStrategy::Any)).await
 }
 
-/// `with_a_call_to_approve`, the channel's approver deciding by `strategy`.
+/// `with_a_call_to_approve`, the channel's approver deciding by `strategy` - `None`: a channel
+/// without one.
 async fn with_a_call_to_approve_deciding_by(
-    strategy: ApprovalStrategy,
+    strategy: Option<ApprovalStrategy>,
 ) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
     let sleep = ComponentDescriptor {
         params: serde_json::json!({ "requires_approval": true }),
@@ -1473,17 +1474,17 @@ async fn with_a_command_to_approve(
     with_a_call_of(
         calling("run", serde_json::json!({ "command": command })),
         ComponentDescriptor::new("commands", "commands"),
-        ApprovalStrategy::Any,
+        Some(ApprovalStrategy::Any),
     )
     .await
 }
 
 /// `with_a_call_to_approve`, with an agent that answers `call` with its tool
-/// `tool`, the channel's approver deciding by `strategy`.
+/// `tool`, the channel's approver deciding by `strategy` - `None`: a channel without one.
 async fn with_a_call_of(
     call: Message,
     tool: ComponentDescriptor,
-    strategy: ApprovalStrategy,
+    strategy: Option<ApprovalStrategy>,
 ) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
         register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
@@ -1929,15 +1930,16 @@ fn sleeping(decision: RuleDecision, reach: Reach) -> ApprovalRule {
 }
 
 /// The policy of calls (issue 645) decides a call of alice's agent a person invoked, before its
-/// tool is asked anything: alice, who answers for her agent, agrees by invoking it - it is
-/// admitted as agreed, she the one who approved it, also where a rule of a place asks -; bob,
-/// taking part but not answering for it, has it put to whoever does, though nothing else asks;
-/// the model's call is decided by the rules and its tool, as before. A rule of a place that denies
-/// it holds for every invoker, and one that asks asks bob explicitly. Where the channel's approver
-/// needs more answers than one (`All`), alice's invocation does not decide it: it is put to the
-/// approver, where she answers as everyone does. Who invoked a call is not the agent side's word:
-/// a call said to be a person's is admitted only for the request the channel's door admitted of
-/// them, which the work answers, once - else it is forbidden.
+/// tool is asked anything: alice, who answers for her agent, agrees by invoking it - it is admitted
+/// as agreed, she the one who approved it, also where a rule of a place asks -; bob, taking part
+/// but not answering for it, has it put to whoever does, though nothing else asks; the model's call
+/// is decided by the rules and its tool, as before. A rule of a place that denies it holds for
+/// every invoker, and one that asks asks bob explicitly. Where the channel's approver decides by
+/// `Majority` or `All`, alice's invocation does not decide it, though she is the only one who may
+/// approve: it is put to the approver, where she answers as everyone does; in a channel without one
+/// it decides it, as under `Any`. Who invoked a call is not the agent side's word: a call said to
+/// be a person's is admitted only for the request the channel's door admitted of them, which the
+/// work answers, once - else it is forbidden.
 #[tokio::test]
 async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent() {
     use caelumora_api::runtime::CallPermit;
@@ -2003,21 +2005,77 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
     }
     world.kernel.stop_session(&hers, session.id()).await.unwrap();
 
-    let (world, session, main, helper) =
-        with_a_call_to_approve_deciding_by(ApprovalStrategy::All).await;
+    for (strategy, decides) in [
+        (Some(ApprovalStrategy::Majority), false),
+        (Some(ApprovalStrategy::All), false),
+        (None, true),
+    ] {
+        let (world, session, main, helper) = with_a_call_to_approve_deciding_by(strategy).await;
+        let runtime =
+            agent_testing::agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
+        let asked = EventContext::new(session.id(), main.id(), ActorId::Agent(helper), "helper");
+        let asked = EventContext { correlation_id: request, ..asked };
+        let work = runtime.work(&Work::new(asked, None, main.classification(), Default::default()));
+        main.admit_invocation(request, world.alice, ActorId::Agent(helper), sleep.clone());
+        let theirs = work.admit_tool_call(&call(Invoker::Person(world.alice))).await;
+        assert_eq!(
+            matches!(theirs, CallPermit::Agreed(_)),
+            decides,
+            "{strategy:?}: her invocation decides it only where one answer does: {theirs:?}"
+        );
+        world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    }
+}
+
+/// What a person's call asks in their own name - whether they answer for the agent - is asked
+/// before anything is asked of the agent on their word (SECURITY.md, *The order*, issue 645): bob,
+/// who does not, is answered no before the agent is asked whether it may call the tool; a call a
+/// rule of a place denies asks so too, and is denied all the same.
+#[tokio::test]
+async fn a_persons_call_asks_their_own_question_before_the_agents() {
+    use caelumora_api::runtime::CallPermit;
+    use caelumora_domain::actor::{EventContext, EventId};
+    use caelumora_domain::operation::Invoker;
+    use caelumora_domain::tool::ToolCall;
+    use caelumora_domain::value::operation_name::OperationName;
+    use caelumora_domain::work::Work;
+    use caelumora_kernel::testing::participant_runtime_in;
+    let (world, session, main, helper) = with_a_call_to_approve().await;
     let runtime =
         agent_testing::agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
-    let asked = EventContext::new(session.id(), main.id(), ActorId::Agent(helper), "helper");
+    let request = EventId::new();
+    // The work of a call turn answering his request: on his word.
+    let asked = EventContext::new(session.id(), main.id(), ActorId::User(world.bob), "bob");
     let asked = EventContext { correlation_id: request, ..asked };
     let work = runtime.work(&Work::new(asked, None, main.classification(), Default::default()));
-    main.admit_invocation(request, world.alice, ActorId::Agent(helper), sleep);
-    let theirs = work.admit_tool_call(&call(Invoker::Person(world.alice))).await;
-    assert_eq!(
-        theirs,
-        CallPermit::Ask { explicit: false },
-        "where all have to approve, her invocation alone does not decide it"
-    );
-    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    let sleep = OperationDescription::new(OperationName::fixed("sleep"));
+    let his = ToolCall {
+        invoker: Invoker::Person(world.bob),
+        ..ToolCall::new(None, "sleep", serde_json::json!({ "seconds": 0 }))
+    };
+    let hers = World::as_user(world.alice);
+
+    for (rules, denied) in
+        [(Vec::new(), false), (vec![sleeping(RuleDecision::Deny, Reach::Everywhere)], true)]
+    {
+        session.controller().set_approval_rules(&hers, rules).await.unwrap();
+        main.admit_invocation(request, world.bob, ActorId::Agent(helper), sleep.clone());
+        let (admitted, asked) = world.asked(work.admit_tool_call(&his)).await;
+        if denied {
+            assert!(matches!(admitted, CallPermit::Denied(_)), "{admitted:?}");
+        } else {
+            assert_eq!(admitted, CallPermit::Ask { explicit: false });
+        }
+        assert_eq!(
+            asked.lines(),
+            lines(&[
+                "bob: ApproveAgent(alice's) no",
+                "alice as helper, asked by bob: CallTool yes",
+            ]),
+            "his own first"
+        );
+    }
+    world.kernel.stop_session(&hers, session.id()).await.unwrap();
 }
 
 /// A person's rule (issue 13) is their answer given in advance: it answers
@@ -2399,10 +2457,9 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
         [
             // bob answers; the approver, which holds the request, refuses it (issue 567).
             "bob: ApproveAgent(alice's) no",
-            // alice answers, the approver counts it; whom to wait for: her alone.
+            // alice answers, the approver counts it. Whom to wait for - her alone - it asks on
+            // its own, on nobody's word: not the answer's.
             "alice: ApproveAgent(alice's) yes",
-            "alice: ApproveAgent(alice's) yes",
-            "bob: ApproveAgent(alice's) no",
         ]
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();

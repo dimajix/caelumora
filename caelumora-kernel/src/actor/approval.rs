@@ -8,16 +8,14 @@ use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
 use caelumora_api::transport::{is_closed, EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection};
-use caelumora_domain::agent::{Agent, AgentId};
+use caelumora_domain::agent::AgentId;
 use caelumora_domain::approval::{
     Approval, ApprovalDecision, ApprovalStatus, ApprovalStrategy, ApprovalVerdict, Approver,
 };
 use caelumora_domain::channel::Participant;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId};
 use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::store::Stored;
 use caelumora_domain::value::name::Name;
-use caelumora_security::{AccessPolicy, ActionType, Enforcement, APPROVE};
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
 use std::future;
@@ -72,8 +70,6 @@ pub struct ApproverActor {
     approver: Approver,
     participant_runtime: ParticipantRuntime,
     channel: Arc<ChannelController>,
-    /// Who may approve (issue 14).
-    access_policy: Arc<dyn AccessPolicy>,
     pending: Mutex<HashMap<InquiryId, PendingApproval>>,
     /// Cancelled by `stop`: the channel is deleted, and the run ends.
     ended: CancellationToken,
@@ -85,7 +81,6 @@ impl ApproverActor {
         Self {
             id: ActorId::Approver(approver.id),
             approver,
-            access_policy: Arc::clone(participant_runtime.access_policy()),
             channel: Arc::clone(participant_runtime.channel_controller()),
             participant_runtime,
             pending: Mutex::new(HashMap::new()),
@@ -116,8 +111,7 @@ impl ApproverActor {
 
     /// The users taking part who may approve the calls of `agent` (`ChannelLoop::may_approve`,
     /// issue 14), each asked as the channel admits what they send, not as their actors hold it
-    /// (issue 567). Nobody while the channel does not
-    /// run or the agent cannot be read.
+    /// (issue 567). Nobody while the channel does not run or the agent cannot be read.
     async fn approvers_of(&self, agent: AgentId) -> Vec<ActorId> {
         let (Some(running), Some(attributes)) =
             (self.participant_runtime.channel_loop(), self.attributes_of(agent).await)
@@ -128,7 +122,8 @@ impl ApproverActor {
         let mut approvers = Vec::new();
         for participant in &channel.participants {
             let Participant::User(user) = participant else { continue };
-            if running.may_approve(*user, &attributes).await {
+            // Asked by the approver on its own, on nobody's word.
+            if running.may_approve(*user, &attributes, ActorId::System).await {
                 approvers.push(ActorId::User(*user));
             }
         }
@@ -272,11 +267,8 @@ impl ApproverActor {
             return self.refuse(answer, Rejection::Invalid, output).await;
         };
         let Some(running) = self.participant_runtime.channel_loop() else { return Ok(()) };
-        let approving = ActionType::custom(Agent::KIND, &APPROVE, &attributes);
         let forbidden = |_| Rejection::Forbidden;
-        if let Err(reason) =
-            self.access_policy.require(&running.context_of(user), approving, forbidden).await
-        {
+        if let Err(reason) = running.require_approver(user, &attributes, forbidden).await {
             return self.refuse(answer, reason, output).await;
         }
         let status = if *approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied };

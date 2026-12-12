@@ -55,12 +55,7 @@ impl AgentWork {
         answers: EventId,
     ) -> Self {
         let kernel = Arc::clone(participant.kernel());
-        let calls = CallPolicy::new(
-            Arc::clone(kernel.access_policy()),
-            Arc::clone(kernel.approval_rules()),
-            participant.clone(),
-            answers,
-        );
+        let calls = CallPolicy::new(participant.clone(), answers);
         Self { kernel, participant, initiator, classification, calls }
     }
 

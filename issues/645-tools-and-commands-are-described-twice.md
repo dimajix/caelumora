@@ -495,3 +495,18 @@ sends a command today, so nothing differs yet.
   does (was refused for `/subagent` and `/compact`); `/compact` with nothing to compact succeeds
   saying so (was refused); `/subagent` gives the agent no message of its own, the call stands for
   it. No stored data breaks: an agent command turn is never stored under way.
+- **2026-12-12** — What the review of the call policy found. A call reaches the tool of the set it
+  was offered in (`ToolExecutor::offered`, `ToolProviders::find` by set and name), looked up once
+  and checked as that tool: a person's call checked as one provider's tool could reach another's
+  of the same name, which a provider gained after the agent was built; a model's call likewise
+  reached the provider configured first, not the one whose set it was offered in. A name stands
+  for one tool, whoever invokes it: a tool of the name of one offered before is withheld before
+  the invokers are told apart (`ToolProviders::tool_sets`, `for_persons`). What a person's call
+  asks in their own name comes first (SECURITY.md, *The order*): whether it answers their request,
+  then their agreement (`ApproveAgent`), then `CallTool` and the rules - so a person's call a rule
+  denies asks their `ApproveAgent` too. The approver asks whom to count on its own, on the
+  system's word (`ChannelLoop::may_approve` takes the initiator), and refuses an answer through
+  `ChannelLoop::require_approver`. `CallPolicy::new` takes the participant alone. A command of the
+  session is decided as an agent's operation is (`granting_as_caller`). Behaviour changes: a call
+  of a tool gone since it was offered is answered as unknown before the kernel is asked; a
+  person's line no longer names a tool whose name another provider's took. No stored data breaks.

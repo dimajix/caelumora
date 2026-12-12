@@ -637,7 +637,7 @@ impl UserActor {
             }
         };
         let running = self.participant_runtime.channel_loop()?;
-        if !running.may_approve(self.user.id(), &agent).await {
+        if !running.may_approve(self.user.id(), &agent, ActorId::User(self.user.id())).await {
             debug!(rule = %rule_id, "UserActor {} may not approve the calls of agent {}; its rule does not answer", self.id(), asked.agent_id);
             return None;
         }

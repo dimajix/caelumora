@@ -153,21 +153,23 @@ with a structure of their own, not for one that is a language, such as a shell c
 
 ### The policy of calls
 
-What the kernel decides of a call an agent's work makes is one policy, of three parts asked in this
-order (issue 645, `CallPolicy` in the kernel): whether the access policy lets it be called
-(`CallTool`), what the rules of the places decide of it, and whether its invoker agreed - a call
-refused by the first two asks nothing more. Who invoked a call the call says
-(`ToolCall::invoker`): the agent's model, or a person - which the kernel does not take the agent
-side's word for: a call said to be a person's answers the request of theirs the channel's door
-admitted (`ChannelLoop::take_invocation`), once, or is forbidden.
+What the kernel decides of a call an agent's work makes is one policy, of three parts (issue 645,
+`CallPolicy` in the kernel): whether the access policy lets it be called (`CallTool`), what the
+rules of the places decide of it, and whether its invoker agreed - a call refused by the first two
+is refused whoever agreed. Who invoked a call the call says (`ToolCall::invoker`): the agent's
+model, or a person - which the kernel does not take the agent side's word for: a call said to be a
+person's answers the request of theirs the channel's door admitted
+(`ChannelLoop::take_invocation`), once, or is forbidden. That is asked first, then their agreement,
+their own question, before anything is asked of the agent on their word (SECURITY.md, *The
+order*); then the access policy and the rules.
 
 *   **A place's `deny`** holds for every invoker.
 *   **A person who answers for the agent** - who may approve its calls, `ApproveAgent`, asked as
-    the channel admits what they send - agrees by invoking, where the channel's approver lets one
-    approver's answer decide (`Any`): the call runs without asking anyone, also where its tool or
-    a rule of a place would ask, and its record names them as who approved it. Where the approver
-    needs more answers than one (`Majority`, `All`), the call is put to it as any other person's
-    is, and they answer it there as everyone does.
+    the channel admits what they send - agrees by invoking, where the channel's approver decides by
+    `Any`: the call runs without asking anyone, also where its tool or a rule of a place would ask,
+    and its record names them as who approved it. Where it decides by `Majority` or `All` - also
+    where they are the only one who may approve -, the call is put to it as any other person's is,
+    and they answer it there as everyone does.
 *   **Any other person's** invocation is put to whoever answers for the agent, as a call whose tool
     requires approval is - explicitly where a rule of a place asks: otherwise they would have the
     agent act with its owner's rights, asked of no one.

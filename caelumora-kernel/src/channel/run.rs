@@ -18,9 +18,12 @@ use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::history::{Audience, Heard, Reader, Recorded, Takes};
-use caelumora_domain::security::SecurityAttributes;
+use caelumora_domain::security::{Refused, SecurityAttributes};
+use caelumora_domain::store::Stored;
 use caelumora_domain::user::UserId;
-use caelumora_security::{AccessQuestions, SecurityContext, Verb, APPROVE, READ_CONTEXT};
+use caelumora_security::{
+    AccessQuestions, ActionType, Enforcement, SecurityContext, Verb, APPROVE, READ_CONTEXT,
+};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::{self, Arc, Weak};
@@ -727,12 +730,31 @@ impl ChannelLoop {
 
     /// Whether `user` may approve the calls of the agent that has `agent` attributes
     /// (`ApproveAgent`, issue 14), asked in their context as the channel admits what they send
-    /// (`context_of`, issue 567): who answers for the agent here - a person, never an agent. What
-    /// the approver counts as approvers and what a person's invocation is taken as their agreement
-    /// by (issue 645) alike.
-    pub(crate) async fn may_approve(&self, user: UserId, agent: &SecurityAttributes) -> bool {
-        let context = self.context_of(ActorId::User(user));
+    /// (`security_context_of`, issue 567), on the word of `initiator` - their own where they act,
+    /// the system's where the approver asks whom to count on its own: who answers for the agent
+    /// here - a person, never an agent. What the approver counts as approvers and what a person's
+    /// invocation is taken as their agreement by (issue 645) alike.
+    pub(crate) async fn may_approve(
+        &self,
+        user: UserId,
+        agent: &SecurityAttributes,
+        initiator: ActorId,
+    ) -> bool {
+        let context = self.security_context_of(ActorId::User(user), initiator);
         self.policies.access_policy().may::<Agent>(&context, Verb::Custom(&APPROVE), agent).await
+    }
+
+    /// That `sender` may approve the calls of the agent that has `agent` attributes, as
+    /// `may_approve` asks it, for an act that refuses them otherwise - an answer to an approval
+    /// request: `Err` with `refusal` of what was refused where not (`Enforcement::require`).
+    pub(crate) async fn require_approver<E: Send>(
+        &self,
+        sender: ActorId,
+        agent: &SecurityAttributes,
+        refusal: impl FnOnce(Refused) -> E + Send,
+    ) -> Result<(), E> {
+        let approving = ActionType::custom(Agent::KIND, &APPROVE, agent);
+        self.policies.access_policy().require(&self.context_of(sender), approving, refusal).await
     }
 
     /// Tells the sender of `event`, which the channel did not let in, why (`EventRejected`, issue

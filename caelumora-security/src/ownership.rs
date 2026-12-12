@@ -231,14 +231,17 @@ impl AccessPolicy for OwnershipPolicy {
                         .await
                 }
             }
-            // A command of the session alike (issue 304): its participants, or
-            // for the owners alone, whoever may change the channel.
+            // A command of the session alike (issues 304, 645): who reads the channel, as an
+            // agent's operation is invoked, or for the owners alone, whoever may change the
+            // channel.
             ActionType::ShowCommand { command, channel }
             | ActionType::ExecuteCommand { command, channel } => {
                 if command.owners_only {
                     self.owns(channel, context).await
                 } else {
-                    self.granted(channel, Grant::Read, context).await
+                    self.granting_as_caller(context, Grant::Read)
+                        .admits(channel, self.memberships.as_ref())
+                        .await
                 }
             }
             // What someone wrote is its author's: who said it, not whom they acted for. Its

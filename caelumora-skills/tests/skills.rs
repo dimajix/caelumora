@@ -836,14 +836,14 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
 
     let alice = main.user_actor(world.alice).unwrap();
     let mut hers = alice.watch();
-    main.user_actor(world.bob)
-        .unwrap()
-        .execute_command(None, "skill @helper release-notes")
-        .await
-        .expect("his to give");
-    let approval = approval_put(&mut hers).await;
     let (answer, asked) = world
         .asked(async {
+            main.user_actor(world.bob)
+                .unwrap()
+                .execute_command(None, "skill @helper release-notes")
+                .await
+                .expect("his to give");
+            let approval = approval_put(&mut hers).await;
             let approved = InquiryReply::Approval { approved: true };
             alice.answer(approval, approved).await.expect("hers to approve");
             call_answered(&mut his).await
