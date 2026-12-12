@@ -25,13 +25,13 @@ impl TurnUnderWay<'_> {
     /// stands where it stood.
     ///
     /// # Errors
-    /// If the turn carries out a command: it runs no loop (`running_loop`).
+    /// If the turn carries out a command: it runs no course (`course`).
     pub(crate) fn register_calls(
         &mut self,
         message: MessageId,
         calls: Vec<ToolCallState>,
     ) -> Result<Vec<ActorEvent>> {
-        self.running_loop_mut()?.enter_tools(message, calls);
+        self.course_mut()?.enter_tools(message, calls);
         Ok(self.inquiries())
     }
 
@@ -75,7 +75,7 @@ impl TurnUnderWay<'_> {
     /// while a call has no result yet, and outside a tool step: there is nothing to give.
     pub(crate) fn collect_step(&mut self, telling: &mut Telling) -> Option<Vec<ToolCallState>> {
         let internal = self.internal();
-        let step = self.current_mut().course_mut()?.running_loop_mut().take_tools()?;
+        let step = self.current_mut().course_mut()?.take_tools()?;
         let (calls, after_step) = step.into_parts();
         // What a call asked of the course is the step's, read from its calls (`collected`): the
         // message holds what the model is given, and the record of it.

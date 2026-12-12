@@ -11,7 +11,7 @@ use crate::content::ContentId;
 use crate::context::{
     ContextRef, ContextResolver, FrameRef, KnowledgeRef, KnowledgeSource, PromptAt, PromptRef,
 };
-use crate::course::{AfterStep, Course, Loop, ToolStep, TurnKind, UnrunResults};
+use crate::course::{AfterStep, Course, ToolStep, TurnKind, UnrunResults};
 use crate::digest;
 use crate::digest::Digest;
 use crate::external_agent::RemoteState;
@@ -800,7 +800,7 @@ impl AgentChannelState {
     pub fn begin_call_turn(&mut self, thread: ThreadId, work: Work) -> TurnId {
         let turn_id = self.begin_turn(thread, work);
         if let Some(turn) = self.turn_mut(thread) {
-            turn.kind = TurnKind::Answer { course: Course::Call(Loop::default()), ending: None };
+            turn.kind = TurnKind::Answer { course: Course::call(), ending: None };
         }
         turn_id
     }
@@ -1087,7 +1087,7 @@ mod tests {
             step_slot(state).record(index, result.clone());
         }
         let course = turn_slot(state).as_mut().and_then(TurnState::course_mut).expect("answers");
-        let step = course.running_loop_mut().take_tools().expect("every call has its result");
+        let step = course.take_tools().expect("every call has its result");
         let (_, after_step) = step.into_parts();
         after_step
     }

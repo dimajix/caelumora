@@ -39,10 +39,11 @@ machine in memory, some stored with the agent's state in its channel, and some d
 | `heard` | stored, `AgentChannelState` | position | where the agent stands in its channel's history |
 | `TurnKind` | stored, per thread | `Answer{course, ending}`, `Command{command}` | the turn under way in a thread, if any |
 | `Ending` | stored, in `TurnKind::Answer` | none, `Done{Awake, Asleep}`, `Cancelled`, `Retried` | how the turn ends, once decided |
-| `Course` | stored, in `TurnKind::Answer` | `Loop(Loop)`, `Plan{plan, at, inner}` | how the turn works towards its answer |
+| `Course` | stored, in `TurnKind::Answer` | `Loop(Loop)`, `Plan{plan, at, inner}`, `Call{step}` | how the turn works towards its answer, or carries out a person's call |
 | `PlanProgress` | stored, in `Course::Plan` | `Step(n)`, `Finalizing` | where the plan stands |
 | `Loop` | stored, in `Course` | `model_calls`, `activities_tried`, `step` | the loop that runs now |
 | `LoopStep` | stored, in `Loop` | `CallModel`, `Tools(ToolStep)` | the step that comes next |
+| `CallStep` | stored, in `Course::Call` | `Making`, `Tools(ToolStep)`, `Made` | where a person's call stands |
 | `ToolCallStatus` | stored, per call of a `ToolStep` | `WaitingApproval`, `WaitingAnswers`, `Ready`, `Running`, `Finished` | where each call stands |
 | `ActorState` | derived (`Doing::standing`) | `Idle`, `Sleeping`, `WaitingForUser`, `CarryingOutCommand`, `Planning`, `Busy`, `ExecutingTools` | where the agent stands as a whole, as it tells it |
 | `Published` | derived, in `AgentControl` | standing, thread answered in, turns under way | what the actor's synchronous methods answer from |
@@ -50,7 +51,8 @@ machine in memory, some stored with the agent's state in its channel, and some d
 `ActorState` is derived in this order: `Sleeping` if `asleep`, whatever the agent works on; else,
 working on a turn, `Busy` while an activity of it runs (`TurnAt::CarryingOut`), else the step of
 that turn (`TurnKind::standing`: `Planning` for `CallModel`, `WaitingForUser` for a tool step that
-waits, else `ExecutingTools`);
+waits, else `ExecutingTools` - a person's call, which asks no model, also while it is being made
+and once it is made);
 `CarryingOutCommand` while it carries out a command; `WaitingForUser` while a turn of it waits;
 else `Idle`.
 
@@ -148,10 +150,13 @@ while the run is to end.
 5.  Working on nothing: take up a waiting turn (`T5`), or wait (`T6`).
 6.  The turn worked on no longer flows into its channel: give it up (`T20`).
 7.  The end of the turn worked on is decided: end it (`T21` to `T23`).
-8.  By where the agent stands: `WaitingForUser` (`T17`), `Planning` (`T24`, `T25`),
+8.  The turn worked on is a person's call still being made - its first step cut off: give it up
+    (`T45`).
+9.  By where the agent stands: `WaitingForUser` (`T17`), `Planning` (`T24`, `T25`),
     `ExecutingTools` (`T36` to `T38`); `Idle`, `Sleeping` or `CarryingOutCommand` with a turn
     worked on - no path to it is known - work on nothing. `Busy` does not occur here: it holds only
-    while an activity runs, a step awaited (3).
+    while an activity runs, a step awaited (3). Asleep, only a person's call stands here: no other
+turn is taken up (5).
 
 | T | Trigger | Change | Tells | Effects |
 |---|---|---|---|---|
@@ -159,10 +164,11 @@ while the run is to end.
 | T2 | `advance`, batch held | none | none | `TakeIn` |
 | T3 | `advance`, `Life::Leaving` | every turn given up as `Left`; `asleep = false`; `ended` | `TurnGivenUp`, withdrawals, per turn | store; `Exit` |
 | T4 | `advance`, `Life::Stopping` | `ended`; every turn stays where it stands | none | store; `Exit` |
-| T5 | `advance`, nothing worked on | `Doing::Turn(Between)` for a waiting turn whose end a cancel or retry decided, asleep or not; else, awake, one that goes on by itself | `StateChanged`, unless the turn's end is decided | store; `Advance` |
+| T5 | `advance`, nothing worked on | `Doing::Turn(Between)` for a waiting turn whose end a cancel or retry decided, asleep or not; else one that goes on by itself - awake, any; asleep, a person's call (`goes_on_in`) | `StateChanged`, unless the turn's end is decided | store; `Advance` |
 | T6 | `advance`, nothing worked on, none to take up | none | `StateChanged` if changed | `Wait{until: None}` |
 | T7 | `take(TakenIn)` with what settles a waiting turn | approval decided, questions answered or declined, or someone left (`settle_waiting`, see [Level 5](#level-5-the-calls-of-a-tool-step)) | `InquiryPut`, `InquiryClosed`, withdrawals | store; `Advance` |
 | T8 | `take(TakenIn)` with a command not carried out | the rest of the batch held, as at `T9` | `CommandFailed` to the issuer | `TakeIn` |
+| T43 | `take(TakenIn)` with a person's request of an operation the agent does not carry out as a command | call turn begun (`begin_call_turn`) at `CallStep::Making`, in the request's thread; `Doing::Turn(Between)`; the rest of the batch held | `ResponseStarted` | store; start `Step::Invoke`; `Await` |
 | T9 | `take(TakenIn)` with a command | command turn begun (`begin_command_turn`); `Doing::Command`; the rest of the batch held | `CommandStarted` to the issuer; `StateChanged(CarryingOutCommand)` if awake | store held; start `Step::Command`; `Await` |
 | T10 | `StepEnd::CommandDone` | output taken over and turn committed - or, failed, the turn dropped; `Doing::Nothing` | what it recorded, then `CommandExecuted` or `CommandFailed`; `StateChanged` if changed | commit staged; store; `TakeIn` |
 | T11 | `take(TakenIn)` with a request, or a retry accepted | other retries refused; one judged (`retry`): accepted takes back the answer; turn begun (`begin_turn`), `asleep = false`; `Doing::Turn(Preparing)` | `RetryRefused`, `RetryAccepted`, `MessageRevoked`, `ResponseStarted` - all of it held back with the preparing, told by `T18` or `T19` | store held; start `Step::Prepare`; `Await` |
@@ -170,7 +176,7 @@ while the run is to end.
 | T13 | `take(Closed)` | `ended` | none | store; `Exit` |
 | T14 | `take(Due)` | none - the agent's machine never waits until a time | none | `Advance` |
 | T15 | a signal while waiting | none in the wait itself; the signal is taken as the next move begins | none | `Advance` |
-| T16 | a turn's end, from Level 2 | `Doing::Nothing` | see `T19` to `T24`, `T35`, `T40` | see there |
+| T16 | a turn's end, from Level 2 | `Doing::Nothing` | see `T19` to `T24`, `T35`, `T40`, `T45` | see there |
 | T17 | `advance`, the turn worked on stands at `WaitingForUser` | `Doing::Nothing`: the turn waits, stored at its tool step | `StateChanged(WaitingForUser)` if changed - `T31` or `T40` told it already as a rule | store; `Advance` |
 
 ## Level 2: a turn worked on
@@ -179,6 +185,7 @@ while the run is to end.
 stateDiagram-v2
     direction TB
     [*] --> Preparing: T11
+    [*] --> Making: T43
     [*] --> Planning: T1 T5
     [*] --> Tools: T1 T5
     [*] --> Decided: T1 T5
@@ -190,6 +197,7 @@ stateDiagram-v2
     state "Model call (Stepping)" as ModelCall
     state "ExecutingTools (Between, Tools)" as Tools
     state "Calling (Calling)" as Calling
+    state "Call being made (Between, Making)" as Making
     state "End decided (any step)" as Decided
     Planning --> Ended: T24 call limit
     Planning --> Hearing: T25
@@ -200,6 +208,8 @@ stateDiagram-v2
     ModelCall --> Planning: T32 plan moves on
     ModelCall --> Decided: T32 answer done
     Tools --> Calling: T36 calls started
+    Making --> Tools: T44 call made
+    Making --> Ended: T45 cut off
     Tools --> Planning: T37 step collected
     Tools --> Decided: T37 turn-end tool
     Tools --> Waits: T17 T38
@@ -234,12 +244,14 @@ it comes once no step of it runs.
 | T26 | `take(HeardDuringTurn)`, an activity due | heard placed for the model, if any; `CarryingOut` | `ActivityStarted`, `StateChanged(Busy)` | store; start `Step::CarryOut`; `Await` |
 | T27 | `take(HeardDuringTurn)`, no activity due | heard placed, if any; model call counted, `activities_tried` cleared; `Stepping` | none | store; start `Step::CallModel`; `Await` |
 | T30 | `StepEnd::ActivityDone` | branch replaced, if the activity brought it (`take_activity_output`); activity tried; `Between` | `ActivityFinished`, what was recorded (a compaction); `StateChanged(Planning)` | store; `Advance` |
+| T44 | `StepEnd::Invoked` | what the person may invoke there offered (`offer_tools`); the call registered as the call's tool step (`CallStep::Tools`); message said | as `T31` | store; `Advance` |
+| T45 | `advance`, a person's call still being made (`CallStep::Making`) - its `Step::Invoke` cut off by a stop or a restart | given up as `Failed`: the call is not made again | `TurnGivenUp`; `StateChanged` | store; `Advance` |
 | T31 | `StepEnd::Answered` with calls | calls registered as the tool step (`LoopStep::Tools`); message said | `InquiryPut`, then the message; `StateChanged` | store; `Advance` |
 | T32 | `StepEnd::Answered` without calls, or without a message - dropped by the emit processors, or a stream that ended without one | message said, if any; the course moves on (`TurnUnderWay::answered`, [Level 4](#level-4-the-course)): a plan's next step, or `Ending::Done` | the message, `PlanStepFinished`, `PlanStepStarted` | store; `Advance` |
 | T34 | `StepEnd::Interrupted` | none: the turn stands where it stood, `Between` | `StateChanged(Planning)` for an activity a stop broke off - the agent no longer busy -, else none | store; `Advance` |
 | T35 | `StepEnd::Failed` of a model call or activity; an error in a move of the turn - taking over what a step brought, `plan`, `heard_during_turn` (a prompt, the model request), `next_call`, `collected`, `start_calls`, `end_turn` | given up as `Failed` - while calls run, held instead (`T41`) | tool message of abandoned calls, withdrawals, `TurnGivenUp`; `StateChanged` | store; `Advance` |
 | T36 | `advance` at `ExecutingTools`, calls may run (`ToolStep::to_run`) | each marked `Running`; `Calling` | none | store; start a `Step::RunCall` per call; `Await` |
-| T37 | `advance` at `ExecutingTools`, every call has its result | step collected: tool message said, what came during the step written after it; what the calls ask of the course taken (`collected`): plan adopted, or `Ending::Done` | the tool message, `PlanStepStarted`; `StateChanged(Planning)` unless the end is decided | store; `Advance` |
+| T37 | `advance` at `ExecutingTools`, every call has its result | step collected: tool message said, what came during the step written after it; what the calls ask of the course taken (`collected`): plan adopted, or `Ending::Done` - a person's call made (`CallStep::Made`), and `Ending::Done` landing where the agent stood | the tool message, `PlanStepStarted`; `StateChanged(Planning)` unless the end is decided | store; `Advance` |
 | T38 | `advance` at `ExecutingTools`, nothing to run and not every call with its result - which needs a call stored `Running` while `TurnAt` is `Between`; no path to it is known | `Doing::Nothing` | `StateChanged(WaitingForUser)` | store; `Advance` |
 | T39 | `StepEnd::CallDone` of a call, others running | what calls ended brought taken over, in the order the model made them, once no earlier call runs (`Doing::end_call`) - the rest held; then `calls_running`: calls that may run now started beside, unless the end is decided, the run ends, the channel was lowered or the turn failed | none | store; `Advance`, whose move starts `Step::RunCall`s or awaits |
 | T40 | `StepEnd::CallDone` of the last call running - a call's step always ends so | what is held taken over; `Between`; a failure held gives the turn up as `Failed` | if failed: tool message of abandoned calls, withdrawals, `TurnGivenUp`; `StateChanged`; else `StateChanged(WaitingForUser)` if the step now waits | store; `Advance` |

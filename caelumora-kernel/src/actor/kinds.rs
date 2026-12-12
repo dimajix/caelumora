@@ -17,7 +17,6 @@ use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::type_map::TypeKey;
 use std::fmt;
 use std::sync::Arc;
-use tracing::warn;
 
 /// A registered kind of agent.
 struct Registration {
@@ -85,7 +84,7 @@ impl AgentKinds {
     /// # Errors
     /// `ChannelError::UnknownAgentKind` for a kind the program runs no agent
     /// of; an error if the agent's state cannot be loaded; whatever building the actor reports.
-    /// A command of it that a line could not tell from one of the session is logged: the
+    /// A command of it that a line could not tell from one of the session refuses nothing: the
     /// session's hides it, and the channel does not offer it (`ChannelLoop::commands_held`).
     pub(crate) async fn build(
         &self,
@@ -100,22 +99,8 @@ impl AgentKinds {
             }
             .into());
         };
-        let session_commands = runtime.command_executor().commands();
         let agent_runtime = AgentRuntime::new(runtime, agent, personality);
-        let actor = (registration.factory)(Arc::new(agent_runtime)).await?;
-        for command in actor.commands() {
-            if let Some(session) = session_commands.iter().find(|s| s.collides_with(&command)) {
-                warn!(
-                    "Command /{} of agent '{}' ({}) cannot be told apart from command /{} of the \
-                     session, which hides it: it is not offered in the channel",
-                    command.name,
-                    actor.name(),
-                    actor.id(),
-                    session.name
-                );
-            }
-        }
-        Ok(actor)
+        (registration.factory)(Arc::new(agent_runtime)).await
     }
 }
 

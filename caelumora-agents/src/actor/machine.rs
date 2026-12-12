@@ -505,20 +505,23 @@ impl<'a> AgentMachine<'a> {
 
     /// Takes up a turn that waits, between turns (issue 602): one whose end a cancel or a retry
     /// decided - whether the agent sleeps or not -, which the next move ends as it ends every turn
-    /// whose end is decided (`advance`), or else, awake, one that goes on by itself - settled
-    /// meanwhile, or resumed after a restart (`AgentThreadState::has_work_under_way`) -, which it
-    /// works on again at the step it stands at. Whether it took one up.
+    /// whose end is decided (`advance`), or else one that goes on by itself - settled meanwhile,
+    /// or resumed after a restart (`AgentThreadState::has_work_under_way`) - and may go on as the
+    /// agent stands (`goes_on_in`: asleep, a person's call alone), which it works on again at the
+    /// step it stands at. Whether it took one up.
     fn take_up_waiting(&mut self) -> bool {
         let waiting = self.waiting();
         let state = &*self.state;
+        // Asleep, only a thread whose turn may go on so is taken up (`goes_on_in`).
         let goes_on = |thread: &&ThreadId| {
-            state.thread(**thread).is_some_and(|part| part.has_work_under_way())
+            state.goes_on_in(**thread)
+                && state.thread(**thread).is_some_and(|part| part.has_work_under_way())
         };
         let decided = |thread: &&ThreadId| {
             state.turn(**thread).and_then(TurnState::ending).is_some_and(Ending::is_cut_short)
         };
         let asked = waiting.iter().find(decided).copied();
-        let going_on = || waiting.iter().find(goes_on).copied().filter(|t| state.goes_on_in(*t));
+        let going_on = || waiting.iter().find(goes_on).copied();
         let Some(thread) = asked.or_else(going_on) else { return false };
         self.doing = Doing::between(thread);
         true
@@ -1245,6 +1248,11 @@ impl Machine for AgentMachine<'_> {
         // A person's call whose call was never made - its first step cut off by a stop or a
         // restart - is given up: nothing stands there to run, and the call is not made again.
         if self.under_way().and_then(TurnState::course).is_some_and(Course::is_call_cut_off) {
+            info!(
+                "Agent {} {} gives up its turn: the person's call was cut off before it was made",
+                self.body.id(),
+                self.body.scoped_name()
+            );
             let message = "the call was cut off before it was made".to_string();
             self.give_up(GivenUpReason::Failed { message });
             return self.handled();
@@ -1422,11 +1430,11 @@ mod tests {
     use caelumora_domain::command::CommandOutput;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::course::testing::{in_tools, proposing};
-    use caelumora_domain::course::{Loop, TurnKind};
+    use caelumora_domain::course::TurnKind;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::plan::{Plan, PlanProgress};
-    use caelumora_domain::tool::testing::make_tool_call;
+    use caelumora_domain::tool::testing::{make_ready_call, make_tool_call, make_waiting_call};
     use caelumora_domain::tool::{Access, Accesses, ToolResultStatus};
     use caelumora_domain::work::Work;
     use serde_json::Value;
@@ -2401,7 +2409,7 @@ mod tests {
     fn a_persons_call_cut_off_before_it_was_made_is_given_up_as_it_resumes() {
         for asleep in [false, true] {
             let (body, mut state) = under_way(ActorState::Planning);
-            let course = Course::Call(Loop::default());
+            let course = Course::call();
             let turn = state.turn_mut(ThreadId::default()).expect("begun");
             turn.kind = TurnKind::Answer { course, ending: None };
             assert_eq!(turn.standing(), ActorState::ExecutingTools, "it is being made");
@@ -2415,6 +2423,35 @@ mod tests {
             assert!(machine.state().turns().next().is_none(), "{asleep}: given up");
             assert_eq!(machine.state().asleep, asleep, "it sleeps on as it slept");
         }
+    }
+
+    /// Issue 645: asleep, an agent takes up a person's call that goes on, also where a model's
+    /// turn that goes on too stands in a thread before it - that one waits until it is woken.
+    #[test]
+    fn asleep_it_takes_up_a_persons_call_past_a_models_turn_that_goes_on() {
+        let (body, mut state) = under_way(ActorState::Planning);
+        let there = ThreadId::new();
+        let work = Work::new(Default::default(), None, Default::default(), Default::default());
+        state.begin_turn(there, work);
+        let models = there.min(ThreadId::default());
+        let persons = there.max(ThreadId::default());
+        let call = |made: ToolCallState| {
+            let mut course = Course::call();
+            course.enter_tools(MessageId::new(), vec![made]);
+            TurnKind::Answer { course, ending: None }
+        };
+        state.turn_mut(models).unwrap().kind = in_tools(vec![make_ready_call("run")]);
+        state.turn_mut(persons).unwrap().kind = call(make_waiting_call("ask"));
+        state.asleep = true;
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        assert_eq!(kinds(&machine.advance()), ["tell []", "wait"], "the call waits, asleep");
+        machine.state().turn_mut(persons).unwrap().kind = call(make_ready_call("ask"));
+        machine.advance();
+        let taken = machine.under_way().map(|turn| turn.work.turn_id);
+        assert_eq!(taken, control.turn_under_way(persons), "the person's call is taken up");
+        assert_eq!(control.standing(), ActorState::Sleeping, "and the agent sleeps on");
     }
 
     /// A turn whose answer is done and that a turn-end tool asked to land asleep has the agent

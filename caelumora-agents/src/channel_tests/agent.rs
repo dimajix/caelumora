@@ -19,7 +19,7 @@ use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
-use caelumora_domain::course::{ToolStep, MAX_MODEL_CALLS};
+use caelumora_domain::course::{Course, ToolStep, MAX_MODEL_CALLS};
 use caelumora_domain::history::{HistoryEntry, Reader, Takes, EVERY_POSITION};
 use caelumora_domain::inquiry::InquiryId;
 use caelumora_domain::inquiry::{Asked, Inquiry, InquiryReply};
@@ -4475,7 +4475,8 @@ async fn an_activity_cut_short_by_a_stop_is_carried_out_again_as_the_turn_resume
         stored
             .turn(ThreadId::line(channel.id()))
             .and_then(TurnState::course)
-            .is_some_and(|course| !course.running_loop().tried("hanging")),
+            .and_then(Course::running_loop)
+            .is_some_and(|running| !running.tried("hanging")),
         "not tried, since it was not done"
     );
 

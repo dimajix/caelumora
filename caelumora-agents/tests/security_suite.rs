@@ -1936,7 +1936,8 @@ fn sleeping(decision: RuleDecision, reach: Reach) -> ApprovalRule {
 /// is decided by the rules and its tool, as before. A rule of a place that denies it holds for
 /// every invoker, and one that asks asks bob explicitly. Who invoked a call is not the agent side's
 /// word: a call said to be a person's is admitted only for the request the channel's door admitted
-/// of them, which the work answers, once - else it is forbidden.
+/// of them, which the work answers, with the arguments read of their line, once - else it is
+/// forbidden.
 #[tokio::test]
 async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent() {
     use caelumora_api::runtime::CallPermit;
@@ -1976,6 +1977,19 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
 
     let forged = work.admit_tool_call(&call(Invoker::Person(alice))).await;
     assert_eq!(forged, CallPermit::Forbidden, "no request of hers: not hers");
+    main.admit_invocation(
+        request,
+        alice,
+        ActorId::Agent(helper),
+        sleep.clone(),
+        serde_json::json!({ "seconds": 0 }),
+    );
+    let other = ToolCall {
+        invoker: Invoker::Person(alice),
+        ..ToolCall::new(None, "sleep", serde_json::json!({ "seconds": 5 }))
+    };
+    let changed = work.admit_tool_call(&other).await;
+    assert_eq!(changed, CallPermit::Forbidden, "not what her line gives: not hers");
     let agreed = admitted(Invoker::Person(alice)).await;
     assert!(
         matches!(

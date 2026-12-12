@@ -19,12 +19,12 @@ const ADMITTED_INVOCATIONS: usize = 256;
 /// event of the request, who asked, of which agent, the operation, and the arguments its
 /// parameters read of the person's line (`read_arguments`).
 #[derive(Debug)]
-pub(crate) struct AdmittedInvocation {
-    pub(crate) request: EventId,
-    pub(crate) by: UserId,
-    pub(crate) agent: ActorId,
-    pub(crate) operation: OperationDescription,
-    pub(crate) arguments: Value,
+pub(super) struct AdmittedInvocation {
+    pub(super) request: EventId,
+    pub(super) by: UserId,
+    pub(super) agent: ActorId,
+    pub(super) operation: OperationDescription,
+    pub(super) arguments: Value,
 }
 
 impl AdmittedInvocation {

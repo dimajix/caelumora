@@ -479,6 +479,13 @@ impl TakenIn {
         threads.into_iter().any(|thread| waiting.contains(&thread))
     }
 
+    /// Whether its request to respond and that of `next` are of different threads: no one turn
+    /// answers both (`then`).
+    fn answers_apart_from(&self, next: &TakenIn) -> bool {
+        let thread = |taken: &TakenIn| taken.request.as_ref().map(|r| r.context.thread_id);
+        matches!((thread(self), thread(next)), (Some(own), Some(theirs)) if own != theirs)
+    }
+
     /// This batch followed by `next`, taken in after the command that ended
     /// this one was carried out: the later request to respond, the requests
     /// to answer again of both in order, and the command that ended `next`.
@@ -496,7 +503,8 @@ impl TakenIn {
 /// agent's machine. Where a person's call waits for a person in the thread of a rest, the rest
 /// waits with it, as everything there does (`Intake::take_in`), and what comes meanwhile is taken
 /// in apart - a command in it holding its own rest beside, in order, so that nothing taken from
-/// the inbox is lost.
+/// the inbox is lost. A rest whose request is in another thread than that of what follows it is
+/// taken in apart too: one turn answers one request.
 #[derive(Default)]
 pub(super) struct Batch(Vec<TakenIn>);
 
@@ -522,12 +530,22 @@ impl Batch {
 
     /// What to handle of `taken`, after the rests held that may be taken in now (`is_ready`), in
     /// their order: the command that ends it, the rest held once more, or the whole batch. Those
-    /// that wait in a thread of `waiting` stay held.
+    /// that wait in a thread of `waiting` stay held, as does one whose request to respond is in
+    /// another thread than the request of what follows it: one turn answers one request
+    /// (`TakenIn::then`), and it is taken in next, apart.
     pub(super) fn take(&mut self, taken: TakenIn, waiting: &BTreeSet<ThreadId>) -> Taking {
         let (ready, waits): (Vec<_>, Vec<_>) =
             mem::take(&mut self.0).into_iter().partition(|held| !held.waits(waiting));
-        self.0 = waits;
-        let mut taken = ready.into_iter().rev().fold(taken, |later, held| held.then(later));
+        let mut taken = taken;
+        let mut apart = Vec::new();
+        for held in ready.into_iter().rev() {
+            if held.answers_apart_from(&taken) {
+                apart.push(held);
+            } else {
+                taken = held.then(taken);
+            }
+        }
+        self.0 = apart.into_iter().rev().chain(waits).collect();
         match taken.command.take() {
             Some(command) => {
                 self.0.push(taken);
@@ -1480,5 +1498,38 @@ mod tests {
             panic!("a command where the batch was expected")
         };
         assert_eq!(rest.request.as_ref().map(thread_of), Some(there), "taken once the call ended");
+    }
+
+    /// A rest whose request is in another thread than the request of the batch taken in after it
+    /// is not folded into it - one turn would answer one of them -, but taken in next, apart.
+    #[test]
+    fn a_rest_is_not_folded_into_a_request_of_another_thread() {
+        let mut batch = Batch::default();
+        let (there, elsewhere) = (ThreadId::new(), ThreadId::new());
+        let asked = |thread: ThreadId| {
+            let context = EventContext { thread_id: thread, ..EventContext::default() };
+            let event = ActorEvent::ResponseRequested { reason: RequestReason::default() };
+            Some(Envelope::new(context, event))
+        };
+        let commanded = ActorEvent::CommandRequested {
+            command: "note".to_string(),
+            args: String::new(),
+            agent: ActorId::None,
+        };
+        let ended = TakenIn {
+            request: asked(there),
+            command: Some(Envelope::new(EventContext::default(), commanded)),
+            ..TakenIn::default()
+        };
+        let none = BTreeSet::new();
+        assert!(matches!(batch.take(ended, &none), Taking::Command(_)));
+        let next = TakenIn { request: asked(elsewhere), ..TakenIn::default() };
+        let thread_of = |taken: &TakenIn| taken.request.as_ref().map(|r| r.context.thread_id);
+        let Taking::Whole(first) = batch.take(next, &none) else { panic!("no command") };
+        assert_eq!(thread_of(&first), Some(elsewhere), "the batch, alone");
+        assert!(batch.is_ready(&none), "the rest held apart");
+        let Taking::Whole(rest) = batch.take(TakenIn::default(), &none) else { panic!("none") };
+        assert_eq!(thread_of(&rest), Some(there), "taken in next, its request answered");
+        assert!(!batch.is_held());
     }
 }

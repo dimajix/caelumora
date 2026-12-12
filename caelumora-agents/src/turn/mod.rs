@@ -278,17 +278,17 @@ impl<'a> TurnUnderWay<'a> {
     /// of the step of its plan under way, each with its own limit of model calls (issue 412).
     ///
     /// # Errors
-    /// As `course`.
+    /// As `course`, and for a person's call, which runs no loop.
     pub(crate) fn running_loop(&self) -> Result<&Loop> {
-        Ok(self.course()?.running_loop())
+        self.course()?.running_loop().context("a person's call runs no loop")
     }
 
     /// The loop of the turn's course that runs now, to move it on.
     ///
     /// # Errors
-    /// As `course`.
+    /// As `running_loop`.
     pub(crate) fn running_loop_mut(&mut self) -> Result<&mut Loop> {
-        Ok(self.course_mut()?.running_loop_mut())
+        self.course_mut()?.running_loop_mut().context("a person's call runs no loop")
     }
 
     /// Records that the turn read `reference` (issue 17): it is recorded with every message the

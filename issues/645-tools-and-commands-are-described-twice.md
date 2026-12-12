@@ -556,3 +556,20 @@ sends a command today, so nothing differs yet.
   anyone else's call waits there, as a model's call that requires approval does (issue 610) - a
   test holds both. Behaviour change: an answer to an approval from a sender who is no person is
   refused. No stored data breaks.
+- **2026-12-13** — What the review of the fix of 5a found. A person's call is a course of its own
+  (`Course::Call { step }`, `CallStep::{Making, Tools, Made}`): it runs no loop, so that no model
+  step can be taken for it (`Course::running_loop` is `None` for it), and a call still being made
+  as its turn goes on is exactly one cut off (`is_call_cut_off`) - one collected is made. Where a
+  turn stands is each step's own (`Loop`, `CallStep`, `ToolStep::standing`). Asleep, the agent
+  takes up a person's call that goes on also where a model's turn that goes on stands in a thread
+  before it (`take_up_waiting` asks `goes_on_in` first); before, that call waited until the agent
+  was woken. A rest of a batch whose request to respond is in another thread than that of what
+  follows it is no longer folded into it, which dropped one of the two requests: it is taken in
+  next, apart (`Batch::take`). A cut-off call is logged as it is given up. A command of an agent
+  that a session command hides is no longer warned of as the actor is built: `told_apart` is the
+  one place, logging as it leaves an operation out. The replay of the history admits again only
+  the requests asked of the agent it is read for. The suite holds that a person's call with other
+  arguments than their line gives is forbidden; AGENT-STATES describes call turns (`T43` to
+  `T45`). Behaviour changes: as above. Stored data that breaks: the state of an agent holding a
+  person's call turn stored before its tool step (stored as `call_model`) no longer loads; one
+  stored in its tool step loads as before.

@@ -1,7 +1,7 @@
 //! What kind of turn an agent's turn is and how it goes (`TurnKind`): a command, or an answer
-//! with its course (`Course`, issue 668) - the plain loop of model calls and tools, or a plan
-//! worked through step by step, each holding its own part of the turn's stored state - and how it
-//! ends once that is decided (`Ending`).
+//! with its course (`Course`, issue 668) - the plain loop of model calls and tools, a plan worked
+//! through step by step, each holding its own part of the turn's stored state, or a person's call
+//! (`CallStep`, issue 645) - and how it ends once that is decided (`Ending`).
 //!
 //! A loop stands at the step that comes next and goes on by transitions of its own (`Loop`, issue
 //! 688), the calls of its tool step by theirs (`ToolStep`, issue 687), and the course by its own as
@@ -11,13 +11,16 @@
 //! them in. It is kept with the turn, so that a turn resumes where it stood after a restart (issue
 //! 85).
 
+mod call;
 mod tool_step;
 mod turn_loop;
 
+pub use call::CallStep;
 pub use tool_step::{AfterStep, ToolStep, TurnEnd, Unrun, UnrunResults};
 pub use turn_loop::{Loop, LoopStep, MAX_MODEL_CALLS};
 
 use crate::actor::ActorState;
+use crate::message::MessageId;
 use crate::plan::{Plan, PlanProgress};
 use crate::prompt_catalogue::PromptError;
 use crate::tool::ToolCallState;
@@ -95,9 +98,8 @@ pub enum Course {
     /// (`inner`), so that each may call the model as often as a turn (issue 412).
     Plan { plan: Plan, at: PlanProgress, inner: Loop },
     /// A person's call of one of the agent's operations (issue 645): one tool step holding the
-    /// call, run as a model's calls are (`inner`), and then the turn's end - its model is never
-    /// asked.
-    Call(Loop),
+    /// call, run as a model's calls are, and then the turn's end - its model is never asked.
+    Call { step: CallStep },
 }
 
 /// What happened in a course as it went on (issue 688), in order, for its turn to place and tell:
@@ -129,31 +131,39 @@ impl Default for Course {
 }
 
 impl Course {
-    /// The loop that runs now: the plain loop, or that of the plan's step or final answer.
-    pub fn running_loop(&self) -> &Loop {
+    /// The course of a person's call, being made.
+    pub fn call() -> Self {
+        Course::Call { step: CallStep::Making }
+    }
+
+    /// The loop that runs now: the plain loop, or that of the plan's step or final answer; `None`
+    /// for a person's call, which runs no loop.
+    pub fn running_loop(&self) -> Option<&Loop> {
         match self {
-            Course::Loop(inner) | Course::Plan { inner, .. } | Course::Call(inner) => inner,
+            Course::Loop(inner) | Course::Plan { inner, .. } => Some(inner),
+            Course::Call { .. } => None,
         }
     }
 
     /// The loop that runs now, to change.
-    pub fn running_loop_mut(&mut self) -> &mut Loop {
+    pub fn running_loop_mut(&mut self) -> Option<&mut Loop> {
         match self {
-            Course::Loop(inner) | Course::Plan { inner, .. } | Course::Call(inner) => inner,
+            Course::Loop(inner) | Course::Plan { inner, .. } => Some(inner),
+            Course::Call { .. } => None,
         }
     }
 
     /// Whether it is a person's call (`Call`): no model is asked, and the turn ends with its one
     /// tool step.
     pub fn is_call(&self) -> bool {
-        matches!(self, Course::Call(_))
+        matches!(self, Course::Call { .. })
     }
 
-    /// Whether it is a person's call whose call was never made: its first step, which makes it
-    /// (issue 645), was cut off - by a stop, or a restart - before it brought the call's tool step.
-    /// Its turn is given up as it is found so: the call is not made again.
+    /// Whether it is a person's call still being made (`CallStep::Making`): as its turn goes on,
+    /// the step that makes it was cut off - by a stop, or a restart - before it brought the call's
+    /// tool step. Its turn is given up as it is found so: the call is not made again.
     pub fn is_call_cut_off(&self) -> bool {
-        matches!(self, Course::Call(inner) if inner.tool_step().is_none())
+        matches!(self, Course::Call { step: CallStep::Making })
     }
 
     /// Whether what the turn says now is internal: a step of a plan, not its final answer - kept
@@ -165,19 +175,51 @@ impl Course {
     /// The plan in play and where it stands, if any.
     pub fn plan(&self) -> Option<(&Plan, PlanProgress)> {
         match self {
-            Course::Loop(_) | Course::Call(_) => None,
+            Course::Loop(_) | Course::Call { .. } => None,
             Course::Plan { plan, at, .. } => Some((plan, *at)),
         }
     }
 
-    /// The tool step its loop stands in, if it does.
+    /// The tool step it stands in, if it does: its loop's, or its call's.
     pub fn tool_step(&self) -> Option<&ToolStep> {
-        self.running_loop().tool_step()
+        match self {
+            Course::Loop(inner) | Course::Plan { inner, .. } => inner.tool_step(),
+            Course::Call { step } => step.tool_step(),
+        }
     }
 
-    /// The tool step its loop stands in, if it does, to change.
+    /// The tool step it stands in, if it does, to change.
     pub fn tool_step_mut(&mut self) -> Option<&mut ToolStep> {
-        self.running_loop_mut().tool_step_mut()
+        match self {
+            Course::Loop(inner) | Course::Plan { inner, .. } => inner.tool_step_mut(),
+            Course::Call { step } => step.tool_step_mut(),
+        }
+    }
+
+    /// Stands in a tool step of `calls`, which the message `message` carries: those of the model's
+    /// last answer, or a person's call being made. Without calls it stands where it stood.
+    pub fn enter_tools(&mut self, message: MessageId, calls: Vec<ToolCallState>) {
+        match self {
+            Course::Loop(inner) | Course::Plan { inner, .. } => inner.enter_tools(message, calls),
+            Course::Call { step } => step.enter_tools(message, calls),
+        }
+    }
+
+    /// Takes its tool step out once every call has its result: its loop asks the model next, a
+    /// call is made. `None`, and nothing changed, while a call has none yet, and in another step.
+    pub fn take_tools(&mut self) -> Option<ToolStep> {
+        match self {
+            Course::Loop(inner) | Course::Plan { inner, .. } => inner.take_tools(),
+            Course::Call { step } => step.take_tools(),
+        }
+    }
+
+    /// Where its turn stands: the step of its loop, or of its call.
+    pub fn standing(&self) -> ActorState {
+        match self {
+            Course::Loop(inner) | Course::Plan { inner, .. } => inner.standing(),
+            Course::Call { step } => step.standing(),
+        }
     }
 
     /// The model answered without calls: the plain loop's answer, or the plan's final answer,
@@ -264,7 +306,7 @@ impl Course {
     ) -> Result<Option<CourseEvent>, PromptError> {
         match self {
             // No call a person may invoke steers a course (`collected`).
-            Course::Call(_) => Ok(None),
+            Course::Call { .. } => Ok(None),
             Course::Loop(_) => {
                 let (event, at) = going_on(&proposed, 0, instruct)?;
                 *self = Course::Plan { plan: proposed, at, inner: Loop::default() };
@@ -339,13 +381,7 @@ impl TurnKind {
     pub fn standing(&self) -> ActorState {
         match self {
             TurnKind::Command { .. } => ActorState::CarryingOutCommand,
-            TurnKind::Answer { course, .. } => match &course.running_loop().step {
-                // A person's call asks no model: before its tool step it is being made.
-                LoopStep::CallModel if course.is_call() => ActorState::ExecutingTools,
-                LoopStep::CallModel => ActorState::Planning,
-                LoopStep::Tools(step) if step.waits() => ActorState::WaitingForUser,
-                LoopStep::Tools(_) => ActorState::ExecutingTools,
-            },
+            TurnKind::Answer { course, .. } => course.standing(),
         }
     }
 }
@@ -426,10 +462,14 @@ mod tests {
     /// whatever its calls ask of the course: it never adopts a plan.
     #[test]
     fn a_persons_call_asks_no_model_and_ends_with_its_step() {
-        let mut course = Course::Call(Loop::default());
+        let mut course = Course::call();
         let kind = TurnKind::Answer { course: course.clone(), ending: None };
         assert_eq!(kind.standing(), ActorState::ExecutingTools);
         assert!(course.is_call_cut_off(), "no call made");
+        course.enter_tools(MessageId::new(), vec![make_finished_call("ran")]);
+        assert!(!course.is_call_cut_off() && course.running_loop().is_none(), "made, no loop");
+        assert!(course.take_tools().is_some());
+        assert!(!course.is_call_cut_off(), "collected, it was made");
         let asked =
             [proposing(&["first"]), asking("bye", Some(Steering::End { then: Landing::Asleep }))];
         let events = course.collected(&asked, instruct).unwrap();
@@ -470,6 +510,11 @@ mod tests {
     /// Where the plan of `course` stands, if it has one.
     fn at(course: &Course) -> Option<PlanProgress> {
         course.plan().map(|(_, at)| at)
+    }
+
+    /// The loop of `course` that runs now; it answers by a model.
+    fn running(course: &Course) -> &Loop {
+        course.running_loop().expect("a loop")
     }
 
     #[test]
@@ -535,7 +580,7 @@ mod tests {
     #[test]
     fn each_step_of_a_plan_and_its_final_answer_runs_a_loop_of_its_own() {
         let use_up = |course: &mut Course| {
-            let inner = course.running_loop_mut();
+            let inner = course.running_loop_mut().expect("a loop");
             while inner.may_call_model() {
                 inner.count_model_call();
             }
@@ -544,16 +589,16 @@ mod tests {
         let mut course = Course::default();
         use_up(&mut course);
         course.collected(&[proposing(&["first", "second"])], instruct).unwrap();
-        assert!(course.running_loop().may_call_model(), "the first step calls on its own");
+        assert!(running(&course).may_call_model(), "the first step calls on its own");
         use_up(&mut course);
         course.answered(instruct).unwrap();
-        let second = course.running_loop();
+        let second = running(&course);
         assert!(second.may_call_model(), "so does the second");
         assert!(!second.tried("compaction"), "and its activities may be tried again");
         use_up(&mut course);
         course.answered(instruct).unwrap();
         assert_eq!(at(&course), Some(PlanProgress::Finalizing));
-        assert!(course.running_loop().may_call_model(), "and the final answer");
+        assert!(running(&course).may_call_model(), "and the final answer");
     }
 
     /// Issue 668: the course takes what the calls asked of it, never what they are named - a call
@@ -612,13 +657,13 @@ mod tests {
     fn an_empty_plan_proposed_while_finalizing_finalizes_again() {
         let mut course = Course::default();
         course.collected(&[proposing(&[])], instruct).unwrap();
-        course.running_loop_mut().count_model_call();
+        course.running_loop_mut().expect("a loop").count_model_call();
         let events = course.collected(&[proposing(&[])], instruct).unwrap();
         let finalizing = CourseEvent::Finalizing { instruction: "Finalizing of 0".to_string() };
         assert_eq!(events, [finalizing]);
         assert_eq!(at(&course), Some(PlanProgress::Finalizing));
-        (1..MAX_MODEL_CALLS).for_each(|_| course.running_loop_mut().count_model_call());
-        assert!(course.running_loop().may_call_model(), "with a loop of its own");
+        (1..MAX_MODEL_CALLS).for_each(|_| course.running_loop_mut().unwrap().count_model_call());
+        assert!(running(&course).may_call_model(), "with a loop of its own");
     }
 
     /// Issue 688: a plan is worded before the course changes - a plan adopted, steps added to one
@@ -643,7 +688,7 @@ mod tests {
     #[test]
     fn the_steps_planned_count_the_plan_in_play_and_what_the_step_proposes() {
         let in_step = |course: &mut Course, calls: Vec<ToolCallState>| {
-            course.running_loop_mut().enter_tools(MessageId::new(), calls);
+            course.enter_tools(MessageId::new(), calls);
         };
         let mut course = Course::default();
         assert_eq!(course.planned_steps(), None, "no plan");

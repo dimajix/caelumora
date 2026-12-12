@@ -22,8 +22,8 @@
 //!
 //! Who invoked a call is the agent side's word, which the kernel does not take for a person: a
 //! call said to be a person's is admitted only as the one the request answered by its work stands
-//! for, which the channel's door admitted of them (`ChannelLoop::take_invocation`) - else it is
-//! forbidden.
+//! for, which the channel's door admitted of them, with the arguments read of their line
+//! (`ChannelLoop::take_invocation`) - else it is forbidden.
 
 use super::ParticipantRuntime;
 use caelumora_api::runtime::CallPermit;
@@ -95,7 +95,8 @@ impl CallPolicy {
     }
 
     /// Whether `call` is one `person` was admitted to invoke of the agent, by the request the work
-    /// answers (`ChannelLoop::take_invocation`): not where the channel does not run.
+    /// answers, with the arguments read of their line (`ChannelLoop::take_invocation`): not where
+    /// the channel does not run.
     fn invoked_by(&self, person: UserId, call: &ToolCall) -> bool {
         let Some(running) = self.participant.channel_loop() else { return false };
         let agent = self.participant.actor;

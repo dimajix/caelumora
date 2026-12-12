@@ -5,6 +5,7 @@
 //! it once every call has its result.
 
 use super::ToolStep;
+use crate::actor::ActorState;
 use crate::message::MessageId;
 use crate::tool::ToolCallState;
 use serde::{Deserialize, Serialize};
@@ -101,6 +102,14 @@ impl Loop {
         match &mut self.step {
             LoopStep::Tools(step) => Some(step),
             LoopStep::CallModel => None,
+        }
+    }
+
+    /// Where its turn stands: planning before its model is asked, else in its tool step.
+    pub fn standing(&self) -> ActorState {
+        match &self.step {
+            LoopStep::CallModel => ActorState::Planning,
+            LoopStep::Tools(step) => step.standing(),
         }
     }
 }

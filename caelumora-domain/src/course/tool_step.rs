@@ -8,7 +8,7 @@
 //! hands it in. Whether a call may run at all, and whether a person is asked, is decided as the
 //! agent admits it (`ToolExecutor::admit`), which gives the step each call in the status admitted.
 
-use crate::actor::{ActorEvent, ActorId};
+use crate::actor::{ActorEvent, ActorId, ActorState};
 use crate::approval::{ApprovalDecision, ApprovalStatus};
 use crate::confidentiality::Classification;
 use crate::context::KnowledgeRef;
@@ -389,6 +389,15 @@ impl ToolStep {
             )
         };
         !runs && self.runnable().next().is_none() && self.calls.iter().any(asks)
+    }
+
+    /// Where its turn stands while it is the step: waiting for a person (`waits`), or executing.
+    pub fn standing(&self) -> ActorState {
+        if self.waits() {
+            ActorState::WaitingForUser
+        } else {
+            ActorState::ExecutingTools
+        }
     }
 }
 

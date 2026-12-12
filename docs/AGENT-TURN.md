@@ -474,18 +474,20 @@ in what follows it with the rest of the batch (`Next::TakeIn`). See
 
 A call turn carries out a person's call of one of the agent's operations - a tool a person may
 invoke (`Invokers`) - rather than answering (issue 645, `AgentChannelState::begin_call_turn`): its
-course is the call (`Course::Call`), one tool step and then its end, without a model call. Begun as
+course is the call (`Course::Call`, `CallStep`): being made, its one tool step, and made, which
+ends it, without a model call, which no step of it can be taken for. Begun as
 every turn is (`ResponseStarted`), its first step makes the call of what the person's line asks for,
 marked as theirs (`Invoker::Person`), and admits it as every call is (`Step::Invoke`,
 `ToolExecutor::invoked`) - as the call turn is offered what the person may invoke there, which it
 keeps as a model's turn keeps its tools, so that the call finds the tool of the set it was offered
 in also as it runs (`StepEnd::Invoked`); the agent says it, its message carrying the call, and the
 step runs as a model's tool step does - waiting for an approval or for answers, classifying and
-withholding its result -, and the turn ends with it, taken over and stored as every turn; before its
-tool step it stands at `ExecutingTools`, never at `Planning`. It answers nobody's request to
+withholding its result -, and the turn ends with it, taken over and stored as every turn; being
+made, and made, it stands at `ExecutingTools`, never at `Planning`. It answers nobody's request to
 respond, and a cancel ends it as any turn. A sleeping agent carries it out asleep and stays
-`Sleeping`, also after a restart (`AgentChannelState::resumes_in`). One whose first step was cut
-off - by a stop or a restart - before it brought the call is given up as it is found so
+`Sleeping`, also after a restart, taking it up past a model's turn that waits for the agent to wake
+(`AgentChannelState::goes_on_in`). One still being made as it goes on - its first step cut off by a
+stop or a restart before it brought the call - is given up as it is found so
 (`Course::is_call_cut_off`): the call is not made again. It begins where the request came in what
 is taken in, as a command turn does; what came before it in its thread waits with it while it
 waits for a person (`Batch`). A model is given what a call turn did in words, never as its own
