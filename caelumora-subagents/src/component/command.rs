@@ -14,10 +14,9 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
@@ -43,10 +42,10 @@ impl SubagentCommand {
             name: CommandName::fixed(SUBAGENT_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Has the agent start a sub-agent of a personality on a brief: it works on it apart, in a thread of its own, and gives back to the agent what came of it.".to_string(),
-            parameters: vec![
-                CommandParameter::required("personality").of_kind(ParameterKind::Personality),
-                CommandParameter::required("brief"),
-            ],
+            parameters: Parameters::new([
+                Parameter::required("personality").of_kind(ParameterKind::Personality),
+                Parameter::required("brief"),
+            ]),
             // Like approving its calls: whoever answers for the agent decides what it starts.
             owners_only: true,
         };

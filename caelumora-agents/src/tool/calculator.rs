@@ -10,9 +10,10 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Accesses, ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{Accesses, ToolDescription, ToolVisibility};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -73,10 +74,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             ToolDescription {
                 name: CALCULATE_TOOL_NAME.to_string(),
                 description: String::new(),
-                parameters: ToolParameters::object(
-                    vec![("expression", ToolParameters::string())],
-                    vec!["expression"],
-                ),
+                parameters: Parameters::new([Parameter::required("expression")]),
                 requires_approval: false,
                 visibility: ToolVisibility::SHOWN,
                 classification: None,

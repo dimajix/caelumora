@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
 
 const LIST_COMMAND_NAME: &str = "agent list";
@@ -24,7 +25,7 @@ impl ListCommand {
             description:
                 "Lists the agents of this session: those taking part, and those made here."
                     .to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         })
     }

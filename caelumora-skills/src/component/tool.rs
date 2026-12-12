@@ -27,11 +27,12 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::PromptError;
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -82,7 +83,7 @@ pub(super) fn tools(
         Arc::new(ListSkillsTool {
             description: tool(
                 LIST_SKILLS_TOOL_NAME,
-                ToolParameters::none(),
+                Parameters::default(),
                 false,
                 SKILL_LIST_PRESENTATION,
             )?,
@@ -90,7 +91,7 @@ pub(super) fn tools(
         Arc::new(LoadSkillTool {
             description: tool(
                 LOAD_SKILL_TOOL_NAME,
-                ToolParameters::object([("name", ToolParameters::string())], ["name"]),
+                Parameters::new([Parameter::required("name")]),
                 false,
                 SKILL_PRESENTATION,
             )?,
@@ -99,15 +100,12 @@ pub(super) fn tools(
         Arc::new(CreateSkillTool {
             description: tool(
                 CREATE_SKILL_TOOL_NAME,
-                ToolParameters::object(
-                    [
-                        ("name", ToolParameters::string()),
-                        ("description", ToolParameters::string()),
-                        ("body", ToolParameters::string()),
-                        ("scope", ToolParameters::string()),
-                    ],
-                    ["name", "description", "body", "scope"],
-                ),
+                Parameters::new([
+                    Parameter::required("name"),
+                    Parameter::required("description"),
+                    Parameter::required("body"),
+                    Parameter::required("scope"),
+                ]),
                 writes,
                 SKILL_PRESENTATION,
             )?,
@@ -115,14 +113,11 @@ pub(super) fn tools(
         Arc::new(UpdateSkillTool {
             description: tool(
                 UPDATE_SKILL_TOOL_NAME,
-                ToolParameters::object(
-                    [
-                        ("name", ToolParameters::string()),
-                        ("description", ToolParameters::string()),
-                        ("body", ToolParameters::string()),
-                    ],
-                    ["name"],
-                ),
+                Parameters::new([
+                    Parameter::required("name"),
+                    Parameter::optional("description"),
+                    Parameter::optional("body"),
+                ]),
                 writes,
                 SKILL_PRESENTATION,
             )?,

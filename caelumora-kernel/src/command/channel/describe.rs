@@ -3,9 +3,8 @@
 use crate::command::{ChannelCommand, CommandContext};
 use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandResult};
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 
 const DESCRIBE_COMMAND_NAME: &str = "channel describe";
@@ -21,7 +20,9 @@ impl DescribeCommand {
             name: CommandName::fixed(DESCRIBE_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Describes this channel, or the one of this session named.".to_string(),
-            parameters: vec![CommandParameter::optional("channel").of_kind(ParameterKind::Channel)],
+            parameters: Parameters::new([
+                Parameter::optional("channel").of_kind(ParameterKind::Channel)
+            ]),
             owners_only: false,
         })
     }

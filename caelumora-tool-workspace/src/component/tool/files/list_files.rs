@@ -9,10 +9,11 @@ use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::FileEntry;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
+use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::tool::{Accesses, ToolDescription};
-use caelumora_domain::tool::{ToolParameters, ToolPresentation};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -47,8 +48,7 @@ impl ListFilesTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
-        let parameters =
-            ToolParameters::object([("path", ToolParameters::string())], Vec::<&str>::new());
+        let parameters = Parameters::new([Parameter::optional("path")]);
         Ok(Self {
             description: tool(
                 prompts,

@@ -8,9 +8,8 @@ use crate::session::SessionError;
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
 use caelumora_api::command::{Command, CommandError, CommandResult};
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::store::StoreError;
 use caelumora_domain::value::command_name::CommandName;
 
@@ -27,7 +26,9 @@ impl JoinCommand {
             name: CommandName::fixed(JOIN_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Joins the channel of this session named, if you may join it.".to_string(),
-            parameters: vec![CommandParameter::required("channel").of_kind(ParameterKind::Channel)],
+            parameters: Parameters::new([
+                Parameter::required("channel").of_kind(ParameterKind::Channel)
+            ]),
             owners_only: false,
         })
     }

@@ -463,6 +463,7 @@ impl ApprovalRule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operation::{Parameter, Parameters};
     use crate::tool::testing::{make_tool_call, make_tool_description};
     use crate::tool::ToolParameters;
     use chrono::Duration;
@@ -478,7 +479,7 @@ mod tests {
     }
 
     /// The tool `name`, with the parameters `parameters`.
-    fn tool(name: &str, parameters: ToolParameters) -> ToolDescription {
+    fn tool(name: &str, parameters: Parameters) -> ToolDescription {
         ToolDescription { parameters, ..make_tool_description(name) }
     }
 
@@ -854,13 +855,10 @@ mod tests {
 
     #[test]
     fn a_command_line_proposes_the_rule_for_the_commands_beginning_as_it_begins() {
-        let parameters = ToolParameters::object(
-            [
-                ("command", ToolParameters::shell().described("a line")),
-                ("cwd", ToolParameters::string().described("where")),
-            ],
-            ["command"],
-        );
+        let parameters = Parameters::new([
+            Parameter::required("command").taking(ToolParameters::shell().described("a line")),
+            Parameter::optional("cwd").described("where"),
+        ]);
         let running =
             |command: &str| call("run_command", json!({ "command": command, "cwd": "main" }));
         let run_command = tool("run_command", parameters);
@@ -897,10 +895,7 @@ mod tests {
                 "{line}: that line alone"
             );
         }
-        let plain = ToolParameters::object(
-            [("command", ToolParameters::string().described("plain"))],
-            ["command"],
-        );
+        let plain = Parameters::new([Parameter::required("command").described("plain")]);
         assert_eq!(
             ToolMatcher::proposed(&tool("run_command", plain), &running("ls").arguments),
             exactly(&running("ls")),

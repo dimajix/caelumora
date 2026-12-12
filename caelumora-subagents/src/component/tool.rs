@@ -15,9 +15,10 @@ use caelumora_agents::tool::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
 use caelumora_domain::value::name::Name;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -94,7 +95,7 @@ async fn writer(turn: &Turn<'_>) -> ToolResult<Arc<dyn SubAgentWriter>> {
 /// texts from `prompts`, rendered with `values`.
 fn tool(
     prompts: &PromptTexts,
-    (name, parameters): (&str, ToolParameters),
+    (name, parameters): (&str, Parameters),
     requires_approval: bool,
     values: impl Serialize,
 ) -> Result<ToolDescription, PromptError> {
@@ -133,11 +134,8 @@ impl StartSubagentTool {
         personalities: Vec<Name>,
         requires_approval: bool,
     ) -> Result<Self, PromptError> {
-        let string = ToolParameters::string;
-        let parameters = ToolParameters::object(
-            [("personality", string()), ("brief", string())],
-            ["personality", "brief"],
-        );
+        let parameters =
+            Parameters::new([Parameter::required("personality"), Parameter::required("brief")]);
         let names: Vec<String> = personalities.iter().map(Name::to_string).collect();
         let values = context! { personalities => names, ask => ASK_SUBAGENT, end => END_SUBAGENT };
         let description = tool(prompts, (START_SUBAGENT, parameters), requires_approval, values)?;
@@ -199,9 +197,8 @@ impl AskSubagentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let string = ToolParameters::string;
         let parameters =
-            ToolParameters::object([("thread", string()), ("text", string())], ["thread", "text"]);
+            Parameters::new([Parameter::required("thread"), Parameter::required("text")]);
         let values = context! { start => START_SUBAGENT };
         let description = tool(prompts, (ASK_SUBAGENT, parameters), false, values)?;
         let asked = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "asked", ())?;
@@ -247,7 +244,7 @@ impl EndSubagentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object([("thread", ToolParameters::string())], ["thread"]);
+        let parameters = Parameters::new([Parameter::required("thread")]);
         let values = context! { start => START_SUBAGENT };
         let description = tool(prompts, (END_SUBAGENT, parameters), false, values)?;
         let ended = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "ended", ())?;

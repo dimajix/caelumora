@@ -21,11 +21,12 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
 use caelumora_api::workspace::files::WorkspacePath;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
 use caelumora_domain::value::name::ScopedName;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -62,14 +63,14 @@ impl PublishArtifactTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
-        let string = ToolParameters::string;
         let tool = ToolDescription {
             name: PUBLISH_ARTIFACT.to_string(),
             description: String::new(),
-            parameters: ToolParameters::object(
-                [("path", string()), ("name", string()), ("description", string())],
-                ["path"],
-            ),
+            parameters: Parameters::new([
+                Parameter::required("path"),
+                Parameter::optional("name"),
+                Parameter::optional("description"),
+            ]),
             requires_approval,
             visibility: ToolVisibility::SHOWN,
             classification: None,

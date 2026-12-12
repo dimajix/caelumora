@@ -33,7 +33,7 @@ The UI shows what the server says and repeats no rule of its own:
     an action only where it is set, and never works it out itself.
 *   **Only rules of what is typed are mirrored.** Whether a line is a command (`command.ts`,
     mirroring `caelumora_domain::command::parse_input`), how a command's parameters are written
-    (`usageOf`, mirroring `CommandDescription::usage`, issue 583) and how a participant's handle
+    (`usageOf`, mirroring `Parameters::usage`, issue 583) and how a participant's handle
     is derived (`mention.ts`, mirroring `caelumora_domain::mention`) are repeated here, because
     the UI needs them while the user types. A handle is the name's ASCII form, made by the npm
     package `any-ascii` in the version the server's `any_ascii` crate has - both are pinned, so

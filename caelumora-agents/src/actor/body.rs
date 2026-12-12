@@ -402,6 +402,7 @@ mod testing {
     use caelumora_api::command::{Command, CommandResult};
     use caelumora_domain::agent::Branch;
     use caelumora_domain::command::{CommandDescription, CommandOutput};
+    use caelumora_domain::operation::Parameters;
     use caelumora_domain::value::command_name::CommandName;
 
     /// A command that notes nothing, carried out as `/note` (issue 269).
@@ -459,7 +460,7 @@ mod testing {
                 name: CommandName::fixed("note"),
                 aliases: Vec::new(),
                 description: "Notes.".to_string(),
-                parameters: Vec::new(),
+                parameters: Parameters::default(),
                 owners_only: false,
             };
             self.commanding(vec![Arc::new(Noting(description))])

@@ -8,6 +8,7 @@ use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, 
 use caelumora_agents::turn::Turn;
 use caelumora_api::image::{Image, ImageModelClient, ImageRequest};
 use caelumora_domain::content;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{
@@ -77,17 +78,14 @@ impl GenerateImageTool {
         let tool = ToolDescription {
             name: GENERATE_IMAGE.to_string(),
             description: String::new(),
-            parameters: ToolParameters::object(
-                [
-                    ("prompt", ToolParameters::string()),
-                    ("model", ToolParameters::string()),
-                    ("negative_prompt", ToolParameters::string()),
-                    ("width", ToolParameters::number()),
-                    ("height", ToolParameters::number()),
-                    ("seed", ToolParameters::number()),
-                ],
-                ["prompt"],
-            ),
+            parameters: Parameters::new([
+                Parameter::required("prompt"),
+                Parameter::optional("model"),
+                Parameter::optional("negative_prompt"),
+                Parameter::optional("width").taking(ToolParameters::number()),
+                Parameter::optional("height").taking(ToolParameters::number()),
+                Parameter::optional("seed").taking(ToolParameters::number()),
+            ]),
             requires_approval,
             visibility: ToolVisibility::SHOWN,
             classification: None,

@@ -4,9 +4,8 @@ use crate::command::{command_error, named_one, names, ChannelCommand, CommandCon
 use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandResult};
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 
 /// The name of `/agent cancel`, by which a frontend issues it for a key of its own (issue 627).
@@ -25,7 +24,9 @@ impl CancelCommand {
             name: CommandName::fixed(CANCEL_COMMAND_NAME),
             aliases: vec![CommandName::fixed("cancel")],
             description: "Ends the turns of the agents of this channel - of this thread, issued in one - or the turn of the one named.".to_string(),
-            parameters: vec![CommandParameter::optional("agent").of_kind(ParameterKind::Agent)],
+            parameters: Parameters::new([
+                Parameter::optional("agent").of_kind(ParameterKind::Agent)
+            ]),
             owners_only: false,
         })
     }

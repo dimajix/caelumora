@@ -136,6 +136,7 @@ mod tests {
     use caelumora_domain::agent::{Agent, Personality};
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::command::CommandDescription;
+    use caelumora_domain::operation::Parameters;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::SessionId;
@@ -212,7 +213,7 @@ mod tests {
                 name: CommandName::fixed(HELP_COMMAND_NAME),
                 aliases: Vec::new(),
                 description: String::new(),
-                parameters: Vec::new(),
+                parameters: Parameters::default(),
                 owners_only: false,
             }]
         }

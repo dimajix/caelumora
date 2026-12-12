@@ -60,6 +60,7 @@ use caelumora_domain::group::GroupId;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::query::Query;
 use caelumora_domain::question::{Addressee, GivenAnswers, Questions};
 use caelumora_domain::remote::{RemoteAuthConfig, RemoteEndpoint};
@@ -1861,10 +1862,8 @@ impl Commands {
     fn tools() -> FixedTools {
         let description = ToolDescription {
             description: "runs a command".to_string(),
-            parameters: ToolParameters::object(
-                [("command", ToolParameters::shell().described("The command line"))],
-                ["command"],
-            ),
+            parameters: Parameters::new([Parameter::required("command")
+                .taking(ToolParameters::shell().described("The command line"))]),
             requires_approval: true,
             ..make_tool_description("run")
         };
@@ -4549,7 +4548,7 @@ impl Commanded {
                 name: CommandName::new(name).unwrap(),
                 aliases: Vec::new(),
                 description: String::new(),
-                parameters: Vec::new(),
+                parameters: Parameters::default(),
                 owners_only,
             };
             Arc::new(Commanded { description, seen: Arc::clone(seen) }) as Arc<dyn AgentCommand>

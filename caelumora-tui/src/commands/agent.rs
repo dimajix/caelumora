@@ -5,6 +5,7 @@ use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
 use caelumora_api::command::Command;
 use caelumora_domain::command::CommandDescription;
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
 
 /// `/agent retry` (`/retry`): asks an agent for its answer again.
@@ -18,7 +19,7 @@ impl RetryCommand {
             name: CommandName::fixed("agent retry"),
             aliases: vec![CommandName::fixed("retry")],
             description: "Asks for the answer under way, the turn given up, or the last answer of an agent again.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         })
     }

@@ -11,6 +11,7 @@
 //! name - fails the reading, as an operation does that the document lacks: it was chosen, and
 //! whoever chose it learns why it is not offered.
 
+use caelumora_domain::operation::{Parameter as Argument, Parameters};
 use caelumora_domain::tool::ToolParameters;
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -26,8 +27,8 @@ pub(super) struct Offered {
     pub(super) operation: Operation,
     /// What it does, written for a model: its summary and its description.
     pub(super) text: String,
-    /// Its arguments, as one object.
-    pub(super) arguments: ToolParameters,
+    /// Its arguments, in the order of its parameters, its body last.
+    pub(super) arguments: Parameters,
 }
 
 /// An operation of the document, as a call sends it.
@@ -196,8 +197,7 @@ impl<'a> OperationReading<'a> {
     /// # Errors
     /// `Unsupported` if it needs what cannot be given.
     fn operation(self) -> Result<Offered, DocumentError> {
-        let mut properties = HashMap::new();
-        let mut required = Vec::new();
+        let mut arguments: Vec<Argument> = Vec::new();
         let mut parameters = Vec::new();
         for declared in self.parameters() {
             let parameter = self.parameter(declared)?;
@@ -205,26 +205,21 @@ impl<'a> OperationReading<'a> {
                 let why = format!("its parameter '{}' is named as its body", parameter.sent_as);
                 return Err(self.unsupported(why));
             }
-            if properties.contains_key(&parameter.name) {
+            if arguments.iter().any(|argument| argument.name == parameter.name) {
                 let why = format!("two of its arguments are named '{}'", parameter.name);
                 return Err(self.unsupported(why));
             }
             let schema = described(declared.get("schema"), declared.get("description"));
-            let read = ToolParameters::from_json_schema(&schema, self.document);
+            let value = ToolParameters::from_json_schema(&schema, self.document);
             let is_required = declared.get("required").and_then(Value::as_bool) == Some(true);
-            if parameter.place == Place::Path || is_required {
-                required.push(parameter.name.clone());
-            }
-            properties.insert(parameter.name.clone(), read);
+            let required = parameter.place == Place::Path || is_required;
+            arguments.push(Argument { required, value, ..Argument::optional(&parameter.name) });
             parameters.push(parameter);
         }
         let body = self.body()?;
         if let Some((schema, is_required)) = &body {
-            properties
-                .insert(BODY.to_string(), ToolParameters::from_json_schema(schema, self.document));
-            if *is_required {
-                required.push(BODY.to_string());
-            }
+            let value = ToolParameters::from_json_schema(schema, self.document);
+            arguments.push(Argument { required: *is_required, value, ..Argument::optional(BODY) });
         }
         let text: Vec<&str> = ["summary", "description"]
             .iter()
@@ -239,7 +234,7 @@ impl<'a> OperationReading<'a> {
             parameters,
             body: body.is_some(),
         };
-        let arguments = ToolParameters::Object { properties, required };
+        let arguments = Parameters::new(arguments);
         Ok(Offered { operation, text: text.join("\n\n"), arguments })
     }
 
@@ -406,17 +401,14 @@ mod tests {
                     body: false,
                 },
                 text: "Stops a timesheet".to_string(),
-                arguments: ToolParameters::Object {
-                    properties: HashMap::from([("id".to_string(), string(None))]),
-                    required: vec!["id".to_string()],
-                },
+                arguments: Parameters::new([Argument::required("id")]),
             },
             "a parameter of its path item, required as every one in a path"
         );
         assert!(!stop.operation.read_only() && timesheets.operation.read_only());
         let users = &timesheets.operation.parameters[0];
         assert_eq!((users.name.as_str(), users.sent_as.as_str()), ("users", "users[]"));
-        let ToolParameters::Object { properties, required } = &timesheets.arguments else {
+        let ToolParameters::Object { properties, required } = timesheets.arguments.schema() else {
             panic!("an object: {:?}", timesheets.arguments)
         };
         assert!(required.is_empty(), "neither is required");
@@ -438,17 +430,19 @@ mod tests {
         let [post, preferences] = read.as_slice() else { panic!("two") };
         assert!(post.operation.body && post.operation.parameters.is_empty());
         assert_eq!(post.text, "Creates a new timesheet record\n\nCreates it for the current user.");
-        let ToolParameters::Object { properties, required } = &post.arguments else { panic!() };
-        assert_eq!(required, &[BODY]);
+        let ToolParameters::Object { properties, required } = post.arguments.schema() else {
+            panic!()
+        };
+        assert_eq!(required, [BODY]);
         let ToolParameters::Object { properties: fields, required } = &properties[BODY] else {
             panic!("the form, where its reference points: {:?}", properties[BODY])
         };
         assert_eq!(required, &["project"]);
         assert!(fields.contains_key("project"));
-        let ToolParameters::Object { properties, required } = &preferences.arguments else {
+        let ToolParameters::Object { properties, required } = preferences.arguments.schema() else {
             panic!()
         };
-        assert_eq!(required, &["id"], "an optional body");
+        assert_eq!(required, ["id"], "an optional body");
         assert!(matches!(properties[BODY], ToolParameters::Array { .. }), "{:?}", properties[BODY]);
         assert!(matches!(properties["id"], ToolParameters::Number { .. }));
     }
@@ -521,7 +515,9 @@ mod tests {
             }
         });
         let read = read(&document, &["get_item"]).unwrap();
-        let ToolParameters::Object { properties, .. } = &read[0].arguments else { panic!() };
+        let ToolParameters::Object { properties, .. } = read[0].arguments.schema() else {
+            panic!()
+        };
         assert_eq!(properties["id"], string(Some("own.")), "its own over the path item's");
         assert!(matches!(properties["limit"], ToolParameters::Number { .. }), "where it points");
         assert!(read[0].operation.body, "JSON of a type of its own, where its reference points");

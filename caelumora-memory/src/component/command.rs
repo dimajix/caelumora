@@ -9,6 +9,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
 
 /// The name of its command, `/memory`.
@@ -26,7 +27,7 @@ impl MemoryCommand {
             name: CommandName::fixed(MEMORY_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Shows what the agent recalls of its memory here: what it remembered in this and other channels and sessions, as far as it may be told here.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             // Its memory is its owner's (issue 518), as what it saw.
             owners_only: true,
         })

@@ -16,6 +16,7 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
     Addressee, GivenAnswers, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
@@ -75,13 +76,11 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             ToolDescription {
                 name: ASK_USER_TOOL_NAME.to_string(),
                 description: String::new(),
-                parameters: ToolParameters::object(
-                    vec![
-                        ("questions", ToolParameters::array(question)),
-                        ("ask", ToolParameters::array(ToolParameters::string())),
-                    ],
-                    vec!["questions", "ask"],
-                ),
+                parameters: Parameters::new([
+                    Parameter::required("questions").taking(ToolParameters::array(question)),
+                    Parameter::required("ask")
+                        .taking(ToolParameters::array(ToolParameters::string())),
+                ]),
                 requires_approval: false,
                 visibility: ToolVisibility::SHOWN,
                 classification: None,

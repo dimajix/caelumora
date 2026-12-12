@@ -16,6 +16,7 @@ use caelumora_agents::tool::{
     tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolParameters, ToolVisibility};
@@ -36,10 +37,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 ToolDescription {
                     name: REMEMBER_TOOL_NAME.to_string(),
                     description: String::new(),
-                    parameters: ToolParameters::object(
-                        [("text", ToolParameters::string())],
-                        ["text"],
-                    ),
+                    parameters: Parameters::new([Parameter::required("text")]),
                     requires_approval: false,
                     visibility: ToolVisibility::HIDDEN,
                     classification: None,
@@ -57,10 +55,10 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 ToolDescription {
                     name: UPDATE_MEMORY_TOOL_NAME.to_string(),
                     description: String::new(),
-                    parameters: ToolParameters::object(
-                        [("id", ToolParameters::number()), ("text", ToolParameters::string())],
-                        ["id", "text"],
-                    ),
+                    parameters: Parameters::new([
+                        Parameter::required("id").taking(ToolParameters::number()),
+                        Parameter::required("text"),
+                    ]),
                     requires_approval: false,
                     visibility: ToolVisibility::HIDDEN,
                     classification: None,
@@ -78,7 +76,9 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 ToolDescription {
                     name: FORGET_TOOL_NAME.to_string(),
                     description: String::new(),
-                    parameters: ToolParameters::object([("id", ToolParameters::number())], ["id"]),
+                    parameters: Parameters::new([
+                        Parameter::required("id").taking(ToolParameters::number())
+                    ]),
                     requires_approval: false,
                     visibility: ToolVisibility::HIDDEN,
                     classification: None,

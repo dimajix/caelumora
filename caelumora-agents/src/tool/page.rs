@@ -3,6 +3,7 @@
 
 use super::result::result_text;
 use super::{ToolError, ToolResult};
+use caelumora_domain::operation::Parameter;
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
 use caelumora_domain::tool::ToolParameters;
 use serde_json::{json, Value};
@@ -61,12 +62,9 @@ impl TextPage {
 }
 
 /// The parameters of a tool that reads a page of a text, which its own texts describe.
-pub fn page_parameters() -> [(&'static str, ToolParameters); 3] {
-    [
-        ("start_line", ToolParameters::number()),
-        ("start_offset", ToolParameters::number()),
-        ("line_count", ToolParameters::number()),
-    ]
+pub fn page_parameters() -> [Parameter; 3] {
+    let number = |name| Parameter::optional(name).taking(ToolParameters::number());
+    [number("start_line"), number("start_offset"), number("line_count")]
 }
 
 /// The page of `text` from `start`, of at most `line_count` lines, the one begun counted among

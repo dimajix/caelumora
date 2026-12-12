@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use caelumora_api::actor::Actor;
 use caelumora_api::command::{Command, CommandResult};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
 
 const LIST_COMMAND_NAME: &str = "channel list";
@@ -20,7 +21,7 @@ impl ListCommand {
             name: CommandName::fixed(LIST_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Lists the channels of this session you may read.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         })
     }

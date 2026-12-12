@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::text::shortened;
@@ -120,14 +121,11 @@ impl GrepFilesTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object(
-            [
-                ("pattern", ToolParameters::string()),
-                ("path", ToolParameters::string()),
-                ("max_matches", ToolParameters::number()),
-            ],
-            ["pattern"],
-        );
+        let parameters = Parameters::new([
+            Parameter::required("pattern"),
+            Parameter::optional("path"),
+            Parameter::optional("max_matches").taking(ToolParameters::number()),
+        ]);
         let values = context! { max_matches => MAX_MATCHES, default_matches => DEFAULT_MATCHES };
         let description = tool(
             prompts,

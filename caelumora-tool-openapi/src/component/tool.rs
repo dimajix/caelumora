@@ -365,8 +365,8 @@ mod tests {
     use crate::component::OpenApiServerParams;
     use caelumora_agents::testing::prompts;
     use caelumora_api::component::Params;
+    use caelumora_domain::operation::Parameters;
     use caelumora_domain::secret::SecretResult;
-    use caelumora_domain::tool::ToolParameters;
     use caelumora_security::secret::{SecretBackend, SecretManager};
     use caelumora_security::{AllowAllPolicy, SecurityContext};
     use std::time::Duration;
@@ -387,7 +387,7 @@ mod tests {
     /// `operation`, named `id`, as it was read, described by `text` and without arguments.
     fn offered(id: &str, operation: Operation) -> Offered {
         let operation = Operation { id: id.to_string(), ..operation };
-        Offered { operation, text: format!("does {id}"), arguments: ToolParameters::none() }
+        Offered { operation, text: format!("does {id}"), arguments: Parameters::default() }
     }
 
     fn kimai() -> RemoteEndpoint {

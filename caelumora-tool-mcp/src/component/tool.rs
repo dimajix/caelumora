@@ -20,10 +20,11 @@ use caelumora_agents::tool::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::cache::ExpiringCache;
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::{SecretError, Secrets};
-use caelumora_domain::tool::{ToolContent, ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{ToolContent, ToolDescription, ToolVisibility};
 use rmcp::model::{CallToolRequestParams, CallToolResult, ErrorCode, ToolAnnotations};
 use rmcp::service::{RunningService, ServiceError};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
@@ -173,7 +174,7 @@ async fn discover_tools(
             let tool = ToolDescription {
                 name: format!("{}{}{}", descriptor_id, NAME_SEPARATOR, t.name),
                 description,
-                parameters: ToolParameters::from_json_schema(&schema, &schema),
+                parameters: Parameters::from_json_schema(&schema, &schema),
                 requires_approval: params
                     .requires_approval
                     .required(read_only(t.annotations.as_ref())),

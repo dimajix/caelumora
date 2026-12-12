@@ -22,9 +22,10 @@ use caelumora_api::reader::ChannelReader;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
 use futures::TryStreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -79,7 +80,7 @@ struct CopyTo {
 fn described_as(
     prompts: &PromptTexts,
     name: &str,
-    parameters: ToolParameters,
+    parameters: Parameters,
     requires_approval: bool,
 ) -> Result<ToolDescription, PromptError> {
     described(
@@ -101,8 +102,8 @@ fn described_as(
 }
 
 /// The parameter every tool takes: the attachment's number.
-fn reference() -> (&'static str, ToolParameters) {
-    ("ref", ToolParameters::string())
+fn reference() -> Parameter {
+    Parameter::required("ref")
 }
 
 /// The attachment the model of `turn` names `reference`: the message that carries it, and its id.
@@ -199,7 +200,7 @@ impl ViewAttachmentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object([reference()], ["ref"]);
+        let parameters = Parameters::new([reference()]);
         Ok(Self { description: described_as(prompts, VIEW_ATTACHMENT, parameters, false)? })
     }
 }
@@ -244,8 +245,7 @@ impl ReadAttachmentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters =
-            ToolParameters::object([reference()].into_iter().chain(page_parameters()), ["ref"]);
+        let parameters = Parameters::new([reference()].into_iter().chain(page_parameters()));
         let description = described_as(prompts, READ_ATTACHMENT, parameters, false)?;
         Ok(Self { description, prompts: prompts.clone() })
     }
@@ -301,8 +301,7 @@ impl CopyAttachmentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters =
-            ToolParameters::object([reference(), ("path", ToolParameters::string())], ["ref"]);
+        let parameters = Parameters::new([reference(), Parameter::optional("path")]);
         Ok(Self { description: described_as(prompts, COPY_ATTACHMENT, parameters, true)? })
     }
 }
@@ -362,7 +361,7 @@ impl AttachTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object([reference()], ["ref"]);
+        let parameters = Parameters::new([reference()]);
         let description = ToolDescription {
             presentation: ToolPresentation::QUIET,
             ..described_as(prompts, ATTACH, parameters, false)?

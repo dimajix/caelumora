@@ -55,9 +55,9 @@ pub fn check_arguments(command: &CommandDescription, args: &str) -> CommandResul
         Err(CommandError::InvalidArguments { command: command.name.to_string(), reason })
     };
     let given = !args.trim().is_empty();
-    match command.usage() {
+    match command.parameters.usage() {
         None if given => invalid("it takes no arguments".to_string()),
-        Some(usage) if !given && command.parameters.iter().any(|p| p.required) => {
+        Some(usage) if !given && command.parameters.any_required() => {
             invalid(format!("it takes {usage}"))
         }
         _ => Ok(()),
@@ -200,8 +200,8 @@ impl<C: ?Sized + Command> CommandSet<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_domain::command::CommandParameter;
     use caelumora_domain::component::ComponentFailPolicy;
+    use caelumora_domain::operation::{Parameter, Parameters};
 
     /// A command of the tests, which does nothing but describe itself.
     #[derive(Debug)]
@@ -228,7 +228,7 @@ mod tests {
             name: CommandName::fixed(name),
             aliases: aliases.iter().map(|alias| CommandName::fixed(alias)).collect(),
             description: String::new(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         }
     }
@@ -268,7 +268,7 @@ mod tests {
             "refused"
         );
         let add = CommandDescription {
-            parameters: vec![CommandParameter::required("name")],
+            parameters: Parameters::new([Parameter::required("name")]),
             ..command("participant add", &[])
         };
         assert!(check_arguments(&add, "Bob Smith").is_ok(), "its own to check");
@@ -281,7 +281,7 @@ mod tests {
             "required"
         );
         let wakeup = CommandDescription {
-            parameters: vec![CommandParameter::optional("agent")],
+            parameters: Parameters::new([Parameter::optional("agent")]),
             ..command("agent wakeup", &[])
         };
         assert!(check_arguments(&wakeup, "").is_ok(), "not required");

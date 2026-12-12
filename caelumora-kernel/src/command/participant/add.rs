@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::HistoryAccess;
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::{Name, NameMatch};
 
@@ -26,7 +27,7 @@ impl AddCommand {
             name: CommandName::fixed(ADD_COMMAND_NAME),
             aliases: vec![CommandName::fixed("add")],
             description: "Brings the user or agent named into this channel, and into the session if not in it yet; they see the whole history.".to_string(),
-            parameters: vec![CommandParameter::required("name")],
+            parameters: Parameters::new([Parameter::required("name")]),
             owners_only: false,
         })
     }

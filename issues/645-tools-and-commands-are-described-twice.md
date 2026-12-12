@@ -261,3 +261,21 @@ sends a command today, so nothing differs yet.
   description (`OperationDescription`, the trait `Operation`). The maintainer reviews the work as
   a whole before the merge; questions that arise meanwhile are decided by the recommendations
   and collected for that review.
+- **2026-12-12** — Step 1, commit 1 done: one type of parameters. `Parameters`, in the new module
+  `caelumora_domain::operation`, is what an operation takes in the order a line gives it, each
+  `Parameter` with its name, whether it is required, its keyword, its kind (`ParameterKind`, moved
+  there) and its value (`ToolParameters`, which keeps describing values alone); a tool's
+  parameters and a command's are both `Parameters` - `CommandParameter`, `ToolParameters::none`
+  and `ToolParameters::language_of` are gone. A model is offered them as one object
+  (`Parameters::schema`), so what it is told does not change - but a name an MCP tool's schema
+  lists as required without a property of its, now left out; a JSON Schema's object - an MCP
+  tool's input - gives its properties in the order of their names (`Parameters::from_json_schema`),
+  a schema of anything but an object none; an OpenAPI operation's arguments keep the order of its
+  parameters, its body last. The web UI's `CommandParameter` is `Parameter`, which carries its
+  `value`, and a tool's parameters are a list of them, which its list of an agent's tools shows
+  unfolded in place of the schema a model is offered - writing the schema there would repeat
+  `Parameters::schema` (WEB-UI.md: only rules of what is typed are mirrored). Stored data that
+  breaks: the tool sets kept in agents' channel states (`offered_tools`), whose parameters were one
+  object. For the review: `ToolParameters` now describes one value; renamed `ValueSchema` and moved
+  to `operation` with `ArgumentLanguage` and the reading of a JSON Schema in commit 3, which ends
+  `tool` and `operation` importing each other.

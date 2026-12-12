@@ -31,12 +31,13 @@ use caelumora_domain::actor::{EventContext, RetryTarget};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{AgentId, Branch, HearsDuringTurn, Personality};
 use caelumora_domain::channel::{Channel, Participant};
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::testing::make_tool_description;
 use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
@@ -690,7 +691,7 @@ impl Marking {
             name: CommandName::fixed("mark"),
             aliases: vec![CommandName::fixed("mk")],
             description: "Marks.".to_string(),
-            parameters: vec![CommandParameter::optional("text")],
+            parameters: Parameters::new([Parameter::optional("text")]),
             owners_only: false,
         })
     }

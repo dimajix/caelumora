@@ -61,8 +61,9 @@ Approval and classification are decided per tool by its provider, not by the per
 
 What a tool, its parameters and its tool set say to the model are texts of the prompt catalogue
 (issue 57, see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), kept apart from the tool's
-schema. The code builds the schema - the parameters, their types, which are required
-(`ToolParameters::string()`, `object(…)`) -, and `tool::described` gives the tool and each of its
+schema. The code builds the schema - the parameters in their order, which are required, the type of
+each value (`Parameters`, `Parameter::required`, `taking(ToolParameters::number())`) -, offered to
+the model as one object (`Parameters::schema`), and `tool::described` gives the tool and each of its
 parameters the text of its path among the tools of its component kind, in the namespace of the
 agents or of the library that brings it (`<namespace>.tools.<kind>`): `notes.write_note` is the
 tool's, `notes.write_note.text` its parameter's, `.item` an entry's of a list, and the entries of a
@@ -71,7 +72,8 @@ keeps its text, as the parameters every reclassifying tool shares (`tool::reclas
 A text a tool's result gives - what it did, what to do next - has a path of its own there
 (`subagents.started`). The texts are rendered once, when the component is made; a text missing keeps
 it from being built. A tool of a generic provider, an MCP server's, is described as it describes
-itself, its parameters read of the JSON Schema it gives (`ToolParameters::from_json_schema`).
+itself, its parameters read of the JSON Schema it gives (`Parameters::from_json_schema`): the
+properties of its object, by the order of their names.
 
 ## Tool sets
 
@@ -390,8 +392,10 @@ one), and its credential resolved for the URL of each request.
 *   **Arguments.** An operation's parameters in the path and the query, by their names - a name
     ending in `[]` (`users[]`) without it, an array sent as the name repeated
     (`users[]=1&users[]=2`) -, and its JSON request body, whatever it is, as one argument of its
-    own, `body`, so that no field of a body collides with a parameter. Their schemas are read as an
-    MCP tool's are (`ToolParameters::from_json_schema`), references into the whole document. A
+    own, `body`, so that no field of a body collides with a parameter. They keep the order of the
+    operation's parameters, the body last - where an MCP tool's input as a whole is read by
+    `Parameters::from_json_schema`, in the order of the names. Each schema is read as the values of
+    an MCP tool's are (`ToolParameters::from_json_schema`), references into the whole document. A
     value of the path that is empty, `.` or `..` is refused: it would make the call reach another
     path than its operation's.
 *   **Results.** A call is one request; an interrupted call drops it. JSON is given as JSON, text as

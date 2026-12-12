@@ -39,8 +39,9 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
 use caelumora_domain::workspace::Workspace;
 use serde::Serialize;
 use std::sync::Arc;
@@ -68,7 +69,7 @@ pub(super) fn tools(
 fn tool(
     prompts: &PromptTexts,
     name: &str,
-    parameters: ToolParameters,
+    parameters: Parameters,
     requires_approval: bool,
     presentation: ToolPresentation,
     values: impl Serialize,

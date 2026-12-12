@@ -336,6 +336,7 @@ mod tests {
     use caelumora_domain::channel::{Channel, ChannelId};
     use caelumora_domain::command::CommandDescription;
     use caelumora_domain::group::{Group, GroupId};
+    use caelumora_domain::operation::Parameters;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Subject;
@@ -511,7 +512,7 @@ mod tests {
             name: CommandName::fixed("x"),
             aliases: Vec::new(),
             description: String::new(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only,
         };
         let (for_everyone, owners) = (command(false), command(true));

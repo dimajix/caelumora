@@ -8,6 +8,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
 use std::sync::Arc;
 
@@ -30,7 +31,7 @@ impl CompactCommand {
             name: CommandName::fixed(COMPACT_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Compacts the agent's context: the older part of its conversation is replaced by a shorter one, the newest is kept. What it saw before stays recorded.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             // Like approving its calls (issue 269): its owners'.
             owners_only: true,
         };

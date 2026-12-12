@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
@@ -65,10 +66,10 @@ impl SearchWebTool {
         let tool = ToolDescription {
             name: SEARCH_WEB.to_string(),
             description: String::new(),
-            parameters: ToolParameters::object(
-                [("query", ToolParameters::string()), ("max_results", ToolParameters::number())],
-                ["query"],
-            ),
+            parameters: Parameters::new([
+                Parameter::required("query"),
+                Parameter::optional("max_results").taking(ToolParameters::number()),
+            ]),
             requires_approval,
             visibility: ToolVisibility::SHOWN,
             classification: None,

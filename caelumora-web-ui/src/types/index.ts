@@ -1087,17 +1087,20 @@ export type RetryTarget = { message: string } | { turn: string };
 export type RetryRefused = 'not_its_answer' | 'not_last' | 'calls_ran' | 'asked_again' | 'elsewhere' | 'ended';
 
 /**
- * A parameter of a command (issue 583): what it is called, whether it must be given, the word that
- * introduces it, if one does, and what it takes (issue 579), text where absent.
+ * A parameter of an operation - a command's, a tool's (issues 583, 645): what it is called, whether
+ * it must be given, the word that introduces it in a line, if one does, what it takes (issue 579),
+ * text where absent, and what its value is, as a model is told it.
  */
-export interface CommandParameter {
+export interface Parameter {
   name: string;
   required: boolean;
   keyword?: string;
   kind?: ParameterKind;
+  /** Its value's type and description (`ToolParameters`). */
+  value: unknown;
 }
 
-/** What a parameter of a command takes (issue 579): what a frontend may complete it from. */
+/** What a parameter takes (issue 579): what a frontend may complete it from. */
 export type ParameterKind =
   | 'text'
   | 'participant'
@@ -1117,8 +1120,8 @@ export interface CommandDescription {
   /** The other names it is found by, its short forms (issue 560). */
   aliases?: string[];
   description: string;
-  /** What it takes, in the order it takes them (issue 583). */
-  parameters?: CommandParameter[];
+  /** What it takes, in the order it takes them (issues 583, 645). */
+  parameters?: Parameter[];
   /** Of an agent's command (issue 269): whether it is for the agent's owners alone. */
   owners_only?: boolean;
 }
@@ -1649,8 +1652,8 @@ export interface ToolSet {
 export interface ToolDescription {
   name: string;
   description: string;
-  /** Its parameters, as the model is told of them (`ToolParameters`). */
-  parameters: unknown;
+  /** What it takes, in their order (issue 645); the model is told them as one object. */
+  parameters: Parameter[];
   requires_approval: boolean;
   /** Absent: its calls are shown to the channel. */
   visibility?: ToolVisibility;

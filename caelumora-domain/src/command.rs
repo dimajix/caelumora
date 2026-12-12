@@ -8,6 +8,7 @@
 //! contributes; this is what it says of itself (`CommandDescription`).
 
 use crate::component::{ComponentConfig, ComponentDescriptor};
+use crate::operation::Parameters;
 use crate::value::command_name::CommandName;
 use crate::value::ValueError;
 use serde::{Deserialize, Serialize};
@@ -38,9 +39,9 @@ pub struct CommandDescription {
     pub aliases: Vec<CommandName>,
     /// What the command does, in one sentence.
     pub description: String,
-    /// What it takes, in the order it takes them (issue 583); none unless named.
+    /// What it takes, in the order it takes them (issues 583, 645); none unless named.
     #[serde(default)]
-    pub parameters: Vec<CommandParameter>,
+    pub parameters: Parameters,
     /// Of a command an agent carries out itself (issue 269): whether it is
     /// for whoever answers for the agent alone - as approving its calls
     /// is - rather than for everyone who may write in the channel. `false`
@@ -50,13 +51,6 @@ pub struct CommandDescription {
 }
 
 impl CommandDescription {
-    /// Its parameters as they are written in a list of commands - `<personality> [as <name>]`
-    /// (`CommandParameter::written`) -, `None` if it takes none.
-    pub fn usage(&self) -> Option<String> {
-        let written: Vec<String> = self.parameters.iter().map(CommandParameter::written).collect();
-        (!written.is_empty()).then(|| written.join(" "))
-    }
-
     /// The rest of `line` - its arguments, trimmed - if `line` begins with its name or one of its
     /// aliases (`CommandName::strip_from`).
     pub fn strip_from<'a>(&self, line: &'a str) -> Option<&'a str> {
@@ -78,7 +72,7 @@ impl CommandDescription {
     /// How the command is told, `addressee` named after its name where it has one: its signature,
     /// its short forms - " (also `/add`)" - and what it does.
     fn told(&self, addressee: Option<&str>) -> String {
-        let usage = self.usage();
+        let usage = self.parameters.usage();
         let words: Vec<&str> = addressee.into_iter().chain(usage.as_deref()).collect();
         let signature = match words.is_empty() {
             true => format!("/{}", self.name),
@@ -152,96 +146,6 @@ pub fn agents_commands(
     by_name.into_values().collect()
 }
 
-/// A parameter of a command (issue 583): what it is called, whether it must be given, and the word
-/// that introduces it, if one does - `as` of `/agent create <personality> [as <name>]`. The last a
-/// command takes is the rest of the line, since what it names may hold spaces. What it takes is its
-/// kind (issue 579), which a frontend may complete it from; how its value is read is the command's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CommandParameter {
-    /// What it is called, in a list of commands and where it is missing.
-    pub name: String,
-    /// Whether the command cannot do without it.
-    pub required: bool,
-    /// The word it is introduced by, if any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keyword: Option<String>,
-    /// What it takes; text unless named.
-    #[serde(default, skip_serializing_if = "ParameterKind::is_text")]
-    pub kind: ParameterKind,
-}
-
-/// What a parameter of a command takes (issue 579): what a frontend may complete it from. How the
-/// command reads it is its own - one that takes someone takes a handle or a name alike
-/// (`named_one`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ParameterKind {
-    /// Anything written: nothing to complete it from.
-    #[default]
-    Text,
-    /// A participant of the channel, by its handle.
-    Participant,
-    /// An agent taking part in the channel, by its handle: what a command acts on in the channel.
-    Agent,
-    /// An agent of the session, as `/agent list` shows it, by its handle: what a command acts on
-    /// whether it takes part in the channel or not.
-    SessionAgent,
-    /// A channel of the session, by its name.
-    Channel,
-    /// A channel of the session the user takes part in, by its name: what a command acts on where
-    /// the user is.
-    JoinedChannel,
-    /// A personality, by its name.
-    Personality,
-    /// A command or a group of commands, by its name.
-    Command,
-    /// A session of the terminal's directory, by its id.
-    Session,
-    /// A session template, by its name.
-    Template,
-}
-
-impl ParameterKind {
-    /// Whether it is text, which nothing completes - and is left out where a parameter is written
-    /// down.
-    fn is_text(&self) -> bool {
-        *self == ParameterKind::Text
-    }
-}
-
-impl CommandParameter {
-    /// The parameter `name` a command cannot do without.
-    pub fn required(name: &str) -> Self {
-        Self { name: name.to_string(), required: true, keyword: None, kind: ParameterKind::Text }
-    }
-
-    /// The parameter `name` a command does without.
-    pub fn optional(name: &str) -> Self {
-        Self { name: name.to_string(), required: false, keyword: None, kind: ParameterKind::Text }
-    }
-
-    /// The parameter, introduced by `keyword`.
-    pub fn introduced_by(self, keyword: &str) -> Self {
-        Self { keyword: Some(keyword.to_string()), ..self }
-    }
-
-    /// The parameter, taking what `kind` names.
-    pub fn of_kind(self, kind: ParameterKind) -> Self {
-        Self { kind, ..self }
-    }
-
-    /// How it is written in a list of commands: `<name>` if it is required, `[name]` if not; with
-    /// its keyword before it - `as <name>`, `[as <name>]`.
-    fn written(&self) -> String {
-        match (&self.keyword, self.required) {
-            (None, true) => format!("<{}>", self.name),
-            (None, false) => format!("[{}]", self.name),
-            (Some(keyword), true) => format!("{keyword} <{}>", self.name),
-            (Some(keyword), false) => format!("[{keyword} <{}>]", self.name),
-        }
-    }
-}
-
 /// Who sees what a command answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CommandVisibility {
@@ -309,6 +213,7 @@ pub fn default_commands() -> ComponentConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operation::Parameter;
 
     fn command(line: &str) -> UserInput {
         UserInput::Command(line.to_string())
@@ -318,15 +223,15 @@ mod tests {
     /// agent carries out with the agent named.
     #[test]
     fn a_command_is_told_by_its_signature_short_forms_and_description() {
-        let described = |parameters: Vec<CommandParameter>, aliases: &[&str]| CommandDescription {
+        let described = |parameters: Parameters, aliases: &[&str]| CommandDescription {
             description: "Brings someone in.".to_string(),
             parameters,
             ..named("participant add", aliases)
         };
-        let plain = described(Vec::new(), &[]);
+        let plain = described(Parameters::default(), &[]);
         assert_eq!(plain.help_line(), "`/participant add` — Brings someone in.");
         assert_eq!(plain.agent_help_line(), "`/participant add @agent` — Brings someone in.");
-        let full = described(vec![CommandParameter::required("name")], &["add", "in"]);
+        let full = described(Parameters::new([Parameter::required("name")]), &["add", "in"]);
         let also = "(also `/add`, `/in`) — Brings someone in.";
         assert_eq!(full.help_line(), format!("`/participant add <name>` {also}"));
         assert_eq!(full.agent_help_line(), format!("`/participant add @agent <name>` {also}"));
@@ -374,7 +279,7 @@ mod tests {
             name: CommandName::new(name).unwrap(),
             aliases: aliases.iter().map(|a| CommandName::new(a).unwrap()).collect(),
             description: String::new(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         }
     }
@@ -387,41 +292,6 @@ mod tests {
         assert_eq!(topic("  ").ok(), Some(None));
         assert_eq!(topic(" /participant   add ").ok(), Some(Some("participant add".to_string())));
         assert!(topic("Participant").is_err());
-    }
-
-    /// A parameter is written as it is required or not, its keyword before it.
-    #[test]
-    fn parameters_are_written_as_they_are_taken() {
-        let create = CommandDescription {
-            parameters: vec![
-                CommandParameter::required("personality"),
-                CommandParameter::optional("name").introduced_by("as"),
-            ],
-            ..named("agent create", &[])
-        };
-        assert_eq!(create.usage().as_deref(), Some("<personality> [as <name>]"));
-        let written = |parameter: CommandParameter| parameter.written();
-        assert_eq!(written(CommandParameter::optional("agent")), "[agent]");
-        assert_eq!(written(CommandParameter::required("to").introduced_by("as")), "as <to>");
-        assert_eq!(named("help", &[]).usage(), None, "none taken");
-    }
-
-    /// Issue 579: what a parameter takes is told by its kind, and text - which nothing completes -
-    /// is left out where it is written down, as it is read where it is missing.
-    #[test]
-    fn a_parameter_tells_what_it_takes_and_text_unless_named() {
-        let channel = CommandParameter::optional("channel").of_kind(ParameterKind::Channel);
-        let written = serde_json::to_value(&channel).unwrap();
-        assert_eq!(written["kind"], "channel");
-        assert_eq!(serde_json::from_value::<CommandParameter>(written).unwrap(), channel);
-        let text = serde_json::to_value(CommandParameter::required("name")).unwrap();
-        assert!(text.get("kind").is_none(), "text is left out: {text}");
-        assert_eq!(
-            serde_json::from_value::<CommandParameter>(text).unwrap().kind,
-            ParameterKind::Text,
-            "and read where it is missing"
-        );
-        assert_eq!(channel.written(), "[channel]", "it is not written in a list of commands");
     }
 
     /// Issue 579: an agent's command names its agent by its first word; the rest is its own, from

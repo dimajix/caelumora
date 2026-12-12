@@ -13,10 +13,9 @@
 //! `/workspace run` in the terminal (issue 587, `read_input`): its shell command is completed by
 //! nothing.
 
-use caelumora_domain::command::{
-    addressed, parse_input, CommandDescription, ParameterKind, UserInput,
-};
+use caelumora_domain::command::{addressed, parse_input, CommandDescription, UserInput};
 use caelumora_domain::mention::{handle_of, handle_typed_at, GROUP_HANDLES};
+use caelumora_domain::operation::ParameterKind;
 use caelumora_kernel::command::RUN_COMMAND_NAME;
 use std::collections::{BTreeSet, HashMap};
 
@@ -145,7 +144,7 @@ impl Typeable {
         args: &str,
         args_at: usize,
     ) -> Completion {
-        let Some(first) = command.parameters.first() else { return Completion::default() };
+        let Some(first) = command.parameters.iter().next() else { return Completion::default() };
         let later = command.parameters.iter().skip(1).filter_map(|p| p.keyword.as_deref());
         if later.into_iter().any(|keyword| args.split_whitespace().any(|word| word == keyword)) {
             return Completion::default();
@@ -224,14 +223,14 @@ fn beginning(offered: &[String], typed: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_domain::command::CommandParameter;
+    use caelumora_domain::operation::{Parameter, Parameters};
     use caelumora_domain::value::command_name::CommandName;
 
     /// The command `name`, also called `aliases`, taking `parameters`.
     fn command(
         name: &'static str,
         aliases: &[&'static str],
-        parameters: Vec<CommandParameter>,
+        parameters: Parameters,
     ) -> CommandDescription {
         CommandDescription {
             name: CommandName::fixed(name),
@@ -243,8 +242,8 @@ mod tests {
     }
 
     /// The parameter `name` of `kind`, required.
-    fn taking(name: &str, kind: ParameterKind) -> Vec<CommandParameter> {
-        vec![CommandParameter::required(name).of_kind(kind)]
+    fn taking(name: &str, kind: ParameterKind) -> Parameters {
+        Parameters::new([Parameter::required(name).of_kind(kind)])
     }
 
     /// Names, as given.
@@ -256,17 +255,16 @@ mod tests {
     /// compacts, in a session with an agent Old besides, taking part in the channels `main`,
     /// `Mailroom`, `Mädchen` and `dev` of those of the session, beside which lies `side`.
     fn typeable() -> Typeable {
-        let personality =
-            CommandParameter::required("personality").of_kind(ParameterKind::Personality);
+        let personality = Parameter::required("personality").of_kind(ParameterKind::Personality);
         let mut typeable = Typeable::default();
         typeable.add_commands([
             command("channel switch", &["switch"], taking("channel", ParameterKind::JoinedChannel)),
             command("channel join", &[], taking("channel", ParameterKind::Channel)),
-            command("channel list", &[], Vec::new()),
+            command("channel list", &[], Parameters::default()),
             command(
                 "agent create",
                 &[],
-                vec![personality, CommandParameter::optional("name").introduced_by("as")],
+                Parameters::new([personality, Parameter::optional("name").introduced_by("as")]),
             ),
             command("agent wakeup", &[], taking("agent", ParameterKind::Agent)),
             command("agent delete", &[], taking("agent", ParameterKind::SessionAgent)),
@@ -275,7 +273,10 @@ mod tests {
             command("session new", &[], taking("template", ParameterKind::Template)),
             command("help", &[], taking("group or command", ParameterKind::Command)),
         ]);
-        typeable.add_agents_commands(vec![(command("compact", &[], Vec::new()), names(&["@bob"]))]);
+        typeable.add_agents_commands(vec![(
+            command("compact", &[], Parameters::default()),
+            names(&["@bob"]),
+        )]);
         typeable.add_named(ParameterKind::Participant, names(&["@alice", "@zoe", "@bob", "@rex"]));
         typeable.add_named(ParameterKind::Agent, names(&["@bob", "@rex"]));
         typeable.add_named(ParameterKind::SessionAgent, names(&["@bob", "@rex", "@old"]));

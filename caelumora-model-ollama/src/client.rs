@@ -945,7 +945,7 @@ impl LanguageModelBackend for OllamaModel {
                 function: OllamaFunction {
                     name: t.name.clone(),
                     description: t.description.clone(),
-                    parameters: OllamaFunctionParameters::from(t.parameters.clone()),
+                    parameters: OllamaFunctionParameters::from(t.parameters.schema()),
                 },
             })
             .collect();

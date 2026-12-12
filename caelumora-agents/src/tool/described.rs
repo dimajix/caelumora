@@ -3,6 +3,7 @@
 //! every tool that reclassifies shares (`reclassify_parameters`).
 
 use crate::prompt::NAMESPACE;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::{ToolDescription, ToolParameters};
 use serde::Serialize;
@@ -11,7 +12,7 @@ use serde::Serialize;
 /// offers (issue 57), among the texts of `namespace` - the agents' or a
 /// plugin's -, rendered with `values`: `description` that of its tool set,
 /// `<tool>` that of a tool, `<tool>.<path>` that of a parameter
-/// (`ToolParameters::describe`), any other a text a tool's result gives. The
+/// (`Parameters::describe`), any other a text a tool's result gives. The
 /// texts of tools are rendered once, when their component is made.
 ///
 /// # Errors
@@ -52,20 +53,15 @@ pub fn described(
 ///
 /// # Errors
 /// As `tool_text`.
-pub fn reclassify_parameters(prompts: &PromptTexts) -> Result<ToolParameters, PromptError> {
+pub fn reclassify_parameters(prompts: &PromptTexts) -> Result<Parameters, PromptError> {
     let shared = |key| tool_text(prompts, NAMESPACE, "reclassify", key, ());
-    Ok(ToolParameters::object(
-        [
-            ("id", ToolParameters::number()),
-            ("level", ToolParameters::string().described(shared("level")?)),
-            (
-                "compartments",
-                ToolParameters::array(
-                    ToolParameters::string().described(shared("compartments.item")?),
-                )
-                .described(shared("compartments")?),
-            ),
-        ],
-        ["id", "level"],
-    ))
+    Ok(Parameters::new([
+        Parameter::required("id").taking(ToolParameters::number()),
+        Parameter::required("level").described(shared("level")?),
+        Parameter::optional("compartments")
+            .taking(ToolParameters::array(
+                ToolParameters::string().described(shared("compartments.item")?),
+            ))
+            .described(shared("compartments")?),
+    ]))
 }

@@ -9,7 +9,8 @@ use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, Shell, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
 };
 use caelumora_api::workspace::StorageResult;
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
@@ -39,7 +40,7 @@ impl RunCommand {
             description: "Runs a shell command in the session's workspace until it ends, and puts \
                           it with its output into the channel, for everyone in it."
                 .to_string(),
-            parameters: vec![CommandParameter::required("command")],
+            parameters: Parameters::new([Parameter::required("command")]),
             owners_only: false,
         })
     }

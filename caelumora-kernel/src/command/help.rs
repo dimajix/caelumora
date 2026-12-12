@@ -6,9 +6,8 @@ use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::command::{
-    self, help_topic, CommandDescription, CommandOutput, CommandParameter, ParameterKind, HELP_KIND,
-};
+use caelumora_domain::command::{self, help_topic, CommandDescription, CommandOutput, HELP_KIND};
+use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 use std::sync::Arc;
 
@@ -28,9 +27,9 @@ impl HelpCommand {
             aliases: Vec::new(),
             description: "Lists the commands you can use, those of a group, or describes one."
                 .to_string(),
-            parameters: vec![
-                CommandParameter::optional("group or command").of_kind(ParameterKind::Command)
-            ],
+            parameters: Parameters::new([
+                Parameter::optional("group or command").of_kind(ParameterKind::Command)
+            ]),
             owners_only: false,
         })
     }

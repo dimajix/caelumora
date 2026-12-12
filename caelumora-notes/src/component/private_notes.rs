@@ -43,6 +43,7 @@ use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::digest::Digest;
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::command_name::CommandName;
 use std::sync::Arc;
@@ -134,7 +135,7 @@ impl PrivateNotesCommand {
             name: CommandName::fixed(PRIVATE_NOTES_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Shows what the agent noted for itself and recalls here: its private notes of this channel, and of the session's other channels as far as they may be told here.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             // As what it saw (issue 54): its owners'.
             owners_only: true,
         })

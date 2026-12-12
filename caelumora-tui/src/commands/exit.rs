@@ -5,6 +5,7 @@ use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
 use caelumora_api::command::Command;
 use caelumora_domain::command::CommandDescription;
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
 
 /// `/exit` (`/quit`): ends the program. Of no group, as `/help`: ending the program acts on no
@@ -19,7 +20,7 @@ impl ExitCommand {
             name: CommandName::fixed("exit"),
             aliases: vec![CommandName::fixed("quit")],
             description: "Ends the program, the session shut down in order.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         })
     }

@@ -17,6 +17,7 @@ use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
 };
 use caelumora_domain::approval::ToolMatcher;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolDescription, ToolParameters};
@@ -92,10 +93,10 @@ pub(super) fn tools(
         description: tool(
             prompts,
             RUN_COMMAND,
-            ToolParameters::object(
-                [("command", ToolParameters::shell()), ("wait_secs", ToolParameters::number())],
-                ["command"],
-            ),
+            Parameters::new([
+                Parameter::required("command").taking(ToolParameters::shell()),
+                Parameter::optional("wait_secs").taking(ToolParameters::number()),
+            ]),
             params.requires_approval.required(false),
             SHELL_PRESENTATION,
             &values,
@@ -107,14 +108,11 @@ pub(super) fn tools(
         description: tool(
             prompts,
             COMMAND_OUTPUT,
-            ToolParameters::object(
-                [
-                    ("id", ToolParameters::string()),
-                    ("offset", ToolParameters::number()),
-                    ("wait_secs", ToolParameters::number()),
-                ],
-                ["id"],
-            ),
+            Parameters::new([
+                Parameter::required("id"),
+                Parameter::optional("offset").taking(ToolParameters::number()),
+                Parameter::optional("wait_secs").taking(ToolParameters::number()),
+            ]),
             false,
             SHELL_PRESENTATION,
             &values,
@@ -126,7 +124,7 @@ pub(super) fn tools(
         description: tool(
             prompts,
             KILL_COMMAND,
-            ToolParameters::object([("id", ToolParameters::string())], ["id"]),
+            Parameters::new([Parameter::required("id")]),
             false,
             SHELL_PRESENTATION,
             &values,

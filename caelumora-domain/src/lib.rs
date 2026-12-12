@@ -26,6 +26,7 @@ pub mod kept;
 pub mod ledger;
 pub mod mention;
 pub mod message;
+pub mod operation;
 pub mod plan;
 pub mod privacy;
 pub mod project;

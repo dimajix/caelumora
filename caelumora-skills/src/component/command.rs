@@ -11,8 +11,9 @@ use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 use std::sync::Arc;
 use tracing::warn;
@@ -72,7 +73,7 @@ impl SkillCommand {
             name: CommandName::fixed(SKILL_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Gives the agent a skill to follow: its text goes into the agent's conversation, in your name.".to_string(),
-            parameters: vec![CommandParameter::required("name")],
+            parameters: Parameters::new([Parameter::required("name")]),
             owners_only: false,
         };
         Self { description, skills }
@@ -136,7 +137,7 @@ impl SkillsCommand {
             name: CommandName::fixed(SKILLS_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Lists the skills the agent can load here.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         })
     }

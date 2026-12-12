@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
@@ -89,10 +90,9 @@ fn tools(
             ToolDescription {
                 name: SLEEP_TOOL_NAME.to_string(),
                 description: String::new(),
-                parameters: ToolParameters::object(
-                    vec![("seconds", ToolParameters::number())],
-                    Vec::<&str>::new(),
-                ),
+                parameters: Parameters::new([
+                    Parameter::optional("seconds").taking(ToolParameters::number())
+                ]),
                 requires_approval,
                 visibility: ToolVisibility::SHOWN,
                 classification: None,

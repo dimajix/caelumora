@@ -6,7 +6,8 @@ use crate::session::ChannelSpec;
 use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandError, CommandResult};
 use caelumora_domain::approval::ApprovalStrategy;
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::template::InternalActorTemplate;
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
@@ -26,7 +27,7 @@ impl CreateCommand {
             description: "Makes a channel of the name given in this session, with you alone in it \
                           and an approver."
                 .to_string(),
-            parameters: vec![CommandParameter::required("name")],
+            parameters: Parameters::new([Parameter::required("name")]),
             owners_only: false,
         })
     }

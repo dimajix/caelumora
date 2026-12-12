@@ -16,12 +16,16 @@ pub use call::{
 
 use crate::confidentiality::{Classification, Visibility};
 use crate::intern::intern;
+use crate::operation::Parameters;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::ptr;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// What the value of a parameter is (issue 645): its type and description, and of an object or an
+/// array what it holds, as JSON Schema writes it for a model. An operation's own parameters are
+/// `Parameters`, each taking one of these.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ToolParameters {
     Object {
@@ -127,11 +131,11 @@ pub enum ArgumentLanguage {
     Shell,
 }
 
-/// The parameters of a tool: built as a schema - which there are, of which
-/// type, which are required -, and described apart from it (issue 57):
-/// one by one (`described`), or all of them by their paths, from where the
-/// texts of a tool are kept (`describe`); or read, descriptions included,
-/// of a JSON Schema a remote side gives (`from_json_schema`).
+/// The value of a parameter: built as a schema - of which type, and for an object which properties
+/// there are and which are required -, and described apart from it (issue 57): one by one
+/// (`described`), or all it holds by their paths, from where the texts of a tool are kept
+/// (`describe`); or read, descriptions included, of a JSON Schema a remote side gives
+/// (`from_json_schema`).
 impl ToolParameters {
     pub fn string() -> Self {
         Self::String { description: None, language: None }
@@ -152,11 +156,6 @@ impl ToolParameters {
 
     pub fn array(items: ToolParameters) -> Self {
         Self::Array { items: Box::new(items), description: None }
-    }
-
-    /// No parameters: an object without properties, as a tool that takes nothing declares.
-    pub fn none() -> Self {
-        Self::Object { properties: HashMap::new(), required: Vec::new() }
     }
 
     pub fn object(
@@ -251,7 +250,7 @@ impl ToolParameters {
     ///
     /// # Errors
     /// The first error `text` answers.
-    pub fn describe<E>(
+    fn describe<E>(
         &mut self,
         path: &str,
         text: &mut impl FnMut(&str) -> Result<String, E>,
@@ -274,7 +273,7 @@ impl ToolParameters {
 
     /// Describes this parameter by the text of `path` unless it is
     /// described, and what it holds below it.
-    fn describe_at<E>(
+    pub(crate) fn describe_at<E>(
         &mut self,
         path: &str,
         text: &mut impl FnMut(&str) -> Result<String, E>,
@@ -293,17 +292,6 @@ impl ToolParameters {
             | ToolParameters::Number { description }
             | ToolParameters::Array { description, .. }
             | ToolParameters::Boolean { description } => Some(description),
-        }
-    }
-
-    /// The language of the property `name` of an object, if it is a string written in one.
-    pub fn language_of(&self, name: &str) -> Option<ArgumentLanguage> {
-        match self {
-            ToolParameters::Object { properties, .. } => match properties.get(name)? {
-                ToolParameters::String { language, .. } => *language,
-                _ => None,
-            },
-            _ => None,
         }
     }
 }
@@ -426,7 +414,8 @@ impl<'de> Deserialize<'de> for ToolPresentation {
 pub struct ToolDescription {
     pub name: String,
     pub description: String,
-    pub parameters: ToolParameters,
+    /// What it takes, offered to the model as one object (`Parameters::schema`, issue 645).
+    pub parameters: Parameters,
     /// Left out in a record made before issue 194, which kept only what the
     /// model was told: not known, read as no.
     #[serde(default)]
@@ -500,10 +489,9 @@ impl ToolSet {
 /// Tools and their calls for the tests of this crate and of others.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
-    use super::{
-        ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolDescription, ToolParameters,
-    };
+    use super::{ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolDescription};
     use crate::approval::Approval;
+    use crate::operation::Parameters;
     use serde_json::Value;
 
     /// A call of the tool `function_name`, without arguments, shown as the tool's are.
@@ -552,7 +540,7 @@ pub mod testing {
         ToolDescription {
             name: name.to_string(),
             description: format!("does {name}"),
-            parameters: ToolParameters::none(),
+            parameters: Parameters::default(),
             requires_approval: false,
             visibility: Default::default(),
             classification: None,

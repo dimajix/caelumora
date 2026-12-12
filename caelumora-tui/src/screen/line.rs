@@ -344,12 +344,12 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::{Approval, ArgumentMatcher, ToolMatcher};
     use caelumora_domain::channel::ChannelId;
-    use caelumora_domain::command::ParameterKind;
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::content::ContentRef;
     use caelumora_domain::inquiry::testing::make_asked_approval;
     use caelumora_domain::inquiry::testing::make_asked_questions;
     use caelumora_domain::inquiry::Asked;
+    use caelumora_domain::operation::ParameterKind;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolResultStatus, ToolVisibility};

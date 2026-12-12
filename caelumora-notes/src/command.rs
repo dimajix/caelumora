@@ -7,9 +7,8 @@ use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
+use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext};
 use caelumora_kernel::component::ComponentRegistry;
@@ -34,7 +33,9 @@ impl NotesCommand {
                 "Shows what the agents noted in this channel, or in the one of this session \
                           named."
                     .to_string(),
-            parameters: vec![CommandParameter::optional("channel").of_kind(ParameterKind::Channel)],
+            parameters: Parameters::new([
+                Parameter::optional("channel").of_kind(ParameterKind::Channel)
+            ]),
             owners_only: false,
         })
     }

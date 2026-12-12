@@ -8,9 +8,10 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::course::{Landing, Steering};
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
 use serde_json::Value;
 use std::sync::Arc;
 use tracing::info;
@@ -75,7 +76,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             ToolDescription {
                 name: name.to_string(),
                 description: String::new(),
-                parameters: ToolParameters::none(),
+                parameters: Parameters::default(),
                 requires_approval: false,
                 visibility: ToolVisibility::SHOWN,
                 classification: None,

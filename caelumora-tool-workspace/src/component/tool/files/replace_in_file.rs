@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_domain::approval::ToolMatcher;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{Accesses, ToolDescription};
@@ -45,15 +46,12 @@ impl ReplaceInFileTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object(
-            [
-                ("path", ToolParameters::string()),
-                ("old_text", ToolParameters::string()),
-                ("new_text", ToolParameters::string()),
-                ("replace_all", ToolParameters::boolean()),
-            ],
-            ["path", "old_text", "new_text"],
-        );
+        let parameters = Parameters::new([
+            Parameter::required("path"),
+            Parameter::required("old_text"),
+            Parameter::required("new_text"),
+            Parameter::optional("replace_all").taking(ToolParameters::boolean()),
+        ]);
         Ok(Self {
             description: tool(
                 prompts,

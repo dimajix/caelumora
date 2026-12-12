@@ -426,6 +426,7 @@ pub fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use caelumora_domain::component::ComponentFailPolicy;
+    use caelumora_domain::operation::Parameters;
     use caelumora_domain::value::command_name::CommandName;
     use caelumora_security::AllowAllPolicy;
 
@@ -458,7 +459,7 @@ mod tests {
             name: CommandName::fixed(command),
             aliases: Vec::new(),
             description: String::new(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         }))];
         ComponentImpl {

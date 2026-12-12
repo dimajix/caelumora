@@ -479,6 +479,7 @@ mod tests {
     use crate::session::PurposeRequest;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::ApproverId;
+    use caelumora_domain::operation::Parameters;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::command_name::CommandName;
 
@@ -829,7 +830,7 @@ mod tests {
             name: CommandName::fixed("mark"),
             aliases: Vec::new(),
             description: "Marks.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         };
         let json = serde_json::to_value(

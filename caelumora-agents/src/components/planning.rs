@@ -17,6 +17,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::Steering;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::plan::{Plan, PlanId, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
@@ -85,19 +86,15 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             ToolDescription {
                 name: CREATE_PLAN_TOOL_NAME.to_string(),
                 description: String::new(),
-                parameters: ToolParameters::object(
-                    [
-                        ("summary", ToolParameters::string()),
-                        (
-                            "steps",
-                            ToolParameters::array(ToolParameters::object(
-                                [("description", ToolParameters::string())],
-                                ["description"],
-                            )),
+                parameters: Parameters::new([
+                    Parameter::required("summary"),
+                    Parameter::required("steps").taking(ToolParameters::array(
+                        ToolParameters::object(
+                            [("description", ToolParameters::string())],
+                            ["description"],
                         ),
-                    ],
-                    ["summary", "steps"],
-                ),
+                    )),
+                ]),
                 requires_approval: false,
                 visibility: ToolVisibility::SHOWN,
                 classification: None,

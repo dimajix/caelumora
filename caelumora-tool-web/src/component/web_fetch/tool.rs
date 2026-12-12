@@ -17,12 +17,11 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::redact_endpoint;
-use caelumora_domain::tool::{
-    ToolContent, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
-};
+use caelumora_domain::tool::{ToolContent, ToolDescription, ToolPresentation, ToolVisibility};
 use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -79,9 +78,8 @@ impl FetchPageTool {
         let tool = ToolDescription {
             name: FETCH_PAGE.to_string(),
             description: String::new(),
-            parameters: ToolParameters::object(
-                [("url", ToolParameters::string())].into_iter().chain(page_parameters()),
-                ["url"],
+            parameters: Parameters::new(
+                [Parameter::required("url")].into_iter().chain(page_parameters()),
             ),
             requires_approval,
             visibility: ToolVisibility::SHOWN,

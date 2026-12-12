@@ -5,7 +5,8 @@ use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
 use caelumora_api::command::Command;
-use caelumora_domain::command::{CommandDescription, CommandParameter};
+use caelumora_domain::command::CommandDescription;
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 
 /// `/thread list`: lists the threads open in the channel talked in, numbered.
@@ -19,7 +20,7 @@ impl ListCommand {
             name: CommandName::fixed("thread list"),
             aliases: Vec::new(),
             description: "Lists the threads open in this channel.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         })
     }
@@ -53,7 +54,7 @@ impl FollowCommand {
             description: "Follows a thread of this channel: by its number in /thread list, or the \
                           beginning of its id."
                 .to_string(),
-            parameters: vec![CommandParameter::required("thread")],
+            parameters: Parameters::new([Parameter::required("thread")]),
             owners_only: false,
         })
     }
@@ -83,7 +84,7 @@ impl LineCommand {
             name: CommandName::fixed("thread line"),
             aliases: Vec::new(),
             description: "Follows the line of this channel again.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         })
     }

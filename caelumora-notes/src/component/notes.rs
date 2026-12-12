@@ -31,6 +31,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
+use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::session::SessionId;
@@ -88,10 +89,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
     let read_notes = ToolDescription {
         name: READ_NOTES_TOOL_NAME.to_string(),
         description: String::new(),
-        parameters: ToolParameters::object(
-            [("channel", ToolParameters::string())],
-            Vec::<&str>::new(),
-        ),
+        parameters: Parameters::new([Parameter::optional("channel")]),
         requires_approval: false,
         visibility: ToolVisibility::SHOWN,
         classification: None,
@@ -137,12 +135,12 @@ pub(crate) fn note_tools(
         };
         described(prompts, NAMESPACE, component, tool, ())
     };
-    let text = ToolParameters::object([("text", ToolParameters::string())], ["text"]);
-    let id_and_text = ToolParameters::object(
-        [("id", ToolParameters::number()), ("text", ToolParameters::string())],
-        ["id", "text"],
-    );
-    let id = ToolParameters::object([("id", ToolParameters::number())], ["id"]);
+    let text = Parameters::new([Parameter::required("text")]);
+    let id_and_text = Parameters::new([
+        Parameter::required("id").taking(ToolParameters::number()),
+        Parameter::required("text"),
+    ]);
+    let id = Parameters::new([Parameter::required("id").taking(ToolParameters::number())]);
     Ok(vec![
         Arc::new(WriteNoteTool { description: described(write, text, false)?, kind }),
         Arc::new(UpdateNoteTool { description: described(update, id_and_text, false)?, kind }),

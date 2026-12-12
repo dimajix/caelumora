@@ -924,16 +924,13 @@ mod tests {
 
     #[test]
     fn the_tools_offered_are_told_apart_by_what_the_model_is_told() {
+        use crate::operation::{Parameter, Parameters};
         use crate::tool::{ToolDescription, ToolParameters, ToolSet};
+        let first = Parameter::required("a").described("x");
+        let second = Parameter::optional("b").taking(ToolParameters::number().described("y"));
         let tool = |name: &str, description: &str| ToolDescription {
             description: description.to_string(),
-            parameters: ToolParameters::object(
-                [
-                    ("a", ToolParameters::string().described("x")),
-                    ("b", ToolParameters::number().described("y")),
-                ],
-                ["a"],
-            ),
+            parameters: Parameters::new([first.clone(), second.clone()]),
             ..make_tool_description(name)
         };
         let set = |name: &str, tools: Vec<ToolDescription>| {
@@ -941,10 +938,14 @@ mod tests {
         };
         let (a, b) = (tool("a", "does a"), tool("b", "does b"));
         let sets = |tools: Vec<ToolDescription>| tool_sets(&[set("s", tools)]);
-        assert_eq!(
-            sets(vec![a.clone(), b.clone()]),
-            sets(vec![a.clone(), b.clone()]),
-            "the order of parameters in a map does not matter"
+        let turned = ToolDescription {
+            parameters: Parameters::new([second.clone(), first.clone()]),
+            ..a.clone()
+        };
+        assert_ne!(
+            sets(vec![a.clone()]),
+            sets(vec![turned]),
+            "the order of its parameters does, which a line reads them in"
         );
         assert_ne!(
             sets(vec![a.clone(), b.clone()]),

@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use caelumora_api::command::{Command, CommandResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
 
@@ -22,7 +23,7 @@ impl ListCommand {
             name: CommandName::fixed(LIST_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Lists who takes part in this channel.".to_string(),
-            parameters: Vec::new(),
+            parameters: Parameters::default(),
             owners_only: false,
         })
     }
