@@ -447,3 +447,16 @@ sends a command today, so nothing differs yet.
   take an `OperationDescription`, as `described` does, instead of a name and a summary. The
   compaction operation and TOOLS.md say it is declared a person's for when `/compact` becomes it;
   TOOLS.md no longer lists the model's own tools by name. Two summaries reworded.
+- **2026-12-12** — What the review of the call policy found, fixed: `InvokeOperation` is asked as
+  642's acts are, of the principal or the participant who invokes itself (`granting_as_caller`);
+  the `CallPolicy` owns the whole decision and asks in order - `CallTool`, the places' rules, and
+  only then a person's agreement -, and is made once per piece of work, reading the rules as their
+  controllers hold them; one question of who may approve, `ChannelLoop::may_approve`, which the
+  approver, a person's rule and the policy ask alike; `Invoker::Person` names a user, so that no
+  agent is taken for an agreeing person; a person's call reaches only a tool its channel may flow
+  to, as a model's does. Decided by recommendation, for the end review: a person's invocation
+  decides the call only where the channel's approver decides by `Any`; under `Majority` or `All`
+  the call is put to the approver, where they answer as everyone does - the alternative, counting
+  the invocation as their part of the inquiry, was not taken. Left to commit 5: the kernel checks
+  a person's call against the request they were admitted with; until then, who invoked a call is
+  the agent side's word (SECURITY.md).

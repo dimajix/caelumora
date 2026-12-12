@@ -103,9 +103,9 @@ impl ChannelLoop {
     /// - what an actor did not take (`EventRefused`, issue 567), from that actor in its own name,
     ///   to someone else in the channel;
     /// - a command for an agent (issue 269) comes from a user, names an agent taking part in the
-    ///   thread it is sent in (issue 602) that carries it out, and is one the issuer may see and
-    ///   ask for (`admit_command`, issue 516); a nudge (issue 278) comes from a user and names
-    ///   someone else taking part in the thread it is sent in;
+    ///   thread it is sent in (issue 602) that carries it out, and is one the invoker may invoke
+    ///   (`InvokeOperation`, `admit_command`, issues 516, 645); a nudge (issue 278) comes from a
+    ///   user and names someone else taking part in the thread it is sent in;
     /// - something given to read (issue 557) comes from the delegate of a thread opened and gives
     ///   what its delegation says - the open brief into the thread, what came of it back where the
     ///   thread was opened -, in the delegating chain's name, to whom runs there; a text alone, as
@@ -431,7 +431,8 @@ impl ChannelLoop {
 /// The action `event` asks of the access policy in `channel`, as the channel admits it (issue 658):
 /// of a change of a message, or a request to answer it again, about `about`, the message - by its
 /// author, the sender its history names -; `None` for an event that asks none at the door. A
-/// command asked of an agent asks the actions of its command (`ChannelLoop::admit_command`).
+/// command asked of an agent asks whether its invoker may invoke it (`InvokeOperation`,
+/// `ChannelLoop::admit_command`).
 ///
 /// # Errors
 /// `Rejection::MessageNotFound` for a change of a message without the message: no action is

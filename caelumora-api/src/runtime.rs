@@ -43,13 +43,15 @@ pub enum CallPermit {
     Forbidden,
     /// A rule of a place denies it - whoever invoked it.
     Denied(ApprovalRuleId),
-    /// A person who answers for the agent invoked it (issue 645): their invocation is their
-    /// agreement, also where its tool or a rule of a place would ask - it runs without asking
-    /// anyone, `decision` its record of who approved it.
+    /// A person who answers for the agent invoked it, where the channel's approver lets one
+    /// approver's answer decide (issue 645): their invocation is their agreement, also where its
+    /// tool or a rule of a place would ask - it runs without asking anyone, with the record of who
+    /// approved it.
     Agreed(ApprovalDecision),
     /// A person is asked to decide it, whatever its tool says: `explicit` where a rule of a place
-    /// asks (issue 13); otherwise because a person who does not answer for the agent invoked it,
-    /// and would have it act with its owner's rights unasked (issue 645).
+    /// asks (issue 13); otherwise because a person invoked it who does not answer for the agent -
+    /// and would have it act with its owner's rights unasked -, or whose answer alone does not
+    /// decide it (issue 645).
     Ask { explicit: bool },
     /// Nothing of the kernel stands against it: whether a person is asked is its tool's.
     Open,

@@ -243,9 +243,10 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     channel is. One action asks it, `ActionType::Authored`, naming what was written:
     `UpdateMessage`, `DeleteMessage`, `ReclassifyMessage`, `ReclassifyNote` in the log.
 *   An agent's operation is invoked (`InvokeOperation`, issue 645) - asked for at the channel's
-    door, and offered in lists and completion - by whoever takes part in the channel, asked as the
-    participant who invokes it, unless it is for the agent's owners alone: then by whoever answers
-    for the agent, as `ApproveAgent` is granted. Who may not invoke one is not offered it either.
+    door, and offered in lists and completion - by whoever reads the channel: its principal, or the
+    participant who invokes it itself, as what it reads (issue 642); unless it is for the agent's
+    owners alone: then by whoever answers for the agent, as `ApproveAgent` is granted. Who may not
+    invoke one is not offered it either.
 *   A command of the session is decided alike, by the channel it is run in (`ShowCommand`,
     `ExecuteCommand`): by whoever reads the channel, or for a command for the owners alone by the
     channel's owner.
@@ -683,7 +684,9 @@ classification of the place it stages for (`WorkRuntime::commit_staged`), the bo
 its side - a tool's `requires_approval` and `ToolVisibility`, the personalities a sub-agent may be
 of -, that it asks the kernel whether a tool call is admitted and keeps to the answer
 (`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system
-runs if the library runs it -, and an agent's transcript. That what it writes is classified at
+runs if the library runs it -, who invoked a call (`ToolCall::invoker`, which the policy of calls
+takes a person's agreement by; until the kernel checks a person's call against the request they
+were admitted with, issue 645), and an agent's transcript. That what it writes is classified at
 least as what it has seen is kept by `caelumora-agents` (`Work::see`). The kernel would have to
 track every turn and read a library's configuration to check these, taking the agents' logic over.
 What the kernel answers when asked - the policy, the rules of the places - holds whatever a

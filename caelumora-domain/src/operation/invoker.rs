@@ -2,7 +2,7 @@
 //! command, or the agent of its own accord (`Invoker`); anyone, or the model or a person alone
 //! (`Invokers`).
 
-use crate::actor::ActorId;
+use crate::user::UserId;
 use serde::{Deserialize, Serialize};
 
 /// Who invoked a call (issue 645): its agent's model - the default -, a person by a command, or the
@@ -14,8 +14,9 @@ pub enum Invoker {
     /// The model of the agent whose call it is.
     #[default]
     Model,
-    /// The person who asked for it by a command.
-    Person(ActorId),
+    /// The person who asked for it by a command: a user - whoever answers for something is a
+    /// person, so that no agent's call is ever taken for a person's agreement.
+    Person(UserId),
     /// The agent itself, of its own accord.
     Agent,
 }
@@ -65,13 +66,12 @@ impl Invokers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::user::UserId;
 
     /// A call is the model's unless it says otherwise, and says who else invoked it.
     #[test]
     fn an_invoker_is_the_model_unless_named() {
         assert_eq!(Invoker::default(), Invoker::Model);
-        let alice = ActorId::User(UserId::new());
+        let alice = UserId::new();
         let written = serde_json::to_value(Invoker::Person(alice)).unwrap();
         assert_eq!(written, serde_json::json!({ "person": alice }));
         assert_eq!(serde_json::from_value::<Invoker>(written).unwrap(), Invoker::Person(alice));
@@ -81,7 +81,7 @@ mod tests {
     /// An operation is anyone's unless it says whose it is, and the agent itself invokes any.
     #[test]
     fn an_operation_admits_whom_it_is_for_and_the_agent_itself() {
-        let alice = Invoker::Person(ActorId::User(UserId::new()));
+        let alice = Invoker::Person(UserId::new());
         let admitted = |invokers: Invokers| {
             [Invoker::Model, alice, Invoker::Agent].map(|invoker| invokers.admits(&invoker))
         };

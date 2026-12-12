@@ -17,7 +17,7 @@ use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId};
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::store::Stored;
 use caelumora_domain::value::name::Name;
-use caelumora_security::{AccessPolicy, AccessQuestions, ActionType, Enforcement, Verb, APPROVE};
+use caelumora_security::{AccessPolicy, ActionType, Enforcement, APPROVE};
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
 use std::future;
@@ -114,9 +114,9 @@ impl ApproverActor {
         }
     }
 
-    /// The users taking part who may approve the calls of `agent` (`ApproveAgent`, issue 14),
-    /// each asked in the context the channel admits what they send in, read from the channel, not
-    /// from their actors (`ChannelLoop::context_of`, issue 567). Nobody while the channel does not
+    /// The users taking part who may approve the calls of `agent` (`ChannelLoop::may_approve`,
+    /// issue 14), each asked as the channel admits what they send, not as their actors hold it
+    /// (issue 567). Nobody while the channel does not
     /// run or the agent cannot be read.
     async fn approvers_of(&self, agent: AgentId) -> Vec<ActorId> {
         let (Some(running), Some(attributes)) =
@@ -128,9 +128,7 @@ impl ApproverActor {
         let mut approvers = Vec::new();
         for participant in &channel.participants {
             let Participant::User(user) = participant else { continue };
-            let context = running.context_of(ActorId::User(*user));
-            if self.access_policy.may::<Agent>(&context, Verb::Custom(&APPROVE), &attributes).await
-            {
+            if running.may_approve(*user, &attributes).await {
                 approvers.push(ActorId::User(*user));
             }
         }

@@ -21,7 +21,7 @@ pub use thread::{
 
 use crate::actor::ActorId;
 use crate::agent::AgentId;
-use crate::approval::ApprovalRule;
+use crate::approval::{ApprovalRule, ApprovalStrategy};
 use crate::component::{ComponentConfig, ComponentDescriptor};
 use crate::confidentiality::Classification;
 use crate::group::GroupId;
@@ -370,6 +370,17 @@ impl Channel {
     pub fn is_internal(&self, actor: ActorId) -> bool {
         matches!(actor, ActorId::Delegate(_))
             || self.internal_actors.iter().any(|internal| internal.actor_id() == actor)
+    }
+
+    /// How the channel's approver decides by the answers of those who may approve (issue 13),
+    /// `None` where the channel has none.
+    pub fn approval_strategy(&self) -> Option<ApprovalStrategy> {
+        self.internal_actors
+            .iter()
+            .map(|internal| match internal {
+                InternalActor::Approver(approver) => approver.strategy,
+            })
+            .next()
     }
 
     /// Takes `participant` in, unless it is listed already, as `Session::take_in` takes one into

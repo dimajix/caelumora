@@ -17,7 +17,6 @@ use caelumora_api::transport::{EventReceiver, EventSender, TransportError};
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, Envelope, RetryTarget, SpanId,
 };
-use caelumora_domain::agent::Agent;
 use caelumora_domain::approval::{
     Approval, ApprovalDecision, ApprovalRule, ApprovalRuleId, RuleDecision,
 };
@@ -34,9 +33,7 @@ use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
-use caelumora_security::{
-    AccessPolicy, AccessQuestions, ActionType, SecurityContext, Verb, APPROVE,
-};
+use caelumora_security::{ActionType, SecurityContext, Verb};
 use chrono::Utc;
 use open_inquiries::OpenInquiries;
 use std::future;
@@ -57,9 +54,6 @@ pub struct UserActor {
     channel_id: ChannelId,
     user: Arc<UserController>,
     participant_runtime: ParticipantRuntime,
-    /// What the user's rules answer with (issue 13): whether they may
-    /// approve the calls of an agent in this channel is asked first.
-    access_policy: Arc<dyn AccessPolicy>,
     channel: Arc<ChannelController>,
     // Envelopes built by `send_message` / `answer`, forwarded into the
     // channel by `run`.
@@ -177,7 +171,6 @@ impl UserActor {
             session_id: channel.session_id,
             channel_id: channel.id,
             user,
-            access_policy: Arc::clone(participant_runtime.access_policy()),
             participant_runtime,
             channel: channel_controller,
             user_rx: Mutex::new(urx),
@@ -642,11 +635,8 @@ impl UserActor {
                 return None;
             }
         };
-        if !self
-            .access_policy
-            .may::<Agent>(&self.security_context(), Verb::Custom(&APPROVE), &agent)
-            .await
-        {
+        let running = self.participant_runtime.channel_loop()?;
+        if !running.may_approve(self.user.id(), &agent).await {
             debug!(rule = %rule_id, "UserActor {} may not approve the calls of agent {}; its rule does not answer", self.id(), asked.agent_id);
             return None;
         }

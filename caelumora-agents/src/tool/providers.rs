@@ -53,13 +53,17 @@ impl ToolProviders {
         })
     }
 
-    /// The tools offered in `situation`, in the sets of the providers they come from (issue 194),
-    /// in the order of the configuration: each as its provider offers them there
-    /// (`ToolProvider::offered`, issue 290) - of them those its model may invoke (`Invokers`, issue
+    /// The tools offered to `invoker` in `situation`, in the sets of the providers they come from
+    /// (issue 194), in the order of the configuration: each as its provider offers them there
+    /// (`ToolProvider::offered`, issue 290) - of them those `invoker` may invoke (`Invokers`, issue
     /// 645) -, or unavailable without tools, saying why. A tool of the name of one offered before
     /// is withheld, with a warning: a provider's tools may change after `new` checked them (issue
     /// 126), and a call of that name reaches the first (`find`).
-    pub(super) async fn tool_sets(&self, situation: &Situation<'_>) -> Vec<ToolSet> {
+    pub(super) async fn tool_sets(
+        &self,
+        situation: &Situation<'_>,
+        invoker: &Invoker,
+    ) -> Vec<ToolSet> {
         let mut sets: Vec<ToolSet> = Vec::with_capacity(self.providers.len());
         for provider in &self.providers {
             let (mut tools, unavailable): (Vec<OperationDescription>, _) =
@@ -68,7 +72,7 @@ impl ToolProviders {
                         tools
                             .iter()
                             .map(|t| t.description())
-                            .filter(|t| t.invokers.admits(&Invoker::Model))
+                            .filter(|t| t.invokers.admits(invoker))
                             .cloned()
                             .collect(),
                         None,
@@ -275,7 +279,7 @@ mod tests {
         let mut agent_channel_state = agent_state();
         let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let sets: Vec<_> = providers
-            .tool_sets(&turn.situation())
+            .tool_sets(&turn.situation(), &Invoker::Model)
             .await
             .into_iter()
             .map(|set| {
@@ -315,7 +319,7 @@ mod tests {
         let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
 
         let offered: Vec<String> = providers
-            .tool_sets(&turn.situation())
+            .tool_sets(&turn.situation(), &Invoker::Model)
             .await
             .into_iter()
             .flat_map(|set| set.tools)
@@ -370,7 +374,7 @@ mod tests {
         let mut agent_channel_state = agent_state();
         let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let offered: Vec<_> = providers
-            .tool_sets(&turn.situation())
+            .tool_sets(&turn.situation(), &Invoker::Model)
             .await
             .into_iter()
             .map(|set| (set.name, set.tools.into_iter().map(|t| t.tool_name()).collect::<Vec<_>>()))

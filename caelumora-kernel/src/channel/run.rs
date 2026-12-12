@@ -18,7 +18,9 @@ use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::history::{Audience, Heard, Reader, Recorded, Takes};
-use caelumora_security::{AccessQuestions, SecurityContext, Verb, READ_CONTEXT};
+use caelumora_domain::security::SecurityAttributes;
+use caelumora_domain::user::UserId;
+use caelumora_security::{AccessQuestions, SecurityContext, Verb, APPROVE, READ_CONTEXT};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::{self, Arc, Weak};
@@ -721,6 +723,16 @@ impl ChannelLoop {
     /// as the channel admits what they send.
     pub(crate) fn context_of(&self, participant: ActorId) -> SecurityContext {
         self.security_context_of(participant, participant)
+    }
+
+    /// Whether `user` may approve the calls of the agent that has `agent` attributes
+    /// (`ApproveAgent`, issue 14), asked in their context as the channel admits what they send
+    /// (`context_of`, issue 567): who answers for the agent here - a person, never an agent. What
+    /// the approver counts as approvers and what a person's invocation is taken as their agreement
+    /// by (issue 645) alike.
+    pub(crate) async fn may_approve(&self, user: UserId, agent: &SecurityAttributes) -> bool {
+        let context = self.context_of(ActorId::User(user));
+        self.policies.access_policy().may::<Agent>(&context, Verb::Custom(&APPROVE), agent).await
     }
 
     /// Tells the sender of `event`, which the channel did not let in, why (`EventRejected`, issue

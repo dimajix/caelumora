@@ -354,8 +354,8 @@ impl ChannelLoop {
     }
 
     /// The agents of the channel that carry out commands themselves (issue
-    /// 269), each with the commands `issuer` may see of it, by handle; an
-    /// agent with none is left out.
+    /// 269), each with the commands `issuer` may invoke of it (`InvokeOperation`, issue 645), by
+    /// handle; an agent with none is left out.
     pub(crate) async fn agent_commands(
         &self,
         issuer: &SecurityContext,

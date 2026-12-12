@@ -430,18 +430,39 @@ mod tests {
         assert!(serde_json::to_string(&denied).unwrap().contains("\"status\":\"denied\""));
     }
 
+    /// A call agreed to by the person who invoked it (issue 645) keeps them as who approved it,
+    /// into its result as it ends.
+    #[test]
+    fn a_call_agreed_to_keeps_who_agreed_into_its_result() {
+        use crate::actor::ActorId;
+        use crate::user::UserId;
+        let call = make_tool_call("echo");
+        let alice = ActorId::User(UserId::new());
+        let agreement = ApprovalDecision {
+            by: alice,
+            name: "alice".to_string(),
+            by_rule: None,
+            at: Utc::now(),
+        };
+        let mut state = ToolCallState::approved(call.clone()).agreed_to(agreement.clone());
+        let result =
+            ToolCallResult::of(&call, Default::default(), String::new(), Default::default());
+        state.finish(result);
+        let ToolCallStatus::Finished(result) = state.status() else { panic!("it ended") };
+        assert_eq!(result.decisions, vec![agreement], "she approved it");
+    }
+
     /// A call its model invoked is written without its invoker, and one stored without it is read
     /// back as its model's; one a person invoked keeps who.
     #[test]
     fn a_call_is_its_models_unless_it_names_its_invoker() {
-        use crate::actor::ActorId;
         use crate::user::UserId;
         let call = make_tool_call("echo");
         let written = serde_json::to_value(&call).unwrap();
         assert!(written.get("invoker").is_none(), "the model is not written: {written}");
         let read: ToolCall = serde_json::from_value(written).unwrap();
         assert_eq!(read.invoker, Invoker::Model);
-        let alice = ActorId::User(UserId::new());
+        let alice = UserId::new();
         let asked = ToolCall { invoker: Invoker::Person(alice), ..call };
         let read: ToolCall = serde_json::from_value(serde_json::to_value(&asked).unwrap()).unwrap();
         assert_eq!(read.invoker, Invoker::Person(alice));

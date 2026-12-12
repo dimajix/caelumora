@@ -719,7 +719,22 @@ impl World {
         agents: &[AgentId],
         waiting: &[AgentId],
     ) -> Arc<SessionLoop> {
-        let id = self.make_session_of(others, agents, waiting).await.expect("the session is made");
+        let made = self.make_session_of(others, agents, waiting, ApprovalStrategy::Any).await;
+        let id = made.expect("the session is made");
+        self.kernel
+            .open_session(&Self::as_user(self.alice), id)
+            .await
+            .expect("alice opens her session")
+    }
+
+    /// As `shared_session`, its channel's approver deciding by `strategy` (issue 645).
+    pub async fn shared_session_deciding_by(
+        &self,
+        agents: &[AgentId],
+        strategy: ApprovalStrategy,
+    ) -> Arc<SessionLoop> {
+        let made = self.make_session_of(&[self.bob], agents, &[], strategy).await;
+        let id = made.expect("the session is made");
         self.kernel
             .open_session(&Self::as_user(self.alice), id)
             .await
@@ -732,15 +747,17 @@ impl World {
     /// # Errors
     /// What `Kernel::create_session` reports.
     pub async fn try_shared_session(&self, agents: &[AgentId]) -> Result<SessionId> {
-        self.make_session_of(&[self.bob], agents, &[]).await
+        self.make_session_of(&[self.bob], agents, &[], ApprovalStrategy::Any).await
     }
 
-    /// The session `session_of` makes, made by alice; its id.
+    /// The session `session_of` makes, its channel's approver deciding by `strategy`, made by
+    /// alice; its id.
     async fn make_session_of(
         &self,
         others: &[UserId],
         agents: &[AgentId],
         waiting: &[AgentId],
+        strategy: ApprovalStrategy,
     ) -> Result<SessionId> {
         let alice = ActorId::User(self.alice);
         let users: Vec<Participant> =
@@ -763,8 +780,7 @@ impl World {
             None,
         );
         channel.participants = in_channel;
-        channel.internal_actors =
-            vec![InternalActor::Approver(Approver::new(ApprovalStrategy::Any))];
+        channel.internal_actors = vec![InternalActor::Approver(Approver::new(strategy))];
         let session =
             Session { participants: in_session.clone(), channels: vec![channel.id], ..session };
         let id = session.id;

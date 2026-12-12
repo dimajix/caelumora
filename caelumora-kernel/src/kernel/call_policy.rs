@@ -1,66 +1,64 @@
 //! `CallPolicy`: the policy of calls (issue 645, T9.4 of the architecture review) - what the
-//! kernel decides of a call an agent's work makes, of three parts: whether the access policy lets
-//! it be called (`CallTool`), what the strongest rule of the system, the session and the channel
-//! decides of it (issue 13), and whether a person who invoked it agreed to it by invoking it.
+//! kernel decides of a call an agent's work makes, of three parts, asked in this order: whether
+//! the access policy lets it be called (`CallTool`), what the strongest rule of the system, the
+//! session and the channel decides of it (issue 13), and whether a person who invoked it agreed to
+//! it by invoking it. A call refused by the first two asks nothing more.
 //!
 //! The rules of the places keep their names - `ApprovalRule`, `approval_rules`, stored and given
 //! over REST -: the policy is what they decide together with the others. A place's `deny` holds
 //! for every invoker. A person who answers for the agent - who may approve its calls
-//! (`ApproveAgent`) - agrees by invoking: their call runs unasked, also where its tool or a rule
-//! of a place would ask, and its record names them as who approved it. Any other person's call is
-//! put to whoever answers for the agent, as a call whose tool requires approval is: otherwise they
-//! would have the agent act with its owner's rights, asked of no one. A call of the model is
-//! decided as before: by the rules, and its tool's own flag.
+//! (`ChannelLoop::may_approve`) - agrees by invoking, where the channel's approver lets one
+//! approver's answer decide (`ApprovalStrategy::Any`): their call runs unasked, also where its
+//! tool or a rule of a place would ask, and its record names them as who approved it. Any other
+//! person's call is put to the approver, as a call whose tool requires approval is - otherwise
+//! they would have the agent act with its owner's rights, asked of no one -; so is one of a person
+//! who answers for the agent where the approver needs more answers than theirs, which they give
+//! there as everyone does. A call of the model, or of the agent itself, is decided by the rules
+//! and its tool's own flag.
 
+use super::ParticipantRuntime;
 use caelumora_api::runtime::CallPermit;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::Agent;
-use caelumora_domain::approval::{ApprovalDecision, ApprovalRule, ApprovalRuleId, RuleDecision};
-use caelumora_domain::channel::Channel;
-use caelumora_domain::operation::Invoker;
-use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::session::Session;
-use caelumora_domain::tool::ToolCall;
-use caelumora_security::{
-    AccessPolicy, AccessQuestions, ActionType, Enforcement, SecurityContext, Verb, APPROVE,
+use caelumora_domain::approval::{
+    ApprovalDecision, ApprovalRule, ApprovalRuleId, ApprovalStrategy, RuleDecision,
 };
+use caelumora_domain::operation::Invoker;
+use caelumora_domain::tool::ToolCall;
+use caelumora_domain::user::UserId;
+use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use chrono::Utc;
 use std::sync::Arc;
+use tracing::warn;
 
-/// The policy of the calls an agent makes in a channel (issue 645): the access policy, and the
-/// rules of the system, of the channel's session and of the channel as they stand.
+/// The policy of the calls an agent makes in its channel (issue 645): the access policy, the
+/// rules of the system, and the agent's runtime there - which holds the controllers of its session
+/// and channel, whose rules are read as they stand when a call is decided, and reaches the running
+/// channel, which says who answers for the agent.
 #[derive(Debug)]
 pub(super) struct CallPolicy {
     access_policy: Arc<dyn AccessPolicy>,
     system: Arc<[ApprovalRule]>,
-    session: Arc<Session>,
-    channel: Arc<Channel>,
+    participant: ParticipantRuntime,
 }
 
 impl CallPolicy {
-    /// The policy of the calls made in `channel` of `session`, by `access_policy` and the rules of
-    /// the system `system`, of the session and of the channel.
+    /// The policy of the calls of the agent `participant` is the runtime of, by `access_policy`
+    /// and the rules of the system `system`.
     pub(super) fn new(
         access_policy: Arc<dyn AccessPolicy>,
         system: Arc<[ApprovalRule]>,
-        session: Arc<Session>,
-        channel: Arc<Channel>,
+        participant: ParticipantRuntime,
     ) -> Self {
-        Self { access_policy, system, session, channel }
+        Self { access_policy, system, participant }
     }
 
     /// How `call`, made in `acting` - the agent's context for the work -, is admitted:
     /// `Forbidden` where the access policy does not let it be called; `Denied` where a rule of a
-    /// place denies it, whoever invoked it; for a call a person invoked, `Agreed` with
-    /// `agreement` where they gave it (`agreement`), else asked of a person - explicitly where a
-    /// rule asks; for any other, asked explicitly where a rule asks, else `Open`, its tool's flag
-    /// deciding.
-    pub(super) async fn admit(
-        &self,
-        acting: &SecurityContext,
-        call: &ToolCall,
-        agreement: Option<ApprovalDecision>,
-    ) -> CallPermit {
+    /// place denies it, whoever invoked it; for a call a person invoked, `Agreed` where they
+    /// answer for the agent and their answer alone decides (`agreement`), else asked of a
+    /// person - explicitly where a rule asks; for any other, asked explicitly where a rule asks,
+    /// else `Open`, its tool's flag deciding.
+    pub(super) async fn admit(&self, acting: &SecurityContext, call: &ToolCall) -> CallPermit {
         let call_tool = ActionType::CallTool(call);
         if self.access_policy.require(acting, call_tool, |_| ()).await.is_err() {
             return CallPermit::Forbidden;
@@ -70,27 +68,44 @@ impl CallPolicy {
             return CallPermit::Denied(rule);
         }
         let asks = matches!(rule, Some((_, RuleDecision::Ask)));
-        match (call.invoker, agreement) {
-            (Invoker::Person(_), Some(agreement)) => CallPermit::Agreed(agreement),
-            (Invoker::Person(_), None) => CallPermit::Ask { explicit: asks },
-            (Invoker::Model | Invoker::Agent, _) if asks => CallPermit::Ask { explicit: true },
-            (Invoker::Model | Invoker::Agent, _) => CallPermit::Open,
+        match call.invoker {
+            Invoker::Person(person) => match self.agreement(person).await {
+                Some(agreement) => CallPermit::Agreed(agreement),
+                None => CallPermit::Ask { explicit: asks },
+            },
+            Invoker::Model | Invoker::Agent if asks => CallPermit::Ask { explicit: true },
+            Invoker::Model | Invoker::Agent => CallPermit::Open,
         }
     }
 
-    /// The agreement of `person`, who invoked a call of the agent that has `agent` attributes,
-    /// asked in `context` - theirs, as the channel admits what they send -: their record of
-    /// approving it, named `name`, where they answer for the agent (`ApproveAgent`, issue 14);
-    /// `None` otherwise.
-    pub(super) async fn agreement(
-        &self,
-        person: ActorId,
-        context: &SecurityContext,
-        name: String,
-        agent: &SecurityAttributes,
-    ) -> Option<ApprovalDecision> {
-        let answers = self.access_policy.may::<Agent>(context, Verb::Custom(&APPROVE), agent).await;
-        answers.then(|| ApprovalDecision { by: person, name, by_rule: None, at: Utc::now() })
+    /// The agreement of `person`, who invoked a call of the agent: their record of approving it,
+    /// named as the channel names them, where they answer for the agent
+    /// (`ChannelLoop::may_approve`) and the channel's approver lets one approver's answer decide
+    /// (`ApprovalStrategy::Any`, as a channel without one does). `None` otherwise, and where the
+    /// channel does not run, the agent cannot be read or the person does not take part: then
+    /// nobody agreed.
+    async fn agreement(&self, person: UserId) -> Option<ApprovalDecision> {
+        let strategy = self.participant.channel().approval_strategy().unwrap_or_default();
+        if strategy != ApprovalStrategy::Any {
+            return None;
+        }
+        let running = self.participant.channel_loop()?;
+        let by = ActorId::User(person);
+        let name = running.actor(by)?.name().to_string();
+        let agent = self.participant.actor.as_agent_id()?;
+        let attributes = match self.participant.agent_attributes(agent).await {
+            Ok(attributes) => attributes,
+            Err(e) => {
+                warn!(%agent, "The agent of a call a person invoked could not be read: {e}");
+                return None;
+            }
+        };
+        running.may_approve(person, &attributes).await.then(|| ApprovalDecision {
+            by,
+            name,
+            by_rule: None,
+            at: Utc::now(),
+        })
     }
 
     /// The rule of a place that denies `call` now, if one does (issue 13): asked again as an
@@ -103,9 +118,10 @@ impl CallPolicy {
     }
 
     /// The rule of a place that decides `call` now, if one does, with what it decides of it: the
-    /// strongest of the system's, the session's and the channel's.
+    /// strongest of the system's, the session's and the channel's, as their controllers hold them.
     fn place_rule(&self, call: &ToolCall) -> Option<(ApprovalRuleId, RuleDecision)> {
-        let (session, channel) = (&self.session, &self.channel);
+        let session = self.participant.session_controller().load();
+        let channel = self.participant.channel();
         let rules =
             self.system.iter().chain(&session.approval_rules).chain(&channel.approval_rules);
         ApprovalRule::decide(rules, call, session.id, channel.id, Utc::now())

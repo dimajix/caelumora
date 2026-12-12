@@ -12,11 +12,10 @@ use caelumora_api::reader::{ChannelReader, SessionReader, ViewError, ViewResult}
 use caelumora_api::runtime::{CallPermit, WorkRuntime};
 use caelumora_api::staging::{CommitError, CommitResult};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::approval::{ApprovalDecision, ApprovalRuleId};
+use caelumora_domain::approval::ApprovalRuleId;
 use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
-use caelumora_domain::operation::Invoker;
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::tool::{ToolCall, ToolContent};
@@ -40,6 +39,8 @@ pub(super) struct AgentWork {
     /// The classification it reads from: its channel's as the work began, or as it is now for the
     /// agent's own work (`ActorRuntime::own_work`).
     classification: Classification,
+    /// What decides the calls the work makes (issue 645), made once with it.
+    calls: CallPolicy,
 }
 
 impl AgentWork {
@@ -51,7 +52,12 @@ impl AgentWork {
         classification: Classification,
     ) -> Self {
         let kernel = Arc::clone(participant.kernel());
-        Self { kernel, participant, initiator, classification }
+        let calls = CallPolicy::new(
+            Arc::clone(kernel.access_policy()),
+            Arc::clone(kernel.approval_rules()),
+            participant.clone(),
+        );
+        Self { kernel, participant, initiator, classification, calls }
     }
 
     /// The context the agent acts in now, for the work's initiator
@@ -99,37 +105,6 @@ impl AgentWork {
             }
         };
         self.kernel.extensions().made(face, key, session).await
-    }
-
-    /// The policy of the agent's calls in its channel (issue 645): the access policy, and the
-    /// rules of the system, its session and its channel as they stand now.
-    fn call_policy(&self) -> CallPolicy {
-        CallPolicy::new(
-            Arc::clone(self.kernel.access_policy()),
-            Arc::clone(self.kernel.approval_rules()),
-            self.participant.session_controller().load(),
-            self.participant.channel_controller().load(),
-        )
-    }
-
-    /// The agreement of the person who invoked `call`, where one did and answers for the agent
-    /// (`CallPolicy::agreement`): asked in their context as the channel admits what they send,
-    /// named as the channel names them. `None` for a call no person invoked, and where the channel
-    /// does not run, the agent cannot be read or the person no longer takes part: then nobody
-    /// agreed.
-    async fn agreement(&self, policy: &CallPolicy, call: &ToolCall) -> Option<ApprovalDecision> {
-        let Invoker::Person(person) = call.invoker else { return None };
-        let running = self.participant.channel_loop()?;
-        let name = running.actor(person)?.name().to_string();
-        let agent = self.participant.actor.as_agent_id()?;
-        let attributes = match self.participant.agent_attributes(agent).await {
-            Ok(attributes) => attributes,
-            Err(e) => {
-                warn!(%agent, "The agent of a call a person invoked could not be read: {e}");
-                return None;
-            }
-        };
-        policy.agreement(person, &running.context_of(person), name, &attributes).await
     }
 }
 
@@ -198,13 +173,11 @@ impl WorkRuntime for AgentWork {
     }
 
     async fn admit_tool_call(&self, call: &ToolCall) -> CallPermit {
-        let policy = self.call_policy();
-        let agreement = self.agreement(&policy, call).await;
-        policy.admit(&self.acting(), call, agreement).await
+        self.calls.admit(&self.acting(), call).await
     }
 
     fn rule_denying(&self, call: &ToolCall) -> Option<ApprovalRuleId> {
-        self.call_policy().rule_denying(call)
+        self.calls.rule_denying(call)
     }
 
     fn address_questions(&self, questions: Questions) -> Option<Result<Questions, QuestionError>> {

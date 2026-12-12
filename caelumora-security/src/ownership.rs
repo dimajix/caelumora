@@ -219,13 +219,16 @@ impl AccessPolicy for OwnershipPolicy {
                     || self.granted(channel, Grant::Read, context).await
             }
             // An agent's operation is invoked by whoever takes part in the channel - who reads
-            // it -, asked as the participant who acts (issue 645, 642's rule), unless it is for
-            // the agent's owners alone, as approving its calls is (issue 269).
+            // it -, its principal or the participant who acts itself (issue 645, 642's rule), as
+            // what is read is; unless it is for the agent's owners alone, as approving its calls
+            // is (issue 269).
             ActionType::InvokeOperation { operation, agent, channel } => {
                 if operation.owners_only {
                     self.answers_for(agent, context).await
                 } else {
-                    self.granted(channel, Grant::Read, context).await
+                    self.granting_as_caller(context, Grant::Read)
+                        .admits(channel, self.memberships.as_ref())
+                        .await
                 }
             }
             // A command of the session alike (issue 304): its participants, or
@@ -650,6 +653,16 @@ mod tests {
             let elsewhere = context(bob).next(his, bob, bob);
             assert!(!access_policy.check(&elsewhere, acting).await, "not his: {acting:?}");
         }
+        // Invoking an operation of an agent there alike (issue 645): an agent taking part in
+        // the channel invokes as itself, whose owner does not read it; one elsewhere does not.
+        let operation = OperationDescription::new(OperationName::fixed("x"));
+        let agents = SecurityAttributes::owned_by(bob);
+        let invoking =
+            ActionType::InvokeOperation { operation: &operation, agent: &agents, channel: &alices };
+        let in_it = context(bob).next(taking_part, bob, bob);
+        assert!(access_policy.check(&in_it, invoking).await, "invoking as itself");
+        let elsewhere = context(bob).next(his, bob, bob);
+        assert!(!access_policy.check(&elsewhere, invoking).await, "not where it takes no part");
         // What one does as the one who answers for an agent needs the principal's own right.
         let approving = ActionType::custom(Agent::KIND, &APPROVE, &alices);
         let in_it = context(bob).next(taking_part, bob, bob);
