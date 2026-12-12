@@ -529,3 +529,17 @@ sends a command today, so nothing differs yet.
   a person's call cut off before it was made is given up, saying so; a person's call with other
   arguments than their line gives is forbidden. No stored data breaks: a call turn stored before
   its tool step reads as before and is given up.
+- **2026-12-12** — What the review of the second fix of the call policy found, first part: a
+  person's tool is looked up once. Which provider has a name is one rule
+  (`ToolProviders::owners`): of the tools of one name, that of the provider configured first,
+  whatever is offered where - so a tool another provider discovered later of the name of one the
+  first has and does not offer in a situation (a workspace's tool that writes where it may only be
+  read) is withheld there too, and by which `tool_sets` offers, `for_persons` lists and `find`
+  finds a tool. A person's call turn is offered what the person may invoke there and keeps it as a
+  model's turn keeps its tools (`StepEnd::Invoked`); `ToolExecutor::invoked` finds the operation
+  in that offer and admits the very tool found in its set, and the call finds the tool of that set
+  again as it runs, as a model's call does (`ToolExecutor::offered`, for every invoker alike).
+  Before, the person's line was read by one lookup and the call admitted and run by another, which
+  could reach another provider's tool of the name. Behaviour changes: a tool of a name its first
+  provider has and does not offer is offered nowhere else, nor found; a person's call turn records
+  what it was offered. No stored data breaks.

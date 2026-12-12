@@ -47,60 +47,75 @@ impl ToolProviders {
     }
 
     /// The tool `name` (`OperationDescription::tool_name`) of the provider whose set is `set` -
-    /// named after its component -, as its tools are now: `None` if it has none of that name. A
-    /// call reaches the tool of the set it was offered in (`tool_sets`), never one of another
-    /// provider that has a tool of the name too (issue 645).
+    /// named after its component -, as its tools are now: `None` if it has none of that name, or
+    /// another provider has the name now (`owners`). A call reaches the tool of the set it was
+    /// offered in (`tool_sets`), never one of another provider that has a tool of the name too
+    /// (issue 645).
     pub(super) fn find(&self, set: &str, name: &str) -> Option<Arc<dyn Tool>> {
         let provider = self.providers.iter().find(|provider| provider.id == set)?;
-        provider.tools().into_iter().find(|t| t.description().is_tool_named(name))
+        let tool = provider.tools().into_iter().find(|t| t.description().is_tool_named(name))?;
+        let owners = self.owners();
+        Self::owns(&owners, provider, tool.description()).then_some(tool)
     }
 
     /// The operations a person may invoke of the providers' tools as they are now (issue 645), in
     /// the order of the configuration - what a person's line names, as the agent's commands are
-    /// named (`OperationDescription::strip_from`).
-    pub(super) fn for_persons(&self) -> Vec<OperationDescription> {
-        self.persons_tools().iter().map(|tool| tool.description().clone()).collect()
-    }
-
-    /// The tool a person invokes by the name `name` of an operation (issue 645), as the providers'
-    /// tools are now (`for_persons`): `None` if none of that name may be invoked by a person.
-    pub(super) fn for_person(&self, name: &str) -> Option<Arc<dyn Tool>> {
-        self.persons_tools().into_iter().find(|tool| tool.description().name.as_str() == name)
-    }
-
-    /// The tools a person may invoke as the providers' tools are now (`for_persons`): a tool of the
-    /// name of one of a provider before left out whoever may invoke either, as `tool_sets`
-    /// withholds it; of two a line could not tell apart the first alone (`told_apart`) - a remote
+    /// named (`OperationDescription::strip_from`): of each provider the tools whose names it has
+    /// (`owners`); of two a line could not tell apart the first alone (`told_apart`) - a remote
     /// side names its tools as it will, and one it names so is still the model's to call.
-    fn persons_tools(&self) -> Vec<Arc<dyn Tool>> {
-        let mut taken: Vec<OperationName> = Vec::new();
-        let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
-        for tool in self.providers.iter().flat_map(|provider| provider.tools()) {
-            let operation = tool.description();
-            if taken.contains(&operation.name) {
-                continue;
-            }
-            taken.push(operation.name.clone());
-            if operation.invokers.admits_persons() {
-                tools.push(tool);
+    pub(super) fn for_persons(&self) -> Vec<OperationDescription> {
+        let owners = self.owners();
+        let mut persons: Vec<OperationDescription> = Vec::new();
+        for provider in &self.providers {
+            for tool in provider.tools() {
+                let operation = tool.description();
+                if Self::owns(&owners, provider, operation) && operation.invokers.admits_persons() {
+                    persons.push(operation.clone());
+                }
             }
         }
-        told_apart(&[], tools, |tool| tool.description())
+        told_apart(&[], persons, |operation| operation)
+    }
+
+    /// Which provider has which name of an operation as its providers' tools are now (issue 645):
+    /// of the tools of one name, that of the provider configured first - a provider's tools may
+    /// change after `new` checked them (issue 126), and a name stands for one tool, whoever
+    /// invokes it and wherever it is offered. The one rule by which the tool of a name is offered
+    /// (`tool_sets`), listed (`for_persons`) and found (`find`).
+    fn owners(&self) -> Vec<(OperationName, &str)> {
+        let mut owners: Vec<(OperationName, &str)> = Vec::new();
+        for provider in &self.providers {
+            for tool in provider.tools() {
+                let name = &tool.description().name;
+                if !owners.iter().any(|(owned, _)| owned == name) {
+                    owners.push((name.clone(), &provider.id));
+                }
+            }
+        }
+        owners
+    }
+
+    /// Whether `provider` has the name of `operation`, as `owners` says.
+    fn owns(
+        owners: &[(OperationName, &str)],
+        provider: &ComponentImpl<dyn ToolProvider>,
+        operation: &OperationDescription,
+    ) -> bool {
+        owners.iter().any(|(name, owner)| *name == operation.name && *owner == provider.id)
     }
 
     /// The tools offered to `invoker` in `situation`, in the sets of the providers they come from
     /// (issue 194), in the order of the configuration: each as its provider offers them there
     /// (`ToolProvider::offered`, issue 290) - of them those `invoker` may invoke (`Invokers`, issue
-    /// 645) -, or unavailable without tools, saying why. A tool of the name of one offered before,
-    /// to whomever, is withheld, with a warning: a provider's tools may change after `new` checked
-    /// them (issue 126), and a name stands for one tool, whoever invokes it.
+    /// 645) -, or unavailable without tools, saying why. A tool whose name another provider has
+    /// (`owners`) is withheld, with a warning, also where that provider does not offer its own.
     pub(super) async fn tool_sets(
         &self,
         situation: &Situation<'_>,
         invoker: &Invoker,
     ) -> Vec<ToolSet> {
+        let owners = self.owners();
         let mut sets: Vec<ToolSet> = Vec::with_capacity(self.providers.len());
-        let mut taken: Vec<(OperationName, &str)> = Vec::new();
         for provider in &self.providers {
             let (offered, unavailable) = match provider.offered(situation).await {
                 Ok(tools) => (tools, None),
@@ -109,12 +124,11 @@ impl ToolProviders {
             let mut tools: Vec<OperationDescription> = Vec::new();
             for tool in &offered {
                 let tool = tool.description();
-                if let Some((_, component)) = taken.iter().find(|(name, _)| *name == tool.name) {
+                if !Self::owns(&owners, provider, tool) {
                     let name = tool.tool_name();
-                    warn!("Tool '{name}' of component '{}' is not offered: component '{component}' offers a tool of that name", provider.id);
+                    warn!("Tool '{name}' of component '{}' is not offered: another component has a tool of that name", provider.id);
                     continue;
                 }
-                taken.push((tool.name.clone(), &provider.id));
                 if tool.invokers.admits(invoker) {
                     tools.push(tool.clone());
                 }
@@ -393,9 +407,9 @@ mod tests {
 
     /// A tool discovered after the providers were checked - a remote side's, named by its component
     /// and its remote name as a built-in tool is (issue 645: a component `test` offering `tool`) -
-    /// is not offered, and a call of the name reaches the provider configured first.
+    /// is neither offered nor found in its set: the provider configured first keeps the name.
     #[tokio::test]
-    async fn a_tool_whose_name_another_provider_took_since_is_not_offered_nor_found() {
+    async fn a_tool_whose_name_another_provider_took_since_is_neither_offered_nor_found() {
         let changing = Arc::new(Changing(Mutex::new(vec!["other_tool"])));
         let providers = ToolProviders::new(vec![
             component("local"),
@@ -426,6 +440,65 @@ mod tests {
         );
         let found = providers.find("local", "test_tool").unwrap();
         assert_eq!(found.description().told_a_model(), "desc", "the first's");
+        assert!(providers.find("changing", "test_tool").is_none(), "not the second's");
+    }
+
+    /// A provider that has its tools and offers none of them.
+    #[derive(Debug)]
+    struct Withholding(Vec<Arc<dyn Tool>>);
+
+    #[async_trait]
+    impl ToolProvider for Withholding {
+        fn description(&self) -> String {
+            "withholding tools".to_string()
+        }
+        fn tools(&self) -> Vec<Arc<dyn Tool>> {
+            self.0.clone()
+        }
+        async fn offered(&self, _situation: &Situation<'_>) -> Result<Vec<Arc<dyn Tool>>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    /// Which provider has a name does not depend on what is offered where (issue 645): a tool of
+    /// the name of one its provider has and does not offer - as a workspace offers no tool that
+    /// writes where it may only be read - is withheld all the same, else a name would stand for
+    /// one tool where the first is offered and for another where it is not.
+    #[tokio::test]
+    async fn a_name_is_its_first_provider_s_also_where_that_one_does_not_offer_it() {
+        let changing = Arc::new(Changing(Mutex::new(Vec::new())));
+        let providers = ToolProviders::new(vec![
+            ComponentImpl {
+                id: "local".to_string(),
+                fail_policy: Default::default(),
+                facet: Arc::new(Withholding(vec![answering("test_tool")])),
+            },
+            ComponentImpl {
+                id: "changing".to_string(),
+                fail_policy: Default::default(),
+                facet: Arc::clone(&changing) as Arc<dyn ToolProvider>,
+            },
+        ])
+        .unwrap();
+        *changing.0.lock().unwrap() = vec!["test_tool"];
+
+        let mut agent_channel_state = agent_state();
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let person = Invoker::Person(UserId::new());
+        for invoker in [Invoker::Model, person] {
+            let offered: Vec<String> = providers
+                .tool_sets(&turn.situation(), &invoker)
+                .await
+                .into_iter()
+                .flat_map(|set| set.tools)
+                .map(|tool| tool.tool_name())
+                .collect();
+            assert!(offered.is_empty(), "{invoker:?}: {offered:?}");
+        }
+        assert!(providers.find("changing", "test_tool").is_none());
+        let persons: Vec<String> =
+            providers.for_persons().iter().map(|operation| operation.tool_name()).collect();
+        assert_eq!(persons, ["test_tool"], "listed as the first's");
     }
 
     /// A name stands for one tool, whoever invokes it (issue 645): a tool discovered after the
@@ -465,7 +538,8 @@ mod tests {
             .map(|tool| tool.tool_name())
             .collect();
         assert!(offered.is_empty(), "{offered:?}");
-        assert!(providers.for_person("test tool").is_none(), "nor named by a person's line");
+        let persons = providers.for_persons();
+        assert!(persons.is_empty(), "nor named by a person's line: {persons:?}");
     }
 
     #[test]

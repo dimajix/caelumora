@@ -106,6 +106,10 @@ pub(super) enum StepEnd {
     /// guard admitted them, and how what the call was given along is classified (`seen`); its
     /// partials the step showed.
     Answered { message: Option<Message>, admitted: Vec<ToolCallState>, seen: Vec<Classification> },
+    /// A person's call was made and admitted (`Step::Invoke`): what its call turn was offered -
+    /// what the person may invoke there, by which the call finds its tool as it runs -, and the
+    /// agent's message carrying the call, as a model's answer with calls carries them.
+    Invoked { tool_sets: Vec<ToolSet>, message: Box<Message>, admitted: Box<ToolCallState> },
     /// The activity at `activity` was carried out: what its operation brought.
     ActivityDone { activity: usize, output: ToolOutput },
     /// A call ran - or was broken off -, with what it changes of its turn
@@ -255,6 +259,14 @@ impl<'a> AgentMachine<'a> {
             }
             StepEnd::Answered { message, admitted, seen } => {
                 self.or_failed(|machine| machine.answered(message, admitted, &seen));
+            }
+            StepEnd::Invoked { tool_sets, message, admitted } => {
+                self.or_failed(|machine| {
+                    let mut turn =
+                        machine.body.turn_under_way(machine.state, machine.doing.thread())?;
+                    turn.offer_tools(tool_sets);
+                    machine.answered(Some(*message), vec![*admitted], &[])
+                });
             }
             StepEnd::CommandDone(carried_out) => return self.command_done(carried_out),
             StepEnd::ActivityDone { activity, output } => {

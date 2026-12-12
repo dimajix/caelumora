@@ -795,7 +795,8 @@ impl AgentChannelState {
 
     /// Begins a turn that carries out a person's call of one of the agent's operations (issue 645),
     /// as `begin_turn` does: its course is the call (`Course::Call`), whose one tool step its
-    /// actor enters once the call is admitted; its model is offered nothing, nor asked.
+    /// actor enters once the call is admitted; its model is never asked - what the turn is offered
+    /// is the person's, as their call is made (`offer_tools`).
     pub fn begin_call_turn(&mut self, thread: ThreadId, work: Work) -> TurnId {
         let turn_id = self.begin_turn(thread, work);
         if let Some(turn) = self.turn_mut(thread) {

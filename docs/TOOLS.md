@@ -184,8 +184,9 @@ the rules of its places say and whether a person who invoked it agreed -, once, 
 admitted (`WorkRuntime::admit_tool_call`, see
 [The policy of calls](APPROVALS.md#the-policy-of-calls)); whether a rule
 denies it now, again as it runs (`rule_denying`); and what may flow where (`may_publish`). It finds
-a call's tool among the tools its providers have now (`ToolProviders::find`), the one of the
-provider configured first, and asks that tool, never a provider by the tool's name: once as the call
+a call's tool in the set its turn was offered it in - a model's turn as it began, a person's call
+turn as it was offered what they may invoke -, among the tools that set's provider has now
+(`ToolProviders::find`), and asks that tool, never a provider by the tool's name: once as the call
 is admitted, for what it does, asks and is like, and again as it runs, since a provider's tools may
 change in between. Before it hands a call to its tool, it checks besides that the call was offered
 to it. Only agents call tools:
@@ -233,8 +234,9 @@ application's.
 **Two tools of the same name** are a configuration error that keeps the agent from starting, naming
 both components: resolved by order, one of them would be silently unreachable. User commands follow
 the same rule. A provider whose tools change while the agent runs - an MCP server's - can bring
-such a clash later: then the tool of the component configured first keeps the name, the other is
-not offered, and a warning names both (issue 126).
+such a clash later: then the tool of the component configured first keeps the name - also where
+that component does not offer it -, the other is neither offered nor found, and a warning names
+both (issues 126, 645).
 
 **A call is not waited for longer than its turn lasts.** A cancel or a stop drops the tool's future
 wherever it stands; the call is answered as `interrupted`, and the agent starts no further call of
@@ -364,8 +366,8 @@ the kind as before. What such a component kind may use of the kernel is said in
     the id by `-` -, so that two servers' tools do not share a name. Of two tools of one server
     read into one name, the second is left out as it is discovered, with a warning in the log. A
     tool named as another component's - a built-in one: a component `read` whose server offers
-    `file` gives `read_file` - is found where a call names it by the component configured first,
-    and the other's is not offered, with a warning (`ToolProviders::find`).
+    `file` gives `read_file` - keeps its name for the component configured first, and the other's
+    is neither offered nor found, with a warning (`ToolProviders`).
 *   **Discovery.** The tools are discovered when they are first offered, in the name of whoever
     acts there, never while the component is built (issue 126) - a component keeps no security
     context for later. They are discovered again once what was discovered is older than the

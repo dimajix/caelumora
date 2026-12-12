@@ -6,14 +6,14 @@
 //! A tool is named by the component's id, read into one word, and the words of its remote name
 //! (`OperationName::of_remote_tool`, issue 645): `tracker create issue`, offered to a model as
 //! `tracker_create_issue` - apart from every other server's, whose ids differ; one named like a
-//! built-in tool is found as `ToolProviders::find` decides (TOOLS.md). No connection is held open
-//! between calls: the tools are discovered when they are first offered, in the name of whoever
-//! acts, and again once what was discovered is older than the endpoint's `refresh_secs`, or after
-//! the server did not know a tool that was called (issue 126); `execute()` opens a fresh connection
-//! per call (the Streamable HTTP transport supports stateless operation), which keeps the component
-//! free of any stale-connection state. Its credential it resolves of the secrets of whoever asks it
-//! (`Situation::secrets`, issue 516). What a tool answers above the component's bound is kept whole
-//! beside a preview (issue 552).
+//! built-in tool keeps the name only if its component is configured first (TOOLS.md). No
+//! connection is held open between calls: the tools are discovered when they are first offered, in
+//! the name of whoever acts, and again once what was discovered is older than the endpoint's
+//! `refresh_secs`, or after the server did not know a tool that was called (issue 126); `execute()`
+//! opens a fresh connection per call (the Streamable HTTP transport supports stateless operation),
+//! which keeps the component free of any stale-connection state. Its credential it resolves of the
+//! secrets of whoever asks it (`Situation::secrets`, issue 516). What a tool answers above the
+//! component's bound is kept whole beside a preview (issue 552).
 
 use super::{Discovered, McpServer, McpServerParams};
 use async_trait::async_trait;

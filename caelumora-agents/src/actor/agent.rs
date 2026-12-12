@@ -29,7 +29,7 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::operation::{told_apart, OperationDescription};
+use caelumora_domain::operation::{told_apart, Invoker, OperationDescription};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolCall, ToolSet};
 use caelumora_domain::type_map::TypeKey;
@@ -175,15 +175,19 @@ impl AgentActor {
     }
 
     /// The call the person `by` asks for by `request` (`CommandRequested`, issue 645), made and
-    /// admitted in the call turn `turn` (`ToolExecutor::invoked`), and the agent's message that
-    /// carries it - said as a model's answer with calls is (`StepEnd::Answered`): the agent's, in
-    /// its turn, labelled as the turn is. Its result comes with the turn's tool step.
+    /// admitted in the call turn `turn` (`ToolExecutor::invoked`) as what the person may invoke is
+    /// offered there (`ToolExecutor::tool_sets`), which the turn keeps - as a model's turn keeps
+    /// what it was offered, by which its calls find their tools as they run -, and the agent's
+    /// message that carries it, said as a model's answer with calls is: the agent's, in its turn,
+    /// labelled as the turn is. Its result comes with the turn's tool step.
     async fn invoke(&self, request: &Envelope, by: UserId, turn: Arc<TurnSnapshot>) -> StepEnd {
         let ActorEvent::CommandRequested { command, args, .. } = &request.event else {
             return StepEnd::Failed(anyhow!("a call turn begun for no request of a call"));
         };
         let turn = Turn::new(turn, &*self.body.runtime);
-        let admitted = self.tool_executor.invoked(command, args, by, &turn).await;
+        let executor = &self.tool_executor;
+        let tool_sets = executor.tool_sets(&turn.situation(), &Invoker::Person(by)).await;
+        let admitted = executor.invoked(command, args, by, &tool_sets, &turn).await;
         let message = Message {
             id: MessageId::new(),
             sender_id: ActorId::Agent(turn.situation().agent_id()),
@@ -194,7 +198,7 @@ impl AgentActor {
             turn_id: Some(turn.turn_id()),
             ..Message::new(turn.situation().label())
         };
-        StepEnd::Answered { message: Some(message), admitted: vec![admitted], seen: Vec::new() }
+        StepEnd::Invoked { tool_sets, message: Box::new(message), admitted: Box::new(admitted) }
     }
 
     /// Prepares the new turn under way in `thread` of `state`, a copy of the agent's: the tools its
@@ -205,7 +209,7 @@ impl AgentActor {
     async fn prepare(&self, state: &mut AgentChannelState, thread: ThreadId) -> Result<StepEnd> {
         let turn = self.body.turn_under_way(state, Some(thread))?;
         let situation = turn.situation();
-        let tool_sets = self.tool_executor.tool_sets(&situation).await;
+        let tool_sets = self.tool_executor.tool_sets(&situation, &Invoker::Model).await;
         let offered = situation.offered(&tool_sets);
         let assembled = self.body.current_context(&offered, turn.agent_channel_state()).await;
         let (parts, knowledge) = assembled?;
@@ -352,7 +356,7 @@ impl Actor for AgentActor {
         let thread = work.event_context.thread_id;
         let work_runtime = runtime.work(&work);
         let situation = self.body.situation(&work, &*work_runtime, thread, &state);
-        self.tool_executor.tool_sets(&situation).await
+        self.tool_executor.tool_sets(&situation, &Invoker::Model).await
     }
 
     fn stop(&self) {

@@ -101,40 +101,30 @@ impl ToolExecutor {
         addressed.map(Some).map_err(|e| ToolError::InvalidParameter(e.to_string()))
     }
 
-    /// The tool `call` names, as it was offered to its invoker (issues 180, 645): a model's call as
-    /// `turn` was offered its tools (issue 137), any other's as the providers offer them now, in
-    /// the turn's situation (`sets_offered`) - found in the very set that offered it, as its
-    /// provider's tools are now (`ToolProviders::find`), so that what is checked of the call is
-    /// checked of the tool that runs it. `None` where it was not offered - a tool of a set withheld
-    /// in the turn's channel, or of none, is not called by name, nor one its invoker may not invoke
+    /// The tool `call` names, as its turn was offered its tools (issues 137, 180, 645) - a model's
+    /// call as its turn began with them, a person's as its call turn was offered what they may
+    /// invoke (`invoked`) -: found in the very set that offered it, as its provider's tools are
+    /// now (`ToolProviders::find`), so that what is checked of the call is checked of the tool
+    /// that runs it. `None` where it was not offered - a tool of a set withheld in the turn's
+    /// channel, or of none, is not called by name, nor one its invoker may not invoke
     /// (`Invokers`) -, or is gone since: answered as a call of an unknown tool, before the kernel
     /// is asked anything of it.
-    async fn offered(&self, call: &ToolCall, turn: &Turn<'_>) -> Option<Arc<dyn Tool>> {
-        let offers = |set: &ToolSet| set.tools.iter().any(|t| t.is_tool_named(&call.function_name));
-        let set = match call.invoker {
-            Invoker::Model => turn
-                .situation()
-                .tool_sets()
-                .iter()
-                .find(|set| offers(set))
-                .map(|set| set.name.clone()),
-            invoker => {
-                let sets = self.sets_offered(&turn.situation(), &invoker).await;
-                sets.into_iter().find(|set| offers(set)).map(|set| set.name)
-            }
-        };
-        self.providers.find(&set?, &call.function_name)
+    fn offered(&self, call: &ToolCall, turn: &Turn<'_>) -> Option<Arc<dyn Tool>> {
+        let situation = turn.situation();
+        let offers =
+            |set: &&ToolSet| set.tools.iter().any(|t| t.is_tool_named(&call.function_name));
+        let set = situation.tool_sets().iter().find(offers)?;
+        let tool = self.providers.find(&set.name, &call.function_name)?;
+        tool.description().invokers.admits(&call.invoker).then_some(tool)
     }
 
-    /// What `tool`, which `call` names, declares, as its invoker was offered it: for a model's call
-    /// as its turn began with its tools (issue 137), for any other's as the tool is now (issue
-    /// 645).
+    /// What `tool`, which `call` names, declares, as its turn was offered it (issue 137) - as the
+    /// tool is now where its turn was offered it not yet, as a person's call is admitted
+    /// (`invoked`).
     fn declared(&self, call: &ToolCall, tool: &dyn Tool, turn: &Turn<'_>) -> OperationDescription {
-        let began = || turn.situation().tools().find(|t| t.is_tool_named(&call.function_name));
-        match call.invoker {
-            Invoker::Model => began().unwrap_or(tool.description()).clone(),
-            _ => tool.description().clone(),
-        }
+        let situation = turn.situation();
+        let offered = situation.tools().find(|t| t.is_tool_named(&call.function_name));
+        offered.unwrap_or(tool.description()).clone()
     }
 
     /// The operations of the agent's tools a person may invoke now (`ToolProviders::for_persons`,
@@ -144,22 +134,29 @@ impl ToolExecutor {
     }
 
     /// The call of the operation named `operation` that the person `by` invoked with `line`, the
-    /// rest of their line, as it is admitted in `turn` (issue 645): made with the arguments the
-    /// operation's parameters read of the line (`read_arguments`), marked as theirs
-    /// (`Invoker::Person`), shown and presented as its tool declares - and admitted as every call
-    /// is (`admit`). One of no operation a person may invoke is answered at once as one of an
-    /// unknown tool, one whose line its parameters cannot read as one with invalid arguments,
-    /// saying why: what the person asked for is recorded either way, with what came of it.
+    /// rest of their line, as it is admitted in `turn` (issue 645), whose call turn is offered
+    /// `offered` - what `tool_sets` offers the person there: made with the arguments the
+    /// parameters of the very tool that runs it read of the line (`read_arguments`), found in the
+    /// set that offers it (`ToolProviders::find`), marked as theirs (`Invoker::Person`), shown and
+    /// presented as that tool declares - and admitted as every call is (`admit`), with that tool.
+    /// One of no operation offered to the person is answered at once as one of an unknown tool,
+    /// one whose line its parameters cannot read as one with invalid arguments, saying why: what
+    /// the person asked for is recorded either way, with what came of it.
     pub(crate) async fn invoked(
         &self,
         operation: &str,
         line: &str,
         by: UserId,
+        offered: &[ToolSet],
         turn: &Turn<'_>,
     ) -> ToolCallState {
         let id = Some(format!("call_{}", Uuid::new_v4().simple()));
         let invoker = Invoker::Person(by);
-        let Some(tool) = self.providers.for_person(operation) else {
+        let found = offered.iter().find_map(|set| {
+            let named = set.tools.iter().find(|t| t.name.as_str() == operation)?;
+            self.providers.find(&set.name, &named.tool_name())
+        });
+        let Some(tool) = found else {
             let named = OperationName::new(operation).map_or_else(
                 |_| operation.to_string(),
                 |name| OperationDescription::new(name).tool_name(),
@@ -183,7 +180,7 @@ impl ToolExecutor {
             }
         };
         let mut call = ToolCall { arguments, ..call };
-        self.admit(&mut call, turn).await
+        self.admit_with(tool, &mut call, turn).await
     }
 
     /// Runs `call` with the tool it names, as it was offered to its invoker (`offered`), if it may
@@ -359,8 +356,8 @@ impl ToolExecutor {
     /// channel shows with it, and keeps what it reads and writes, as its tool says
     /// (`Tool::accesses`, issue 667); one answered before has neither.
     pub(crate) async fn admit(&self, call: &mut ToolCall, turn: &Turn<'_>) -> ToolCallState {
-        let agent = turn.situation().agent_id();
-        let Some(tool) = self.offered(call, turn).await else {
+        let Some(tool) = self.offered(call, turn) else {
+            let agent = turn.situation().agent_id();
             info!(
                 "Tool call '{}' by agent {} names a tool not offered to its invoker",
                 call.function_name, agent
@@ -369,6 +366,18 @@ impl ToolExecutor {
                 self.failed(call, ToolError::UnknownTool(call.function_name.clone()), turn);
             return ToolCallState::answered(call.clone(), result);
         };
+        self.admit_with(tool, call, turn).await
+    }
+
+    /// The state `call` starts with as it is admitted (`admit`), as one of `tool`, the one it was
+    /// offered.
+    async fn admit_with(
+        &self,
+        tool: Arc<dyn Tool>,
+        call: &mut ToolCall,
+        turn: &Turn<'_>,
+    ) -> ToolCallState {
+        let agent = turn.situation().agent_id();
         // The one question of the call's permission (issue 304, rule 4) is asked as it is admitted,
         // not again when it runs: the kernel's.
         let permit = turn.work_runtime().admit_tool_call(call).await;
@@ -436,19 +445,12 @@ impl ToolExecutor {
         admitted.touching(tool.accesses(&call.arguments))
     }
 
-    /// The tool sets the agent is offered in `situation` (issues 180, 290): what
-    /// each provider offers there, and a set whose destination the work's
-    /// channel may not flow into (`Situation::may_publish`, in the name
-    /// the work acts in) offered as unavailable, without its tools -
-    /// its arguments would carry what the channel holds out of the system.
-    pub async fn tool_sets(&self, situation: &Situation<'_>) -> Vec<ToolSet> {
-        self.sets_offered(situation, &Invoker::Model).await
-    }
-
-    /// The tool sets offered to `invoker` in `situation` (issue 645), as `tool_sets` offers the
-    /// model its own: of each provider's what `invoker` may invoke, a set whose destination the
-    /// work's channel may not flow into without its tools.
-    async fn sets_offered(&self, situation: &Situation<'_>, invoker: &Invoker) -> Vec<ToolSet> {
+    /// The tool sets offered to `invoker` in `situation` (issues 180, 290, 645): of each provider's
+    /// what `invoker` may invoke (`ToolProviders::tool_sets`), and a set whose destination the
+    /// work's channel may not flow into (`Situation::may_publish`, in the name the work acts in)
+    /// offered as unavailable, without its tools - its arguments would carry what the channel
+    /// holds out of the system.
+    pub async fn tool_sets(&self, situation: &Situation<'_>, invoker: &Invoker) -> Vec<ToolSet> {
         let channel = &situation.classification();
         let mut offered = Vec::new();
         for set in self.providers.tool_sets(situation, invoker).await {
@@ -470,7 +472,7 @@ impl ToolExecutor {
     /// agent, the runtime it acts through says, which the kernel makes for an agent alone (issue
     /// 516).
     async fn check(&self, call: &ToolCall, turn: &Turn<'_>) -> ToolResult<Arc<dyn Tool>> {
-        let Some(tool) = self.offered(call, turn).await else {
+        let Some(tool) = self.offered(call, turn) else {
             return Err(ToolError::UnknownTool(call.function_name.clone()));
         };
         // A rule that denies may have been set while the call waited.
@@ -835,19 +837,26 @@ mod tests {
         /// A turn of the agent in a general internal channel, with the tools of its executor as
         /// it began with them.
         async fn agent_turn(&self) -> AgentChannelState {
-            self.offered(Work { ..Default::default() }).await
+            self.offered(Work { ..Default::default() }, &Invoker::Model).await
         }
 
-        /// The tool sets its executor offers in a turn done as `work` says.
-        async fn sets_offered(&self, work: Work) -> Vec<ToolSet> {
+        /// A call turn of a person's in a general internal channel, offered what its executor
+        /// offers persons there.
+        async fn persons_turn(&self) -> AgentChannelState {
+            self.offered(Work { ..Default::default() }, &Invoker::Person(UserId::new())).await
+        }
+
+        /// The tool sets its executor offers `invoker` in a turn done as `work` says.
+        async fn sets_offered(&self, work: Work, invoker: &Invoker) -> Vec<ToolSet> {
             let mut state = offering(work, Vec::new());
             let turn = self.turn(&mut state);
-            self.executor.tool_sets(&turn.situation()).await
+            self.executor.tool_sets(&turn.situation(), invoker).await
         }
 
-        /// A turn under way, done as `work` says, offered what its executor offers in it.
-        async fn offered(&self, work: Work) -> AgentChannelState {
-            let tool_sets = self.sets_offered(work.clone()).await;
+        /// A turn under way, done as `work` says, offered what its executor offers `invoker` in
+        /// it.
+        async fn offered(&self, work: Work, invoker: &Invoker) -> AgentChannelState {
+            let tool_sets = self.sets_offered(work.clone(), invoker).await;
             offering(work, tool_sets)
         }
     }
@@ -1004,7 +1013,7 @@ mod tests {
     async fn the_policy_is_checked_once_as_the_call_is_admitted() {
         let guarded = guarded_by(Arc::new(DenyAllPolicy)).await;
 
-        let mut agent_channel_state = guarded.offered(Work { ..Default::default() }).await;
+        let mut agent_channel_state = guarded.agent_turn().await;
         let mut context = guarded.turn(&mut agent_channel_state);
 
         let admitted = guarded.executor.admit(&mut call("test_tool"), &context.view()).await;
@@ -1159,10 +1168,13 @@ mod tests {
         .await;
 
         let internal = guarded
-            .sets_offered(Work {
-                classification: Classification::general(Confidentiality::Internal),
-                ..Default::default()
-            })
+            .sets_offered(
+                Work {
+                    classification: Classification::general(Confidentiality::Internal),
+                    ..Default::default()
+                },
+                &Invoker::Model,
+            )
             .await;
         assert!(
             internal.iter().all(|set| set.unavailable.is_none() && !set.tools.is_empty()),
@@ -1175,10 +1187,13 @@ mod tests {
         );
 
         let confidential = guarded
-            .sets_offered(Work {
-                classification: Classification::general(Confidentiality::Confidential),
-                ..Default::default()
-            })
+            .sets_offered(
+                Work {
+                    classification: Classification::general(Confidentiality::Confidential),
+                    ..Default::default()
+                },
+                &Invoker::Model,
+            )
             .await;
         let (outward, local) = (&confidential[0], &confidential[1]);
         assert!(
@@ -1405,6 +1420,79 @@ mod tests {
         assert!(ran.started_at.is_none(), "it never ran");
     }
 
+    /// A provider of the tool `test_tool`, which it has once `has` is set, and offers where it has
+    /// it unless it `withholds` it - as a workspace has a tool that writes and offers it not where
+    /// it may only be read, or as an MCP server discovers a tool after its agent was built.
+    #[derive(Debug, Default)]
+    struct Discovering {
+        has: AtomicBool,
+        withholds: bool,
+    }
+
+    #[async_trait]
+    impl ToolProvider for Discovering {
+        fn description(&self) -> String {
+            "discovering tools".to_string()
+        }
+        fn tools(&self) -> Vec<Arc<dyn Tool>> {
+            if !self.has.load(Ordering::SeqCst) {
+                return Vec::new();
+            }
+            vec![Arc::new(Answering {
+                description: tool("test_tool", false, None),
+                answer: |_| json!({"result": "ran"}).into(),
+            })]
+        }
+        async fn offered(&self, _situation: &Situation<'_>) -> Result<Vec<Arc<dyn Tool>>, String> {
+            Ok(if self.withholds { Vec::new() } else { self.tools() })
+        }
+    }
+
+    /// Issue 645: a call reaches the tool of the set it was offered in, whoever invoked it - here
+    /// a tool of a name its first provider has and does not offer, which a second provider
+    /// discovered after the agent was built: neither the model's call of the name nor a person's
+    /// reaches the second's, which is not offered (`ToolProviders::owners`); both are answered as
+    /// calls of an unknown tool, and nothing runs.
+    #[tokio::test]
+    async fn a_call_reaches_only_the_tool_of_the_set_it_was_offered_in() {
+        let first = Discovering { has: AtomicBool::new(true), withholds: true };
+        let second = Arc::new(Discovering::default());
+        let guarded = guarding(
+            Arc::new(AllowAllPolicy::new()),
+            vec![
+                ("first", Arc::new(first)),
+                ("second", Arc::clone(&second) as Arc<dyn ToolProvider>),
+            ],
+            Places::default(),
+        )
+        .await;
+        second.has.store(true, Ordering::SeqCst);
+        let unknown = |state: &ToolCallState| {
+            matches!(
+                state.status(),
+                ToolCallStatus::Finished(r) if r.status == ToolResultStatus::UnknownTool
+            )
+        };
+
+        let mut models_turn = guarded.agent_turn().await;
+        let mut turn = guarded.turn(&mut models_turn);
+        let admitted = guarded.executor.admit(&mut call("test_tool"), &turn.view()).await;
+        assert!(unknown(&admitted), "the model's: {admitted:?}");
+        let ran =
+            executed(&guarded.executor, &call("test_tool"), None, &mut turn, future::pending())
+                .await;
+        assert_eq!(ran.status, ToolResultStatus::UnknownTool);
+        assert!(ran.started_at.is_none(), "it never ran");
+
+        let mut persons_turn = guarded.persons_turn().await;
+        let turn = guarded.turn(&mut persons_turn);
+        let person = UserId::new();
+        let offered = guarded.executor.tool_sets(&turn.situation(), &Invoker::Person(person)).await;
+        let invoked =
+            guarded.executor.invoked("test tool", "", person, &offered, &turn.view()).await;
+        assert!(unknown(&invoked), "a person's: {invoked:?}");
+    }
+
     /// Issue 645: in a running channel, a person who answers for the agent agrees by invoking its
     /// call - one whose tool requires approval is admitted ready, unasked -; one who takes no part
     /// in the channel has it put to approval, as nobody agreed. A tool for persons alone, which the
@@ -1438,7 +1526,7 @@ mod tests {
             runtime: agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper))),
             session: Arc::clone(session.controller()),
         };
-        let mut agent_channel_state = guarded.agent_turn().await;
+        let mut agent_channel_state = guarded.persons_turn().await;
         let turn = agent_channel_state.turns().next().expect("a turn");
         let request = turn.work.event_context.correlation_id;
         let turn = guarded.turn(&mut agent_channel_state);
@@ -1739,7 +1827,7 @@ mod tests {
         let mut state = AgentChannelState::default();
         let tool_sets = {
             let turn = testing::turn(&session, helper, world.alice, &mut state);
-            executor.tool_sets(&turn.situation()).await
+            executor.tool_sets(&turn.situation(), &Invoker::Model).await
         };
         let tools = state.keep_offer(tool_sets);
         let line = ThreadId::line(session.channels()[0].id());
