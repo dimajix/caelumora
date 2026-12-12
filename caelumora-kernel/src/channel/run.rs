@@ -722,9 +722,10 @@ impl ChannelLoop {
     }
 
     /// The context of `participant` acting for itself, as the channel knows it now
-    /// (`security_context_of`): what the approver asks in whether a user may approve (issue 567),
-    /// as the channel admits what they send.
-    pub(crate) fn context_of(&self, participant: ActorId) -> SecurityContext {
+    /// (`security_context_of`), as the channel admits what they send: what is asked in what they
+    /// read of the channel's participants, and whether an answer of theirs to an approval counts
+    /// (`require_approver`, issue 567).
+    fn context_of(&self, participant: ActorId) -> SecurityContext {
         self.security_context_of(participant, participant)
     }
 
@@ -744,17 +745,19 @@ impl ChannelLoop {
         self.policies.access_policy().may::<Agent>(&context, Verb::Custom(&APPROVE), agent).await
     }
 
-    /// That `sender` may approve the calls of the agent that has `agent` attributes, as
-    /// `may_approve` asks it, for an act that refuses them otherwise - an answer to an approval
-    /// request: `Err` with `refusal` of what was refused where not (`Enforcement::require`).
+    /// That `user` may approve the calls of the agent that has `agent` attributes, as
+    /// `may_approve` asks it, for an act of theirs that refuses them otherwise - their answer to an
+    /// approval request: `Err` with `refusal` of what was refused where not
+    /// (`Enforcement::require`).
     pub(crate) async fn require_approver<E: Send>(
         &self,
-        sender: ActorId,
+        user: UserId,
         agent: &SecurityAttributes,
         refusal: impl FnOnce(Refused) -> E + Send,
     ) -> Result<(), E> {
         let approving = ActionType::custom(Agent::KIND, &APPROVE, agent);
-        self.policies.access_policy().require(&self.context_of(sender), approving, refusal).await
+        let context = self.context_of(ActorId::User(user));
+        self.policies.access_policy().require(&context, approving, refusal).await
     }
 
     /// Tells the sender of `event`, which the channel did not let in, why (`EventRejected`, issue

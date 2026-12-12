@@ -508,8 +508,8 @@ three parts:
 Whoever asked stays in the context as its initiator - the root of the chain, the agent itself when
 nobody asked: for the record, and for which request a turn answers - never for rights. The questions
 a tool puts to the agent's owner go to the owner, not to whoever asked. What the kernel asks in
-someone's name on its own - whether a participant of a channel could still start a command there -
-has the system as its initiator.
+someone's name on its own - whether a participant of a channel could still start a command there,
+whom the approver counts as who may approve - has the system as its initiator.
 
 There is no delegation chain. An agent that mentions another does not delegate to it: the other
 answers for its own owner, bounded by the channel, with whoever began the conversation as its

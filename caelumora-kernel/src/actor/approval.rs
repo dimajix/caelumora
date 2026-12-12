@@ -122,7 +122,7 @@ impl ApproverActor {
         let mut approvers = Vec::new();
         for participant in &channel.participants {
             let Participant::User(user) = participant else { continue };
-            // Asked by the approver on its own, on nobody's word.
+            // Asked by the approver on its own, on the system's word.
             if running.may_approve(*user, &attributes, ActorId::System).await {
                 approvers.push(ActorId::User(*user));
             }
@@ -267,8 +267,12 @@ impl ApproverActor {
             return self.refuse(answer, Rejection::Invalid, output).await;
         };
         let Some(running) = self.participant_runtime.channel_loop() else { return Ok(()) };
+        // Only a person approves: an answer of anyone else is refused.
+        let ActorId::User(person) = user else {
+            return self.refuse(answer, Rejection::Forbidden, output).await;
+        };
         let forbidden = |_| Rejection::Forbidden;
-        if let Err(reason) = running.require_approver(user, &attributes, forbidden).await {
+        if let Err(reason) = running.require_approver(person, &attributes, forbidden).await {
             return self.refuse(answer, reason, output).await;
         }
         let status = if *approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied };

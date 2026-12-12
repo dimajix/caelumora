@@ -98,6 +98,19 @@ impl OwnershipPolicy {
             .await
     }
 
+    /// Whether the principal, or the caller itself, may read an entity with `attributes`
+    /// (`granting_as_caller`): who may invoke what is not for the owners alone - an agent's
+    /// operation, a command of the session -, as who reads the channel (issues 304, 645).
+    async fn reads_as_caller(
+        &self,
+        attributes: &SecurityAttributes,
+        context: &SecurityContext,
+    ) -> bool {
+        self.granting_as_caller(context, Grant::Read)
+            .admits(attributes, self.memberships.as_ref())
+            .await
+    }
+
     /// Whether the principal owns an entity with `attributes`.
     async fn owns(&self, attributes: &SecurityAttributes, context: &SecurityContext) -> bool {
         Self::owning(context).admits(attributes, self.memberships.as_ref()).await
@@ -226,9 +239,7 @@ impl AccessPolicy for OwnershipPolicy {
                 if operation.owners_only {
                     self.answers_for(agent, context).await
                 } else {
-                    self.granting_as_caller(context, Grant::Read)
-                        .admits(channel, self.memberships.as_ref())
-                        .await
+                    self.reads_as_caller(channel, context).await
                 }
             }
             // A command of the session alike (issues 304, 645): who reads the channel, as an
@@ -239,9 +250,7 @@ impl AccessPolicy for OwnershipPolicy {
                 if command.owners_only {
                     self.owns(channel, context).await
                 } else {
-                    self.granting_as_caller(context, Grant::Read)
-                        .admits(channel, self.memberships.as_ref())
-                        .await
+                    self.reads_as_caller(channel, context).await
                 }
             }
             // What someone wrote is its author's: who said it, not whom they acted for. Its

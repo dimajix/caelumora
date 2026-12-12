@@ -325,7 +325,9 @@ impl Channel {
     /// any. Built empty (issue 420): its founders join by the one way in,
     /// as anyone does, once it is stored; and it has no internal actors -
     /// whoever builds it gives it those that are configured, and no others,
-    /// so that without an approver nothing in it is approved. Its `id` is
+    /// so that without an approver nothing in it is approved - but the call of
+    /// a person who answers for the agent, agreed to by invoking it (issue
+    /// 645). Its `id` is
     /// chosen by whoever builds it, so that a procedure can hold the channel
     /// before it exists (`procedure::channel::Create`, issue 593).
     pub fn build(

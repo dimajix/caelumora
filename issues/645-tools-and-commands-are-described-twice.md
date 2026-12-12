@@ -543,3 +543,16 @@ sends a command today, so nothing differs yet.
   could reach another provider's tool of the name. Behaviour changes: a tool of a name its first
   provider has and does not offer is offered nowhere else, nor found; a person's call turn records
   what it was offered. No stored data breaks.
+- **2026-12-12** — What the review of the second fix of the call policy found, second part. The
+  call policy borrows the rules of the system from the participant's runtime
+  (`ParticipantRuntime::approval_rules`) rather than walking through the kernel; its doc says a
+  call the access policy or a rule refuses is refused whatever a person agreed.
+  `ChannelLoop::context_of` is the channel's own; `require_approver` takes a person
+  (`UserId`), and the approver refuses an answer to an approval of a sender who is no person
+  (`Forbidden`). The ownership policy decides an agent's operation and a command of the session
+  by one rule (`reads_as_caller`). The suite records the approver's own `ApproveAgent` questions
+  of each user, on the system's word, as it counts whom to wait for. In a channel without an
+  approver a person who answers for the agent agrees by invoking (`Channel::build`, APPROVALS);
+  anyone else's call waits there, as a model's call that requires approval does (issue 610) - a
+  test holds both. Behaviour change: an answer to an approval from a sender who is no person is
+  refused. No stored data breaks.

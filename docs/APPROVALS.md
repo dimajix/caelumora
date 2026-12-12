@@ -167,13 +167,14 @@ their agreement, their own question, before anything is asked of the agent on th
 *   **A place's `deny`** holds for every invoker.
 *   **A person who answers for the agent** - who may approve its calls, `ApproveAgent`, asked as
     the channel admits what they send - agrees by invoking, where the channel's approver decides by
-    `Any`: the call runs without asking anyone, also where its tool or a rule of a place would ask,
-    and its record names them as who approved it. Where it decides by `Majority` or `All` - also
-    where they are the only one who may approve -, the call is put to it as any other person's is,
-    and they answer it there as everyone does.
+    `Any`, and in a channel without an approver: the call runs without asking anyone, also where
+    its tool or a rule of a place would ask, and its record names them as who approved it. Where it
+    decides by `Majority` or `All` - also where they are the only one who may approve -, the call
+    is put to it as any other person's is, and they answer it there as everyone does.
 *   **Any other person's** invocation is put to whoever answers for the agent, as a call whose tool
     requires approval is - explicitly where a rule of a place asks: otherwise they would have the
-    agent act with its owner's rights, asked of no one.
+    agent act with its owner's rights, asked of no one. In a channel without an approver it waits,
+    as such a call of the model does there (issue 610).
 *   **The model's call** is decided by the rules of the places and its tool's own flag.
 
 ### Rules of a person
@@ -246,10 +247,11 @@ it also in someone else's channel. No agent is the system's (issue
 
 *   An answer enters the channel from its user, with their own part alone; the approver counts it
     only if the inquiry is one it holds and the user may approve the calls of the agent that asked,
-    asked in the context the channel admits what they send in (`ChannelLoop::context_of`). Any
-    other answer it refuses and tells its sender (`EventRefused`, as an actor tells whom an event
-    went to that it does not take): `Invalid` for an inquiry it does not hold - never asked, decided
-    or withdrawn - or of an agent it cannot read, `Forbidden` for one who may not approve. A
+    asked in the context the channel admits what they send in (`ChannelLoop::require_approver`).
+    Any other answer it refuses and tells its sender (`EventRefused`, as an actor tells whom an
+    event went to that it does not take): `Invalid` for an inquiry it does not hold - never asked,
+    decided or withdrawn - or of an agent it cannot read, `Forbidden` for one who may not approve
+    or is no person. A
     decision - granted, denied, timed out - enters the channel only from an approver.
 *   The strategies count only those taking part who may approve, now. An answer of someone who left
     or may no longer approve does not count, either way. With nobody left who may approve, the

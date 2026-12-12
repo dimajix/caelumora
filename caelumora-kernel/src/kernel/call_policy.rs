@@ -2,19 +2,19 @@
 //! kernel decides of a call an agent's work makes, of three parts: whether the access policy lets
 //! it be called (`CallTool`), what the strongest rule of the system, the session and the channel
 //! decides of it (issue 13), and whether a person who invoked it agreed to it by invoking it. A
-//! call refused by the first two runs whatever the third says.
+//! call refused by the first two is refused whatever the third says.
 //!
 //! The rules of the places keep their names - `ApprovalRule`, `approval_rules`, stored and given
 //! over REST -: the policy is what they decide together with the others. A place's `deny` holds
 //! for every invoker. A person who answers for the agent - who may approve its calls
 //! (`ChannelLoop::may_approve`) - agrees by invoking, where the channel's approver decides by `Any`
-//! (`ApprovalStrategy::Any`): their call runs unasked, also where its tool or a rule of a place
-//! would ask, and its record names them as who approved it. Any other person's call is put to the
-//! approver, as a call whose tool requires approval is - otherwise they would have the agent act
-//! with its owner's rights, asked of no one -; so is one of a person who answers for the agent
-//! where the approver decides by `Majority` or `All`, also where they alone may approve, which
-//! they answer there as everyone does. A call of the model, or of the agent itself, is decided by
-//! the rules and its tool's own flag.
+//! (`ApprovalStrategy::Any`) or it has none: their call runs unasked, also where its tool or a
+//! rule of a place would ask, and its record names them as who approved it. Any other person's
+//! call is put to the approver, as a call whose tool requires approval is - otherwise they would
+//! have the agent act with its owner's rights, asked of no one -; so is one of a person who answers
+//! for the agent where the approver decides by `Majority` or `All`, also where they alone may
+//! approve, which they answer there as everyone does. A call of the model, or of the agent itself,
+//! is decided by the rules and its tool's own flag.
 //!
 //! What a person's call asks in their own name - whether they answer for the agent - is asked
 //! before anything is asked of the agent on their word (SECURITY.md, *The order*, rule 3): first
@@ -39,7 +39,7 @@ use chrono::Utc;
 use tracing::warn;
 
 /// The policy of the calls an agent makes in its channel (issue 645): of the agent's runtime there,
-/// which holds the access policy and the rules of the system, and the controllers of its session
+/// which lends the access policy and the rules of the system, and the controllers of its session
 /// and channel, whose rules are read as they stand when a call is decided, and reaches the running
 /// channel, which says who answers for the agent.
 #[derive(Debug)]
@@ -146,7 +146,7 @@ impl CallPolicy {
     fn place_rule(&self, call: &ToolCall) -> Option<(ApprovalRuleId, RuleDecision)> {
         let session = self.participant.session_controller().load();
         let channel = self.participant.channel();
-        let system = self.participant.kernel().approval_rules();
+        let system = self.participant.approval_rules();
         let rules = system.iter().chain(&session.approval_rules).chain(&channel.approval_rules);
         ApprovalRule::decide(rules, call, session.id, channel.id, Utc::now())
             .map(|(rule, decision)| (rule.id, decision))
