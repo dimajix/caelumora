@@ -34,9 +34,10 @@ use caelumora_agents::tool::echo::ECHO_KIND;
 use caelumora_agents::tool::sleep::SLEEP_KIND;
 use caelumora_agents::tool::{FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
+use caelumora_api::command::{CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
+use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
@@ -77,8 +78,8 @@ use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
 use caelumora_domain::tool::{ToolDescription, ToolVisibility};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::{Name, ScopedName};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceChoice;
@@ -4546,7 +4547,7 @@ impl Commanded {
     fn both(seen: &Arc<Mutex<Vec<ActorId>>>) -> Vec<Arc<dyn AgentCommand>> {
         let command = |name: &str, owners_only| {
             let description = CommandDescription {
-                name: CommandName::new(name).unwrap(),
+                name: OperationName::new(name).unwrap(),
                 aliases: Vec::new(),
                 description: String::new(),
                 parameters: Parameters::default(),
@@ -4558,7 +4559,7 @@ impl Commanded {
     }
 }
 
-impl Command for Commanded {
+impl Operation for Commanded {
     fn description(&self) -> &CommandDescription {
         &self.description
     }

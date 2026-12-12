@@ -2,10 +2,11 @@
 
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::value::text::Summary;
 use serde::Deserialize;
 use serde_json::Value;
@@ -20,7 +21,7 @@ impl SummaryCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(SUMMARY_COMMAND_NAME),
+            name: OperationName::fixed(SUMMARY_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Says in a line what this channel is for; without a text, removes it."
                 .to_string(),
@@ -30,7 +31,7 @@ impl SummaryCommand {
     }
 }
 
-impl Command for SummaryCommand {
+impl Operation for SummaryCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

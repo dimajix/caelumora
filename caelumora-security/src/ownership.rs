@@ -343,8 +343,8 @@ mod tests {
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::{EntityKind, Stored};
     use caelumora_domain::template::SessionTemplate;
-    use caelumora_domain::value::command_name::CommandName;
     use caelumora_domain::value::name::ScopedName;
+    use caelumora_domain::value::operation_name::OperationName;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_domain::workspace::Workspace;
 
@@ -509,7 +509,7 @@ mod tests {
         assert!(allows(bob, approve(&hers)).await, "and so do its readers");
         assert!(!allows(carol, approve(&hers)).await, "nobody else");
         let command = |owners_only| CommandDescription {
-            name: CommandName::fixed("x"),
+            name: OperationName::fixed("x"),
             aliases: Vec::new(),
             description: String::new(),
             parameters: Parameters::default(),

@@ -2,17 +2,18 @@
 
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, Parameters};
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
 const RENAME_COMMAND_NAME: &str = "channel rename";
 
-/// `/channel rename <new name>`: renames the channel the command is issued in.
+/// `/channel rename <name>`: renames the channel the command is issued in.
 #[derive(Debug)]
 pub(super) struct RenameCommand(CommandDescription);
 
@@ -20,16 +21,16 @@ impl RenameCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(RENAME_COMMAND_NAME),
+            name: OperationName::fixed(RENAME_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Renames this channel.".to_string(),
-            parameters: Parameters::new([Parameter::required("new name")]),
+            parameters: Parameters::new([Parameter::required("name")]),
             owners_only: false,
         })
     }
 }
 
-impl Command for RenameCommand {
+impl Operation for RenameCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
@@ -47,10 +48,9 @@ impl ChannelCommand for RenameCommand {
     ) -> CommandResult<CommandOutput> {
         #[derive(Deserialize)]
         struct Arguments<'a> {
-            #[serde(rename = "new name")]
-            new_name: &'a str,
+            name: &'a str,
         }
-        let Arguments { new_name: name } = arguments(self.description(), args)?;
+        let Arguments { name } = arguments(self.description(), args)?;
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: RENAME_COMMAND_NAME.to_string(),
             reason,

@@ -11,8 +11,8 @@
 //! does, as theirs.
 //!
 //! The built-in command components live here too, one file per command, each its type. What every
-//! command is made of - `Command`, `CommandProvider`, the `CommandSet`, the `CommandError` - is the
-//! API's (`caelumora_api::command`, issues 516, 583).
+//! command is made of - `Operation`, `CommandProvider`, the `CommandSet`, the `CommandError` - is
+//! the API's (`caelumora_api::operation`, `caelumora_api::command`, issues 516, 583, 645).
 
 pub(crate) mod agent;
 pub(crate) mod channel;
@@ -33,10 +33,11 @@ use crate::view::{ChannelView, ParticipantView, SessionView, Viewer, Views};
 use anyhow::Error;
 use async_trait::async_trait;
 use caelumora_api::command::{
-    read_arguments, Command, CommandError, CommandProvider, CommandResult, CommandSet,
+    read_arguments, CommandError, CommandProvider, CommandResult, CommandSet,
 };
 use caelumora_api::component::{ComponentImpl, ComponentResult};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::SpanId;
 use caelumora_domain::channel::ThreadId;
@@ -204,7 +205,7 @@ impl CommandContext<'_> {
 /// not an agent's turn. Its components contribute it through `CommandProvider<dyn
 /// ChannelCommand>`, and a session's `CommandExecutor` runs it.
 #[async_trait]
-pub trait ChannelCommand: Command {
+pub trait ChannelCommand: Operation {
     /// Runs the command with `args`, the arguments the rest of the input line after its name gives
     /// it, read by its parameters (`read_arguments`): each by its name, one not given left out, a
     /// required one always there; what they name the command finds itself.
@@ -428,14 +429,14 @@ mod tests {
     use super::*;
     use caelumora_domain::component::ComponentFailPolicy;
     use caelumora_domain::operation::Parameters;
-    use caelumora_domain::value::command_name::CommandName;
+    use caelumora_domain::value::operation_name::OperationName;
     use caelumora_security::AllowAllPolicy;
 
     /// A command of the tests, named as it is told, which answers nothing.
     #[derive(Debug)]
     struct Named(CommandDescription);
 
-    impl Command for Named {
+    impl Operation for Named {
         fn description(&self) -> &CommandDescription {
             &self.0
         }
@@ -457,7 +458,7 @@ mod tests {
         command: &'static str,
     ) -> ComponentImpl<dyn CommandProvider<dyn ChannelCommand>> {
         let named: Vec<Arc<dyn ChannelCommand>> = vec![Arc::new(Named(CommandDescription {
-            name: CommandName::fixed(command),
+            name: OperationName::fixed(command),
             aliases: Vec::new(),
             description: String::new(),
             parameters: Parameters::default(),

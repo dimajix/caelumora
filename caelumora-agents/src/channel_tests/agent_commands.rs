@@ -322,13 +322,13 @@ async fn help_lists_the_commands_of_the_agents_with_their_handles() {
     let all = HelpCommand::new().execute(&json!({}), &help).await.expect("/help runs").text;
     assert!(all.contains("`/mark @agent [text]` (also `/mk`) — Marks. (@helper)"), "{all}");
     let one = HelpCommand::new()
-        .execute(&json!({ "group or command": "mark" }), &help)
+        .execute(&json!({ "topic": "mark" }), &help)
         .await
         .expect("/help runs")
         .text;
     assert!(one.contains("Carried out by @helper"), "{one}");
     let short = HelpCommand::new()
-        .execute(&json!({ "group or command": "mk" }), &help)
+        .execute(&json!({ "topic": "mk" }), &help)
         .await
         .expect("/help runs")
         .text;

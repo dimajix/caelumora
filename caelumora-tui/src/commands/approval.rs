@@ -4,10 +4,11 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -26,8 +27,8 @@ impl ApprovalCommand {
     pub(super) fn approve() -> Self {
         Self {
             description: CommandDescription {
-                name: CommandName::fixed("approval approve"),
-                aliases: vec![CommandName::fixed("approve")],
+                name: OperationName::fixed("approval approve"),
+                aliases: vec![OperationName::fixed("approve")],
                 description: "Approves the call asked of you, or the one waiting for approval whose id begins so.".to_string(),
                 parameters: Parameters::new([Parameter::optional("id")]),
                 owners_only: false,
@@ -40,8 +41,8 @@ impl ApprovalCommand {
     pub(super) fn deny() -> Self {
         Self {
             description: CommandDescription {
-                name: CommandName::fixed("approval deny"),
-                aliases: vec![CommandName::fixed("deny")],
+                name: OperationName::fixed("approval deny"),
+                aliases: vec![OperationName::fixed("deny")],
                 description: "Denies the call asked of you, or the one waiting for approval whose id begins so.".to_string(),
                 parameters: Parameters::new([Parameter::optional("id")]),
                 owners_only: false,
@@ -51,7 +52,7 @@ impl ApprovalCommand {
     }
 }
 
-impl Command for ApprovalCommand {
+impl Operation for ApprovalCommand {
     fn description(&self) -> &CommandDescription {
         &self.description
     }

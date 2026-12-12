@@ -31,7 +31,7 @@ message API stays plain text. The rule is `caelumora_domain::command::parse_inpu
 web UI: a leading `/` starts a command, and the rest of the line is sent, trimmed; `//` sends a
 literal `/`. Only this lexical rule is repeated per frontend, in the web UI how a command's
 parameters are written (`usageOf`, see below), and in the terminal what completes a command (issue
-579): from the domain's rules - a name begun by what is typed (`CommandName::is_begun_by`), an
+579): from the domain's rules - a name begun by what is typed (`OperationName::is_begun_by`), an
 agent's command naming its agent by its first word (`command::addressed`, as the agents' actors
 read it) -, its first argument by its kind, until the keyword of a later parameter is typed. Which
 command of the channel a line is, what it means, who may run it and what it answers is decided in
@@ -92,18 +92,18 @@ shown, it puts them away.
 
 ### Names
 
-A command's name is a `CommandName`: its words, from its group to itself (`channel list`), of lower
-case letters, digits and `-`, separated by single spaces (issue
-[560](../issues/560-commands-are-not-grouped-by-what-they-act-on.md)). A command may have other
-names, its short forms (`CommandDescription::aliases`). A line begins with a name if the name's
-words begin it, whatever whitespace runs between them there; what follows is the command's
-arguments, which its parameters read (below).
+A command's name is an `OperationName`, the name of the operation it invokes (issue 645): its words,
+from its group to itself (`channel list`), of lower case letters, digits and `-`, separated by
+single spaces (issue [560](../issues/560-commands-are-not-grouped-by-what-they-act-on.md)). A
+command may have other names, its short forms (`CommandDescription::aliases`). A line begins with a
+name if the name's words begin it, whatever whitespace runs between them there; what follows is the
+command's arguments, which its parameters read (below).
 
 No name or short form of a set of commands is the beginning of another - `channel` beside
 `channel list`, two equal names, a short form equal to another's name -, so that a line begins at
 most one command of the set and no rule of the longest is needed. A set that breaks this refuses to
 be built (`CommandSet::new`, `CommandSet::of`), as does a name the code gave unchecked
-(`CommandName::fixed`). What is recorded and announced of a command is its name, whichever it was
+(`OperationName::fixed`). What is recorded and announced of a command is its name, whichever it was
 issued by.
 
 The commands of the channel are grouped by the kind of entity they act on, as command line tools
@@ -116,15 +116,15 @@ to no group. The commands of an agent are not grouped.
 ### Commands are components
 
 A command is an object of its own (issue 583): it holds its `CommandDescription` - its names, what
-it does, what it takes, whether it is for an agent's owners alone - and gives it as a `Command`, the
-trait every command implements; how it is carried out is the trait of its kind, derived from
-`Command`: `ChannelCommand` for one run on the channel, given the issuer's actor and the channel,
-`AgentCommand` for one an agent carries out in a turn of its own - given the view of the turn and
-its branch, it brings what it changes (`AgentCommandOutput`) -, `TerminalCommand` for one the
-terminal carries out itself in the user's `Talk`. A component contributes commands of a kind through
-the one facet `CommandProvider<C>`, as a list of them - mostly made as it is built, `Vec<Arc<C>>`
-being one. No provider dispatches by a command's name: whoever runs a command finds the command
-itself. The channel's commands come from two places:
+it does, what it takes, whether it is for an agent's owners alone - and gives it as an `Operation`,
+the trait every command implements (issue 645); how it is carried out is the trait of its kind,
+derived from `Operation`: `ChannelCommand` for one run on the channel, given the issuer's actor and
+the channel, `AgentCommand` for one an agent carries out in a turn of its own - given the view of
+the turn and its branch, it brings what it changes (`AgentCommandOutput`) -, `TerminalCommand` for
+one the terminal carries out itself in the user's `Talk`. A component contributes commands of a kind
+through the one facet `CommandProvider<C>`, as a list of them - mostly made as it is built,
+`Vec<Arc<C>>` being one. No provider dispatches by a command's name: whoever runs a command finds
+the command itself. The channel's commands come from two places:
 
 *   `AppConfig::commands`, the global set - by default `/help` and the groups `participant`,
     `agent` and `channel`, a component each; an empty list switches them off (see
@@ -345,7 +345,7 @@ external agent alike.
 
 | Command | Short form | Of | Component | Arguments | Answer | What it does |
 |---|---|---|---|---|---|---|
-| `/help` | - | the channel | `help` | `[group or command]` | private | Lists the commands the user may use - the channel's and the agents', and in the terminal its own -, those of a group, or describes one. |
+| `/help` | - | the channel | `help` | `[topic]` | private | Lists the commands the user may use - the channel's and the agents', and in the terminal its own -, those of a group, or describes one. |
 | `/participant list` | - | the channel | `participant` | - | private | Lists who takes part in the channel: their names and handles, whether users or agents, and an agent's personality. |
 | `/participant add` | `/add` | the channel | `participant` | `<name>` | private | Brings the user or agent named into the channel, and into the session first if not in it yet; they see the whole history ([CHANNELS.md](CHANNELS.md#taking-someone-into-the-session)). |
 | `/participant remove` | - | the channel | `participant` | `<participant>` | private | Removes the participant named from the channel; they stay in the session. |
@@ -363,7 +363,7 @@ external agent alike.
 | `/channel delete` | - | the channel | `channel` | `<channel>` | private | Deletes the channel of the session named, also this one; it can be restored. |
 | `/channel join` | - | the channel | `channel` | `<channel>` | private | Joins the channel of the session named, if the user may join it. |
 | `/channel leave` | - | the channel | `channel` | `[agent]` | private | Leaves this channel, or takes the user's own agent named out of it; they stay in the session ([CHANNELS.md](CHANNELS.md#leaving-a-channel)). |
-| `/channel rename` | - | the channel | `channel` | `<new name>` | private | Renames this channel. |
+| `/channel rename` | - | the channel | `channel` | `<name>` | private | Renames this channel. |
 | `/channel summary` | - | the channel | `channel` | `[text]` | private | Says in a line what this channel is for, its briefing kept; without a text, removes it. |
 | `/channel briefing` | - | the channel | `channel` | `[text]` | private | Says what an agent should know before it works in this channel, its summary kept; without a text, removes it. |
 | `/workspace run` | `!` in the terminal | the channel | `shell` | `<command>` | private | Runs a shell command in the session's workspace until it ends, and puts it with its output into the channel as the user's call ([above](#a-command-run-in-the-workspace)). In no default but the terminal's. |

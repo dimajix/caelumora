@@ -4,7 +4,8 @@
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, Shell, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
 };
@@ -12,7 +13,7 @@ use caelumora_api::workspace::StorageResult;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use chrono::Utc;
 use serde::Deserialize;
@@ -36,7 +37,7 @@ impl RunCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(RUN_COMMAND_NAME),
+            name: OperationName::fixed(RUN_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Runs a shell command in the session's workspace until it ends, and puts \
                           it with its output into the channel, for everyone in it."
@@ -47,7 +48,7 @@ impl RunCommand {
     }
 }
 
-impl Command for RunCommand {
+impl Operation for RunCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

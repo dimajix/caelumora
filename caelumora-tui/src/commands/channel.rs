@@ -3,10 +3,11 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -19,8 +20,8 @@ impl SwitchCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("channel switch"),
-            aliases: vec![CommandName::fixed("switch")],
+            name: OperationName::fixed("channel switch"),
+            aliases: vec![OperationName::fixed("switch")],
             description: "Talks in another channel of the session you take part in.".to_string(),
             parameters: Parameters::new([
                 Parameter::optional("channel").of_kind(ParameterKind::JoinedChannel)
@@ -30,7 +31,7 @@ impl SwitchCommand {
     }
 }
 
-impl Command for SwitchCommand {
+impl Operation for SwitchCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

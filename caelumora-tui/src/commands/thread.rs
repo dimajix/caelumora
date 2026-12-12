@@ -4,10 +4,11 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -19,7 +20,7 @@ impl ListCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("thread list"),
+            name: OperationName::fixed("thread list"),
             aliases: Vec::new(),
             description: "Lists the threads open in this channel.".to_string(),
             parameters: Parameters::default(),
@@ -28,7 +29,7 @@ impl ListCommand {
     }
 }
 
-impl Command for ListCommand {
+impl Operation for ListCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
@@ -51,7 +52,7 @@ impl FollowCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("thread follow"),
+            name: OperationName::fixed("thread follow"),
             aliases: Vec::new(),
             description: "Follows a thread of this channel: by its number in /thread list, or the \
                           beginning of its id."
@@ -62,7 +63,7 @@ impl FollowCommand {
     }
 }
 
-impl Command for FollowCommand {
+impl Operation for FollowCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
@@ -88,7 +89,7 @@ impl LineCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("thread line"),
+            name: OperationName::fixed("thread line"),
             aliases: Vec::new(),
             description: "Follows the line of this channel again.".to_string(),
             parameters: Parameters::default(),
@@ -97,7 +98,7 @@ impl LineCommand {
     }
 }
 
-impl Command for LineCommand {
+impl Operation for LineCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

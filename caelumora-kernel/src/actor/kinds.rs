@@ -141,8 +141,8 @@ mod tests {
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::UserId;
-    use caelumora_domain::value::command_name::CommandName;
     use caelumora_domain::value::name::{Name, ScopedName};
+    use caelumora_domain::value::operation_name::OperationName;
     use caelumora_security::AccessPolicy;
     use std::sync::Weak;
 
@@ -210,7 +210,7 @@ mod tests {
 
         fn commands(&self) -> Vec<CommandDescription> {
             vec![CommandDescription {
-                name: CommandName::fixed(HELP_COMMAND_NAME),
+                name: OperationName::fixed(HELP_COMMAND_NAME),
                 aliases: Vec::new(),
                 description: String::new(),
                 parameters: Parameters::default(),

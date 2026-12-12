@@ -3,19 +3,20 @@
 use crate::command::{ChannelCommand, CommandContext};
 use crate::component::ComponentRegistry;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandError, CommandProvider, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{self, help_topic, CommandDescription, CommandOutput, HELP_KIND};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
 
 pub const HELP_COMMAND_NAME: &str = "help";
 
-/// `/help [group or command]`: lists the commands the user may see - all, or those of a group
+/// `/help [topic]`: lists the commands the user may see - all, or those of a group
 /// (issue 560) -, or describes one, found by its name or a short form. The answer is for the user
 /// alone.
 #[derive(Debug)]
@@ -25,12 +26,12 @@ impl HelpCommand {
     /// The command, as `/help` tells it.
     pub fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(HELP_COMMAND_NAME),
+            name: OperationName::fixed(HELP_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Lists the commands you can use, those of a group, or describes one."
                 .to_string(),
             parameters: Parameters::new([
-                Parameter::optional("group or command").of_kind(ParameterKind::Command)
+                Parameter::optional("topic").of_kind(ParameterKind::Command)
             ]),
             owners_only: false,
         })
@@ -43,7 +44,7 @@ impl Default for HelpCommand {
     }
 }
 
-impl Command for HelpCommand {
+impl Operation for HelpCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
@@ -54,7 +55,7 @@ impl Command for HelpCommand {
 /// parameters.
 #[derive(Deserialize)]
 pub struct HelpArguments<'a> {
-    #[serde(rename = "group or command", borrow)]
+    #[serde(borrow)]
     pub topic: Option<&'a str>,
 }
 

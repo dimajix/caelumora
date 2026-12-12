@@ -13,7 +13,7 @@
 //! component's bound (issue 552); a status of failure is the call's failure, with what the server
 //! said, cut to a preview's size.
 
-use super::document::{self, DocumentError, Offered, Operation, Place, BODY};
+use super::document::{self, ApiOperation, DocumentError, Offered, Place, BODY};
 use super::{Discovered, DocumentSource, OpenApiServer};
 use async_trait::async_trait;
 use caelumora_agents::tool::{
@@ -134,7 +134,7 @@ impl OpenApiServer {
     /// as the document says, asking for approval as the component says of it alone, else of all -
     /// trusting `GET` and `HEAD` only to read where configured -, its results classified as
     /// configured.
-    fn offering(&self, offered: Offered) -> (Arc<Operation>, ToolDescription) {
+    fn offering(&self, offered: Offered) -> (Arc<ApiOperation>, ToolDescription) {
         let Offered { operation, text, arguments } = offered;
         let own = self.params.operations.get(&operation.id).and_then(|own| own.requires_approval);
         let configured = || self.params.requires_approval.required(operation.read_only());
@@ -261,7 +261,11 @@ impl OpenApiServer {
 /// # Errors
 /// `InvalidParameter` for an argument of the path that is missing, `ExecutionFailed` for an
 /// endpoint with no path to go below.
-fn url_of(endpoint: &RemoteEndpoint, operation: &Operation, arguments: &Value) -> ToolResult<Url> {
+fn url_of(
+    endpoint: &RemoteEndpoint,
+    operation: &ApiOperation,
+    arguments: &Value,
+) -> ToolResult<Url> {
     let given = |name: &str| arguments.get(name).filter(|value| !value.is_null());
     let mut segments: Vec<String> = Vec::new();
     for segment in operation.path.split('/').filter(|segment| !segment.is_empty()) {
@@ -320,7 +324,7 @@ fn argument_text(value: &Value) -> String {
 #[derive(Debug)]
 struct OpenApiTool {
     description: ToolDescription,
-    operation: Arc<Operation>,
+    operation: Arc<ApiOperation>,
     server: Arc<OpenApiServer>,
 }
 
@@ -372,7 +376,7 @@ mod tests {
     use std::time::Duration;
 
     /// An operation of `method` at `path` with `parameters`, each `(name as sent, place)`.
-    fn operation(method: Method, path: &str, parameters: &[(&str, Place)]) -> Operation {
+    fn operation(method: Method, path: &str, parameters: &[(&str, Place)]) -> ApiOperation {
         let parameters = parameters
             .iter()
             .map(|(sent_as, place)| Parameter {
@@ -381,12 +385,18 @@ mod tests {
                 place: *place,
             })
             .collect();
-        Operation { id: "op".to_string(), method, path: path.to_string(), parameters, body: false }
+        ApiOperation {
+            id: "op".to_string(),
+            method,
+            path: path.to_string(),
+            parameters,
+            body: false,
+        }
     }
 
     /// `operation`, named `id`, as it was read, described by `text` and without arguments.
-    fn offered(id: &str, operation: Operation) -> Offered {
-        let operation = Operation { id: id.to_string(), ..operation };
+    fn offered(id: &str, operation: ApiOperation) -> Offered {
+        let operation = ApiOperation { id: id.to_string(), ..operation };
         Offered { operation, text: format!("does {id}"), arguments: Parameters::default() }
     }
 

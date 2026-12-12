@@ -11,15 +11,16 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use tracing::warn;
@@ -41,7 +42,7 @@ impl SubagentCommand {
     /// The command, starting agents of `personalities`, its texts from `prompts`.
     pub(super) fn new(personalities: Vec<Name>, prompts: PromptTexts) -> Self {
         let description = CommandDescription {
-            name: CommandName::fixed(SUBAGENT_COMMAND_NAME),
+            name: OperationName::fixed(SUBAGENT_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Has the agent start a sub-agent of a personality on a brief: it works on it apart, in a thread of its own, and gives back to the agent what came of it.".to_string(),
             parameters: Parameters::new([
@@ -120,7 +121,7 @@ fn command_error(error: SubAgentError) -> CommandError {
     }
 }
 
-impl Command for SubagentCommand {
+impl Operation for SubagentCommand {
     fn description(&self) -> &CommandDescription {
         &self.description
     }

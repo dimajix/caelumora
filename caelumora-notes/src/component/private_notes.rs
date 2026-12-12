@@ -34,9 +34,10 @@ use caelumora_agents::prompt::{
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{tool_text, FixedTools, ToolProvider};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
+use caelumora_api::command::{CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
@@ -45,7 +46,7 @@ use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;
 use tracing::warn;
@@ -133,7 +134,7 @@ impl PrivateNotesCommand {
     /// The command, as `/help` tells it.
     fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(PRIVATE_NOTES_COMMAND_NAME),
+            name: OperationName::fixed(PRIVATE_NOTES_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Shows what the agent noted for itself and recalls here: its private notes of this channel, and of the session's other channels as far as they may be told here.".to_string(),
             parameters: Parameters::default(),
@@ -143,7 +144,7 @@ impl PrivateNotesCommand {
     }
 }
 
-impl Command for PrivateNotesCommand {
+impl Operation for PrivateNotesCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

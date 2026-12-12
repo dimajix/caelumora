@@ -9,12 +9,13 @@ use crate::extension::{SkillError, SkillReader};
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::operation::{Parameter, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -72,7 +73,7 @@ impl SkillCommand {
     /// The command, giving skills as `skills` words them.
     fn new(skills: Arc<SkillsComponent>) -> Self {
         let description = CommandDescription {
-            name: CommandName::fixed(SKILL_COMMAND_NAME),
+            name: OperationName::fixed(SKILL_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Gives the agent a skill to follow: its text goes into the agent's conversation, in your name.".to_string(),
             parameters: Parameters::new([Parameter::required("name")]),
@@ -82,7 +83,7 @@ impl SkillCommand {
     }
 }
 
-impl Command for SkillCommand {
+impl Operation for SkillCommand {
     fn description(&self) -> &CommandDescription {
         &self.description
     }
@@ -140,7 +141,7 @@ impl SkillsCommand {
     /// The command, as `/help` tells it.
     fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(SKILLS_COMMAND_NAME),
+            name: OperationName::fixed(SKILLS_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Lists the skills the agent can load here.".to_string(),
             parameters: Parameters::default(),
@@ -149,7 +150,7 @@ impl SkillsCommand {
     }
 }
 
-impl Command for SkillsCommand {
+impl Operation for SkillsCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

@@ -5,10 +5,11 @@ use crate::command::{
 };
 use crate::procedure::participant::LetGo;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -22,7 +23,7 @@ impl RemoveCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(REMOVE_COMMAND_NAME),
+            name: OperationName::fixed(REMOVE_COMMAND_NAME),
             aliases: Vec::new(),
             description:
                 "Removes the participant named from this channel; they stay in the session."
@@ -35,7 +36,7 @@ impl RemoveCommand {
     }
 }
 
-impl Command for RemoveCommand {
+impl Operation for RemoveCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

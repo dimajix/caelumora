@@ -2,10 +2,11 @@
 
 use crate::command::{ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -19,7 +20,7 @@ impl DescribeCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(DESCRIBE_COMMAND_NAME),
+            name: OperationName::fixed(DESCRIBE_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Describes this channel, or the one of this session named.".to_string(),
             parameters: Parameters::new([
@@ -30,7 +31,7 @@ impl DescribeCommand {
     }
 }
 
-impl Command for DescribeCommand {
+impl Operation for DescribeCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

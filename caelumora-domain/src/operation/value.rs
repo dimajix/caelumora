@@ -259,7 +259,7 @@ impl ValueSchema {
 
     /// Describes this value by the text of `path` unless it is described, and what it holds below
     /// it.
-    pub(crate) fn describe_at<E>(
+    pub(super) fn describe_at<E>(
         &mut self,
         path: &str,
         text: &mut impl FnMut(&str) -> Result<String, E>,

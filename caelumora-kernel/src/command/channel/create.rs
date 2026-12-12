@@ -4,13 +4,14 @@ use crate::command::{command_error, ChannelCommand, CommandContext};
 use crate::procedure::channel::Create;
 use crate::session::ChannelSpec;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::approval::ApprovalStrategy;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::template::InternalActorTemplate;
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -24,7 +25,7 @@ impl CreateCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(CREATE_COMMAND_NAME),
+            name: OperationName::fixed(CREATE_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Makes a channel of the name given in this session, with you alone in it \
                           and an approver."
@@ -35,7 +36,7 @@ impl CreateCommand {
     }
 }
 
-impl Command for CreateCommand {
+impl Operation for CreateCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

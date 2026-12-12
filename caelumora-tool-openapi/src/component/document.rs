@@ -24,7 +24,7 @@ pub(super) const BODY: &str = "body";
 /// calls send.
 #[derive(Debug, PartialEq)]
 pub(super) struct Offered {
-    pub(super) operation: Operation,
+    pub(super) operation: ApiOperation,
     /// What it does, written for a model: its summary and its description.
     pub(super) text: String,
     /// Its arguments, in the order of its parameters, its body last.
@@ -33,7 +33,7 @@ pub(super) struct Offered {
 
 /// An operation of the document, as a call sends it.
 #[derive(Debug, PartialEq)]
-pub(super) struct Operation {
+pub(super) struct ApiOperation {
     /// Its `operationId`.
     pub(super) id: String,
     pub(super) method: Method,
@@ -74,7 +74,7 @@ pub(super) enum DocumentError {
     Unsupported { operation: String, why: String },
 }
 
-impl Operation {
+impl ApiOperation {
     /// Whether it only reads, as HTTP defines its method: `GET` and `HEAD`. A server that
     /// changes something on a `GET` would be wrong, which `"unless_read_only"` trusts it is not.
     pub(super) fn read_only(&self) -> bool {
@@ -227,7 +227,7 @@ impl<'a> OperationReading<'a> {
             .map(str::trim)
             .filter(|text| !text.is_empty())
             .collect();
-        let operation = Operation {
+        let operation = ApiOperation {
             id: self.id.to_string(),
             method: self.method,
             path: self.path.to_string(),
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(
             *stop,
             Offered {
-                operation: Operation {
+                operation: ApiOperation {
                     id: "patch_stop_timesheet".to_string(),
                     method: Method::PATCH,
                     path: "/api/timesheets/{id}/stop".to_string(),

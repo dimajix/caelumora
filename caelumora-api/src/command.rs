@@ -1,14 +1,15 @@
-//! What commands are made of, whoever runs them (issues 28, 269, 583): a command, which gives its
-//! description (`Command`); the facet of a component that contributes commands (`CommandProvider`);
-//! the set they are found in (`CommandSet`); the arguments a line gives one (`read_arguments`,
-//! issues 574, 645) and how one fails (`CommandError`). Each kind of command adds how it is
-//! carried out: a session's the kernel's `ChannelCommand`, an agent's the agents' `AgentCommand`,
-//! the terminal's its `TerminalCommand`.
+//! What commands are made of, whoever runs them (issues 28, 269, 583): the facet of a component
+//! that contributes commands (`CommandProvider`), each an operation as a person invokes it
+//! (`crate::operation::Operation`); the set they are found in (`CommandSet`); the arguments a line
+//! gives one (`read_arguments`, issues 574, 645) and how one fails (`CommandError`). Each kind of
+//! command adds how it is carried out: a session's the kernel's `ChannelCommand`, an agent's the
+//! agents' `AgentCommand`, the terminal's its `TerminalCommand`.
 
 use crate::component::{ComponentError, ComponentImpl, ComponentResult};
+use crate::operation::Operation;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::security::Refused;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::fmt::Debug;
@@ -80,14 +81,6 @@ pub fn arguments<'a, T: Deserialize<'a>>(
     })
 }
 
-/// A command that can be carried out (issue 583), of whichever kind: what every command says of
-/// itself, by which its set finds it. How it is carried out is its kind's - `ChannelCommand`,
-/// `AgentCommand`, `TerminalCommand` -, since what it is given to run with differs.
-pub trait Command: Send + Sync + Debug {
-    /// The command as users see it: its names, what it does, what it takes - held by the command.
-    fn description(&self) -> &CommandDescription;
-}
-
 /// The facet of a component that contributes commands of the kind `C` (issue 583): `dyn
 /// ChannelCommand` for a session's, `dyn AgentCommand` for an agent's.
 pub trait CommandProvider<C: ?Sized>: Send + Sync + Debug {
@@ -96,7 +89,7 @@ pub trait CommandProvider<C: ?Sized>: Send + Sync + Debug {
 }
 
 /// The commands a component made as it was built, which it contributes as they are.
-impl<C: ?Sized + Command> CommandProvider<C> for Vec<Arc<C>> {
+impl<C: ?Sized + Operation> CommandProvider<C> for Vec<Arc<C>> {
     fn commands(&self) -> Vec<Arc<C>> {
         self.clone()
     }
@@ -114,12 +107,12 @@ pub struct CommandSet<C: ?Sized> {
     commands: Vec<Arc<C>>,
 }
 
-impl<C: ?Sized + Command> CommandSet<C> {
+impl<C: ?Sized + Operation> CommandSet<C> {
     /// The commands `providers` contribute.
     ///
     /// # Errors
     /// `ComponentError::InvalidConfig` if a name or alias of them is no command name - one taken
-    /// unchecked (`CommandName::fixed`) -, if two names of one of them begin one another, or if
+    /// unchecked (`OperationName::fixed`) -, if two names of one of them begin one another, or if
     /// two of them collide (`CommandDescription::collides_with`): that is a mistake in the
     /// configuration, and resolving it by order or by the longer name would silently hide one.
     pub fn new(providers: Vec<ComponentImpl<dyn CommandProvider<C>>>) -> ComponentResult<Self> {
@@ -148,13 +141,13 @@ impl<C: ?Sized + Command> CommandSet<C> {
             for command in commands {
                 let described = command.description();
                 if let Some(name) =
-                    described.names().find(|name| CommandName::new(name.as_str()).is_err())
+                    described.names().find(|name| OperationName::new(name.as_str()).is_err())
                 {
                     return Err(ComponentError::InvalidConfig(format!(
                         "{origin} provides a command named '{name}', which is no command name"
                     )));
                 }
-                let names: Vec<&CommandName> = described.names().collect();
+                let names: Vec<&OperationName> = described.names().collect();
                 if let Some((_, name)) = names.iter().enumerate().find(|(i, name)| {
                     names[i + 1..].iter().any(|other| name.begins(other) || other.begins(name))
                 }) {
@@ -224,7 +217,7 @@ mod tests {
     #[derive(Debug)]
     struct Described(CommandDescription);
 
-    impl Command for Described {
+    impl Operation for Described {
         fn description(&self) -> &CommandDescription {
             &self.0
         }
@@ -232,18 +225,18 @@ mod tests {
 
     /// A provider of the tests, offering what it is given.
     #[derive(Debug)]
-    struct Offering(Vec<Arc<dyn Command>>);
+    struct Offering(Vec<Arc<dyn Operation>>);
 
-    impl CommandProvider<dyn Command> for Offering {
-        fn commands(&self) -> Vec<Arc<dyn Command>> {
+    impl CommandProvider<dyn Operation> for Offering {
+        fn commands(&self) -> Vec<Arc<dyn Operation>> {
             self.0.clone()
         }
     }
 
     fn command(name: &'static str, aliases: &[&'static str]) -> CommandDescription {
         CommandDescription {
-            name: CommandName::fixed(name),
-            aliases: aliases.iter().map(|alias| CommandName::fixed(alias)).collect(),
+            name: OperationName::fixed(name),
+            aliases: aliases.iter().map(|alias| OperationName::fixed(alias)).collect(),
             description: String::new(),
             parameters: Parameters::default(),
             owners_only: false,
@@ -253,9 +246,9 @@ mod tests {
     fn provider(
         id: &str,
         commands: Vec<CommandDescription>,
-    ) -> ComponentImpl<dyn CommandProvider<dyn Command>> {
+    ) -> ComponentImpl<dyn CommandProvider<dyn Operation>> {
         let commands =
-            commands.into_iter().map(|c| Arc::new(Described(c)) as Arc<dyn Command>).collect();
+            commands.into_iter().map(|c| Arc::new(Described(c)) as Arc<dyn Operation>).collect();
         ComponentImpl {
             id: id.to_string(),
             fail_policy: ComponentFailPolicy::FailOpen,
@@ -264,8 +257,8 @@ mod tests {
     }
 
     fn set(
-        providers: Vec<ComponentImpl<dyn CommandProvider<dyn Command>>>,
-    ) -> CommandSet<dyn Command> {
+        providers: Vec<ComponentImpl<dyn CommandProvider<dyn Operation>>>,
+    ) -> CommandSet<dyn Operation> {
         CommandSet::new(providers).expect("no two collide")
     }
 
@@ -369,8 +362,10 @@ mod tests {
     #[test]
     fn commands_of_no_component_are_checked_alike() {
         let of = |commands: Vec<CommandDescription>| {
-            let commands =
-                commands.into_iter().map(|c| Arc::new(Described(c)) as Arc<dyn Command>).collect();
+            let commands = commands
+                .into_iter()
+                .map(|c| Arc::new(Described(c)) as Arc<dyn Operation>)
+                .collect();
             CommandSet::of("the terminal", commands)
         };
         let commands = of(vec![command("exit", &["quit"]), command("help", &[])]).expect("apart");

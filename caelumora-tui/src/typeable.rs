@@ -3,7 +3,7 @@
 //! knew when it was last read, which both ways of drawing complete what is typed from.
 //!
 //! After `/` a command is completed by its name or a short form, word by word as its group and it
-//! are named (`CommandName::is_begun_by`); after the name of an agent's command, the handle of an
+//! are named (`OperationName::is_begun_by`); after the name of an agent's command, the handle of an
 //! agent that carries it out; after a command's name - and an agent's handle -, its first parameter
 //! by its kind (`ParameterKind`), the rest of the line being that argument, until the keyword of a
 //! later parameter is typed. Anywhere else after `@`, the handle of a participant of the channel,
@@ -224,7 +224,7 @@ fn beginning(offered: &[String], typed: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use caelumora_domain::operation::{Parameter, Parameters};
-    use caelumora_domain::value::command_name::CommandName;
+    use caelumora_domain::value::operation_name::OperationName;
 
     /// The command `name`, also called `aliases`, taking `parameters`.
     fn command(
@@ -233,8 +233,8 @@ mod tests {
         parameters: Parameters,
     ) -> CommandDescription {
         CommandDescription {
-            name: CommandName::fixed(name),
-            aliases: aliases.iter().map(|alias| CommandName::fixed(alias)).collect(),
+            name: OperationName::fixed(name),
+            aliases: aliases.iter().map(|alias| OperationName::fixed(alias)).collect(),
             description: String::new(),
             parameters,
             owners_only: false,
@@ -271,7 +271,7 @@ mod tests {
             command("participant remove", &[], taking("participant", ParameterKind::Participant)),
             command("session resume", &[], taking("id", ParameterKind::Session)),
             command("session new", &[], taking("template", ParameterKind::Template)),
-            command("help", &[], taking("group or command", ParameterKind::Command)),
+            command("help", &[], taking("topic", ParameterKind::Command)),
         ]);
         typeable.add_agents_commands(vec![(
             command("compact", &[], Parameters::default()),

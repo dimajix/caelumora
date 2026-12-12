@@ -4,10 +4,11 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -28,8 +29,8 @@ impl AnswerCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("question answer"),
-            aliases: vec![CommandName::fixed("answer")],
+            name: OperationName::fixed("question answer"),
+            aliases: vec![OperationName::fixed("answer")],
             description:
                 "Asks the questions put to you whose id begins so, or those put aside, one by one."
                     .to_string(),
@@ -39,7 +40,7 @@ impl AnswerCommand {
     }
 }
 
-impl Command for AnswerCommand {
+impl Operation for AnswerCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
@@ -61,8 +62,8 @@ impl DeclineCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("question decline"),
-            aliases: vec![CommandName::fixed("decline")],
+            name: OperationName::fixed("question decline"),
+            aliases: vec![OperationName::fixed("decline")],
             description:
                 "Declines the questions asked of you, or those put to you whose id begins so."
                     .to_string(),
@@ -72,7 +73,7 @@ impl DeclineCommand {
     }
 }
 
-impl Command for DeclineCommand {
+impl Operation for DeclineCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

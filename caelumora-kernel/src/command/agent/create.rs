@@ -4,13 +4,14 @@ use crate::agent::{AgentManager, AgentSpec};
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::scope::Scope;
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -28,7 +29,7 @@ impl CreateCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new(agents: Arc<AgentManager>) -> Self {
         let description = CommandDescription {
-            name: CommandName::fixed(CREATE_COMMAND_NAME),
+            name: OperationName::fixed(CREATE_COMMAND_NAME),
             aliases: Vec::new(),
             description:
                 "Makes an agent of the personality named, in this session, named after it unless named."
@@ -43,7 +44,7 @@ impl CreateCommand {
     }
 }
 
-impl Command for CreateCommand {
+impl Operation for CreateCommand {
     fn description(&self) -> &CommandDescription {
         &self.description
     }

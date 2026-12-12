@@ -481,7 +481,7 @@ mod tests {
     use caelumora_domain::approval::ApproverId;
     use caelumora_domain::operation::Parameters;
     use caelumora_domain::user::UserId;
-    use caelumora_domain::value::command_name::CommandName;
+    use caelumora_domain::value::operation_name::OperationName;
 
     #[test]
     fn a_channel_view_is_answered_with_kinds_and_a_name_for_the_deleted() {
@@ -827,7 +827,7 @@ mod tests {
         );
         assert!(json.get("commands").is_none(), "absent without commands");
         let mark = CommandDescription {
-            name: CommandName::fixed("mark"),
+            name: OperationName::fixed("mark"),
             aliases: Vec::new(),
             description: "Marks.".to_string(),
             parameters: Parameters::default(),

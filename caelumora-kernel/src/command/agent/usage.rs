@@ -7,12 +7,13 @@ use crate::command::{
 use crate::view::ParticipantView;
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::message::TokenUsage;
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -27,7 +28,7 @@ impl UsageCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(USAGE_COMMAND_NAME),
+            name: OperationName::fixed(USAGE_COMMAND_NAME),
             aliases: Vec::new(),
             description:
                 "Tells how full the context of each agent of this channel is, or of the one \
@@ -41,7 +42,7 @@ impl UsageCommand {
     }
 }
 
-impl Command for UsageCommand {
+impl Operation for UsageCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

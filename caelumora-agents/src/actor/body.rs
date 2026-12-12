@@ -399,18 +399,19 @@ mod testing {
     use crate::prompt::external_context::ExternalContextProvider;
     use crate::testing::detached_actor_runtime;
     use crate::turn::Turn;
-    use caelumora_api::command::{Command, CommandResult};
+    use caelumora_api::command::CommandResult;
+    use caelumora_api::operation::Operation;
     use caelumora_domain::agent::Branch;
     use caelumora_domain::command::{CommandDescription, CommandOutput};
     use caelumora_domain::operation::Parameters;
-    use caelumora_domain::value::command_name::CommandName;
+    use caelumora_domain::value::operation_name::OperationName;
     use serde_json::Value;
 
     /// A command that notes nothing, carried out as `/note` (issue 269).
     #[derive(Debug)]
     struct Noting(CommandDescription);
 
-    impl Command for Noting {
+    impl Operation for Noting {
         fn description(&self) -> &CommandDescription {
             &self.0
         }
@@ -458,7 +459,7 @@ mod testing {
         /// This body, carrying out `/note`, which notes nothing (issue 269).
         pub(in crate::actor) fn noting(self) -> Self {
             let description = CommandDescription {
-                name: CommandName::fixed("note"),
+                name: OperationName::fixed("note"),
                 aliases: Vec::new(),
                 description: "Notes.".to_string(),
                 parameters: Parameters::default(),

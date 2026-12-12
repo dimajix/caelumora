@@ -3,10 +3,11 @@
 use crate::channel::ChannelError;
 use crate::command::{command_error, named_one, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -21,8 +22,8 @@ impl NudgeCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(NUDGE_COMMAND_NAME),
-            aliases: vec![CommandName::fixed("nudge")],
+            name: OperationName::fixed(NUDGE_COMMAND_NAME),
+            aliases: vec![OperationName::fixed("nudge")],
             description: "Asks the participant named to respond to the conversation as it stands, \
                           without a message."
                 .to_string(),
@@ -34,7 +35,7 @@ impl NudgeCommand {
     }
 }
 
-impl Command for NudgeCommand {
+impl Operation for NudgeCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

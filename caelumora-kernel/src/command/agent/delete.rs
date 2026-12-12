@@ -5,11 +5,12 @@ use crate::agent::AgentManager;
 use crate::command::{command_error, named_one, ChannelCommand, CommandContext};
 use crate::view::AgentView;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -27,7 +28,7 @@ impl DeleteCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new(agents: Arc<AgentManager>) -> Self {
         let description = CommandDescription {
-            name: CommandName::fixed(DELETE_COMMAND_NAME),
+            name: OperationName::fixed(DELETE_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Deletes the agent of this session named; it can be restored.".to_string(),
             parameters: Parameters::new([
@@ -39,7 +40,7 @@ impl DeleteCommand {
     }
 }
 
-impl Command for DeleteCommand {
+impl Operation for DeleteCommand {
     fn description(&self) -> &CommandDescription {
         &self.description
     }

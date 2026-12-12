@@ -15,8 +15,9 @@ use caelumora_agents::testing::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandError;
-use caelumora_api::command::{Command, CommandProvider, CommandResult};
+use caelumora_api::command::{CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::Branch;
@@ -34,7 +35,7 @@ use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::channel::testing::as_command_error;
 use caelumora_kernel::session::{ChannelSpec, SessionLoop};
 use caelumora_kernel::testing::{
@@ -664,7 +665,7 @@ async fn an_agents_private_notes_are_shown_by_command_to_its_owner_alone() {
 #[derive(Debug)]
 struct Noting(CommandDescription);
 
-impl Command for Noting {
+impl Operation for Noting {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
@@ -708,7 +709,7 @@ async fn what_a_turn_given_up_noted_is_not_committed() {
             ComponentKind::new("test_noting").provides::<dyn CommandProvider<dyn AgentCommand>>(),
             |_descriptor, _context| {
                 let jot = Noting(CommandDescription {
-                    name: CommandName::fixed("jot"),
+                    name: OperationName::fixed("jot"),
                     aliases: Vec::new(),
                     description: "Jots.".to_string(),
                     parameters: Parameters::new([Parameter::optional("text")]),

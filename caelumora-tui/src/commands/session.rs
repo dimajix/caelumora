@@ -5,10 +5,11 @@ use super::TerminalCommand;
 use crate::sessions::Opening;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -27,7 +28,7 @@ impl ListCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("session list"),
+            name: OperationName::fixed("session list"),
             aliases: Vec::new(),
             description: "Lists the sessions of this directory, the one spoken in last first."
                 .to_string(),
@@ -37,7 +38,7 @@ impl ListCommand {
     }
 }
 
-impl Command for ListCommand {
+impl Operation for ListCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
@@ -58,8 +59,8 @@ impl NewCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("session new"),
-            aliases: vec![CommandName::fixed("new")],
+            name: OperationName::fixed("session new"),
+            aliases: vec![OperationName::fixed("new")],
             description:
                 "Starts a session from the template named, or the program's, and talks in it."
                     .to_string(),
@@ -71,7 +72,7 @@ impl NewCommand {
     }
 }
 
-impl Command for NewCommand {
+impl Operation for NewCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
@@ -97,8 +98,8 @@ impl ResumeCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("session resume"),
-            aliases: vec![CommandName::fixed("resume")],
+            name: OperationName::fixed("session resume"),
+            aliases: vec![OperationName::fixed("resume")],
             description:
                 "Continues the session of this directory whose id begins so, and talks in it."
                     .to_string(),
@@ -110,7 +111,7 @@ impl ResumeCommand {
     }
 }
 
-impl Command for ResumeCommand {
+impl Operation for ResumeCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
@@ -132,7 +133,7 @@ impl DeleteCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("session delete"),
+            name: OperationName::fixed("session delete"),
             aliases: Vec::new(),
             description: "Deletes the session of this directory whose id begins so, not the one talked in; it can be restored.".to_string(),
             parameters: Parameters::new([
@@ -143,7 +144,7 @@ impl DeleteCommand {
     }
 }
 
-impl Command for DeleteCommand {
+impl Operation for DeleteCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

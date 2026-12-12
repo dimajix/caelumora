@@ -2,11 +2,12 @@
 
 use crate::command::{command_error, named_one, names, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -23,8 +24,8 @@ impl CancelCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(CANCEL_COMMAND_NAME),
-            aliases: vec![CommandName::fixed("cancel")],
+            name: OperationName::fixed(CANCEL_COMMAND_NAME),
+            aliases: vec![OperationName::fixed("cancel")],
             description: "Ends the turns of the agents of this channel - of this thread, issued in one - or the turn of the one named.".to_string(),
             parameters: Parameters::new([
                 Parameter::optional("agent").of_kind(ParameterKind::Agent)
@@ -34,7 +35,7 @@ impl CancelCommand {
     }
 }
 
-impl Command for CancelCommand {
+impl Operation for CancelCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

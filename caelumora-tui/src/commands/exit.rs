@@ -3,10 +3,11 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::Parameters;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 
 /// `/exit` (`/quit`): ends the program. Of no group, as `/help`: ending the program acts on no
@@ -18,8 +19,8 @@ impl ExitCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("exit"),
-            aliases: vec![CommandName::fixed("quit")],
+            name: OperationName::fixed("exit"),
+            aliases: vec![OperationName::fixed("quit")],
             description: "Ends the program, the session shut down in order.".to_string(),
             parameters: Parameters::default(),
             owners_only: false,
@@ -27,7 +28,7 @@ impl ExitCommand {
     }
 }
 
-impl Command for ExitCommand {
+impl Operation for ExitCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

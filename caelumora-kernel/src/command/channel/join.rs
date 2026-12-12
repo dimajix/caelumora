@@ -7,11 +7,12 @@ use crate::procedure::participant::TakeIn;
 use crate::session::SessionError;
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::store::StoreError;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -25,7 +26,7 @@ impl JoinCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(JOIN_COMMAND_NAME),
+            name: OperationName::fixed(JOIN_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Joins the channel of this session named, if you may join it.".to_string(),
             parameters: Parameters::new([
@@ -36,7 +37,7 @@ impl JoinCommand {
     }
 }
 
-impl Command for JoinCommand {
+impl Operation for JoinCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

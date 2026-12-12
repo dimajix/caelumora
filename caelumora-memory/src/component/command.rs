@@ -6,11 +6,12 @@ use crate::memory::Memory;
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::Parameters;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 
 /// The name of its command, `/memory`.
@@ -25,7 +26,7 @@ impl MemoryCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(MEMORY_COMMAND_NAME),
+            name: OperationName::fixed(MEMORY_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Shows what the agent recalls of its memory here: what it remembered in this and other channels and sessions, as far as it may be told here.".to_string(),
             parameters: Parameters::default(),
@@ -35,7 +36,7 @@ impl MemoryCommand {
     }
 }
 
-impl Command for MemoryCommand {
+impl Operation for MemoryCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

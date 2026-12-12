@@ -6,10 +6,11 @@ use crate::command::{
 use crate::procedure::participant::LetGo;
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
-use caelumora_api::command::{arguments, Command, CommandResult};
+use caelumora_api::command::{arguments, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -23,7 +24,7 @@ impl LeaveCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(LEAVE_COMMAND_NAME),
+            name: OperationName::fixed(LEAVE_COMMAND_NAME),
             aliases: Vec::new(),
             description:
                 "Leaves this channel, or takes the agent of yours named out of it; you stay \
@@ -37,7 +38,7 @@ impl LeaveCommand {
     }
 }
 
-impl Command for LeaveCommand {
+impl Operation for LeaveCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

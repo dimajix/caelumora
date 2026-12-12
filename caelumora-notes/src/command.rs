@@ -4,12 +4,13 @@
 
 use crate::view::AgentNotesBoard;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandProvider, CommandResult};
+use caelumora_api::command::{arguments, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext};
 use caelumora_kernel::component::ComponentRegistry;
 use serde::Deserialize;
@@ -29,7 +30,7 @@ impl NotesCommand {
     /// The command, as `/help` tells it.
     fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(NOTES_COMMAND_NAME),
+            name: OperationName::fixed(NOTES_COMMAND_NAME),
             aliases: Vec::new(),
             description:
                 "Shows what the agents noted in this channel, or in the one of this session \
@@ -43,7 +44,7 @@ impl NotesCommand {
     }
 }
 
-impl Command for NotesCommand {
+impl Operation for NotesCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

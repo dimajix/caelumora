@@ -4,12 +4,12 @@
 //! Commands are recognised by the frontends, which send them to the channel as commands instead of
 //! as messages; [`parse_input`] is the rule they follow. Which command a line is, and where its
 //! arguments begin, is decided by the commands it is run among (issue 560). What a command does is
-//! up to the command itself (`caelumora_api::command::Command`, issue 583), which a component
-//! contributes; this is what it says of itself (`CommandDescription`).
+//! up to the command itself (`caelumora_api::operation::Operation`, issues 583, 645), which a
+//! component contributes; this is what it says of itself (`CommandDescription`).
 
 use crate::component::{ComponentConfig, ComponentDescriptor};
 use crate::operation::Parameters;
-use crate::value::command_name::CommandName;
+use crate::value::operation_name::OperationName;
 use crate::value::ValueError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -32,11 +32,11 @@ pub const CHANNEL_GROUP_KIND: &str = "channel";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandDescription {
     /// The name, without the leading slash: its words, from its group to itself.
-    pub name: CommandName,
+    pub name: OperationName,
     /// The other names it is found by, its short forms (issue 560); none unless named. What is
     /// recorded of it is its `name`, whichever it was issued by.
     #[serde(default)]
-    pub aliases: Vec<CommandName>,
+    pub aliases: Vec<OperationName>,
     /// What the command does, in one sentence.
     pub description: String,
     /// What it takes, in the order it takes them (issues 583, 645); none unless named.
@@ -52,7 +52,7 @@ pub struct CommandDescription {
 
 impl CommandDescription {
     /// The rest of `line` - its arguments, trimmed - if `line` begins with its name or one of its
-    /// aliases (`CommandName::strip_from`).
+    /// aliases (`OperationName::strip_from`).
     pub fn strip_from<'a>(&self, line: &'a str) -> Option<&'a str> {
         self.names().find_map(|name| name.strip_from(line))
     }
@@ -87,19 +87,19 @@ impl CommandDescription {
     }
 
     /// Whether a name of one - its name or an alias - begins a name of the other
-    /// (`CommandName::begins`): a line beginning with the longer could not be told from one
+    /// (`OperationName::begins`): a line beginning with the longer could not be told from one
     /// beginning with the shorter.
     pub fn collides_with(&self, other: &CommandDescription) -> bool {
         self.names().any(|mine| other.names().any(|its| mine.begins(its) || its.begins(mine)))
     }
 
     /// Its name and its aliases.
-    pub fn names(&self) -> impl Iterator<Item = &CommandName> {
+    pub fn names(&self) -> impl Iterator<Item = &OperationName> {
         iter::once(&self.name).chain(&self.aliases)
     }
 
     /// Whether `name` is its name or one of its aliases.
-    pub fn is_named(&self, name: &CommandName) -> bool {
+    pub fn is_named(&self, name: &OperationName) -> bool {
         self.names().any(|own| own == name)
     }
 }
@@ -107,15 +107,15 @@ impl CommandDescription {
 /// What `/help` is asked about by `topic`, the words of its parameter - a leading slash
 /// ignored -, wherever it is answered (issue 560): `None` for every command; else the name its
 /// words make, of one command - by its name or a short form (`CommandDescription::is_named`) - or
-/// of a group, the commands whose names it begins (`CommandName::begins`).
+/// of a group, the commands whose names it begins (`OperationName::begins`).
 ///
 /// # Errors
 /// `ValueError` if its words make no command name: no command or group is named so.
-pub fn help_topic(topic: &str) -> Result<Option<CommandName>, ValueError> {
+pub fn help_topic(topic: &str) -> Result<Option<OperationName>, ValueError> {
     let words: Vec<&str> = topic.trim().trim_start_matches('/').split_whitespace().collect();
     match words.is_empty() {
         true => Ok(None),
-        false => CommandName::new(words.join(" ")).map(Some),
+        false => OperationName::new(words.join(" ")).map(Some),
     }
 }
 
@@ -136,7 +136,7 @@ pub fn addressed(line: &str) -> (&str, Option<&str>) {
 pub fn agents_commands(
     agents: impl IntoIterator<Item = (String, Vec<CommandDescription>)>,
 ) -> Vec<(CommandDescription, Vec<String>)> {
-    let mut by_name: BTreeMap<CommandName, (CommandDescription, Vec<String>)> = BTreeMap::new();
+    let mut by_name: BTreeMap<OperationName, (CommandDescription, Vec<String>)> = BTreeMap::new();
     for (handle, commands) in agents {
         for command in commands {
             let (_, handles) =
@@ -277,8 +277,8 @@ mod tests {
 
     fn named(name: &str, aliases: &[&str]) -> CommandDescription {
         CommandDescription {
-            name: CommandName::new(name).unwrap(),
-            aliases: aliases.iter().map(|a| CommandName::new(a).unwrap()).collect(),
+            name: OperationName::new(name).unwrap(),
+            aliases: aliases.iter().map(|a| OperationName::new(a).unwrap()).collect(),
             description: String::new(),
             parameters: Parameters::default(),
             owners_only: false,
@@ -330,8 +330,8 @@ mod tests {
         assert_eq!(add.strip_from("add  Bob"), Some("Bob"));
         assert_eq!(add.strip_from("participant"), None);
         assert_eq!(add.strip_from("adds Bob"), None);
-        assert!(add.is_named(&CommandName::new("add").unwrap()), "by a short form");
-        assert!(!add.is_named(&CommandName::new("participant").unwrap()), "not by its group");
+        assert!(add.is_named(&OperationName::new("add").unwrap()), "by a short form");
+        assert!(!add.is_named(&OperationName::new("participant").unwrap()), "not by its group");
     }
 
     #[test]

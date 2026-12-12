@@ -5,7 +5,8 @@
 
 use crate::turn::{Turn, TurnChanges};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::Operation;
 use caelumora_domain::agent::{Branch, BranchReplacement};
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::context::KnowledgeRef;
@@ -19,7 +20,7 @@ use serde_json::Value;
 /// succeeded and drops when it did not. Whom it was asked by is the turn's initiator. Its
 /// components contribute it through `CommandProvider<dyn AgentCommand>`.
 #[async_trait]
-pub trait AgentCommand: Command {
+pub trait AgentCommand: Operation {
     /// Carries the command out with `args`, the arguments the rest of the input line after its name
     /// and the agent's handle gives it, read by its parameters (`read_arguments`) - reading its
     /// turn through `turn`, and working on `branch`, the agent's transcript, if it changes it

@@ -35,8 +35,8 @@ use caelumora_domain::inquiry::{Asked, InquiryReply};
 use caelumora_domain::question::{Question, Questions, Response};
 #[cfg(test)]
 use caelumora_domain::session::SessionId;
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::actor::Shown;
 use caelumora_kernel::command::help::HELP_COMMAND_NAME;
@@ -882,7 +882,7 @@ impl Talk {
     /// If a message cannot be sent into the channel.
     async fn send_line(&mut self, input: &UserInput) -> Result<Vec<Printed>> {
         let asked_help = match input {
-            UserInput::Command(line) => CommandName::fixed(HELP_COMMAND_NAME).strip_from(line),
+            UserInput::Command(line) => OperationName::fixed(HELP_COMMAND_NAME).strip_from(line),
             UserInput::Message(_) => None,
         };
         let help = asked_help.and_then(|line| terminal_help(&self.commands, line));
@@ -896,7 +896,7 @@ impl Talk {
             Ok((followed, actor)) => (Some(followed.thread()), actor),
             Err(printed) => return Ok(vec![help.map_or(printed, Printed::Help)]),
         };
-        let run = CommandName::fixed(RUN_COMMAND_NAME);
+        let run = OperationName::fixed(RUN_COMMAND_NAME);
         match input {
             UserInput::Command(line) if run.strip_from(line).is_some() => {
                 Ok(vec![self.run_shell_command(&run, line).await])
@@ -924,7 +924,7 @@ impl Talk {
     /// or why not: one runs already, the channel offers the user no `/workspace run`, which a
     /// configuration of the program may leave out and which they may have typed as `!`, or it is
     /// given no shell command (`read_arguments`); as `talking` where there is no run of the actor.
-    async fn run_shell_command(&mut self, run: &CommandName, line: &str) -> Printed {
+    async fn run_shell_command(&mut self, run: &OperationName, line: &str) -> Printed {
         let failed = |message: String| Printed::Error { kind: ErrorKind::Failed, message };
         if self.shell_command.is_some() {
             return Printed::Notice("A command runs already: Ctrl-C ends it".to_string());

@@ -4,13 +4,14 @@ use crate::command::{command_error, names, ChannelCommand, CommandContext};
 use crate::procedure::participant::TakeIn;
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::HistoryAccess;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, Parameters};
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::{Name, NameMatch};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -26,8 +27,8 @@ impl AddCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(ADD_COMMAND_NAME),
-            aliases: vec![CommandName::fixed("add")],
+            name: OperationName::fixed(ADD_COMMAND_NAME),
+            aliases: vec![OperationName::fixed("add")],
             description: "Brings the user or agent named into this channel, and into the session if not in it yet; they see the whole history.".to_string(),
             parameters: Parameters::new([Parameter::required("name")]),
             owners_only: false,
@@ -35,7 +36,7 @@ impl AddCommand {
     }
 }
 
-impl Command for AddCommand {
+impl Operation for AddCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

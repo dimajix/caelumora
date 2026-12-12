@@ -14,8 +14,9 @@ mod thread;
 
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, read_arguments, Command, CommandResult, CommandSet};
+use caelumora_api::command::{arguments, read_arguments, CommandResult, CommandSet};
 use caelumora_api::component::ComponentResult;
+use caelumora_api::operation::Operation;
 use caelumora_domain::command::{help_topic, CommandDescription};
 use caelumora_kernel::command::help::{HelpArguments, HelpCommand};
 use caelumora_kernel::command::RUN_COMMAND_NAME;
@@ -27,7 +28,7 @@ use std::sync::Arc;
 /// forms for what is typed often, no name or short form the beginning of another, nor of a command
 /// of the channel, which a line goes to where it begins none of these.
 #[async_trait]
-pub(crate) trait TerminalCommand: Command {
+pub(crate) trait TerminalCommand: Operation {
     /// Carries out the command with `args`, the arguments the rest of the command line after its
     /// name gives it, read by its parameters (`read_arguments`): each by its name, one not given
     /// left out, a required one always there - which it reads as a type (`arguments`), as a

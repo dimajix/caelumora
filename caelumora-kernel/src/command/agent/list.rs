@@ -4,11 +4,12 @@ use super::session_agents;
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::Parameters;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 
 const LIST_COMMAND_NAME: &str = "agent list";
@@ -21,7 +22,7 @@ impl ListCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed(LIST_COMMAND_NAME),
+            name: OperationName::fixed(LIST_COMMAND_NAME),
             aliases: Vec::new(),
             description:
                 "Lists the agents of this session: those taking part, and those made here."
@@ -32,7 +33,7 @@ impl ListCommand {
     }
 }
 
-impl Command for ListCommand {
+impl Operation for ListCommand {
     fn description(&self) -> &CommandDescription {
         &self.0
     }

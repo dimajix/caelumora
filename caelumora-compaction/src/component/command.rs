@@ -5,11 +5,12 @@ use super::{nothing_to_compact, CompactionComponent};
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::Parameters;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -29,7 +30,7 @@ impl CompactCommand {
     /// The command, compacting with `compaction`.
     pub(super) fn new(compaction: Arc<CompactionComponent>) -> Self {
         let description = CommandDescription {
-            name: CommandName::fixed(COMPACT_COMMAND_NAME),
+            name: OperationName::fixed(COMPACT_COMMAND_NAME),
             aliases: Vec::new(),
             description: "Compacts the agent's context: the older part of its conversation is replaced by a shorter one, the newest is kept. What it saw before stays recorded.".to_string(),
             parameters: Parameters::default(),
@@ -40,7 +41,7 @@ impl CompactCommand {
     }
 }
 
-impl Command for CompactCommand {
+impl Operation for CompactCommand {
     fn description(&self) -> &CommandDescription {
         &self.description
     }

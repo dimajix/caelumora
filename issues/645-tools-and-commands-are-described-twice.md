@@ -309,6 +309,15 @@ sends a command today, so nothing differs yet.
 - **2026-12-12** — The schema of a value is a `ValueSchema` (was `ToolParameters`, which since
   the first commit of step 1 described one value alone, also of a command), in
   `caelumora_domain::operation` with the language a string is written in (`ArgumentLanguage`) and
-  the reading of a JSON Schema (`operation/value.rs`); `tool` no longer holds them, and only
-  `tool` imports `operation`. A rename: no behaviour changes, no stored data breaks - the
+  the reading of a JSON Schema (`operation/value.rs`); `tool` no longer holds them, and
+  `operation` no longer imports `tool`. A rename: no behaviour changes, no stored data breaks - the
   serialized form is the same.
+- **2026-12-12** — Renames towards one description, without behaviour changes: a command's name
+  is an `OperationName` (was `CommandName`, `value::operation_name`), the trait every command
+  implements is `Operation` (was `Command`), in a module of its own, `caelumora_api::operation`,
+  while `caelumora_api::command` keeps what is the commands' alone - the facet, the set, reading
+  a line, the error. The private `Operation` of `caelumora-tool-openapi`, an operation of an
+  OpenAPI document, is `ApiOperation`. And the two parameters named with a space get names a model
+  can be offered: `/help [topic]` (was `[group or command]`), `/channel rename <name>` (was
+  `<new name>`), which `/help` and the completions now write so. No stored data breaks: a request
+  keeps its raw line, and the names of the parameters are no part of what is stored.

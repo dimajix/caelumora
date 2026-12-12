@@ -20,12 +20,13 @@ use crate::tool::{FixedTools, Tool, ToolError, ToolOutput, ToolProvider, ToolRes
 use crate::turn::Turn;
 use anyhow::Result;
 use caelumora_api::command::CommandError;
-use caelumora_api::command::{Command, CommandProvider, CommandResult};
+use caelumora_api::command::{CommandProvider, CommandResult};
 use caelumora_api::component::ComponentFacets;
 use caelumora_api::component::ComponentKind;
 use caelumora_api::component::Params;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
 use caelumora_domain::actor::{EventContext, RetryTarget};
 use caelumora_domain::agent::testing::make_personality;
@@ -42,7 +43,7 @@ use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::testing::make_tool_description;
 use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
 use caelumora_domain::user::UserId;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
 use caelumora_kernel::actor::user::ChannelWatch;
 use caelumora_kernel::channel::testing::*;
@@ -688,8 +689,8 @@ struct Marking(CommandDescription);
 impl Marking {
     fn new() -> Self {
         Self(CommandDescription {
-            name: CommandName::fixed("mark"),
-            aliases: vec![CommandName::fixed("mk")],
+            name: OperationName::fixed("mark"),
+            aliases: vec![OperationName::fixed("mk")],
             description: "Marks.".to_string(),
             parameters: Parameters::new([Parameter::optional("text")]),
             owners_only: false,
@@ -697,7 +698,7 @@ impl Marking {
     }
 }
 
-impl Command for Marking {
+impl Operation for Marking {
     fn description(&self) -> &CommandDescription {
         &self.0
     }
