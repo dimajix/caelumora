@@ -687,7 +687,9 @@ of -, that it asks the kernel whether a tool call is admitted and keeps to the a
 runs if the library runs it -, and an agent's transcript. Who invoked a call (`ToolCall::invoker`)
 is its word for the model's and the agent's own calls alone: a call it says a person invoked is
 admitted only as the one of the request the channel's door admitted of that person, which the work
-answers (`ChannelLoop::take_invocation`, issue 645), once - else it is forbidden. That what it
+answers, of its operation and with the arguments the operation's parameters read of their line
+(`ChannelLoop::take_invocation`, issue 645), once - else it is forbidden; which request a work
+answers is the library's word, as the work is (`ActorRuntime::work`). That what it
 writes is classified at least as what it has seen is kept by `caelumora-agents` (`Work::see`).
 The kernel would have to track every turn and read a library's configuration to check these,
 taking the agents' logic over.

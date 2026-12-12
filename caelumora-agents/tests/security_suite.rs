@@ -1965,7 +1965,13 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
     let (alice, bob) = (world.alice, world.bob);
     let admitted = |invoker| {
         if let Invoker::Person(by) = invoker {
-            main.admit_invocation(request, by, ActorId::Agent(helper), sleep.clone());
+            main.admit_invocation(
+                request,
+                by,
+                ActorId::Agent(helper),
+                sleep.clone(),
+                serde_json::json!({ "seconds": 0 }),
+            );
         }
         let work = Arc::clone(&work);
         async move { work.admit_tool_call(&call(invoker)).await }
@@ -2016,7 +2022,13 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
         let asked = EventContext::new(session.id(), main.id(), ActorId::Agent(helper), "helper");
         let asked = EventContext { correlation_id: request, ..asked };
         let work = runtime.work(&Work::new(asked, None, main.classification(), Default::default()));
-        main.admit_invocation(request, world.alice, ActorId::Agent(helper), sleep.clone());
+        main.admit_invocation(
+            request,
+            world.alice,
+            ActorId::Agent(helper),
+            sleep.clone(),
+            serde_json::json!({ "seconds": 0 }),
+        );
         let theirs = work.admit_tool_call(&call(Invoker::Person(world.alice))).await;
         assert_eq!(
             matches!(theirs, CallPermit::Agreed(_)),
@@ -2059,7 +2071,13 @@ async fn a_persons_call_asks_their_own_question_before_the_agents() {
         [(Vec::new(), false), (vec![sleeping(RuleDecision::Deny, Reach::Everywhere)], true)]
     {
         session.controller().set_approval_rules(&hers, rules).await.unwrap();
-        main.admit_invocation(request, world.bob, ActorId::Agent(helper), sleep.clone());
+        main.admit_invocation(
+            request,
+            world.bob,
+            ActorId::Agent(helper),
+            sleep.clone(),
+            serde_json::json!({ "seconds": 0 }),
+        );
         let (admitted, asked) = world.asked(work.admit_tool_call(&his)).await;
         if denied {
             assert!(matches!(admitted, CallPermit::Denied(_)), "{admitted:?}");

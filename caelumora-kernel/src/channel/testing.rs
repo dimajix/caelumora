@@ -14,7 +14,7 @@ mod listener;
 #[cfg(test)]
 pub(crate) use listener::{Listener, Told};
 
-use crate::channel::door::AdmittedInvocation;
+use crate::channel::invocations::AdmittedInvocation;
 use crate::channel::thread::Thread;
 use crate::channel::ResolvedParticipant;
 use crate::channel::{ChannelLoop, Ending, ThreadSpec};
@@ -72,6 +72,7 @@ use caelumora_store::testing::record_users;
 use caelumora_store::testing::stored_agent;
 use caelumora_store::{EntityStores, Persistence};
 use futures::future::BoxFuture;
+use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::future::Future;
@@ -326,8 +327,8 @@ impl ResolvedParticipant {
 /// alone, under names of their own - the channel's API is not widened by
 /// them.
 impl ChannelLoop {
-    /// Keeps that the person `by` was admitted to invoke `operation` of the agent `agent` by the
-    /// request `request` (issue 645), as its door keeps a request it admitted
+    /// Keeps that the person `by` was admitted to invoke `operation` of the agent `agent` with
+    /// `arguments` by the request `request` (issue 645), as its door keeps a request it admitted
     /// (`AdmittedInvocations`): what the call an agent's work makes for that request is checked
     /// against - for a test of a person's call without the request that leads to it.
     pub fn admit_invocation(
@@ -336,8 +337,10 @@ impl ChannelLoop {
         by: UserId,
         agent: ActorId,
         operation: OperationDescription,
+        arguments: Value,
     ) {
-        self.invocations.admit(AdmittedInvocation { request, by, agent, operation });
+        let admitted = AdmittedInvocation { request, by, agent, operation, arguments };
+        self.invocations.admit(admitted);
     }
 
     /// A thread at the line, delegated into as `delegation` says, whose delegate is forged

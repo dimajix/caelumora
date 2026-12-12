@@ -15,7 +15,7 @@ mod description;
 mod invoker;
 mod value;
 
-pub use description::OperationDescription;
+pub use description::{told_apart, OperationDescription};
 pub use invoker::{Invoker, Invokers};
 pub use value::{ArgumentLanguage, ValueSchema};
 

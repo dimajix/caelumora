@@ -510,3 +510,22 @@ sends a command today, so nothing differs yet.
   session is decided as an agent's operation is (`granting_as_caller`). Behaviour changes: a call
   of a tool gone since it was offered is answered as unknown before the kernel is asked; a
   person's line no longer names a tool whose name another provider's took. No stored data breaks.
+- **2026-12-12** — What the review of 5a found. A call turn stands at `ExecutingTools` before
+  its tool step, never at `Planning`; one whose first step was cut off - by a stop or a restart -
+  before it brought the call is given up as it is found so (`Course::is_call_cut_off`), also
+  asleep: before, it asked the model as it resumed and the person's call was lost. A call course
+  adopts no plan. The rests of batches a command or a call ended are held each apart (`Batch`): a
+  command taken while a rest waits with a call no longer drops the request and the retries before
+  it. The door keeps a person's request with the arguments the operation's parameters read of
+  their line, and a call is taken as the request's only with those arguments (`take_invocation`,
+  now in `channel::invocations`); one entry per request, so a request admitted again as it is read
+  back replaces the first; a line the parameters cannot read is kept as nothing. Entries of
+  requests that become no call - an agent command still carried out in a command turn, a request
+  of an external agent - are still kept until pushed out; they go with those paths (5b, 6). What a
+  person ran in the workspace is marked as theirs in its result too (`send_call`). Whether a turn
+  goes on asleep is one rule (`AgentChannelState::goes_on_in`); operations of sides that cannot
+  see one another are told apart by one function (`told_apart`: an agent's tools, its commands
+  and its tools, an agent's and the session's), `CommandSet::colliding` gone. Behaviour changes:
+  a person's call cut off before it was made is given up, saying so; a person's call with other
+  arguments than their line gives is forbidden. No stored data breaks: a call turn stored before
+  its tool step reads as before and is given up.

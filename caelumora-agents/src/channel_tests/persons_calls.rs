@@ -10,7 +10,7 @@ use caelumora_domain::message::testing::make_message;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_kernel::command::{CommandContext, CommandReply};
-use caelumora_security::Verb;
+use caelumora_security::{Verb, APPROVE};
 
 /// A running channel with alice and an agent, `helper`, whose operation `mark` a person may invoke,
 /// idle after it answered alice's "hello" - or asleep, if it said good-bye.
@@ -124,9 +124,12 @@ async fn a_persons_call_that_fails_is_answered_with_its_failure() {
 #[tokio::test]
 async fn a_call_of_one_who_does_not_answer_for_the_agent_is_put_to_the_approver() {
     use caelumora_domain::tool::ToolResultStatus;
-    let may_not_approve = Policy(
-        |action| !matches!(action, ActionType::Entity { verb: Verb::Custom(verb), .. } if verb.name == "Approve"),
-    );
+    let may_not_approve = Policy(|action| {
+        !matches!(
+            action,
+            ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == APPROVE
+        )
+    });
     let Stuck { channel, context, helper, running, .. } =
         with_a_marking_agent_under(Arc::new(may_not_approve), false).await;
     let actor = channel.user_actor(alice_of(&context)).unwrap();

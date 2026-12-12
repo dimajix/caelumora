@@ -50,10 +50,10 @@ impl Invokers {
     /// Whether `invoker` may invoke the operation: the agent itself always, the model and a person
     /// where it is theirs.
     pub fn admits(&self, invoker: &Invoker) -> bool {
-        match (self, invoker) {
-            (_, Invoker::Agent) | (Invokers::Anyone, _) => true,
-            (Invokers::Model, Invoker::Model) | (Invokers::Person, Invoker::Person(_)) => true,
-            (Invokers::Model, Invoker::Person(_)) | (Invokers::Person, Invoker::Model) => false,
+        match invoker {
+            Invoker::Agent => true,
+            Invoker::Model => matches!(self, Invokers::Anyone | Invokers::Model),
+            Invoker::Person(_) => self.admits_persons(),
         }
     }
 

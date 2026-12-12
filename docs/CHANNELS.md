@@ -1611,9 +1611,9 @@ of the work (`session`, `channel`), from which the session's other channels are 
 confidentiality rules allow (see [MEMORY.md](MEMORY.md#reading-other-channels)); what the kernel
 decides of the work; the extensions bound to it; and what a turn staged for a system service,
 handed to the writer that commits it (`commit_staged`, issue 518). No controller, no registry and no
-store leaves either. Whether a command of an agent is hidden by a command
-of its session the kernel decides as it builds the actor: an agent whose command has the name of one
-of the session's is refused (issue 37).
+store leaves either. A command of an agent that a line could not tell from a command of its
+session is left out wherever the agent's commands are offered, and the kernel warns of it as it
+builds the actor (`told_apart`, issues 37, 645).
 
 Components from other crates are handed neither the `ChannelLoop` nor the `SessionLoop`, nor their
 actor's runtime, only what their `ComponentContext` holds; see [COMPONENTS.md](COMPONENTS.md).

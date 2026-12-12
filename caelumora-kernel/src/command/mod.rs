@@ -260,13 +260,10 @@ impl CommandExecutor {
         Self { access_policy, commands: CommandSet::empty() }
     }
 
-    /// The command of the session's that `command` collides with, whoever may see it
-    /// (`CommandSet::colliding`): an agent's command must not be hidden by one of the session.
-    pub(crate) fn colliding(
-        &self,
-        command: &OperationDescription,
-    ) -> Option<&OperationDescription> {
-        self.commands.colliding(command)
+    /// The session's commands, whoever may see them, sorted by name: what an agent's command must
+    /// be told apart from, not to be hidden by one of them (`told_apart`, issue 37).
+    pub(crate) fn commands(&self) -> Vec<OperationDescription> {
+        self.commands.descriptions()
     }
 
     /// The commands `issuer` may see in the channel with `channel`

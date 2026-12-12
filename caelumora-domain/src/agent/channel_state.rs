@@ -223,10 +223,15 @@ impl AgentChannelState {
         let goes_on = |(thread, part): (&ThreadId, &AgentThreadState)| {
             part.has_work_under_way().then_some(*thread)
         };
-        let awake = |(_, part): &(&ThreadId, &AgentThreadState)| {
-            !self.asleep || part.turn.as_ref().is_some_and(TurnState::is_call)
-        };
+        let awake = |(thread, _): &(&ThreadId, &AgentThreadState)| self.goes_on_in(**thread);
         self.threads.iter().filter(awake).find_map(goes_on)
+    }
+
+    /// Whether a turn of `thread` may go on as the agent stands: awake, any; asleep, a person's
+    /// call alone, which it carries out asleep (issue 645) - it takes no answer up before it is
+    /// woken.
+    pub fn goes_on_in(&self, thread: ThreadId) -> bool {
+        !self.asleep || self.turn(thread).is_some_and(TurnState::is_call)
     }
 
     /// What its calls used in all its threads (issue 602): the calls and tokens summed, the

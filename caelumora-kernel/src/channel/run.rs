@@ -1061,9 +1061,11 @@ impl Behind for ChannelLoop {
             // A command asked of this agent is admitted again, with the
             // issuer's rights as they are now (issue 516): whoever lost a
             // role meanwhile has no command carried out that the role allowed.
-            if let ActorEvent::CommandRequested { agent, .. } = &envelope.event {
+            if let ActorEvent::CommandRequested { agent, command, args } = &envelope.event {
                 let issuer = self.admitted_in(&envelope);
-                if *agent == actor && self.admit_command(&issuer, &envelope).await.is_err() {
+                let admitted =
+                    self.admit_command(&issuer, &envelope.context, *agent, command, args);
+                if *agent == actor && admitted.await.is_err() {
                     debug!("Left out {}: not admitted again", envelope.describe());
                     continue;
                 }

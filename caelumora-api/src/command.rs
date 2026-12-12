@@ -179,12 +179,6 @@ impl<C: ?Sized + Operation> CommandSet<C> {
         self.commands.iter().find(|c| c.description().name.as_str() == name)
     }
 
-    /// The command of the set that `command` collides with (`OperationDescription::collides_with`),
-    /// if any.
-    pub fn colliding(&self, command: &OperationDescription) -> Option<&OperationDescription> {
-        self.commands.iter().map(|c| c.description()).find(|c| c.collides_with(command))
-    }
-
     /// The descriptions of the commands, sorted by name: the order components are built in follows
     /// their dependencies, not the configuration, so it is no order to show.
     pub fn descriptions(&self) -> Vec<OperationDescription> {
@@ -343,9 +337,6 @@ mod tests {
                 .expect_err("its own names cannot be told apart");
             assert!(error.to_string().contains("'one'"), "{error}");
         }
-        let commands = set(vec![provider("help", vec![command("help", &[])])]);
-        assert!(commands.colliding(&command("help me", &[])).is_some());
-        assert!(commands.colliding(&command("helper", &[])).is_none());
     }
 
     /// Commands no component contributes are checked as those of components are, named by

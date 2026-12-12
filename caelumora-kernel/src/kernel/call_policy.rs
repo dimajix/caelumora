@@ -99,7 +99,7 @@ impl CallPolicy {
     fn invoked_by(&self, person: UserId, call: &ToolCall) -> bool {
         let Some(running) = self.participant.channel_loop() else { return false };
         let agent = self.participant.actor;
-        running.take_invocation(self.answers, person, agent, &call.function_name)
+        running.take_invocation(self.answers, person, agent, call)
     }
 
     /// The agreement of `person`, who invoked a call of the agent: their record of approving it,

@@ -914,7 +914,9 @@ async fn command_events(watch: &mut ChannelWatch) -> (Option<Envelope>, Vec<Acto
 /// of meanwhile - until the turn's end.
 async fn call_events(watch: &mut ChannelWatch) -> (Message, Message, Vec<ActorState>) {
     time::timeout(Duration::from_secs(5), async {
-        let (mut call, mut result, mut states) = (None, None, Vec::new());
+        let mut call = None;
+        let mut result = None;
+        let mut states = Vec::new();
         loop {
             let envelope = watch.recv().await.expect("the channel is running");
             match envelope.event {

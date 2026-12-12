@@ -15,7 +15,7 @@ use caelumora_domain::chain::Position;
 use caelumora_domain::channel::Participant;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::mention::MentionDirectory;
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{told_apart, OperationDescription};
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::value::name::{named, Name};
@@ -412,10 +412,8 @@ impl ChannelLoop {
         let agent_id = agent.as_agent_id()?;
         let attributes = self.controllers.agent_controller(&system, agent_id).await.ok()?;
         let attributes = attributes.security_attributes();
-        let session = self.runtime.command_executor();
-        let mut commands = actor.commands();
-        commands.retain(|command| session.colliding(command).is_none());
-        Some((commands, attributes))
+        let session = self.runtime.command_executor().commands();
+        Some((told_apart(&session, actor.commands(), |command| command), attributes))
     }
 
     /// `questions` of a call made in `context`, addressed to the users of the

@@ -332,8 +332,8 @@ impl UserActor {
     }
 
     /// Sends `call`, a call this user made themselves - a command they ran in the workspace (issue
-    /// 587) -, marked as theirs (`Invoker::Person`, issue 645), with its `result` as their message,
-    /// in `thread` (issue 602), classified as the channel: the others hear the call with its
+    /// 587) -, with its `result` as their message, both marked as theirs (`Invoker::Person`, issue
+    /// 645), in `thread` (issue 602), classified as the channel: the others hear the call with its
     /// result, as what the user did, and it asks nobody to respond, saying nothing in words
     /// (`Message::says_something`); nor does it wake anyone. Whether the result may enter the
     /// channel is the channel's to decide as it admits the message. The kernel's alone: what a
@@ -348,7 +348,9 @@ impl UserActor {
         result: ToolCallResult,
     ) -> Result<()> {
         let channel_loop = self.channel_loop()?;
-        let call = ToolCall { invoker: Invoker::Person(self.user.id()), ..call };
+        let invoker = Invoker::Person(self.user.id());
+        let call = ToolCall { invoker, ..call };
+        let result = ToolCallResult { invoker, ..result };
         let msg = Message {
             role: MessageRole::User,
             content: None,

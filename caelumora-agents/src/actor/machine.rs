@@ -46,7 +46,7 @@ use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, PromptPart};
-use caelumora_domain::course::{Ending, Landing, ToolStep, MAX_MODEL_CALLS};
+use caelumora_domain::course::{Course, Ending, Landing, ToolStep, MAX_MODEL_CALLS};
 use caelumora_domain::inquiry::Answer;
 use caelumora_domain::message::{Message, MessageRole};
 use caelumora_domain::question::{GivenAnswers, QuestionError};
@@ -506,11 +506,7 @@ impl<'a> AgentMachine<'a> {
             state.turn(**thread).and_then(TurnState::ending).is_some_and(Ending::is_cut_short)
         };
         let asked = waiting.iter().find(decided).copied();
-        // Asleep, it goes on with a person's call alone, which it carries out asleep (issue 645).
-        let awake = |thread: &ThreadId| {
-            !state.asleep || state.turn(*thread).is_some_and(TurnState::is_call)
-        };
-        let going_on = || waiting.iter().find(goes_on).copied().filter(awake);
+        let going_on = || waiting.iter().find(goes_on).copied().filter(|t| state.goes_on_in(*t));
         let Some(thread) = asked.or_else(going_on) else { return false };
         self.doing = Doing::between(thread);
         true
@@ -1234,9 +1230,16 @@ impl Machine for AgentMachine<'_> {
             }
             return self.handled();
         }
+        // A person's call whose call was never made - its first step cut off by a stop or a
+        // restart - is given up: nothing stands there to run, and the call is not made again.
+        if self.under_way().and_then(TurnState::course).is_some_and(Course::is_call_cut_off) {
+            let message = "the call was cut off before it was made".to_string();
+            self.give_up(GivenUpReason::Failed { message });
+            return self.handled();
+        }
         // A person's call goes on while the agent sleeps (issue 645), at the step of its turn.
         let standing = match self.under_way() {
-            Some(turn) if turn.is_call() => turn.standing(),
+            Some(turn) if self.state.goes_on_in(thread) => turn.standing(),
             _ => self.standing(),
         };
         match standing {
@@ -1407,7 +1410,7 @@ mod tests {
     use caelumora_domain::command::CommandOutput;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::course::testing::{in_tools, proposing};
-    use caelumora_domain::course::Course;
+    use caelumora_domain::course::{Loop, TurnKind};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::plan::{Plan, PlanProgress};
@@ -2377,6 +2380,29 @@ mod tests {
         machine.on_signal(Signal::Wakeup);
         assert_eq!(kinds(&machine.advance()), ["store", "tell [\"StateChanged\"]"], "taken up");
         assert_eq!(machine.standing(), ActorState::Planning);
+    }
+
+    /// Issue 645: a person's call whose first step was cut off - by a stop, or a restart - before
+    /// it brought the call is given up as the agent resumes, also asleep: it asks no model, and
+    /// the call is not made again.
+    #[test]
+    fn a_persons_call_cut_off_before_it_was_made_is_given_up_as_it_resumes() {
+        for asleep in [false, true] {
+            let (body, mut state) = under_way(ActorState::Planning);
+            let course = Course::Call(Loop::default());
+            let turn = state.turn_mut(ThreadId::default()).expect("begun");
+            turn.kind = TurnKind::Answer { course, ending: None };
+            assert_eq!(turn.standing(), ActorState::ExecutingTools, "it is being made");
+            state.asleep = asleep;
+            let control = control_of(&state);
+            let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+            machine.start(&[]);
+            let moved = kinds(&machine.advance());
+            assert!(moved.iter().any(|kind| kind.contains("TurnGivenUp")), "{asleep}: {moved:?}");
+            assert!(!moved.iter().any(|kind| kind == "hear"), "{asleep}: no model asked");
+            assert!(machine.state().turns().next().is_none(), "{asleep}: given up");
+            assert_eq!(machine.state().asleep, asleep, "it sleeps on as it slept");
+        }
     }
 
     /// A turn whose answer is done and that a turn-end tool asked to land asleep has the agent

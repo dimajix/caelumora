@@ -303,9 +303,9 @@ recorded as the agent's message carrying the call and its result.
 *   **Contributed by components.** A component of the personality offers them as `AgentCommand`s
     (`CommandProvider<dyn AgentCommand>`), as a tool is offered, carried out in a turn of the
     agent's own, reading it through its view (`Turn`) as a tool's call does.
-    Which commands an agent carries out follows from its personality alone. Two that a line could
-    not tell apart, or one that a line could not tell from a command of the session, keep the
-    agent from starting.
+    Which commands an agent carries out follows from its personality alone. Of two that a line
+    could not tell apart the first stands and the other is left out, logged, as is one that a line
+    could not tell from a command of the session (`told_apart`, issues 37, 645).
 *   **Always addressed.** A command of an agent names its agent - `/compact @bob`; `@all`, or
     `@channel`, as for a mention, names every agent that carries it out and takes part in the
     thread the command is issued in (issue 602), as a handle names only such an agent. Without a

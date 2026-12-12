@@ -152,6 +152,7 @@ mod tests {
     use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::config::AppConfig;
+    use caelumora_domain::operation::Invoker;
     use caelumora_domain::scope::Scope;
     use serde_json::Value;
     use std::sync::Mutex;
@@ -199,6 +200,8 @@ mod tests {
         );
         let result = &message.tool_results[0];
         assert_eq!(result.id, call.id, "the call's result");
+        let theirs = Invoker::Person(owner);
+        assert_eq!((call.invoker, result.invoker), (theirs, theirs), "both marked as theirs");
         assert_eq!(
             result.classification, world.workspace.classification,
             "classified as the workspace"

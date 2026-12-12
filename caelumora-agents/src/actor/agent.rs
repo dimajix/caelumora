@@ -29,7 +29,7 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{told_apart, OperationDescription};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolCall, ToolSet};
 use caelumora_domain::type_map::TypeKey;
@@ -300,12 +300,8 @@ impl Actor for AgentActor {
     /// line could not tell from one of its commands.
     fn commands(&self) -> Vec<OperationDescription> {
         let mut commands = self.body.commands();
-        let operations = self.tool_executor.for_persons();
-        let apart: Vec<_> = operations
-            .into_iter()
-            .filter(|operation| !commands.iter().any(|c| c.collides_with(operation)))
-            .collect();
-        commands.extend(apart);
+        let operations = told_apart(&commands, self.tool_executor.for_persons(), |o| o);
+        commands.extend(operations);
         commands
     }
 

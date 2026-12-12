@@ -6,11 +6,11 @@
 use crate::situation::Situation;
 use crate::tool::{Tool, ToolProvider};
 use caelumora_api::component::{ComponentError, ComponentImpl, ComponentResult};
-use caelumora_domain::operation::{Invoker, OperationDescription};
+use caelumora_domain::operation::{told_apart, Invoker, OperationDescription};
 use caelumora_domain::tool::ToolSet;
 use caelumora_domain::value::operation_name::OperationName;
 use std::sync::Arc;
-use tracing::{debug, warn};
+use tracing::warn;
 
 /// The tool providers of an agent's components. It keeps the providers,
 /// not their tools: those are asked for each time, since a provider's tools
@@ -70,34 +70,22 @@ impl ToolProviders {
 
     /// The tools a person may invoke as the providers' tools are now (`for_persons`): a tool of the
     /// name of one of a provider before left out whoever may invoke either, as `tool_sets`
-    /// withholds it; of two a line could not tell apart (`OperationDescription::collides_with`) the
-    /// first alone, the other left out, logged - a remote side names its tools as it will, and one
-    /// it names so is still the model's to call.
+    /// withholds it; of two a line could not tell apart the first alone (`told_apart`) - a remote
+    /// side names its tools as it will, and one it names so is still the model's to call.
     fn persons_tools(&self) -> Vec<Arc<dyn Tool>> {
         let mut taken: Vec<OperationName> = Vec::new();
         let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
-        for provider in &self.providers {
-            for tool in provider.tools() {
-                let operation = tool.description();
-                if taken.contains(&operation.name) {
-                    continue;
-                }
-                taken.push(operation.name.clone());
-                if !operation.invokers.admits_persons() {
-                    continue;
-                }
-                match tools.iter().find(|kept| kept.description().collides_with(operation)) {
-                    Some(kept) => debug!(
-                        "Tool '{}' of component '{}' is not offered to persons: a line could not tell it from '{}'",
-                        operation.tool_name(),
-                        provider.id,
-                        kept.description().tool_name()
-                    ),
-                    None => tools.push(tool),
-                }
+        for tool in self.providers.iter().flat_map(|provider| provider.tools()) {
+            let operation = tool.description();
+            if taken.contains(&operation.name) {
+                continue;
+            }
+            taken.push(operation.name.clone());
+            if operation.invokers.admits_persons() {
+                tools.push(tool);
             }
         }
-        tools
+        told_apart(&[], tools, |tool| tool.description())
     }
 
     /// The tools offered to `invoker` in `situation`, in the sets of the providers they come from

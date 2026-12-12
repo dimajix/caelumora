@@ -8,6 +8,7 @@ use crate::tool::{Accesses, ToolPresentation, ToolVisibility};
 use crate::value::operation_name::OperationName;
 use serde::{Deserialize, Serialize};
 use std::iter;
+use tracing::debug;
 
 /// An operation as it is offered (issue 645): to a model as a tool - by `tool_name`, told
 /// `told_a_model` -, to a person as a command - by its name and its short forms, told its `summary`
@@ -166,6 +167,32 @@ impl OperationDescription {
     }
 }
 
+/// Of `operations`, in their order, those a line can tell apart (`collides_with`) from every one
+/// of `taken` and from each of them kept before: where operations collide that come from sides
+/// which cannot see one another - an agent's tools beside each other or beside its commands, an
+/// agent's commands beside the session's (issues 37, 645) -, the one there first stands, and the
+/// other is left out, logged, rather than refused as a mistake of one configuration is
+/// (`CommandSet`). `described` gives what each is described by.
+pub fn told_apart<T>(
+    taken: &[OperationDescription],
+    operations: impl IntoIterator<Item = T>,
+    described: impl Fn(&T) -> &OperationDescription,
+) -> Vec<T> {
+    let mut kept: Vec<T> = Vec::new();
+    for operation in operations {
+        let candidate = described(&operation);
+        let before = taken.iter().chain(kept.iter().map(&described));
+        match before.into_iter().find(|before| before.collides_with(candidate)) {
+            Some(before) => debug!(
+                "Operation /{} is left out: a line could not tell it from /{}",
+                candidate.name, before.name
+            ),
+            None => kept.push(operation),
+        }
+    }
+    kept
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +203,18 @@ mod tests {
             aliases: aliases.iter().map(|a| OperationName::new(a).unwrap()).collect(),
             ..OperationDescription::new(OperationName::new(name).unwrap())
         }
+    }
+
+    /// Issues 37, 645: of operations that collide, the one there first stands - one taken, or one
+    /// kept before -, the other left out; operations told apart all stand, in their order.
+    #[test]
+    fn of_operations_that_collide_the_first_stands() {
+        let taken = [named("help", &[])];
+        let operations = [named("helper", &[]), named("list", &["ls"]), named("list skills", &[])];
+        let kept = told_apart(&taken, operations, |o| o);
+        let names: Vec<_> = kept.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(names, ["helper", "list"]);
+        assert_eq!(told_apart(&[], [named("help", &[])], |o| o).len(), 1);
     }
 
     /// Issue 645: a model is offered an operation by its words joined by `_`.

@@ -473,8 +473,8 @@ fn framed(
 /// message - a call they made themselves, heard with its result - is worded as theirs
 /// (`kernel.calls_made`); what the agent's own turn carried out on a person's word is worded as
 /// such (`kernel.calls_invoked`) and given as a system message, never as what the agent said. Any
-/// other message as it is. The one wording of such calls, wherever a model reads them - in its
-/// context, and in what it reads of another channel.
+/// other message as it is. The one wording of such calls in a model's context, and of a person's
+/// own in what it reads of another channel, which gives no agent's call turn.
 ///
 /// # Errors
 /// `PromptError` if the text cannot be had.

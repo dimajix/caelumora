@@ -149,6 +149,13 @@ impl Course {
         matches!(self, Course::Call(_))
     }
 
+    /// Whether it is a person's call whose call was never made: its first step, which makes it
+    /// (issue 645), was cut off - by a stop, or a restart - before it brought the call's tool step.
+    /// Its turn is given up as it is found so: the call is not made again.
+    pub fn is_call_cut_off(&self) -> bool {
+        matches!(self, Course::Call(inner) if inner.tool_step().is_none())
+    }
+
     /// Whether what the turn says now is internal: a step of a plan, not its final answer - kept
     /// in the transcript, heard by no other participant, and no part of the answer.
     pub fn internal(&self) -> bool {
@@ -256,7 +263,9 @@ impl Course {
         instruct: &impl Fn(&Plan, PlanProgress) -> Result<String, PromptError>,
     ) -> Result<Option<CourseEvent>, PromptError> {
         match self {
-            Course::Loop(_) | Course::Call(_) => {
+            // No call a person may invoke steers a course (`collected`).
+            Course::Call(_) => Ok(None),
+            Course::Loop(_) => {
                 let (event, at) = going_on(&proposed, 0, instruct)?;
                 *self = Course::Plan { plan: proposed, at, inner: Loop::default() };
                 Ok(Some(event))
@@ -331,6 +340,8 @@ impl TurnKind {
         match self {
             TurnKind::Command { .. } => ActorState::CarryingOutCommand,
             TurnKind::Answer { course, .. } => match &course.running_loop().step {
+                // A person's call asks no model: before its tool step it is being made.
+                LoopStep::CallModel if course.is_call() => ActorState::ExecutingTools,
                 LoopStep::CallModel => ActorState::Planning,
                 LoopStep::Tools(step) if step.waits() => ActorState::WaitingForUser,
                 LoopStep::Tools(_) => ActorState::ExecutingTools,
@@ -408,6 +419,33 @@ mod tests {
         for decided in decided {
             assert_eq!(ending(decided).standing(), ActorState::Planning, "its end is no step");
         }
+    }
+
+    /// Issue 645: a person's call asks no model - before its tool step it is being made, and
+    /// found so it was cut off -, and its step ends its turn, the agent landing where it stood,
+    /// whatever its calls ask of the course: it never adopts a plan.
+    #[test]
+    fn a_persons_call_asks_no_model_and_ends_with_its_step() {
+        let mut course = Course::Call(Loop::default());
+        let kind = TurnKind::Answer { course: course.clone(), ending: None };
+        assert_eq!(kind.standing(), ActorState::ExecutingTools);
+        assert!(course.is_call_cut_off(), "no call made");
+        let asked =
+            [proposing(&["first"]), asking("bye", Some(Steering::End { then: Landing::Asleep }))];
+        let events = course.collected(&asked, instruct).unwrap();
+        assert_eq!(events, [CourseEvent::Ends { then: Landing::Awake }]);
+        assert!(course.is_call() && course.plan().is_none(), "no plan adopted");
+        assert_eq!(
+            course
+                .adopt(
+                    Plan { id: PlanId::new(), summary: String::new(), steps: Vec::new() },
+                    &instruct
+                )
+                .unwrap(),
+            None
+        );
+        assert!(course.is_call(), "nor by adopting one");
+        assert!(!Course::default().is_call_cut_off(), "the model's loop");
     }
 
     #[test]

@@ -161,9 +161,14 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
             shown(&mut hers, "CommandExecuted").await
         })
         .await;
-    let mut asked = asked.lines();
-    // Asked of every operation of the agent a person may invoke, as its list is offered.
-    asked.dedup();
+    // Asked of every operation of the agent a person may invoke, as its list is offered, then of
+    // this one again as the door admits it: every ask before what is read in its name.
+    let asked = asked.lines();
+    let invoking = asked.iter().take_while(|line| line.contains("InvokeOperation"));
+    let invoking: Vec<_> = invoking.collect();
+    assert!(invoking.len() >= 2, "found, then admitted: {invoking:?}");
+    assert!(invoking.iter().all(|line| *line == "alice: InvokeOperation(alice's) yes"));
+    let read = &asked[invoking.len()..];
     assert!(
         matches!(
             answer,
@@ -174,15 +179,9 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
         "carried out for her alone: {answer:?}"
     );
     assert_eq!(
-        asked,
-        [
-            // Found as she may invoke it, then admitted at the door.
-            "alice: InvokeOperation(alice's) yes",
-            // Read as its turns read it, in its name.
-            "alice as helper: GetSession(alice's) yes",
-            "alice as helper: GetMemory(alice's) yes",
-        ],
-        "asked of her, then read in its name"
+        read,
+        ["alice as helper: GetSession(alice's) yes", "alice as helper: GetMemory(alice's) yes"],
+        "then read as its turns read it, in its name"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

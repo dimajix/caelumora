@@ -1442,8 +1442,9 @@ mod tests {
         let turn = agent_channel_state.turns().next().expect("a turn");
         let request = turn.work.event_context.correlation_id;
         let turn = guarded.turn(&mut agent_channel_state);
-        let admitted_to =
-            |by| main.admit_invocation(request, by, ActorId::Agent(helper), described.clone());
+        let admitted_to = |by| {
+            main.admit_invocation(request, by, ActorId::Agent(helper), described.clone(), json!({}))
+        };
 
         admitted_to(world.alice);
         let mut hers = ToolCall { invoker: Invoker::Person(world.alice), ..call("approving") };

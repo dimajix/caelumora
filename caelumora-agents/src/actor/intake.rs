@@ -24,6 +24,7 @@ use caelumora_kernel::kernel::AgentRuntime;
 use futures::future::BoxFuture;
 use std::collections::BTreeSet;
 use std::future::ready;
+use std::mem;
 use std::sync::Arc;
 use tracing::{debug, trace, warn, Instrument};
 
@@ -489,18 +490,19 @@ impl TakenIn {
     }
 }
 
-/// The rest of a batch taken in that a command or a person's call ended (issues 269, 645) - the
-/// request to respond and the requests to answer again that came before it -, taken in with what
-/// follows once the command is carried out (`TakenIn::then`), before anything else: for every
-/// agent's machine. Where a person's call waits for a person in the thread of the rest, the rest
+/// The rests of batches taken in that a command or a person's call ended (issues 269, 645) - the
+/// request to respond and the requests to answer again that came before it -, each taken in with
+/// what follows once the command is carried out (`TakenIn::then`), before anything else: for every
+/// agent's machine. Where a person's call waits for a person in the thread of a rest, the rest
 /// waits with it, as everything there does (`Intake::take_in`), and what comes meanwhile is taken
-/// in apart.
+/// in apart - a command in it holding its own rest beside, in order, so that nothing taken from
+/// the inbox is lost.
 #[derive(Default)]
-pub(super) struct Batch(Option<TakenIn>);
+pub(super) struct Batch(Vec<TakenIn>);
 
 /// What to handle of a batch taken in (`Batch::take`).
 pub(super) enum Taking {
-    /// The whole batch, after the rest held before it.
+    /// The whole batch, after the rests held before it.
     Whole(Box<TakenIn>),
     /// The command that ended it, the rest held once more.
     Command(Box<Envelope>),
@@ -509,33 +511,26 @@ pub(super) enum Taking {
 impl Batch {
     /// Whether a rest is held, to be taken in before anything else.
     pub(super) fn is_held(&self) -> bool {
-        self.0.is_some()
+        !self.0.is_empty()
     }
 
     /// Whether a rest is held that may be taken in now: none of it in a thread of `waiting`, the
     /// threads of the turns that wait (issue 645).
     pub(super) fn is_ready(&self, waiting: &BTreeSet<ThreadId>) -> bool {
-        self.0.as_ref().is_some_and(|held| !held.waits(waiting))
+        self.0.iter().any(|held| !held.waits(waiting))
     }
 
-    /// What to handle of `taken`, after the rest held unless it waits in a thread of `waiting`
-    /// (`is_ready`): the command that ends it, the rest held once more, or the whole batch.
-    pub(super) fn take(&mut self, mut taken: TakenIn, waiting: &BTreeSet<ThreadId>) -> Taking {
-        let held = self.0.take_if(|held| !held.waits(waiting));
-        let mut taken = match held {
-            Some(held) => held.then(taken),
-            None if self.0.is_some() => {
-                // What waits stays held; what came meanwhile is taken apart.
-                return match taken.command.take() {
-                    Some(command) => Taking::Command(Box::new(command)),
-                    None => Taking::Whole(Box::new(taken)),
-                };
-            }
-            None => taken,
-        };
+    /// What to handle of `taken`, after the rests held that may be taken in now (`is_ready`), in
+    /// their order: the command that ends it, the rest held once more, or the whole batch. Those
+    /// that wait in a thread of `waiting` stay held.
+    pub(super) fn take(&mut self, taken: TakenIn, waiting: &BTreeSet<ThreadId>) -> Taking {
+        let (ready, waits): (Vec<_>, Vec<_>) =
+            mem::take(&mut self.0).into_iter().partition(|held| !held.waits(waiting));
+        self.0 = waits;
+        let mut taken = ready.into_iter().rev().fold(taken, |later, held| held.then(later));
         match taken.command.take() {
             Some(command) => {
-                self.0 = Some(taken);
+                self.0.push(taken);
                 Taking::Command(Box::new(command))
             }
             None => Taking::Whole(Box::new(taken)),
@@ -1437,11 +1432,53 @@ mod tests {
         };
         let none = BTreeSet::new();
         assert!(matches!(batch.take(taken, &none), Taking::Command(_)), "the command first");
-        assert!(batch.is_held(), "the rest held");
+        assert!(batch.is_ready(&none), "the rest held");
         let Taking::Whole(rest) = batch.take(TakenIn::default(), &none) else {
             panic!("a command where the batch was expected")
         };
         assert!(rest.request.is_some(), "the request before it, after it");
-        assert!(!batch.is_held(), "taken");
+        assert!(!batch.is_ready(&none), "taken");
+    }
+
+    /// Issue 645: a rest that waits with a person's call in its thread stays held, while a batch
+    /// in another thread ended by a command holds its own rest beside it; each is taken in once it
+    /// may be, nothing of either lost.
+    #[test]
+    fn a_rest_that_waits_keeps_what_comes_meanwhile() {
+        let mut batch = Batch::default();
+        let (there, elsewhere) = (ThreadId::new(), ThreadId::new());
+        let in_thread = |thread: ThreadId, event: ActorEvent| {
+            Envelope::new(EventContext { thread_id: thread, ..EventContext::default() }, event)
+        };
+        let asked = || ActorEvent::ResponseRequested { reason: RequestReason::default() };
+        let commanded = ActorEvent::CommandRequested {
+            command: "note".to_string(),
+            args: String::new(),
+            agent: ActorId::None,
+        };
+        let ended = |thread: ThreadId| TakenIn {
+            request: Some(in_thread(thread, asked())),
+            command: Some(in_thread(thread, commanded.clone())),
+            ..TakenIn::default()
+        };
+        let none = BTreeSet::new();
+        assert!(matches!(batch.take(ended(there), &none), Taking::Command(_)));
+        let waiting = BTreeSet::from([there]);
+        assert!(!batch.is_ready(&waiting), "it waits with the call");
+        let retried = in_thread(elsewhere, asked());
+        let meanwhile = TakenIn { retries: vec![retried], ..ended(elsewhere) };
+        assert!(matches!(batch.take(meanwhile, &waiting), Taking::Command(_)), "taken apart");
+        assert!(batch.is_ready(&waiting), "the rest of what came meanwhile may be taken in");
+        let Taking::Whole(rest) = batch.take(TakenIn::default(), &waiting) else {
+            panic!("a command where the batch was expected")
+        };
+        let thread_of = |e: &Envelope| e.context.thread_id;
+        assert_eq!(rest.request.as_ref().map(thread_of), Some(elsewhere), "its request");
+        assert_eq!(rest.retries.len(), 1, "and its retry");
+        assert!(!batch.is_ready(&waiting), "what waits still held");
+        let Taking::Whole(rest) = batch.take(TakenIn::default(), &none) else {
+            panic!("a command where the batch was expected")
+        };
+        assert_eq!(rest.request.as_ref().map(thread_of), Some(there), "taken once the call ended");
     }
 }

@@ -100,11 +100,11 @@ impl AgentKinds {
             }
             .into());
         };
-        let session_commands = Arc::clone(runtime.command_executor());
+        let session_commands = runtime.command_executor().commands();
         let agent_runtime = AgentRuntime::new(runtime, agent, personality);
         let actor = (registration.factory)(Arc::new(agent_runtime)).await?;
         for command in actor.commands() {
-            if let Some(session) = session_commands.colliding(&command) {
+            if let Some(session) = session_commands.iter().find(|s| s.collides_with(&command)) {
                 warn!(
                     "Command /{} of agent '{}' ({}) cannot be told apart from command /{} of the \
                      session, which hides it: it is not offered in the channel",

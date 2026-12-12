@@ -479,12 +479,14 @@ every turn is (`ResponseStarted`), its first step makes the call of what the per
 for, marked as theirs (`Invoker::Person`), and admits it as every call is (`Step::Invoke`,
 `ToolExecutor::invoked`); the agent says it, its message carrying the call, and the step runs as a
 model's tool step does - waiting for an approval or for answers, classifying and withholding its
-result -, and the turn ends with it, taken over and stored as every turn. It answers nobody's
-request to respond, and a cancel ends it as any turn. A sleeping agent carries it out asleep and
-stays `Sleeping`, also after a restart (`AgentChannelState::resumes_in`). It begins where the
-request came in what is taken in, as a command turn does; what came before it in its thread waits
-with it while it waits for a person (`Batch`). A model is given what a call turn did in words, never
-as its own calls (`calls_in_words`).
+result -, and the turn ends with it, taken over and stored as every turn; before its tool step it
+stands at `ExecutingTools`, never at `Planning`. It answers nobody's request to respond, and a
+cancel ends it as any turn. A sleeping agent carries it out asleep and stays `Sleeping`, also after
+a restart (`AgentChannelState::resumes_in`). One whose first step was cut off - by a stop or a
+restart - before it brought the call is given up as it is found so (`Course::is_call_cut_off`): the
+call is not made again. It begins where the request came in what is taken in, as a command turn
+does; what came before it in its thread waits with it while it waits for a person (`Batch`). A model
+is given what a call turn did in words, never as its own calls (`calls_in_words`).
 
 ### Storing and resuming
 
@@ -780,7 +782,8 @@ A person's calls, heard with their results (a command they ran, issue 587), are 
 words, marked as their message is: a model takes calls only from itself, and results only of its
 own calls. The `ContextResolver` writes each call - its tool, its arguments, what it answered -
 after what the person said with it, as the profile's variant words it (`kernel.calls_made`); the
-transcript keeps the calls as heard.
+transcript keeps the calls as heard. What the agent's own call turn carried out on a person's word
+is worded alike, as a system message, never as the agent's own calls (`kernel.calls_invoked`).
 
 A marker is a claim like any text: a participant can write another's into their own message, and
 models believe it. Nothing with consequences may rest on whom the model believes said something.
