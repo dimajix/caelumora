@@ -3,10 +3,10 @@
 //! every tool that reclassifies shares (`reclassify_parameters`).
 
 use crate::prompt::NAMESPACE;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::ToolDescription;
 use serde::Serialize;
 
 /// The text `key` of `prompts` about the tools the component kind `kind`
@@ -29,9 +29,10 @@ pub fn tool_text(
     prompts.render(&format!("{namespace}.tools.{kind}.{key}"), values)
 }
 
-/// `tool`, one of the component kind `kind`, with its description and
-/// those of its parameters not described yet from the texts of `namespace`
-/// in `prompts`, rendered with `values` (`tool_text`).
+/// `tool`, one of the component kind `kind`, with its instructions and the descriptions of its
+/// parameters not described yet from the texts of `namespace` in `prompts`, rendered with `values`
+/// (`tool_text`) - each found by the name a model is offered it by
+/// (`OperationDescription::tool_name`), as the catalogue keeps them.
 ///
 /// # Errors
 /// As `tool_text`, for the first text that cannot be had.
@@ -39,12 +40,13 @@ pub fn described(
     prompts: &PromptTexts,
     namespace: &str,
     kind: &str,
-    mut tool: ToolDescription,
+    mut tool: OperationDescription,
     values: impl Serialize,
-) -> Result<ToolDescription, PromptError> {
-    tool.description = tool_text(prompts, namespace, kind, &tool.name, &values)?;
+) -> Result<OperationDescription, PromptError> {
+    let name = tool.tool_name();
+    tool.instructions = Some(tool_text(prompts, namespace, kind, &name, &values)?);
     tool.parameters
-        .describe(&tool.name, &mut |path| tool_text(prompts, namespace, kind, path, &values))?;
+        .describe(&name, &mut |path| tool_text(prompts, namespace, kind, path, &values))?;
     Ok(tool)
 }
 

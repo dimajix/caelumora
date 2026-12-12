@@ -166,7 +166,7 @@ fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
 /// (issue 137).
 fn label(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
     for call in &mut message.tool_calls {
-        let declared = turn.situation().tools().find(|t| t.name == call.function_name);
+        let declared = turn.situation().tools().find(|t| t.is_tool_named(&call.function_name));
         call.visibility = declared.map(|t| t.visibility).unwrap_or_default();
         call.presentation = declared.map(|t| t.presentation).unwrap_or_default();
     }
@@ -195,17 +195,18 @@ mod tests {
     use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::store::EntityKind;
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-    use caelumora_domain::tool::{ToolCall, ToolDescription, ToolSet, ToolVisibility};
+    use caelumora_domain::tool::{ToolCall, ToolSet, ToolVisibility};
     use caelumora_domain::work::Work;
     use caelumora_kernel::transport::InMemoryEventSender;
     use futures::future;
     use futures::stream::{self, BoxStream, StreamExt};
     use tokio::sync::mpsc;
 
-    fn tool(name: &str, visibility: ToolVisibility) -> ToolDescription {
-        ToolDescription { visibility, ..make_tool_description(name) }
+    fn tool(name: &str, visibility: ToolVisibility) -> OperationDescription {
+        OperationDescription { visibility, ..make_tool_description(name) }
     }
 
     fn call(name: &str) -> ToolCall {
@@ -364,7 +365,7 @@ mod tests {
             &self,
             _: ActorId,
             _: &[Message],
-            _: &[ToolDescription],
+            _: &[OperationDescription],
         ) -> BoxStream<'static, ModelResult<MessageEvent>> {
             stream::empty().boxed()
         }
@@ -400,7 +401,7 @@ mod tests {
     async fn ran(
         call: &ModelCall,
         agent: AgentId,
-        tools: Vec<ToolDescription>,
+        tools: Vec<OperationDescription>,
         aborted: impl Future<Output = Interruption>,
     ) -> Result<(StepEnd, Vec<Envelope>)> {
         let mut state = AgentChannelState::default();

@@ -8,14 +8,17 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::Secrets;
-use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use reqwest::Client as HttpClient;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -45,7 +48,7 @@ struct Search {
 /// The tool `search_web`: the web searched with one provider.
 #[derive(Debug)]
 pub(super) struct SearchWebTool {
-    description: ToolDescription,
+    description: OperationDescription,
     http: HttpClient,
     provider: Provider,
     endpoint: RemoteEndpoint,
@@ -64,18 +67,14 @@ impl SearchWebTool {
         provider: Provider,
         endpoint: RemoteEndpoint,
     ) -> Result<Self, PromptError> {
-        let tool = ToolDescription {
-            name: SEARCH_WEB.to_string(),
-            description: String::new(),
+        let tool = OperationDescription {
             parameters: Parameters::new([
                 Parameter::required("query"),
                 Parameter::optional("max_results").taking(ValueSchema::number()),
             ]),
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation: WEB_RESULTS_PRESENTATION,
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(SEARCH_WEB))
         };
         let values = json!({ "default_results": DEFAULT_RESULTS, "max_results": MAX_RESULTS });
         let description = described(prompts, NAMESPACE, WEB_SEARCH_KIND, tool, values)?;
@@ -123,12 +122,14 @@ impl From<SearchError> for ToolError {
     }
 }
 
-#[async_trait]
-impl Tool for SearchWebTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for SearchWebTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for SearchWebTool {
     async fn execute(
         &self,
         params: &Value,

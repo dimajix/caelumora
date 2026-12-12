@@ -5,15 +5,14 @@
 //! as messages; [`parse_input`] is the rule they follow. Which command a line is, and where its
 //! arguments begin, is decided by the commands it is run among (issue 560). What a command does is
 //! up to the command itself (`caelumora_api::operation::Operation`, issues 583, 645), which a
-//! component contributes; this is what it says of itself (`CommandDescription`).
+//! component contributes; what it says of itself is its `OperationDescription` (`operation`).
 
 use crate::component::{ComponentConfig, ComponentDescriptor};
-use crate::operation::Parameters;
+use crate::operation::OperationDescription;
 use crate::value::operation_name::OperationName;
 use crate::value::ValueError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::iter;
 
 // Unlike every other kind constant, these live in the domain, not next to their component in the
 // kernel: `default_commands` - the serde default of `AppConfig::commands` - names them, and the
@@ -28,85 +27,9 @@ pub const AGENT_GROUP_KIND: &str = "agent";
 /// Component kind of the built-in command group `channel` (issue 560).
 pub const CHANNEL_GROUP_KIND: &str = "channel";
 
-/// A command as users see it: in `/help` and in the frontends' completion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CommandDescription {
-    /// The name, without the leading slash: its words, from its group to itself.
-    pub name: OperationName,
-    /// The other names it is found by, its short forms (issue 560); none unless named. What is
-    /// recorded of it is its `name`, whichever it was issued by.
-    #[serde(default)]
-    pub aliases: Vec<OperationName>,
-    /// What the command does, in one sentence.
-    pub description: String,
-    /// What it takes, in the order it takes them (issues 583, 645); none unless named.
-    #[serde(default)]
-    pub parameters: Parameters,
-    /// Of a command an agent carries out itself (issue 269): whether it is
-    /// for whoever answers for the agent alone - as approving its calls
-    /// is - rather than for everyone who may write in the channel. `false`
-    /// unless named; meaningless for a command the session runs.
-    #[serde(default)]
-    pub owners_only: bool,
-}
-
-impl CommandDescription {
-    /// The rest of `line` - its arguments, trimmed - if `line` begins with its name or one of its
-    /// aliases (`OperationName::strip_from`).
-    pub fn strip_from<'a>(&self, line: &'a str) -> Option<&'a str> {
-        self.names().find_map(|name| name.strip_from(line))
-    }
-
-    /// How the command is told in a list of commands: its signature, its short forms and what it
-    /// does - "`/participant add <name>` (also `/add`) — Brings the user or agent named ...".
-    pub fn help_line(&self) -> String {
-        self.told(None)
-    }
-
-    /// How a command an agent carries out (issue 269) is told in a list of commands: as
-    /// `help_line`, the agent named - "`/compact @agent` — Compacts the agent's context ...".
-    pub fn agent_help_line(&self) -> String {
-        self.told(Some("@agent"))
-    }
-
-    /// How the command is told, `addressee` named after its name where it has one: its signature,
-    /// its short forms - " (also `/add`)" - and what it does.
-    fn told(&self, addressee: Option<&str>) -> String {
-        let usage = self.parameters.usage();
-        let words: Vec<&str> = addressee.into_iter().chain(usage.as_deref()).collect();
-        let signature = match words.is_empty() {
-            true => format!("/{}", self.name),
-            false => format!("/{} {}", self.name, words.join(" ")),
-        };
-        let aliases: Vec<String> = self.aliases.iter().map(|alias| format!("`/{alias}`")).collect();
-        let also = match aliases.is_empty() {
-            true => String::new(),
-            false => format!(" (also {})", aliases.join(", ")),
-        };
-        format!("`{signature}`{also} — {}", self.description)
-    }
-
-    /// Whether a name of one - its name or an alias - begins a name of the other
-    /// (`OperationName::begins`): a line beginning with the longer could not be told from one
-    /// beginning with the shorter.
-    pub fn collides_with(&self, other: &CommandDescription) -> bool {
-        self.names().any(|mine| other.names().any(|its| mine.begins(its) || its.begins(mine)))
-    }
-
-    /// Its name and its aliases.
-    pub fn names(&self) -> impl Iterator<Item = &OperationName> {
-        iter::once(&self.name).chain(&self.aliases)
-    }
-
-    /// Whether `name` is its name or one of its aliases.
-    pub fn is_named(&self, name: &OperationName) -> bool {
-        self.names().any(|own| own == name)
-    }
-}
-
 /// What `/help` is asked about by `topic`, the words of its parameter - a leading slash
 /// ignored -, wherever it is answered (issue 560): `None` for every command; else the name its
-/// words make, of one command - by its name or a short form (`CommandDescription::is_named`) - or
+/// words make, of one command - by its name or a short form (`OperationDescription::is_named`) - or
 /// of a group, the commands whose names it begins (`OperationName::begins`).
 ///
 /// # Errors
@@ -134,9 +57,9 @@ pub fn addressed(line: &str) -> (&str, Option<&str>) {
 /// with its commands -, each once and sorted by name, with the handles of the agents that carry it
 /// out: how `/help` lists them and a frontend completes them (issues 269, 579).
 pub fn agents_commands(
-    agents: impl IntoIterator<Item = (String, Vec<CommandDescription>)>,
-) -> Vec<(CommandDescription, Vec<String>)> {
-    let mut by_name: BTreeMap<OperationName, (CommandDescription, Vec<String>)> = BTreeMap::new();
+    agents: impl IntoIterator<Item = (String, Vec<OperationDescription>)>,
+) -> Vec<(OperationDescription, Vec<String>)> {
+    let mut by_name: BTreeMap<OperationName, (OperationDescription, Vec<String>)> = BTreeMap::new();
     for (handle, commands) in agents {
         for command in commands {
             let (_, handles) =
@@ -214,28 +137,9 @@ pub fn default_commands() -> ComponentConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::operation::Parameter;
 
     fn command(line: &str) -> UserInput {
         UserInput::Command(line.to_string())
-    }
-
-    /// A command is told in a list by its signature, its short forms and what it does; one an
-    /// agent carries out with the agent named.
-    #[test]
-    fn a_command_is_told_by_its_signature_short_forms_and_description() {
-        let described = |parameters: Parameters, aliases: &[&str]| CommandDescription {
-            description: "Brings someone in.".to_string(),
-            parameters,
-            ..named("participant add", aliases)
-        };
-        let plain = described(Parameters::default(), &[]);
-        assert_eq!(plain.help_line(), "`/participant add` — Brings someone in.");
-        assert_eq!(plain.agent_help_line(), "`/participant add @agent` — Brings someone in.");
-        let full = described(Parameters::new([Parameter::required("name")]), &["add", "in"]);
-        let also = "(also `/add`, `/in`) — Brings someone in.";
-        assert_eq!(full.help_line(), format!("`/participant add <name>` {also}"));
-        assert_eq!(full.agent_help_line(), format!("`/participant add @agent <name>` {also}"));
     }
 
     #[test]
@@ -275,14 +179,8 @@ mod tests {
         assert_eq!(kinds, [&[HELP_KIND][..], &groups].concat());
     }
 
-    fn named(name: &str, aliases: &[&str]) -> CommandDescription {
-        CommandDescription {
-            name: OperationName::new(name).unwrap(),
-            aliases: aliases.iter().map(|a| OperationName::new(a).unwrap()).collect(),
-            description: String::new(),
-            parameters: Parameters::default(),
-            owners_only: false,
-        }
+    fn named(name: &str) -> OperationDescription {
+        OperationDescription::new(OperationName::new(name).unwrap())
     }
 
     /// `/help` asks about every command without words, else about the name its words make,
@@ -309,8 +207,8 @@ mod tests {
     #[test]
     fn the_agents_commands_are_gathered_by_name_with_their_agents() {
         let gathered = agents_commands([
-            ("@bob".to_string(), vec![named("compact", &[]), named("skill", &[])]),
-            ("@rex".to_string(), vec![named("compact", &[])]),
+            ("@bob".to_string(), vec![named("compact"), named("skill")]),
+            ("@rex".to_string(), vec![named("compact")]),
         ]);
         let gathered: Vec<(String, Vec<String>)> =
             gathered.into_iter().map(|(c, handles)| (c.name.to_string(), handles)).collect();
@@ -321,27 +219,5 @@ mod tests {
                 ("skill".to_string(), vec!["@bob".to_string()]),
             ]
         );
-    }
-
-    #[test]
-    fn a_command_is_found_by_its_name_and_its_aliases() {
-        let add = named("participant add", &["add"]);
-        assert_eq!(add.strip_from("participant add Bob Smith"), Some("Bob Smith"));
-        assert_eq!(add.strip_from("add  Bob"), Some("Bob"));
-        assert_eq!(add.strip_from("participant"), None);
-        assert_eq!(add.strip_from("adds Bob"), None);
-        assert!(add.is_named(&OperationName::new("add").unwrap()), "by a short form");
-        assert!(!add.is_named(&OperationName::new("participant").unwrap()), "not by its group");
-    }
-
-    #[test]
-    fn commands_collide_where_a_name_of_one_begins_a_name_of_the_other() {
-        let add = named("participant add", &["add"]);
-        assert!(add.collides_with(&named("participant", &[])));
-        assert!(add.collides_with(&named("participant add", &[])));
-        assert!(add.collides_with(&named("nudge", &["add"])));
-        assert!(add.collides_with(&named("add more", &[])));
-        assert!(!add.collides_with(&named("participant nudge", &["nudge"])));
-        assert!(!add.collides_with(&named("adder", &[])));
     }
 }

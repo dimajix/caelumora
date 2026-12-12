@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandResult};
 use caelumora_api::operation::Operation;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -18,25 +18,24 @@ pub const CANCEL_COMMAND_NAME: &str = "agent cancel";
 /// issued in, where that is not the line -, or the turn of one of them, leaving them in the
 /// channel. `/cancel` for short.
 #[derive(Debug)]
-pub(super) struct CancelCommand(CommandDescription);
+pub(super) struct CancelCommand(OperationDescription);
 
 impl CancelCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(CANCEL_COMMAND_NAME),
+        Self(OperationDescription {
             aliases: vec![OperationName::fixed("cancel")],
-            description: "Ends the turns of the agents of this channel - of this thread, issued in one - or the turn of the one named.".to_string(),
+            summary: Some("Ends the turns of the agents of this channel - of this thread, issued in one - or the turn of the one named.".to_string()),
             parameters: Parameters::new([
                 Parameter::optional("agent").of_kind(ParameterKind::Agent)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(CANCEL_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for CancelCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

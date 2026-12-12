@@ -4,8 +4,8 @@ use crate::command::{command_error, ChannelCommand, CommandContext};
 use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandError, CommandResult};
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
@@ -15,23 +15,21 @@ const RENAME_COMMAND_NAME: &str = "channel rename";
 
 /// `/channel rename <name>`: renames the channel the command is issued in.
 #[derive(Debug)]
-pub(super) struct RenameCommand(CommandDescription);
+pub(super) struct RenameCommand(OperationDescription);
 
 impl RenameCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(RENAME_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Renames this channel.".to_string(),
+        Self(OperationDescription {
+            summary: Some("Renames this channel.".to_string()),
             parameters: Parameters::new([Parameter::required("name")]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(RENAME_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for RenameCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

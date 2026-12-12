@@ -11,9 +11,9 @@ use caelumora_api::cache::ExpiringCache;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::remote::RemoteEndpoint;
-use caelumora_domain::tool::ToolDescription;
 use serde::Deserialize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -84,7 +84,7 @@ impl McpServerParams {
 #[derive(Debug)]
 struct Discovered {
     /// Each tool by its remote name, with its description as it is offered.
-    tools: Vec<(String, ToolDescription)>,
+    tools: Vec<(String, OperationDescription)>,
     /// What the server says of itself, if it does.
     instructions: Option<String>,
 }

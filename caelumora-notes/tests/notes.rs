@@ -23,8 +23,8 @@ use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::channel::ChannelId;
+use caelumora_domain::command::CommandOutput;
 use caelumora_domain::command::CommandVisibility;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::config::AppConfig;
@@ -32,7 +32,7 @@ use caelumora_domain::event::EntityChange;
 use caelumora_domain::ledger::Change;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_domain::value::operation_name::OperationName;
@@ -663,10 +663,10 @@ async fn an_agents_private_notes_are_shown_by_command_to_its_owner_alone() {
 /// then fails, so that nothing of it may stay: what a turn stages of the notes, through the API a
 /// component stages by.
 #[derive(Debug)]
-struct Noting(CommandDescription);
+struct Noting(OperationDescription);
 
 impl Operation for Noting {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -708,12 +708,10 @@ async fn what_a_turn_given_up_noted_is_not_committed() {
         registry.register(
             ComponentKind::new("test_noting").provides::<dyn CommandProvider<dyn AgentCommand>>(),
             |_descriptor, _context| {
-                let jot = Noting(CommandDescription {
-                    name: OperationName::fixed("jot"),
-                    aliases: Vec::new(),
-                    description: "Jots.".to_string(),
+                let jot = Noting(OperationDescription {
+                    summary: Some("Jots.".to_string()),
                     parameters: Parameters::new([Parameter::optional("text")]),
-                    owners_only: false,
+                    ..OperationDescription::new(OperationName::fixed("jot"))
                 });
                 let commands: Vec<Arc<dyn AgentCommand>> = vec![Arc::new(jot)];
                 let mut facets = ComponentFacets::empty();

@@ -8,13 +8,14 @@ use super::{changing_alike, path, writing_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
+use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
-use caelumora_domain::tool::{Accesses, ToolDescription};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -27,7 +28,7 @@ struct Delete {
 /// `delete_file`: deletes a file, or an empty directory, of the workspace.
 #[derive(Debug)]
 pub(super) struct DeleteFileTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl DeleteFileTool {
@@ -50,12 +51,14 @@ impl DeleteFileTool {
     }
 }
 
-#[async_trait]
-impl Tool for DeleteFileTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for DeleteFileTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for DeleteFileTool {
     /// What a call writes: what it names (issue 667).
     fn accesses(&self, params: &Value) -> Accesses {
         writing_files(params, &["path"])

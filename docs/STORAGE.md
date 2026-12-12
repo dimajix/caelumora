@@ -35,7 +35,7 @@ The entity stores (`EntityStore<T>`, in `caelumora-store`) keep the long-lived d
 *   **The kinds of the plugins** (see [PLUGINS.md](PLUGINS.md)), kept like the kernel's.
 
 Each kind is kept by a store of its own, `EntityStore<T>` (issue
-[323](../issues/323-kinds-enumerated-in-the-core.md)), with the same operations for every kind.
+[323](../issues/323-kinds-enumerated-in-the-core.md)), with the same methods for every kind.
 
 **A backend keeps, the store checks** (issue
 [446](../issues/446-stores-check-access-each-and-are-enumerated.md)). A backend - `MemoryStore`, for
@@ -440,7 +440,7 @@ or a retention policy's. Every kind is marked so - sessions, channels, agents, u
 personalities, session templates, component bundles, workspaces, projects, groups and the kinds of
 the plugins -, and carries who deleted it and when, in its record (`StoreRecord::deleted`, above).
 
-A marked document is not there for the ordinary operations, before anything is asked: not read,
+A marked document is not there for the ordinary methods, before anything is asked: not read,
 listed, found by name, changed or deleted again - also not by the system, so that no caller has to
 remember to leave it out. Its id stays taken, so seeding does not bring back deleted demo data.
 Nothing created or changed may carry the mark, nor have its purge begun: only deleting and
@@ -452,9 +452,9 @@ of what is restored, and a restoring that fails puts the mark back as it was, so
 tried again. The mark names the caller; only that of the system itself
 (`SecurityContext::is_system`) names another, as it deletes the groups that go with a session in the
 kernel's name, by whoever deleted the session (`Validation` otherwise). What was deleted is reached
-by operations of its own, each with a permission of its own:
+by methods of its own, each with a permission of its own:
 
-| Operation | asks | does |
+| Method | asks | does |
 |---|---|---|
 | `get_deleted`, `list_deleted` | `ReadDeleted` | read the marked documents, each with its mark (`Deleted`); what is not marked is not found |
 | `list_deleted_with` | `ReadDeleted` | lists what was deleted with one deletion, by the id of its mark: what restoring takes back with what it restores |
@@ -462,13 +462,13 @@ by operations of its own, each with a permission of its own:
 | `begin_purge` | `ReadDeleted`, then `Purge` | marks the purge begun (`StoreRecord::purging`): no restoring takes it back from then on |
 | `purge` | `ReadDeleted`, then `Purge` | removes the document for good - only if it is marked, also when it is removed |
 
-Which of a kind's entities an operation is about - those there, those deleted, or those deleted
+Which of a kind's entities a method is about - those there, those deleted, or those deleted
 with one deletion - is its `Presence`: it tells them by their mark and names the verb reading them
 asks, `Get` or `ReadDeleted`, so that the store reads and lists all of them by the same checks. A
 storage keeps the mark's id beside the body, as it keeps the name and the access entries
 (`Document::removal_id`): it narrows a list to one deletion as it narrows it to what is there.
 
-For what is classified - a channel, a workspace, a skill, an artifact -, every operation also asks
+For what is classified - a channel, a workspace, a skill, an artifact -, every method also asks
 whether the caller is cleared for it, the deleted alike (issue 322, see
 [SECURITY.md](SECURITY.md#how-stores-check)): the store is given a `ConfidentialityPolicy` beside
 its `AccessPolicy`.

@@ -20,7 +20,7 @@ particular person, by that person's actor (`UserActor::execute_command`), as mes
 are; only `UserActor` issues commands - but for those the terminal carries out itself, which act on
 the terminal alone or through the same actor ([below](#commands-of-the-terminal)). What a command
 does to the channel goes through the channel's
-own, permission-checked operations; what it sends in the issuer's name, their actor sends, since an
+own, permission-checked methods; what it sends in the issuer's name, their actor sends, since an
 actor sends only in its own name; a command of an agent is sent to the agent, which carries it out
 itself.
 
@@ -95,9 +95,9 @@ shown, it puts them away.
 A command's name is an `OperationName`, the name of the operation it invokes (issue 645): its words,
 from its group to itself (`channel list`), of lower case letters, digits and `-`, separated by
 single spaces (issue [560](../issues/560-commands-are-not-grouped-by-what-they-act-on.md)). A
-command may have other names, its short forms (`CommandDescription::aliases`). A line begins with a
-name if the name's words begin it, whatever whitespace runs between them there; what follows is the
-command's arguments, which its parameters read (below).
+command may have other names, its short forms (`OperationDescription::aliases`). A line begins with
+a name if the name's words begin it, whatever whitespace runs between them there; what follows is
+the command's arguments, which its parameters read (below).
 
 No name or short form of a set of commands is the beginning of another - `channel` beside
 `channel list`, two equal names, a short form equal to another's name -, so that a line begins at
@@ -115,8 +115,10 @@ to no group. The commands of an agent are not grouped.
 
 ### Commands are components
 
-A command is an object of its own (issue 583): it holds its `CommandDescription` - its names, what
-it does, what it takes, whether it is for an agent's owners alone - and gives it as an `Operation`,
+A command is an object of its own (issue 583): it holds its `OperationDescription` - its names, what
+it does in a sentence for a person (`summary`), what it takes, whether it is for an agent's owners
+alone -, the description a tool holds as well
+([TOOLS.md](TOOLS.md#one-description-of-an-operation)), and gives it as an `Operation`,
 the trait every command implements (issue 645); how it is carried out is the trait of its kind,
 derived from `Operation`: `ChannelCommand` for one run on the channel, given the issuer's actor and
 the channel, `AgentCommand` for one an agent carries out in a turn of its own - given the view of

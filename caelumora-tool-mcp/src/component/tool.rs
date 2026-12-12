@@ -3,28 +3,33 @@
 //! discovered; the server describes itself by its `instructions`, and says in general terms why its
 //! tools could not be discovered (`Undiscovered`).
 //!
-//! Tools are namespaced as `"{descriptor_id}__{remote_tool_name}"` to avoid collisions with
-//! built-in tools or other MCP servers, since an agent's tools are found by name across all its
-//! providers. No connection is held open between calls: the tools are discovered when they are
-//! first offered, in the name of whoever acts, and again once what was discovered is older than
-//! the endpoint's `refresh_secs`, or after the server did not know a tool that was called (issue
-//! 126); `execute()` opens a fresh connection per call (the Streamable HTTP transport supports
-//! stateless operation), which keeps the component free of any stale-connection state. Its
-//! credential it resolves of the secrets of whoever asks it (`Situation::secrets`, issue 516). What
-//! a tool answers above the component's bound is kept whole beside a preview (issue 552).
+//! A tool is named by the component's id, read into one word, and the words of its remote name
+//! (`OperationName::of_remote_tool`, issue 645): `tracker create issue`, offered to a model as
+//! `tracker_create_issue` - apart from every other server's, whose ids differ; one named like a
+//! built-in tool is found as `ToolProviders::find` decides (TOOLS.md). No connection is held open
+//! between calls: the tools are discovered when they are first offered, in the name of whoever
+//! acts, and again once what was discovered is older than the endpoint's `refresh_secs`, or after
+//! the server did not know a tool that was called (issue 126); `execute()` opens a fresh connection
+//! per call (the Streamable HTTP transport supports stateless operation), which keeps the component
+//! free of any stale-connection state. Its credential it resolves of the secrets of whoever asks it
+//! (`Situation::secrets`, issue 516). What a tool answers above the component's bound is kept whole
+//! beside a preview (issue 552).
 
 use super::{Discovered, McpServer, McpServerParams};
 use async_trait::async_trait;
 use caelumora_agents::tool::{
-    cut_to_preview, Tool, ToolError, ToolOutput, ToolResult, ToolSource, Undiscovered,
+    cut_to_preview, named_apart, Tool, ToolError, ToolOutput, ToolResult, ToolSource, Undiscovered,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::cache::ExpiringCache;
+use caelumora_api::operation::Operation;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::{SecretError, Secrets};
-use caelumora_domain::tool::{ToolContent, ToolDescription, ToolVisibility};
+use caelumora_domain::tool::ToolContent;
+use caelumora_domain::value::operation_name::OperationName;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ErrorCode, ToolAnnotations};
 use rmcp::service::{RunningService, ServiceError};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
@@ -73,10 +78,6 @@ impl From<McpError> for Undiscovered {
 fn read_only(annotations: Option<&ToolAnnotations>) -> bool {
     annotations.and_then(|a| a.read_only_hint).unwrap_or(false)
 }
-
-/// Between the component id and the remote name of a tool: an MCP tool is
-/// offered as `<component id>__<remote name>`.
-const NAME_SEPARATOR: &str = "__";
 
 #[async_trait]
 impl ToolSource for McpServer {
@@ -143,7 +144,7 @@ async fn connect(
     Ok(service)
 }
 
-/// The tools of the MCP server `params` names, namespaced by `descriptor_id`
+/// The tools of the MCP server `params` names, named by `descriptor_id`
 /// and requiring approval as `params` says (issue 78) - tool by tool, from
 /// what the server says of each (issue 246) - with what the server
 /// says of itself in its `instructions`, if anything (issue 194).
@@ -169,24 +170,20 @@ async fn discover_tools(
     let tools = remote_tools
         .into_iter()
         .map(|t| {
-            let description = t.description.map(|d| d.to_string()).unwrap_or_default();
             let schema = Value::Object((*t.input_schema).clone());
-            let tool = ToolDescription {
-                name: format!("{}{}{}", descriptor_id, NAME_SEPARATOR, t.name),
-                description,
+            let tool = OperationDescription {
+                instructions: t.description.map(|d| d.to_string()),
                 parameters: Parameters::from_json_schema(&schema, &schema),
                 requires_approval: params
                     .requires_approval
                     .required(read_only(t.annotations.as_ref())),
-                visibility: ToolVisibility::SHOWN,
                 classification: params.classification.clone(),
-                presentation: Default::default(),
-                accesses: Default::default(),
+                ..OperationDescription::new(OperationName::of_remote_tool(descriptor_id, &t.name))
             };
             (t.name.to_string(), tool)
         })
         .collect();
-    Ok(Discovered { tools, instructions })
+    Ok(Discovered { tools: named_apart(descriptor_id, tools), instructions })
 }
 
 impl McpServer {
@@ -243,21 +240,23 @@ impl McpServer {
     }
 }
 
-/// A tool of the MCP server, offered as `<component id>__<remote name>` and called by its remote
-/// name.
+/// A tool of the MCP server, offered by the component's id and its remote name read into words
+/// (`OperationName::of_remote_tool`), and called by its remote name.
 #[derive(Debug)]
 struct McpTool {
-    description: ToolDescription,
+    description: OperationDescription,
     remote_name: String,
     server: Arc<McpServer>,
 }
 
-#[async_trait]
-impl Tool for McpTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for McpTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for McpTool {
     async fn execute(
         &self,
         params: &Value,
@@ -265,7 +264,7 @@ impl Tool for McpTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let server = &self.server;
-        let name = &self.description.name;
+        let name = &self.description.tool_name();
         let secrets = turn.situation().secrets();
 
         let call_result: McpResult<ToolOutput> = async {

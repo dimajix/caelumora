@@ -8,14 +8,16 @@ use super::{of_file, path, reading_files, text, READ_LIMIT};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::text::shortened;
+use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
-use caelumora_domain::tool::{Accesses, ToolDescription};
 use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -112,7 +114,7 @@ pub(super) const FILE_SEARCH_PRESENTATION: ToolPresentation = ToolPresentation::
 /// `grep_files`: the lines of the files of the workspace that match a pattern.
 #[derive(Debug)]
 pub(super) struct GrepFilesTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl GrepFilesTool {
@@ -140,12 +142,14 @@ impl GrepFilesTool {
     }
 }
 
-#[async_trait]
-impl Tool for GrepFilesTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for GrepFilesTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for GrepFilesTool {
     /// What a call reads: the files under the path it names (issue 667).
     fn accesses(&self, params: &Value) -> Accesses {
         reading_files(params, "path", true)

@@ -10,11 +10,12 @@ use async_trait::async_trait;
 use caelumora_agents::tool::page_parameters;
 use caelumora_agents::tool::{arguments, page_of, TextPosition, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_api::operation::Operation;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
+use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
-use caelumora_domain::tool::{Accesses, ToolDescription};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -39,7 +40,7 @@ pub(super) const FILE_READ_PRESENTATION: ToolPresentation = ToolPresentation::ne
 /// `read_file`: a file of the workspace as text, a page at a time of at most what a result holds.
 #[derive(Debug)]
 pub(super) struct ReadFileTool {
-    description: ToolDescription,
+    description: OperationDescription,
     params: Arc<WorkspaceParams>,
     /// What its results say of where to read on.
     prompts: PromptTexts,
@@ -64,12 +65,14 @@ impl ReadFileTool {
     }
 }
 
-#[async_trait]
-impl Tool for ReadFileTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for ReadFileTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for ReadFileTool {
     /// What a call reads: the file it names (issue 667).
     fn accesses(&self, params: &Value) -> Accesses {
         reading_files(params, "path", false)

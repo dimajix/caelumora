@@ -992,11 +992,12 @@ mod tests {
     use crate::digest;
     use crate::message::testing::{id, make_message};
     use crate::message::CallMeasures;
+    use crate::operation::OperationDescription;
     use crate::prompt_catalogue::testing::kernel_catalogue;
     use crate::question::{Addressee, Question, Questions};
     use crate::store::testing::{replayed, stored};
     use crate::tool::testing::{make_tool_call, make_tool_description};
-    use crate::tool::{ToolCall, ToolCallState, ToolDescription};
+    use crate::tool::{ToolCall, ToolCallState};
     use crate::tool::{ToolCallResult, ToolResultStatus};
     use crate::user::UserId;
     use crate::workspace::{Workspace, WorkspaceId};
@@ -1256,7 +1257,7 @@ mod tests {
     }
 
     /// Begins a turn offering `tools` as one set, or none.
-    fn begin(state: &mut AgentChannelState, tools: Vec<ToolDescription>) {
+    fn begin(state: &mut AgentChannelState, tools: Vec<OperationDescription>) {
         let sets = if tools.is_empty() {
             Vec::new()
         } else {
@@ -1320,8 +1321,8 @@ mod tests {
     fn a_turn_begun_has_seen_the_transcript_and_offers_its_tools_kept_once() {
         let internal = Classification::general(Confidentiality::Internal);
         let mut state = a_state_that_heard("hello", internal.clone());
-        let tool = ToolDescription {
-            description: "calculates".to_string(),
+        let tool = OperationDescription {
+            instructions: Some("calculates".to_string()),
             ..make_tool_description("calc")
         };
         begin(&mut state, vec![tool.clone()]);

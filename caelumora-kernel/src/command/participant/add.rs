@@ -8,8 +8,8 @@ use caelumora_api::command::{arguments, CommandError, CommandResult};
 use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::HistoryAccess;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::value::name::{Name, NameMatch};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
@@ -21,23 +21,22 @@ const ADD_COMMAND_NAME: &str = "participant add";
 /// session first if not in it yet (`TakeIn::added`), sharing the whole history.
 /// `/add` for short.
 #[derive(Debug)]
-pub(super) struct AddCommand(CommandDescription);
+pub(super) struct AddCommand(OperationDescription);
 
 impl AddCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(ADD_COMMAND_NAME),
+        Self(OperationDescription {
             aliases: vec![OperationName::fixed("add")],
-            description: "Brings the user or agent named into this channel, and into the session if not in it yet; they see the whole history.".to_string(),
+            summary: Some("Brings the user or agent named into this channel, and into the session if not in it yet; they see the whole history.".to_string()),
             parameters: Parameters::new([Parameter::required("name")]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(ADD_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for AddCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

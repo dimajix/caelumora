@@ -12,9 +12,9 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::command::{arguments, CommandError, CommandResult};
 use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::command::CommandOutput;
 use caelumora_domain::message::{Message, MessageId};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -64,7 +64,7 @@ async fn usable_in(command: &str, turn: &Turn<'_>) -> CommandResult<Arc<dyn Skil
 /// `/skill @agent <name>`: gives the agent the skill named.
 #[derive(Debug)]
 struct SkillCommand {
-    description: CommandDescription,
+    description: OperationDescription,
     /// What words the skill as it is given.
     skills: Arc<SkillsComponent>,
 }
@@ -72,19 +72,17 @@ struct SkillCommand {
 impl SkillCommand {
     /// The command, giving skills as `skills` words them.
     fn new(skills: Arc<SkillsComponent>) -> Self {
-        let description = CommandDescription {
-            name: OperationName::fixed(SKILL_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Gives the agent a skill to follow: its text goes into the agent's conversation, in your name.".to_string(),
+        let description = OperationDescription {
+            summary: Some("Gives the agent a skill to follow: its text goes into the agent's conversation, in your name.".to_string()),
             parameters: Parameters::new([Parameter::required("name")]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(SKILL_COMMAND_NAME))
         };
         Self { description, skills }
     }
 }
 
 impl Operation for SkillCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
 }
@@ -135,23 +133,20 @@ impl AgentCommand for SkillCommand {
 
 /// `/skills @agent`: lists the skills the agent may load here.
 #[derive(Debug)]
-struct SkillsCommand(CommandDescription);
+struct SkillsCommand(OperationDescription);
 
 impl SkillsCommand {
     /// The command, as `/help` tells it.
     fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(SKILLS_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Lists the skills the agent can load here.".to_string(),
-            parameters: Parameters::default(),
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some("Lists the skills the agent can load here.".to_string()),
+            ..OperationDescription::new(OperationName::fixed(SKILLS_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for SkillsCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

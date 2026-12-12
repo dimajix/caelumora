@@ -3,29 +3,33 @@
 //! the document; the server describes itself by the document's `info.description`, and says in
 //! general terms why its operations could not be read (`Undiscovered`).
 //!
-//! Tools are named `"{descriptor_id}__{operationId}"`, as the tools of an MCP server are, so that
-//! servers cannot collide. The document is read when the tools are first offered, in the name of
-//! whoever acts there: of the server with the endpoint's credential, again once what was read is
-//! older than the endpoint's `refresh_secs`; of a file once. A call is one request, whose
-//! credential is resolved of the secrets of whoever calls (`Situation::secrets`, issue 516) for the
-//! URL it goes to; an interrupted call drops it (issue 161). What it answers is the tool's result -
-//! JSON as JSON, text as text, nothing as its status -, kept whole beside a preview above the
-//! component's bound (issue 552); a status of failure is the call's failure, with what the server
-//! said, cut to a preview's size.
+//! A tool is named by the component's id, read into one word, and the words of its `operationId`
+//! (`OperationName::of_remote_tool`, issue 645), as the tools of an MCP server are, so that two
+//! servers' tools do not share a name. The document is read when the tools are first offered, in
+//! the name of whoever acts there: of the server with the endpoint's credential, again once what
+//! was read is older than the endpoint's `refresh_secs`; of a file once. A call is one request,
+//! whose credential is resolved of the secrets of whoever calls (`Situation::secrets`, issue 516)
+//! for the URL it goes to; an interrupted call drops it (issue 161). What it answers is the tool's
+//! result - JSON as JSON, text as text, nothing as its status -, kept whole beside a preview above
+//! the component's bound (issue 552); a status of failure is the call's failure, with what the
+//! server said, cut to a preview's size.
 
 use super::document::{self, ApiOperation, DocumentError, Offered, Place, BODY};
 use super::{Discovered, DocumentSource, OpenApiServer};
 use async_trait::async_trait;
 use caelumora_agents::tool::{
-    cut_to_preview, Tool, ToolError, ToolOutput, ToolResult, ToolSource, Undiscovered,
+    cut_to_preview, named_apart, Tool, ToolError, ToolOutput, ToolResult, ToolSource, Undiscovered,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::error::describe_request_error;
+use caelumora_api::operation::Operation;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::{SecretError, Secrets};
-use caelumora_domain::tool::{ToolContent, ToolDescription, ToolVisibility};
+use caelumora_domain::tool::ToolContent;
+use caelumora_domain::value::operation_name::OperationName;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url};
 use serde_json::{json, Value};
@@ -72,9 +76,6 @@ impl From<DiscoveryError> for Undiscovered {
     }
 }
 
-/// Between the component id and the `operationId` of a tool's name.
-const NAME_SEPARATOR: &str = "__";
-
 #[async_trait]
 impl ToolSource for OpenApiServer {
     type Discovery = Discovered;
@@ -91,6 +92,7 @@ impl ToolSource for OpenApiServer {
         let described = document.pointer("/info/description").and_then(Value::as_str);
         let described = described.map(str::trim).filter(|text| !text.is_empty());
         let operations = operations.into_iter().map(|offered| self.offering(offered)).collect();
+        let operations = named_apart(&self.descriptor_id, operations);
         Ok(Discovered { operations, described: described.map(str::to_string) })
     }
 
@@ -134,19 +136,19 @@ impl OpenApiServer {
     /// as the document says, asking for approval as the component says of it alone, else of all -
     /// trusting `GET` and `HEAD` only to read where configured -, its results classified as
     /// configured.
-    fn offering(&self, offered: Offered) -> (Arc<ApiOperation>, ToolDescription) {
+    fn offering(&self, offered: Offered) -> (Arc<ApiOperation>, OperationDescription) {
         let Offered { operation, text, arguments } = offered;
         let own = self.params.operations.get(&operation.id).and_then(|own| own.requires_approval);
         let configured = || self.params.requires_approval.required(operation.read_only());
-        let description = ToolDescription {
-            name: format!("{}{NAME_SEPARATOR}{}", self.descriptor_id, operation.id),
-            description: text,
+        let description = OperationDescription {
+            instructions: Some(text),
             parameters: arguments,
             requires_approval: own.unwrap_or_else(configured),
-            visibility: ToolVisibility::SHOWN,
             classification: self.params.classification.clone(),
-            presentation: Default::default(),
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_remote_tool(
+                &self.descriptor_id,
+                &operation.id,
+            ))
         };
         (Arc::new(operation), description)
     }
@@ -320,20 +322,23 @@ fn argument_text(value: &Value) -> String {
     }
 }
 
-/// An operation of the server, offered as `<component id>__<operationId>`.
+/// An operation of the server, offered by the component's id and its `operationId` read into
+/// words (`OperationName::of_remote_tool`).
 #[derive(Debug)]
 struct OpenApiTool {
-    description: ToolDescription,
+    description: OperationDescription,
     operation: Arc<ApiOperation>,
     server: Arc<OpenApiServer>,
 }
 
-#[async_trait]
-impl Tool for OpenApiTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for OpenApiTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for OpenApiTool {
     async fn execute(
         &self,
         params: &Value,
@@ -341,7 +346,7 @@ impl Tool for OpenApiTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let server = &self.server;
-        let name = &self.description.name;
+        let name = &self.description.tool_name();
         let secrets = turn.situation().secrets();
         let url = url_of(&server.params.endpoint, &self.operation, params)?;
         let request = server
@@ -475,8 +480,8 @@ mod tests {
         let (operation, description) =
             server.offering(offered("stop", operation(Method::PATCH, "/", &[])));
         assert!(!description.requires_approval, "its own, over all");
-        assert_eq!(description.name, "kimai__stop");
-        assert_eq!(description.description, "does stop");
+        assert_eq!(description.tool_name(), "kimai_stop");
+        assert_eq!(description.instructions.as_deref(), Some("does stop"));
         assert_eq!(operation.id, "stop");
     }
 

@@ -122,7 +122,7 @@ about a renewal another tab made.
 
 The server answers errors with problem details (see [REST-SERVER.md](REST-SERVER.md#errors)).
 `ApiRequestError` carries their `detail` as message and the `request_id`, under which the full error
-is in the server log. Failed operations are listed in the error banner, newest last, each with its
+is in the server log. Failed requests are listed in the error banner, newest last, each with its
 request id.
 
 ### The event streams

@@ -15,9 +15,9 @@ use caelumora_api::command::{arguments, CommandError, CommandResult};
 use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
-use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::command::CommandOutput;
 use caelumora_domain::message::{Message, MessageId};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
@@ -31,7 +31,7 @@ pub const SUBAGENT_COMMAND_NAME: &str = "subagent";
 /// `/subagent @agent <personality> <brief>`: the agent starts a sub-agent on its owner's word.
 #[derive(Debug)]
 pub(super) struct SubagentCommand {
-    description: CommandDescription,
+    description: OperationDescription,
     /// The personalities it may start an agent of.
     personalities: Vec<Name>,
     /// The texts of what the agent is given.
@@ -41,16 +41,15 @@ pub(super) struct SubagentCommand {
 impl SubagentCommand {
     /// The command, starting agents of `personalities`, its texts from `prompts`.
     pub(super) fn new(personalities: Vec<Name>, prompts: PromptTexts) -> Self {
-        let description = CommandDescription {
-            name: OperationName::fixed(SUBAGENT_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Has the agent start a sub-agent of a personality on a brief: it works on it apart, in a thread of its own, and gives back to the agent what came of it.".to_string(),
+        let description = OperationDescription {
+            summary: Some("Has the agent start a sub-agent of a personality on a brief: it works on it apart, in a thread of its own, and gives back to the agent what came of it.".to_string()),
             parameters: Parameters::new([
                 Parameter::required("personality").of_kind(ParameterKind::Personality),
                 Parameter::required("brief"),
             ]),
             // Like approving its calls: whoever answers for the agent decides what it starts.
             owners_only: true,
+            ..OperationDescription::new(OperationName::fixed(SUBAGENT_COMMAND_NAME))
         };
         Self { description, personalities, prompts }
     }
@@ -122,7 +121,7 @@ fn command_error(error: SubAgentError) -> CommandError {
 }
 
 impl Operation for SubagentCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
 }

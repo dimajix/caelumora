@@ -2,7 +2,7 @@
 //! navigates them (issue 163). A view is a node the viewer stands on; its
 //! methods are the edges to the next ones, and each edge asks its own
 //! access question, in the viewer's name. A node is data the viewer was
-//! allowed to reach; it decides nothing - an operation still checks its own
+//! allowed to reach; it decides nothing - an act still checks its own
 //! permission when it acts (issue 80).
 //!
 //! What a node shows is what is stored - the documents from the

@@ -17,7 +17,8 @@ use async_trait::async_trait;
 use caelumora_api::command::{arguments, read_arguments, CommandResult, CommandSet};
 use caelumora_api::component::ComponentResult;
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{help_topic, CommandDescription};
+use caelumora_domain::command::help_topic;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_kernel::command::help::{HelpArguments, HelpCommand};
 use caelumora_kernel::command::RUN_COMMAND_NAME;
 use serde_json::Value;
@@ -86,7 +87,7 @@ pub(crate) fn terminal_help(
         }
     }
     let in_group =
-        |command: &&CommandDescription| topic.as_ref().is_none_or(|g| g.begins(&command.name));
+        |command: &&OperationDescription| topic.as_ref().is_none_or(|g| g.begins(&command.name));
     let mut listed: Vec<String> = commands
         .iter()
         .filter(in_group)

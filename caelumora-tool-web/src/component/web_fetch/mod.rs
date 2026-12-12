@@ -120,7 +120,7 @@ mod tests {
         let provider = built::<dyn ToolProvider>(&kernel, fetch).await.unwrap();
         let tools = provider.tools();
         assert_eq!(tools.len(), 1);
-        assert_eq!(tools[0].description().name, "fetch_page");
+        assert_eq!(tools[0].description().tool_name(), "fetch_page");
         assert!(!tools[0].description().requires_approval, "no approval unless configured");
         assert_eq!(provider.destination(), Some(Classification::PUBLIC));
         assert_eq!(provider.description(), "Fetch pages of the web by their URL.");

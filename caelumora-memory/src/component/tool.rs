@@ -16,11 +16,14 @@ use caelumora_agents::tool::{
     tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -35,15 +38,12 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 prompts,
                 NAMESPACE,
                 AGENT_MEMORY_KIND,
-                ToolDescription {
-                    name: REMEMBER_TOOL_NAME.to_string(),
-                    description: String::new(),
+                OperationDescription {
                     parameters: Parameters::new([Parameter::required("text")]),
-                    requires_approval: false,
                     visibility: ToolVisibility::HIDDEN,
-                    classification: None,
                     presentation: NOTE_PRESENTATION,
                     accesses: writing_memory(),
+                    ..OperationDescription::new(OperationName::of_tool_name(REMEMBER_TOOL_NAME))
                 },
                 (),
             )?,
@@ -53,18 +53,17 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 prompts,
                 NAMESPACE,
                 AGENT_MEMORY_KIND,
-                ToolDescription {
-                    name: UPDATE_MEMORY_TOOL_NAME.to_string(),
-                    description: String::new(),
+                OperationDescription {
                     parameters: Parameters::new([
                         Parameter::required("id").taking(ValueSchema::number()),
                         Parameter::required("text"),
                     ]),
-                    requires_approval: false,
                     visibility: ToolVisibility::HIDDEN,
-                    classification: None,
                     presentation: NOTE_PRESENTATION,
                     accesses: writing_memory(),
+                    ..OperationDescription::new(OperationName::of_tool_name(
+                        UPDATE_MEMORY_TOOL_NAME,
+                    ))
                 },
                 (),
             )?,
@@ -74,17 +73,14 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 prompts,
                 NAMESPACE,
                 AGENT_MEMORY_KIND,
-                ToolDescription {
-                    name: FORGET_TOOL_NAME.to_string(),
-                    description: String::new(),
+                OperationDescription {
                     parameters: Parameters::new([
                         Parameter::required("id").taking(ValueSchema::number())
                     ]),
-                    requires_approval: false,
                     visibility: ToolVisibility::HIDDEN,
-                    classification: None,
                     presentation: NOTE_PRESENTATION,
                     accesses: writing_memory(),
+                    ..OperationDescription::new(OperationName::of_tool_name(FORGET_TOOL_NAME))
                 },
                 (),
             )?,
@@ -94,15 +90,15 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 prompts,
                 NAMESPACE,
                 AGENT_MEMORY_KIND,
-                ToolDescription {
-                    name: RECLASSIFY_MEMORY_TOOL_NAME.to_string(),
-                    description: String::new(),
+                OperationDescription {
                     parameters: reclassify_parameters(prompts)?,
                     requires_approval: true,
                     visibility: ToolVisibility::HIDDEN,
-                    classification: None,
                     presentation: NOTE_PRESENTATION,
                     accesses: writing_memory(),
+                    ..OperationDescription::new(OperationName::of_tool_name(
+                        RECLASSIFY_MEMORY_TOOL_NAME,
+                    ))
                 },
                 (),
             )?,
@@ -115,15 +111,17 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
 /// completes.
 #[derive(Debug)]
 struct RememberTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for RememberTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for RememberTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -140,15 +138,17 @@ impl Tool for RememberTool {
 /// recalled here.
 #[derive(Debug)]
 struct UpdateMemoryTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for UpdateMemoryTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for UpdateMemoryTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -170,15 +170,17 @@ impl Tool for UpdateMemoryTool {
 /// `forget(id)`: forgets an entry that may be recalled here.
 #[derive(Debug)]
 struct ForgetTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for ForgetTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for ForgetTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -200,15 +202,17 @@ impl Tool for ForgetTool {
 /// that may be recalled here, as the policy allows.
 #[derive(Debug)]
 struct ReclassifyMemoryTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for ReclassifyMemoryTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for ReclassifyMemoryTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,

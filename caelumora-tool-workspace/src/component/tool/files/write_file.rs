@@ -8,13 +8,14 @@ use super::{changing_alike, digest, of_file, path, unchanged, write, writing_fil
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
+use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
-use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -34,7 +35,7 @@ pub(super) const FILE_WRITE_PRESENTATION: ToolPresentation = ToolPresentation::n
 /// (`unchanged`) -, giving what it wrote as what the agent knows of the file now.
 #[derive(Debug)]
 pub(super) struct WriteFileTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl WriteFileTool {
@@ -58,12 +59,14 @@ impl WriteFileTool {
     }
 }
 
-#[async_trait]
-impl Tool for WriteFileTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for WriteFileTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for WriteFileTool {
     /// What a call writes: the file it names (issue 667).
     fn accesses(&self, params: &Value) -> Accesses {
         writing_files(params, &["path"])

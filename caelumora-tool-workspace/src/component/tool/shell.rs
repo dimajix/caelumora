@@ -13,15 +13,16 @@ use crate::component::WorkspaceParams;
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
 };
 use caelumora_domain::approval::ToolMatcher;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::ToolDescription;
 use caelumora_domain::workspace::Workspace;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use serde::Deserialize;
@@ -143,7 +144,7 @@ pub(super) fn tools(
 /// The calls like one of the shell tool `tool` with `params`, as its parameters tell
 /// (`ToolMatcher::proposed`): for a command, those beginning with its first words, however long a
 /// call waits for it.
-fn followed_alike(tool: &ToolDescription, params: &Value) -> ToolMatcher {
+fn followed_alike(tool: &OperationDescription, params: &Value) -> ToolMatcher {
     let mut matcher = ToolMatcher::proposed(tool, params);
     matcher.arguments.remove("wait_secs");
     matcher
@@ -164,17 +165,19 @@ fn standing(
 /// then is handed back with its id, and killed if the call is dropped while it waits.
 #[derive(Debug)]
 struct RunCommandTool {
-    description: ToolDescription,
+    description: OperationDescription,
     params: Arc<WorkspaceParams>,
     prompts: PromptTexts,
 }
 
-#[async_trait]
-impl Tool for RunCommandTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for RunCommandTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for RunCommandTool {
     async fn execute(
         &self,
         params: &Value,
@@ -207,17 +210,19 @@ impl Tool for RunCommandTool {
 /// `command_output`: follows a process handed back as running further.
 #[derive(Debug)]
 struct CommandOutputTool {
-    description: ToolDescription,
+    description: OperationDescription,
     params: Arc<WorkspaceParams>,
     prompts: PromptTexts,
 }
 
-#[async_trait]
-impl Tool for CommandOutputTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for CommandOutputTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for CommandOutputTool {
     async fn execute(
         &self,
         params: &Value,
@@ -242,17 +247,19 @@ impl Tool for CommandOutputTool {
 /// `kill_command`: ends a process handed back as running.
 #[derive(Debug)]
 struct KillCommandTool {
-    description: ToolDescription,
+    description: OperationDescription,
     params: Arc<WorkspaceParams>,
     prompts: PromptTexts,
 }
 
-#[async_trait]
-impl Tool for KillCommandTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for KillCommandTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for KillCommandTool {
     async fn execute(
         &self,
         params: &Value,
@@ -438,7 +445,9 @@ mod tests {
             .tools()
             .iter()
             .map(|t| t.description())
-            .filter(|t| [RUN_COMMAND, COMMAND_OUTPUT, KILL_COMMAND].contains(&t.name.as_str()))
+            .filter(
+                |t| [RUN_COMMAND, COMMAND_OUTPUT, KILL_COMMAND].contains(&t.tool_name().as_str())
+            )
             .all(|t| t.presentation == SHELL_PRESENTATION));
 
         let matcher = tool_named(&tool, RUN_COMMAND)

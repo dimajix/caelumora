@@ -313,7 +313,7 @@ plugin or a library depends on:
     hold (issue 310) - where that is not the endpoint's, as an A2A agent's card may name another,
     for that URL -; and its parameters name the endpoint they reach (`Params::endpoints`), so that
     the credential is asked where its configuration is written and built.
-*   **The domain's types** of what it handles: `ToolDescription`, `RemoteEndpoint`,
+*   **The domain's types** of what it handles: `OperationDescription`, `RemoteEndpoint`,
     `Classification`, ...
 
 What a plugin needs beyond that is made visible when a plugin needs it, as part of the kernel's API,

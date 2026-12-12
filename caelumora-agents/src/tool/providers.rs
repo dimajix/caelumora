@@ -6,7 +6,8 @@
 use crate::situation::Situation;
 use crate::tool::{Tool, ToolProvider};
 use caelumora_api::component::{ComponentError, ComponentImpl, ComponentResult};
-use caelumora_domain::tool::{ToolDescription, ToolSet};
+use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::tool::ToolSet;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -31,24 +32,24 @@ impl ToolProviders {
         let mut seen: Vec<(String, String)> = Vec::new();
         for provider in &providers {
             for tool in provider.tools() {
-                let name = &tool.description().name;
-                if let Some((_, component)) = seen.iter().find(|(seen, _)| seen == name) {
+                let name = tool.description().tool_name();
+                if let Some((_, component)) = seen.iter().find(|(seen, _)| *seen == name) {
                     return Err(ComponentError::InvalidConfig(format!(
                         "tool '{}' is provided by both component '{}' and component '{}'",
                         name, component, provider.id
                     )));
                 }
-                seen.push((name.clone(), provider.id.clone()));
+                seen.push((name, provider.id.clone()));
             }
         }
         Ok(Self { providers })
     }
 
-    /// The tool named `name`, as the providers' tools are now: of the provider configured first
-    /// that has one (issue 126), `None` if none has.
+    /// The tool a model calls `name` (`OperationDescription::tool_name`), as the providers' tools
+    /// are now: of the provider configured first that has one (issue 126), `None` if none has.
     pub(super) fn find(&self, name: &str) -> Option<Arc<dyn Tool>> {
         self.providers.iter().find_map(|provider| {
-            provider.tools().into_iter().find(|t| t.description().name == name)
+            provider.tools().into_iter().find(|t| t.description().is_tool_named(name))
         })
     }
 
@@ -62,7 +63,7 @@ impl ToolProviders {
     pub(super) async fn tool_sets(&self, situation: &Situation<'_>) -> Vec<ToolSet> {
         let mut sets: Vec<ToolSet> = Vec::with_capacity(self.providers.len());
         for provider in &self.providers {
-            let (mut tools, unavailable): (Vec<ToolDescription>, _) =
+            let (mut tools, unavailable): (Vec<OperationDescription>, _) =
                 match provider.offered(situation).await {
                     Ok(tools) => (tools.iter().map(|t| t.description().clone()).collect(), None),
                     Err(why) => (Vec::new(), Some(why)),
@@ -70,7 +71,8 @@ impl ToolProviders {
             tools.retain(|tool| {
                 match sets.iter().find(|set| set.tools.iter().any(|t| t.name == tool.name)) {
                     Some(set) => {
-                        warn!("Tool '{}' of component '{}' is not offered: component '{}' offers a tool of that name", tool.name, provider.id, set.name);
+                        let name = tool.tool_name();
+                        warn!("Tool '{name}' of component '{}' is not offered: component '{}' offers a tool of that name", provider.id, set.name);
                         false
                     }
                     None => true,
@@ -92,6 +94,7 @@ mod tests {
     use crate::tool::{FixedTools, ToolOutput, ToolResult};
     use crate::turn::{Turn, TurnUnderWay};
     use async_trait::async_trait;
+    use caelumora_api::operation::Operation;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
@@ -103,19 +106,25 @@ mod tests {
     use std::sync::Mutex;
 
     /// The description of a tool named `name`, without parameters.
-    fn described(name: &str) -> ToolDescription {
-        ToolDescription { description: "desc".to_string(), ..make_tool_description(name) }
+    fn described(name: &str) -> OperationDescription {
+        OperationDescription {
+            instructions: Some("desc".to_string()),
+            ..make_tool_description(name)
+        }
     }
 
     /// A tool that answers "ok".
     #[derive(Debug)]
-    struct Answering(ToolDescription);
+    struct Answering(OperationDescription);
+
+    impl Operation for Answering {
+        fn description(&self) -> &OperationDescription {
+            &self.0
+        }
+    }
 
     #[async_trait]
     impl Tool for Answering {
-        fn description(&self) -> &ToolDescription {
-            &self.0
-        }
         async fn execute(
             &self,
             _params: &Value,
@@ -164,13 +173,16 @@ mod tests {
 
     /// A tool that asks a question and says what it was answered.
     #[derive(Debug)]
-    struct Asking(ToolDescription);
+    struct Asking(OperationDescription);
+
+    impl Operation for Asking {
+        fn description(&self) -> &OperationDescription {
+            &self.0
+        }
+    }
 
     #[async_trait]
     impl Tool for Asking {
-        fn description(&self) -> &ToolDescription {
-            &self.0
-        }
         async fn execute(
             &self,
             _params: &Value,
@@ -257,7 +269,7 @@ mod tests {
                 (
                     set.name,
                     set.description,
-                    set.tools.into_iter().map(|t| t.name).collect::<Vec<_>>(),
+                    set.tools.into_iter().map(|t| t.tool_name()).collect::<Vec<_>>(),
                     set.unavailable,
                 )
             })
@@ -277,8 +289,10 @@ mod tests {
             "changing tools".to_string()
         }
         fn tools(&self) -> Vec<Arc<dyn Tool>> {
-            let described =
-                |name| ToolDescription { description: "changing".to_string(), ..described(name) };
+            let described = |name| OperationDescription {
+                instructions: Some("changing".to_string()),
+                ..described(name)
+            };
             self.0
                 .lock()
                 .unwrap()
@@ -288,6 +302,9 @@ mod tests {
         }
     }
 
+    /// A tool discovered after the providers were checked - a remote side's, named by its component
+    /// and its remote name as a built-in tool is (issue 645: a component `test` offering `tool`) -
+    /// is not offered, and a call of the name reaches the provider configured first.
     #[tokio::test]
     async fn a_tool_whose_name_another_provider_took_since_is_not_offered_nor_found() {
         let changing = Arc::new(Changing(Mutex::new(vec!["other_tool"])));
@@ -308,7 +325,7 @@ mod tests {
             .tool_sets(&turn.situation())
             .await
             .into_iter()
-            .map(|set| (set.name, set.tools.into_iter().map(|t| t.name).collect::<Vec<_>>()))
+            .map(|set| (set.name, set.tools.into_iter().map(|t| t.tool_name()).collect::<Vec<_>>()))
             .collect();
         assert_eq!(
             offered,
@@ -319,7 +336,7 @@ mod tests {
             "the first keeps the name, as a call of it reaches the first"
         );
         let found = providers.find("test_tool").unwrap();
-        assert_eq!(found.description().description, "desc", "the first's");
+        assert_eq!(found.description().told_a_model(), "desc", "the first's");
     }
 
     #[test]

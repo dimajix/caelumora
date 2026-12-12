@@ -787,7 +787,7 @@ Whoever takes part may ask an agent to answer again instead of one of its messag
 answer and nothing else, since a new answer cannot be placed above what answered the old one without
 forking - or instead of its answer still under way, or anew after its last turn, given up because
 it failed, the channel was lowered or it reached the limit of its model calls, while nothing
-followed it. It is a request to the agent, not an operation of the channel: `RetryRequested`,
+followed it. It is a request to the agent, not an act of the channel: `RetryRequested`,
 naming a message or a turn.
 
 *   **A user** asks through their actor, which refuses at once, without an event, only a message
@@ -1406,8 +1406,8 @@ An **actor** is anything that sends and receives events in a channel.
     delegate's actor have none. `stop`, `end` and the control methods of `Turns` are synchronous,
     because they come from other tasks and must take effect at once. The trait is
     public, so that a kind of agent can be built in a crate of its own (issue 370); only the channel
-    controls its actors, after the operation that does it checked its permission - a rule for linked
-    code, not a boundary (see [SECURITY.md](SECURITY.md#operations-that-check-themselves)). What an
+    controls its actors, after the act that does it checked its permission - a rule for linked
+    code, not a boundary (see [SECURITY.md](SECURITY.md#acts-that-check-themselves)). What an
     agent's model saw is read through the views, not asked of its actor (see
     [AGENT-TURN.md](AGENT-TURN.md#asking-what-an-agent-saw)).
 *   **Actors reach each other through the channel alone** (issue 567): what one has for another
@@ -1481,7 +1481,7 @@ An **actor** is anything that sends and receives events in a channel.
     It carries no `SecurityContext`: in whose name it is checked the channel builds itself as it
     admits it, from the sender it names - the sender's context as the channel knows it then, with
     the initiator the event names (issue 516, see
-    [SECURITY.md](SECURITY.md#operations-that-check-themselves)) -, so a client is shown an envelope
+    [SECURITY.md](SECURITY.md#acts-that-check-themselves)) -, so a client is shown an envelope
     as it is. Every envelope the kernel sends is built through `Answering` (issue 352): the context
     of a request continued in the actor's name (`to`) - an agent's, an external agent's, the
     approver's -, an actor's own (`own`) - a user's -, or, for what the channel says itself, its

@@ -7,7 +7,7 @@
 
 use crate::component::{ComponentError, ComponentImpl, ComponentResult};
 use crate::operation::Operation;
-use caelumora_domain::command::CommandDescription;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::Refused;
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
@@ -53,7 +53,7 @@ pub type CommandResult<T> = Result<T, CommandError>;
 /// # Errors
 /// `CommandError::InvalidArguments` if the line gives arguments to a command that takes none,
 /// leaves out one it requires, or gives a value its parameter does not take.
-pub fn read_arguments(command: &CommandDescription, line: &str) -> CommandResult<Value> {
+pub fn read_arguments(command: &OperationDescription, line: &str) -> CommandResult<Value> {
     command.parameters.read_line(line).map_err(|e| CommandError::InvalidArguments {
         command: command.name.to_string(),
         reason: e.to_string(),
@@ -72,7 +72,7 @@ pub fn read_arguments(command: &CommandDescription, line: &str) -> CommandResult
 /// `CommandError::InvalidArguments` if they are not what `T` reads, which arguments read by the
 /// command's parameters always are.
 pub fn arguments<'a, T: Deserialize<'a>>(
-    command: &CommandDescription,
+    command: &OperationDescription,
     args: &'a Value,
 ) -> CommandResult<T> {
     T::deserialize(args).map_err(|e| CommandError::InvalidArguments {
@@ -113,7 +113,7 @@ impl<C: ?Sized + Operation> CommandSet<C> {
     /// # Errors
     /// `ComponentError::InvalidConfig` if a name or alias of them is no command name - one taken
     /// unchecked (`OperationName::fixed`) -, if two names of one of them begin one another, or if
-    /// two of them collide (`CommandDescription::collides_with`): that is a mistake in the
+    /// two of them collide (`OperationDescription::collides_with`): that is a mistake in the
     /// configuration, and resolving it by order or by the longer name would silently hide one.
     pub fn new(providers: Vec<ComponentImpl<dyn CommandProvider<C>>>) -> ComponentResult<Self> {
         Self::checked(
@@ -179,7 +179,7 @@ impl<C: ?Sized + Operation> CommandSet<C> {
     }
 
     /// The command `line` begins with - by its name or an alias - and the rest of the line, its
-    /// arguments (`CommandDescription::strip_from`); at most one, since none of the set collide.
+    /// arguments (`OperationDescription::strip_from`); at most one, since none of the set collide.
     pub fn find<'a>(&self, line: &'a str) -> Option<(&Arc<C>, &'a str)> {
         self.commands.iter().find_map(|c| c.description().strip_from(line).map(|args| (c, args)))
     }
@@ -190,16 +190,16 @@ impl<C: ?Sized + Operation> CommandSet<C> {
         self.commands.iter().find(|c| c.description().name.as_str() == name)
     }
 
-    /// The command of the set that `command` collides with (`CommandDescription::collides_with`),
+    /// The command of the set that `command` collides with (`OperationDescription::collides_with`),
     /// if any.
-    pub fn colliding(&self, command: &CommandDescription) -> Option<&CommandDescription> {
+    pub fn colliding(&self, command: &OperationDescription) -> Option<&OperationDescription> {
         self.commands.iter().map(|c| c.description()).find(|c| c.collides_with(command))
     }
 
     /// The descriptions of the commands, sorted by name: the order components are built in follows
     /// their dependencies, not the configuration, so it is no order to show.
-    pub fn descriptions(&self) -> Vec<CommandDescription> {
-        let mut commands: Vec<CommandDescription> =
+    pub fn descriptions(&self) -> Vec<OperationDescription> {
+        let mut commands: Vec<OperationDescription> =
             self.commands.iter().map(|c| c.description().clone()).collect();
         commands.sort_by(|l, r| l.name.cmp(&r.name));
         commands
@@ -215,10 +215,10 @@ mod tests {
 
     /// A command of the tests, which does nothing but describe itself.
     #[derive(Debug)]
-    struct Described(CommandDescription);
+    struct Described(OperationDescription);
 
     impl Operation for Described {
-        fn description(&self) -> &CommandDescription {
+        fn description(&self) -> &OperationDescription {
             &self.0
         }
     }
@@ -233,19 +233,16 @@ mod tests {
         }
     }
 
-    fn command(name: &'static str, aliases: &[&'static str]) -> CommandDescription {
-        CommandDescription {
-            name: OperationName::fixed(name),
+    fn command(name: &'static str, aliases: &[&'static str]) -> OperationDescription {
+        OperationDescription {
             aliases: aliases.iter().map(|alias| OperationName::fixed(alias)).collect(),
-            description: String::new(),
-            parameters: Parameters::default(),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(name))
         }
     }
 
     fn provider(
         id: &str,
-        commands: Vec<CommandDescription>,
+        commands: Vec<OperationDescription>,
     ) -> ComponentImpl<dyn CommandProvider<dyn Operation>> {
         let commands =
             commands.into_iter().map(|c| Arc::new(Described(c)) as Arc<dyn Operation>).collect();
@@ -278,7 +275,7 @@ mod tests {
             ),
             "refused"
         );
-        let add = CommandDescription {
+        let add = OperationDescription {
             parameters: Parameters::new([Parameter::required("name")]),
             ..command("participant add", &[])
         };
@@ -291,7 +288,7 @@ mod tests {
             ),
             "required"
         );
-        let wakeup = CommandDescription {
+        let wakeup = OperationDescription {
             parameters: Parameters::new([Parameter::optional("agent")]),
             ..command("agent wakeup", &[])
         };
@@ -361,7 +358,7 @@ mod tests {
     /// where they came from.
     #[test]
     fn commands_of_no_component_are_checked_alike() {
-        let of = |commands: Vec<CommandDescription>| {
+        let of = |commands: Vec<OperationDescription>| {
             let commands = commands
                 .into_iter()
                 .map(|c| Arc::new(Described(c)) as Arc<dyn Operation>)

@@ -9,8 +9,8 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::Parameters;
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 
@@ -20,24 +20,22 @@ const MEMORY_COMMAND_NAME: &str = "memory";
 /// `/memory @agent`: shows the agent's owners what it recalls of its memory where it is carried
 /// out.
 #[derive(Debug)]
-pub(super) struct MemoryCommand(CommandDescription);
+pub(super) struct MemoryCommand(OperationDescription);
 
 impl MemoryCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(MEMORY_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Shows what the agent recalls of its memory here: what it remembered in this and other channels and sessions, as far as it may be told here.".to_string(),
-            parameters: Parameters::default(),
+        Self(OperationDescription {
+            summary: Some("Shows what the agent recalls of its memory here: what it remembered in this and other channels and sessions, as far as it may be told here.".to_string()),
             // Its memory is its owner's (issue 518), as what it saw.
             owners_only: true,
+            ..OperationDescription::new(OperationName::fixed(MEMORY_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for MemoryCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

@@ -8,12 +8,13 @@ use super::{of_file, path, reading_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_api::workspace::files::FileEntry;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
+use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
-use caelumora_domain::tool::{Accesses, ToolDescription};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -39,7 +40,7 @@ pub(super) const FILE_LIST_PRESENTATION: ToolPresentation = ToolPresentation::ne
 /// `list_files`: what a directory of the workspace holds.
 #[derive(Debug)]
 pub(super) struct ListFilesTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl ListFilesTool {
@@ -62,12 +63,14 @@ impl ListFilesTool {
     }
 }
 
-#[async_trait]
-impl Tool for ListFilesTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for ListFilesTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for ListFilesTool {
     /// What a call reads: the directory it names, and all under it (issue 667).
     fn accesses(&self, params: &Value) -> Accesses {
         reading_files(params, "path", true)

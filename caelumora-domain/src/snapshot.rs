@@ -4,7 +4,7 @@
 //!
 //! A snapshot answers the access questions that decide what to show or
 //! offer - may the viewer change the channel, read an agent's context - at
-//! the time it is taken. It is data for listing and offering: an operation
+//! the time it is taken. It is data for listing and offering: an act
 //! still checks its own permission when it acts, never by a snapshot.
 //!
 //! How much a snapshot holds is the caller's choice (`Detail`): what a
@@ -19,11 +19,11 @@ use crate::actor::{ActorId, ActorState};
 use crate::agent::{AgentId, PersonalityId, PersonalityKind};
 use crate::approval::ApprovalRule;
 use crate::channel::{ChannelId, Opening, ThreadId};
-use crate::command::CommandDescription;
 use crate::confidentiality::Classification;
 use crate::group::GroupId;
 use crate::inquiry::Inquiry;
 use crate::message::{MessageId, TokenUsage};
+use crate::operation::OperationDescription;
 use crate::privacy::PrivacyConfig;
 use crate::project::ProjectId;
 use crate::removal::Removal;
@@ -268,7 +268,7 @@ pub struct ChannelParticipantSnapshot {
     /// see (issue 269), read from the running channel - for completion and
     /// `/help`. Empty for any other participant, and in a channel that does not
     /// run, where nothing could carry them out.
-    pub commands: Vec<CommandDescription>,
+    pub commands: Vec<OperationDescription>,
     /// What an agent participant's model calls in the channel used (issue 209),
     /// with `Detail::USAGE`; `None` also for a participant whose calls report
     /// no tokens (an external agent, a user), before its first call, and if

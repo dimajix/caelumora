@@ -8,8 +8,9 @@ person, is in [APPROVALS.md](APPROVALS.md); how components are built in
 [COMPONENTS.md](COMPONENTS.md); how far a tool call may travel in
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md).
 
-Every tool is an object of its own, a `Tool` (issue 584): it holds its `ToolDescription`, carries
-out a call (`execute`), and says what a call does in words for a person (`describe`), which calls
+Every tool is an object of its own, a `Tool` (issue 584): an operation a model invokes, which holds
+its description (`Operation`, see [below](#one-description-of-an-operation)), carries out a call
+(`execute`), and says what a call does in words for a person (`describe`), which calls
 are like a given one (`matcher`, for a rule derived from it), what a call asks a person before it
 runs (`questions`), and what a call reads and writes (`accesses`). A component gives an agent tools
 through the facet `ToolProvider`, which hands out its tools as objects and answers for them as a
@@ -49,15 +50,44 @@ and a frontend shows it with the call as its presentation allows (the web UI's, 
 call is shown by them; nor has a call answered before it was described. Made of the arguments, it
 is withheld with them (`ToolCall::withhold_arguments`).
 
-A `ToolDescription` declares a tool's name, description and parameters, whether it requires
-approval, its visibility, optionally the classification of its results, and its presentation: how
-frontends show its calls, so that they need not recognise a tool by its name. The presentation is
+A tool's description declares its name, its texts and parameters, whether it requires approval, its
+visibility, optionally the classification of its results, and its presentation: how frontends show
+its calls, so that they need not recognise a tool by its name. The presentation is
 display only - what a call does, and whether it waits for anyone, does not depend on it. A call's
 result carries it too (`ToolCallResult::presentation`, issue 586), stamped from the call as its
 visibility is, so that a frontend shows a result it has not joined to its call, as the terminal's
 line-wise view does. A call is shown by its own presentation until its result comes, and then by
 the result's - so far no tool gives its result another.
 Approval and classification are decided per tool by its provider, not by the personality.
+
+### One description of an operation
+
+A tool and a command are the two surfaces of one concept, an *operation* (issue
+[645](../issues/645-tools-and-commands-are-described-twice.md)): a model invokes it as a tool, a
+person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by an
+`OperationDescription`, which every operation holds and gives
+(`caelumora_api::operation::Operation`, the trait `Tool` and the commands' kinds derive from):
+
+*   **One name**, its words from its group to itself (`OperationName`) - as a person types it, its
+    short forms beside it (`aliases`). A model is offered the words joined by `_`
+    (`OperationDescription::tool_name`), and a call names its tool so; since no word holds `_`, one
+    name gives one tool name. A tool named in code is read into words by its tool name
+    (`OperationName::of_tool_name`): `load_skill` is `load skill`, so that a model is offered it as
+    it was; a word begins too where the case changes (`createIssue` is `create issue`). A tool a
+    remote side names - an MCP server's, an OpenAPI server's - is named by its component's id, read
+    into one word, and its remote name read so (`OperationName::of_remote_tool`): a model is
+    offered `tracker_create_issue` for the MCP tool `createIssue` of the component `tracker`, and
+    `tracker-api_get` for `get` of `tracker_api`.
+*   **Two texts**: a `summary`, one sentence for a person - `/help`, completion, the web UI -, and
+    `instructions` for a model, from the prompt catalogue in the variant of the agent's model, or as
+    a remote side describes its tool. A command has a summary, a tool instructions; each surface is
+    told the other's where its own is missing (`told_a_person`, `told_a_model`).
+*   **Its parameters** in their order (`Parameters`), offered to a model as one object and read from
+    a person's line by the same description (below, and
+    [COMMANDS.md](COMMANDS.md#commands-are-components)).
+*   **How its calls are treated**: whether they need approval, who sees them, how their results are
+    classified and shown, what they read and write - a tool's -, and whether it is for an agent's
+    owners alone - an agent's command's.
 
 What a tool, its parameters and its tool set say to the model are texts of the prompt catalogue
 (issue 57, see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), kept apart from the tool's
@@ -151,13 +181,13 @@ withholds what may not flow into the channel and marks what only the owner sees.
 667), kept with the call (`ToolCallState::accesses`): `Accesses`, either nothing known, or each
 resource it reads or writes (`Access`: an `AccessMode` and a `ResourcePattern`, a name in the form
 of a URI with placeholders - `workspace://src/**`, `notes://**`, `turn://plan` -, `*` for one
-segment of its path and `**` for any number). By default it is what the tool's description
-declares (`ToolDescription::accesses`), nothing known unless it says otherwise; a tool that knows
-more of a call - the file it writes - says better. Two calls conflict where one writes what both
-name, decided conservatively - a placeholder may name anything -, and a call of which nothing is
-known conflicts with every call. The calls of one answer run at once where they do not conflict:
-none before an earlier one it conflicts with has ended (`ToolStep::to_run`). A scheme is named
-after the kind of entity whose resources it names, where there is one.
+segment of its path and `**` for any number). By default it is what the tool's description declares
+(`OperationDescription::accesses`), nothing known unless it says otherwise; a tool that knows more
+of a call - the file it writes - says better. Two calls conflict where one writes what both name,
+decided conservatively - a placeholder may name anything -, and a call of which nothing is known
+conflicts with every call. The calls of one answer run at once where they do not conflict: none
+before an earlier one it conflicts with has ended (`ToolStep::to_run`). A scheme is named after the
+kind of entity whose resources it names, where there is one.
 
 What the tools say they touch:
 
@@ -311,8 +341,15 @@ does not depend on it; `caelumora-app` and `caelumora-tui` list the library, and
 the kind as before. What such a component kind may use of the kernel is said in
 [PLUGINS.md](PLUGINS.md#what-a-component-kind-outside-the-kernel-may-use).
 
-*   **Several servers.** Each server is an instance of its own; its tools are named
-    `{component_id}__{remote_tool_name}`, so that servers cannot collide.
+*   **Several servers.** Each server is an instance of its own; its tools are named after the
+    component, read into one word, and the remote name, read into words (issue 645,
+    [above](#one-description-of-an-operation)) - offered to a model as
+    `{component_id}_{remote_tool_name}` in lower case, the words of the name joined by `_`, those of
+    the id by `-` -, so that two servers' tools do not share a name. Of two tools of one server
+    read into one name, the second is left out as it is discovered, with a warning in the log. A
+    tool named as another component's - a built-in one: a component `read` whose server offers
+    `file` gives `read_file` - is found where a call names it by the component configured first,
+    and the other's is not offered, with a warning (`ToolProviders::find`).
 *   **Discovery.** The tools are discovered when they are first offered, in the name of whoever
     acts there, never while the component is built (issue 126) - a component keeps no security
     context for later. They are discovered again once what was discovered is older than the
@@ -365,10 +402,10 @@ a server described by an OpenAPI 3.x document as tools, chosen one by one:
 ```
 
 It is an `mcp_server` of another protocol, and alike where the protocols do not differ: one server
-per component, its tools named `{component_id}__{operationId}`, discovered as an MCP server's are -
-a `DiscoveredTools` over the server -, its parameters those of an `mcp_server` with their defaults,
-its results kept beside a preview above `keep_whole_above_bytes` as an MCP server's (JSON without
-one), and its credential resolved for the URL of each request.
+per component, its tools named `{component_id}_{operationId}` and discovered as an MCP server's
+are - a `DiscoveredTools` over the server -, its parameters those of an `mcp_server`
+with their defaults, its results kept beside a preview above `keep_whole_above_bytes` as an MCP
+server's (JSON without one), and its credential resolved for the URL of each request.
 
 *   **The document.** `spec_path`, below the endpoint (`openapi.json` unless written), read with
     the endpoint's credential and again after `refresh_secs`; or `spec_file`, a file relative to the

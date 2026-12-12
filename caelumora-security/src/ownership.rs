@@ -334,9 +334,8 @@ mod tests {
     };
     use caelumora_domain::agent::{Agent, AgentId};
     use caelumora_domain::channel::{Channel, ChannelId};
-    use caelumora_domain::command::CommandDescription;
     use caelumora_domain::group::{Group, GroupId};
-    use caelumora_domain::operation::Parameters;
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Subject;
@@ -508,12 +507,9 @@ mod tests {
         assert!(allows(alice, approve(&hers)).await, "the agent's owner approves its calls");
         assert!(allows(bob, approve(&hers)).await, "and so do its readers");
         assert!(!allows(carol, approve(&hers)).await, "nobody else");
-        let command = |owners_only| CommandDescription {
-            name: OperationName::fixed("x"),
-            aliases: Vec::new(),
-            description: String::new(),
-            parameters: Parameters::default(),
+        let command = |owners_only| OperationDescription {
             owners_only,
+            ..OperationDescription::new(OperationName::fixed("x"))
         };
         let (for_everyone, owners) = (command(false), command(true));
         let run =

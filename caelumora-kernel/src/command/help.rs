@@ -7,8 +7,8 @@ use caelumora_api::command::{arguments, CommandError, CommandProvider, CommandRe
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{self, help_topic, CommandDescription, CommandOutput, HELP_KIND};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::{self, help_topic, CommandOutput, HELP_KIND};
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -20,20 +20,19 @@ pub const HELP_COMMAND_NAME: &str = "help";
 /// (issue 560) -, or describes one, found by its name or a short form. The answer is for the user
 /// alone.
 #[derive(Debug)]
-pub struct HelpCommand(CommandDescription);
+pub struct HelpCommand(OperationDescription);
 
 impl HelpCommand {
     /// The command, as `/help` tells it.
     pub fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(HELP_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Lists the commands you can use, those of a group, or describes one."
-                .to_string(),
+        Self(OperationDescription {
+            summary: Some(
+                "Lists the commands you can use, those of a group, or describes one.".to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::optional("topic").of_kind(ParameterKind::Command)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(HELP_COMMAND_NAME))
         })
     }
 }
@@ -45,7 +44,7 @@ impl Default for HelpCommand {
 }
 
 impl Operation for HelpCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -61,7 +60,7 @@ pub struct HelpArguments<'a> {
 
 /// The commands the agents of the channel carry out that the issuer may see (issue 269), by name,
 /// each with the handles of the agents that do (`command::agents_commands`).
-async fn agents_commands(context: &CommandContext<'_>) -> Vec<(CommandDescription, Vec<String>)> {
+async fn agents_commands(context: &CommandContext<'_>) -> Vec<(OperationDescription, Vec<String>)> {
     let agents = context.channel.agent_commands(&context.issuer.security_context()).await;
     command::agents_commands(agents.into_iter().filter_map(|(agent, commands)| {
         agent.handle.map(|handle| (format!("@{handle}"), commands))
@@ -100,8 +99,8 @@ impl ChannelCommand for HelpCommand {
 
         // All of them, or those of the group asked for: whose name begins with it.
         let in_group =
-            |command: &CommandDescription| topic.as_ref().is_none_or(|g| g.begins(&command.name));
-        let listed: Vec<&CommandDescription> = visible.iter().filter(|c| in_group(c)).collect();
+            |command: &OperationDescription| topic.as_ref().is_none_or(|g| g.begins(&command.name));
+        let listed: Vec<&OperationDescription> = visible.iter().filter(|c| in_group(c)).collect();
         let of_agents: Vec<_> = of_agents.iter().filter(|(c, _)| in_group(c)).collect();
         if listed.is_empty() && of_agents.is_empty() {
             return Err(unknown());

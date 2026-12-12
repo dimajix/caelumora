@@ -14,8 +14,8 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::Participant;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::CommandDescription;
 use caelumora_domain::mention::MentionDirectory;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::value::name::{named, Name};
@@ -359,7 +359,7 @@ impl ChannelLoop {
     pub(crate) async fn agent_commands(
         &self,
         issuer: &SecurityContext,
-    ) -> Vec<(ChannelParticipant, Vec<CommandDescription>)> {
+    ) -> Vec<(ChannelParticipant, Vec<OperationDescription>)> {
         let mut found = Vec::new();
         for participant in self.participants().into_iter().filter(|m| m.id.as_agent_id().is_some())
         {
@@ -380,7 +380,7 @@ impl ChannelLoop {
         &self,
         agent: ActorId,
         issuer: &SecurityContext,
-    ) -> Vec<CommandDescription> {
+    ) -> Vec<OperationDescription> {
         let Some((commands, attributes)) = self.commands_held(agent).await else {
             return Vec::new();
         };
@@ -405,7 +405,7 @@ impl ChannelLoop {
     pub(super) async fn commands_held(
         &self,
         agent: ActorId,
-    ) -> Option<(Vec<CommandDescription>, SecurityAttributes)> {
+    ) -> Option<(Vec<OperationDescription>, SecurityAttributes)> {
         let actor = self.agent_actor(agent)?;
         let system = SecurityContext::system();
         let agent_id = agent.as_agent_id()?;

@@ -14,12 +14,13 @@ use axum::{extract::State, http::StatusCode};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{moderation_components, ChannelId, ThreadId, ThreadOrigin};
-use caelumora_domain::command::{CommandDescription, CommandVisibility};
+use caelumora_domain::command::CommandVisibility;
 use caelumora_domain::confidentiality::{Classification, LabelCauses};
 use caelumora_domain::context::{ContextItem, KnowledgeRef, KnowledgeSource};
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::inquiry::{InquiryId, InquiryReply};
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::query::Filter;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Detail;
@@ -796,7 +797,7 @@ pub(super) async fn list_commands(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,
     user: AuthenticatedUser,
-) -> Result<Json<Vec<CommandDescription>>, ApiError> {
+) -> Result<Json<Vec<OperationDescription>>, ApiError> {
     let (_, channel) = open_channel(&state, &user, session_id, channel_id).await?;
     let user_actor = user_actor_of(&channel, &user)?;
     Ok(Json(user_actor.visible_commands().await))

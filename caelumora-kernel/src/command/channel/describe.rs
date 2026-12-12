@@ -4,8 +4,8 @@ use crate::command::{ChannelCommand, CommandContext};
 use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandResult};
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -14,25 +14,23 @@ const DESCRIBE_COMMAND_NAME: &str = "channel describe";
 
 /// `/channel describe [channel]`: what a channel is and is for.
 #[derive(Debug)]
-pub(super) struct DescribeCommand(CommandDescription);
+pub(super) struct DescribeCommand(OperationDescription);
 
 impl DescribeCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(DESCRIBE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Describes this channel, or the one of this session named.".to_string(),
+        Self(OperationDescription {
+            summary: Some("Describes this channel, or the one of this session named.".to_string()),
             parameters: Parameters::new([
                 Parameter::optional("channel").of_kind(ParameterKind::Channel)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(DESCRIBE_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for DescribeCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

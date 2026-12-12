@@ -20,10 +20,11 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::tool::{ToolDescription, ToolSet};
+use caelumora_domain::tool::ToolSet;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::work::Work;
@@ -201,7 +202,7 @@ impl<'a> Situation<'a> {
 
     /// The tools of the sets the work began with (`tool_sets`): what its model is offered, and
     /// what its calls are labelled and put up for approval by (issue 137).
-    pub(crate) fn tools(&self) -> impl Iterator<Item = &'a ToolDescription> + 'a {
+    pub(crate) fn tools(&self) -> impl Iterator<Item = &'a OperationDescription> + 'a {
         self.tool_sets.iter().flat_map(|set| &set.tools)
     }
 

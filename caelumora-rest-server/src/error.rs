@@ -575,7 +575,7 @@ impl From<CommandError> for ApiError {
 }
 
 impl From<Error> for ApiError {
-    /// What an operation that answers `anyhow` failed with: an invalid value wherever in the chain
+    /// What an act that answers `anyhow` failed with: an invalid value wherever in the chain
     /// it is; otherwise the outermost error of a type the kernel knows, as it answers itself;
     /// otherwise a name taken or a refusal wherever in the chain they are - also in an error of a
     /// type unknown here, such as a plugin's. A store's error passed on bare is one the kernel

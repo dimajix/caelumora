@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use caelumora_api::actor::Actor;
 use caelumora_api::command::CommandResult;
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::Parameters;
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 
@@ -14,23 +14,20 @@ const LIST_COMMAND_NAME: &str = "channel list";
 
 /// `/channel list`: the channels of the session.
 #[derive(Debug)]
-pub(super) struct ListCommand(CommandDescription);
+pub(super) struct ListCommand(OperationDescription);
 
 impl ListCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(LIST_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Lists the channels of this session you may read.".to_string(),
-            parameters: Parameters::default(),
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some("Lists the channels of this session you may read.".to_string()),
+            ..OperationDescription::new(OperationName::fixed(LIST_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for ListCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

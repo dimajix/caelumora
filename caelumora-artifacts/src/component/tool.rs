@@ -20,14 +20,16 @@ use caelumora_agents::tool::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
+use caelumora_api::operation::Operation;
 use caelumora_api::workspace::files::WorkspacePath;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
-use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -54,7 +56,7 @@ struct Publish {
 /// The tool `publish_artifact`.
 #[derive(Debug)]
 pub(super) struct PublishArtifactTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl PublishArtifactTool {
@@ -63,19 +65,15 @@ impl PublishArtifactTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
-        let tool = ToolDescription {
-            name: PUBLISH_ARTIFACT.to_string(),
-            description: String::new(),
+        let tool = OperationDescription {
             parameters: Parameters::new([
                 Parameter::required("path"),
                 Parameter::optional("name"),
                 Parameter::optional("description"),
             ]),
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation: ARTIFACT_PUBLISH_PRESENTATION,
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(PUBLISH_ARTIFACT))
         };
         Ok(Self { description: described(prompts, NAMESPACE, ARTIFACTS_KIND, tool, ())? })
     }
@@ -124,12 +122,14 @@ impl ToolProvider for ArtifactsComponent {
     }
 }
 
-#[async_trait]
-impl Tool for PublishArtifactTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for PublishArtifactTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for PublishArtifactTool {
     /// What the call does, as an approver reads it and its channel shows it: which file is
     /// published as what.
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {

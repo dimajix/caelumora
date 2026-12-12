@@ -148,7 +148,7 @@ export interface ChannelParticipant {
    * written `/name @handle …`; absent if none, and in a channel that does
    * not run.
    */
-  commands?: CommandDescription[];
+  commands?: OperationDescription[];
   /** The threads of the channel it takes part in (issue 602); absent for a former participant. */
   threads?: string[];
   /**
@@ -1113,15 +1113,29 @@ export type ParameterKind =
   | 'session'
   | 'template';
 
-/** A user command, as `/help` and completion show it (issue 28). */
-export interface CommandDescription {
-  /** Its words, from its group to itself (issue 560). */
+/**
+ * An operation as it is offered (issue 645): to a person as a command - by its name and its short
+ * forms, as `/help` and completion show it (issue 28) -, to a model as a tool.
+ */
+export interface OperationDescription {
+  /** Its words, from its group to itself (issue 560); a model is offered them joined by `_`. */
   name: string;
-  /** The other names it is found by, its short forms (issue 560). */
+  /** The other names a line finds it by, its short forms (issue 560). */
   aliases?: string[];
-  description: string;
+  /** What it does in one sentence, for a person; absent for a tool, which says it to its model. */
+  summary?: string;
+  /** What a model is told of it; absent for a command no model is offered. */
+  instructions?: string;
   /** What it takes, in the order it takes them (issues 583, 645). */
   parameters?: Parameter[];
+  /** Whether a call of it needs a person's approval. */
+  requires_approval?: boolean;
+  /** Absent: its calls are shown to the channel. */
+  visibility?: ToolVisibility;
+  /** How its results are classified where they do not say; absent: as the channel. */
+  classification?: Classification;
+  /** How its calls are shown; absent: `default`. */
+  presentation?: ToolPresentation;
   /** Of an agent's command (issue 269): whether it is for the agent's owners alone. */
   owners_only?: boolean;
 }
@@ -1638,29 +1652,11 @@ export interface ToolSet {
   /** The component the tools come from; empty in a record made before tool sets. */
   name: string;
   description: string;
-  tools: ToolDescription[];
+  tools: OperationDescription[];
   /** Why the source gives no tools now; absent if it does. */
   unavailable?: string;
   /** Where the arguments of its calls go (issue 180); absent if they stay in the system. */
   destination?: Classification;
-}
-
-/**
- * A tool of an agent (issues 137, 194): what its model is told of it - name, description,
- * parameters - and what only the kernel acts on.
- */
-export interface ToolDescription {
-  name: string;
-  description: string;
-  /** What it takes, in their order (issue 645); the model is told them as one object. */
-  parameters: Parameter[];
-  requires_approval: boolean;
-  /** Absent: its calls are shown to the channel. */
-  visibility?: ToolVisibility;
-  /** How its results are classified where they do not say; absent: as the channel. */
-  classification?: Classification;
-  /** How its calls are shown; absent: `default`. */
-  presentation?: ToolPresentation;
 }
 
 /**

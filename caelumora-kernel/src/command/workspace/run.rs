@@ -10,8 +10,8 @@ use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, Shell, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
 };
 use caelumora_api::workspace::StorageResult;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
@@ -31,25 +31,25 @@ const FOLLOW_FOR: Duration = Duration::from_secs(30);
 /// `/workspace run <command>`: runs a shell command in the session's workspace, until it ends, and
 /// tells the channel - the agents too - as a call the issuer made, with its result.
 #[derive(Debug)]
-pub(super) struct RunCommand(CommandDescription);
+pub(super) struct RunCommand(OperationDescription);
 
 impl RunCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(RUN_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Runs a shell command in the session's workspace until it ends, and puts \
+        Self(OperationDescription {
+            summary: Some(
+                "Runs a shell command in the session's workspace until it ends, and puts \
                           it with its output into the channel, for everyone in it."
-                .to_string(),
+                    .to_string(),
+            ),
             parameters: Parameters::new([Parameter::required("command")]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(RUN_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for RunCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

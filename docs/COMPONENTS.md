@@ -434,18 +434,18 @@ Components follow one convention:
     `FixedTools` (`calculator`, `web_fetch`), or, discovered of its remote side, as a
     `DiscoveredTools` over the remote side as its `ToolSource` (`mcp_server`, `openapi_server`).
 *   **Commands:** each command is a type of its own (issue 583), named after it with `Command`
-    (`CompactCommand`, `NotesCommand`), which holds its `CommandDescription`, made in its `new`,
+    (`CompactCommand`, `NotesCommand`), which holds its `OperationDescription`, made in its `new`,
     and what it needs to be carried out - the `…Component` it belongs to, a service
     (`Arc<AgentManager>`); its component contributes them as a list, made as it is built
     (`CommandProvider` for `Vec<Arc<C>>`).
 *   **Tools:** each tool is a type of its own (issue 584), named after it with `Tool`
-    (`WriteNoteTool`, `FetchPageTool`), which holds its `ToolDescription` and what it needs to be
-    carried out - its parameters, its texts, a client, the server it calls. The tools of a
+    (`WriteNoteTool`, `FetchPageTool`), which holds its `OperationDescription` and what it needs to
+    be carried out - its parameters, its texts, a client, the server it calls. The tools of a
     component are made together, as struct literals in the one function that makes them all
     (`tools`), where their descriptions share what builds them; a tool has a `new` only where that
     function lies in another module than the tool. Its component gives them as `FixedTools`, or,
-    discovered of its remote side, as a `DiscoveredTools`, or, where it decides which of them a
-    turn is offered, as a `ToolProvider` of its own that holds each with what it is offered by.
+    discovered of its remote side, as a `DiscoveredTools`, or, where it decides which of them a turn
+    is offered, as a `ToolProvider` of its own that holds each with what it is offered by.
 *   **Names:** every tool and command name is a constant (`CALCULATE_TOOL_NAME`).
 *   **Texts:** what a prompt part says is a text of the prompt catalogue, its key a constant
     (`TEXT`), rendered from the texts the component takes when it is made, in the variant of its

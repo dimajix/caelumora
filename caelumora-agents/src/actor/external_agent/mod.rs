@@ -49,11 +49,11 @@ use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, ActorState, Envelope};
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::context::{KnowledgeRef, PromptPart};
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::text::shortened;
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::type_map::TypeKey;
@@ -320,7 +320,7 @@ impl Actor for ExternalAgentActor {
         self.body.components()
     }
 
-    fn commands(&self) -> Vec<CommandDescription> {
+    fn commands(&self) -> Vec<OperationDescription> {
         self.body.commands()
     }
 

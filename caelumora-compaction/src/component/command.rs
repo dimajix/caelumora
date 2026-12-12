@@ -8,8 +8,8 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::Parameters;
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;
@@ -21,7 +21,7 @@ const COMPACT_COMMAND_NAME: &str = "compact";
 /// full.
 #[derive(Debug)]
 pub(super) struct CompactCommand {
-    description: CommandDescription,
+    description: OperationDescription,
     /// What compacts the context.
     compaction: Arc<CompactionComponent>,
 }
@@ -29,20 +29,18 @@ pub(super) struct CompactCommand {
 impl CompactCommand {
     /// The command, compacting with `compaction`.
     pub(super) fn new(compaction: Arc<CompactionComponent>) -> Self {
-        let description = CommandDescription {
-            name: OperationName::fixed(COMPACT_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Compacts the agent's context: the older part of its conversation is replaced by a shorter one, the newest is kept. What it saw before stays recorded.".to_string(),
-            parameters: Parameters::default(),
+        let description = OperationDescription {
+            summary: Some("Compacts the agent's context: the older part of its conversation is replaced by a shorter one, the newest is kept. What it saw before stays recorded.".to_string()),
             // Like approving its calls (issue 269): its owners'.
             owners_only: true,
+            ..OperationDescription::new(OperationName::fixed(COMPACT_COMMAND_NAME))
         };
         Self { description, compaction }
     }
 }
 
 impl Operation for CompactCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
 }

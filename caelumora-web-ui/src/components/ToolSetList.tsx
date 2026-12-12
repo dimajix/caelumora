@@ -4,12 +4,12 @@
 // specially, and, unfolded, its parameters. Shown for the tools a message
 // was offered (ContextPanel) and for those an agent has now (ToolsPanel).
 
-import type {ToolDescription, ToolSet} from '../types';
+import type {OperationDescription, ToolSet} from '../types';
 import {classificationLabel} from '../confidentiality';
 import {ownerOnly} from '../messages';
 
 /** What the kernel acts on of `tool`, as marks after its name. */
-function marksOf(tool: ToolDescription): string[] {
+function marksOf(tool: OperationDescription): string[] {
   const marks: string[] = [];
   if (tool.requires_approval) marks.push('needs approval');
   const owners = ownerOnly(tool.visibility);
@@ -40,7 +40,7 @@ export function ToolSetList({sets}: {sets: ToolSet[]}) {
                   {marksOf(tool).map(mark => (
                     <span key={mark} className="ml-1 px-1 rounded bg-gray-100 dark:bg-gray-800 text-[10px] text-gray-600 dark:text-gray-300">{mark}</span>
                   ))}
-                  <span className="text-gray-500 dark:text-gray-400"> - {tool.description}</span>
+                  <span className="text-gray-500 dark:text-gray-400"> - {tool.instructions ?? tool.summary}</span>
                 </summary>
                 <pre className="mt-1 whitespace-pre-wrap text-[11px] text-gray-600 dark:text-gray-300">
                   {JSON.stringify(tool.parameters, null, 2)}

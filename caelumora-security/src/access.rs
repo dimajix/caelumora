@@ -92,8 +92,8 @@ pub(super) async fn check_one_by_one<P: AccessPolicy + ?Sized>(
 /// verb's, and a plugin brings its verbs, not questions. What asks about more than one entity is
 /// named.
 ///
-/// Operations that check their permission as part of what they do (a
-/// channel's `cancel`, a store's `update_channel`) keep their check; a pure
+/// Acts that check their permission as part of what they do (a channel's
+/// `cancel`, a store's `update_channel`) keep their check; a pure
 /// question goes here, not onto the entity.
 ///
 /// What a client is shown or offered - may it change a channel, read an agent's context - comes
@@ -142,10 +142,10 @@ impl<P: AccessPolicy + ?Sized> AccessQuestions for P {
     }
 }
 
-/// The one way an operation checks its own permission (issue 95): asked as
-/// part of what it does, a refusal ends it with the operation's own error,
-/// and every refusal is logged alike - which action, for whom, at `debug!`:
-/// a refusal is detail of one operation, and some are routine, such as a
+/// The one way an act checks its own permission (issue 95): asked as part
+/// of what it does, a refusal ends it with the act's own error, and every
+/// refusal is logged alike - which action, for whom, at `debug!`: a refusal
+/// is detail of one act, and some are routine, such as a
 /// store answering "not found" for what its caller may not see. Pure
 /// questions, which only decide what to offer, show or filter, are
 /// `AccessQuestions`. By blanket implementation on every `AccessPolicy`,

@@ -10,10 +10,12 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_api::operation::Operation;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Accesses, ToolDescription, ToolVisibility};
+use caelumora_domain::tool::Accesses;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -31,15 +33,17 @@ pub const CALCULATE_TOOL_NAME: &str = "calculate";
 /// than 8 arguments to a function (`max`, `min`), more than 32 levels of nesting.
 #[derive(Debug)]
 struct CalculateTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for CalculateTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for CalculateTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -71,15 +75,10 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             prompts,
             NAMESPACE,
             CALCULATOR_KIND,
-            ToolDescription {
-                name: CALCULATE_TOOL_NAME.to_string(),
-                description: String::new(),
+            OperationDescription {
                 parameters: Parameters::new([Parameter::required("expression")]),
-                requires_approval: false,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
-                presentation: Default::default(),
                 accesses: Accesses::Declared(Vec::new()),
+                ..OperationDescription::new(OperationName::of_tool_name(CALCULATE_TOOL_NAME))
             },
             (),
         )?,

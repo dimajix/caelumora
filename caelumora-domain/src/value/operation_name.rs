@@ -1,7 +1,9 @@
 //! What an operation is called (issues 560, 645): `OperationName`, its words from its group to
-//! itself, by which a person types it as a command - a variant of the identifiers.
+//! itself, by which a person types it as a command and a model is offered it as a tool, joined by
+//! `_` - a variant of the identifiers.
 
 use super::ValueError;
+use std::mem;
 
 /// What an operation's name looks like, in the error for one that does not.
 const EXPECTED: &str = "words of lower case letters, digits and '-', separated by single spaces";
@@ -40,6 +42,37 @@ impl OperationName {
     /// (`caelumora_api::command::CommandSet::new`).
     pub fn fixed(text: &'static str) -> Self {
         Self(text.to_string())
+    }
+
+    /// The name a tool was offered a model by, read into words (issue 645): in lower case, every
+    /// run of characters other than ASCII letters, digits and `-` a space between two words, and a
+    /// word begun where a lower case letter or a digit is followed by a capital, or where of a run
+    /// of capitals the last begins a word in lower case - so that a name written in words joined by
+    /// `_`, as the built-in tools' are, is offered to a model as it was
+    /// (`OperationDescription::tool_name`): `load_skill` is `load skill`, `createIssue`
+    /// `create issue`, `getHTTPStatus` `get http status`. A name of which no word is left, which no
+    /// tool has, is the word `tool`.
+    pub fn of_tool_name(name: &str) -> Self {
+        Self::of_words(words_of(name))
+    }
+
+    /// The name of the tool `name` a remote side offers through the source `source` - an MCP or
+    /// OpenAPI server's component, by its id - (issue 645): the source read into one word, its
+    /// words joined by `-` (`tracker_api` is `tracker-api`), followed by the words of the tool's
+    /// name read as `of_tool_name` reads them - so that two sources, whose ids are unique, give
+    /// their tools names apart: `tracker-api api get` and `tracker api get`.
+    pub fn of_remote_tool(source: &str, name: &str) -> Self {
+        let source = words_of(source).join("-");
+        let words = (!source.is_empty()).then_some(source).into_iter().chain(words_of(name));
+        Self::of_words(words.collect())
+    }
+
+    /// The name of `words`, the word `tool` where there are none.
+    fn of_words(words: Vec<String>) -> Self {
+        match words.is_empty() {
+            true => Self("tool".to_string()),
+            false => Self(words.join(" ")),
+        }
     }
 
     /// The name as written.
@@ -86,6 +119,33 @@ impl OperationName {
 
 impl_value!([] OperationName, "operation name");
 
+/// The words of a name written for a program (`OperationName::of_tool_name`), in lower case.
+fn words_of(name: &str) -> Vec<String> {
+    let chars: Vec<char> = name.chars().collect();
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if !(c.is_ascii_alphanumeric() || c == '-') {
+            words.push(mem::take(&mut word));
+            continue;
+        }
+        let previous = i.checked_sub(1).map(|p| chars[p]);
+        let next = chars.get(i + 1);
+        let begins = c.is_ascii_uppercase()
+            && match previous {
+                Some(p) if p.is_ascii_lowercase() || p.is_ascii_digit() => true,
+                Some(p) if p.is_ascii_uppercase() => next.is_some_and(char::is_ascii_lowercase),
+                _ => false,
+            };
+        if begins {
+            words.push(mem::take(&mut word));
+        }
+        word.push(c.to_ascii_lowercase());
+    }
+    words.push(word);
+    words.into_iter().filter(|word| !word.is_empty()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +181,71 @@ mod tests {
         assert!(
             serde_json::from_value::<OperationName>(serde_json::json!("channel  list")).is_err()
         );
+    }
+
+    /// Issue 645: a tool's name is read into words, so that a name of words joined by `_` is
+    /// offered to a model as it was; any other is made one, split where its case changes.
+    #[test]
+    fn a_tool_s_name_is_read_into_words() {
+        let words = |name: &str| OperationName::of_tool_name(name).as_str().to_string();
+        assert_eq!(words("load_skill"), "load skill");
+        assert_eq!(words("tracker__create_issue"), "tracker create issue");
+        assert_eq!(words("tracker.createIssue"), "tracker create issue");
+        assert_eq!(words("getHTTPStatus"), "get http status");
+        assert_eq!(words("HTTPServer"), "http server");
+        assert_eq!(words("get2Things"), "get2 things");
+        assert_eq!(words("ALLCAPS"), "allcaps");
+        assert_eq!(words("my-api__get-v2"), "my-api get-v2");
+        assert_eq!(words("größe"), "gr e");
+        assert_eq!(words(" __ "), "tool");
+        for name in ["load_skill", "tracker__create_issue", "Fetch Page", "a.b", "getHTTPStatus"] {
+            let read = OperationName::of_tool_name(name);
+            assert_eq!(OperationName::new(read.as_str()).ok(), Some(read), "a name: {name}");
+        }
+    }
+
+    /// Issue 645: the built-in tools are offered to a model by the names they had.
+    #[test]
+    fn a_built_in_tool_keeps_its_name() {
+        for name in [
+            "load_skill",
+            "list_skills",
+            "create_skill",
+            "run_command",
+            "command_output",
+            "kill_command",
+            "read_file",
+            "replace_in_file",
+            "grep_files",
+            "publish_file",
+            "publish_artifact",
+            "start_subagent",
+            "fetch_page",
+            "search_web",
+            "generate_image",
+            "write_note",
+            "create_plan",
+            "ask_user",
+            "sleep",
+            "stop",
+        ] {
+            assert_eq!(OperationName::of_tool_name(name).as_str().replace(' ', "_"), name);
+        }
+    }
+
+    /// Issue 645: a remote side's tool is named by its source, read into one word, and its own
+    /// words, so that two sources do not give two tools one name.
+    #[test]
+    fn a_remote_tool_is_named_by_its_source_and_its_name() {
+        let name = |source: &str, tool: &str| {
+            OperationName::of_remote_tool(source, tool).as_str().to_string()
+        };
+        assert_eq!(name("tracker", "createIssue"), "tracker create issue");
+        assert_eq!(name("tracker_api", "get"), "tracker-api get");
+        assert_eq!(name("tracker", "api_get"), "tracker api get");
+        assert_eq!(name("trackerApi", "get"), "tracker-api get");
+        assert_eq!(name("tracker", "__"), "tracker");
+        assert_eq!(name("__", "get"), "get");
     }
 
     #[test]

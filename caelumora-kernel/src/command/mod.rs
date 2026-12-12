@@ -41,7 +41,8 @@ use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::SpanId;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandVisibility};
+use caelumora_domain::command::{CommandOutput, CommandVisibility};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
@@ -261,7 +262,10 @@ impl CommandExecutor {
 
     /// The command of the session's that `command` collides with, whoever may see it
     /// (`CommandSet::colliding`): an agent's command must not be hidden by one of the session.
-    pub(crate) fn colliding(&self, command: &CommandDescription) -> Option<&CommandDescription> {
+    pub(crate) fn colliding(
+        &self,
+        command: &OperationDescription,
+    ) -> Option<&OperationDescription> {
         self.commands.colliding(command)
     }
 
@@ -271,7 +275,7 @@ impl CommandExecutor {
         &self,
         issuer: &SecurityContext,
         channel: &SecurityAttributes,
-    ) -> Vec<CommandDescription> {
+    ) -> Vec<OperationDescription> {
         let mut visible = Vec::new();
         for command in self.commands.descriptions() {
             let show = ActionType::ShowCommand { command: &command, channel };
@@ -428,16 +432,15 @@ pub fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use caelumora_domain::component::ComponentFailPolicy;
-    use caelumora_domain::operation::Parameters;
     use caelumora_domain::value::operation_name::OperationName;
     use caelumora_security::AllowAllPolicy;
 
     /// A command of the tests, named as it is told, which answers nothing.
     #[derive(Debug)]
-    struct Named(CommandDescription);
+    struct Named(OperationDescription);
 
     impl Operation for Named {
-        fn description(&self) -> &CommandDescription {
+        fn description(&self) -> &OperationDescription {
             &self.0
         }
     }
@@ -457,13 +460,8 @@ mod tests {
         id: &str,
         command: &'static str,
     ) -> ComponentImpl<dyn CommandProvider<dyn ChannelCommand>> {
-        let named: Vec<Arc<dyn ChannelCommand>> = vec![Arc::new(Named(CommandDescription {
-            name: OperationName::fixed(command),
-            aliases: Vec::new(),
-            description: String::new(),
-            parameters: Parameters::default(),
-            owners_only: false,
-        }))];
+        let named: Vec<Arc<dyn ChannelCommand>> =
+            vec![Arc::new(Named(OperationDescription::new(OperationName::fixed(command))))];
         ComponentImpl {
             id: id.to_string(),
             fail_policy: ComponentFailPolicy::FailOpen,

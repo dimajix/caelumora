@@ -6,8 +6,7 @@ use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandResult};
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::CommandDescription;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -17,7 +16,7 @@ use serde_json::Value;
 /// but the answer.
 #[derive(Debug)]
 pub(super) struct ApprovalCommand {
-    description: CommandDescription,
+    description: OperationDescription,
     /// Whether it approves the call, rather than denies it.
     approved: bool,
 }
@@ -26,12 +25,11 @@ impl ApprovalCommand {
     /// `/approval approve`, as `/help` tells it.
     pub(super) fn approve() -> Self {
         Self {
-            description: CommandDescription {
-                name: OperationName::fixed("approval approve"),
+            description: OperationDescription {
                 aliases: vec![OperationName::fixed("approve")],
-                description: "Approves the call asked of you, or the one waiting for approval whose id begins so.".to_string(),
+                summary: Some("Approves the call asked of you, or the one waiting for approval whose id begins so.".to_string()),
                 parameters: Parameters::new([Parameter::optional("id")]),
-                owners_only: false,
+                ..OperationDescription::new(OperationName::fixed("approval approve"))
             },
             approved: true,
         }
@@ -40,12 +38,11 @@ impl ApprovalCommand {
     /// `/approval deny`, as `/help` tells it.
     pub(super) fn deny() -> Self {
         Self {
-            description: CommandDescription {
-                name: OperationName::fixed("approval deny"),
+            description: OperationDescription {
                 aliases: vec![OperationName::fixed("deny")],
-                description: "Denies the call asked of you, or the one waiting for approval whose id begins so.".to_string(),
+                summary: Some("Denies the call asked of you, or the one waiting for approval whose id begins so.".to_string()),
                 parameters: Parameters::new([Parameter::optional("id")]),
-                owners_only: false,
+                ..OperationDescription::new(OperationName::fixed("approval deny"))
             },
             approved: false,
         }
@@ -53,7 +50,7 @@ impl ApprovalCommand {
 }
 
 impl Operation for ApprovalCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
 }

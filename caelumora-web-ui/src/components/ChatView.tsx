@@ -37,7 +37,7 @@ import type {
   ChannelResponse,
   ChannelThread,
   ChannelSnapshot,
-  CommandDescription,
+  OperationDescription,
   Compartment,
   Envelope,
   HistoryPage,
@@ -316,7 +316,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
   // Whether the former participants of the channel are unfolded (issue 164).
   const [showFormer, setShowFormer] = useState(false);
   // The commands this user may run here, for `/` completion (issue 28).
-  const [commands, setCommands] = useState<CommandDescription[]>([]);
+  const [commands, setCommands] = useState<OperationDescription[]>([]);
   // Whether the dialog to add a participant is open (issue 46).
   const [isAddingParticipant, setIsAddingParticipant] = useState(false);
   // What is being reclassified (issue 133): the channel, or one message.

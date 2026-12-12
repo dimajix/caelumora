@@ -20,7 +20,7 @@ drawn in [CRATES.md](CRATES.md):
     configuration (`AppConfig`). It holds data and the rules over its values, but decides nothing
     in anyone's name and runs nothing.
 *   **`caelumora-security`** - who may do what, and what may flow where (issue 517): the
-    `SecurityContext` every operation is asked in, the actions asked about (`ActionType`), the
+    `SecurityContext` every act is asked in, the actions asked about (`ActionType`), the
     access policy (`AccessPolicy`, `OwnershipPolicy`), the policy of confidentiality
     (`ConfidentialityPolicy`, `ConfidentialityRules`) and of privacy (`PrivacyPolicy`), the
     `Policies` of a process as the configuration chooses them, and the `SecretManager`. It depends
@@ -424,7 +424,7 @@ a session to its channels, from a channel to its history and participants, from 
 to what it saw - its transcript, the context of each of its messages, the turns it gave up -; a
 plugin extends the views with what it keeps - a channel's notes, an agent's private notes. Each step
 asks its own access question, in the name of whoever reads; a node is data that was allowed to be
-reached and decides nothing, so an operation still checks its own permission. The views read what is
+reached and decides nothing, so an act still checks its own permission. The views read what is
 stored - through the running loop where there is one, a channel's state and a user's in a channel
 through their controller where one lives in the instance (`ControllerManager::read_channel_state`,
 `read_user_channel_state`), else from the store - so running and stopped sessions are read alike
@@ -746,7 +746,7 @@ authority - are entries of [PATTERNS.md](PATTERNS.md); the ones below need the o
 *   [CONFIDENTIALITY.md](CONFIDENTIALITY.md) - classifications, compartments and the flow rule, what
     only an owner sees, and what is still open.
 *   [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md) - the map of every permission check: which
-    operation asks what, in whose name, by which concept, and where it is asked again.
+    act asks what, in whose name, by which concept, and where it is asked again.
 *   [CONFIGURATION.md](CONFIGURATION.md) - the sections of the configuration file.
 *   [LLM-MODELS.md](LLM-MODELS.md) - which settings suit which language model.
 *   [CODING-GUIDELINES.md](CODING-GUIDELINES.md) - coding style, error handling, logging, tests.

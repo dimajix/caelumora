@@ -7,8 +7,8 @@ use crate::procedure::participant::LetGo;
 use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandResult};
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -17,27 +17,26 @@ const REMOVE_COMMAND_NAME: &str = "participant remove";
 
 /// `/participant remove <participant>`: takes someone out of the channel.
 #[derive(Debug)]
-pub(super) struct RemoveCommand(CommandDescription);
+pub(super) struct RemoveCommand(OperationDescription);
 
 impl RemoveCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(REMOVE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Removes the participant named from this channel; they stay in the session."
                     .to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::required("participant").of_kind(ParameterKind::Participant)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(REMOVE_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for RemoveCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

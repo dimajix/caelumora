@@ -16,13 +16,16 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
     Addressee, GivenAnswers, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
 };
-use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -39,7 +42,7 @@ pub const ASK_USER_TOOL_NAME: &str = "ask_user";
 /// The tool `ask_user`.
 #[derive(Debug)]
 struct AskUserTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 /// The tools of the component, their texts from `prompts`, told the limits of a call.
@@ -74,18 +77,13 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             prompts,
             NAMESPACE,
             ASK_USER_KIND,
-            ToolDescription {
-                name: ASK_USER_TOOL_NAME.to_string(),
-                description: String::new(),
+            OperationDescription {
                 parameters: Parameters::new([
                     Parameter::required("questions").taking(ValueSchema::array(question)),
                     Parameter::required("ask").taking(ValueSchema::array(ValueSchema::string())),
                 ]),
-                requires_approval: false,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
                 presentation: QUESTIONS_PRESENTATION,
-                accesses: Default::default(),
+                ..OperationDescription::new(OperationName::of_tool_name(ASK_USER_TOOL_NAME))
             },
             &limits,
         )?,
@@ -104,12 +102,14 @@ struct AskUser {
     ask: Vec<String>,
 }
 
-#[async_trait]
-impl Tool for AskUserTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for AskUserTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for AskUserTool {
     async fn execute(
         &self,
         _params: &Value,

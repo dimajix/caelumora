@@ -34,7 +34,7 @@ fn suggested(tool: &dyn Tool, call: &ToolCall) -> Option<ToolMatcher> {
 /// Whether `call` names a tool `turn` was offered (issue 180): a tool of a
 /// set withheld in the turn's channel, or of none, is not called by name.
 fn offered(call: &ToolCall, turn: &Turn<'_>) -> bool {
-    turn.situation().tools().any(|tool| tool.name == call.function_name)
+    turn.situation().tools().any(|tool| tool.is_tool_named(&call.function_name))
 }
 
 /// Runs an agent's tool calls with the tools of its components' providers (`ToolProviders`), and
@@ -158,7 +158,7 @@ impl ToolExecutor {
     /// The result for `call`, which failed with `error`: what went wrong and
     /// what to do next, classified as the channel.
     fn failed(&self, call: &ToolCall, error: ToolError, turn: &Turn<'_>) -> ToolCallResult {
-        let available: Vec<String> = turn.situation().tools().map(|t| t.name.clone()).collect();
+        let available: Vec<String> = turn.situation().tools().map(|t| t.tool_name()).collect();
         let (status, content) = error.to_result(&turn.situation().texts(), &available);
         ToolCallResult::of(call, status, content, turn.situation().classification())
     }
@@ -183,7 +183,7 @@ impl ToolExecutor {
         let configured = turn
             .situation()
             .tools()
-            .find(|t| t.name == call.function_name)
+            .find(|t| t.is_tool_named(&call.function_name))
             .and_then(|t| t.classification.clone());
         let classification =
             output.classification.or(configured).unwrap_or_else(|| channel.clone());
@@ -335,7 +335,7 @@ impl ToolExecutor {
             || turn
                 .situation()
                 .tools()
-                .any(|t| t.name == call.function_name && t.requires_approval);
+                .any(|t| t.is_tool_named(&call.function_name) && t.requires_approval);
         let admitted = match questions {
             _ if asks => {
                 let suggested = suggested(tool.as_ref(), call);
@@ -392,6 +392,7 @@ mod tests {
     use crate::tool::FixedTools;
     use crate::turn::TurnUnderWay;
     use async_trait::async_trait;
+    use caelumora_api::operation::Operation;
     use caelumora_api::runtime::ActorRuntime;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
@@ -411,11 +412,12 @@ mod tests {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::Message;
     use caelumora_domain::message::MessageId;
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
+    use caelumora_domain::tool::Accesses;
     use caelumora_domain::tool::{Access, ToolCallStatus, ToolResultStatus};
-    use caelumora_domain::tool::{Accesses, ToolDescription};
     use caelumora_domain::turn::StagedChange;
     use caelumora_domain::turn::TurnState;
     use caelumora_domain::value::name::Name;
@@ -455,15 +457,18 @@ mod tests {
     /// A tool that answers what `answer` makes of the turn.
     #[derive(Debug)]
     struct Answering {
-        description: ToolDescription,
+        description: OperationDescription,
         answer: fn(&Turn<'_>) -> ToolOutput,
+    }
+
+    impl Operation for Answering {
+        fn description(&self) -> &OperationDescription {
+            &self.description
+        }
     }
 
     #[async_trait]
     impl Tool for Answering {
-        fn description(&self) -> &ToolDescription {
-            &self.description
-        }
         async fn execute(
             &self,
             _params: &Value,
@@ -476,13 +481,16 @@ mod tests {
 
     /// A tool that never ends.
     #[derive(Debug)]
-    struct Hanging(ToolDescription);
+    struct Hanging(OperationDescription);
+
+    impl Operation for Hanging {
+        fn description(&self) -> &OperationDescription {
+            &self.0
+        }
+    }
 
     #[async_trait]
     impl Tool for Hanging {
-        fn description(&self) -> &ToolDescription {
-            &self.0
-        }
         async fn execute(
             &self,
             _params: &Value,
@@ -495,13 +503,16 @@ mod tests {
 
     /// A tool that says what a call of it does, by its arguments.
     #[derive(Debug)]
-    struct Describing(ToolDescription);
+    struct Describing(OperationDescription);
+
+    impl Operation for Describing {
+        fn description(&self) -> &OperationDescription {
+            &self.0
+        }
+    }
 
     #[async_trait]
     impl Tool for Describing {
-        fn description(&self) -> &ToolDescription {
-            &self.0
-        }
         async fn execute(
             &self,
             _params: &Value,
@@ -523,9 +534,9 @@ mod tests {
         name: &str,
         requires_approval: bool,
         classification: Option<Classification>,
-    ) -> ToolDescription {
-        ToolDescription {
-            description: "desc".to_string(),
+    ) -> OperationDescription {
+        OperationDescription {
+            instructions: Some("desc".to_string()),
             requires_approval,
             classification,
             ..make_tool_description(name)
@@ -581,7 +592,7 @@ mod tests {
                     changed(ToolOutput { files: vec![file], ..json!({"changed": true}).into() })
                 }),
                 Arc::new(Answering {
-                    description: ToolDescription {
+                    description: OperationDescription {
                         accesses: notes_written(),
                         ..tool("noting_tool", requires_approval, None)
                     },

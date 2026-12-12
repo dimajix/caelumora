@@ -3976,7 +3976,7 @@ async fn a_channel_is_refused_a_tool_before_anything_is_built() {
 /// Deleting a channel, in the order of issue 304: reaching the channel as the views do - reading it
 /// and being cleared for it (issue 312) -, deleting it - its owner's alone -, then, as the store
 /// takes it out of its session and marks it, changing the session and deleting it again (rule 2:
-/// the operation asks before it acts, the store as it stores). The group of its participants goes
+/// the act asks before it acts, the store as it stores). The group of its participants goes
 /// with it in the kernel's name (issue 348): nothing is asked of her for it.
 #[tokio::test]
 async fn deleting_a_channel_needs_owning_its_session() {

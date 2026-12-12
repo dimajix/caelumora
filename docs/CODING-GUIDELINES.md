@@ -45,7 +45,7 @@ against this list, rule by rule, before it is reported (the self-review of
     made and keeps them as fields; it does not fetch them through the kernel at every use
     ([Services are held, not fetched](#services-are-held-not-fetched)).
 *   A pure access question is a method of `AccessQuestions` - a verb on one stored entity its one
-    question `may`, for every kind -, an operation checks its own permission with
+    question `may`, for every kind -, an act checks its own permission with
     `Enforcement::require` - before it asks anything of others - and a frontend never asks the
     `AccessPolicy` itself (see [SECURITY.md](SECURITY.md)). A plugin asks about its kind by `may`
     and verbs of its own, gives its kind a node of a stored entity (`EntityView`), extends the
@@ -76,7 +76,7 @@ against this list, rule by rule, before it is reported (the self-review of
 *   A condition a kind offers for lists is a constructor of `Filter` beside its fields, never a
     function of the entity's type - but what lies in a holder (`LiesIn`)
     ([Conditions are made by `Filter`](#conditions-are-made-by-filter)).
-*   An operation of a manager or a controller takes a channel by its coordinates or its document,
+*   A method of a manager or a controller takes a channel by its coordinates or its document,
     never by a view or a loop; a loop acts on no other resource for its callers
     ([Running objects and their entities](#running-objects-and-their-entities)).
 *   A guarded structural change - one that has to hold objects a `Key` names against other such
@@ -316,7 +316,7 @@ channel the caller reached whose mark the store no longer finds, which fails wit
 `SessionError::ChannelNotFound` so that the compensation of taking it off the session's list runs
 (issue 593).
 
-What a caller chooses of a new entity is a `…Spec`, which the operation making the entity takes -
+What a caller chooses of a new entity is a `…Spec`, which the method making the entity takes -
 `create`, `procedure::session::Create::from_template`, `procedure::channel::Create`,
 `procedure::thread::Open` -, in the `spec.rs` of its module and exported from it: `WorkspaceSpec`,
 `ProjectSpec`, `AgentSpec`, `GroupSpec`, `SessionSpec`, `ChannelSpec` and `ThreadSpec`. It holds
@@ -421,7 +421,7 @@ holds (`Session`, `Channel`) share their work by three rules:
     getters for attributes of its own entity that callers need often; they return owned values. Its
     snapshot - `channel()`, `session()` - is an `Arc`, not an `arc_swap::Guard` - as is a
     controller's document (`load()`, see [STORAGE.md](STORAGE.md#controllers)): what a caller is
-    given it may hand on to an operation and hold across an `await`, which a `Guard` should not be
+    given it may hand on to a method and hold across an `await`, which a `Guard` should not be
     (each thread has few slots for them), and the interface says nothing of how the loop or the
     controller keeps it.
     Everything else is read from its snapshot. The entity above is reached through the parent -
@@ -444,7 +444,7 @@ holds (`Session`, `Channel`) share their work by three rules:
     stays the kernel's (`pub(crate)`): for the user's and the approver's actors, which act for a
     person as the frontends do, for the views, and for the runtime of an agent's work
     (`AgentWork`), which answers what the agent's work asks of its channel.
-*   **A loop gives out what it holds; a manager is given coordinates and properties.** An operation
+*   **A loop gives out what it holds; a manager is given coordinates and properties.** A method
     of a manager or a controller on what lies in a channel takes the channel by its coordinates - an
     id, an `Address<Channel>` - or by its document (`Session`, `Channel`), the properties it needs;
     never by a view, which is a layer of access reached in someone's name, nor by a loop, which is
@@ -522,7 +522,7 @@ Errors carry what failed, and only what may be shown goes to users.
 ### Types
 
 *   Use `anyhow::Result` for general application logic, especially in the kernel, where diverse
-    error types are aggregated: code that gathers errors and passes them on, within an operation or
+    error types are aggregated: code that gathers errors and passes them on, within an act or
     at the top of a task - not at the boundary to implementations of others.
 *   Use `thiserror` for domain-specific error types, as in `caelumora-domain`.
 *   A method of a trait answers a specific error type, never `anyhow`: who implements it is not
@@ -574,8 +574,8 @@ agents' logic, it answers in a type of theirs (see
 
 ### Rolling back
 
-An operation that stored something and then fails part of the way is rolled back: what it stored is
-set back to how it was before - in the kernel's name, since the operation was permitted -, and its
+An act that stored something and then fails part of the way is rolled back: what it stored is
+set back to how it was before - in the kernel's name, since the act was permitted -, and its
 caller gets the error. A procedure records how to undo each step in its `Compensation`, which the
 executor undoes, the last first, once a later step fails (`procedure::session::Create`, issue
 593); a part of a procedure that is kept or undone as a whole, whatever becomes of the rest, is
@@ -648,12 +648,12 @@ the server answers every error with problem details, as described in
 
 ### Levels
 
-*   `error!` only for failures that abort an operation.
-*   `warn!` for degraded but continuing operation: an MCP server that failed discovery, a queue that
+*   `error!` only for failures that abort an act.
+*   `warn!` for degraded but continuing service: an MCP server that failed discovery, a queue that
     dropped an event.
 *   `info!` for lifecycle transitions: a channel or actor starting or stopping, a session created.
-*   `debug!` for per-event detail. Anything that happens once per message or per store operation is
-    `debug!` at most; once per streamed chunk is `trace!`.
+*   `debug!` for per-event detail. Anything that happens once per message or per read or write of a
+    store is `debug!` at most; once per streamed chunk is `trace!`.
 
 ### Content
 

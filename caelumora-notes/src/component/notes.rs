@@ -27,16 +27,19 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolPresentation, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -85,15 +88,11 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
         RECLASSIFY_NOTE_TOOL_NAME,
     ];
     let mut tools = note_tools(prompts, NOTES_KIND, NoteKind::Public, names)?;
-    let read_notes = ToolDescription {
-        name: READ_NOTES_TOOL_NAME.to_string(),
-        description: String::new(),
+    let read_notes = OperationDescription {
         parameters: Parameters::new([Parameter::optional("channel")]),
-        requires_approval: false,
-        visibility: ToolVisibility::SHOWN,
-        classification: None,
         presentation: NOTE_LIST_PRESENTATION,
         accesses: Accesses::Declared(vec![Access::read(NOTES)]),
+        ..OperationDescription::new(OperationName::of_tool_name(READ_NOTES_TOOL_NAME))
     };
     let description = described(prompts, NAMESPACE, NOTES_KIND, read_notes, ())?;
     tools.push(Arc::new(ReadNotesTool { description }));
@@ -122,15 +121,13 @@ pub(crate) fn note_tools(
         NoteKind::Private => ToolVisibility::HIDDEN,
     };
     let described = |name: &str, parameters, requires_approval| {
-        let tool = ToolDescription {
-            name: name.to_string(),
-            description: String::new(),
+        let tool = OperationDescription {
             parameters,
             requires_approval,
             visibility,
-            classification: None,
             presentation: NOTE_PRESENTATION,
             accesses: Accesses::Declared(vec![Access::write(NOTES)]),
+            ..OperationDescription::new(OperationName::of_tool_name(name))
         };
         described(prompts, NAMESPACE, component, tool, ())
     };
@@ -166,16 +163,18 @@ fn missing(kind: NoteKind, id: NoteId, done: &str) -> ToolError {
 /// over when the turn completes.
 #[derive(Debug)]
 struct WriteNoteTool {
-    description: ToolDescription,
+    description: OperationDescription,
     kind: NoteKind,
+}
+
+impl Operation for WriteNoteTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for WriteNoteTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -196,16 +195,18 @@ impl Tool for WriteNoteTool {
 /// agent's own current notes of its `kind` in this channel.
 #[derive(Debug)]
 struct UpdateNoteTool {
-    description: ToolDescription,
+    description: OperationDescription,
     kind: NoteKind,
+}
+
+impl Operation for UpdateNoteTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for UpdateNoteTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -224,16 +225,18 @@ impl Tool for UpdateNoteTool {
 /// its `kind` in this channel.
 #[derive(Debug)]
 struct RevokeNoteTool {
-    description: ToolDescription,
+    description: OperationDescription,
     kind: NoteKind,
+}
+
+impl Operation for RevokeNoteTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for RevokeNoteTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -252,16 +255,18 @@ impl Tool for RevokeNoteTool {
 /// the agent's own current notes of its `kind` in this channel, as the policy allows.
 #[derive(Debug)]
 struct ReclassifyNoteTool {
-    description: ToolDescription,
+    description: OperationDescription,
     kind: NoteKind,
+}
+
+impl Operation for ReclassifyNoteTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for ReclassifyNoteTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -284,15 +289,17 @@ impl Tool for ReclassifyNoteTool {
 /// as the notes read (issue 168).
 #[derive(Debug)]
 struct ReadNotesTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for ReadNotesTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for ReadNotesTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -532,7 +539,7 @@ mod tests {
 
     #[test]
     fn a_note_acted_on_is_shown_as_a_note_and_the_notes_read_as_a_list() {
-        let tools: Vec<ToolDescription> = tools(&prompts_with(NAMESPACE, PROMPTS))
+        let tools: Vec<OperationDescription> = tools(&prompts_with(NAMESPACE, PROMPTS))
             .unwrap()
             .tools()
             .iter()
@@ -541,7 +548,7 @@ mod tests {
         let notes: Vec<_> = tools
             .iter()
             .filter(|t| t.presentation == NOTE_PRESENTATION)
-            .map(|t| t.name.as_str())
+            .map(|t| t.tool_name())
             .collect();
         assert_eq!(
             notes,
@@ -552,7 +559,7 @@ mod tests {
                 RECLASSIFY_NOTE_TOOL_NAME
             ]
         );
-        let read = tools.iter().find(|t| t.name == READ_NOTES_TOOL_NAME).unwrap();
+        let read = tools.iter().find(|t| t.is_tool_named(READ_NOTES_TOOL_NAME)).unwrap();
         assert_eq!(read.presentation, NOTE_LIST_PRESENTATION);
     }
 
@@ -563,7 +570,7 @@ mod tests {
         use caelumora_agents::tool::ToolProvider;
         let tools = tools(&prompts_with(NAMESPACE, PROMPTS)).unwrap().tools();
         for tool in tools {
-            let mode = match tool.description().name.as_str() {
+            let mode = match tool.description().tool_name().as_str() {
                 READ_NOTES_TOOL_NAME => Access::read(NOTES),
                 _ => Access::write(NOTES),
             };

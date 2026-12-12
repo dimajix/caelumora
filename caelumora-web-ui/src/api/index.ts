@@ -20,7 +20,7 @@ import type {
   ChannelParticipant,
   TokenUsage,
   ChannelResponse,
-  CommandDescription,
+  OperationDescription,
   HistoryPage,
   HistoryMessage,
   CommandReply,
@@ -562,7 +562,7 @@ export const api = {
     return res.json();
   },
 
-  async getCommands(sessionId: string, channelId: string): Promise<CommandDescription[]> {
+  async getCommands(sessionId: string, channelId: string): Promise<OperationDescription[]> {
     const res = await request(`/sessions/${sessionId}/channels/${channelId}/commands`);
     await ensureOk(res, 'Failed to fetch commands');
     return res.json();

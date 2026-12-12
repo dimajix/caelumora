@@ -3,7 +3,7 @@
 
 import React, {useRef, useState} from 'react';
 import {Send, Square} from 'lucide-react';
-import type {ChannelParticipant, CommandDescription} from '../types';
+import type {ChannelParticipant, OperationDescription} from '../types';
 import {sameClassification, type Classification} from '../confidentiality';
 import {ClassificationPicker} from './ClassificationPicker';
 import {AttachButton} from './AttachButton';
@@ -26,7 +26,7 @@ type MentionableParticipant = ChannelParticipant & {handle: string};
 type Suggestion =
   | {kind: 'mention'; participant: MentionableParticipant}
   | {kind: 'group'; handle: string}
-  | {kind: 'command'; command: CommandDescription; handle?: string};
+  | {kind: 'command'; command: OperationDescription; handle?: string};
 
 interface ComposerProps {
   /** What is being written, held where files dropped onto the conversation reach it as well. */
@@ -61,7 +61,7 @@ export const Composer: React.FC<ComposerProps> = ({composer, onSend, onStop, gen
   const typedCommand = commandQueryAt(inputText, caret);
   // The commands the agents here carry out (issue 269), by name, with the handles of the agents
   // that do: one is suggested for each of them, and for `@all` where several do.
-  const agentCommands = new Map<string, {command: CommandDescription; handles: string[]}>();
+  const agentCommands = new Map<string, {command: OperationDescription; handles: string[]}>();
   for (const participant of participants) {
     if (!participant.handle || participant.left) continue;
     for (const command of participant.commands ?? []) {
@@ -132,7 +132,7 @@ export const Composer: React.FC<ComposerProps> = ({composer, onSend, onStop, gen
     setSuggestionIndex(0);
   };
 
-  const selectCommand = (command: CommandDescription, handle?: string) => {
+  const selectCommand = (command: OperationDescription, handle?: string) => {
     // The rest of the name typed, and the blanks after it - not a line break: the rest of the word
     // at the caret, and the words after it as long as the name goes on with them (issue 560).
     let typed = inputText.slice(0, caret);
@@ -230,7 +230,7 @@ export const Composer: React.FC<ComposerProps> = ({composer, onSend, onStop, gen
             >
               {suggestions.map((suggestion, idx) => {
                 const [label, detail, description] = suggestion.kind === 'command'
-                  ? [`/${suggestion.command.name}`, [suggestion.handle && `@${suggestion.handle}`, usageOf(suggestion.command)].filter(Boolean).join(' '), suggestion.command.description]
+                  ? [`/${suggestion.command.name}`, [suggestion.handle && `@${suggestion.handle}`, usageOf(suggestion.command)].filter(Boolean).join(' '), suggestion.command.summary ?? suggestion.command.instructions]
                   : suggestion.kind === 'group'
                     ? ['Everyone', `@${suggestion.handle}`, 'Every participant of this channel']
                     : [suggestion.participant.name, `@${suggestion.participant.handle}`, null];

@@ -15,11 +15,13 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -65,7 +67,7 @@ impl Params for SleepParams {
 /// The tool `sleep`, which waits.
 #[derive(Debug)]
 struct SleepTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// How long a call without `seconds` waits.
     seconds: f64,
 }
@@ -88,17 +90,12 @@ fn tools(
             prompts,
             NAMESPACE,
             SLEEP_KIND,
-            ToolDescription {
-                name: SLEEP_TOOL_NAME.to_string(),
-                description: String::new(),
+            OperationDescription {
                 parameters: Parameters::new([
                     Parameter::optional("seconds").taking(ValueSchema::number())
                 ]),
                 requires_approval,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
-                presentation: Default::default(),
-                accesses: Default::default(),
+                ..OperationDescription::new(OperationName::of_tool_name(SLEEP_TOOL_NAME))
             },
             &values,
         )?,
@@ -117,12 +114,14 @@ fn duration(seconds: f64) -> Option<Duration> {
         .then(|| Duration::from_secs_f64(seconds))
 }
 
-#[async_trait]
-impl Tool for SleepTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for SleepTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for SleepTool {
     async fn execute(
         &self,
         params: &Value,

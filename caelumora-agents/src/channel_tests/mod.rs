@@ -32,16 +32,16 @@ use caelumora_domain::actor::{EventContext, RetryTarget};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{AgentId, Branch, HearsDuringTurn, Personality};
 use caelumora_domain::channel::{Channel, Participant};
-use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::command::CommandOutput;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::testing::make_tool_description;
-use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolVisibility};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
@@ -138,7 +138,7 @@ impl LanguageModelClient for NeverAnswers {
         &self,
         _: ActorId,
         _: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         Box::pin(stream::pending())
     }
@@ -437,7 +437,7 @@ fn register_shelf_tools(registry: &mut ComponentRegistry) -> Result<(), Register
         ComponentKind::new("test_shelf_tools").provides::<dyn ToolProvider>(),
         |_descriptor, _context| {
             let shelf = Arc::new(Shelf::default());
-            let described = |name: &str, access: Access| ToolDescription {
+            let described = |name: &str, access: Access| OperationDescription {
                 accesses: Accesses::Declared(vec![access]),
                 ..make_tool_description(name)
             };
@@ -466,15 +466,18 @@ struct Shelf {
 /// how many ran at once at most.
 #[derive(Debug)]
 struct Looking {
-    description: ToolDescription,
+    description: OperationDescription,
     shelf: Arc<Shelf>,
+}
+
+impl Operation for Looking {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait::async_trait]
 impl Tool for Looking {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
     async fn execute(
         &self,
         _params: &Value,
@@ -498,15 +501,18 @@ impl Tool for Looking {
 /// The tool `put` on a shelf: it answers how many looks ran as it began.
 #[derive(Debug)]
 struct Putting {
-    description: ToolDescription,
+    description: OperationDescription,
     shelf: Arc<Shelf>,
+}
+
+impl Operation for Putting {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait::async_trait]
 impl Tool for Putting {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
     async fn execute(
         &self,
         _params: &Value,
@@ -520,13 +526,16 @@ impl Tool for Putting {
 
 /// The tool `calling`, which answers the message of the turn that calls it.
 #[derive(Debug)]
-struct Calling(ToolDescription);
+struct Calling(OperationDescription);
+
+impl Operation for Calling {
+    fn description(&self) -> &OperationDescription {
+        &self.0
+    }
+}
 
 #[async_trait::async_trait]
 impl Tool for Calling {
-    fn description(&self) -> &ToolDescription {
-        &self.0
-    }
     async fn execute(
         &self,
         _params: &Value,
@@ -540,13 +549,13 @@ impl Tool for Calling {
 /// The tool `whisper`, hidden, which answers "psst".
 #[derive(Debug)]
 struct Whispering {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl Whispering {
     /// The tool `whisper`, in a set of its own.
     fn tools() -> FixedTools {
-        let description = ToolDescription {
+        let description = OperationDescription {
             visibility: ToolVisibility::HIDDEN,
             ..make_tool_description("whisper")
         };
@@ -554,11 +563,14 @@ impl Whispering {
     }
 }
 
-#[async_trait::async_trait]
-impl Tool for Whispering {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Whispering {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
+
+#[async_trait::async_trait]
+impl Tool for Whispering {
     async fn execute(
         &self,
         _params: &Value,
@@ -633,26 +645,29 @@ impl PromptProvider for FirstOnly {
 /// answered, or of sensitive answers only how many there were.
 #[derive(Debug)]
 struct Asking {
-    description: ToolDescription,
+    description: OperationDescription,
     sensitive: bool,
 }
 
 impl Asking {
     /// The tool `asking`, in a set of its own.
     fn tools(sensitive: bool) -> FixedTools {
-        let description = ToolDescription {
-            description: "asks first".to_string(),
+        let description = OperationDescription {
+            instructions: Some("asks first".to_string()),
             ..make_tool_description("asking")
         };
         FixedTools::new("asks first".to_string(), vec![Arc::new(Self { description, sensitive })])
     }
 }
 
-#[async_trait::async_trait]
-impl Tool for Asking {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Asking {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
+
+#[async_trait::async_trait]
+impl Tool for Asking {
     async fn execute(
         &self,
         _params: &Value,
@@ -684,22 +699,21 @@ impl Tool for Asking {
 /// A component whose agent carries out `/mark [text]` (issue 269), also by its short form `/mk`
 /// (issue 560): it answers the issuer alone - with `fail`, it fails.
 #[derive(Debug)]
-struct Marking(CommandDescription);
+struct Marking(OperationDescription);
 
 impl Marking {
     fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed("mark"),
+        Self(OperationDescription {
             aliases: vec![OperationName::fixed("mk")],
-            description: "Marks.".to_string(),
+            summary: Some("Marks.".to_string()),
             parameters: Parameters::new([Parameter::optional("text")]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed("mark"))
         })
     }
 }
 
 impl Operation for Marking {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

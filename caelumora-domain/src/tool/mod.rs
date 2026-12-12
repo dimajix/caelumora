@@ -1,10 +1,11 @@
-//! Tools as a model is offered them and their calls as they are recorded: a `ToolDescription` with
-//! its parameters, who sees its calls and how they are shown, the `ToolSet` of a provider, a
-//! `ToolCall` and how it ended (`ToolCallResult`) - with what its tool gave its model
-//! (`ToolContent`) -, and where a call stands while its turn runs (`ToolCallState`).
+//! Tools as a model is offered them in sets and their calls as they are recorded: who sees a tool's
+//! calls and how they are shown, the `ToolSet` of a provider, a `ToolCall` and how it ended
+//! (`ToolCallResult`) - with what its tool gave its model (`ToolContent`) -, and where a call
+//! stands while its turn runs (`ToolCallState`).
 //!
 //! A call as it is recorded, and where it stands, is `call`'s; what a call reads and writes is
-//! `access`'s (issue 667); here a tool as it is offered.
+//! `access`'s (issue 667); here what a call's flags and its set are. What a tool says of itself is
+//! the description of its operation (`operation::OperationDescription`, issue 645).
 
 mod access;
 mod call;
@@ -16,7 +17,7 @@ pub use call::{
 
 use crate::confidentiality::{Classification, Visibility};
 use crate::intern::intern;
-use crate::operation::Parameters;
+use crate::operation::OperationDescription;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Who sees a tool's calls (issues 54, 133, 281): the call itself - that
@@ -129,38 +130,6 @@ impl<'de> Deserialize<'de> for ToolPresentation {
     }
 }
 
-/// A tool of an agent: what its model is told of it - its name, what it does, its parameters - and
-/// what the model is not told, whether its calls need approval, who sees them, how its results are
-/// classified. A backend sends the model the first three alone; the record of what a model was
-/// offered keeps all of it, as it was then (issues 137, 194).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ToolDescription {
-    pub name: String,
-    pub description: String,
-    /// What it takes, offered to the model as one object (`Parameters::schema`, issue 645).
-    pub parameters: Parameters,
-    /// Left out in a record made before issue 194, which kept only what the
-    /// model was told: not known, read as no.
-    #[serde(default)]
-    pub requires_approval: bool,
-    /// Who sees its calls. Approvers see the arguments of a call that needs
-    /// approval regardless: they cannot decide otherwise.
-    #[serde(default, skip_serializing_if = "ToolVisibility::is_shown")]
-    pub visibility: ToolVisibility,
-    /// How its results are classified where they do not classify
-    /// themselves (issue 133) - configured with the tool, e.g. for an MCP
-    /// server. `None`: as the channel the call is made in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub classification: Option<Classification>,
-    /// How frontends show its calls.
-    #[serde(default, skip_serializing_if = "ToolPresentation::is_default")]
-    pub presentation: ToolPresentation,
-    /// What its calls read and write (issue 667), unless the tool says better of a call
-    /// (`Tool::accesses`): nothing known by default, so that a call conflicts with every other.
-    #[serde(default, skip_serializing_if = "Accesses::is_unknown")]
-    pub accesses: Accesses,
-}
-
 /// The tools of one source of an agent - a component, e.g. an MCP server -
 /// with what they are for (issue 194).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -170,7 +139,7 @@ pub struct ToolSet {
     pub name: String,
     /// What the tools are for, written for a model.
     pub description: String,
-    pub tools: Vec<ToolDescription>,
+    pub tools: Vec<OperationDescription>,
     /// Why the source gives no tools now, in general terms - never the
     /// error, which may name hosts (issue 32). `None`: available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -187,7 +156,7 @@ impl ToolSet {
     pub fn new(
         name: impl Into<String>,
         description: impl Into<String>,
-        tools: Vec<ToolDescription>,
+        tools: Vec<OperationDescription>,
     ) -> Self {
         Self {
             name: name.into(),
@@ -212,9 +181,10 @@ impl ToolSet {
 /// Tools and their calls for the tests of this crate and of others.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
-    use super::{ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolDescription};
+    use super::{ToolCall, ToolCallResult, ToolCallState, ToolCallStatus};
     use crate::approval::Approval;
-    use crate::operation::Parameters;
+    use crate::operation::OperationDescription;
+    use crate::value::operation_name::OperationName;
     use serde_json::Value;
 
     /// A call of the tool `function_name`, without arguments, shown as the tool's are.
@@ -257,18 +227,12 @@ pub mod testing {
         ToolCallState::answered(call, result)
     }
 
-    /// The tool `name`, which does what its name says and takes no parameters: asking nobody,
-    /// shown, classified as its channel and presented as by default.
-    pub fn make_tool_description(name: &str) -> ToolDescription {
-        ToolDescription {
-            name: name.to_string(),
-            description: format!("does {name}"),
-            parameters: Parameters::default(),
-            requires_approval: false,
-            visibility: Default::default(),
-            classification: None,
-            presentation: Default::default(),
-            accesses: Default::default(),
+    /// The tool a model is offered as `name`, which does what its name says and takes no
+    /// parameters: asking nobody, shown, classified as its channel and presented as by default.
+    pub fn make_tool_description(name: &str) -> OperationDescription {
+        OperationDescription {
+            instructions: Some(format!("does {name}")),
+            ..OperationDescription::new(OperationName::of_tool_name(name))
         }
     }
 }

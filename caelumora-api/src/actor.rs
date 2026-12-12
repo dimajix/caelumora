@@ -10,9 +10,9 @@ use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, ActorState, Envelope, EventContext, EventId,
 };
 use caelumora_domain::channel::{ChannelId, ThreadId};
-use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::history::{Heard, Takes};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::ToolSet;
 use caelumora_domain::value::name::Name;
@@ -111,7 +111,7 @@ pub trait Actor: Any + Debug + Send + Sync {
     /// by name: who may see which is the channel's to decide
     /// (`ShowAgentCommand`, issue 516). None for an actor that carries out
     /// none - a user, an approver, an agent whose personality provides none.
-    fn commands(&self) -> Vec<CommandDescription> {
+    fn commands(&self) -> Vec<OperationDescription> {
         Vec::new()
     }
 

@@ -90,7 +90,7 @@ A handler translates; it does not decide. Every handler derives its `SecurityCon
 
 Every path below lies under `/api`. Everything except `POST /auth/login` and `POST /auth/logout`
 requires a logged-in user. `…` stands for `/sessions/{id}/channels/{cid}` (or `/sessions/{id}` for
-the list of channels). What each operation does in the kernel is described with it - channels and
+the list of channels). What each route does in the kernel is described with it - channels and
 participants in [CHANNELS.md](CHANNELS.md), approvals and questions in [APPROVALS.md](APPROVALS.md),
 commands in [COMMANDS.md](COMMANDS.md), notes in [MEMORY.md](MEMORY.md), the context of a message in
 [AGENT-TURN.md](AGENT-TURN.md#asking-what-an-agent-saw) - and the request and response of each in
@@ -274,11 +274,11 @@ the plugin's own handlers; to the kernel, a plugin answers in the kernel's types
     told as a text (`CommandError::PermissionDenied`, issue 596) - is `403 command_refused` where
     it reaches a handler; an agent's command, which is what a plugin's is, answers in the stream
     (`command_failed`).
-*   **What a request named and was not found** is told by the operation's own error
+*   **What a request named and was not found** is told by the act's own error
     (`SessionError::NotFound`, `ViewError::ChannelNotFound`, …), as `<kind>_not_found`. A
-    `StoreError::NotFound` of another kind than the operation's own - the holder of a scope, a
+    `StoreError::NotFound` of another kind than the act's own - the holder of a scope, a
     personality missing while a session is loaded -, whether its error carries it or it is passed
-    on bare in `anyhow`, is `<that kind>_not_found` as well, naming what is missing. An operation
+    on bare in `anyhow`, is `<that kind>_not_found` as well, naming what is missing. An act
     that answers `false` where there was nothing the caller could see - a deletion, a purge - is no
     error to the kernel; its handler answers that as `<kind>_not_found` itself.
 *   **A storage's failure** is answered alike whatever the storage keeps - the files of a

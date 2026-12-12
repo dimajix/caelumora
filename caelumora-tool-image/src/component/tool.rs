@@ -7,12 +7,15 @@ use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_api::image::{Image, ImageModelClient, ImageRequest};
+use caelumora_api::operation::Operation;
 use caelumora_domain::content;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolContent, ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{ToolContent, ToolPresentation};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -51,7 +54,7 @@ fn random_seed() -> u64 {
 /// The tool `generate_image`: an image generated with one of its image models.
 #[derive(Debug)]
 pub(super) struct GenerateImageTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// Every model offered, in the order of the agent's components; the first is the default.
     models: Vec<Arc<dyn ImageModelClient>>,
 }
@@ -74,9 +77,7 @@ impl GenerateImageTool {
                 .collect::<Vec<_>>(),
             "default": models.first().map(|model| model.name()),
         });
-        let tool = ToolDescription {
-            name: GENERATE_IMAGE.to_string(),
-            description: String::new(),
+        let tool = OperationDescription {
             parameters: Parameters::new([
                 Parameter::required("prompt"),
                 Parameter::optional("model"),
@@ -86,10 +87,8 @@ impl GenerateImageTool {
                 Parameter::optional("seed").taking(ValueSchema::number()),
             ]),
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation: IMAGE_PRESENTATION,
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(GENERATE_IMAGE))
         };
         let description = described(prompts, NAMESPACE, IMAGE_GENERATION_KIND, tool, &values)?;
         Ok(Self { description, models })
@@ -115,12 +114,14 @@ impl GenerateImageTool {
     }
 }
 
-#[async_trait]
-impl Tool for GenerateImageTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for GenerateImageTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for GenerateImageTool {
     /// Generates the image, classified as the turn's label: it follows from the arguments alone.
     async fn execute(
         &self,
@@ -330,10 +331,10 @@ mod tests {
         assert_eq!(generate.presentation, IMAGE_PRESENTATION);
         assert!(
             generate
-                .description
+                .told_a_model()
                 .ends_with("generated with:\n- fast (the default): paints\n- slow: paints"),
             "one model a line: {}",
-            generate.description
+            generate.told_a_model()
         );
         assert_eq!(tool.destination(), Some(Classification::PUBLIC));
         let asked = built(json!({ "requires_approval": true }), &models).unwrap();

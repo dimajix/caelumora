@@ -321,3 +321,33 @@ sends a command today, so nothing differs yet.
   can be offered: `/help [topic]` (was `[group or command]`), `/channel rename <name>` (was
   `<new name>`), which `/help` and the completions now write so. No stored data breaks: a request
   keeps its raw line, and the names of the parameters are no part of what is stored.
+- **2026-12-12** — Step 1 done: tools and commands share one description, `OperationDescription`
+  (`caelumora_domain::operation`, was `ToolDescription` and `CommandDescription`), which every
+  operation gives as an `Operation` - `Tool` is one now, its own `description` gone. It holds one
+  name, its words (`OperationName`), which a model is offered joined by `_`
+  (`OperationDescription::tool_name`); a tool named in code is read into words by its tool name
+  (`OperationName::of_tool_name`), so that every built-in tool keeps the name its model is offered;
+  a word begins too where the case changes (`createIssue` is `create issue`). One method tells
+  whether a call names a tool (`OperationDescription::is_tool_named`).
+  Two texts: a command's `summary` for a person (was its `description`), a tool's `instructions`
+  for a model (was its `description`), each told the other surface where its own is missing
+  (`told_a_person`, `told_a_model`); tools get summaries in step 2. A description is made from
+  `OperationDescription::new(name)` with what differs. The REST API gives the web UI one
+  `OperationDescription` for a command and a tool; the web UI shows a tool by its name's words, not
+  by the name its model is offered and its calls show - left for the maintainer's review. The
+  flags of a call (`ToolVisibility`, `ToolPresentation`, `Accesses`) stay in `tool`, as the record
+  of a call holds them, so `operation` and `tool` import each other again - also left for the
+  review. "Operation" is the concept in the documents: where they used the word otherwise -
+  an act asked in someone's name, a method of a manager or a store -, they say so ("Acts that check
+  themselves" in SECURITY.md). Behaviour that changes: a tool a remote side names - an MCP
+  server's, an OpenAPI server's - is named by its component's id, read into one word, and its
+  remote name read into words (`OperationName::of_remote_tool`), so that its model is offered
+  `tracker_create_issue` where it was offered `tracker__createIssue`, and `tracker-api_get` for
+  `get` of `tracker_api`, apart from `tracker`'s `api_get`; of two tools of one server read into
+  one name the second is left out as it is discovered (`named_apart`), with one warning per
+  discovery. One named as a built-in tool - a component `read` offering `file` - is not offered
+  where the provider configured first has that name, as before. Stored data that breaks: the
+  tool sets kept in agents' channel states (`offered_tools`, a tool's `description` is its
+  `instructions` now, its name words); approval rules on a tool of an MCP or OpenAPI server
+  (`ToolMatcher::tool`, which names it as the model was offered it), which no longer match; calls
+  of such tools in histories and transcripts keep the old name.

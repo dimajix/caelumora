@@ -5,8 +5,8 @@ use crate::procedure::channel::Delete;
 use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandError, CommandResult};
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -15,27 +15,26 @@ const DELETE_COMMAND_NAME: &str = "channel delete";
 
 /// `/channel delete <channel>`: deletes a channel of the session.
 #[derive(Debug)]
-pub(super) struct DeleteCommand(CommandDescription);
+pub(super) struct DeleteCommand(OperationDescription);
 
 impl DeleteCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(DELETE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Deletes the channel of this session named, also this one; it can be restored."
                     .to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::required("channel").of_kind(ParameterKind::Channel)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(DELETE_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for DeleteCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

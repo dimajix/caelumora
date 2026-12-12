@@ -22,13 +22,14 @@ use caelumora_domain::approval::{
     Approval, ApprovalDecision, ApprovalRule, ApprovalRuleId, RuleDecision,
 };
 use caelumora_domain::channel::{ChannelId, ThreadId};
-use caelumora_domain::command::{addressed, CommandDescription, CommandVisibility};
+use caelumora_domain::command::{addressed, CommandVisibility};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::history::Takes;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::mention::{handle_of, is_group_handle};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
@@ -816,7 +817,7 @@ impl UserActor {
     }
 
     /// The commands this user may see, e.g. for completion.
-    pub async fn visible_commands(&self) -> Vec<CommandDescription> {
+    pub async fn visible_commands(&self) -> Vec<OperationDescription> {
         let channel = self.channel.load().security_attributes.clone();
         self.participant_runtime
             .command_executor()

@@ -8,14 +8,15 @@ use super::{changing_alike, knowing, known, path, writing_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
+use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
-use caelumora_domain::tool::{Accesses, ToolDescription};
 use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -41,7 +42,7 @@ pub(super) const FILE_MOVE_PRESENTATION: ToolPresentation = ToolPresentation::ne
 /// where it lies now is known as the agent knew it where it was, if it did.
 #[derive(Debug)]
 pub(super) struct MoveFileTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl MoveFileTool {
@@ -64,12 +65,14 @@ impl MoveFileTool {
     }
 }
 
-#[async_trait]
-impl Tool for MoveFileTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for MoveFileTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for MoveFileTool {
     /// What a call writes: where it moves from, and where to (issue 667).
     fn accesses(&self, params: &Value) -> Accesses {
         writing_files(params, &["from", "to"])

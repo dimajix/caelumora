@@ -17,17 +17,19 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_domain::chain::Position;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{calls_in_words, KnowledgeRef, KnowledgeSource};
 use caelumora_domain::history::{HistoryEntry, HistoryField};
 use caelumora_domain::message::Message;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::query::Filter;
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -44,7 +46,7 @@ const MAX_LAST: usize = 100;
 /// The tool `read_history`.
 #[derive(Debug)]
 struct ReadHistoryTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 /// The tools of the component, their texts from `prompts`, told how many messages a call returns.
@@ -59,19 +61,13 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             prompts,
             NAMESPACE,
             CHANNEL_HISTORY_KIND,
-            ToolDescription {
-                name: READ_HISTORY_TOOL_NAME.to_string(),
-                description: String::new(),
+            OperationDescription {
                 parameters: Parameters::new([
                     Parameter::required("channel"),
                     Parameter::optional("last").taking(ValueSchema::number()),
                     Parameter::optional("query"),
                 ]),
-                requires_approval: false,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
-                presentation: Default::default(),
-                accesses: Default::default(),
+                ..OperationDescription::new(OperationName::of_tool_name(READ_HISTORY_TOOL_NAME))
             },
             &values,
         )?,
@@ -82,12 +78,14 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
     ))
 }
 
-#[async_trait]
-impl Tool for ReadHistoryTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for ReadHistoryTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for ReadHistoryTool {
     async fn execute(
         &self,
         params: &Value,

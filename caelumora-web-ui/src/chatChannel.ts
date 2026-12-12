@@ -11,7 +11,7 @@ import type {
   ChannelParticipant,
   ChannelThread,
   ChannelResponse,
-  CommandDescription,
+  OperationDescription,
   Compartment,
   Message,
   ToolCall,
@@ -33,7 +33,7 @@ export interface ChatChannel {
   /** The compartments a message may be released to (issue 133). */
   compartments: Compartment[];
   /** The commands the user may run here, for `/` completion (issue 28). */
-  commands: CommandDescription[];
+  commands: OperationDescription[];
   /**
    * The attachments of the channel's messages (issue 282), where what is attached to a message
    * written or changed here is uploaded - always given to the chat, where `ShownChannel`, which

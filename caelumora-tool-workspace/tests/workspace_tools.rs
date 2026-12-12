@@ -225,7 +225,7 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
             .unwrap();
         let sets =
             view.participant(ActorId::Agent(helper)).await.unwrap().tool_sets().await.unwrap();
-        let mut names: Vec<String> = sets[0].tools.iter().map(|tool| tool.name.clone()).collect();
+        let mut names: Vec<String> = sets[0].tools.iter().map(|tool| tool.tool_name()).collect();
         names.sort();
         (names, sets[0].unavailable.clone())
     };

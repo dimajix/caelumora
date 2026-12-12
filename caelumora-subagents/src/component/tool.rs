@@ -14,12 +14,14 @@ use caelumora_agents::tool::{
     arguments, described, tool_text, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -98,16 +100,12 @@ fn tool(
     (name, parameters): (&str, Parameters),
     requires_approval: bool,
     values: impl Serialize,
-) -> Result<ToolDescription, PromptError> {
-    let tool = ToolDescription {
-        name: name.to_string(),
-        description: String::new(),
+) -> Result<OperationDescription, PromptError> {
+    let tool = OperationDescription {
         parameters,
         requires_approval,
-        visibility: ToolVisibility::SHOWN,
-        classification: None,
         presentation: ToolPresentation::default(),
-        accesses: Default::default(),
+        ..OperationDescription::new(OperationName::of_tool_name(name))
     };
     described(prompts, NAMESPACE, SUBAGENTS_KIND, tool, values)
 }
@@ -115,7 +113,7 @@ fn tool(
 /// The tool `start_subagent`.
 #[derive(Debug)]
 pub(super) struct StartSubagentTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// The personalities it may start an agent of.
     personalities: Vec<Name>,
     /// What its result tells of what it did: that the sub-agent works on the brief and nothing
@@ -144,12 +142,14 @@ impl StartSubagentTool {
     }
 }
 
-#[async_trait]
-impl Tool for StartSubagentTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for StartSubagentTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for StartSubagentTool {
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
         let Start { personality, .. } = arguments(params)?;
         Ok(Some(format!("Start a sub-agent of '{personality}'")))
@@ -182,7 +182,7 @@ impl Tool for StartSubagentTool {
 /// The tool `ask_subagent`.
 #[derive(Debug)]
 pub(super) struct AskSubagentTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// What its result tells of what it did: that the sub-agent is given the text once it answered
     /// what it was given before, and nothing more is needed until its answer (issue 616).
     asked: String,
@@ -207,12 +207,14 @@ impl AskSubagentTool {
     }
 }
 
-#[async_trait]
-impl Tool for AskSubagentTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for AskSubagentTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for AskSubagentTool {
     async fn execute(
         &self,
         params: &Value,
@@ -232,7 +234,7 @@ impl Tool for AskSubagentTool {
 /// The tool `end_subagent`.
 #[derive(Debug)]
 pub(super) struct EndSubagentTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// What its result tells of what it did: that the sub-agent is let go and its thread closed
     /// (issue 616).
     ended: String,
@@ -252,12 +254,14 @@ impl EndSubagentTool {
     }
 }
 
-#[async_trait]
-impl Tool for EndSubagentTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for EndSubagentTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for EndSubagentTool {
     async fn execute(
         &self,
         params: &Value,

@@ -9,11 +9,12 @@ use super::{digest, of_file, path, reading_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_api::operation::Operation;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
+use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
-use caelumora_domain::tool::{Accesses, ToolDescription};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -39,7 +40,7 @@ pub(super) const FILE_PUBLISH_PRESENTATION: ToolPresentation =
 /// `publish_file`: a file of the workspace offered for download, as a link to it as it is now.
 #[derive(Debug)]
 pub(super) struct PublishFileTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl PublishFileTool {
@@ -67,12 +68,14 @@ impl PublishFileTool {
     }
 }
 
-#[async_trait]
-impl Tool for PublishFileTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for PublishFileTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for PublishFileTool {
     /// What a call reads: the file it offers, as it is now - it changes nothing (issue 667).
     fn accesses(&self, params: &Value) -> Accesses {
         reading_files(params, "path", false)

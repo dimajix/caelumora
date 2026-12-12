@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandError, CommandResult};
 use caelumora_api::operation::Operation;
 use caelumora_domain::approval::ApprovalStrategy;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::template::InternalActorTemplate;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
@@ -19,25 +19,25 @@ const CREATE_COMMAND_NAME: &str = "channel create";
 
 /// `/channel create <name>`: makes a channel in the session, with its issuer in it and an approver.
 #[derive(Debug)]
-pub(super) struct CreateCommand(CommandDescription);
+pub(super) struct CreateCommand(OperationDescription);
 
 impl CreateCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(CREATE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Makes a channel of the name given in this session, with you alone in it \
+        Self(OperationDescription {
+            summary: Some(
+                "Makes a channel of the name given in this session, with you alone in it \
                           and an approver."
-                .to_string(),
+                    .to_string(),
+            ),
             parameters: Parameters::new([Parameter::required("name")]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(CREATE_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for CreateCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

@@ -9,8 +9,8 @@ use async_trait::async_trait;
 use caelumora_api::actor::Actor;
 use caelumora_api::command::{arguments, CommandError, CommandResult};
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::store::StoreError;
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
@@ -20,25 +20,25 @@ const JOIN_COMMAND_NAME: &str = "channel join";
 
 /// `/channel join <channel>`: takes the issuer into a channel of the session, by their own act.
 #[derive(Debug)]
-pub(super) struct JoinCommand(CommandDescription);
+pub(super) struct JoinCommand(OperationDescription);
 
 impl JoinCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(JOIN_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Joins the channel of this session named, if you may join it.".to_string(),
+        Self(OperationDescription {
+            summary: Some(
+                "Joins the channel of this session named, if you may join it.".to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::required("channel").of_kind(ParameterKind::Channel)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(JOIN_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for JoinCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

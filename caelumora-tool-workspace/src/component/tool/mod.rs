@@ -39,9 +39,11 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::Workspace;
 use serde::Serialize;
 use std::sync::Arc;
@@ -73,16 +75,12 @@ fn tool(
     requires_approval: bool,
     presentation: ToolPresentation,
     values: impl Serialize,
-) -> Result<ToolDescription, PromptError> {
-    let tool = ToolDescription {
-        name: name.to_string(),
-        description: String::new(),
+) -> Result<OperationDescription, PromptError> {
+    let tool = OperationDescription {
         parameters,
         requires_approval,
-        visibility: ToolVisibility::SHOWN,
-        classification: None,
         presentation,
-        accesses: Default::default(),
+        ..OperationDescription::new(OperationName::of_tool_name(name))
     };
     described(prompts, NAMESPACE, WORKSPACE_KIND, tool, values)
 }
@@ -313,7 +311,7 @@ mod tests {
             component(json!({ "requires_approval": mode }))
                 .tools()
                 .iter()
-                .map(|t| (t.description().name.clone(), t.description().requires_approval))
+                .map(|t| (t.description().tool_name(), t.description().requires_approval))
                 .collect()
         };
         let asks = |mode: Value, name: &str| {
@@ -343,7 +341,7 @@ mod tests {
         let defaults = component(json!({}));
         assert!(
             defaults.tools().iter().map(|t| t.description()).all(|t| t.requires_approval
-                || [COMMAND_OUTPUT, KILL_COMMAND, PUBLISH_FILE].contains(&t.name.as_str())),
+                || [COMMAND_OUTPUT, KILL_COMMAND, PUBLISH_FILE].contains(&t.tool_name().as_str())),
             "all that may, unless configured"
         );
     }

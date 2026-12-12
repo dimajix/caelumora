@@ -31,6 +31,7 @@ use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId, MessageRole};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptTexts, KERNEL, KERNEL_PROMPTS};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
@@ -38,7 +39,7 @@ use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::testing::make_tool_call;
-use caelumora_domain::tool::{ToolCall, ToolDescription};
+use caelumora_domain::tool::ToolCall;
 use caelumora_domain::turn::{GivenUpReason, StagedChange};
 use caelumora_domain::user::UserId;
 use caelumora_domain::work::Work;
@@ -101,7 +102,9 @@ pub fn turn<'a>(
 
 /// What `provider` offers in a turn that reaches no channel (issue 290) -
 /// for a provider whose offer does not depend on the place -, as the tools are described.
-pub async fn offered_anywhere(provider: &dyn ToolProvider) -> Result<Vec<ToolDescription>, String> {
+pub async fn offered_anywhere(
+    provider: &dyn ToolProvider,
+) -> Result<Vec<OperationDescription>, String> {
     let mut state = AgentChannelState::default();
     state.begin_turn(
         ThreadId::default(),
@@ -139,7 +142,7 @@ pub async fn executed_anywhere(
 }
 
 /// The tools `provider` has now, as they are described: for a test of what a component gives.
-pub fn described_tools(provider: &dyn ToolProvider) -> Vec<ToolDescription> {
+pub fn described_tools(provider: &dyn ToolProvider) -> Vec<OperationDescription> {
     provider.tools().iter().map(|tool| tool.description().clone()).collect()
 }
 
@@ -152,7 +155,7 @@ pub fn tool_named(provider: &dyn ToolProvider, name: &str) -> Arc<dyn Tool> {
     provider
         .tools()
         .into_iter()
-        .find(|tool| tool.description().name == name)
+        .find(|tool| tool.description().is_tool_named(name))
         .unwrap_or_else(|| panic!("no tool '{name}'"))
 }
 
@@ -358,7 +361,7 @@ impl LanguageModelClient for Scripted {
         &self,
         _: ActorId,
         messages: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         let Some(answer) = self.0.lock().unwrap().pop_front().map(|answer| answer(messages)) else {
             return stream::pending().boxed();

@@ -30,7 +30,7 @@ pub mod turn_end;
 
 pub use arguments::{arguments, classification_argument, id_argument, text_argument};
 pub use described::{described, reclassify_parameters, tool_text};
-pub use discovered::{DiscoveredTools, ToolSource, Undiscovered};
+pub use discovered::{named_apart, DiscoveredTools, ToolSource, Undiscovered};
 pub use error::{ToolError, ToolResult};
 pub use executor::ToolExecutor;
 pub use kept::{cut_to_preview, KeepWholeAbove};
@@ -44,11 +44,12 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::LibraryComponents;
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::question::{GivenAnswers, Questions};
-use caelumora_domain::tool::{Accesses, ToolDescription, ToolPresentation};
+use caelumora_domain::tool::{Accesses, ToolPresentation};
 use serde::Deserialize;
 use serde_json::Value;
 use std::fmt::Debug;
@@ -61,15 +62,12 @@ use std::sync::Arc;
 /// entries alike.
 pub const NOTE_PRESENTATION: ToolPresentation = ToolPresentation::new("note");
 
-/// A tool an agent may call (issue 584): what its model is offered of it, and how a call of it is
-/// described, asked about, matched and carried out - each of the one call, found by the tool's
-/// name (`ToolProviders`), never matching it again.
+/// A tool an agent may call (issues 584, 645): an operation a model invokes - what it is offered of
+/// it is its description (`Operation`) -, and how a call of it is described, asked about, matched
+/// and carried out - each of the one call, found by the name its model gives it
+/// (`OperationDescription::tool_name`, `ToolProviders`), never matching it again.
 #[async_trait]
-pub trait Tool: Send + Sync + Debug {
-    /// The tool as the model is offered it - its name, parameters, approval, visibility,
-    /// presentation -, held by the tool.
-    fn description(&self) -> &ToolDescription;
-
+pub trait Tool: Operation {
     /// Carries a call out with `params` - with the `answers` to the questions it asked for the
     /// call (`questions`), if it asked any -, reading its turn through `turn`: what it changes of
     /// the turn comes with its output (issue 667).
@@ -97,8 +95,8 @@ pub trait Tool: Send + Sync + Debug {
 
     /// What a call with `params` reads and writes (issue 667): no call of a turn's step runs
     /// before an earlier one it conflicts with has ended. By default what the tool's description
-    /// declares (`ToolDescription::accesses`); a tool that knows more of the call - the file it
-    /// writes - says better.
+    /// declares (`OperationDescription::accesses`); a tool that knows more of the call - the file
+    /// it writes - says better.
     fn accesses(&self, _params: &Value) -> Accesses {
         self.description().accesses.clone()
     }

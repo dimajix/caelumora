@@ -15,14 +15,17 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::Steering;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::plan::{Plan, PlanId, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolPresentation};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -67,7 +70,7 @@ impl PlanningComponent {
 /// in progress (`TurnUnderWay::collected`, issue 668).
 #[derive(Debug)]
 struct CreatePlanTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 /// The tools of the component, their texts from `prompts`, told how many steps a plan has at most.
@@ -82,9 +85,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             prompts,
             NAMESPACE,
             PLANNING_KIND,
-            ToolDescription {
-                name: CREATE_PLAN_TOOL_NAME.to_string(),
-                description: String::new(),
+            OperationDescription {
                 parameters: Parameters::new([
                     Parameter::required("summary"),
                     Parameter::required("steps").taking(ValueSchema::array(ValueSchema::object(
@@ -92,11 +93,9 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                         ["description"],
                     ))),
                 ]),
-                requires_approval: false,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
                 presentation: PLAN_PRESENTATION,
                 accesses: Accesses::Declared(vec![Access::write("turn://plan")]),
+                ..OperationDescription::new(OperationName::of_tool_name(CREATE_PLAN_TOOL_NAME))
             },
             &values,
         )?,
@@ -145,12 +144,14 @@ fn parse_plan(args: &Value) -> ToolResult<Plan> {
     })
 }
 
-#[async_trait]
-impl Tool for CreatePlanTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for CreatePlanTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for CreatePlanTool {
     async fn execute(
         &self,
         params: &Value,

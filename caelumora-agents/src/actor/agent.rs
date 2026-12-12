@@ -26,9 +26,9 @@ use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, ActorState, Envelope};
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::history::Heard;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolCall, ToolSet};
 use caelumora_domain::type_map::TypeKey;
@@ -257,7 +257,7 @@ impl Actor for AgentActor {
         self.body.components()
     }
 
-    fn commands(&self) -> Vec<CommandDescription> {
+    fn commands(&self) -> Vec<OperationDescription> {
         self.body.commands()
     }
 

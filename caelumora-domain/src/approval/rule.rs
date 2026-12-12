@@ -5,8 +5,9 @@
 use super::shell;
 use crate::channel::ChannelId;
 use crate::operation::ArgumentLanguage;
+use crate::operation::OperationDescription;
 use crate::session::SessionId;
-use crate::tool::{ToolCall, ToolDescription};
+use crate::tool::ToolCall;
 use chrono::{DateTime, Utc};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -209,8 +210,9 @@ impl ToolMatcher {
     /// `PROPOSED_SHELL_WORDS` words, as far as they do not expand - a rule the call itself
     /// matches. A chain of commands, or a line that cannot be judged, keeps its exact pattern: a
     /// rule for that line alone.
-    pub fn proposed(tool: &ToolDescription, arguments: &Value) -> Self {
-        let mut matcher = Self::exact(&tool.name, arguments);
+    pub fn proposed(tool: &OperationDescription, arguments: &Value) -> Self {
+        let name = tool.tool_name();
+        let mut matcher = Self::exact(&name, arguments);
         for (argument, proposed) in &mut matcher.arguments {
             let shell = match (tool.parameters.language_of(argument), arguments.get(argument)) {
                 (Some(ArgumentLanguage::Shell), Some(Value::String(line))) => {
@@ -218,7 +220,7 @@ impl ToolMatcher {
                 }
                 _ => None,
             };
-            if let Some(shell) = shell.filter(|shell| shell.check(argument, &tool.name).is_ok()) {
+            if let Some(shell) = shell.filter(|shell| shell.check(argument, &name).is_ok()) {
                 *proposed = shell;
             }
         }
@@ -480,8 +482,8 @@ mod tests {
     }
 
     /// The tool `name`, with the parameters `parameters`.
-    fn tool(name: &str, parameters: Parameters) -> ToolDescription {
-        ToolDescription { parameters, ..make_tool_description(name) }
+    fn tool(name: &str, parameters: Parameters) -> OperationDescription {
+        OperationDescription { parameters, ..make_tool_description(name) }
     }
 
     fn matcher(tool: &str, arguments: &[(&str, &str)]) -> ToolMatcher {

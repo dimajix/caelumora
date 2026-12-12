@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandResult};
 use caelumora_api::operation::Operation;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -16,25 +16,24 @@ const WAKEUP_COMMAND_NAME: &str = "agent wakeup";
 /// `/agent wakeup [agent]`: wakes the sleeping agents of the channel - of the thread it is issued
 /// in, where that is not the line (issue 595) -, or one of them. `/wakeup` for short.
 #[derive(Debug)]
-pub(super) struct WakeupCommand(CommandDescription);
+pub(super) struct WakeupCommand(OperationDescription);
 
 impl WakeupCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(WAKEUP_COMMAND_NAME),
+        Self(OperationDescription {
             aliases: vec![OperationName::fixed("wakeup")],
-            description: "Wakes the sleeping agents of this channel - of this thread, issued in one - or the one named.".to_string(),
+            summary: Some("Wakes the sleeping agents of this channel - of this thread, issued in one - or the one named.".to_string()),
             parameters: Parameters::new([
                 Parameter::optional("agent").of_kind(ParameterKind::Agent)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(WAKEUP_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for WakeupCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

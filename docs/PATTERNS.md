@@ -126,7 +126,7 @@ the history at once.
 
 ### Spec
 
-What a caller chooses of a new entity is a `…Spec`, taken by the operation that makes it; required
+What a caller chooses of a new entity is a `…Spec`, taken by the method that makes it; required
 parts go to its `new`, the others are public fields with defaults.
 **Not:** a spec holding what the manager sets (id, owner, times); a parameter per option.
 [CODING-GUIDELINES.md](CODING-GUIDELINES.md#a-modules-manager)

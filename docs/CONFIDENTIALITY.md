@@ -341,10 +341,10 @@ the history (see [Reasoning](#reasoning)).
 
 ### Tool calls
 
-A `ToolDescription` declares its tool's `ToolVisibility`: three flags for its calls - `call`,
-whether that the tool was called is published, `arguments`, whether what it was called with is, and
-`result`, whether what it returned is. Neither the arguments nor the result are seen by more than
-the call.
+A tool's description (`OperationDescription`) declares its `ToolVisibility`: three flags for its
+calls - `call`, whether that the tool was called is published, `arguments`, whether what it was
+called with is, and `result`, whether what it returned is. Neither the arguments nor the result are
+seen by more than the call.
 
 | Constant | `call` | `arguments` | `result` | Meaning |
 |---|---|---|---|---|
@@ -538,7 +538,7 @@ the one Caelumora applies. It decides from the context, the classifications and 
     (`require_classifiable`) - validation, not a permission.
 
 An act that moves information asks its own permission of the `AccessPolicy` and the flow; in
-which order is [SECURITY.md](SECURITY.md#operations-that-check-themselves)'s - the flow of the
+which order is [SECURITY.md](SECURITY.md#acts-that-check-themselves)'s - the flow of the
 actor's own request may come first, since it tells them nothing of others. The two are orthogonal: a
 superuser who may act against both would need a hook in both, which is accepted. A policy outside
 the binary, such as Open Policy Agent, would state both.

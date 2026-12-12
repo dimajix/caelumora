@@ -15,13 +15,15 @@ use caelumora_agents::tool::{
     ToolOutput, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::redact_endpoint;
-use caelumora_domain::tool::{ToolContent, ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{ToolContent, ToolPresentation};
+use caelumora_domain::value::operation_name::OperationName;
 use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -55,7 +57,7 @@ struct Fetch {
 /// The tool `fetch_page`.
 #[derive(Debug)]
 pub(super) struct FetchPageTool {
-    description: ToolDescription,
+    description: OperationDescription,
     client: Client,
     /// The texts its results give.
     prompts: PromptTexts,
@@ -75,17 +77,13 @@ impl FetchPageTool {
         client: Client,
         keep_whole_above: Option<KeepWholeAbove>,
     ) -> Result<Self, PromptError> {
-        let tool = ToolDescription {
-            name: FETCH_PAGE.to_string(),
-            description: String::new(),
+        let tool = OperationDescription {
             parameters: Parameters::new(
                 [Parameter::required("url")].into_iter().chain(page_parameters()),
             ),
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation: WEB_PAGE_PRESENTATION,
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(FETCH_PAGE))
         };
         let description = described(&prompts, NAMESPACE, WEB_FETCH_KIND, tool, ())?;
         Ok(Self { description, client, prompts, keep_whole_above })
@@ -123,12 +121,14 @@ fn same_host(url: &str) -> Option<ToolMatcher> {
     })
 }
 
-#[async_trait]
-impl Tool for FetchPageTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for FetchPageTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for FetchPageTool {
     async fn execute(
         &self,
         params: &Value,

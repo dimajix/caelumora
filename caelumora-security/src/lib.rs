@@ -2,7 +2,7 @@
 //! done, what is asked, and who decides.
 //!
 //! - A `SecurityContext` (`context`) says who acts, who answers for it, with whose rights and for
-//!   whom (issues 255, 341) - what every operation is asked in, and what the
+//!   whom (issues 255, 341) - what every act is asked in, and what the
 //!   `ConfidentialityPolicy` clears.
 //! - An `ActionType` (`action`) is what is asked: what is done with a stored entity of any kind, by
 //!   a `Verb`, or one of the kernel's acts.
@@ -10,7 +10,7 @@
 //!   alone: what it decides one entity by, and what a store narrows a list by (issue 332); the
 //!   groups an access list names it learns from `Memberships` (`memberships`).
 //! - The `AccessPolicy` (`access`) decides, one per process; the questions asked of it from
-//!   outside are `AccessQuestions`, what an operation enforces is `Enforcement`. The policy of a
+//!   outside are `AccessQuestions`, what an act enforces is `Enforcement`. The policy of a
 //!   process is the `OwnershipPolicy` (`ownership`), or the `AllowAllPolicy` for tests.
 //! - The `ConfidentialityPolicy` (`confidentiality`) decides what may flow where and who is cleared
 //!   for what, beside it; `ConfidentialityRules` are the rules Caelumora applies. Across sessions,

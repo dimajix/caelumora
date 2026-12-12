@@ -12,14 +12,15 @@ use caelumora_domain::context::{
     ContextResolver, KnowledgeRef, Placement, PromptAt, PromptPart, PromptRef,
 };
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::tool::{ToolDescription, ToolSet};
+use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::tool::ToolSet;
 
 /// What a call of the turn's model is given (`TurnUnderWay::model_request`): its messages - the
 /// attachments given along without their content yet - and the tools it is offered.
 #[derive(Debug)]
 pub(crate) struct ModelRequest {
     pub(crate) messages: Vec<Message>,
-    pub(crate) tools: Vec<ToolDescription>,
+    pub(crate) tools: Vec<OperationDescription>,
 }
 
 impl TurnUnderWay<'_> {
@@ -444,7 +445,7 @@ mod tests {
     #[tokio::test]
     async fn the_tools_a_turn_began_with_are_offered_and_recorded_for_each_message() {
         let agent = AgentId::new();
-        let tool = |name: &str, requires_approval| ToolDescription {
+        let tool = |name: &str, requires_approval| OperationDescription {
             requires_approval,
             ..make_tool_description(name)
         };
@@ -458,26 +459,27 @@ mod tests {
         let second = answer("second");
         let third = answer("third");
         let fourth = answer("fourth");
-        let take_turn =
-            |state: &mut AgentChannelState, tools: Vec<ToolDescription>, messages: &[&Message]| {
-                let sets = if tools.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![ToolSet::new("tools", "some tools", tools.clone())]
-                };
-                state.begin_turn(
-                    ThreadId::default(),
-                    Work::new(Default::default(), None, Default::default(), Default::default()),
-                );
-                state.offer_tools(ThreadId::default(), sets);
-                let mut turn = TurnUnderWay::under_way(agent, state);
-                let offered = turn.model_request().unwrap().tools;
-                assert_eq!(offered, tools, "the model is offered what the turn began with");
-                let sent: Vec<Message> =
-                    messages.iter().map(|message| turn.push_message((*message).clone())).collect();
-                turn.commit(false, &mut Telling::default());
-                sent
+        let take_turn = |state: &mut AgentChannelState,
+                         tools: Vec<OperationDescription>,
+                         messages: &[&Message]| {
+            let sets = if tools.is_empty() {
+                Vec::new()
+            } else {
+                vec![ToolSet::new("tools", "some tools", tools.clone())]
             };
+            state.begin_turn(
+                ThreadId::default(),
+                Work::new(Default::default(), None, Default::default(), Default::default()),
+            );
+            state.offer_tools(ThreadId::default(), sets);
+            let mut turn = TurnUnderWay::under_way(agent, state);
+            let offered = turn.model_request().unwrap().tools;
+            assert_eq!(offered, tools, "the model is offered what the turn began with");
+            let sent: Vec<Message> =
+                messages.iter().map(|message| turn.push_message((*message).clone())).collect();
+            turn.commit(false, &mut Telling::default());
+            sent
+        };
         let firsts = take_turn(
             &mut state,
             vec![tool("echo", false), tool("notes", true)],
@@ -501,7 +503,7 @@ mod tests {
                 .tool_sets
                 .into_iter()
                 .flat_map(|set| set.tools)
-                .map(|t| (t.name, t.requires_approval))
+                .map(|t| (t.tool_name(), t.requires_approval))
                 .collect::<Vec<_>>()
         };
         let named = |offer: Vec<(String, bool)>| {

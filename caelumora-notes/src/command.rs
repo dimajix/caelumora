@@ -8,8 +8,8 @@ use caelumora_api::command::{arguments, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext};
 use caelumora_kernel::component::ComponentRegistry;
@@ -24,28 +24,27 @@ pub const AGENT_NOTES_KIND: &str = "agent_notes";
 
 /// `/channel notes [channel]`: what is noted in a channel.
 #[derive(Debug)]
-struct NotesCommand(CommandDescription);
+struct NotesCommand(OperationDescription);
 
 impl NotesCommand {
     /// The command, as `/help` tells it.
     fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(NOTES_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Shows what the agents noted in this channel, or in the one of this session \
                           named."
                     .to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::optional("channel").of_kind(ParameterKind::Channel)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(NOTES_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for NotesCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

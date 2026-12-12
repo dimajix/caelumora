@@ -573,10 +573,11 @@ mod tests {
     use crate::digest;
     use crate::digest::prompt;
     use crate::message::{CallMeasures, TokenUsage};
+    use crate::operation::OperationDescription;
     use crate::prompt_catalogue::testing::kernel_catalogue;
     use crate::prompt_catalogue::{PromptVariant, KERNEL_PROMPTS};
     use crate::tool::testing::{make_tool_call, make_tool_description};
-    use crate::tool::{ToolCall, ToolCallResult, ToolDescription, ToolResultStatus};
+    use crate::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use crate::transcript::GivenSource;
     use crate::turn::TurnState;
     use crate::user::UserId;
@@ -1524,8 +1525,8 @@ mod tests {
     fn the_tools_offered_are_resolved_from_their_set() {
         use crate::operation::{Parameter, Parameters};
         let mut state = AgentChannelState::default();
-        let echo = ToolDescription {
-            description: "echoes".to_string(),
+        let echo = OperationDescription {
+            instructions: Some("echoes".to_string()),
             parameters: Parameters::new([Parameter::required("text").described("what")]),
             requires_approval: true,
             ..make_tool_description("echo")

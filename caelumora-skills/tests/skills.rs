@@ -330,7 +330,8 @@ async fn an_approver_is_shown_the_skill_whole() {
     assert!(
         tools
             .iter()
-            .filter(|t| t.name == CREATE_SKILL_TOOL_NAME || t.name == UPDATE_SKILL_TOOL_NAME)
+            .filter(|t| t.is_tool_named(CREATE_SKILL_TOOL_NAME)
+                || t.is_tool_named(UPDATE_SKILL_TOOL_NAME))
             .all(|t| t.requires_approval),
         "approved by default"
     );
@@ -345,7 +346,7 @@ async fn load_skill_shows_the_channel_which_skill_it_loaded_not_what_it_gave() {
     use caelumora_skills::component::{SKILL_LIST_PRESENTATION, SKILL_PRESENTATION};
     let world = world().await;
     let tools = described_tools(skills::<dyn ToolProvider>(&world, json!({})).await.as_ref());
-    let load = tools.iter().find(|t| t.name == LOAD_SKILL_TOOL_NAME).unwrap();
+    let load = tools.iter().find(|t| t.is_tool_named(LOAD_SKILL_TOOL_NAME)).unwrap();
     assert_eq!(
         load.visibility,
         ToolVisibility::SHOWN,
@@ -354,14 +355,14 @@ async fn load_skill_shows_the_channel_which_skill_it_loaded_not_what_it_gave() {
     let skills: Vec<_> = tools
         .iter()
         .filter(|t| t.presentation == SKILL_PRESENTATION)
-        .map(|t| t.name.as_str())
+        .map(|t| t.tool_name())
         .collect();
     assert_eq!(
         skills,
         [LOAD_SKILL_TOOL_NAME, CREATE_SKILL_TOOL_NAME, UPDATE_SKILL_TOOL_NAME],
         "shown as a skill"
     );
-    let list = tools.iter().find(|t| t.name == LIST_SKILLS_TOOL_NAME).unwrap();
+    let list = tools.iter().find(|t| t.is_tool_named(LIST_SKILLS_TOOL_NAME)).unwrap();
     assert_eq!(
         (list.presentation, list.visibility),
         (SKILL_LIST_PRESENTATION, ToolVisibility::SHOWN),
@@ -370,7 +371,9 @@ async fn load_skill_shows_the_channel_which_skill_it_loaded_not_what_it_gave() {
     assert!(
         tools
             .iter()
-            .filter(|t| t.name == LOAD_SKILL_TOOL_NAME || t.name == LIST_SKILLS_TOOL_NAME)
+            .filter(
+                |t| t.is_tool_named(LOAD_SKILL_TOOL_NAME) || t.is_tool_named(LIST_SKILLS_TOOL_NAME)
+            )
             .all(|t| !t.requires_approval),
         "reading needs no approval"
     );

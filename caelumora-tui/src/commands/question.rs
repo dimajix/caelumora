@@ -6,8 +6,7 @@ use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandResult};
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::CommandDescription;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -23,25 +22,25 @@ struct Named<'a> {
 /// `/question answer [id]` (`/answer`): asks questions put to the user, those named or those put
 /// aside.
 #[derive(Debug)]
-pub(super) struct AnswerCommand(CommandDescription);
+pub(super) struct AnswerCommand(OperationDescription);
 
 impl AnswerCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed("question answer"),
+        Self(OperationDescription {
             aliases: vec![OperationName::fixed("answer")],
-            description:
+            summary: Some(
                 "Asks the questions put to you whose id begins so, or those put aside, one by one."
                     .to_string(),
+            ),
             parameters: Parameters::new([Parameter::optional("id")]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed("question answer"))
         })
     }
 }
 
 impl Operation for AnswerCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -56,25 +55,25 @@ impl TerminalCommand for AnswerCommand {
 
 /// `/question decline [id]` (`/decline`): declines questions put to the user.
 #[derive(Debug)]
-pub(super) struct DeclineCommand(CommandDescription);
+pub(super) struct DeclineCommand(OperationDescription);
 
 impl DeclineCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed("question decline"),
+        Self(OperationDescription {
             aliases: vec![OperationName::fixed("decline")],
-            description:
+            summary: Some(
                 "Declines the questions asked of you, or those put to you whose id begins so."
                     .to_string(),
+            ),
             parameters: Parameters::new([Parameter::optional("id")]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed("question decline"))
         })
     }
 }
 
 impl Operation for DeclineCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

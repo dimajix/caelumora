@@ -14,7 +14,6 @@ use caelumora_domain::actor::{ActorDescription, ActorId, ActorState};
 use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, Participant, ThreadId};
-use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::confidentiality::{Place, Reading};
@@ -22,6 +21,7 @@ use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::history::{HistoryEntry, HistoryField, HistoryPage, Reader, Takes};
 use caelumora_domain::inquiry::Inquiry;
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::query::Filter;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::snapshot::{
@@ -981,7 +981,7 @@ impl ParticipantView {
     /// (`ChannelLoop::commands_of`, issue 516): none if it carries out none
     /// here - it is no agent, has left - and none while the channel does not
     /// run, when nothing could carry them out.
-    pub async fn commands(&self) -> Vec<CommandDescription> {
+    pub async fn commands(&self) -> Vec<OperationDescription> {
         if self.former {
             return Vec::new();
         }

@@ -40,11 +40,11 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Branch;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::command::CommandOutput;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::digest::Digest;
-use caelumora_domain::operation::Parameters;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
@@ -128,24 +128,22 @@ impl PromptProvider for PrivateNotesComponent {
 /// `/private-notes @agent` (issue 574): shows the agent's owners the private notes it recalls in
 /// the channel.
 #[derive(Debug)]
-struct PrivateNotesCommand(CommandDescription);
+struct PrivateNotesCommand(OperationDescription);
 
 impl PrivateNotesCommand {
     /// The command, as `/help` tells it.
     fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(PRIVATE_NOTES_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Shows what the agent noted for itself and recalls here: its private notes of this channel, and of the session's other channels as far as they may be told here.".to_string(),
-            parameters: Parameters::default(),
+        Self(OperationDescription {
+            summary: Some("Shows what the agent noted for itself and recalls here: its private notes of this channel, and of the session's other channels as far as they may be told here.".to_string()),
             // As what it saw (issue 54): its owners'.
             owners_only: true,
+            ..OperationDescription::new(OperationName::fixed(PRIVATE_NOTES_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for PrivateNotesCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

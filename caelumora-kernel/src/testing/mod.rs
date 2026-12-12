@@ -925,7 +925,7 @@ impl GroupManager {
 /// What the tests do with sessions and projects as the entry points do (issues 593, 601, 633): each
 /// a procedure, carried out by the kernel's executor (`Kernel::procedures`), under the verb the
 /// entry points ask for and the kind it acts on - the managers themselves keep what makes and what
-/// runs, and the lifecycles -, so that an operation that comes to be carried out otherwise changes
+/// runs, and the lifecycles -, so that an act that comes to be carried out otherwise changes
 /// the tests here alone. Each fails as the tests looked into it before: a session's as the building
 /// block failed (`SessionError::untyped`), a project's in the procedure's own `ProjectError`.
 impl Kernel {

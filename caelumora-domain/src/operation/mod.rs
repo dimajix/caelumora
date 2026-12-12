@@ -1,5 +1,6 @@
-//! What an operation takes (issue 645): its parameters, in the order a line gives them, each with
-//! what a person types and a model is told of it - one description for a tool and a command alike.
+//! What an operation is and takes (issue 645): one description for a tool and a command alike
+//! (`OperationDescription`, `description`), and its parameters, in the order a line gives them,
+//! each with what a person types and a model is told of it.
 //!
 //! A tool is offered to a model as one object of its parameters (`Parameters::schema`); a command
 //! is typed by a person as a line, its parameters in their order, a keyword before one that has it
@@ -8,8 +9,10 @@
 //! type and description, nested values included - is a `ValueSchema` (`value`); what a frontend
 //! may complete it from is its `ParameterKind`.
 
+mod description;
 mod value;
 
+pub use description::OperationDescription;
 pub use value::{ArgumentLanguage, ValueSchema};
 
 use serde::{Deserialize, Serialize};

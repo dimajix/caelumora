@@ -10,14 +10,15 @@ use crate::turn::StagedCommit;
 use caelumora_api::command::{read_arguments, CommandError, CommandResult};
 use caelumora_domain::actor::{ActorEvent, Envelope};
 use caelumora_domain::agent::AgentChannelState;
-use caelumora_domain::command::{CommandDescription, CommandVisibility};
+use caelumora_domain::command::CommandVisibility;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::turn::CommandRequest;
 use tracing::{debug, info, warn};
 
 impl AgentBody {
     /// The commands the agent carries out in its channel, sorted by name;
     /// who may see which is the channel's to decide (issue 516).
-    pub(super) fn commands(&self) -> Vec<CommandDescription> {
+    pub(super) fn commands(&self) -> Vec<OperationDescription> {
         self.commands.descriptions()
     }
 

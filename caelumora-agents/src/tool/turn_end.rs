@@ -7,11 +7,13 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_domain::course::{Landing, Steering};
-use caelumora_domain::operation::Parameters;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses};
+use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;
 use tracing::info;
@@ -36,16 +38,18 @@ const TURN_END_TOOLS: [(&str, Landing); 3] = [
 /// tells the model so. What it answers tells nothing: classified as the turn (issue 168).
 #[derive(Debug)]
 struct TurnEndTool {
-    description: ToolDescription,
+    description: OperationDescription,
     landing: Landing,
+}
+
+impl Operation for TurnEndTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for TurnEndTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         _params: &Value,
@@ -73,15 +77,9 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             prompts,
             NAMESPACE,
             TURN_END_KIND,
-            ToolDescription {
-                name: name.to_string(),
-                description: String::new(),
-                parameters: Parameters::default(),
-                requires_approval: false,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
-                presentation: Default::default(),
+            OperationDescription {
                 accesses: Accesses::Declared(vec![Access::write("turn://end")]),
+                ..OperationDescription::new(OperationName::of_tool_name(name))
             },
             (),
         )?;
@@ -138,7 +136,7 @@ mod tests {
         assert_eq!(silent, (Some(Landing::Awake), json!("silent")), "the agent waits");
 
         let names: Vec<String> =
-            provider.tools().iter().map(|t| t.description().name.clone()).collect();
+            provider.tools().iter().map(|t| t.description().tool_name()).collect();
         assert_eq!(names, [STOP_TOOL_NAME, BYE_TOOL_NAME, SILENCE_TOOL_NAME]);
     }
 

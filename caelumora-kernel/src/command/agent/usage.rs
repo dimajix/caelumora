@@ -9,9 +9,9 @@ use anyhow::Error;
 use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandResult};
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::command::CommandOutput;
 use caelumora_domain::message::TokenUsage;
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
@@ -22,28 +22,27 @@ const USAGE_COMMAND_NAME: &str = "agent usage";
 /// `/agent usage [agent]`: how full the contexts of the agents of the channel are, or of one of
 /// them, and what their calls used.
 #[derive(Debug)]
-pub(super) struct UsageCommand(CommandDescription);
+pub(super) struct UsageCommand(OperationDescription);
 
 impl UsageCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(USAGE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Tells how full the context of each agent of this channel is, or of the one \
                           named, and how many tokens its calls used."
                     .to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::optional("agent").of_kind(ParameterKind::Agent)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(USAGE_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for UsageCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

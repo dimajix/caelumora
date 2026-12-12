@@ -44,8 +44,9 @@ use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::digest::{self, ContentDigest, Digest};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::{Access, Accesses, ToolDescription};
+use caelumora_domain::tool::{Access, Accesses};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
 use delete_file::DeleteFileTool;
 use futures::stream;
@@ -136,7 +137,7 @@ pub(super) fn tools(
 /// For a change of `tool`, the calls changing the same places as one with `params` - the file
 /// named by `keys`, for a move both of its places, whatever is written -; as its parameters tell
 /// (`ToolMatcher::proposed`) where `params` name none.
-fn changing_alike(tool: &ToolDescription, keys: &[&str], params: &Value) -> ToolMatcher {
+fn changing_alike(tool: &OperationDescription, keys: &[&str], params: &Value) -> ToolMatcher {
     let arguments = keys
         .iter()
         .map(|key| {
@@ -147,7 +148,7 @@ fn changing_alike(tool: &ToolDescription, keys: &[&str], params: &Value) -> Tool
         })
         .collect::<Option<BTreeMap<_, _>>>();
     match arguments {
-        Some(arguments) => ToolMatcher { tool: tool.name.clone(), arguments },
+        Some(arguments) => ToolMatcher { tool: tool.tool_name(), arguments },
         None => ToolMatcher::proposed(tool, params),
     }
 }
@@ -711,7 +712,7 @@ mod tests {
         let presented: BTreeMap<String, ToolPresentation> = component(json!({}))
             .tools()
             .iter()
-            .map(|t| (t.description().name.clone(), t.description().presentation))
+            .map(|t| (t.description().tool_name(), t.description().presentation))
             .collect();
         assert_eq!(presented[LIST_FILES], FILE_LIST_PRESENTATION);
         assert_eq!(presented[READ_FILE], FILE_READ_PRESENTATION);

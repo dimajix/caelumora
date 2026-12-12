@@ -924,22 +924,23 @@ mod tests {
 
     #[test]
     fn the_tools_offered_are_told_apart_by_what_the_model_is_told() {
+        use crate::operation::OperationDescription;
         use crate::operation::ValueSchema;
         use crate::operation::{Parameter, Parameters};
-        use crate::tool::{ToolDescription, ToolSet};
+        use crate::tool::ToolSet;
         let first = Parameter::required("a").described("x");
         let second = Parameter::optional("b").taking(ValueSchema::number().described("y"));
-        let tool = |name: &str, description: &str| ToolDescription {
-            description: description.to_string(),
+        let tool = |name: &str, description: &str| OperationDescription {
+            instructions: Some(description.to_string()),
             parameters: Parameters::new([first.clone(), second.clone()]),
             ..make_tool_description(name)
         };
-        let set = |name: &str, tools: Vec<ToolDescription>| {
+        let set = |name: &str, tools: Vec<OperationDescription>| {
             ToolSet::new(name, format!("the {name} tools"), tools)
         };
         let (a, b) = (tool("a", "does a"), tool("b", "does b"));
-        let sets = |tools: Vec<ToolDescription>| tool_sets(&[set("s", tools)]);
-        let turned = ToolDescription {
+        let sets = |tools: Vec<OperationDescription>| tool_sets(&[set("s", tools)]);
+        let turned = OperationDescription {
             parameters: Parameters::new([second.clone(), first.clone()]),
             ..a.clone()
         };
@@ -960,7 +961,7 @@ mod tests {
         );
         assert_ne!(
             sets(vec![a.clone()]),
-            sets(vec![ToolDescription { requires_approval: true, ..a.clone() }]),
+            sets(vec![OperationDescription { requires_approval: true, ..a.clone() }]),
             "and how its calls are treated"
         );
         assert_ne!(

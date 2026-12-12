@@ -5,8 +5,8 @@ use crate::command::{command_error, named_one, ChannelCommand, CommandContext};
 use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandError, CommandResult};
 use caelumora_api::operation::Operation;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -16,27 +16,28 @@ const NUDGE_COMMAND_NAME: &str = "participant nudge";
 /// `/participant nudge <participant>`: asks someone in the channel to respond to the conversation
 /// as it stands, without a message. `/nudge` for short.
 #[derive(Debug)]
-pub(super) struct NudgeCommand(CommandDescription);
+pub(super) struct NudgeCommand(OperationDescription);
 
 impl NudgeCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: OperationName::fixed(NUDGE_COMMAND_NAME),
+        Self(OperationDescription {
             aliases: vec![OperationName::fixed("nudge")],
-            description: "Asks the participant named to respond to the conversation as it stands, \
+            summary: Some(
+                "Asks the participant named to respond to the conversation as it stands, \
                           without a message."
-                .to_string(),
+                    .to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::required("participant").of_kind(ParameterKind::Participant)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(NUDGE_COMMAND_NAME))
         })
     }
 }
 
 impl Operation for NudgeCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }

@@ -8,11 +8,11 @@ use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, HistoryAccess, Opening, ThreadId};
-use caelumora_domain::command::CommandDescription;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::content::ContentId;
 use caelumora_domain::inquiry::Inquiry;
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::snapshot;
 use caelumora_domain::template::InternalActorTemplate;
@@ -352,7 +352,7 @@ pub struct ChannelParticipantResponse {
     /// completion; written `/name @handle …`. Absent if there are none, and
     /// in a channel that does not run.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub commands: Vec<CommandDescription>,
+    pub commands: Vec<OperationDescription>,
     /// How the participant is introduced (issues 176, 244): an agent by its
     /// personality, a user by themselves. Given for a participant asked for
     /// alone, not where channels are listed; absent if there is none.
@@ -479,7 +479,6 @@ mod tests {
     use crate::session::PurposeRequest;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::ApproverId;
-    use caelumora_domain::operation::Parameters;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::operation_name::OperationName;
 
@@ -826,12 +825,9 @@ mod tests {
             "named as `StateChanged` names it (issue 243)"
         );
         assert!(json.get("commands").is_none(), "absent without commands");
-        let mark = CommandDescription {
-            name: OperationName::fixed("mark"),
-            aliases: Vec::new(),
-            description: "Marks.".to_string(),
-            parameters: Parameters::default(),
-            owners_only: false,
+        let mark = OperationDescription {
+            summary: Some("Marks.".to_string()),
+            ..OperationDescription::new(OperationName::fixed("mark"))
         };
         let json = serde_json::to_value(
             ChannelParticipantResponse::of(snapshot::ChannelParticipantSnapshot {

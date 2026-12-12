@@ -25,14 +25,16 @@ use caelumora_agents::tool::{
     ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::PromptError;
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
-use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -66,15 +68,11 @@ pub(super) fn tools(
 ) -> Result<FixedTools, PromptError> {
     let prompts = &skills.prompts;
     let tool = |name: &str, parameters, requires_approval, presentation| {
-        let tool = ToolDescription {
-            name: name.to_string(),
-            description: String::new(),
+        let tool = OperationDescription {
             parameters,
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation,
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(name))
         };
         described(prompts, NAMESPACE, SKILLS_KIND, tool, ())
     };
@@ -240,15 +238,17 @@ impl From<SkillError> for ToolError {
 /// The tool `list_skills`: the skills the agent may load.
 #[derive(Debug)]
 struct ListSkillsTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for ListSkillsTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for ListSkillsTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         _params: &Value,
@@ -267,17 +267,19 @@ impl Tool for ListSkillsTool {
 /// The tool `load_skill`: a skill given to the agent, named in its result.
 #[derive(Debug)]
 struct LoadSkillTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// The component, which renders a skill as it is given (`SkillsComponent::given`).
     skills: Arc<SkillsComponent>,
 }
 
-#[async_trait]
-impl Tool for LoadSkillTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for LoadSkillTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for LoadSkillTool {
     async fn execute(
         &self,
         params: &Value,
@@ -318,15 +320,17 @@ impl Tool for LoadSkillTool {
 /// The tool `create_skill`: a skill of the agent's owner's, written.
 #[derive(Debug)]
 struct CreateSkillTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for CreateSkillTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for CreateSkillTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,
@@ -364,15 +368,17 @@ impl Tool for CreateSkillTool {
 /// The tool `update_skill`: a skill of the agent's owner's, changed.
 #[derive(Debug)]
 struct UpdateSkillTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for UpdateSkillTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for UpdateSkillTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
         params: &Value,

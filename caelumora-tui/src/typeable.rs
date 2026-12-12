@@ -13,8 +13,9 @@
 //! `/workspace run` in the terminal (issue 587, `read_input`): its shell command is completed by
 //! nothing.
 
-use caelumora_domain::command::{addressed, parse_input, CommandDescription, UserInput};
+use caelumora_domain::command::{addressed, parse_input, UserInput};
 use caelumora_domain::mention::{handle_of, handle_typed_at, GROUP_HANDLES};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ParameterKind;
 use caelumora_kernel::command::RUN_COMMAND_NAME;
 use std::collections::{BTreeSet, HashMap};
@@ -23,10 +24,10 @@ use std::collections::{BTreeSet, HashMap};
 #[derive(Debug, Default)]
 pub(crate) struct Typeable {
     /// The commands the terminal and the channel talked in carry out that the user may see.
-    commands: Vec<CommandDescription>,
+    commands: Vec<OperationDescription>,
     /// The commands the agents of the channel talked in carry out that the user may see, each with
     /// the handles of the agents that do, as typed (`agents_commands`).
-    agent_commands: Vec<(CommandDescription, Vec<String>)>,
+    agent_commands: Vec<(OperationDescription, Vec<String>)>,
     /// What a parameter of each kind may be given, as it is typed - a handle with its `@`.
     named: HashMap<ParameterKind, Vec<String>>,
 }
@@ -43,13 +44,19 @@ pub(crate) struct Completion {
 
 impl Typeable {
     /// Adds `commands` of the terminal or the channel, which the user may see.
-    pub(crate) fn add_commands(&mut self, commands: impl IntoIterator<Item = CommandDescription>) {
+    pub(crate) fn add_commands(
+        &mut self,
+        commands: impl IntoIterator<Item = OperationDescription>,
+    ) {
         self.commands.extend(commands);
     }
 
     /// Adds the commands the agents of the channel carry out, each with the handles of the agents
     /// that do, as typed (`command::agents_commands`).
-    pub(crate) fn add_agents_commands(&mut self, commands: Vec<(CommandDescription, Vec<String>)>) {
+    pub(crate) fn add_agents_commands(
+        &mut self,
+        commands: Vec<(OperationDescription, Vec<String>)>,
+    ) {
         self.agent_commands.extend(commands);
     }
 
@@ -106,7 +113,9 @@ impl Typeable {
 
     /// The commands of the terminal and the channel without agents, then those of the agents, each
     /// with the handles of the agents that carry it out.
-    fn with_their_agents(&self) -> impl Iterator<Item = (&CommandDescription, Option<&[String]>)> {
+    fn with_their_agents(
+        &self,
+    ) -> impl Iterator<Item = (&OperationDescription, Option<&[String]>)> {
         let own = self.commands.iter().map(|command| (command, None));
         let agents = self
             .agent_commands
@@ -120,7 +129,7 @@ impl Typeable {
     /// handle; after it, the command's first parameter.
     fn complete_addressed(
         &self,
-        command: &CommandDescription,
+        command: &OperationDescription,
         handles: &[String],
         line: &str,
         line_at: usize,
@@ -140,7 +149,7 @@ impl Typeable {
     /// be given; nothing once the keyword of a later parameter is typed, or for text.
     fn complete_parameter(
         &self,
-        command: &CommandDescription,
+        command: &OperationDescription,
         line: &str,
         line_at: usize,
     ) -> Completion {
@@ -231,13 +240,11 @@ mod tests {
         name: &'static str,
         aliases: &[&'static str],
         parameters: Parameters,
-    ) -> CommandDescription {
-        CommandDescription {
-            name: OperationName::fixed(name),
+    ) -> OperationDescription {
+        OperationDescription {
             aliases: aliases.iter().map(|alias| OperationName::fixed(alias)).collect(),
-            description: String::new(),
             parameters,
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(name))
         }
     }
 

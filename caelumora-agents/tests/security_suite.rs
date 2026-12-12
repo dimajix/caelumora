@@ -52,7 +52,7 @@ use caelumora_domain::approval::{
 };
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, HistoryAccess};
-use caelumora_domain::command::{CommandDescription, CommandOutput};
+use caelumora_domain::command::CommandOutput;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality, Visibility};
 use caelumora_domain::context::ModelProfile;
@@ -61,6 +61,7 @@ use caelumora_domain::group::GroupId;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::query::Query;
@@ -75,7 +76,7 @@ use caelumora_domain::snapshot::PersonalitySnapshot;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::template::{ScopeTemplate, SessionTemplateId, WorkspaceTemplate};
 use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-use caelumora_domain::tool::{ToolDescription, ToolVisibility};
+use caelumora_domain::tool::ToolVisibility;
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, ScopedName};
@@ -759,14 +760,14 @@ async fn streamed_by(watch: &mut ChannelWatch, agent: AgentId) -> Vec<Message> {
 /// A tool of which its agent's owner alone sees what its visibility says.
 #[derive(Debug)]
 struct Keeping {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl Keeping {
     /// The tool, of `visibility`, in a set of its own.
     fn tools(visibility: ToolVisibility) -> FixedTools {
-        let description = ToolDescription {
-            description: "keeps something".to_string(),
+        let description = OperationDescription {
+            instructions: Some("keeps something".to_string()),
             visibility,
             ..make_tool_description("keep")
         };
@@ -774,11 +775,14 @@ impl Keeping {
     }
 }
 
-#[async_trait]
-impl Tool for Keeping {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Keeping {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
+
+#[async_trait]
+impl Tool for Keeping {
     async fn execute(
         &self,
         _: &Value,
@@ -1508,7 +1512,7 @@ async fn with_a_call_of(
 /// their name before it runs (issue 165), the question `sensitive` or not.
 #[derive(Debug)]
 struct Asking {
-    description: ToolDescription,
+    description: OperationDescription,
     ask: Addressee,
     sensitive: bool,
 }
@@ -1516,8 +1520,8 @@ struct Asking {
 impl Asking {
     /// The tool, in a set of its own.
     fn tools(ask: Addressee, sensitive: bool) -> FixedTools {
-        let description = ToolDescription {
-            description: "asks before it runs".to_string(),
+        let description = OperationDescription {
+            instructions: Some("asks before it runs".to_string()),
             ..make_tool_description("asking")
         };
         FixedTools::new(
@@ -1527,11 +1531,14 @@ impl Asking {
     }
 }
 
-#[async_trait]
-impl Tool for Asking {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Asking {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
+
+#[async_trait]
+impl Tool for Asking {
     async fn execute(
         &self,
         _: &Value,
@@ -1856,14 +1863,14 @@ async fn ask_helper(world: &World, main: &ChannelLoop, user: UserId) -> Outcome 
 /// what its parameters say.
 #[derive(Debug)]
 struct Commands {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl Commands {
     /// The tool, in a set of its own.
     fn tools() -> FixedTools {
-        let description = ToolDescription {
-            description: "runs a command".to_string(),
+        let description = OperationDescription {
+            instructions: Some("runs a command".to_string()),
             parameters: Parameters::new([Parameter::required("command")
                 .taking(ValueSchema::shell().described("The command line"))]),
             requires_approval: true,
@@ -1873,11 +1880,14 @@ impl Commands {
     }
 }
 
-#[async_trait]
-impl Tool for Commands {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Commands {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
+
+#[async_trait]
+impl Tool for Commands {
     async fn execute(
         &self,
         _: &Value,
@@ -2316,14 +2326,14 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
 /// as an MCP server that names nothing (issue 180).
 #[derive(Debug)]
 struct Outward {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl Outward {
     /// The tool, in a set of its own.
     fn tools() -> FixedTools {
-        let description = ToolDescription {
-            description: "sends out".to_string(),
+        let description = OperationDescription {
+            instructions: Some("sends out".to_string()),
             ..make_tool_description("send_out")
         };
         FixedTools {
@@ -2333,11 +2343,14 @@ impl Outward {
     }
 }
 
-#[async_trait]
-impl Tool for Outward {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Outward {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
+
+#[async_trait]
+impl Tool for Outward {
     async fn execute(
         &self,
         _: &Value,
@@ -2987,7 +3000,7 @@ impl LanguageModelClient for Held {
         &self,
         _: ActorId,
         messages: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         self.given
             .lock()
@@ -4538,7 +4551,7 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
 /// (issue 516).
 #[derive(Debug)]
 struct Commanded {
-    description: CommandDescription,
+    description: OperationDescription,
     seen: Arc<Mutex<Vec<ActorId>>>,
 }
 
@@ -4546,12 +4559,9 @@ impl Commanded {
     /// The commands `/mark` and `/seal`, keeping the initiators in `seen`.
     fn both(seen: &Arc<Mutex<Vec<ActorId>>>) -> Vec<Arc<dyn AgentCommand>> {
         let command = |name: &str, owners_only| {
-            let description = CommandDescription {
-                name: OperationName::new(name).unwrap(),
-                aliases: Vec::new(),
-                description: String::new(),
-                parameters: Parameters::default(),
+            let description = OperationDescription {
                 owners_only,
+                ..OperationDescription::new(OperationName::new(name).unwrap())
             };
             Arc::new(Commanded { description, seen: Arc::clone(seen) }) as Arc<dyn AgentCommand>
         };
@@ -4560,7 +4570,7 @@ impl Commanded {
 }
 
 impl Operation for Commanded {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
 }

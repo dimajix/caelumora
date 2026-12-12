@@ -321,11 +321,11 @@ mod tests {
     use caelumora_domain::context::ModelProfile;
     use caelumora_domain::course::ToolStep;
     use caelumora_domain::message::{Message, MessageEvent, MessageId};
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::prompt_catalogue::PromptVariant;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_waiting_call;
-    use caelumora_domain::tool::ToolDescription;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::work::Work;
     use caelumora_kernel::component::BuildContext;
@@ -352,7 +352,7 @@ mod tests {
             &self,
             _: ActorId,
             _: &[Message],
-            _: &[ToolDescription],
+            _: &[OperationDescription],
         ) -> BoxStream<'static, ModelResult<MessageEvent>> {
             stream::empty().boxed()
         }
@@ -468,7 +468,7 @@ mod tests {
             .unwrap();
         let calculator = built.get_all::<dyn ToolProvider>().unwrap().remove(0);
         assert_eq!(
-            calculator.tools()[0].description().description,
+            calculator.tools()[0].description().told_a_model(),
             "Computes.",
             "the tool, in its model's variant"
         );

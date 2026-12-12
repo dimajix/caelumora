@@ -18,14 +18,16 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
+use caelumora_api::operation::Operation;
 use caelumora_api::reader::ChannelReader;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::value::operation_name::OperationName;
 use futures::TryStreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -82,20 +84,16 @@ fn described_as(
     name: &str,
     parameters: Parameters,
     requires_approval: bool,
-) -> Result<ToolDescription, PromptError> {
+) -> Result<OperationDescription, PromptError> {
     described(
         prompts,
         NAMESPACE,
         ATTACHMENTS_KIND,
-        ToolDescription {
-            name: name.to_string(),
-            description: String::new(),
+        OperationDescription {
             parameters,
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation: ToolPresentation::default(),
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(name))
         },
         context! { copied_to => COPIED_TO },
     )
@@ -191,7 +189,7 @@ impl ToolProvider for AttachmentsComponent {
 /// The tool `view_attachment`: an image the agent heard, shown its model again.
 #[derive(Debug)]
 pub(super) struct ViewAttachmentTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl ViewAttachmentTool {
@@ -205,12 +203,14 @@ impl ViewAttachmentTool {
     }
 }
 
-#[async_trait]
-impl Tool for ViewAttachmentTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for ViewAttachmentTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for ViewAttachmentTool {
     async fn execute(
         &self,
         params: &Value,
@@ -234,7 +234,7 @@ impl Tool for ViewAttachmentTool {
 /// The tool `read_attachment`: a text the agent heard, a page at a time.
 #[derive(Debug)]
 pub(super) struct ReadAttachmentTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// The texts its results give.
     prompts: PromptTexts,
 }
@@ -251,12 +251,14 @@ impl ReadAttachmentTool {
     }
 }
 
-#[async_trait]
-impl Tool for ReadAttachmentTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for ReadAttachmentTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for ReadAttachmentTool {
     async fn execute(
         &self,
         params: &Value,
@@ -292,7 +294,7 @@ impl Tool for ReadAttachmentTool {
 /// may use. It writes into the workspace: always asked, as a write there is.
 #[derive(Debug)]
 pub(super) struct CopyAttachmentTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl CopyAttachmentTool {
@@ -306,12 +308,14 @@ impl CopyAttachmentTool {
     }
 }
 
-#[async_trait]
-impl Tool for CopyAttachmentTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for CopyAttachmentTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for CopyAttachmentTool {
     async fn execute(
         &self,
         params: &Value,
@@ -350,7 +354,7 @@ impl Tool for CopyAttachmentTool {
 /// again (`ToolPresentation::QUIET`).
 #[derive(Debug)]
 pub(super) struct AttachTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// What its result tells of what it did: that the copy goes with the next answer.
     attached: String,
 }
@@ -362,7 +366,7 @@ impl AttachTool {
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
         let parameters = Parameters::new([reference()]);
-        let description = ToolDescription {
+        let description = OperationDescription {
             presentation: ToolPresentation::QUIET,
             ..described_as(prompts, ATTACH, parameters, false)?
         };
@@ -371,12 +375,14 @@ impl AttachTool {
     }
 }
 
-#[async_trait]
-impl Tool for AttachTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for AttachTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for AttachTool {
     async fn execute(
         &self,
         params: &Value,
@@ -616,7 +622,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|t| t.description().name.clone())
+            .map(|t| t.description().tool_name())
             .collect();
         assert_eq!(
             before,
@@ -635,7 +641,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|t| t.description().name.clone())
+            .map(|t| t.description().tool_name())
             .collect();
         assert_eq!(
             offered,
@@ -783,7 +789,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|t| t.description().name.clone())
+            .map(|t| t.description().tool_name())
             .collect();
         assert_eq!(offered, [VIEW_ATTACHMENT, READ_ATTACHMENT, COPY_ATTACHMENT, ATTACH]);
         drop(seeing);

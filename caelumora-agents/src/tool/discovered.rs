@@ -2,13 +2,16 @@
 //! a `ToolSource` - an MCP server, an OpenAPI service -, which plugs in how its tools are
 //! discovered and made, while `DiscoveredTools` keeps what was discovered for a time,
 //! discovers again in the name of whoever acts, keeps the tools discovered before when that fails,
-//! and describes itself as configured or as the source says of itself.
+//! and describes itself as configured or as the source says of itself. Of tools a discovery names
+//! alike - read into words (`OperationName::of_remote_tool`, issue 645), two remote names may be
+//! one - the source keeps only the first (`named_apart`).
 
 use super::{Tool, ToolProvider};
 use crate::situation::Situation;
 use async_trait::async_trait;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::secret::Secrets;
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -36,6 +39,27 @@ pub trait ToolSource: Debug + Send + Sync + 'static {
 
     /// The tools of `discovery`, each reaching this source.
     fn tools(self: &Arc<Self>, discovery: &Self::Discovery) -> Vec<Arc<dyn Tool>>;
+}
+
+/// Of the tools a discovery found, each with its description, those named apart (issue 645): one
+/// named as an earlier one - its remote name read into the same words - could not be called apart
+/// from it, and is left out with a warning naming the component `component_id`. A `ToolSource`
+/// keeps what it discovered so, once per discovery.
+pub fn named_apart<T>(
+    component_id: &str,
+    found: Vec<(T, OperationDescription)>,
+) -> Vec<(T, OperationDescription)> {
+    let mut kept: Vec<(T, OperationDescription)> = Vec::new();
+    for (tool, description) in found {
+        match kept.iter().any(|(_, earlier)| earlier.name == description.name) {
+            true => {
+                let name = description.tool_name();
+                warn!("Tool component '{component_id}' has two tools named '{name}'; the second is left out");
+            }
+            false => kept.push((tool, description)),
+        }
+    }
+    kept
 }
 
 /// Why the tools of a source could not be discovered.
@@ -94,7 +118,7 @@ impl<S: ToolSource> ToolProvider for DiscoveredTools<S> {
     /// Its tools as last discovered; none before they were.
     fn tools(&self) -> Vec<Arc<dyn Tool>> {
         let discovered = self.source.discovered().current();
-        discovered.map(|discovery| self.source.tools(&discovery)).unwrap_or_default()
+        discovered.map(|discovery| S::tools(&self.source, &discovery)).unwrap_or_default()
     }
 
     async fn offered(&self, situation: &Situation<'_>) -> Result<Vec<Arc<dyn Tool>>, String> {
@@ -102,12 +126,12 @@ impl<S: ToolSource> ToolProvider for DiscoveredTools<S> {
         let secrets = situation.secrets();
         let id = &self.component_id;
         match source.discovered().get(|| source.discover(&*secrets)).await {
-            Ok(discovery) => Ok(source.tools(&discovery)),
+            Ok(discovery) => Ok(S::tools(source, &discovery)),
             Err(undiscovered) => match source.discovered().current() {
                 Some(discovery) => {
                     let cause = &undiscovered.cause;
                     warn!("Tool component '{id}' failed to discover its tools again ({cause}); keeping those discovered before");
-                    Ok(source.tools(&discovery))
+                    Ok(S::tools(source, &discovery))
                 }
                 None => {
                     let cause = &undiscovered.cause;
@@ -129,10 +153,11 @@ mod tests {
     use crate::testing::{described_tools, offered_anywhere};
     use crate::tool::{ToolOutput, ToolResult};
     use crate::turn::Turn;
+    use caelumora_api::operation::Operation;
     use caelumora_domain::confidentiality::Confidentiality;
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::question::GivenAnswers;
     use caelumora_domain::tool::testing::make_tool_description;
-    use caelumora_domain::tool::ToolDescription;
     use serde_json::Value;
     use std::collections::VecDeque;
     use std::sync::Mutex;
@@ -154,14 +179,16 @@ mod tests {
 
     /// A tool of a `Scripted` source, which answers nothing.
     #[derive(Debug)]
-    struct Named(ToolDescription);
+    struct Named(OperationDescription);
+
+    impl Operation for Named {
+        fn description(&self) -> &OperationDescription {
+            &self.0
+        }
+    }
 
     #[async_trait]
     impl Tool for Named {
-        fn description(&self) -> &ToolDescription {
-            &self.0
-        }
-
         async fn execute(
             &self,
             _params: &Value,
@@ -223,8 +250,20 @@ mod tests {
         )
     }
 
-    fn names(tools: &[ToolDescription]) -> Vec<&str> {
-        tools.iter().map(|tool| tool.name.as_str()).collect()
+    fn names(tools: &[OperationDescription]) -> Vec<String> {
+        tools.iter().map(OperationDescription::tool_name).collect()
+    }
+
+    /// Issue 645: two remote names read into one name are one tool for a model: the first is
+    /// had, the second left out - not the whole set.
+    #[test]
+    fn of_tools_named_alike_the_first_is_had() {
+        let found = ["get_issue", "Get.Issue", "list"]
+            .into_iter()
+            .map(|name| (name, make_tool_description(name)))
+            .collect();
+        let kept: Vec<&str> = named_apart("tracker", found).into_iter().map(|(t, _)| t).collect();
+        assert_eq!(kept, ["get_issue", "list"]);
     }
 
     #[tokio::test]

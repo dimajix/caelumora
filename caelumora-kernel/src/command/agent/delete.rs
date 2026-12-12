@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use caelumora_api::command::{arguments, CommandError, CommandResult};
 use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -20,28 +20,28 @@ const DELETE_COMMAND_NAME: &str = "agent delete";
 /// `/agent delete <agent>`: deletes an agent of the session.
 #[derive(Debug)]
 pub(super) struct DeleteCommand {
-    description: CommandDescription,
+    description: OperationDescription,
     agents: Arc<AgentManager>,
 }
 
 impl DeleteCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new(agents: Arc<AgentManager>) -> Self {
-        let description = CommandDescription {
-            name: OperationName::fixed(DELETE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Deletes the agent of this session named; it can be restored.".to_string(),
+        let description = OperationDescription {
+            summary: Some(
+                "Deletes the agent of this session named; it can be restored.".to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::required("agent").of_kind(ParameterKind::SessionAgent)
             ]),
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(DELETE_COMMAND_NAME))
         };
         Self { description, agents }
     }
 }
 
 impl Operation for DeleteCommand {
-    fn description(&self) -> &CommandDescription {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
 }

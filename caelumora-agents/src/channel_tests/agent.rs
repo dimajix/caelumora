@@ -25,9 +25,10 @@ use caelumora_domain::inquiry::InquiryId;
 use caelumora_domain::inquiry::{Asked, Inquiry, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::tool::testing::make_tool_call;
-use caelumora_domain::tool::{ToolCallState, ToolDescription, ToolResultStatus};
+use caelumora_domain::tool::{ToolCallState, ToolResultStatus};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::{GivenUpReason, TurnState};
 use caelumora_domain::work::TurnId;
@@ -506,7 +507,7 @@ impl LanguageModelClient for Gated {
         &self,
         _: ActorId,
         messages: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         self.seen.lock().unwrap().push(messages.iter().filter_map(|m| m.content.clone()).collect());
         let Some(answer) = self.answers.lock().unwrap().pop_front() else {
@@ -1933,7 +1934,7 @@ impl LanguageModelClient for StreamsAPart {
         &self,
         _: ActorId,
         _: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         use futures::StreamExt;
         let part = Message {
@@ -2425,7 +2426,7 @@ impl LanguageModelClient for FailsWhere {
         &self,
         _: ActorId,
         _: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         match self.0.lock().unwrap().pop_front() {
             Some(Some(answer)) => Box::pin(stream::iter([Ok(MessageEvent::Complete(answer))])),
@@ -2605,7 +2606,7 @@ impl LanguageModelClient for FailsAfter {
         &self,
         _: ActorId,
         _: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         match self.0.lock().unwrap().pop_front() {
             Some(answer) => Box::pin(stream::iter([Ok(MessageEvent::Complete(answer))])),

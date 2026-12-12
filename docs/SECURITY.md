@@ -8,7 +8,7 @@ in [CONFIGURATION.md](CONFIGURATION.md).
 
 ## The security model
 
-Security is a context that travels with every operation, and explicit checks against it.
+Security is a context that travels with every act, and explicit checks against it.
 
 *   **`SecurityContext`** carries four identities, and the session and channel an action happens
     in: the *caller*, who acts; the *owner*, who answers for the caller; the *principal*, in whose
@@ -113,7 +113,7 @@ passes only where every one it needs says yes:
 3.  **Visibility** - what a client or an agent is shown: the views reach each thing by reading it
     (security) and, where it is classified, by the clearance for it (flow); what may not be reached
     is not found (see [Views](#views)). Reaching decides what is visible in a context, never
-    whether something is permitted: an operation that reaches an object by its id has exactly the
+    whether something is permitted: an act that reaches an object by its id has exactly the
     rights of one that navigated to it.
 
 ### One manager per process
@@ -305,7 +305,7 @@ asked by the one `CheckedStore` over a backend's storage - no backend asks a pol
     (issue [316](../issues/316-store-checks-artifact-without-versions.md)).
 *   **The clearance** is asked next of what is classified - a channel, a workspace, a skill, an
     artifact (`Stored::classification`, issue 322): who is not cleared for it does not find it
-    either, for every operation below, the deleted included. What the views read in the kernel's
+    either, for every access below, the deleted included. What the views read in the kernel's
     name they reach themselves: a channel from the reader's place (`view::channel_reading`) - an
     agent may read one it is not cleared for as a whole entry by entry.
 *   **Lists** are filtered by what the caller reaches: what they may read and are cleared for. What
@@ -531,18 +531,18 @@ pins these rules.
 
 ## Where permission checks go
 
-Every question has one of five reasons to be asked; a question with none is removed. Which operation
+Every question has one of five reasons to be asked; a question with none is removed. Which act
 asks what, in whose name and by which reason is mapped, check by check, in
 [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md).
 
 1.  **The entity layer always asks.** The store asks `Read` on every read and the verb on every
     write, answering "not found" and "denied" (see [How stores check](#how-stores-check)). It is the
-    last line, whether or not an operation asked before.
-2.  **An operation asks before it stores only if it does something first** - changes another object
+    last line, whether or not an act asked before.
+2.  **An act asks before it stores only if it does something first** - changes another object
     (stops actors, deletes files, makes agents, sends something), or asks something about others
     that the actor could not learn otherwise (a participant's clearance, whether a user exists).
-    Then it asks its verb in the order (see [Operations that check
-    themselves](#operations-that-check-themselves)), and the store asks again when it stores. That
+    Then it asks its verb in the order (see [Acts that check
+    themselves](#acts-that-check-themselves)), and the store asks again when it stores. That
     pair is the rule, not a double; no token tells the store it was asked already. What it only
     reads before - the object it reached, the flow of what the actor asks for, a group the actor
     names - is no reason: the store's question is then the only one.
@@ -566,7 +566,7 @@ asks what, in whose name and by which reason is mapped, check by check, in
     `AccessQuestions` and `ConfidentialityQuestions::may_*`.
 
 Who enforces is who acts; one place decides (issue 593). What an object does itself it enforces
-itself, in the method that does it: a channel its `cancel`. An operation across objects - taking
+itself, in the method that does it: a channel its `cancel`. An act across objects - taking
 someone in, letting them go, creating, deleting or restoring a channel or a session, reclassifying a
 channel, opening and closing a thread - is a procedure's, and the procedure enforces it, in the
 order of the rules above; a store or a controller enforces as it writes (rule 1) - a controller,
@@ -593,7 +593,7 @@ views, which decide what a client lists and offers; by the views an agent's turn
 what an agent may read of other channels, and by the readers of the system services - what an agent
 may recall of its memory -, in the context of the turn; by an agent, deciding what it may put up for
 approval; and by the approver, deciding whom it waits for - an answer it then checks as the
-operation it counts for. An act has no question of its own: calling a tool, changing a message,
+act it counts for. An act has no question of its own: calling a tool, changing a message,
 reclassifying it are asked with `Enforcement::require` where they are decided.
 
 The flow is asked alike of the `ConfidentialityPolicy`, through `ConfidentialityQuestions`: the
@@ -609,27 +609,27 @@ entity - an agent's tools in a channel - is named. Each question has one place, 
 translates into an `ActionType`. The decision stays with `check`, so no policy can answer a
 question differently from the action.
 
-### Operations that check themselves
+### Acts that check themselves
 
-An operation that checks its permission as part of what it does - `ChannelLoop::cancel`,
+An act that checks its permission as part of what it does - `ChannelLoop::cancel`,
 `ChannelLoop::close_thread`, a store's `update_channel` - keeps that check itself. Only pure
 questions go into `AccessQuestions`, and none onto the entities.
 
-Such an operation checks with `Enforcement::require(context, action, refusal)`, another extension
-trait on every `AccessPolicy`. It answers a refusal with the operation's own error and logs every
+Such an act checks with `Enforcement::require(context, action, refusal)`, another extension
+trait on every `AccessPolicy`. It answers a refusal with the act's own error and logs every
 refusal alike, at `debug!`, naming the action and what identifies its object, never content such as
 a tool call's arguments. `refusal` is handed what was refused, a `Refused` (`ActionType::refused`:
 what the action is about - the kind of an entity, or `agent`, `command`, … for the kernel's own
-actions - and the action as the log names it). The operation's error carries it as its
+actions - and the action as the log names it). The act's error carries it as its
 source, so that whoever answers the error finds it in the chain, whatever wraps it (issue 323); an
-operation that answers a refusal as absent, so as not to tell that the object exists, drops it.
+act that answers a refusal as absent, so as not to tell that the object exists, drops it.
 
-**The order.** An operation reaches its object first; what tells the actor only about their own
+**The order.** An act reaches its object first; what tells the actor only about their own
 request may follow; their own permission comes before anything of others and before anything is
 changed:
 
 1.  **Reaching** is reading the object (`Get…`) and, where the object is classified, being cleared
-    for it - what the views ask (`channel_reading` for a channel). An operation that names its
+    for it - what the views ask (`channel_reading` for a channel). An act that names its
     object by id reaches it as one that navigated to it. Who may not reach it is answered "not
     found", so that nothing can be probed; a channel deleted is "gone" only to whom a live one
     would be there. What is read through the store is reached by it, the clearance included (see
@@ -641,11 +641,11 @@ changed:
     the way. Where nothing of the kind follows, it is the store's question alone (rule 2). Every
     refusal of a permission is "forbidden".
 4.  **The others** - a participant's clearance, an agent's personality, whether a user exists -
-    and what the operation changes before it stores.
+    and what the act changes before it stores.
 
 The store asks again as it stores (rule 2): that pair is the rule, not a double.
 
-**Actors are controlled only through such operations.** `Actor::stop` and `end`, and the control
+**Actors are controlled only through such acts.** `Actor::stop` and `end`, and the control
 of an actor's turns - `Turns::cancel`, `retry_turn`, `interrupt_tool_call` and `wakeup` - check
 nothing: they are the consequence of an act that was checked - cancelling or waking a channel or an
 actor, interrupting a tool call, removing a participant or leaving, deleting a channel, stopping or
@@ -745,7 +745,7 @@ tested in the same world with the agents' library and the models of a test
 same world, taken as a dev-dependency with that feature, and follow the same rule. What a procedure
 carries out, the suites and the plugins' tests call through the kernel's, the session's and the
 channel's methods for tests in the `testing` modules (`Kernel::delete_session`,
-`Kernel::delete_project`), so that an operation carried out another way changes the tests in one
+`Kernel::delete_project`), so that an act carried out another way changes the tests in one
 place.
 
 ### Filters
@@ -819,7 +819,7 @@ never asks the access questions itself.
 
 A node is data the viewer was allowed to reach; it decides nothing, and it does nothing: a view is
 read, and offers nothing that changes something or acts in someone's name - not a workspace's files,
-not a command - which is its owner's, the manager's. An operation never relies on a node: it checks
+not a command - which is its owner's, the manager's. An act never relies on a node: it checks
 its own permission when it acts. Where it acts in a channel, it asks first whether the caller may
 read the channel, as the views reach one: `view::channel_reading`, the one place that decides how a
 channel is read.
@@ -843,7 +843,7 @@ configured in the `users` section, each of a type that a plugin may add (see
 [ARCHITECTURE.md](ARCHITECTURE.md#backends)). The kernel makes the manager when it is built and
 offers it (`Kernel::user_manager`), since it records users on the kernel's event bus.
 
-Looking a user up and verifying a credential are separate operations. Verification never hands out
+Looking a user up and verifying a credential are separate acts. Verification never hands out
 the stored credential, so backends that verify by binding (LDAP) fit the same trait as backends that
 compare a hash. How a backend assigns `UserId`s is its own business; the only contract is that the
 same user keeps the same id, across restarts included.

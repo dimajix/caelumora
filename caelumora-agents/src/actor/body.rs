@@ -402,17 +402,17 @@ mod testing {
     use caelumora_api::command::CommandResult;
     use caelumora_api::operation::Operation;
     use caelumora_domain::agent::Branch;
-    use caelumora_domain::command::{CommandDescription, CommandOutput};
-    use caelumora_domain::operation::Parameters;
+    use caelumora_domain::command::CommandOutput;
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::value::operation_name::OperationName;
     use serde_json::Value;
 
     /// A command that notes nothing, carried out as `/note` (issue 269).
     #[derive(Debug)]
-    struct Noting(CommandDescription);
+    struct Noting(OperationDescription);
 
     impl Operation for Noting {
-        fn description(&self) -> &CommandDescription {
+        fn description(&self) -> &OperationDescription {
             &self.0
         }
     }
@@ -458,12 +458,9 @@ mod testing {
 
         /// This body, carrying out `/note`, which notes nothing (issue 269).
         pub(in crate::actor) fn noting(self) -> Self {
-            let description = CommandDescription {
-                name: OperationName::fixed("note"),
-                aliases: Vec::new(),
-                description: "Notes.".to_string(),
-                parameters: Parameters::default(),
-                owners_only: false,
+            let description = OperationDescription {
+                summary: Some("Notes.".to_string()),
+                ..OperationDescription::new(OperationName::fixed("note"))
             };
             self.commanding(vec![Arc::new(Noting(description))])
         }
