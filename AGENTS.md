@@ -288,6 +288,19 @@ it. Resolve merge conflicts so that the intent of both sides is kept; where that
 instead of guessing. After a merge that needed conflict resolution, run the tests and
 `cargo clippy --workspace --all-targets` again before reporting the merge as done.
 
+### Larger work in a fork
+
+A larger task or refactoring - one that reads or changes many files - is considered for a subagent
+forked from your own conversation, where your coding agent offers one: in Claude Code the `Agent`
+tool with `subagent_type: "fork"`. The fork inherits the conversation - the plan, the interface
+agreed, the decisions taken -, so that file contents and command output fill its context window
+instead of yours, which stays free for the overall picture. A fork takes at most one step of the
+work, as [Branches and commits](#branches-and-commits) cuts it: it implements and verifies that
+step under the same rules, and reports to you what it changed, what it verified and what not, what
+it fixed along the way and what it found. The rest stays with you: its diff is read as your own
+work before anything builds on it, and the review with fresh eyes - a fork has seen the work, so it
+is no reviewer -, the record and the report to the maintainer follow as for any other step.
+
 ### Editing and shell safety
 
 *   Markdown in issue files and documents stays within 100 characters, by the rules and exceptions
