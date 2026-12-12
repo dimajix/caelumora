@@ -92,8 +92,8 @@ pub(super) enum Step {
     },
     /// Make the call the person `by` asks for by `request` - the operation it names, with the rest
     /// of their line - and admit it as `turn` is (`ToolExecutor::invoked`, issue 645): the call
-    /// turn's first step, which brings the agent's message carrying the call, as a model's answer
-    /// does (`StepEnd::Answered`).
+    /// turn's first step, which brings what the call turn was offered and the agent's message
+    /// carrying the call (`StepEnd::Invoked`).
     Invoke { request: Box<Envelope>, by: UserId, turn: Arc<TurnSnapshot> },
 }
 
@@ -261,12 +261,7 @@ impl<'a> AgentMachine<'a> {
                 self.or_failed(|machine| machine.answered(message, admitted, &seen));
             }
             StepEnd::Invoked { tool_sets, message, admitted } => {
-                self.or_failed(|machine| {
-                    let mut turn =
-                        machine.body.turn_under_way(machine.state, machine.doing.thread())?;
-                    turn.offer_tools(tool_sets);
-                    machine.answered(Some(*message), vec![*admitted], &[])
-                });
+                self.or_failed(|machine| machine.invoked(tool_sets, *message, *admitted));
             }
             StepEnd::CommandDone(carried_out) => return self.command_done(carried_out),
             StepEnd::ActivityDone { activity, output } => {
@@ -845,6 +840,20 @@ impl<'a> AgentMachine<'a> {
                 self.handled()
             }
         }
+    }
+
+    /// A person's call was made and admitted: its call turn offered `tool_sets` - what the person
+    /// may invoke there, by which the call finds its tool as it runs -, and `message`, the agent's
+    /// message carrying the call `admitted`, said as a model's answer with calls is (`answered`).
+    fn invoked(
+        &mut self,
+        tool_sets: Vec<ToolSet>,
+        message: Message,
+        admitted: ToolCallState,
+    ) -> Result<()> {
+        let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;
+        turn.offer_tools(tool_sets);
+        self.answered(Some(message), vec![admitted], &[])
     }
 
     /// The model answered `message` - `None` if the emit processors dropped it or its stream ended

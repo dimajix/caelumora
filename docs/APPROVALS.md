@@ -250,9 +250,9 @@ it also in someone else's channel. No agent is the system's (issue
     asked in the context the channel admits what they send in (`ChannelLoop::require_approver`).
     Any other answer it refuses and tells its sender (`EventRefused`, as an actor tells whom an
     event went to that it does not take): `Invalid` for an inquiry it does not hold - never asked,
-    decided or withdrawn - or of an agent it cannot read, `Forbidden` for one who may not approve
-    or is no person. A
-    decision - granted, denied, timed out - enters the channel only from an approver.
+    decided or withdrawn - or of an agent it cannot read, `Forbidden` for one who may not approve,
+    and, behind the channel's rule that an answer enters it only from a user, for one who is no
+    person. A decision - granted, denied, timed out - enters the channel only from an approver.
 *   The strategies count only those taking part who may approve, now. An answer of someone who left
     or may no longer approve does not count, either way. With nobody left who may approve, the
     approval is denied.

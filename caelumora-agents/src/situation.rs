@@ -195,14 +195,15 @@ impl<'a> Situation<'a> {
         self.work.context.frame.time_zone
     }
 
-    /// The tool sets the work began with, as its model is offered them (issue 194). None for work
-    /// that offers no tools, e.g. an external agent's.
+    /// The tool sets the work was offered - its model, or the person whose call it carries out
+    /// (issues 194, 645). None for work that offers no tools, e.g. an external agent's.
     pub fn tool_sets(&self) -> &'a [ToolSet] {
         self.tool_sets
     }
 
-    /// The tools of the sets the work began with (`tool_sets`): what its model is offered, and
-    /// what its calls are labelled and put up for approval by (issue 137).
+    /// The tools of the sets the work was offered (`tool_sets`): what its model or the person whose
+    /// call it carries out is offered, and what its calls are labelled and put up for approval by
+    /// (issue 137).
     pub(crate) fn tools(&self) -> impl Iterator<Item = &'a OperationDescription> + 'a {
         self.tool_sets.iter().flat_map(|set| &set.tools)
     }

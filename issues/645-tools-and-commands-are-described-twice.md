@@ -590,3 +590,21 @@ sends a command today, so nothing differs yet.
   (PERMISSION-CHECKS, COMMANDS, AGENT-TURN, CHANNELS, ARCHITECTURE, AGENT-STATES), and TOOLS says
   what writing `turn://transcript` means. Behaviour changes: a person who names no personality the
   component lists is told only those a line can give. No stored data breaks.
+- **2026-12-13** — What the review of "a person's tool is looked up once" and of the second fix of
+  the call policy found. Who has which name is asked once every provider said what it offers
+  (`ToolProviders::tool_sets`): asked before, a remote side's tools - discovered as they are first
+  offered - were withheld on the turn they were discovered, every one with a warning of a clash
+  there was none of; the warning now names both components. Who has a name does not depend on who
+  invokes: a tool of another provider of a name whose tool only a person may invoke is not offered
+  to a model either (a test holds both directions, and one tools discovered as they are offered).
+  A provider that offers tools and none of them to an invoker offers it no set, also where its
+  tools were withheld for their names. A call's tool is found by one lookup
+  (`ToolExecutor::offering`), a model's and a person's alike; the machine takes a person's call as
+  `invoked`. The approver's refusal of an answer of no person is a guard behind the channel's rule
+  that an answer enters it only from a user - no behaviour changes by it, contrary to the entry
+  before; a test holds it. AGENT-TURN and TOOLS say what a person's call turn is offered, and that
+  a frame records what its turn was offered. Corrections to the entry of "a person's tool is
+  looked up once": a person's call is checked as it runs against what its call turn was offered,
+  as a model's call is, no longer against what the providers offer then; and a person's call turn
+  stored on this branch before that commit has no offer - resumed, its call is answered as one of
+  an unknown tool. Behaviour changes: as above. No stored data breaks.

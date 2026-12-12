@@ -140,6 +140,10 @@ guard: a call of a tool not offered is answered as unknown, and a call of one of
 checks, since what may be called can change while the turn runs. What the web UI shows of an agent's
 tools is what a turn would be offered now, in the agent's own name.
 
+A person's call turn is offered as their call is made, of what the providers offer there, what the
+person may invoke (issue 645); it keeps the offer as a model's turn does, and their call finds its
+tool by it as a model's call does.
+
 The model needs no prompt to learn of its tools, but a source that is unavailable leaves no trace in
 what it is offered. The optional component `tool_sets` names the unavailable sets of the turn, with
 why in general terms, and tells the model to say they are unavailable rather than that it cannot do
@@ -372,8 +376,8 @@ the kind as before. What such a component kind may use of the kernel is said in
     the id by `-` -, so that two servers' tools do not share a name. Of two tools of one server
     read into one name, the second is left out as it is discovered, with a warning in the log. A
     tool named as another component's - a built-in one: a component `read` whose server offers
-    `file` gives `read_file` - keeps its name for the component configured first, and the other's
-    is neither offered nor found, with a warning (`ToolProviders`).
+    `file` gives `read_file` - leaves the name with the component configured first: the server's
+    tool is neither offered nor found, with a warning naming both (`ToolProviders`).
 *   **Discovery.** The tools are discovered when they are first offered, in the name of whoever
     acts there, never while the component is built (issue 126) - a component keeps no security
     context for later. They are discovered again once what was discovered is older than the

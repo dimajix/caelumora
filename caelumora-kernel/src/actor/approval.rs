@@ -780,6 +780,39 @@ mod tests {
         );
     }
 
+    /// Only a person approves (issue 645): an answer of an agent - which the channel's door admits
+    /// from no one but a user anyway - is refused, behind that rule.
+    #[tokio::test]
+    async fn an_answer_of_no_person_is_refused() {
+        let mut approving = approving(ApprovalStrategy::Any, 1, |users| {
+            SecurityAttributes::owned_by(ActorId::User(users[0]))
+        })
+        .await;
+        let asked = approving.asked();
+        approving.ask(&asked).await;
+        let agent = ActorId::Agent(approving.agent);
+        let decision = ApprovalDecision {
+            by: agent,
+            name: "agent".to_string(),
+            by_rule: None,
+            at: Utc::now(),
+        };
+        let event = ActorEvent::InquiryAnswered {
+            id: asked.id,
+            answer: Answer::Approval { approved: true, decision },
+        };
+        approving.input.send(approving.from(agent, event)).await.unwrap();
+        let refused = approving.next().await;
+        assert!(
+            matches!(
+                refused.event,
+                ActorEvent::EventRefused { to, reason: Rejection::Forbidden, .. } if to == agent
+            ),
+            "{:?}",
+            refused.event
+        );
+    }
+
     #[tokio::test]
     async fn the_answer_of_who_may_not_approve_is_left_out_and_not_waited_for() {
         // Two users, only the first - the agent's owner - may approve.

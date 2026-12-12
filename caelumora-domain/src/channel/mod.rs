@@ -317,19 +317,16 @@ impl Channel {
         })
     }
 
-    /// A new channel `id`, owned by `owner`, as every channel is built - from a
-    /// template or on request (issue 09) -, read by its participants (issue
-    /// 23): every user and agent in it, whoever they are at the time - the
-    /// group of its participants (issue 304), which whoever stores the
-    /// channel stores with it (`Group::of_channel`). Held in `language`, if
-    /// any. Built empty (issue 420): its founders join by the one way in,
-    /// as anyone does, once it is stored; and it has no internal actors -
-    /// whoever builds it gives it those that are configured, and no others,
-    /// so that without an approver nothing in it is approved - but the call of
-    /// a person who answers for the agent, agreed to by invoking it (issue
-    /// 645). Its `id` is
-    /// chosen by whoever builds it, so that a procedure can hold the channel
-    /// before it exists (`procedure::channel::Create`, issue 593).
+    /// A new channel `id`, owned by `owner`, as every channel is built - from a template or on
+    /// request (issue 09) -, read by its participants (issue 23): every user and agent in it,
+    /// whoever they are at the time - the group of its participants (issue 304), which whoever
+    /// stores the channel stores with it (`Group::of_channel`). Held in `language`, if any. Built
+    /// empty (issue 420): its founders join by the one way in, as anyone does, once it is stored;
+    /// and it has no internal actors - whoever builds it gives it those that are configured, and no
+    /// others, so that without an approver nothing in it is approved but the call of a person who
+    /// answers for the agent, agreed to by invoking it (issue 645). Its `id` is chosen by whoever
+    /// builds it, so that a procedure can hold the channel before it exists
+    /// (`procedure::channel::Create`, issue 593).
     pub fn build(
         id: ChannelId,
         session_id: SessionId,

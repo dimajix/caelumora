@@ -180,9 +180,9 @@ impl AgentChannelState {
         self.transcript.start_anew(thread);
     }
 
-    /// The tool sets `work` began with, as its model is offered them (issue 194): kept by the
-    /// digest its context names (`offered_tools`). None for work that offers no tools, an external
-    /// agent's.
+    /// The tool sets `work` was offered - its model, or the person whose call it carries out
+    /// (issues 194, 645) -: kept by the digest its context names (`offered_tools`). None for work
+    /// that offers no tools, an external agent's.
     pub fn tool_sets(&self, work: &Work) -> &[ToolSet] {
         let offered = work.context.frame.tools.and_then(|digest| self.offered_tools.get(&digest));
         offered.map(Vec::as_slice).unwrap_or_default()
@@ -759,7 +759,7 @@ impl AgentChannelState {
     /// it acts with, the channel's classification and its session's time zone (issue 424) as it
     /// began, and how the agent's model is given its context (`Work::given_as`, issues 49, 63).
     /// The turn adds what only it knows: the branch of `thread` the model is given first, which the
-    /// turn has seen (issue 168). What its model is offered is added once it is begun
+    /// turn has seen (issue 168). What the turn is offered is added once it is begun
     /// (`offer_tools`), since what may be called depends on the work. All but the envelope and the
     /// authority hold for the whole turn - also one resumed after the model's configuration
     /// changed - so that what it reads, publishes and remembers is judged alike, and what its
@@ -776,11 +776,12 @@ impl AgentChannelState {
         turn_id
     }
 
-    /// Offers the model of the turn under way in `thread` the tools in `tool_sets` (issues 137,
-    /// 194, 290): kept once by digest and named by the turn's context. Once, right after the turn
-    /// was begun and before its context is built - what it offers holds for the whole turn, also
-    /// one resumed after the agent's tools changed. A turn offered tools already keeps them;
-    /// without a turn, nothing is offered.
+    /// Offers the turn under way in `thread` - its model, or the person whose call it carries out
+    /// (issue 645) - the tools in `tool_sets` (issues 137, 194, 290): kept once by digest and named
+    /// by the turn's context. Once: a model's turn right after it was begun and before its context
+    /// is built, a person's call turn as their call is made - what it offers holds for the whole
+    /// turn, also one resumed after the agent's tools changed. A turn offered tools already keeps
+    /// them; without a turn, nothing is offered.
     pub fn offer_tools(&mut self, thread: ThreadId, tool_sets: Vec<ToolSet>) {
         let turn = self.turn(thread);
         if turn.is_none_or(|turn| turn.work.context.frame.tools.is_some()) {

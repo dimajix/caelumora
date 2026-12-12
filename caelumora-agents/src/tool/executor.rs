@@ -110,12 +110,17 @@ impl ToolExecutor {
     /// (`Invokers`) -, or is gone since: answered as a call of an unknown tool, before the kernel
     /// is asked anything of it.
     fn offered(&self, call: &ToolCall, turn: &Turn<'_>) -> Option<Arc<dyn Tool>> {
-        let situation = turn.situation();
-        let offers =
-            |set: &&ToolSet| set.tools.iter().any(|t| t.is_tool_named(&call.function_name));
-        let set = situation.tool_sets().iter().find(offers)?;
-        let tool = self.providers.find(&set.name, &call.function_name)?;
-        tool.description().invokers.admits(&call.invoker).then_some(tool)
+        self.offering(turn.situation().tool_sets(), &call.function_name, &call.invoker)
+    }
+
+    /// The tool `name` (`OperationDescription::tool_name`) of the set of `sets` that offers it, as
+    /// its provider's tools are now (`ToolProviders::find`), where `invoker` may invoke it: the one
+    /// lookup of a call's tool, of a model's and of a person's alike.
+    fn offering(&self, sets: &[ToolSet], name: &str, invoker: &Invoker) -> Option<Arc<dyn Tool>> {
+        let offers = |set: &&ToolSet| set.tools.iter().any(|t| t.is_tool_named(name));
+        let set = sets.iter().find(offers)?;
+        let tool = self.providers.find(&set.name, name)?;
+        tool.description().invokers.admits(invoker).then_some(tool)
     }
 
     /// What `tool`, which `call` names, declares, as its turn was offered it (issue 137) - as the
@@ -136,8 +141,8 @@ impl ToolExecutor {
     /// The call of the operation named `operation` that the person `by` invoked with `line`, the
     /// rest of their line, as it is admitted in `turn` (issue 645), whose call turn is offered
     /// `offered` - what `tool_sets` offers the person there: made with the arguments the
-    /// parameters of the very tool that runs it read of the line (`read_arguments`), found in the
-    /// set that offers it (`ToolProviders::find`), marked as theirs (`Invoker::Person`), shown and
+    /// parameters of the very tool that runs it read of the line (`read_arguments`), found as the
+    /// tool of every call is (`offering`), marked as theirs (`Invoker::Person`), shown and
     /// presented as that tool declares - and admitted as every call is (`admit`), with that tool.
     /// One of no operation offered to the person is answered at once as one of an unknown tool,
     /// one whose line its parameters cannot read as one with invalid arguments, saying why: what
@@ -152,15 +157,11 @@ impl ToolExecutor {
     ) -> ToolCallState {
         let id = Some(format!("call_{}", Uuid::new_v4().simple()));
         let invoker = Invoker::Person(by);
-        let found = offered.iter().find_map(|set| {
-            let named = set.tools.iter().find(|t| t.name.as_str() == operation)?;
-            self.providers.find(&set.name, &named.tool_name())
-        });
-        let Some(tool) = found else {
-            let named = OperationName::new(operation).map_or_else(
-                |_| operation.to_string(),
-                |name| OperationDescription::new(name).tool_name(),
-            );
+        let named = OperationName::new(operation).map_or_else(
+            |_| operation.to_string(),
+            |name| OperationDescription::new(name).tool_name(),
+        );
+        let Some(tool) = self.offering(offered, &named, &invoker) else {
             let call = ToolCall { invoker, ..ToolCall::new(id, named.clone(), Value::Null) };
             let result = Self::failed(&call, ToolError::UnknownTool(named), &turn.situation());
             return ToolCallState::answered(call, result);

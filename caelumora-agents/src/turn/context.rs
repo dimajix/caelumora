@@ -54,9 +54,10 @@ impl TurnUnderWay<'_> {
         Ok(ModelRequest { messages, tools })
     }
 
-    /// Offers the turn's model the tools in `tool_sets` - once, at its start,
-    /// before its context is set (`AgentChannelState::offer_tools`, issue
-    /// 290): what the agent's tool providers offer for the turn's work.
+    /// Offers the turn the tools in `tool_sets` - its model, or the person whose call it carries
+    /// out - once (`AgentChannelState::offer_tools`, issues 290, 645): a model's turn at its start,
+    /// before its context is set; a person's call turn as their call is made. What the agent's tool
+    /// providers offer for the turn's work.
     pub(crate) fn offer_tools(&mut self, tool_sets: Vec<ToolSet>) {
         let thread = self.thread;
         self.agent_channel_state.offer_tools(thread, tool_sets);
