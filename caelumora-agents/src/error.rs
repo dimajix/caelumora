@@ -1,10 +1,11 @@
 //! What a person is told of an error of the agents' logic (issue 370): the error types of its
-//! facets - an external agent's (`ExternalAgentError`), a tool's (`ToolError`) - an activity's
-//! operation's among them (issue 645) -, a context's (`ContextError`) and a message stage's
+//! facets - an external agent's (`ExternalAgentError`), a tool's (`ToolError`), an activity's
+//! (`ActivityFailed`, issue 645), a context's (`ContextError`) and a message stage's
 //! (`ProcessingError`) - which the plugins that serve those facets answer in (PLUGINS.md), judged
 //! here, by whoever defines them; everything else - a model's error among it - as the kernel
 //! judges it (`caelumora_api::error::user_message_with`).
 
+use crate::activity::ActivityFailed;
 use crate::external::ExternalAgentError;
 use crate::message::ProcessingError;
 use crate::prompt::ContextError;
@@ -31,6 +32,8 @@ pub(crate) fn failure_message(error: &anyhow::Error) -> String {
 /// shown.
 fn judged(e: &(dyn Error + 'static)) -> Option<String> {
     if let Some(e) = e.downcast_ref::<ExternalAgentError>() {
+        Some(e.to_string())
+    } else if let Some(e) = e.downcast_ref::<ActivityFailed>() {
         Some(e.to_string())
     } else if let Some(e) = e.downcast_ref::<ToolError>() {
         Some(e.to_string())

@@ -12,24 +12,24 @@ Every tool is an object of its own, a `Tool` (issue 584): an operation a model i
 its description (`Operation`, see [below](#one-description-of-an-operation)), carries out a call
 (`execute`) - given what it is invoked with (`Invocation`): its arguments, which every operation
 reads as the struct that names its parameters (`caelumora_api::operation::arguments`), the answers
-to its questions, and who invoked it (`Invoker`, kept on the call as `ToolCall::invoker`: its model
-unless named, or the agent itself where an activity carries the tool out - compacting its context,
-[AGENT-TURN.md](AGENT-TURN.md#in-a-turn)) -, and says what a call does in words for a person
-(`describe`), which calls are like a given one (`matcher`, for a rule derived from it), what a call
-asks a person before it runs (`questions`), and what a call reads and writes (`accesses`). A
-component gives an agent tools through the facet `ToolProvider`, which hands out its tools as
-objects and answers for them as a set: what they are for, which of them it offers in a turn and why
-it offers none (`offered`, in general terms, never with the error), and where their arguments go
-(`destination`). A provider that decides none of this beyond a description and a destination is
-`FixedTools`, the tools its component made as it was built; one whose tools are discovered of its
-remote side - an MCP server, an OpenAPI server - is a `DiscoveredTools` over its `ToolSource`, which
-plugs in how they are discovered and made, while the set keeps them for a time and decides what is
-offered when discovering fails ([MCP servers](#mcp-servers)); one whose offer depends on its tools
-holds each with what it is offered by, never choosing among them by their names. A parameter written
-in a language - a bash command line, `ValueSchema::shell` - says so; the model is not told of it,
-but the default `matcher` derives from it a rule on the words a command begins with
-([APPROVALS.md](APPROVALS.md#rules-on-commands)). A tool that knows more of what makes two calls
-alike says better than the default.
+to its questions, and who invoked it (`Invoker`: on a call, `ToolCall::invoker`, its model unless
+named; the agent itself where an activity carries the tool out - compacting its context,
+[AGENT-TURN.md](AGENT-TURN.md#in-a-turn) -, of which no call is recorded) -, and says what a call
+does in words for a person (`describe`), which calls are like a given one (`matcher`, for a rule
+derived from it), what a call asks a person before it runs (`questions`), and what a call reads and
+writes (`accesses`). A component gives an agent tools through the facet `ToolProvider`, which hands
+out its tools as objects and answers for them as a set: what they are for, which of them it offers
+in a turn and why it offers none (`offered`, in general terms, never with the error), and where
+their arguments go (`destination`). A provider that decides none of this beyond a description and a
+destination is `FixedTools`, the tools its component made as it was built; one whose tools are
+discovered of its remote side - an MCP server, an OpenAPI server - is a `DiscoveredTools` over its
+`ToolSource`, which plugs in how they are discovered and made, while the set keeps them for a time
+and decides what is offered when discovering fails ([MCP servers](#mcp-servers)); one whose offer
+depends on its tools holds each with what it is offered by, never choosing among them by their
+names. A parameter written in a language - a bash command line, `ValueSchema::shell` - says so; the
+model is not told of it, but the default `matcher` derives from it a rule on the words a command
+begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)). A tool that knows more of what makes
+two calls alike says better than the default.
 
 **A call reads its turn, and changes nothing of it** (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it

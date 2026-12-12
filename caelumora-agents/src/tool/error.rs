@@ -157,6 +157,18 @@ impl From<StorageError> for ToolError {
 }
 
 impl ToolError {
+    /// What went wrong, without the kind of failure its message names before it: the name of an
+    /// unknown tool, else the error's own text - as what an agent did of its own accord is told
+    /// (`ActivityFailed`).
+    pub fn reason(&self) -> &str {
+        match self {
+            ToolError::UnknownTool(reason)
+            | ToolError::InvalidParameter(reason)
+            | ToolError::ExecutionFailed(reason)
+            | ToolError::PermissionDenied(reason) => reason,
+        }
+    }
+
     /// The status and the model-facing result, worded by `prompts`, for a
     /// call that failed with this error. `available` names the tools that do
     /// exist, offered when the model called one that does not. What went

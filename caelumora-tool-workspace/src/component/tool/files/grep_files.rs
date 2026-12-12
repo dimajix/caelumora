@@ -8,7 +8,7 @@ use super::{of_file, path, reading_files, text, READ_LIMIT};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
@@ -161,7 +161,7 @@ impl Tool for GrepFilesTool {
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
         let Grep { pattern, path: at, max_matches } =
-            arguments(self.description(), invocation.arguments)?;
+            operation::arguments(self.description(), invocation.arguments)?;
         if pattern.chars().count() > MAX_PATTERN_CHARS {
             return Err(ToolError::InvalidParameter(format!(
                 "the pattern is longer than {MAX_PATTERN_CHARS} characters"

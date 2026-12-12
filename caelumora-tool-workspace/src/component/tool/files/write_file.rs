@@ -8,7 +8,7 @@ use super::{changing_alike, digest, of_file, path, unchanged, write, writing_fil
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
@@ -77,7 +77,8 @@ impl Tool for WriteFileTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
-        let Write { path: at, content } = arguments(self.description(), invocation.arguments)?;
+        let Write { path: at, content } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let at = path(&at)?;
         if let Some(knew) = turn.last_known::<Workspace>(workspace.id, &at.to_string()) {
             match files.stat(&at).await {

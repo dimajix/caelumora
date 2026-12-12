@@ -22,9 +22,7 @@ use caelumora_domain::agent::Branch;
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tracing::info;
 
 /// What the agent is told it does as it compacts on its own.
 const ACTIVITY: &str = "compacting its context";
@@ -87,21 +85,7 @@ impl ActivityProvider for Compact {
     }
 
     fn is_due(&self, situation: &Situation<'_>, branch: &Branch<'_>) -> bool {
-        // A text that cannot be had fails the next call of the model, not this.
-        let Ok(Some((positions, true))) = branch.token_positions() else { return false };
-        let tokens = positions.last().copied().unwrap_or(0);
-        let Some(size) = branch.context_size().filter(|size| *size > 0) else {
-            if !self.compaction.told_no_size.swap(true, Ordering::Relaxed) {
-                info!("Agent {}: its model reports no context size; it does not compact its context on its own", situation.agent_id());
-            }
-            return false;
-        };
-        // Shares of token counts: what rounding loses is a token.
-        tokens as f64 >= self.compaction.threshold * size as f64
-    }
-
-    fn operation(&self) -> &dyn Tool {
-        self
+        self.compaction.is_due(situation, branch)
     }
 }
 
@@ -177,6 +161,11 @@ mod tests {
                 Err(ToolError::ExecutionFailed(ref reason)) if reason.ends_with("given no branch")
             ),
             "{without:?}"
+        );
+        let given = turn.carry_out_activity(&compact(&Arc::new(Scripted::default()))).await;
+        assert!(
+            matches!(given, Ok(ref said) if said.contains("compacted its context")),
+            "carried out as an activity, on the turn's branch: {given:?}"
         );
     }
 

@@ -400,3 +400,14 @@ sends a command today, so nothing differs yet.
   of the whole work: a tool hands its description to the reader at every read (the plan's
   choice), and `/workspace run` records its call as the person's (`Invoker::Person`) only with
   the call turn (commit 5).
+- **2026-12-12** — What the review of step 2's activity found, fixed without behaviour change: an
+  activity is itself the operation it carries out (`ActivityProvider: Tool`, no second handle to
+  the same object), and its failure is told by its reason (`ActivityFailed`) - a failed compaction
+  gives the turn up as before, not as a tool's failure; the calls of a tool step are all taken over
+  and recorded, the first failure given after them, so that a turn given up keeps the results of
+  the calls that ran; when compaction is due is its component's (`CompactionComponent::is_due`);
+  `TurnUnderWay::take_changes` is held by a test of its own, and the tests' `record_compacted`
+  takes it. A failure to take over a call's changes is not reachable yet: a compaction while the
+  calls of a step run trips the transcript's assertion, which commit 5 has to mind once `compact`
+  is a call. Left for commit 5: whether `Turn::branch` stays an `Option` once `compact` is a
+  person's call (the `turn://transcript` access decides).

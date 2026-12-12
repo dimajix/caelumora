@@ -25,7 +25,7 @@ use caelumora_agents::tool::{
     ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
@@ -165,7 +165,7 @@ impl Update {
     /// `InvalidParameter` for arguments that do not fit, or that change nothing - neither the
     /// description nor the steps.
     fn of(tool: &OperationDescription, args: &Value) -> ToolResult<Self> {
-        let update: Self = arguments(tool, args)?;
+        let update: Self = operation::arguments(tool, args)?;
         if update.description.is_none() && update.body.is_none() {
             return Err(ToolError::InvalidParameter(
                 "give a new description, new steps, or both".to_string(),
@@ -287,7 +287,7 @@ impl Tool for LoadSkillTool {
         struct Load {
             name: String,
         }
-        let Load { name } = arguments(self.description(), invocation.arguments)?;
+        let Load { name } = operation::arguments(self.description(), invocation.arguments)?;
         let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;
         // Its text is given after the step's results, as a skill a user loads is (issue
         // 389): the transcript holds every skill as what it is, for a compaction to give it
@@ -334,7 +334,7 @@ impl Tool for CreateSkillTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Create { name, description, body, scope } =
-            arguments(self.description(), invocation.arguments)?;
+            operation::arguments(self.description(), invocation.arguments)?;
         let skills = tool_writer(turn).await?;
         let scope = match SkillScope::of(&scope)? {
             SkillScope::Session => {

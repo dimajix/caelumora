@@ -20,6 +20,7 @@ use crate::{CompactionError, CompactionStrategy, KnowledgeRestorer};
 use activity::Compact;
 use caelumora_agents::activity::ActivityProvider;
 use caelumora_agents::command::AgentCommand;
+use caelumora_agents::situation::Situation;
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
@@ -28,8 +29,9 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::{Branch, BranchReplacement};
 use command::CompactCommand;
 use serde::Deserialize;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use tracing::info;
 
 /// The kind of the component.
 pub const COMPACTION_KIND: &str = "compaction";
@@ -97,6 +99,28 @@ impl CompactionComponent {
     /// that its model reports no context size, it has not said yet.
     fn new(compactor: Compactor, threshold: f64) -> Self {
         Self { compactor, threshold, told_no_size: AtomicBool::new(false) }
+    }
+
+    /// Whether the agent of `situation` is due to compact `branch` on its own: once a call made on
+    /// it measured the context as full as `threshold` of its model's context size. A model that
+    /// reports no context size gives nothing to measure against: its agent does not compact on its
+    /// own, which the component says once.
+    fn is_due(&self, situation: &Situation<'_>, branch: &Branch<'_>) -> bool {
+        // A text that cannot be had fails the next call of the model, not this.
+        let Ok(Some((positions, true))) = branch.token_positions() else { return false };
+        let tokens = positions.last().copied().unwrap_or(0);
+        let Some(size) = branch.context_size().filter(|size| *size > 0) else {
+            if !self.told_no_size.swap(true, Ordering::Relaxed) {
+                info!(
+                    "Agent {}: its model reports no context size; it does not compact its context \
+                     on its own",
+                    situation.agent_id()
+                );
+            }
+            return false;
+        };
+        // Shares of token counts: what rounding loses is a token.
+        tokens as f64 >= self.threshold * size as f64
     }
 
     /// Compacts `branch`, the context of `turn`'s agent: what it did, in words for its channel,

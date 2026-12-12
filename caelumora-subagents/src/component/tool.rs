@@ -14,7 +14,7 @@ use caelumora_agents::tool::{
     described, tool_text, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -159,7 +159,8 @@ impl Tool for StartSubagentTool {
         invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Start { personality, brief } = arguments(self.description(), invocation.arguments)?;
+        let Start { personality, brief } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let known = Name::new(&personality).is_ok_and(|named| self.personalities.contains(&named));
         if !known {
             let allowed = listed(&self.personalities);
@@ -218,7 +219,7 @@ impl Tool for AskSubagentTool {
         invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Ask { thread, text } = arguments(self.description(), invocation.arguments)?;
+        let Ask { thread, text } = operation::arguments(self.description(), invocation.arguments)?;
         // Never answered within the turn: the answer is given to read between turns.
         if briefed_in(turn, thread) {
             return Err(ToolError::ExecutionFailed(self.briefed_already.clone()));
@@ -264,7 +265,7 @@ impl Tool for EndSubagentTool {
         invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let End { thread } = arguments(self.description(), invocation.arguments)?;
+        let End { thread } = operation::arguments(self.description(), invocation.arguments)?;
         writer(turn).await?.end(thread).await?;
         Ok(json!({ "thread": thread, "ended": self.ended }).into())
     }

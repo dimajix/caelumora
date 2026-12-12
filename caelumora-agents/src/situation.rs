@@ -8,7 +8,8 @@
 //!
 //! A situation holds none of the agent's state in its channel (issue 667): a tool's call reads
 //! where its work stands, never the agent's transcript. What reads that state is given it beside
-//! the situation: the `ContextProvider` the state, an activity the branch it works on (`Branch`).
+//! the situation: the `ContextProvider` the state, an activity the branch it works on, in the view
+//! of its turn (`Turn::branch`).
 //!
 //! Components that only read - a `PromptProvider`, a `ToolProvider` asked what it offers - are
 //! given a `Situation` rather than a `TurnUnderWay`, so that they serve both kinds of agent.

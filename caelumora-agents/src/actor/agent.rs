@@ -8,7 +8,7 @@ use super::doing::Doing;
 use super::machine::{AgentMachine, Step, StepEnd};
 use super::model_call::ModelCall;
 use super::shell::{self, Aborted, Effects};
-use crate::activity::{self, ActivityProvider};
+use crate::activity::{self, ActivityFailed, ActivityProvider};
 use crate::command::AgentCommand;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
@@ -198,7 +198,7 @@ impl AgentActor {
                 Ok(StepEnd::Interrupted)
             }
             carried_out = activity::carry_out(&*component.facet, &turn) => {
-                let output = carried_out.with_context(|| {
+                let output = carried_out.map_err(ActivityFailed).with_context(|| {
                     format!("component '{}' failed at {}", component.id, component.activity())
                 })?;
                 Ok(StepEnd::ActivityDone { activity, output })

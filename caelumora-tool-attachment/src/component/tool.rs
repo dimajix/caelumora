@@ -18,7 +18,7 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::reader::ChannelReader;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
@@ -215,7 +215,7 @@ impl Tool for ViewAttachmentTool {
         invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Named { reference } = arguments(self.description(), invocation.arguments)?;
+        let Named { reference } = operation::arguments(self.description(), invocation.arguments)?;
         let attachment = attachment(turn, &reference).await?;
         if !attachment.is_image() {
             return Err(ToolError::InvalidParameter(format!(
@@ -263,7 +263,7 @@ impl Tool for ReadAttachmentTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Read { reference, start_line, start_offset, line_count } =
-            arguments(self.description(), invocation.arguments)?;
+            operation::arguments(self.description(), invocation.arguments)?;
         let (attachment, content) = attachment_content(turn, &reference).await?;
         let bytes: Vec<u8> = content
             .map_ok(|chunk| chunk.to_vec())
@@ -319,7 +319,8 @@ impl Tool for CopyAttachmentTool {
         invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let CopyTo { reference, path } = arguments(self.description(), invocation.arguments)?;
+        let CopyTo { reference, path } =
+            operation::arguments(self.description(), invocation.arguments)?;
         // A workspace used in the channel takes what the channel holds: the attachment's
         // label flows into it as the channel's does.
         let writer = workspace_writer(turn).await?;
@@ -385,7 +386,7 @@ impl Tool for AttachTool {
         invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Named { reference } = arguments(self.description(), invocation.arguments)?;
+        let Named { reference } = operation::arguments(self.description(), invocation.arguments)?;
         let (message, id) = attachment_named(turn, &reference)?;
         let copy = turn.copy_attachment(message, id).await?;
         let (classification, name) = (copy.classification.clone(), copy.name.clone());

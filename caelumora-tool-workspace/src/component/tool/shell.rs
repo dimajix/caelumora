@@ -13,7 +13,7 @@ use crate::component::WorkspaceParams;
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
 };
@@ -183,7 +183,8 @@ impl Tool for RunCommandTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
-        let Run { command, wait_secs } = arguments(self.description(), invocation.arguments)?;
+        let Run { command, wait_secs } =
+            operation::arguments(self.description(), invocation.arguments)?;
         if command.trim().is_empty() {
             return Err(ToolError::InvalidParameter("'command' must name a command".to_string()));
         }
@@ -227,7 +228,8 @@ impl Tool for CommandOutputTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
-        let Follow { id, offset, wait_secs } = arguments(self.description(), invocation.arguments)?;
+        let Follow { id, offset, wait_secs } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let state = shell.output(&id, offset.unwrap_or(0), wait(&self.params, wait_secs)).await?;
         Ok(standing(&self.params, &self.prompts, state, workspace))
     }
@@ -264,7 +266,8 @@ impl Tool for KillCommandTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
-        let Follow { id, offset, .. } = arguments(self.description(), invocation.arguments)?;
+        let Follow { id, offset, .. } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let state = shell.kill(&id, offset.unwrap_or(0)).await?;
         Ok(standing(&self.params, &self.prompts, state, workspace))
     }

@@ -9,7 +9,7 @@ use super::{digest, of_file, path, reading_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::Accesses;
@@ -87,7 +87,7 @@ impl Tool for PublishFileTool {
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
         let Publish { path: at, name, description } =
-            arguments(self.description(), invocation.arguments)?;
+            operation::arguments(self.description(), invocation.arguments)?;
         let at = path(&at)?;
         let found = files.stat(&at).await?;
         if found.is_dir {

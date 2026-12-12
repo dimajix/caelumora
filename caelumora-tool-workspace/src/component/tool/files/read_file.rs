@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use caelumora_agents::tool::page_parameters;
 use caelumora_agents::tool::{page_of, Invocation, TextPosition, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::Accesses;
@@ -84,7 +84,7 @@ impl Tool for ReadFileTool {
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
         let Read { path: at, start_line, start_offset, line_count } =
-            arguments(self.description(), invocation.arguments)?;
+            operation::arguments(self.description(), invocation.arguments)?;
         let at = path(&at)?;
         let (text, digest) = text(files.as_ref(), &at).await?;
         let mut result = page_of(

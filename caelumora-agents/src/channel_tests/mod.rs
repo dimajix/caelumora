@@ -784,10 +784,6 @@ impl ActivityProvider for Tidying {
     fn is_due(&self, _: &Situation<'_>, _: &Branch<'_>) -> bool {
         true
     }
-
-    fn operation(&self) -> &dyn Tool {
-        self
-    }
 }
 
 /// An activity that is always due and never done (issue 464), done as `test_hanging`: what a stop
@@ -826,10 +822,6 @@ impl ActivityProvider for Hanging {
 
     fn is_due(&self, _: &Situation<'_>, _: &Branch<'_>) -> bool {
         true
-    }
-
-    fn operation(&self) -> &dyn Tool {
-        self
     }
 }
 

@@ -8,7 +8,7 @@ use super::{changing_alike, of_file, path, text, unchanged, write, writing_files
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
@@ -87,7 +87,7 @@ impl Tool for ReplaceInFileTool {
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
         let Replace { path: at, old_text, new_text, replace_all } =
-            arguments(self.description(), invocation.arguments)?;
+            operation::arguments(self.description(), invocation.arguments)?;
         if old_text.is_empty() {
             return Err(ToolError::InvalidParameter("'old_text' must not be empty".to_string()));
         }

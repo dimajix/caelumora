@@ -26,7 +26,7 @@ use super::body::{retry_target, AgentBody, Told};
 use super::doing::{Brought, CallEnd, Doing};
 use super::intake::{Batch, TakenIn, Taking};
 use super::shell::{self, Input, Machine, Moving, Next, Storing};
-use crate::activity::ActivityProvider;
+use crate::activity::{ActivityFailed, ActivityProvider};
 use crate::command::AgentCommandOutput;
 use crate::error::failure_message;
 use crate::telling::Telling;
@@ -289,23 +289,28 @@ impl<'a> AgentMachine<'a> {
     }
 
     /// Takes over what the calls of the turn's tool step that ended brought, `taken`, in its order
-    /// (`TurnUnderWay::take_call`), each result recorded by its place.
+    /// (`TurnUnderWay::take_call`), each result recorded by its place - every one of them, also
+    /// after a call whose changes could not be taken over, each call's all or nothing: a call that
+    /// ran did its work, and a turn given up for the failure keeps its result (`give_up`).
     ///
     /// # Errors
-    /// If the turn is not under way, or what a call brought cannot be taken over
-    /// (`TurnUnderWay::take_call`): those after it are not taken over either.
+    /// If the turn is not under way; else the first failure to take over what a call brought
+    /// (`TurnUnderWay::take_call`), once every call is taken over.
     fn take_over_calls(&mut self, taken: Vec<(usize, Brought)>) -> Result<()> {
         if taken.is_empty() {
             return Ok(());
         }
         let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;
+        let mut failure = None;
         for (index, (result, changes)) in taken {
-            turn.take_call(&result, changes)?;
+            if let Err(e) = turn.take_call(&result, changes) {
+                failure.get_or_insert(e);
+            }
             if let Some(step) = turn.tool_step_mut() {
                 step.record(index, result);
             }
         }
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
 
     /// What the move leaves its shell to do: what it committed, whether to store, what it told -
@@ -814,6 +819,7 @@ impl<'a> AgentMachine<'a> {
         let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;
         let said = turn
             .take_activity_output(&name, output)
+            .map_err(ActivityFailed)
             .with_context(|| format!("component '{}' failed at {}", component.id, name))?;
         turn.running_loop_mut()?.try_activity(&component.id);
         let finished =

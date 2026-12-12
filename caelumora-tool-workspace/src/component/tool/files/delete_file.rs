@@ -8,7 +8,7 @@ use super::{changing_alike, path, writing_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
@@ -69,7 +69,8 @@ impl Tool for DeleteFileTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
-        let at = path(&arguments::<Delete>(self.description(), invocation.arguments)?.path)?;
+        let at =
+            path(&operation::arguments::<Delete>(self.description(), invocation.arguments)?.path)?;
         files.delete(&at).await.map_err(|e| match e {
             StorageError::InvalidPath(_) if at.is_root() => {
                 ToolError::InvalidParameter("the workspace itself cannot be deleted".to_string())

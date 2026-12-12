@@ -8,7 +8,7 @@ use super::{of_file, path, reading_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::FileEntry;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -82,7 +82,9 @@ impl Tool for ListFilesTool {
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
         let at = path(
-            &arguments::<At>(self.description(), invocation.arguments)?.path.unwrap_or_default(),
+            &operation::arguments::<At>(self.description(), invocation.arguments)?
+                .path
+                .unwrap_or_default(),
         )?;
         let entries = files.list(&at).await?;
         let listed: Vec<Value> = entries.iter().take(MAX_ENTRIES).map(entry).collect();

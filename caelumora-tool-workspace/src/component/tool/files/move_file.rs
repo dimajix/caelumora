@@ -8,7 +8,7 @@ use super::{changing_alike, knowing, known, path, writing_files};
 use async_trait::async_trait;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
@@ -83,7 +83,7 @@ impl Tool for MoveFileTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
-        let Move { from, to } = arguments(self.description(), invocation.arguments)?;
+        let Move { from, to } = operation::arguments(self.description(), invocation.arguments)?;
         let (from, to) = (path(&from)?, path(&to)?);
         files.move_entry(&from, &to).await.map_err(|e| match e {
             StorageError::InvalidPath(_) if from.is_root() || to.is_root() => {

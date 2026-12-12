@@ -4,13 +4,15 @@
 //! along, and what it acts by in the turn's name.
 //!
 //! A [`Turn`] changes nothing of the turn: what a step changes of it - what it stages for a
-//! system service, what it gives the agent to read, what it puts aside for the answer - comes with
-//! its output (`ToolOutput`, `AgentCommandOutput`), which the agent takes over as the step
-//! succeeds - a call's where the model is given its result. What a step does in the world - a file
-//! written, an attachment copied - is its own, done through the writers the view hands out, and
-//! not undone (issue 20). What the view answers it reads from a copy of the turn made as the step
-//! started (`TurnSnapshot`), which holds none of the agent's state beyond - no transcript -: the
-//! step runs without the agent's state lent to it.
+//! system service, what it gives the agent to read, what it puts aside for the answer, and how it
+//! replaces the start of the turn's branch, for a compaction - comes with its output, as its
+//! `TurnChanges`, which the agent takes over as the step succeeds - a call's where the model is
+//! given its result (`TurnUnderWay::take_changes`). What a step does in the world - a file written,
+//! an attachment copied - is its own, done through the writers the view hands out, and not undone
+//! (issue 20). What the view answers it reads from a copy of the turn made as the step started
+//! (`TurnSnapshot`), which holds none of the agent's state beyond - no transcript -: the step runs
+//! without the agent's state lent to it, but for the branch of the transcript an activity works on,
+//! lent to its operation alone (`Turn::branch`, issue 645).
 
 use super::event_for;
 use super::snapshot::TurnSnapshot;

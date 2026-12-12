@@ -622,6 +622,54 @@ mod tests {
         assert_eq!(texts(turn.agent_channel_state()), ["summary", "given"]);
     }
 
+    /// Issue 645: what a step changes of its turn is taken over by one path, whoever invoked it,
+    /// whole or not at all - a replacement that does not apply leaves what it stages, gives and
+    /// puts aside untaken -; taken over, the replacement comes first and what it gives follows it.
+    #[test]
+    fn what_a_step_changes_is_taken_over_whole_its_replacement_first() {
+        use caelumora_domain::content::testing::make_content_ref;
+        use caelumora_domain::digest;
+        use caelumora_domain::turn::StagedChange;
+        use serde::{Deserialize, Serialize};
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Noted(String);
+        impl StagedChange for Noted {
+            const KIND: &'static str = "test_noted";
+        }
+
+        let mut state = AgentChannelState::default();
+        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
+        turn.push_message(message("said"));
+        let brought = |keep_from| {
+            let mut changes = TurnChanges::default();
+            changes.stage(&Noted("noted".to_string())).expect("staged");
+            changes.give(message("given"), None);
+            changes.put_aside(make_content_ref("a.png", b"a"));
+            changes.replace(BranchReplacement {
+                messages: vec![(message("summary"), None)],
+                further_calls: Vec::new(),
+                keep_from,
+            });
+            changes
+        };
+        let texts = |turn: &TurnUnderWay<'_>| -> Vec<String> {
+            let said = turn.agent_channel_state().transcript.messages(ThreadId::default());
+            said.into_iter().filter_map(|m| m.content).collect()
+        };
+
+        let elsewhere = Some(digest::content(b"elsewhere"));
+        assert!(turn.take_changes(brought(elsewhere)).is_err(), "the replacement does not apply");
+        assert_eq!(texts(&turn), ["said"], "nothing given, nothing replaced");
+        assert!(turn.current().staged.is_empty(), "nothing staged");
+        assert!(turn.current().attachments.is_empty(), "nothing put aside");
+
+        turn.take_changes(brought(None)).expect("taken over");
+        assert_eq!(texts(&turn), ["summary", "given"], "given after the replacement");
+        assert_eq!(turn.current().staged.of::<Noted>().expect("read"), [Noted("noted".into())]);
+        assert_eq!(turn.current().attachments.len(), 1);
+    }
+
     /// Issue 417: what a turn says leaves the agent as it is, what only its
     /// owner sees included - the channel records it so and gives everybody
     /// else what they may see of it -, and the agent keeps it in full.

@@ -637,13 +637,15 @@ impl TurnUnderWay<'_> {
         self.set_context(parts, knowledge);
     }
 
-    /// Writes `replacement` as the actor writes what an activity or a command replaces
-    /// (`TurnUnderWay::compact`).
+    /// Writes `replacement` as the actor writes what a step replaces of the turn's branch: by the
+    /// one path every step's changes take (`TurnUnderWay::take_changes`, issue 645).
     ///
     /// # Errors
-    /// As `TurnUnderWay::compact`.
+    /// As `TurnUnderWay::take_changes`: if `replacement` cannot be written.
     pub fn record_compacted(&mut self, replacement: BranchReplacement) -> Result<()> {
-        self.compact(replacement)
+        let mut changes = TurnChanges::default();
+        changes.replace(replacement);
+        self.take_changes(changes)
     }
 
     /// Takes the turn over as its actor does once it completes (`TurnUnderWay::commit`), its last

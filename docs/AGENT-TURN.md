@@ -134,9 +134,10 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     asks for the next one due - stored before `ActivityFinished` is sent, so that whoever reacts to
     it reads the context as the activity left it. A cancel ends it as it ends a call; a failure
     ends the turn. The actor knows no activity by name: what one does and when it is due is its
-    component's, and what it carries out is an operation of its component (issue 645,
-    `ActivityProvider::operation`), a `Tool` the agent invokes itself (`Invoker::Agent`), without
-    arguments and past the tool executor - nobody is asked. It changes nothing itself (issue 667):
+    component's, and an activity is itself an operation of its component (issue 645, a `Tool`),
+    which the agent invokes itself (`Invoker::Agent`), without arguments and past the tool
+    executor - nobody is asked, no call is recorded -, and whose failure is told by its reason
+    (`ActivityFailed`). It changes nothing itself (issue 667):
     it reads the view of its turn and the branch it works on (`Turn::branch`), and brings what came
     of it - the text of its value - and what replaces the start of its branch with its output
     (`ToolOutput::replace`), which the actor takes over once it is done
@@ -914,8 +915,7 @@ the model's context size, as soon as a call made on the branch measured it; a mo
 reports no context size gives nothing to measure against, which the component says once. The agent
 then compacts in the state `Busy` (see [In a turn](#in-a-turn)); the strategy's calls do not count
 against `MAX_MODEL_CALLS`. A compaction that fails gives the turn up: the call it was to make room
-for would not fit - told as the failure of its operation. `/compact` tells of itself as a command
-does.
+for would not fit - told by why it failed. `/compact` tells of itself as a command does.
 
 A compaction keeps `keep` of the model's context size as it stands, less than `threshold`, or it
 would free too little. It cuts only before a message, by the positions the resolver measured

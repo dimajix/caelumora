@@ -20,7 +20,7 @@ use caelumora_agents::tool::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
-use caelumora_api::operation::{self, arguments, Operation};
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -145,7 +145,7 @@ impl Tool for PublishArtifactTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Publish { path, name, description } =
-            arguments(self.description(), invocation.arguments)?;
+            operation::arguments(self.description(), invocation.arguments)?;
         let at = WorkspacePath::parse(&path)?;
         let name = match name.as_deref().map(str::trim) {
             Some(name) if !name.is_empty() => name.to_string(),
