@@ -297,8 +297,9 @@ impl Tool for LoadSkillTool {
         // it, classified as the skill, as the catalogue names it.
         let (sender_id, sender_name) = match invocation.invoker {
             Invoker::Person(person) => {
-                let name = turn.situation().initiator_name().await;
-                (ActorId::User(person), name.unwrap_or_else(|| "a user".to_string()))
+                let person = ActorId::User(person);
+                let name = turn.situation().participant_name(person).await;
+                (person, name.unwrap_or_else(|| "a user".to_string()))
             }
             Invoker::Model | Invoker::Agent => {
                 (ActorId::Agent(turn.situation().agent_id()), turn.agent_name().to_string())

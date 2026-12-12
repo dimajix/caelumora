@@ -877,52 +877,48 @@ pub async fn asked_for(world: &World, line: &str) {
     .expect("asked");
 }
 
-/// What `watch` is shown next of the kind `wanted`.
-pub async fn shown(watch: &mut ChannelWatch, wanted: &str) -> ActorEvent {
+/// What `found` finds first of what `watch` is shown from now on: what a test waits for, `what`
+/// naming it where it is not shown in time.
+pub async fn shown_where<T>(
+    watch: &mut ChannelWatch,
+    what: &str,
+    mut found: impl FnMut(ActorEvent) -> Option<T>,
+) -> T {
     timeout(Duration::from_secs(5), async {
         loop {
             let envelope = watch.recv().await.expect("the channel runs");
-            if envelope.event.kind() == wanted {
-                break envelope.event;
+            if let Some(found) = found(envelope.event) {
+                break found;
             }
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("{wanted} is shown"))
+    .unwrap_or_else(|_| panic!("{what} is shown"))
+}
+
+/// What `watch` is shown next of the kind `wanted`.
+pub async fn shown(watch: &mut ChannelWatch, wanted: &str) -> ActorEvent {
+    shown_where(watch, wanted, |event| (event.kind() == wanted).then_some(event)).await
 }
 
 /// The result of the next call `watch` is shown answered that is not the model's - a person's
 /// call an agent carried out (issue 645) -, as it is published.
 pub async fn call_answered(watch: &mut ChannelWatch) -> ToolCallResult {
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let envelope = watch.recv().await.expect("the channel runs");
-            let ActorEvent::CompleteMessageGenerated(message) = envelope.event else { continue };
-            let persons = message.tool_results.into_iter().find(|r| r.invoker != Invoker::Model);
-            if let Some(result) = persons {
-                break result;
-            }
-        }
+    shown_where(watch, "a person's call answered", |event| {
+        let ActorEvent::CompleteMessageGenerated(message) = event else { return None };
+        message.tool_results.into_iter().find(|result| result.invoker != Invoker::Model)
     })
     .await
-    .unwrap_or_else(|_| panic!("a person's call is answered"))
 }
 
 /// The approval `watch` is shown put up next (issue 645): what whoever answers for an agent
 /// answers to have a call run.
 pub async fn approval_put(watch: &mut ChannelWatch) -> InquiryId {
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let envelope = watch.recv().await.expect("the channel runs");
-            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
-                envelope.event
-            {
-                break approval.id;
-            }
-        }
+    shown_where(watch, "an approval put up", |event| match event {
+        ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } => Some(approval.id),
+        _ => None,
     })
     .await
-    .unwrap_or_else(|_| panic!("an approval is put up"))
 }
 
 /// The component kinds a test builds components with that has no kernel: the kernel's own

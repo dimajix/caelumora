@@ -111,13 +111,13 @@ impl<'a> Situation<'a> {
         self.work.initiator()
     }
 
-    /// The name of the work's initiator (`initiator`), as its channel knows them: in whose name a
-    /// command gives the agent something to read (issues 22, 596). `None` where the work reaches
-    /// no channel, or the channel knows no name of them.
-    pub async fn initiator_name(&self) -> Option<String> {
+    /// The name of `actor` as the work's channel knows them: in whose name a person's call gives
+    /// the agent something to read (issue 645). `None` where the work reaches no channel, or the
+    /// channel knows no name of them.
+    pub async fn participant_name(&self, actor: ActorId) -> Option<String> {
         let channel = self.channel().await.ok()??;
-        let initiator = channel.participant(self.initiator()).await.ok()?;
-        initiator.name().map(Name::to_string)
+        let participant = channel.participant(actor).await.ok()?;
+        participant.name().map(Name::to_string)
     }
 
     /// The classification of the agent's channel as it was when the work

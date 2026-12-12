@@ -47,12 +47,6 @@ impl Params for SubagentsParams {
     }
 }
 
-/// `personalities` as whoever starts a sub-agent is told them, when they named none of them.
-fn listed(personalities: &[Name]) -> String {
-    let names: Vec<&str> = personalities.iter().map(Name::as_str).collect();
-    format!("the personalities to start a sub-agent of: {}", names.join(", "))
-}
-
 /// A component of the kind `subagents`: its three tools, offered where the work can start a
 /// sub-agent.
 #[derive(Debug)]

@@ -180,6 +180,16 @@ mod tests {
     }
 
     #[test]
+    fn what_is_written_is_known_only_where_it_is_declared_written() {
+        let writes = Accesses::Declared(vec![Access::write("turn://transcript")]);
+        assert!(writes.writes("turn://transcript"));
+        assert!(!writes.writes("turn://elsewhere"), "another resource");
+        let reads = Accesses::Declared(vec![Access::read("turn://transcript")]);
+        assert!(!reads.writes("turn://transcript"), "read only");
+        assert!(!Accesses::Unknown.writes("turn://transcript"), "unknown, not known to write");
+    }
+
+    #[test]
     fn a_pattern_is_stored_as_its_text() {
         let access = Access::write("workspace://w/src/*.rs");
         let stored = serde_json::to_value(&access).unwrap();

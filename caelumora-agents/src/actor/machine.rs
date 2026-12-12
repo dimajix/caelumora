@@ -30,7 +30,7 @@ use crate::activity::{ActivityFailed, ActivityProvider};
 use crate::command::AgentCommandOutput;
 use crate::error::failure_message;
 use crate::telling::Telling;
-use crate::tool::{Interruption, ToolError, ToolOutput};
+use crate::tool::{Interruption, ToolError, ToolExecutor, ToolOutput};
 use crate::turn::{
     CommittedTurn, ModelRequest, TurnChanges, TurnSnapshot, TurnUnderWay, TRANSCRIPT,
 };
@@ -338,18 +338,13 @@ impl<'a> AgentMachine<'a> {
                         body.id(),
                         result.tool_name
                     );
-                    let texts = turn.situation().texts();
+                    let calls = turn.tool_step().map(ToolStep::calls).unwrap_or_default();
+                    let call = calls.get(index).map(|call| call.tool_call.clone());
+                    let call = call.context("no call of the step at the place of its end")?;
                     let failed = ToolError::ExecutionFailed(format!("{e:#}"));
-                    let (status, content) = failed.to_result(&texts, &[]);
-                    ToolCallResult {
-                        status,
-                        content,
-                        files: Vec::new(),
-                        shown: Vec::new(),
-                        knowledge: Vec::new(),
-                        steering: None,
-                        ..result
-                    }
+                    let failed = ToolExecutor::failed(&call, failed, &turn.situation());
+                    let ToolCallResult { started_at, finished_at, .. } = result;
+                    ToolCallResult { started_at, finished_at, ..failed }
                 }
             };
             if let Some(step) = turn.tool_step_mut() {
@@ -966,10 +961,11 @@ impl<'a> AgentMachine<'a> {
             };
             let rewriting: BTreeSet<usize> =
                 to_run.iter().map(|(index, ..)| *index).filter(|index| rewrites(*index)).collect();
-            let state = (!rewriting.is_empty()).then(|| turn.agent_channel_state().clone());
-            (Arc::new(turn.snapshot()), rewriting, state)
+            let rewritten = (!rewriting.is_empty())
+                .then(|| (rewriting, Box::new(turn.agent_channel_state().clone())));
+            (Arc::new(turn.snapshot()), rewritten)
         });
-        let (turn, rewriting, state) = match snapshot {
+        let (turn, rewritten) = match snapshot {
             Ok(taken) => taken,
             Err(e) => {
                 self.fail_turn(&e);
@@ -979,7 +975,10 @@ impl<'a> AgentMachine<'a> {
         self.moving.change();
         let steps = to_run.into_iter().map(|(index, call, answers)| {
             let call = Box::new(call);
-            let state = state.clone().filter(|_| rewriting.contains(&index)).map(Box::new);
+            let state = rewritten
+                .as_ref()
+                .filter(|(rewriting, _)| rewriting.contains(&index))
+                .map(|(_, state)| state.clone());
             let turn = Arc::clone(&turn);
             (StepId::Call(index), Step::RunCall { call, answers, turn, state })
         });
@@ -1697,10 +1696,11 @@ mod tests {
 
     /// Issue 645: a call whose changes cannot be taken over - a compaction whose replacement does
     /// not apply to the transcript - is recorded as failed, saying why, not as what it would have
-    /// done; nothing of its changes is taken over, and the turn goes on.
+    /// done; nothing of its changes is taken over, nor what it read recorded, and the turn goes on.
     #[test]
     fn a_call_whose_changes_cannot_be_taken_over_is_recorded_as_failed() {
         use caelumora_domain::agent::BranchReplacement;
+        use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
         use caelumora_domain::digest::Encoder;
         let (body, mut state) = under_way(ActorState::Planning);
         let control = control_of(&state);
@@ -1708,7 +1708,15 @@ mod tests {
         let compacting = calling(&[("a", vec![Access::write(TRANSCRIPT)])]);
         let started = started_calls(&mut machine, compacting);
         assert_eq!(started, [StepId::Call(0)]);
-        let StepEnd::CallDone { result, mut changes } = ran("a") else { unreachable!() };
+        let StepEnd::CallDone { mut result, mut changes } = ran("a") else { unreachable!() };
+        let read = KnowledgeRef {
+            channel: Default::default(),
+            session: Default::default(),
+            source: KnowledgeSource::History { digest: None, from: None },
+            classification: None,
+            private: false,
+        };
+        result.knowledge.push(read);
         let nowhere = Some(Encoder::new("on no branch").finish());
         changes.replace(BranchReplacement {
             messages: vec![(answer("summary"), None)],
@@ -1720,7 +1728,11 @@ mod tests {
         let step = machine.under_way().and_then(TurnState::tool_step).expect("a tool step");
         let failed = step.calls()[0].result().expect("recorded");
         assert_eq!(failed.status, ToolResultStatus::Failed, "{failed:?}");
-        assert!(failed.content != "done", "not what it would have done: {failed:?}");
+        let why = "nothing of its context could be replaced";
+        assert!(failed.content.contains(why), "saying why: {failed:?}");
+        assert!(failed.knowledge.is_empty(), "nothing it read kept");
+        let work = &machine.under_way().expect("under way").work;
+        assert!(work.context.frame.knowledge.is_empty(), "nor recorded with the turn");
         machine.advance();
         assert_eq!(machine.standing(), ActorState::Planning, "the turn goes on");
         let given = machine.state().transcript.messages(ThreadId::default());

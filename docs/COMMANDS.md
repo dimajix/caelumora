@@ -286,12 +286,13 @@ sent.
 
 ## Commands of an agent
 
-Some commands act on an agent rather than on the channel: `/skill` puts a skill into its transcript,
-`/compact` compresses it. An agent's state in a channel has one writer, its actor there, so such a
-command is not run by the session but carried out by the agent itself - an agent run here and an
-external agent alike.
+Some commands act on an agent rather than on the channel: `/memory` and `/private-notes` show what
+it recalls. An agent's state in a channel has one writer, its actor there, so such a command is not
+run by the session but carried out by the agent itself - an agent run here and an external agent
+alike.
 
-An operation of the agent's tools a person may invoke (`Invokers`, issue 645) is one of its
+An operation of the agent's tools a person may invoke (`Invokers`, issue 645) - `/skill` gives it
+a skill, `/compact` compresses its context, `/subagent` has it start a sub-agent - is one of its
 commands as well, by its name and its short forms - but one a line could not tell from another of
 them, or from one of the session, which the channel does not offer. A request for it is carried out
 not as a command, but as the person's call of the operation, in a call turn of its own
@@ -308,7 +309,7 @@ recorded as the agent's message carrying the call and its result.
     operations of its tools a person may invoke, one that a line could not tell from its commands
     or from one before it is left out, logged, as is any that a line could not tell from a command
     of the session (`told_apart`, issues 37, 645).
-*   **Always addressed.** A command of an agent names its agent - `/compact @bob`; `@all`, or
+*   **Always addressed.** A command of an agent names its agent - `/memory @bob`; `@all`, or
     `@channel`, as for a mention, names every agent that carries it out and takes part in the
     thread the command is issued in (issue 602), as a handle names only such an agent. Without a
     handle, or with one that names no such agent, it is refused with the handles to choose from.
@@ -341,12 +342,11 @@ recorded as the agent's message carrying the call and its result.
     it was admitted. Carried out, the turn is taken over and stored; not carried out - the command
     failed, its arguments or what it acts on were refused, or the agent has none of that name -, it
     is dropped as if it had never begun, and the agent answers `CommandFailed` to the issuer.
-*   **Begun.** The agent tells the issuer alone that it began, whatever its answer's visibility:
-    for `/compact`, the issuer sees it begin and everybody sees it done.
+*   **Begun.** The agent tells the issuer alone that it began, whatever its answer's visibility.
 *   **Answered.** Carried out, the agent answers `CommandExecuted` - to the issuer alone if the
     answer is private, to every user otherwise; not carried out, `CommandFailed` to the issuer
     alone, with why. Nothing withholds its answer as a tool's result is withheld: a command that
-    answers what it read - `/skills`, `/private-notes`, `/memory` - reads through the readers of
+    answers what it read - `/private-notes`, `/memory` - reads through the readers of
     the agent's work, which give only what may be told in the channel.
 *   **Recorded.** What was carried out - by an agent, with its arguments and on whose word, or by
     the session (`/agent wakeup`) - goes into the channel's history with what it answered, to whom
@@ -382,12 +382,12 @@ recorded as the agent's message carrying the call and its result.
 | `/channel summary` | - | the channel | `channel` | `[text]` | private | Says in a line what this channel is for, its briefing kept; without a text, removes it. |
 | `/channel briefing` | - | the channel | `channel` | `[text]` | private | Says what an agent should know before it works in this channel, its summary kept; without a text, removes it. |
 | `/workspace run` | `!` in the terminal | the channel | `shell` | `<command>` | private | Runs a shell command in the session's workspace until it ends, and puts it with its output into the channel as the user's call ([above](#a-command-run-in-the-workspace)). In no default but the terminal's. |
-| `load skill` | `/skill` | the agent | `skills` | `@agent <name>` | channel-wide | A person's call of `load_skill`: gives the agent a skill, its text into the agent's transcript in the issuer's name ([SKILLS.md](SKILLS.md)). |
-| `list skills` | `/skills` | the agent | `skills` | `@agent` | channel-wide | A person's call of `list_skills`: lists the skills the agent may load here. |
+| `/load skill` | `/skill` | the agent | `skills` | `@agent <name>` | channel-wide | A person's call of `load_skill`: gives the agent a skill, its text into the agent's transcript in the issuer's name ([SKILLS.md](SKILLS.md)). |
+| `/list skills` | `/skills` | the agent | `skills` | `@agent` | channel-wide | A person's call of `list_skills`: lists the skills the agent may load here. |
 | `/private-notes` | - | the agent | `private_notes` | `@agent` | private | For the agent's owners: shows the private notes it recalls here - of this channel, and of the session's other channels as far as they may be told here ([MEMORY.md](MEMORY.md#private-notes)). |
 | `/memory` | - | the agent | `agent_memory` | `@agent` | private | For the agent's owners: shows what it recalls of its memory here, as far as it may be told here ([MEMORY.md](MEMORY.md#agent-memory)). |
 | `/compact` | - | the agent | `compaction` | `@agent` | channel-wide | A person's call of the operation `compact`: compacts the agent's context now rather than when it is too full, as the agent does on its own ([AGENT-TURN.md](AGENT-TURN.md#compaction)). |
-| `start subagent` | `/subagent` | the agent | `subagents` | `@agent <personality> <brief>` | channel-wide | A person's call of `start_subagent`: has the agent start a sub-agent of a personality its component lists on the brief, its thread hung at the call; what the sub-agent answers is given back where it was issued ([TOOLS.md](TOOLS.md#sub-agents)). |
+| `/start subagent` | `/subagent` | the agent | `subagents` | `@agent <personality> <brief>` | channel-wide | A person's call of `start_subagent`: has the agent start a sub-agent of a personality its component lists on the brief, its thread hung at the call; what the sub-agent answers is given back where it was issued ([TOOLS.md](TOOLS.md#sub-agents)). |
 | `/exit` | `/quit` | the terminal | - | - | - | Ends the program, the session shut down in order. |
 | `/channel switch` | `/switch` | the terminal | - | `[channel]` | - | Talks in another channel of the session the user takes part in; without one, tells where the user could. |
 | `/session list` | - | the terminal | - | - | - | Lists the sessions of the directory, the one spoken in last first, the one talked in marked. |

@@ -5,8 +5,8 @@
 //! through the `SubAgentWriter` the plugin binds to the turn's work (issue 516), offered where the
 //! work can start a sub-agent.
 
-use super::{listed, SubagentsComponent, SUBAGENTS_KIND};
-use crate::extension::{ErrorClass, SubAgentError, SubAgentWriter};
+use super::{SubagentsComponent, SUBAGENTS_KIND};
+use crate::extension::{SubAgentError, SubAgentWriter};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
@@ -16,7 +16,9 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
-use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{
+    Invoker, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
@@ -74,16 +76,22 @@ fn briefed_in(turn: &Turn<'_>, thread: ThreadId) -> bool {
     })
 }
 
-/// What starting, asking or ending a sub-agent failed of, as the model is told it, by its class
-/// (`SubAgentError::class`): what it can correct is a parameter, a refusal a refusal, what failed a
-/// failure.
+/// What starting, asking or ending a sub-agent failed of, as whoever invoked it is told it (issue
+/// 596): what they can correct - a personality, one cleared no wider, a thread, a sub-agent to end
+/// first - is a parameter; what is refused whatever they do - what the kernel refused, told without
+/// the rule, and a depth not allowed - a refusal; what failed a failure.
 impl From<SubAgentError> for ToolError {
     fn from(error: SubAgentError) -> Self {
         let told = error.to_string();
-        match error.class() {
-            ErrorClass::Correctable => ToolError::InvalidParameter(told),
-            ErrorClass::Refused => ToolError::PermissionDenied(told),
-            ErrorClass::Failed => ToolError::ExecutionFailed(told),
+        match error {
+            SubAgentError::UnknownPersonality(_)
+            | SubAgentError::ClearedWider(_)
+            | SubAgentError::NoSubAgent(_)
+            | SubAgentError::TooMany(_) => ToolError::InvalidParameter(told),
+            SubAgentError::TooDeep(_) | SubAgentError::Forbidden(_) => {
+                ToolError::PermissionDenied(told)
+            }
+            SubAgentError::Failed(_) => ToolError::ExecutionFailed(told),
         }
     }
 }
@@ -171,7 +179,7 @@ impl Tool for StartSubagentTool {
             operation::arguments(self.description(), invocation.arguments)?;
         let known = Name::new(&personality).is_ok_and(|named| self.personalities.contains(&named));
         if !known {
-            let allowed = listed(&self.personalities);
+            let allowed = listed(&self.personalities, invocation.invoker);
             return Err(ToolError::InvalidParameter(format!(
                 "'{personality}' is none of {allowed}"
             )));
@@ -184,6 +192,18 @@ impl Tool for StartSubagentTool {
         let thread = writer(turn).await?.start(&personality, origin, brief).await?;
         Ok(json!({ "thread": thread, "started": self.started }).into())
     }
+}
+
+/// `personalities` as `invoker` is told them, when they named none of them: a person those their
+/// line can give - as its first word (`Parameters::read_line`), so that one whose name holds a
+/// space is started by a model alone -, a model all of them.
+fn listed(personalities: &[Name], invoker: Invoker) -> String {
+    let typeable = |p: &&Name| !p.as_str().contains(char::is_whitespace);
+    let names: Vec<&str> = match invoker {
+        Invoker::Person(_) => personalities.iter().filter(typeable).map(Name::as_str).collect(),
+        Invoker::Model | Invoker::Agent => personalities.iter().map(Name::as_str).collect(),
+    };
+    format!("the personalities to start a sub-agent of: {}", names.join(", "))
 }
 
 /// The tool `ask_subagent`.

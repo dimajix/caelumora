@@ -49,7 +49,7 @@ const DEFAULT_KEEP: f64 = 0.25;
 const ROOM_TO_GIVE_AGAIN: f64 = 0.5;
 
 /// A component of the kind `compaction`: the agent's context compacted on its own, by an activity
-/// once it fills `threshold`, and by `/compact` - what both its facets compact with.
+/// once it fills `threshold`, and by a person's `/compact` - what both its facets compact with.
 #[derive(Debug)]
 struct CompactionComponent {
     /// What carries out a compaction, with the agent's strategy.
@@ -135,7 +135,7 @@ impl CompactionComponent {
 }
 
 /// What compacting the agent's context does, in one sentence for a person: of the operation
-/// `compact` and of `/compact`, which do the same.
+/// `compact`, which `/compact` invokes.
 const COMPACT_SUMMARY: &str =
     "Compacts the agent's context: the older part of its conversation is \
      replaced by a shorter one, the newest is kept. What it saw before stays recorded.";

@@ -162,7 +162,7 @@ impl ToolExecutor {
                 |name| OperationDescription::new(name).tool_name(),
             );
             let call = ToolCall { invoker, ..ToolCall::new(id, named.clone(), Value::Null) };
-            let result = self.failed(&call, ToolError::UnknownTool(named), turn);
+            let result = Self::failed(&call, ToolError::UnknownTool(named), &turn.situation());
             return ToolCallState::answered(call, result);
         };
         let described = tool.description();
@@ -175,7 +175,11 @@ impl ToolExecutor {
         let arguments = match read_arguments(described, line) {
             Ok(arguments) => arguments,
             Err(e) => {
-                let result = self.failed(&call, ToolError::InvalidParameter(e.to_string()), turn);
+                let result = Self::failed(
+                    &call,
+                    ToolError::InvalidParameter(e.to_string()),
+                    &turn.situation(),
+                );
                 return ToolCallState::answered(call, result);
             }
         };
@@ -205,7 +209,7 @@ impl ToolExecutor {
         let unchanged = |result| (result, TurnChanges::default());
         let tool = match self.check(call, turn).await {
             Ok(tool) => tool,
-            Err(e) => return unchanged(self.failed(call, e, turn)),
+            Err(e) => return unchanged(Self::failed(call, e, &turn.situation())),
         };
         let started_at = Utc::now();
         let invocation = Invocation { arguments: &call.arguments, answers, invoker: call.invoker };
@@ -239,7 +243,7 @@ impl ToolExecutor {
             Ok(output) => self.admitted(call, tool.as_ref(), output, turn).await,
             Err(e) => {
                 warn!("Tool call '{}' failed: {}", call.function_name, e);
-                unchanged(self.failed(call, e, turn))
+                unchanged(Self::failed(call, e, &turn.situation()))
             }
         };
         result.started_at = Some(started_at);
@@ -247,12 +251,17 @@ impl ToolExecutor {
         (result, changes)
     }
 
-    /// The result for `call`, which failed with `error`: what went wrong and
-    /// what to do next, classified as the channel.
-    fn failed(&self, call: &ToolCall, error: ToolError, turn: &Turn<'_>) -> ToolCallResult {
-        let available: Vec<String> = turn.situation().tools().map(|t| t.tool_name()).collect();
-        let (status, content) = error.to_result(&turn.situation().texts(), &available);
-        ToolCallResult::of(call, status, content, turn.situation().classification())
+    /// The result for `call`, which failed with `error` in `situation`: what went wrong and what to
+    /// do next, classified as the channel - also for a call whose output could not be taken over
+    /// (`AgentMachine`), nothing of what it gave kept.
+    pub(crate) fn failed(
+        call: &ToolCall,
+        error: ToolError,
+        situation: &Situation<'_>,
+    ) -> ToolCallResult {
+        let available: Vec<String> = situation.tools().map(|t| t.tool_name()).collect();
+        let (status, content) = error.to_result(&situation.texts(), &available);
+        ToolCallResult::of(call, status, content, situation.classification())
     }
 
     /// The result for `call`, whose tool gave `output`: classified as the tool classified it, else
@@ -302,7 +311,7 @@ impl ToolExecutor {
                 }
                 Err(e) => {
                     warn!("What tool call '{}' gave was not kept: {}", call.function_name, e);
-                    unchanged(self.failed(call, e, turn))
+                    unchanged(Self::failed(call, e, &turn.situation()))
                 }
             },
             // Not given without the mark that it is the agent's alone.
@@ -362,8 +371,11 @@ impl ToolExecutor {
                 "Tool call '{}' by agent {} names a tool not offered to its invoker",
                 call.function_name, agent
             );
-            let result =
-                self.failed(call, ToolError::UnknownTool(call.function_name.clone()), turn);
+            let result = Self::failed(
+                call,
+                ToolError::UnknownTool(call.function_name.clone()),
+                &turn.situation(),
+            );
             return ToolCallState::answered(call.clone(), result);
         };
         self.admit_with(tool, call, turn).await
@@ -410,7 +422,10 @@ impl ToolExecutor {
             Ok(description) => description,
             Err(e @ ToolError::InvalidParameter(_)) => {
                 info!("Tool call '{}' by agent {} cannot run: {}", call.function_name, agent, e);
-                return ToolCallState::answered(call.clone(), self.failed(call, e, turn));
+                return ToolCallState::answered(
+                    call.clone(),
+                    Self::failed(call, e, &turn.situation()),
+                );
             }
             Err(e) => {
                 warn!("Cannot describe tool call '{}': {}", call.function_name, e);
@@ -424,7 +439,10 @@ impl ToolExecutor {
                     "Tool call '{}' by agent {} cannot ask its questions: {}",
                     call.function_name, agent, e
                 );
-                return ToolCallState::answered(call.clone(), self.failed(call, e, turn));
+                return ToolCallState::answered(
+                    call.clone(),
+                    Self::failed(call, e, &turn.situation()),
+                );
             }
         };
         let requires_approval = || self.declared(call, tool.as_ref(), turn).requires_approval;

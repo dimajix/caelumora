@@ -219,7 +219,13 @@ What the tools say they touch:
 | `move_file` | write `workspace://<from>/**` and `workspace://<to>/**` |
 | `create_plan` | write `turn://plan` |
 | the turn-end tools | write `turn://end` |
+| `compact` | write `turn://transcript` |
 | `calculate`, `echo` | nothing |
+
+A call that writes `turn://transcript` (`TRANSCRIPT`) rewrites the agent's transcript: it alone is
+given the branch of its turn (`Turn::branch`), and what replaces the start of it is taken over with
+the rest of what it changes - where it cannot be, the call is recorded as failed, saying why, and
+the turn goes on ([AGENT-TURN.md](AGENT-TURN.md#the-turnunderway)).
 
 Every other tool says nothing is known - `run_command`, which may touch anything its place
 reaches, among them -, and its calls run one after another. A workspace path is taken as the call

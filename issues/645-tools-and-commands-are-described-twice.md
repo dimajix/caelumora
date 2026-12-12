@@ -573,3 +573,20 @@ sends a command today, so nothing differs yet.
   `T45`). Behaviour changes: as above. Stored data that breaks: the state of an agent holding a
   person's call turn stored before its tool step (stored as `call_model`) no longer loads; one
   stored in its tool step loads as before.
+- **2026-12-13** — What the review of step 2, commit 5b, first part, found. Corrections to that
+  entry: `/skill` and `/subagent` answered their issuer privately too, not `/skills` alone; a
+  `/skill` or `/skills` of someone who does not answer for the agent used to run unasked and is now
+  put to whoever does; the digests of the tool sets of `skills` and `subagents` changed with the
+  aliases and the personality's kind of parameter (the records stored stay readable). As a person
+  is told again only the personalities a line can give (step 1, commit 2): `start_subagent` tells a
+  person who names none of them those, a model all (`invocation.invoker`). A call whose changes
+  cannot be taken over records nothing it read either, its failure made as every failed call's
+  (`ToolExecutor::failed`, the classification the channel's). The person a skill is given in the
+  name of is looked up by their id (`Situation::participant_name`), not as the work's initiator. A
+  sub-agent's error is told by its kind directly (`ErrorClass` goes). The tests: a provider of a
+  person's tools alone offers a model no set, `Accesses::writes`, the reason of a failed take-over,
+  the waits for what a watch is shown share one helper (`shown_where`). The documents no longer
+  describe `/skill`, `/compact` and `/subagent` as commands an agent carries out itself
+  (PERMISSION-CHECKS, COMMANDS, AGENT-TURN, CHANNELS, ARCHITECTURE, AGENT-STATES), and TOOLS says
+  what writing `turn://transcript` means. Behaviour changes: a person who names no personality the
+  component lists is told only those a line can give. No stored data breaks.

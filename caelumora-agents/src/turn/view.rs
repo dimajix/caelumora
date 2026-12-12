@@ -60,7 +60,8 @@ impl<'a> Turn<'a> {
     }
 
     /// This view, given `branch`, the branch of the agent's transcript the turn runs on, for a
-    /// step that works on it (issue 645) - an activity's operation; the snapshot holds none.
+    /// step that works on it (issue 645) - an activity's operation, or a call that declares it
+    /// rewrites the transcript (`TRANSCRIPT`); the snapshot holds none.
     pub(crate) fn on_branch(self, branch: &'a Branch<'a>) -> Self {
         Self { branch: Some(branch), ..self }
     }

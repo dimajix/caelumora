@@ -21,15 +21,15 @@ pub enum ActorState {
     /// Waiting for a person: an approval of a tool call (issue 165).
     WaitingForUser,
     /// Carrying out a command an awake agent was asked for (issues 269,
-    /// 299) - `/compact`, say, which has its model summarise. Between the
+    /// 299) - `/memory`, say. Between the
     /// turns of its answers, as `Idle` is: a command turn is no answer, and
     /// a request to respond waits until it is done; nor can a cancel end it.
     /// A sleeping agent carries a command out asleep, and stays `Sleeping`.
     CarryingOutCommand,
     /// Doing something of its own accord within its turn, besides answering
-    /// (issue 284) - compacting its context: the counterpart of
-    /// `CarryingOutCommand`, which it does when asked. What it does is told
-    /// by `ActorEvent::ActivityStarted`.
+    /// (issue 284) - compacting its context; what it does when a person
+    /// invokes it is a call (`ExecutingTools`). What it does is told by
+    /// `ActorEvent::ActivityStarted`.
     Busy,
 }
 

@@ -323,22 +323,23 @@ impl<'a> TurnUnderWay<'a> {
         Ok(())
     }
 
-    /// Takes over what a call of the turn that ended with `result` changes of it (issue 667): what
-    /// it read, kept on its result where its model is given it, recorded with the turn (issue
-    /// 538), and what it brought besides taken over (`take_changes`) - which is nothing where it
-    /// did not succeed (`ToolExecutor::execute`).
+    /// Takes over what a call of the turn that ended with `result` changes of it (issue 667), all
+    /// of it or nothing: what it brought (`take_changes`) - which is nothing where it did not
+    /// succeed (`ToolExecutor::execute`) -, then what it read, kept on its result where its model
+    /// is given it, recorded with the turn (issue 538).
     ///
     /// # Errors
-    /// As `take_changes`.
+    /// As `take_changes`; nothing is taken over then, what it read not recorded either.
     pub(crate) fn take_call(
         &mut self,
         result: &ToolCallResult,
         changes: TurnChanges,
     ) -> Result<()> {
+        self.take_changes(changes)?;
         for read in &result.knowledge {
             self.record_knowledge(read.clone());
         }
-        self.take_changes(changes)
+        Ok(())
     }
 
     /// Takes over what the operation of the activity `activity`, carried out in the turn, brought

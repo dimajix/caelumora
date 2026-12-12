@@ -35,7 +35,9 @@ use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::testing::{call_answered, participant_runtime_in, World, STAFF};
+use caelumora_kernel::testing::{
+    approval_put, call_answered, participant_runtime_in, World, STAFF,
+};
 use caelumora_subagents::component::{
     ASK_SUBAGENT, END_SUBAGENT, START_SUBAGENT, SUBAGENTS_KIND, SUBAGENT_SHORT_FORM,
 };
@@ -44,9 +46,7 @@ use caelumora_subagents::library::SubagentsLibrary;
 use caelumora_subagents::plugin::SubagentsPlugin;
 use caelumora_subagents::{NAMESPACE, PROMPTS, SUBAGENTS};
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::Semaphore;
-use tokio::time;
 
 fn said(text: &str) -> Message {
     Message {
@@ -1101,22 +1101,13 @@ async fn a_sub_agent_is_started_by_command_on_a_listed_personality_alone() {
             !answered.status.is_ok() && answered.content.contains(wanted),
             "{line}: {answered:?}"
         );
+        let told = &answered.content;
+        assert!(!told.contains("research assistant"), "{line}: what a line gives alone: {told}");
     }
     let bob = main.user_actor(world.bob).unwrap();
     let line = format!("{SUBAGENT_SHORT_FORM} @lead researcher Find it.");
     bob.execute_command(None, &line).await.expect("his to ask for");
-    let waits = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let states = world.store.state_store();
-            let state = states.get::<AgentChannelState>((lead_id, main.id())).await;
-            let state = state.unwrap().unwrap();
-            if state.turns().any(|turn| turn.is_call() && !turn.pending_inquiries().is_empty()) {
-                break;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    });
-    waits.await.expect("his call waits for whoever answers for the agent");
+    approval_put(&mut hers).await;
 
     let entries = main.history_entries().await;
     let opened = entries.iter().any(|e| matches!(e, HistoryEntry::ThreadOpened { .. }));

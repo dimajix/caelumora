@@ -121,23 +121,21 @@ impl ToolProviders {
                 Ok(tools) => (tools, None),
                 Err(why) => (Vec::new(), Some(why)),
             };
+            let all = offered.len();
+            let offered = offered.iter().map(|tool| tool.description());
+            let offered: Vec<_> = offered.filter(|tool| tool.invokers.admits(invoker)).collect();
+            // A provider whose every tool is another invoker's offers no set to this one.
+            if offered.is_empty() && all > 0 {
+                continue;
+            }
             let mut tools: Vec<OperationDescription> = Vec::new();
-            for tool in &offered {
-                let tool = tool.description();
+            for tool in offered {
                 if !Self::owns(&owners, provider, tool) {
                     let name = tool.tool_name();
                     warn!("Tool '{name}' of component '{}' is not offered: another component has a tool of that name", provider.id);
                     continue;
                 }
-                if tool.invokers.admits(invoker) {
-                    tools.push(tool.clone());
-                }
-            }
-            // A provider whose every tool is another invoker's offers no set to this one.
-            if !offered.iter().any(|t| t.description().invokers.admits(invoker))
-                && !offered.is_empty()
-            {
-                continue;
+                tools.push(tool.clone());
             }
             sets.push(ToolSet {
                 unavailable,
@@ -349,7 +347,8 @@ mod tests {
     }
 
     /// A model is offered only what it may invoke (issue 645): a tool of a person's is not offered,
-    /// one of the model's or of anyone's is.
+    /// one of the model's or of anyone's is; a provider whose every tool is a person's offers the
+    /// model no set at all - not an empty one -, and a person its set.
     #[tokio::test]
     async fn a_model_is_offered_only_what_it_may_invoke() {
         let invoked_by = |name: &str, invokers| -> Arc<dyn Tool> {
@@ -360,23 +359,27 @@ mod tests {
             invoked_by("models", Invokers::Model),
             invoked_by("persons", Invokers::Person),
         ];
-        let component = ComponentImpl {
-            id: "tools".to_string(),
+        let provider = |id: &str, tools| ComponentImpl {
+            id: id.to_string(),
             fail_policy: Default::default(),
-            facet: Arc::new(FixedTools::new("tools".to_string(), tools)) as Arc<dyn ToolProvider>,
+            facet: Arc::new(FixedTools::new(id.to_string(), tools)) as Arc<dyn ToolProvider>,
         };
-        let providers = ToolProviders::new(vec![component]).unwrap();
+        let compacting = vec![invoked_by("compact", Invokers::Person)];
+        let providers =
+            ToolProviders::new(vec![provider("tools", tools), provider("persons", compacting)])
+                .unwrap();
         let mut agent_channel_state = agent_state();
         let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
 
-        let offered: Vec<String> = providers
-            .tool_sets(&turn.situation(), &Invoker::Model)
-            .await
-            .into_iter()
-            .flat_map(|set| set.tools)
-            .map(|tool| tool.tool_name())
-            .collect();
+        let sets = providers.tool_sets(&turn.situation(), &Invoker::Model).await;
+        let named: Vec<&str> = sets.iter().map(|set| set.name.as_str()).collect();
+        assert_eq!(named, ["tools"], "no set of a person's tools alone");
+        let offered: Vec<String> =
+            sets.into_iter().flat_map(|set| set.tools).map(|tool| tool.tool_name()).collect();
         assert_eq!(offered, ["anyones", "models"]);
+        let persons = providers.tool_sets(&turn.situation(), &Invoker::Person(UserId::new())).await;
+        let named: Vec<&str> = persons.iter().map(|set| set.name.as_str()).collect();
+        assert_eq!(named, ["tools", "persons"], "a person is offered both");
         assert!(
             providers.find("tools", "persons").is_some(),
             "found all the same: offering is not permitting"
