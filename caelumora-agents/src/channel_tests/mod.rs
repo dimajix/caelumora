@@ -707,11 +707,11 @@ impl Command for Marking {
 impl AgentCommand for Marking {
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         _turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
-        if args == "fail" {
+        if args["text"] == "fail" {
             return Err(CommandError::Failed {
                 command: "mark".to_string(),
                 reason: "it was told to".to_string(),

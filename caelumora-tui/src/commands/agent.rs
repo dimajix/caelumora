@@ -3,10 +3,11 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::Command;
+use caelumora_api::command::{Command, CommandResult};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
+use serde_json::Value;
 
 /// `/agent retry` (`/retry`): asks an agent for its answer again.
 #[derive(Debug)]
@@ -33,7 +34,7 @@ impl Command for RetryCommand {
 
 #[async_trait]
 impl TerminalCommand for RetryCommand {
-    async fn execute(&self, _args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.retry().await)
+    async fn execute(&self, _args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        Ok(Handled::Printed(talk.retry().await))
     }
 }

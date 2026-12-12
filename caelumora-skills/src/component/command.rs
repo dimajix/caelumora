@@ -9,12 +9,14 @@ use crate::extension::{SkillError, SkillReader};
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -90,13 +92,17 @@ impl Command for SkillCommand {
 impl AgentCommand for SkillCommand {
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            name: &'a str,
+        }
+        let Arguments { name: wanted } = arguments(self.description(), args)?;
         let name = SKILL_COMMAND_NAME;
         let skills = usable_in(name, turn).await?;
-        let wanted = args.trim();
         let skill = skills.usable_skill_named(wanted).await.map_err(|e| command_error(name, e))?;
         // In the name of who asked, as the channel knows them.
         let issuer = turn.situation().initiator();
@@ -153,7 +159,7 @@ impl Command for SkillsCommand {
 impl AgentCommand for SkillsCommand {
     async fn execute(
         &self,
-        _args: &str,
+        _args: &Value,
         turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {

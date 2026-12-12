@@ -10,6 +10,7 @@ use caelumora_domain::agent::{Branch, BranchReplacement};
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::context::KnowledgeRef;
 use caelumora_domain::message::Message;
+use serde_json::Value;
 
 /// A command an agent carries out itself (issues 269, 583) - `/skill`, `/compact` -, of agents run
 /// here and elsewhere alike: given the view of the turn the agent carries it out in, as a tool's
@@ -19,18 +20,18 @@ use caelumora_domain::message::Message;
 /// components contribute it through `CommandProvider<dyn AgentCommand>`.
 #[async_trait]
 pub trait AgentCommand: Command {
-    /// Carries the command out with `args`, the rest of the input line after its name and the
-    /// agent's handle, trimmed, which it parses itself - reading its turn through `turn`, and
-    /// working on `branch`, the agent's transcript, if it changes it (`/compact`). A command that
-    /// names no parameters is never given any, one with a required parameter never none
-    /// (`check_arguments`).
+    /// Carries the command out with `args`, the arguments the rest of the input line after its name
+    /// and the agent's handle gives it, read by its parameters (`read_arguments`) - reading its
+    /// turn through `turn`, and working on `branch`, the agent's transcript, if it changes it
+    /// (`/compact`). Each argument is there by its name, one not given left out, a required one
+    /// always; what they name the command finds itself.
     ///
     /// # Errors
     /// As `ChannelCommand::execute`; a refusal that holds no `Refused` - a plugin's, told as a
     /// text - as `CommandError::PermissionDenied` (issue 596).
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         turn: &Turn<'_>,
         branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput>;

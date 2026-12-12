@@ -7,7 +7,7 @@ use super::body::AgentBody;
 use crate::command::AgentCommandOutput;
 use crate::telling::Telling;
 use crate::turn::StagedCommit;
-use caelumora_api::command::{check_arguments, CommandError, CommandResult};
+use caelumora_api::command::{read_arguments, CommandError, CommandResult};
 use caelumora_domain::actor::{ActorEvent, Envelope};
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::command::{CommandDescription, CommandVisibility};
@@ -25,10 +25,10 @@ impl AgentBody {
     /// `state` in the thread of the request, in its context continued in the agent's name
     /// (`AgentBody::work_for`): its owner's rights, whoever asked its initiator. Whether the issuer
     /// may ask for it was decided as the channel admitted the request (issue 516): the agent asks
-    /// nothing, checks that the command is known and its arguments, as the session's commands are
-    /// checked, and tells the issuer alone that it began (`CommandStarted`, issue 299). One it
-    /// does not carry out it answers `CommandFailed`, after what it recorded meanwhile. Whether it
-    /// began.
+    /// nothing, checks that the command is known and that its parameters read arguments of the
+    /// line, as the session's commands' are read (`read_arguments`), and tells the issuer alone
+    /// that it began (`CommandStarted`, issue 299). One it does not carry out it answers
+    /// `CommandFailed`, after what it recorded meanwhile. Whether it began.
     pub(super) fn begin_command(
         &self,
         state: &mut AgentChannelState,
@@ -44,7 +44,7 @@ impl AgentBody {
             .commands
             .named(command)
             .ok_or_else(|| CommandError::Unknown(command.clone()))
-            .and_then(|found| check_arguments(found.description(), args));
+            .and_then(|found| read_arguments(found.description(), args));
         if let Err(e) = found {
             debug!(
                 "Agent {} does not carry out /{} for {}: {}",
@@ -78,10 +78,14 @@ impl AgentBody {
     }
 
     /// Carries out the command `request` asks for, its turn begun on `state`
-    /// (`AgentCommand::execute`), given the view of its turn and the branch it runs on.
+    /// (`AgentCommand::execute`), given the arguments its parameters read of the request's line,
+    /// which the request keeps as it was typed, the view of its turn and the branch it runs on.
     ///
     /// # Errors
-    /// What the command fails with; `CommandError::Failed` if its turn is not there.
+    /// What the command fails with; `CommandError::Failed` if its turn is not there;
+    /// `CommandError::Unknown` if the agent has no command of its name, and `InvalidArguments` if
+    /// its parameters read no arguments of the line (`read_arguments`) - neither of which a request
+    /// whose command began (`begin_command`) meets, since it was read so then.
     pub(super) async fn execute_command(
         &self,
         state: &mut AgentChannelState,
@@ -97,7 +101,8 @@ impl AgentBody {
         let turn = self.turn(state, request.context.thread_id).ok_or_else(gone)?;
         let found = self.commands.named(command);
         let found = found.ok_or_else(|| CommandError::Unknown(command.clone()))?;
-        found.execute(args, &turn.view(), &turn.branch()).await
+        let args = read_arguments(found.description(), args)?;
+        found.execute(&args, &turn.view(), &turn.branch()).await
     }
 
     /// Ends the command turn begun for `request` on `state` with what carrying it out came to

@@ -4,13 +4,15 @@ use crate::command::{command_error, names, ChannelCommand, CommandContext};
 use crate::procedure::participant::TakeIn;
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::HistoryAccess;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::{Name, NameMatch};
+use serde::Deserialize;
+use serde_json::Value;
 
 const ADD_COMMAND_NAME: &str = "participant add";
 
@@ -47,14 +49,18 @@ impl ChannelCommand for AddCommand {
     /// everyone that someone joined.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            name: &'a str,
+        }
+        let Arguments { name: wanted } = arguments(self.description(), args)?;
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: ADD_COMMAND_NAME.to_string(),
             reason,
         };
-        let wanted = args.trim();
         let nobody = || invalid(format!("nobody '{wanted}' to add"));
         let name = Name::new(wanted).map_err(|_| nobody())?;
         let failed = |e: Error| command_error(ADD_COMMAND_NAME, &e);

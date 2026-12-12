@@ -3,16 +3,18 @@
 //!
 //! A tool is offered to a model as one object of its parameters (`Parameters::schema`); a command
 //! is typed by a person as a line, its parameters in their order, a keyword before one that has it
-//! (`Parameters::usage`). What a parameter's value is - its type and description, nested values
-//! included - is a `ToolParameters`; what a frontend may complete it from is its `ParameterKind`.
+//! (`Parameters::usage`), and read by them into the object a model would give
+//! (`Parameters::read_line`), or refused with why (`LineError`). What a parameter's value is - its
+//! type and description, nested values included - is a `ToolParameters`; what a frontend may
+//! complete it from is its `ParameterKind`.
 
 use crate::tool::{ArgumentLanguage, ToolParameters};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Number, Value};
 
 /// What an operation takes, in the order a line gives it (issue 645): a tool's parameters, offered
-/// to its model as one object (`schema`), and a command's, typed in a line (`usage`). None unless
-/// given.
+/// to its model as one object (`schema`), and a command's, typed in a line (`usage`) and read from
+/// it (`read_line`). None unless given.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Parameters(Vec<Parameter>);
@@ -95,6 +97,98 @@ impl Parameters {
             _ => None,
         }
     }
+
+    /// The argument object the rest of a line gives (issue 645), as a model gives a call's: each
+    /// parameter in its order, by its name. One a keyword introduces is given where the keyword
+    /// stands as a word, and the parameter before it takes what comes before the keyword's last
+    /// such place - so that what it names may hold the keyword; another followed by a parameter
+    /// takes one word; the last takes the rest of the line, since what it names may hold spaces.
+    /// A value is a string as it is written, a number or a boolean read as one where its parameter
+    /// takes it; a parameter not given is left out. Nothing beyond splitting the line: what a value
+    /// names - whom, which channel - is the operation's to find.
+    ///
+    /// # Errors
+    /// `LineError` if the line gives arguments to an operation that takes none, leaves out one it
+    /// requires, or gives a value its parameter does not take.
+    pub fn read_line(&self, line: &str) -> Result<Value, LineError> {
+        let mut rest = line.trim();
+        if self.0.is_empty() && !rest.is_empty() {
+            return Err(LineError::NoneTaken);
+        }
+        let missing = || LineError::Missing(self.usage().unwrap_or_default());
+        let mut arguments = Map::new();
+        for (index, parameter) in self.0.iter().enumerate() {
+            if let Some(keyword) = &parameter.keyword {
+                match word_after(rest, keyword) {
+                    Some(after) => rest = after,
+                    None if parameter.required => return Err(missing()),
+                    None => continue,
+                }
+            }
+            let (taken, after) = match self.0.get(index + 1) {
+                None => (rest, ""),
+                Some(Parameter { keyword: Some(keyword), .. }) => match last_word_at(rest, keyword)
+                {
+                    Some(at) => (rest[..at].trim_end(), &rest[at..]),
+                    None => (rest, ""),
+                },
+                Some(_) => match rest.split_once(char::is_whitespace) {
+                    Some((word, after)) => (word, after.trim_start()),
+                    None => (rest, ""),
+                },
+            };
+            rest = after;
+            match taken.is_empty() {
+                true if parameter.required => return Err(missing()),
+                true => {}
+                false => {
+                    arguments.insert(parameter.name.clone(), parameter.value_of(taken)?);
+                }
+            }
+        }
+        match rest.is_empty() {
+            true => Ok(Value::Object(arguments)),
+            false => Err(missing()),
+        }
+    }
+}
+
+/// Where `word` stands last in `line` as a word between two others - whitespace of any kind before
+/// and after it -, so that a word before it and one after it are given.
+fn last_word_at(line: &str, word: &str) -> Option<usize> {
+    let bounded = |at: usize| {
+        let before = line[..at].chars().next_back().is_some_and(char::is_whitespace);
+        let after = line[at + word.len()..].chars().next().is_some_and(char::is_whitespace);
+        before && after
+    };
+    line.rmatch_indices(word).map(|(at, _)| at).find(|at| bounded(*at))
+}
+
+/// What follows `word` at the beginning of `line`, where it stands there as a word.
+fn word_after<'a>(line: &'a str, word: &str) -> Option<&'a str> {
+    let after = line.strip_prefix(word)?;
+    match after.is_empty() || after.starts_with(char::is_whitespace) {
+        true => Some(after.trim_start()),
+        false => None,
+    }
+}
+
+/// Why the rest of a line gives no arguments of an operation (`Parameters::read_line`), in words
+/// for whoever typed it.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LineError {
+    /// The operation takes no arguments, and the line gives some.
+    #[error("it takes no arguments")]
+    NoneTaken,
+    /// The line leaves out a parameter the operation requires: what it takes, as a line writes it.
+    #[error("it takes {0}")]
+    Missing(String),
+    /// A value is not of the type its parameter takes.
+    #[error("'{value}' is no {expected}, which <{name}> takes")]
+    Mistyped { name: String, value: String, expected: &'static str },
+    /// The parameter takes a list or an object, which a line does not write.
+    #[error("<{0}> cannot be given in a line")]
+    NotInALine(String),
 }
 
 /// A parameter of an operation (issues 583, 645): what it is called, whether it must be given, the
@@ -153,6 +247,34 @@ impl Parameter {
     /// The parameter, described by `text` (`ToolParameters::described`).
     pub fn described(self, text: impl Into<String>) -> Self {
         Self { value: self.value.described(text), ..self }
+    }
+
+    /// Its value as `text`, written in a line, gives it: a string as it is, a number or a boolean
+    /// read as one.
+    ///
+    /// # Errors
+    /// `LineError::Mistyped` if `text` is no value of the type it takes; `NotInALine` if it takes a
+    /// list or an object.
+    fn value_of(&self, text: &str) -> Result<Value, LineError> {
+        let mistyped = |expected| LineError::Mistyped {
+            name: self.name.clone(),
+            value: text.to_string(),
+            expected,
+        };
+        match self.value {
+            ToolParameters::String { .. } => Ok(Value::String(text.to_string())),
+            ToolParameters::Number { .. } => serde_json::from_str::<Number>(text)
+                .map(Value::Number)
+                .map_err(|_| mistyped("number")),
+            ToolParameters::Boolean { .. } => match text {
+                "true" => Ok(Value::Bool(true)),
+                "false" => Ok(Value::Bool(false)),
+                _ => Err(mistyped("boolean")),
+            },
+            ToolParameters::Array { .. } | ToolParameters::Object { .. } => {
+                Err(LineError::NotInALine(self.name.clone()))
+            }
+        }
     }
 
     /// How it is written in a line's usage: `<name>` if it is required, `[name]` if not; with its
@@ -277,6 +399,110 @@ mod tests {
         assert_eq!(read, [("a", false), ("b", true)]);
         let string = json!({ "type": "string" });
         assert_eq!(Parameters::from_json_schema(&string, &string), Parameters::default());
+    }
+
+    /// Issue 645: a line is read by the parameters in their order - one followed by another takes
+    /// a word, the last the rest of the line -, a parameter not given left out.
+    #[test]
+    fn a_line_gives_the_parameters_in_their_order() {
+        let subagent =
+            Parameters::new([Parameter::required("personality"), Parameter::required("brief")]);
+        let read = subagent.read_line("  researcher  Find it, and  tell me. ").unwrap();
+        assert_eq!(read, json!({ "personality": "researcher", "brief": "Find it, and  tell me." }));
+        let wakeup = Parameters::new([Parameter::optional("agent")]);
+        assert_eq!(wakeup.read_line(" ").unwrap(), json!({}), "not given, left out");
+        assert_eq!(wakeup.read_line("@bob").unwrap(), json!({ "agent": "@bob" }));
+    }
+
+    /// A parameter a keyword introduces is given after the keyword, and the one before it takes
+    /// what comes before the keyword's last place as a word - so that it may hold the keyword.
+    #[test]
+    fn a_keyword_introduces_its_parameter() {
+        let create = Parameters::new([
+            Parameter::required("personality"),
+            Parameter::optional("name").introduced_by("as"),
+        ]);
+        let read = |line| create.read_line(line).unwrap();
+        assert_eq!(read("Reviewer as Bob"), json!({ "personality": "Reviewer", "name": "Bob" }));
+        assert_eq!(
+            read("Team as Code as Bob Smith"),
+            json!({ "personality": "Team as Code", "name": "Bob Smith" })
+        );
+        assert_eq!(read("Reviewer"), json!({ "personality": "Reviewer" }), "no keyword, no name");
+        assert_eq!(
+            read("Reviewer as"),
+            json!({ "personality": "Reviewer as" }),
+            "nothing after it"
+        );
+        assert_eq!(
+            read("Reviewer\tas\nBob"),
+            json!({ "personality": "Reviewer", "name": "Bob" }),
+            "whitespace of any kind around it"
+        );
+        assert_eq!(read("Reviewer asBob"), json!({ "personality": "Reviewer asBob" }), "no word");
+    }
+
+    /// Where the first parameter is a keyword's and optional, a line without the keyword gives it
+    /// not, and what it says is too much; where an optional parameter stands before a keyword's,
+    /// a line that begins with the keyword gives it the keyword - there is no word before it.
+    #[test]
+    fn a_keyword_is_found_only_where_it_stands_as_a_word_between_two() {
+        let renamed = Parameters::new([Parameter::optional("to").introduced_by("as")]);
+        assert_eq!(renamed.read_line("Bob").unwrap_err().to_string(), "it takes [as <to>]");
+        let optional = Parameters::new([
+            Parameter::optional("personality"),
+            Parameter::optional("name").introduced_by("as"),
+        ]);
+        assert_eq!(optional.read_line("as Bob").unwrap(), json!({ "personality": "as Bob" }));
+        let required = Parameters::new([
+            Parameter::optional("personality"),
+            Parameter::required("name").introduced_by("as"),
+        ]);
+        let refused = required.read_line("as Bob").unwrap_err();
+        assert_eq!(refused.to_string(), "it takes [personality] as <name>");
+    }
+
+    /// A value is read as the type its parameter takes: a number or a boolean as one, which a
+    /// value of another type is not.
+    #[test]
+    fn a_value_is_read_as_its_parameter_takes_it() {
+        let parameters = Parameters::new([
+            Parameter::required("count").taking(ToolParameters::number()),
+            Parameter::optional("all").taking(ToolParameters::boolean()),
+        ]);
+        assert_eq!(parameters.read_line("3 true").unwrap(), json!({ "count": 3, "all": true }));
+        assert_eq!(parameters.read_line("2.5").unwrap(), json!({ "count": 2.5 }));
+        assert_eq!(
+            parameters.read_line("three").unwrap_err().to_string(),
+            "'three' is no number, which <count> takes"
+        );
+        assert_eq!(
+            parameters.read_line("3 yes").unwrap_err().to_string(),
+            "'yes' is no boolean, which <all> takes"
+        );
+        let listed = Parameters::new([
+            Parameter::required("ask").taking(ToolParameters::array(ToolParameters::string()))
+        ]);
+        assert_eq!(
+            listed.read_line("alice").unwrap_err(),
+            LineError::NotInALine("ask".to_string())
+        );
+    }
+
+    /// A line is refused where it gives arguments to what takes none, or leaves out a parameter
+    /// that is required - with what is taken, as a line writes it.
+    #[test]
+    fn a_line_is_refused_where_it_does_not_fit_the_parameters() {
+        assert_eq!(Parameters::default().read_line("  ").unwrap(), json!({}));
+        let refused = Parameters::default().read_line("everyone").unwrap_err();
+        assert_eq!(refused.to_string(), "it takes no arguments");
+        let subagent =
+            Parameters::new([Parameter::required("personality"), Parameter::required("brief")]);
+        let missing = subagent.read_line("researcher").unwrap_err();
+        assert_eq!(missing.to_string(), "it takes <personality> <brief>");
+        let rename = Parameters::new([Parameter::required("to").introduced_by("as")]);
+        assert_eq!(rename.read_line("Bob").unwrap_err().to_string(), "it takes as <to>");
+        assert_eq!(rename.read_line("as Bob").unwrap(), json!({ "to": "Bob" }));
     }
 
     /// Each parameter is described by the text of its path, and what it holds below it; one

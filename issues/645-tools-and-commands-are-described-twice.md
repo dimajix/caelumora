@@ -279,3 +279,30 @@ sends a command today, so nothing differs yet.
   object. For the review: `ToolParameters` now describes one value; renamed `ValueSchema` and moved
   to `operation` with `ArgumentLanguage` and the reading of a JSON Schema in commit 3, which ends
   `tool` and `operation` importing each other.
+- **2026-12-12** — Step 1, commit 2 done: a command's line is read by its parameters. One rule
+  for every command (`Parameters::read_line`): the parameters in their order, one a keyword
+  introduces after the keyword, the one before it up to the keyword's last place as a word between
+  two others - whitespace of any kind around it -, another followed by a parameter one word, the
+  last the rest of the line; a value typed as its parameter takes it; one not given left out.
+  Whoever runs a command reads its arguments so (`caelumora_api::command::read_arguments`, which
+  replaces `check_arguments`) and refuses what does not fit (`LineError`); every kind's `execute`
+  takes the argument object (`&Value`), which every command reads as a tool reads its call's
+  (`caelumora_api::command::arguments`) - the terminal's too, which answer a `CommandResult` now
+  for that alone, printed as a line refused; the methods of the terminal they call take a name not
+  given as `None`. The terminal's `/help` reads what it is asked about by the parameters of the
+  channel's (`HelpArguments`), so that no command splits its line. A request for an agent's command
+  keeps its line, which the agent reads as it begins and as it carries it out. The two
+  `arguments` - a tool's in `caelumora-agents`, a command's in `caelumora-api` - differ in their
+  errors, in owned and borrowed values and in reading no arguments as none; step 2 makes them
+  one, with the operation's error. `Name::strip_from`, which `/subagent` alone used, is gone.
+  Behaviour that changes: `/subagent` takes its personality as its first word, no longer the
+  longest listed personality its line begins with, so that a personality whose name holds a space
+  is started by the tool alone, and of a line that begins with a listed personality that begins
+  another's name - `researcher` before `researcher assistant` -, the first word's is started, the
+  rest of the name read as the brief; its refusals read "name one of …", naming the personalities
+  a line can give, and, without a brief, "it takes <personality> <brief>". `/agent create` keeps
+  the last `as` as the separator. For the review: the parameters named with a space - `group or
+  command` of `/help`, `new name` of `/channel rename` - are keys of the argument object as they
+  are, read by a `serde(rename)`; whether they get names without spaces before step 3 offers the
+  commands to a model is open; and whether a line may quote a word, so that `/subagent` names a
+  personality of several words.

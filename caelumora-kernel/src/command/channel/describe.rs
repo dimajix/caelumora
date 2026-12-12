@@ -2,10 +2,12 @@
 
 use crate::command::{ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const DESCRIBE_COMMAND_NAME: &str = "channel describe";
 
@@ -42,10 +44,16 @@ impl ChannelCommand for DescribeCommand {
     /// answered.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let channel = context.channel_view_or_named(DESCRIBE_COMMAND_NAME, args).await?;
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            channel: Option<&'a str>,
+        }
+        let Arguments { channel: wanted } = arguments(self.description(), args)?;
+        let channel = context.channel_view_or_named(DESCRIBE_COMMAND_NAME, wanted).await?;
         let said = |text: Option<&str>| text.unwrap_or("nothing said").to_string();
         let language = match (channel.language(), channel.effective_language()) {
             (Some(own), _) => own.as_str().to_string(),

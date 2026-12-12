@@ -11,6 +11,7 @@ use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
+use serde_json::Value;
 
 /// The name of its command, `/memory`.
 const MEMORY_COMMAND_NAME: &str = "memory";
@@ -47,7 +48,7 @@ impl AgentCommand for MemoryCommand {
     /// answered to the issuer alone.
     async fn execute(
         &self,
-        _args: &str,
+        _args: &Value,
         turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {

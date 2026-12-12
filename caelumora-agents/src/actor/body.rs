@@ -404,6 +404,7 @@ mod testing {
     use caelumora_domain::command::{CommandDescription, CommandOutput};
     use caelumora_domain::operation::Parameters;
     use caelumora_domain::value::command_name::CommandName;
+    use serde_json::Value;
 
     /// A command that notes nothing, carried out as `/note` (issue 269).
     #[derive(Debug)]
@@ -419,7 +420,7 @@ mod testing {
     impl AgentCommand for Noting {
         async fn execute(
             &self,
-            _: &str,
+            _: &Value,
             _: &Turn<'_>,
             _: &Branch<'_>,
         ) -> CommandResult<AgentCommandOutput> {

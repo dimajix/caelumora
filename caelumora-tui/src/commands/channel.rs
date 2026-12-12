@@ -3,10 +3,12 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::Command;
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 /// `/channel switch [channel]` (`/switch`): talks in another channel the user takes part in;
 /// without one, tells where the user could.
@@ -36,7 +38,13 @@ impl Command for SwitchCommand {
 
 #[async_trait]
 impl TerminalCommand for SwitchCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.switch_channel(args).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            channel: Option<&'a str>,
+        }
+        let Arguments { channel } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.switch_channel(channel).await))
     }
 }

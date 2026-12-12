@@ -4,10 +4,20 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::Command;
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
+
+/// What both commands read of their arguments: the questions named by the beginning of their id,
+/// if any are.
+#[derive(Deserialize)]
+struct Named<'a> {
+    #[serde(borrow)]
+    id: Option<&'a str>,
+}
 
 /// `/question answer [id]` (`/answer`): asks questions put to the user, those named or those put
 /// aside.
@@ -37,8 +47,9 @@ impl Command for AnswerCommand {
 
 #[async_trait]
 impl TerminalCommand for AnswerCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.begin_answering(args))
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        let Named { id } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.begin_answering(id)))
     }
 }
 
@@ -69,7 +80,8 @@ impl Command for DeclineCommand {
 
 #[async_trait]
 impl TerminalCommand for DeclineCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.decline_questions(args).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        let Named { id } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.decline_questions(id).await))
     }
 }

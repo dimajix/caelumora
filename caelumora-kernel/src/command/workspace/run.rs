@@ -4,7 +4,7 @@
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, Shell, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
 };
@@ -15,7 +15,8 @@ use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use chrono::Utc;
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -64,9 +65,14 @@ impl ChannelCommand for RunCommand {
     /// process ended.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            command: &'a str,
+        }
+        let Arguments { command } = arguments(self.description(), args)?;
         let failed = |e: Error| command_error(RUN_COMMAND_NAME, &e);
         let session = context.session_loop(RUN_COMMAND_NAME)?;
         let controller = session.workspace().map_err(|e| failed(e.into()))?;
@@ -83,7 +89,7 @@ impl ChannelCommand for RunCommand {
             reason: "the workspace's storage runs no commands".to_string(),
         })?;
         let started_at = Utc::now();
-        let id = shell.start(args).await.map_err(|e| failed(e.into()))?;
+        let id = shell.start(command).await.map_err(|e| failed(e.into()))?;
         let guard = kill_on_drop(Arc::clone(&shell), id.clone());
         let state = followed(&*shell, &id).await;
         guard.disarm();
@@ -91,11 +97,11 @@ impl ChannelCommand for RunCommand {
         let ended = ended(&state);
         let call = ToolCall {
             presentation: SHELL_PRESENTATION,
-            description: Some(run_description(args)),
+            description: Some(run_description(command)),
             ..ToolCall::new(
                 Some(Uuid::new_v4().to_string()),
                 RUN_COMMAND,
-                json!({ "command": args }),
+                json!({ "command": command }),
             )
         };
         let content = json!(state).to_string();

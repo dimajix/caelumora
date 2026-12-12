@@ -176,11 +176,10 @@ impl Channels {
 
     /// The channel followed of the whole name `name`; else what tells that the user takes part in
     /// no channel of that name, and where they could talk - without a name, only where.
-    pub(crate) fn named(&self, name: &str) -> Result<ChannelId, Vec<Printed>> {
-        let wanted = name.trim();
-        if wanted.is_empty() {
+    pub(crate) fn named(&self, name: Option<&str>) -> Result<ChannelId, Vec<Printed>> {
+        let Some(wanted) = name else {
             return Err(vec![self.hint()]);
-        }
+        };
         match self.followed.iter().find(|followed| followed.name() == wanted) {
             Some(followed) => Ok(followed.channel_id()),
             None => {
@@ -487,8 +486,8 @@ mod tests {
     }
 
     /// What switching to the channel named `name` tells, as `/channel switch` does: the channel
-    /// found by its name (`Channels::named`), and switched to.
-    async fn switched(channels: &mut Channels, name: &str) -> Vec<String> {
+    /// found by its name (`Channels::named`), and switched to - without one, where to talk.
+    async fn switched(channels: &mut Channels, name: Option<&str>) -> Vec<String> {
         match channels.named(name) {
             Ok(channel_id) => lines(&channels.switch(channel_id).await),
             Err(printed) => lines(&printed),
@@ -610,7 +609,7 @@ mod tests {
             ["other: hello"]
         );
 
-        let switched = switched(&mut channels, "side").await;
+        let switched = switched(&mut channels, Some("side")).await;
         assert_eq!(switched.first().map(String::as_str), Some("Talking in side now"));
         let approval_line = format!("Approval requested, id {}:", id.0);
         assert!(switched.contains(&approval_line), "what waits there: {switched:?}");
@@ -803,7 +802,7 @@ mod tests {
         let (mut channels, _, _, _) = followed().await;
         let name = channels.talked_in().expect("talked in").name().to_string();
         let opening = lines(&channels.opening().await);
-        let talking_in = switched(&mut channels, &name).await;
+        let talking_in = switched(&mut channels, Some(&name)).await;
         assert_eq!(opening[..opening.len() - 1], talking_in[..], "as a switch to it tells");
         assert_eq!(opening.last(), Some(&hint(&channels)), "{opening:?}");
         assert!(hint(&channels).contains("side"), "the other channel");
@@ -811,7 +810,7 @@ mod tests {
         let (mut alone, _, _, _) = alone().await;
         let name = alone.talked_in().expect("talked in").name().to_string();
         let opening = lines(&alone.opening().await);
-        assert_eq!(opening, switched(&mut alone, &name).await, "no other channel");
+        assert_eq!(opening, switched(&mut alone, Some(&name)).await, "no other channel");
         assert_eq!(opening.first(), Some(&format!("Talking in {name} now")));
     }
 
@@ -886,7 +885,7 @@ mod tests {
     async fn only_a_channel_taken_part_in_is_switched_to() {
         let (mut channels, _, _, _) = followed().await;
         let talked_in = channels.talked_in().map(|f| f.channel_id());
-        let refused = switched(&mut channels, "theirs").await;
+        let refused = switched(&mut channels, Some("theirs")).await;
         assert_eq!(
             refused.first().map(String::as_str),
             Some("You take part in no channel 'theirs'")
@@ -894,7 +893,7 @@ mod tests {
         assert!(refused.last().is_some_and(|hint| hint.contains("side")), "{refused:?}");
         assert_eq!(channels.talked_in().map(|f| f.channel_id()), talked_in, "unchanged");
         assert_eq!(
-            switched(&mut channels, " ").await,
+            switched(&mut channels, None).await,
             [hint(&channels)],
             "where the user could talk"
         );

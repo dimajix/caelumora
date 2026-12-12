@@ -6,10 +6,12 @@ use crate::command::{
 use crate::procedure::participant::LetGo;
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const LEAVE_COMMAND_NAME: &str = "channel leave";
 
@@ -51,14 +53,17 @@ impl ChannelCommand for LeaveCommand {
     /// once they left; only they are answered: the channel tells everyone that someone left.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let wanted = args.trim();
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            agent: Option<&'a str>,
+        }
+        let Arguments { agent } = arguments(self.description(), args)?;
         let name = context.channel.name();
-        let (leaving, done) = if wanted.is_empty() {
-            (context.issuer.id(), format!("You left {name}."))
-        } else {
+        let (leaving, done) = if let Some(wanted) = agent {
             let mut participants = taking_part(LEAVE_COMMAND_NAME, context).await?;
             participants.retain(|p| p.id().as_agent_id().is_some() && p.may_leave());
             let (agent, participant) = named_one(
@@ -69,6 +74,8 @@ impl ChannelCommand for LeaveCommand {
                 "of yours in this channel",
             )?;
             (participant.id(), format!("{agent} left {name}."))
+        } else {
+            (context.issuer.id(), format!("You left {name}."))
         };
         let (issuer, from) = (context.issuer.security_context(), Some(context.channel.id()));
         context

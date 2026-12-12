@@ -46,6 +46,7 @@ use caelumora_domain::digest::Digest;
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::command_name::CommandName;
+use serde_json::Value;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -154,7 +155,7 @@ impl AgentCommand for PrivateNotesCommand {
     /// prompt part gives them (`recalled`), answered to the issuer alone.
     async fn execute(
         &self,
-        _args: &str,
+        _args: &Value,
         turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {

@@ -2,11 +2,13 @@
 
 use crate::command::{command_error, named_one, names, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 /// The name of `/agent cancel`, by which a frontend issues it for a key of its own (issue 627).
 pub const CANCEL_COMMAND_NAME: &str = "agent cancel";
@@ -45,11 +47,16 @@ impl ChannelCommand for CancelCommand {
     /// for `CancelChannel`. Everybody in the channel is told, since it changes who answers.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let wanted = args.trim();
-        if wanted.is_empty() {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            agent: Option<&'a str>,
+        }
+        let Arguments { agent } = arguments(self.description(), args)?;
+        let Some(wanted) = agent else {
             // Issued in a thread, it ends the turns of that thread; in the line, of the channel.
             let line = ThreadId::line(context.channel.id());
             let thread = Some(context.thread).filter(|thread| *thread != line);
@@ -69,7 +76,7 @@ impl ChannelCommand for CancelCommand {
                 )
             };
             return Ok(CommandOutput::channel(text));
-        }
+        };
 
         // Anyone taking part, as `/agent wakeup` takes them; only an agent has a turn.
         let participant = named_one(

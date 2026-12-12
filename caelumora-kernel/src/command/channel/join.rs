@@ -7,11 +7,13 @@ use crate::procedure::participant::TakeIn;
 use crate::session::SessionError;
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::store::StoreError;
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const JOIN_COMMAND_NAME: &str = "channel join";
 
@@ -66,14 +68,18 @@ impl ChannelCommand for JoinCommand {
     /// joined.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            channel: &'a str,
+        }
+        let Arguments { channel: wanted } = arguments(self.description(), args)?;
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: JOIN_COMMAND_NAME.to_string(),
             reason,
         };
-        let wanted = args.trim();
         let nowhere = || invalid(format!("no channel '{wanted}' you may join"));
         let session = context.session_loop(JOIN_COMMAND_NAME)?;
         let channel = session.channel_named(wanted).ok_or_else(nowhere)?;

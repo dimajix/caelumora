@@ -4567,7 +4567,7 @@ impl Command for Commanded {
 impl AgentCommand for Commanded {
     async fn execute(
         &self,
-        _args: &str,
+        _args: &Value,
         turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {

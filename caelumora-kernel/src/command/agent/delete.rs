@@ -5,11 +5,13 @@ use crate::agent::AgentManager;
 use crate::command::{command_error, named_one, ChannelCommand, CommandContext};
 use crate::view::AgentView;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 const DELETE_COMMAND_NAME: &str = "agent delete";
@@ -52,15 +54,19 @@ impl ChannelCommand for DeleteCommand {
     /// is answered.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            agent: &'a str,
+        }
+        let Arguments { agent: wanted } = arguments(self.description(), args)?;
         let agents = self.agents.as_ref();
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: DELETE_COMMAND_NAME.to_string(),
             reason,
         };
-        let wanted = args.trim();
         let (session, found) = session_agents(DELETE_COMMAND_NAME, context).await?;
         let place = "among the agents of this session";
         let agent = named_one(DELETE_COMMAND_NAME, wanted, found, AgentView::name, place)?;

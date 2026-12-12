@@ -3,12 +3,14 @@
 use crate::command::{ChannelCommand, CommandContext};
 use crate::component::ComponentRegistry;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::command::{self, help_topic, CommandDescription, CommandOutput, HELP_KIND};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 pub const HELP_COMMAND_NAME: &str = "help";
@@ -47,6 +49,15 @@ impl Command for HelpCommand {
     }
 }
 
+/// What `/help` reads of its arguments (issue 645): what it is asked about, if anything - by the
+/// channel's `/help`, and by the terminal's, which tells of its own commands by the same
+/// parameters.
+#[derive(Deserialize)]
+pub struct HelpArguments<'a> {
+    #[serde(rename = "group or command", borrow)]
+    pub topic: Option<&'a str>,
+}
+
 /// The commands the agents of the channel carry out that the issuer may see (issue 269), by name,
 /// each with the handles of the agents that do (`command::agents_commands`).
 async fn agents_commands(context: &CommandContext<'_>) -> Vec<(CommandDescription, Vec<String>)> {
@@ -60,17 +71,19 @@ async fn agents_commands(context: &CommandContext<'_>) -> Vec<(CommandDescriptio
 impl ChannelCommand for HelpCommand {
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        let HelpArguments { topic } = arguments(self.description(), args)?;
+        let wanted = topic.unwrap_or_default();
         let visible = context
             .executor
             .visible(&context.issuer.security_context(), &context.channel.security_attributes())
             .await;
         let of_agents = agents_commands(context).await;
         // Unknown and invisible alike, as for running a command.
-        let unknown = || CommandError::Unknown(args.trim().trim_start_matches('/').to_string());
-        let topic = help_topic(args).map_err(|_| unknown())?;
+        let unknown = || CommandError::Unknown(wanted.trim_start_matches('/').to_string());
+        let topic = help_topic(wanted).map_err(|_| unknown())?;
         if let Some(name) = &topic {
             if let Some(command) = visible.iter().find(|c| c.is_named(name)) {
                 return Ok(CommandOutput::private(command.help_line()));

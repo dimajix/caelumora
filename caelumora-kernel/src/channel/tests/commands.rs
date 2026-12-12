@@ -629,8 +629,9 @@ async fn a_nudged_user_is_shown_who_asks_them_to_respond() {
     running.abort();
 }
 
-/// `/participant add` and `/agent create` (issue 555) refuse what they cannot use before they look
-/// anything up: nothing named, a text that is no name, nothing after `as`.
+/// `/participant add` and `/agent create` (issue 555) refuse what they cannot use: nothing named or
+/// a text that is no name, before they look anything up; with nothing after `as`, the word is the
+/// end of the personality named (issue 645) - `plain as` -, which the lookup does not find.
 #[tokio::test]
 async fn participant_add_and_agent_create_refuse_what_they_cannot_use() {
     let world = World::new().await;

@@ -26,7 +26,7 @@ use crate::printed::{ErrorKind, Printed};
 use crate::sessions::{listing, Opening, Sessions, SessionsError};
 use crate::typeable::{read_input, Typeable};
 use anyhow::Result;
-use caelumora_api::command::{check_arguments, CommandError, CommandSet};
+use caelumora_api::command::{read_arguments, CommandError, CommandSet};
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::approval::{Approval, ApprovalRule, Reach, RuleDecision, ToolMatcher};
 use caelumora_domain::channel::{ChannelId, ThreadId};
@@ -437,22 +437,27 @@ impl Talk {
         let parsed = read_input(input);
         let terminal = match &parsed {
             UserInput::Command(line) => {
-                self.commands.find(line).map(|(command, args)| (Arc::clone(command), args))
+                self.commands.find(line).map(|(command, line)| (Arc::clone(command), line))
             }
             UserInput::Message(_) => None,
         };
         let chosen = self.chosen_by(input);
         let printed = match terminal {
-            Some((command, args)) => {
-                if let Err(e) = check_arguments(command.description(), args) {
-                    return Ok(Handled::Printed(vec![Printed::Error {
-                        kind: ErrorKind::Failed,
-                        message: e.to_string(),
-                    }]));
-                }
-                match command.execute(args, self).await {
-                    Handled::Printed(printed) => printed,
-                    Handled::Exit => return Ok(Handled::Exit),
+            Some((command, line)) => {
+                let done = match read_arguments(command.description(), line) {
+                    Ok(args) => command.execute(&args, self).await,
+                    Err(e) => Err(e),
+                };
+                match done {
+                    Ok(Handled::Printed(printed)) => printed,
+                    Ok(Handled::Exit) => return Ok(Handled::Exit),
+                    Err(e) => {
+                        let message = e.to_string();
+                        return Ok(Handled::Printed(vec![Printed::Error {
+                            kind: ErrorKind::Failed,
+                            message,
+                        }]));
+                    }
                 }
             }
             // While questions are asked, each message answers the next; a command of the channel
@@ -538,8 +543,8 @@ impl Talk {
     }
 
     /// Talks in the channel named `name` from now on (`Channels::named`, `talk_in`), and answers
-    /// what tells so, or why not.
-    pub(crate) async fn switch_channel(&mut self, name: &str) -> Vec<Printed> {
+    /// what tells so, or why not - without a name, where the user could talk.
+    pub(crate) async fn switch_channel(&mut self, name: Option<&str>) -> Vec<Printed> {
         match self.channels.named(name) {
             Ok(channel_id) => self.talk_in(channel_id).await,
             Err(printed) => printed,
@@ -588,7 +593,7 @@ impl Talk {
         };
         let threads = followed.threads().to_vec();
         // A number names a thread of the list shown last in this channel, an id what is open.
-        let numbered = which.trim().parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+        let numbered = which.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
         let listed = listed.filter(|(channel, _)| *channel == followed.channel_id());
         let chosen = numbered.and_then(|at| listed.and_then(|(_, ids)| ids.get(at).copied()));
         let found = match chosen {
@@ -676,7 +681,11 @@ impl Talk {
 
     /// Answers the approval `named` - `approved` or not (`approval_named`) -, and answers what the
     /// terminal prints of it.
-    pub(crate) async fn answer_approval(&mut self, named: &str, approved: bool) -> Vec<Printed> {
+    pub(crate) async fn answer_approval(
+        &mut self,
+        named: Option<&str>,
+        approved: bool,
+    ) -> Vec<Printed> {
         let approved = match self.approval_named(named) {
             Ok(approval) => self.approve(&approval, approved).await,
             Err(printed) => Err(printed),
@@ -686,16 +695,15 @@ impl Talk {
 
     /// The approval `named` by the beginning of its id among those pending in the channels
     /// followed - without one, the approval asked -; what tells why not, where none or several are.
-    fn approval_named(&self, named: &str) -> Result<Asked<Approval>, Printed> {
-        let prefix = named.trim();
-        if prefix.is_empty() {
+    fn approval_named(&self, named: Option<&str>) -> Result<Asked<Approval>, Printed> {
+        let Some(prefix) = named else {
             return match self.asking() {
                 Some(Asking::Approval(approval)) => Ok(approval.clone()),
                 _ => Err(Printed::Plain(
                     "No approval is asked of you: name one by the beginning of its id".to_string(),
                 )),
             };
-        }
+        };
         let pending = self.channels.pending_approvals();
         let named = beginning_with(pending, |approval| approval.id.0.to_string(), prefix);
         named.cloned().map_err(|not| Printed::Plain(not.told("pending approvals")))
@@ -760,18 +768,21 @@ impl Talk {
     /// channels followed (`Channels::questions_to_answer`) - without one, those asked, also when
     /// put aside -, with the user's actor in their channel; what tells why not, where none or
     /// several are, or no run of it.
-    fn questions_named(&self, named: &str) -> Result<(Asked<Questions>, Arc<UserActor>), Printed> {
+    fn questions_named(
+        &self,
+        named: Option<&str>,
+    ) -> Result<(Asked<Questions>, Arc<UserActor>), Printed> {
         let asked = match self.asking() {
             Some(Asking::Question { asked, .. }) => Some(asked.id.0.to_string()),
             _ => None,
         };
-        let named = match (named.trim(), asked) {
-            ("", Some(asked)) => asked,
-            ("", None) => {
+        let named = match (named, asked) {
+            (None, Some(asked)) => asked,
+            (None, None) => {
                 let none = "No questions are asked of you: name them by the beginning of their id";
                 return Err(Printed::Plain(none.to_string()));
             }
-            (named, _) => named.to_string(),
+            (Some(named), _) => named.to_string(),
         };
         let to_answer = self.channels.questions_to_answer();
         let (followed, asked) = beginning_with(to_answer, |(_, q)| q.id.0.to_string(), &named)
@@ -781,7 +792,7 @@ impl Talk {
 
     /// Declines the questions `id` names (`questions_named`) - without one, those asked -, and
     /// answers what the terminal prints of it; once declined, they are asked no more.
-    pub(crate) async fn decline_questions(&self, id: &str) -> Vec<Printed> {
+    pub(crate) async fn decline_questions(&self, id: Option<&str>) -> Vec<Printed> {
         let (asked, actor) = match self.questions_named(id) {
             Ok(named) => named,
             Err(printed) => return vec![printed],
@@ -795,7 +806,7 @@ impl Talk {
     /// Asks the questions `id` names (`questions_named`) from now on - without one, those
     /// asked -, taken up where they were put aside, and answers what tells why not, where there
     /// are none.
-    pub(crate) fn begin_answering(&mut self, id: &str) -> Vec<Printed> {
+    pub(crate) fn begin_answering(&mut self, id: Option<&str>) -> Vec<Printed> {
         match self.questions_named(id) {
             Ok((named, _)) => {
                 let asked = matches!(
@@ -874,7 +885,7 @@ impl Talk {
             UserInput::Command(line) => CommandName::fixed(HELP_COMMAND_NAME).strip_from(line),
             UserInput::Message(_) => None,
         };
-        let help = asked_help.and_then(|args| terminal_help(&self.commands, args));
+        let help = asked_help.and_then(|line| terminal_help(&self.commands, line));
         // What `/help` answers tells commands, whoever answers it (issue 578).
         let told_as: fn(String) -> Printed = match asked_help {
             Some(_) => Printed::Help,
@@ -912,7 +923,7 @@ impl Talk {
     /// channel talked in, under way until it ends (`next`), and answers what tells that it runs -
     /// or why not: one runs already, the channel offers the user no `/workspace run`, which a
     /// configuration of the program may leave out and which they may have typed as `!`, or it is
-    /// given no shell command (`check_arguments`); as `talking` where there is no run of the actor.
+    /// given no shell command (`read_arguments`); as `talking` where there is no run of the actor.
     async fn run_shell_command(&mut self, run: &CommandName, line: &str) -> Printed {
         let failed = |message: String| Printed::Error { kind: ErrorKind::Failed, message };
         if self.shell_command.is_some() {
@@ -928,8 +939,8 @@ impl Talk {
         let Some(description) = offered.iter().find(|command| command.is_named(run)) else {
             return failed(format!("The channel offers you no /{run}, which `!` stands for"));
         };
-        let args = run.strip_from(line).unwrap_or_default();
-        if let Err(e) = check_arguments(description, args) {
+        let rest = run.strip_from(line).unwrap_or_default();
+        if let Err(e) = read_arguments(description, rest) {
             return failed(e.to_string());
         }
         let line = line.to_string();
@@ -1385,6 +1396,12 @@ mod tests {
         talk.put_aside();
         typed(&mut talk, "/answer").await;
         assert!(talk.asks_questions(), "taken up by the command");
+        let Some(Asking::Question { asked, .. }) = talk.asking() else { panic!("questions asked") };
+        let id = asked.id.0.to_string();
+        talk.put_aside();
+        let named = typed(&mut talk, &format!("/answer {}", &id[..8])).await;
+        assert!(named.is_empty(), "{named:?}");
+        assert!(talk.asks_questions(), "taken up by the command, named by their id");
 
         let answered = typed(&mut talk, "Kaya").await;
         assert!(answered.is_empty(), "{answered:?}");

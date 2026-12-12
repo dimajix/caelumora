@@ -7,6 +7,7 @@ use caelumora_api::command::{Command, CommandResult};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
+use serde_json::Value;
 
 const LIST_COMMAND_NAME: &str = "channel list";
 
@@ -41,7 +42,7 @@ impl ChannelCommand for ListCommand {
     /// issuer is answered.
     async fn execute(
         &self,
-        _args: &str,
+        _args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let session = context.session_view(LIST_COMMAND_NAME).await?;

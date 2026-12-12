@@ -14,6 +14,12 @@ use serde_json::Value;
 /// `InvalidParameter` with serde's account of what is wrong ("missing field
 /// `text`", "invalid type: …"). No arguments at all read as an empty object,
 /// so that a tool whose parameters are all optional accepts them.
+///
+/// Beside it, a command reads its arguments by `caelumora_api::command::arguments` (issue 645),
+/// which fails as a command does (`CommandError`) and may borrow its texts, since a command's
+/// arguments are read by its parameters and are never missing; this one reads owned values, as a
+/// call's arguments are kept beyond the read, and takes a model's missing arguments as none.
+/// Step 2 of issue 645 makes them one, with the error of an operation.
 pub fn arguments<T: DeserializeOwned>(params: &Value) -> ToolResult<T> {
     let empty = Value::Object(Default::default());
     let params = if params.is_null() { &empty } else { params };

@@ -11,7 +11,7 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
 use caelumora_domain::agent::Branch;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
@@ -20,6 +20,8 @@ use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use serde::Deserialize;
+use serde_json::Value;
 use tracing::warn;
 
 /// The command that starts a sub-agent.
@@ -52,20 +54,27 @@ impl SubagentCommand {
         Self { description, personalities, prompts }
     }
 
-    /// The personality `args` begin with, the one taking most of them where several do, and the
-    /// brief after it.
+    /// The personality `args` name, one of those it may start an agent of, and the brief. A line
+    /// gives the personality as its first word (`Parameters::read_line`), so that one whose name
+    /// holds a space is started by the tool alone, and of a line that begins with the name of
+    /// another listed - `researcher` before `researcher assistant` -, that one is started, the rest
+    /// of the name read as the brief's beginning.
     ///
     /// # Errors
-    /// `CommandError::InvalidArguments` if `args` begin with none of the personalities, or no
-    /// brief follows.
-    fn read<'a>(&self, args: &'a str) -> CommandResult<(&Name, &'a str)> {
-        let begun = self.personalities.iter().filter_map(|p| Some((p, p.strip_from(args)?)));
-        let (personality, brief) = begun
-            .min_by_key(|(_, brief)| brief.len())
-            .ok_or_else(|| invalid(format!("begin with one of {}", listed(&self.personalities))))?;
-        if brief.is_empty() {
-            return Err(invalid(format!("a brief for the sub-agent of '{personality}'")));
+    /// `CommandError::InvalidArguments` if they name none of the personalities, naming those a
+    /// line can give.
+    fn read<'a>(&self, args: &'a Value) -> CommandResult<(&Name, &'a str)> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            personality: &'a str,
+            brief: &'a str,
         }
+        let Arguments { personality, brief } = arguments(&self.description, args)?;
+        let Some(personality) = self.personalities.iter().find(|p| **p == *personality) else {
+            let one_word = |p: &&Name| !p.as_str().contains(char::is_whitespace);
+            let typeable: Vec<Name> = self.personalities.iter().filter(one_word).cloned().collect();
+            return Err(invalid(format!("name one of {}", listed(&typeable))));
+        };
         Ok((personality, brief))
     }
 
@@ -123,7 +132,7 @@ impl AgentCommand for SubagentCommand {
     /// issued in; one whose start cannot be told to the agent is ended again.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {

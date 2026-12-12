@@ -3,10 +3,12 @@
 use crate::channel::ChannelError;
 use crate::command::{command_error, named_one, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const NUDGE_COMMAND_NAME: &str = "participant nudge";
 
@@ -46,14 +48,18 @@ impl ChannelCommand for NudgeCommand {
     /// history keeps nothing of it, and the others see the answer.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            participant: &'a str,
+        }
+        let Arguments { participant: wanted } = arguments(self.description(), args)?;
         let invalid = |reason: &str| CommandError::InvalidArguments {
             command: NUDGE_COMMAND_NAME.to_string(),
             reason: reason.to_string(),
         };
-        let wanted = args.trim();
         // Of those who take part in the thread it is issued in (issue 602), where it asks.
         let there: Vec<_> = context
             .channel

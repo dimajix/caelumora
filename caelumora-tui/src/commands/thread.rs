@@ -4,10 +4,12 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::Command;
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 /// `/thread list`: lists the threads open in the channel talked in, numbered.
 #[derive(Debug)]
@@ -34,8 +36,8 @@ impl Command for ListCommand {
 
 #[async_trait]
 impl TerminalCommand for ListCommand {
-    async fn execute(&self, _args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.list_threads().await)
+    async fn execute(&self, _args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        Ok(Handled::Printed(talk.list_threads().await))
     }
 }
 
@@ -68,8 +70,13 @@ impl Command for FollowCommand {
 
 #[async_trait]
 impl TerminalCommand for FollowCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.follow_thread(args).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            thread: &'a str,
+        }
+        let Arguments { thread } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.follow_thread(thread).await))
     }
 }
 
@@ -98,7 +105,7 @@ impl Command for LineCommand {
 
 #[async_trait]
 impl TerminalCommand for LineCommand {
-    async fn execute(&self, _args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.follow_line().await)
+    async fn execute(&self, _args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        Ok(Handled::Printed(talk.follow_line().await))
     }
 }

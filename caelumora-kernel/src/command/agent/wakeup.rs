@@ -2,11 +2,13 @@
 
 use crate::command::{command_error, named_one, names, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const WAKEUP_COMMAND_NAME: &str = "agent wakeup";
 
@@ -42,11 +44,16 @@ impl ChannelCommand for WakeupCommand {
     /// answers.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let wanted = args.trim();
-        if wanted.is_empty() {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            agent: Option<&'a str>,
+        }
+        let Arguments { agent } = arguments(self.description(), args)?;
+        let Some(wanted) = agent else {
             // Issued in a thread, it wakes that thread; in the line, the whole channel (issue 595).
             let line = ThreadId::line(context.channel.id());
             let thread = Some(context.thread).filter(|thread| *thread != line);
@@ -62,7 +69,7 @@ impl ChannelCommand for WakeupCommand {
                 format!("Woke {}.", names(&woken))
             };
             return Ok(CommandOutput::channel(text));
-        }
+        };
 
         // Anyone taking part, as `/participant nudge` takes them; only an agent sleeps.
         let participant = named_one(

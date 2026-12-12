@@ -746,10 +746,10 @@ impl UserActor {
             .into_iter()
             .filter(|(agent, _)| channel.runs_in(agent.id, thread))
             .filter_map(|(agent, commands)| {
-                let (name, args) = commands.into_iter().find_map(|command| {
-                    command.strip_from(line).map(|args| (command.name, args))
+                let (name, after) = commands.into_iter().find_map(|command| {
+                    command.strip_from(line).map(|after| (command.name, after))
                 })?;
-                let (whom, rest) = addressed(args);
+                let (whom, rest) = addressed(after);
                 Some((agent, name, whom, rest.unwrap_or_default().trim_end()))
             })
             .collect();

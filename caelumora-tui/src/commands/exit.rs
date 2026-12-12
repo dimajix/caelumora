@@ -3,10 +3,11 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::Command;
+use caelumora_api::command::{Command, CommandResult};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
+use serde_json::Value;
 
 /// `/exit` (`/quit`): ends the program. Of no group, as `/help`: ending the program acts on no
 /// entity of a channel.
@@ -34,7 +35,7 @@ impl Command for ExitCommand {
 
 #[async_trait]
 impl TerminalCommand for ExitCommand {
-    async fn execute(&self, _args: &str, _talk: &mut Talk) -> Handled {
-        Handled::Exit
+    async fn execute(&self, _args: &Value, _talk: &mut Talk) -> CommandResult<Handled> {
+        Ok(Handled::Exit)
     }
 }

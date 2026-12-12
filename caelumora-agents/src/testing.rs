@@ -16,7 +16,7 @@ use crate::tool::{Tool, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::{TurnChanges, TurnUnderWay};
 use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::command::CommandResult;
+use caelumora_api::command::{read_arguments, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
@@ -565,19 +565,22 @@ impl TurnUnderWay<'_> {
         Ok(output)
     }
 
-    /// Carries out `command` with `args` in the turn, as the agent's body does once its channel
-    /// admitted it: on the turn's view and branch, what it brings taken over where it succeeds
+    /// Carries out `command` with the arguments its parameters read of `line`, the rest of its
+    /// line, in the turn, as the agent's body does once its channel admitted it: on the turn's view
+    /// and branch, what it brings taken over where it succeeds
     /// (`TurnUnderWay::take_command_output`, issue 667) - for a test of what a command does in a
     /// turn.
     ///
     /// # Errors
-    /// What the command fails with, or taking over what it brought.
+    /// `CommandError::InvalidArguments` if its parameters read no arguments of `line`
+    /// (`read_arguments`); what the command fails with, or taking over what it brought.
     pub async fn carry_out(
         &mut self,
         command: &dyn AgentCommand,
-        args: &str,
+        line: &str,
     ) -> CommandResult<CommandOutput> {
-        let done = command.execute(args, &self.view(), &self.branch()).await?;
+        let args = read_arguments(command.description(), line)?;
+        let done = command.execute(&args, &self.view(), &self.branch()).await?;
         self.take_command_output(command.description().name.as_ref(), done)
     }
 

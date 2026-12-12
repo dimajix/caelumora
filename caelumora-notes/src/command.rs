@@ -4,7 +4,7 @@
 
 use crate::view::AgentNotesBoard;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandProvider, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
@@ -12,6 +12,8 @@ use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext};
 use caelumora_kernel::component::ComponentRegistry;
+use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 const NOTES_COMMAND_NAME: &str = "channel notes";
@@ -59,10 +61,16 @@ impl ChannelCommand for NotesCommand {
     /// read; `CommandError::Failed` if the session, the channel or an agent's notes cannot be read.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let channel = context.channel_view_or_named(NOTES_COMMAND_NAME, args).await?;
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            channel: Option<&'a str>,
+        }
+        let Arguments { channel: wanted } = arguments(self.description(), args)?;
+        let channel = context.channel_view_or_named(NOTES_COMMAND_NAME, wanted).await?;
         let published =
             channel.notes().await.map_err(|e| command_error(NOTES_COMMAND_NAME, &e.into()))?;
         let mut text = String::new();

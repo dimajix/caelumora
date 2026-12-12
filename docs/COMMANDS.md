@@ -97,7 +97,7 @@ case letters, digits and `-`, separated by single spaces (issue
 [560](../issues/560-commands-are-not-grouped-by-what-they-act-on.md)). A command may have other
 names, its short forms (`CommandDescription::aliases`). A line begins with a name if the name's
 words begin it, whatever whitespace runs between them there; what follows is the command's
-arguments, handed to it unparsed.
+arguments, which its parameters read (below).
 
 No name or short form of a set of commands is the beginning of another - `channel` beside
 `channel list`, two equal names, a short form equal to another's name -, so that a line begins at
@@ -155,12 +155,24 @@ introduces it, if one does - `as` of `/agent create <personality> [as <name>]` -
 the rest of the line, and what it takes (`ParameterKind`, issue 579) - text, a participant or an
 agent by its handle, an agent of the session, a channel, a channel the user takes part in, a
 personality, a command, a session or a template -, which a frontend may complete it from. `/help`
-and the web UI write them from that (`Parameters::usage`). A command that names no parameters is not
-run with arguments, and one with a required parameter not without any: whoever runs it - the
-executor once it may be run, an agent's actor before it begins, the terminal - refuses it so
-(`check_arguments`), so that no command checks it itself. What the arguments name - whom, which
-channel - the command reads itself. How a command runs is the command's business, and there is
-nothing about running commands to try out.
+and the web UI write them from that (`Parameters::usage`).
+
+A line is read by the parameters, by one rule for every command (`Parameters::read_line`, issue
+645): into the object of its arguments, each by its parameter's name, as a model gives a tool's
+call. The parameters are read in their order: one a keyword introduces is given after the keyword,
+where it stands as a word between two others, and the parameter before it takes what comes before
+the keyword's last such place, so that a name may hold the keyword; another followed by a parameter
+takes one word; the last takes the rest of the line. A value is typed as its parameter takes it -
+a text as it is written, a number or a boolean read as one -, and a parameter not given is left
+out. Whoever runs a command - the executor once it may be run, an agent's actor before it begins
+and again as it carries it out, the terminal - reads its arguments so (`read_arguments`), and
+refuses a line that gives arguments to a command without parameters, leaves out one that is
+required, gives a value its parameter does not take, or would give a list or an object, which a
+line does not write (`LineError`), so that no command splits its line or checks it itself; the
+command reads the object as a tool reads its call's (`caelumora_api::command::arguments`), the
+terminal's too. A request for an agent's command keeps the line as it was typed, which the agent
+reads. What the arguments name - whom, which channel - the command finds itself. How a command
+runs is the command's business, and there is nothing about running commands to try out.
 
 ### Seeing and running
 
@@ -253,8 +265,9 @@ still lists it. Several equally near - a user and a global agent of one name - a
 their names. An agent of another user that does not take part in the session is not found, and a
 name the issuer may not read is answered like one that does not exist. `/agent create` finds its
 personality the same way from the channel (`Views::personality_named`), the innermost first. A
-command that takes two names takes the last `as` as what separates them: `/agent create Reviewer as
-Bob`.
+command that takes two names takes the last `as` as what separates them, by the rule of its line
+(above): `/agent create Reviewer as Bob`; `/subagent`, whose personality is followed by the brief,
+takes a personality of one word.
 
 ### A command run in the workspace
 

@@ -935,9 +935,10 @@ async fn a_sub_agent_is_cleared_no_wider_than_the_agent_that_starts_it() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// A session of alice's with a lead of hers, that starts sub-agents of "researcher" and "researcher
-/// assistant" - a personality nobody has - by its tools and its command, and a "researcher" of
-/// hers, whose model is `researching`: the session, its main channel and the lead.
+/// A session of alice's with a lead of hers, that starts sub-agents of "researcher", "assistant"
+/// and "research assistant" - personalities nobody has, but the first - by its tools and its
+/// command, and a "researcher" of hers, whose model is `researching`: the session, its main
+/// channel and the lead.
 async fn commanded_lead(
     world: &World,
     researching: &str,
@@ -946,7 +947,9 @@ async fn commanded_lead(
     let internal = PersonalityKind::Internal;
     personality(world, "researcher", world.alice, internal, vec![model(researching)]).await;
     let subagents = ComponentDescriptor {
-        params: serde_json::json!({ "personalities": ["researcher", "researcher assistant"] }),
+        params: serde_json::json!({
+            "personalities": ["researcher", "assistant", "research assistant"]
+        }),
         ..ComponentDescriptor::new("subagents", SUBAGENTS_KIND)
     };
     let components = vec![model("leading"), subagents];
@@ -1072,9 +1075,10 @@ async fn a_sub_agent_gives_back_its_answer_without_its_remarks() {
 }
 
 /// Issue 596: `/subagent` is for the agent's owners alone - bob, who may write in the channel,
-/// finds it unknown -; arguments that begin with no personality the component lists, or give no
-/// brief, are refused with what is wanted; the longest personality listed that they begin with is
-/// taken; and a start the kernel refuses gives the agent nothing and opens no thread.
+/// finds it unknown -; arguments that name no personality the component lists, or give no brief,
+/// are refused with what is wanted - the personalities a line can give, its first word (issue
+/// 645), not one whose name holds a space, which the line cannot -; and a start the kernel refuses
+/// gives the agent nothing and opens no thread.
 #[tokio::test]
 async fn a_sub_agent_is_started_by_command_by_an_owner_on_a_listed_personality_alone() {
     // A lead that does not answer: a command wakes nobody.
@@ -1099,12 +1103,16 @@ async fn a_sub_agent_is_started_by_command_by_an_owner_on_a_listed_personality_a
     for (args, wanted) in [
         (
             "nobody Find it.",
-            "begin with one of the personalities to start a sub-agent of: researcher, \
-             researcher assistant",
+            "name one of the personalities to start a sub-agent of: researcher, assistant",
         ),
-        ("researcher", "a brief for the sub-agent of 'researcher'"),
-        // The longest listed: a personality nobody has, which the kernel does not find.
-        ("researcher  Assistant Find it.", "no personality 'researcher assistant'"),
+        ("researcher", "it takes <personality> <brief>"),
+        // Listed, but a line gives its first word alone.
+        (
+            "research assistant Find it.",
+            "name one of the personalities to start a sub-agent of: researcher, assistant",
+        ),
+        // Listed, but a personality nobody has, which the kernel does not find.
+        ("assistant Find it.", "no personality 'assistant'"),
     ] {
         let line = format!("{SUBAGENT_COMMAND_NAME} @lead {args}");
         alice.execute_command(None, &line).await.expect("sent");

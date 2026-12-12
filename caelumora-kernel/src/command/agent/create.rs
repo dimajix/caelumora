@@ -4,13 +4,15 @@ use crate::agent::{AgentManager, AgentSpec};
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
 use caelumora_api::reader::ViewError;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 const CREATE_COMMAND_NAME: &str = "agent create";
@@ -58,18 +60,22 @@ impl ChannelCommand for CreateCommand {
     /// nothing changed in the channel.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            personality: &'a str,
+            #[serde(borrow)]
+            name: Option<&'a str>,
+        }
+        let Arguments { personality, name } = arguments(self.description(), args)?;
         let agents = self.agents.as_ref();
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: CREATE_COMMAND_NAME.to_string(),
             reason,
         };
-        let (personality, name) = match args.rsplit_once(" as ") {
-            Some((personality, name)) => (personality.trim(), name.trim()),
-            None => (args.trim(), args.trim()),
-        };
+        let name = name.unwrap_or(personality);
         let unusable = |what: &str| invalid(format!("'{what}' is no name"));
         let personality = Name::new(personality).map_err(|_| unusable(personality))?;
         let name = Name::new(name).map_err(|_| unusable(name))?;

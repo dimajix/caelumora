@@ -1,14 +1,16 @@
 //! What commands are made of, whoever runs them (issues 28, 269, 583): a command, which gives its
 //! description (`Command`); the facet of a component that contributes commands (`CommandProvider`);
-//! the set they are found in (`CommandSet`); which arguments one takes (`check_arguments`, issue
-//! 574) and how one fails (`CommandError`). Each kind of command adds how it is carried out: a
-//! session's the kernel's `ChannelCommand`, an agent's the agents' `AgentCommand`, the terminal's
-//! its `TerminalCommand`.
+//! the set they are found in (`CommandSet`); the arguments a line gives one (`read_arguments`,
+//! issues 574, 645) and how one fails (`CommandError`). Each kind of command adds how it is
+//! carried out: a session's the kernel's `ChannelCommand`, an agent's the agents' `AgentCommand`,
+//! the terminal's its `TerminalCommand`.
 
 use crate::component::{ComponentError, ComponentImpl, ComponentResult};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::security::Refused;
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -41,27 +43,41 @@ pub enum CommandError {
 
 pub type CommandResult<T> = Result<T, CommandError>;
 
-/// Whether `args` may be given to `command` (issues 574, 583): a command that names no parameters
-/// (`CommandDescription::parameters`) takes no arguments, and one with a required parameter is not
-/// run without any. Whoever runs a command - the `CommandExecutor`, an agent's actor, the
-/// terminal - checks it once the command may be run, so that no command checks it itself; what
-/// the arguments given name is the command's to read.
+/// The arguments the rest of a line, `line`, gives `command` (issues 574, 583, 645): the object
+/// its parameters read of it (`Parameters::read_line`). Whoever runs a command - the
+/// `CommandExecutor`, an agent's actor, the terminal - reads them once the command may be run, so
+/// that no command splits its line or refuses it itself; what the arguments name is the command's
+/// to find.
 ///
 /// # Errors
-/// `CommandError::InvalidArguments` if `command` takes no arguments and `args` holds some, or it
-/// requires one and `args` holds none.
-pub fn check_arguments(command: &CommandDescription, args: &str) -> CommandResult<()> {
-    let invalid = |reason: String| {
-        Err(CommandError::InvalidArguments { command: command.name.to_string(), reason })
-    };
-    let given = !args.trim().is_empty();
-    match command.parameters.usage() {
-        None if given => invalid("it takes no arguments".to_string()),
-        Some(usage) if !given && command.parameters.any_required() => {
-            invalid(format!("it takes {usage}"))
-        }
-        _ => Ok(()),
-    }
+/// `CommandError::InvalidArguments` if the line gives arguments to a command that takes none,
+/// leaves out one it requires, or gives a value its parameter does not take.
+pub fn read_arguments(command: &CommandDescription, line: &str) -> CommandResult<Value> {
+    command.parameters.read_line(line).map_err(|e| CommandError::InvalidArguments {
+        command: command.name.to_string(),
+        reason: e.to_string(),
+    })
+}
+
+/// The arguments `args` of `command` (`read_arguments`), read as `T` - as a tool reads its
+/// call's -, which may borrow its texts of them.
+///
+/// Beside the tools' (`caelumora_agents::tool::arguments`, issue 645), which fails as a tool call
+/// does (`ToolError`), reads owned values and takes missing arguments as none, since a model may
+/// give none: a command's are read by its parameters first, an object always there, and fail as a
+/// command does. Step 2 of issue 645 makes them one, with the error of an operation.
+///
+/// # Errors
+/// `CommandError::InvalidArguments` if they are not what `T` reads, which arguments read by the
+/// command's parameters always are.
+pub fn arguments<'a, T: Deserialize<'a>>(
+    command: &CommandDescription,
+    args: &'a Value,
+) -> CommandResult<T> {
+    T::deserialize(args).map_err(|e| CommandError::InvalidArguments {
+        command: command.name.to_string(),
+        reason: e.to_string(),
+    })
 }
 
 /// A command that can be carried out (issue 583), of whichever kind: what every command says of
@@ -202,6 +218,7 @@ mod tests {
     use super::*;
     use caelumora_domain::component::ComponentFailPolicy;
     use caelumora_domain::operation::{Parameter, Parameters};
+    use serde_json::json;
 
     /// A command of the tests, which does nothing but describe itself.
     #[derive(Debug)]
@@ -253,15 +270,16 @@ mod tests {
     }
 
     /// A command that names no parameters takes no arguments (issue 574), one with a required
-    /// parameter is not run without any (issue 583); what it is given beside that it reads itself.
+    /// parameter is not run without it (issue 583); what it is given is read by its parameters
+    /// (issue 645), and what that names it finds itself.
     #[test]
-    fn a_command_takes_the_arguments_its_parameters_allow() {
+    fn a_command_takes_the_arguments_its_parameters_read() {
         let list = command("participant list", &[]);
-        assert!(check_arguments(&list, "").is_ok());
-        assert!(check_arguments(&list, "  ").is_ok(), "whitespace is none");
+        assert_eq!(read_arguments(&list, "").unwrap(), json!({}));
+        assert_eq!(read_arguments(&list, "  ").unwrap(), json!({}), "whitespace is none");
         assert!(
             matches!(
-                check_arguments(&list, "everyone"),
+                read_arguments(&list, "everyone"),
                 Err(CommandError::InvalidArguments { ref command, ref reason })
                     if command == "participant list" && reason == "it takes no arguments"
             ),
@@ -271,10 +289,10 @@ mod tests {
             parameters: Parameters::new([Parameter::required("name")]),
             ..command("participant add", &[])
         };
-        assert!(check_arguments(&add, "Bob Smith").is_ok(), "its own to check");
+        assert_eq!(read_arguments(&add, "Bob Smith").unwrap(), json!({ "name": "Bob Smith" }));
         assert!(
             matches!(
-                check_arguments(&add, " "),
+                read_arguments(&add, " "),
                 Err(CommandError::InvalidArguments { ref reason, .. })
                     if reason == "it takes <name>"
             ),
@@ -284,7 +302,14 @@ mod tests {
             parameters: Parameters::new([Parameter::optional("agent")]),
             ..command("agent wakeup", &[])
         };
-        assert!(check_arguments(&wakeup, "").is_ok(), "not required");
+        assert_eq!(read_arguments(&wakeup, "").unwrap(), json!({}), "not required");
+        #[derive(Deserialize, Debug, PartialEq)]
+        struct Wanted {
+            agent: Option<String>,
+        }
+        let read = |line| arguments::<Wanted>(&wakeup, &read_arguments(&wakeup, line).unwrap());
+        assert_eq!(read("@bob").unwrap(), Wanted { agent: Some("@bob".to_string()) });
+        assert_eq!(read("").unwrap(), Wanted { agent: None }, "read as a tool reads its call's");
     }
 
     #[test]

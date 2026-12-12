@@ -310,6 +310,7 @@ async fn a_sleeping_agent_carries_out_a_command_and_sleeps_on() {
 #[tokio::test]
 async fn help_lists_the_commands_of_the_agents_with_their_handles() {
     use caelumora_kernel::command::ChannelCommand;
+    use serde_json::json;
     let Stuck { channel, context, running, .. } = with_a_marking_agent(false).await;
     // This channel's session has no commands of its own: `/help` is run
     // as it would be among them.
@@ -318,11 +319,19 @@ async fn help_lists_the_commands_of_the_agents_with_their_handles() {
     let thread = ThreadId::line(channel.id());
     let help = CommandContext { issuer: &issuer, channel: &channel, executor: &executor, thread };
 
-    let all = HelpCommand::new().execute("", &help).await.expect("/help runs").text;
+    let all = HelpCommand::new().execute(&json!({}), &help).await.expect("/help runs").text;
     assert!(all.contains("`/mark @agent [text]` (also `/mk`) — Marks. (@helper)"), "{all}");
-    let one = HelpCommand::new().execute("mark", &help).await.expect("/help runs").text;
+    let one = HelpCommand::new()
+        .execute(&json!({ "group or command": "mark" }), &help)
+        .await
+        .expect("/help runs")
+        .text;
     assert!(one.contains("Carried out by @helper"), "{one}");
-    let short = HelpCommand::new().execute("mk", &help).await.expect("/help runs").text;
+    let short = HelpCommand::new()
+        .execute(&json!({ "group or command": "mk" }), &help)
+        .await
+        .expect("/help runs")
+        .text;
     assert_eq!(short, one, "described by its short form as by its name");
     running.abort();
 }

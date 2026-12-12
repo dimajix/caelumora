@@ -104,28 +104,29 @@ impl CommandDescription {
     }
 }
 
-/// What `/help` is asked about by `args`, the words after it - a leading slash ignored -, wherever
-/// it is answered (issue 560): `None` for every command; else the name its words make, of one
-/// command - by its name or a short form (`CommandDescription::is_named`) - or of a group, the
-/// commands whose names it begins (`CommandName::begins`).
+/// What `/help` is asked about by `topic`, the words of its parameter - a leading slash
+/// ignored -, wherever it is answered (issue 560): `None` for every command; else the name its
+/// words make, of one command - by its name or a short form (`CommandDescription::is_named`) - or
+/// of a group, the commands whose names it begins (`CommandName::begins`).
 ///
 /// # Errors
 /// `ValueError` if its words make no command name: no command or group is named so.
-pub fn help_topic(args: &str) -> Result<Option<CommandName>, ValueError> {
-    let words: Vec<&str> = args.trim().trim_start_matches('/').split_whitespace().collect();
+pub fn help_topic(topic: &str) -> Result<Option<CommandName>, ValueError> {
+    let words: Vec<&str> = topic.trim().trim_start_matches('/').split_whitespace().collect();
     match words.is_empty() {
         true => Ok(None),
         false => CommandName::new(words.join(" ")).map(Some),
     }
 }
 
-/// Whom the arguments `args` of an agent's command name (issue 269) - their first word, a handle
-/// or a group handle - and what follows it, the command's own, from its first word on; `None` where
-/// nothing follows the first word, not even whitespace - it may still be typed (issue 579).
-pub fn addressed(args: &str) -> (&str, Option<&str>) {
-    match args.split_once(char::is_whitespace) {
+/// Whom `line`, the rest of the line of an agent's command, names (issue 269) - its first word, a
+/// handle or a group handle - and what follows it, the command's own, from its first word on;
+/// `None` where nothing follows the first word, not even whitespace - it may still be typed
+/// (issue 579).
+pub fn addressed(line: &str) -> (&str, Option<&str>) {
+    match line.split_once(char::is_whitespace) {
         Some((whom, rest)) => (whom, Some(rest.trim_start())),
-        None => (args, None),
+        None => (line, None),
     }
 }
 

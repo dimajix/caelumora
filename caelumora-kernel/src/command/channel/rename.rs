@@ -2,11 +2,13 @@
 
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandError, CommandResult};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use serde::Deserialize;
+use serde_json::Value;
 
 const RENAME_COMMAND_NAME: &str = "channel rename";
 
@@ -40,14 +42,19 @@ impl ChannelCommand for RenameCommand {
     /// the channel tells everyone its new name.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(rename = "new name")]
+            new_name: &'a str,
+        }
+        let Arguments { new_name: name } = arguments(self.description(), args)?;
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: RENAME_COMMAND_NAME.to_string(),
             reason,
         };
-        let name = args.trim();
         Name::new(name).map_err(|e| invalid(e.to_string()))?;
         context
             .channel

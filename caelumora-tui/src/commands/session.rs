@@ -5,10 +5,19 @@ use super::TerminalCommand;
 use crate::sessions::Opening;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::Command;
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
+
+/// What `/session resume` and `/session delete` read of their arguments: the session named by the
+/// beginning of its id.
+#[derive(Deserialize)]
+struct Id<'a> {
+    id: &'a str,
+}
 
 /// `/session list`: lists the sessions of the directory.
 #[derive(Debug)]
@@ -36,8 +45,8 @@ impl Command for ListCommand {
 
 #[async_trait]
 impl TerminalCommand for ListCommand {
-    async fn execute(&self, _args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.listed().await)
+    async fn execute(&self, _args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        Ok(Handled::Printed(talk.listed().await))
     }
 }
 
@@ -70,9 +79,13 @@ impl Command for NewCommand {
 
 #[async_trait]
 impl TerminalCommand for NewCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        let template = (!args.is_empty()).then(|| args.to_string());
-        Handled::Printed(talk.switch_session(&Opening::Start { template }).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        #[derive(Deserialize)]
+        struct Arguments {
+            template: Option<String>,
+        }
+        let Arguments { template } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.switch_session(&Opening::Start { template }).await))
     }
 }
 
@@ -105,8 +118,9 @@ impl Command for ResumeCommand {
 
 #[async_trait]
 impl TerminalCommand for ResumeCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.switch_session(&Opening::Resume(args.to_string())).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        let Id { id } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.switch_session(&Opening::Resume(id.to_string())).await))
     }
 }
 
@@ -137,7 +151,8 @@ impl Command for DeleteCommand {
 
 #[async_trait]
 impl TerminalCommand for DeleteCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.delete_session(args).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        let Id { id } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.delete_session(id).await))
     }
 }

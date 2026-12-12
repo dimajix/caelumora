@@ -86,12 +86,12 @@ impl Typeable {
                 // The name is typed whole, but not yet ended.
                 continue;
             }
-            let args_at =
+            let line_at =
                 if rest.is_empty() { end } else { offset + typed.trim_end().len() - rest.len() };
-            let args = &typed[args_at - offset..];
+            let line = &typed[line_at - offset..];
             return match handles {
-                Some(handles) => self.complete_addressed(command, handles, args, args_at),
-                None => self.complete_parameter(command, args, args_at),
+                Some(handles) => self.complete_addressed(command, handles, line, line_at),
+                None => self.complete_parameter(command, line, line_at),
             };
         }
         let leading = typed.len() - typed.trim_start().len();
@@ -115,45 +115,45 @@ impl Typeable {
         own.chain(agents)
     }
 
-    /// What completes `args`, at `args_at`, of the agent's command `command`, carried out by the
+    /// What completes `line`, at `line_at`, of the agent's command `command`, carried out by the
     /// agents of `handles`: while the first word is typed, the handle of one of them or a group
     /// handle; after it, the command's first parameter.
     fn complete_addressed(
         &self,
         command: &CommandDescription,
         handles: &[String],
-        args: &str,
-        args_at: usize,
+        line: &str,
+        line_at: usize,
     ) -> Completion {
-        match addressed(args) {
+        match addressed(line) {
             (whom, None) => {
                 let offered: Vec<String> = handles.iter().cloned().chain(group_handles()).collect();
-                Completion { start: args_at, candidates: beginning(&offered, whom) }
+                Completion { start: line_at, candidates: beginning(&offered, whom) }
             }
             (_, Some(rest)) => {
-                self.complete_parameter(command, rest, args_at + args.len() - rest.len())
+                self.complete_parameter(command, rest, line_at + line.len() - rest.len())
             }
         }
     }
 
-    /// What completes `args`, at `args_at`, as the first parameter of `command`: what its kind may
+    /// What completes `line`, at `line_at`, as the first parameter of `command`: what its kind may
     /// be given; nothing once the keyword of a later parameter is typed, or for text.
     fn complete_parameter(
         &self,
         command: &CommandDescription,
-        args: &str,
-        args_at: usize,
+        line: &str,
+        line_at: usize,
     ) -> Completion {
         let Some(first) = command.parameters.iter().next() else { return Completion::default() };
         let later = command.parameters.iter().skip(1).filter_map(|p| p.keyword.as_deref());
-        if later.into_iter().any(|keyword| args.split_whitespace().any(|word| word == keyword)) {
+        if later.into_iter().any(|keyword| line.split_whitespace().any(|word| word == keyword)) {
             return Completion::default();
         }
         let offered = match first.kind {
             ParameterKind::Command => self.topics(),
             kind => self.named.get(&kind).cloned().unwrap_or_default(),
         };
-        Completion { start: args_at, candidates: beginning(&offered, args) }
+        Completion { start: line_at, candidates: beginning(&offered, line) }
     }
 
     /// What `/help` may be asked about: every command's name and short forms, and the groups they

@@ -10,6 +10,7 @@ use caelumora_domain::agent::Branch;
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
+use serde_json::Value;
 use std::sync::Arc;
 
 /// The name of its command, `/compact`.
@@ -49,7 +50,7 @@ impl Command for CompactCommand {
 impl AgentCommand for CompactCommand {
     async fn execute(
         &self,
-        _args: &str,
+        _args: &Value,
         turn: &Turn<'_>,
         branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {

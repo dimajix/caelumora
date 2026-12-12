@@ -5,10 +5,12 @@ use crate::command::{
 };
 use crate::procedure::participant::LetGo;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const REMOVE_COMMAND_NAME: &str = "participant remove";
 
@@ -49,10 +51,14 @@ impl ChannelCommand for RemoveCommand {
     /// the issuer is answered: the channel tells everyone that someone left.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let wanted = args.trim();
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            participant: &'a str,
+        }
+        let Arguments { participant: wanted } = arguments(self.description(), args)?;
         let participants = named_participants(taking_part(REMOVE_COMMAND_NAME, context).await?);
         let (name, participant) = named_one(
             REMOVE_COMMAND_NAME,

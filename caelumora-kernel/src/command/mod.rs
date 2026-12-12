@@ -33,7 +33,7 @@ use crate::view::{ChannelView, ParticipantView, SessionView, Viewer, Views};
 use anyhow::Error;
 use async_trait::async_trait;
 use caelumora_api::command::{
-    check_arguments, Command, CommandError, CommandProvider, CommandResult, CommandSet,
+    read_arguments, Command, CommandError, CommandProvider, CommandResult, CommandSet,
 };
 use caelumora_api::component::{ComponentImpl, ComponentResult};
 use caelumora_api::error::RegisteredTwice;
@@ -47,6 +47,7 @@ use caelumora_domain::store::StoreError;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{named, Name};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use serde_json::Value;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -155,7 +156,7 @@ impl CommandContext<'_> {
             .map_err(|e| command_error(command, &e.into()))
     }
 
-    /// The channel the command `command` runs in, or the one of the session `args` names by its
+    /// The channel the command `command` runs in, or the one of the session `wanted` names by its
     /// whole name, as the issuer reads it: for a command whose argument names a channel, its own if
     /// none is named. A channel the issuer may not read is named as one that does not exist.
     ///
@@ -166,11 +167,11 @@ impl CommandContext<'_> {
     pub async fn channel_view_or_named(
         &self,
         command: &str,
-        args: &str,
+        wanted: Option<&str>,
     ) -> CommandResult<ChannelView> {
-        match args.trim() {
-            "" => self.channel_view(command).await,
-            wanted => self.channel_named(command, wanted).await,
+        match wanted {
+            None => self.channel_view(command).await,
+            Some(wanted) => self.channel_named(command, wanted).await,
         }
     }
 
@@ -204,9 +205,9 @@ impl CommandContext<'_> {
 /// ChannelCommand>`, and a session's `CommandExecutor` runs it.
 #[async_trait]
 pub trait ChannelCommand: Command {
-    /// Runs the command with `args`, the rest of the input line after its name, trimmed, which it
-    /// parses itself; a command that names no parameters is never given any, one with a required
-    /// parameter never none (`check_arguments`).
+    /// Runs the command with `args`, the arguments the rest of the input line after its name gives
+    /// it, read by its parameters (`read_arguments`): each by its name, one not given left out, a
+    /// required one always there; what they name the command finds itself.
     ///
     /// # Errors
     /// `CommandError::InvalidArguments` for arguments it cannot use,
@@ -214,7 +215,7 @@ pub trait ChannelCommand: Command {
     /// `CommandError::Failed` otherwise.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput>;
 }
@@ -286,17 +287,17 @@ impl CommandExecutor {
         self.commands.find(line).map(|(command, args)| (command.as_ref(), args))
     }
 
-    /// Runs `command`, found by `find`, with `args` for `context.issuer`: `Unknown` if the issuer
-    /// may not see it, since one they may not see is unknown to them, not refused; `Forbidden` if
-    /// they may see but not run it; `InvalidArguments` if it takes no arguments and was given some,
-    /// or requires one and was given none (`check_arguments`).
+    /// Runs `command`, found by `find`, with the arguments `line`, the rest of its line, gives it,
+    /// for `context.issuer`: `Unknown` if the issuer may not see it, since one they may not see is
+    /// unknown to them, not refused; `Forbidden` if they may see but not run it; `InvalidArguments`
+    /// if its parameters read no arguments of `line` (`read_arguments`).
     ///
     /// # Errors
     /// As above; otherwise whatever the command reports.
     pub(crate) async fn execute(
         &self,
         command: &dyn ChannelCommand,
-        args: &str,
+        line: &str,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let description = command.description();
@@ -312,8 +313,8 @@ impl CommandExecutor {
                 |refused| CommandError::Forbidden { command: name(), refused },
             )
             .await?;
-        check_arguments(description, args)?;
-        command.execute(args, context).await
+        let args = read_arguments(description, line)?;
+        command.execute(&args, context).await
     }
 }
 
@@ -444,7 +445,7 @@ mod tests {
     impl ChannelCommand for Named {
         async fn execute(
             &self,
-            _args: &str,
+            _args: &Value,
             _context: &CommandContext<'_>,
         ) -> CommandResult<CommandOutput> {
             Ok(CommandOutput::private(""))

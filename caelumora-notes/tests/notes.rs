@@ -50,6 +50,7 @@ use caelumora_notes::note::{AgentNotes, AgentNotesId, NoteChange, NoteId, NoteKi
 use caelumora_notes::plugin::NotesPlugin;
 use caelumora_notes::view::{AgentNotesBoard, SessionAgentNotes};
 use caelumora_notes::NOTES_CHANGED;
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time;
@@ -632,7 +633,7 @@ async fn an_agents_private_notes_are_shown_by_command_to_its_owner_alone() {
 
     let alice = main.user_actor(world.alice).unwrap();
     let mut hers = alice.watch();
-    // It takes no arguments, which the agent refuses before it begins (`check_arguments`).
+    // It takes no arguments, which the agent refuses before it begins (`read_arguments`).
     alice.execute_command(None, "private-notes @helper now").await.expect("hers to ask for");
     let refused = shown(&mut hers, "CommandFailed").await;
     assert!(
@@ -673,7 +674,7 @@ impl Command for Noting {
 impl AgentCommand for Noting {
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         turn: &Turn<'_>,
         _branch: &Branch<'_>,
     ) -> CommandResult<AgentCommandOutput> {
@@ -682,13 +683,14 @@ impl AgentCommand for Noting {
             turn.writer::<dyn NotesWriter>().await.ok_or_else(|| failed("no notes".into()))?;
         let id = writer.reserve_id(NoteKind::Public).await.map_err(|e| failed(e.to_string()))?;
         let classification = turn.situation().label();
-        let change = Change::Add { id, text: format!("jotted {args}"), classification };
+        let text = args["text"].as_str().unwrap_or_default();
+        let change = Change::Add { id, text: format!("jotted {text}"), classification };
         let mut jotted = AgentCommandOutput::from(CommandOutput::private("Jotted."));
         jotted
             .changes
             .stage(&NoteChange { kind: NoteKind::Public, change })
             .map_err(|e| failed(e.to_string()))?;
-        if args == "fail" {
+        if text == "fail" {
             return Err(failed("it was told to".to_string()));
         }
         Ok(jotted)

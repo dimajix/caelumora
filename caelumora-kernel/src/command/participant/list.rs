@@ -9,6 +9,7 @@ use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::operation::Parameters;
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use serde_json::Value;
 
 const LIST_COMMAND_NAME: &str = "participant list";
 
@@ -42,7 +43,7 @@ impl ChannelCommand for ListCommand {
     /// and an agent's personality. Only the issuer is answered.
     async fn execute(
         &self,
-        _args: &str,
+        _args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let failed = |e: Error| command_error(LIST_COMMAND_NAME, &e);

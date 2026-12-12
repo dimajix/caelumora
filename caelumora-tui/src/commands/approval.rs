@@ -4,10 +4,12 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::Command;
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::command::CommandDescription;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::value::command_name::CommandName;
+use serde::Deserialize;
+use serde_json::Value;
 
 /// `/approval approve [id]` (`/approve`) and `/approval deny [id]` (`/deny`): approve or deny a
 /// call waiting for approval, the one asked or one named - one type, as they differ in nothing
@@ -57,7 +59,13 @@ impl Command for ApprovalCommand {
 
 #[async_trait]
 impl TerminalCommand for ApprovalCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.answer_approval(args, self.approved).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            id: Option<&'a str>,
+        }
+        let Arguments { id } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.answer_approval(id, self.approved).await))
     }
 }

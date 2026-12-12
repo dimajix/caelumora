@@ -7,12 +7,14 @@ use crate::command::{
 use crate::view::ParticipantView;
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::{arguments, Command, CommandResult};
 use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::message::TokenUsage;
 use caelumora_domain::operation::{Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use serde::Deserialize;
+use serde_json::Value;
 
 const USAGE_COMMAND_NAME: &str = "agent usage";
 
@@ -58,15 +60,20 @@ impl ChannelCommand for UsageCommand {
     /// `CommandError::Failed` if the channel or an agent's state cannot be read.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            agent: Option<&'a str>,
+        }
+        let Arguments { agent } = arguments(self.description(), args)?;
         let failed = |e: Error| command_error(USAGE_COMMAND_NAME, &e);
         let mut participants = taking_part(USAGE_COMMAND_NAME, context).await?;
         participants.retain(|p| p.id().as_agent_id().is_some());
         let agents = named_participants(participants);
-        let wanted = args.trim();
-        if !wanted.is_empty() {
+        if let Some(wanted) = agent {
             let (name, agent) = named_one(
                 USAGE_COMMAND_NAME,
                 wanted,

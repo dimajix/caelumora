@@ -1140,6 +1140,7 @@ dependencies = [
  "futures",
  "ratatui",
  "rustyline",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",
