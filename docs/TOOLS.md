@@ -86,8 +86,17 @@ person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by a
     `tracker-api_get` for `get` of `tracker_api`.
 *   **Two texts**: a `summary`, one sentence for a person - `/help`, completion, the web UI -, and
     `instructions` for a model, from the prompt catalogue in the variant of the agent's model, or as
-    a remote side describes its tool. A command has a summary, a tool instructions; each surface is
-    told the other's where its own is missing (`told_a_person`, `told_a_model`).
+    a remote side describes its tool. A command has a summary, a tool both - written in code, as a
+    command's, since a person's text is not varied by model -, a remote side's tool its
+    instructions alone; each surface is told the other's where its own is missing
+    (`told_a_person`, `told_a_model`).
+*   **Who may invoke it** (`Invokers`): anyone, unless it is bound to one by its nature - the
+    model's own course, the end of its turn (`stop`, `bye`, `silence`), its plan (`create_plan`), a
+    pause (`sleep`), its questions to the users (`ask_user`), is the model's alone; compacting the
+    agent's context is a person's, beside the agent itself as it is due. A model is offered only
+    what it may invoke, and a call of what its invoker may not invoke is answered as one of an
+    unknown tool (`ToolExecutor`). The agent itself invokes only the operation of an activity of
+    its own ([AGENT-TURN.md](AGENT-TURN.md#compaction)), which every operation admits.
 *   **Its parameters** in their order (`Parameters`), offered to a model as one object and read from
     a person's line by the same description (below, and
     [COMMANDS.md](COMMANDS.md#commands-are-components)).

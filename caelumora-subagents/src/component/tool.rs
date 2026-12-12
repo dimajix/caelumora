@@ -92,15 +92,16 @@ async fn writer(turn: &Turn<'_>) -> ToolResult<Arc<dyn SubAgentWriter>> {
         .ok_or_else(|| ToolError::ExecutionFailed("no sub-agent can be started here".to_string()))
 }
 
-/// The description of the tool `name` with `parameters`, asked for as `requires_approval` says, its
-/// texts from `prompts`, rendered with `values`.
+/// The description of the tool `name`, told a person as `summary`, with `parameters`, asked for as
+/// `requires_approval` says, its texts for a model from `prompts`, rendered with `values`.
 fn tool(
     prompts: &PromptTexts,
-    (name, parameters): (&str, Parameters),
+    (name, summary, parameters): (&str, &str, Parameters),
     requires_approval: bool,
     values: impl Serialize,
 ) -> Result<OperationDescription, PromptError> {
     let tool = OperationDescription {
+        summary: Some(summary.to_string()),
         parameters,
         requires_approval,
         presentation: ToolPresentation::default(),
@@ -135,7 +136,12 @@ impl StartSubagentTool {
             Parameters::new([Parameter::required("personality"), Parameter::required("brief")]);
         let names: Vec<String> = personalities.iter().map(Name::to_string).collect();
         let values = context! { personalities => names, ask => ASK_SUBAGENT, end => END_SUBAGENT };
-        let description = tool(prompts, (START_SUBAGENT, parameters), requires_approval, values)?;
+        let description = tool(
+            prompts,
+            (START_SUBAGENT, "Starts a sub-agent on a brief in a thread of its own.", parameters),
+            requires_approval,
+            values,
+        )?;
         let started = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "started", ())?;
         Ok(Self { description, personalities, started })
     }
@@ -199,7 +205,12 @@ impl AskSubagentTool {
         let parameters =
             Parameters::new([Parameter::required("thread"), Parameter::required("text")]);
         let values = context! { start => START_SUBAGENT };
-        let description = tool(prompts, (ASK_SUBAGENT, parameters), false, values)?;
+        let description = tool(
+            prompts,
+            (ASK_SUBAGENT, "Asks a sub-agent the agent started again.", parameters),
+            false,
+            values,
+        )?;
         let asked = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "asked", ())?;
         let briefed_already = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "briefed_already", ())?;
         Ok(Self { description, asked, briefed_already })
@@ -246,7 +257,12 @@ impl EndSubagentTool {
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
         let parameters = Parameters::new([Parameter::required("thread")]);
         let values = context! { start => START_SUBAGENT };
-        let description = tool(prompts, (END_SUBAGENT, parameters), false, values)?;
+        let description = tool(
+            prompts,
+            (END_SUBAGENT, "Ends a sub-agent the agent started.", parameters),
+            false,
+            values,
+        )?;
         let ended = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "ended", ())?;
         Ok(Self { description, ended })
     }

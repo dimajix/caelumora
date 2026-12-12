@@ -73,14 +73,14 @@ struct CopyTo {
     path: Option<String>,
 }
 
-/// The description of the tool `name` taking `parameters`, which asks for approval if
-/// `requires_approval`, its texts from `prompts`.
+/// The description of the tool `name`, told a person as `summary`, taking `parameters`, which asks
+/// for approval if `requires_approval`, its texts for a model from `prompts`.
 ///
 /// # Errors
 /// `PromptError` if one of its texts cannot be had.
 fn described_as(
     prompts: &PromptTexts,
-    name: &str,
+    (name, summary): (&str, &str),
     parameters: Parameters,
     requires_approval: bool,
 ) -> Result<OperationDescription, PromptError> {
@@ -89,6 +89,7 @@ fn described_as(
         NAMESPACE,
         ATTACHMENTS_KIND,
         OperationDescription {
+            summary: Some(summary.to_string()),
             parameters,
             requires_approval,
             presentation: ToolPresentation::default(),
@@ -198,7 +199,14 @@ impl ViewAttachmentTool {
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
         let parameters = Parameters::new([reference()]);
-        Ok(Self { description: described_as(prompts, VIEW_ATTACHMENT, parameters, false)? })
+        Ok(Self {
+            description: described_as(
+                prompts,
+                (VIEW_ATTACHMENT, "Shows the agent an image attached in the channel again."),
+                parameters,
+                false,
+            )?,
+        })
     }
 }
 
@@ -244,7 +252,12 @@ impl ReadAttachmentTool {
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
         let parameters = Parameters::new([reference()].into_iter().chain(page_parameters()));
-        let description = described_as(prompts, READ_ATTACHMENT, parameters, false)?;
+        let description = described_as(
+            prompts,
+            (READ_ATTACHMENT, "Reads the text of an attachment of the channel."),
+            parameters,
+            false,
+        )?;
         Ok(Self { description, prompts: prompts.clone() })
     }
 }
@@ -302,7 +315,14 @@ impl CopyAttachmentTool {
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
         let parameters = Parameters::new([reference(), Parameter::optional("path")]);
-        Ok(Self { description: described_as(prompts, COPY_ATTACHMENT, parameters, true)? })
+        Ok(Self {
+            description: described_as(
+                prompts,
+                (COPY_ATTACHMENT, "Copies an attachment of the channel into the workspace."),
+                parameters,
+                true,
+            )?,
+        })
     }
 }
 
@@ -366,7 +386,12 @@ impl AttachTool {
         let parameters = Parameters::new([reference()]);
         let description = OperationDescription {
             presentation: ToolPresentation::QUIET,
-            ..described_as(prompts, ATTACH, parameters, false)?
+            ..described_as(
+                prompts,
+                (ATTACH, "Attaches an attachment of the channel to the agent's next answer."),
+                parameters,
+                false,
+            )?
         };
         let attached = tool_text(prompts, NAMESPACE, ATTACHMENTS_KIND, "attached", ())?;
         Ok(Self { description, attached })

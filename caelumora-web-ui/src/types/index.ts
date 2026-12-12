@@ -1122,7 +1122,7 @@ export interface OperationDescription {
   name: string;
   /** The other names a line finds it by, its short forms (issue 560). */
   aliases?: string[];
-  /** What it does in one sentence, for a person; absent for a tool, which says it to its model. */
+  /** What it does in one sentence, for a person; absent where none is written - a remote tool's. */
   summary?: string;
   /** What a model is told of it; absent for a command no model is offered. */
   instructions?: string;
@@ -1138,6 +1138,8 @@ export interface OperationDescription {
   presentation?: ToolPresentation;
   /** Of an agent's command (issue 269): whether it is for the agent's owners alone. */
   owners_only?: boolean;
+  /** Who may invoke it (issue 645); absent: anyone. */
+  invokers?: 'model' | 'person';
 }
 
 /**

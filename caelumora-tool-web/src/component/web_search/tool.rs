@@ -67,6 +67,7 @@ impl SearchWebTool {
         endpoint: RemoteEndpoint,
     ) -> Result<Self, PromptError> {
         let tool = OperationDescription {
+            summary: Some("Searches the web.".to_string()),
             parameters: Parameters::new([
                 Parameter::required("query"),
                 Parameter::optional("max_results").taking(ValueSchema::number()),

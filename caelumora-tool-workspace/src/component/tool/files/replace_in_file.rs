@@ -57,7 +57,7 @@ impl ReplaceInFileTool {
         Ok(Self {
             description: tool(
                 prompts,
-                REPLACE_IN_FILE,
+                (REPLACE_IN_FILE, "Replaces a passage of a file of the workspace."),
                 parameters,
                 requires_approval,
                 FILE_EDIT_PRESENTATION,

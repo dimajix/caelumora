@@ -63,20 +63,21 @@ pub(super) fn tools(
     Ok(tools)
 }
 
-/// The description of a tool of this component, `values` told its texts (issue 57), as the
-/// model is offered it.
+/// The description of a tool of this component, told a person as `summary`, `values` told its
+/// texts for a model (issue 57), as the model is offered it.
 ///
 /// # Errors
 /// `PromptError` if one of its texts cannot be had.
 fn tool(
     prompts: &PromptTexts,
-    name: &str,
+    (name, summary): (&str, &str),
     parameters: Parameters,
     requires_approval: bool,
     presentation: ToolPresentation,
     values: impl Serialize,
 ) -> Result<OperationDescription, PromptError> {
     let tool = OperationDescription {
+        summary: Some(summary.to_string()),
         parameters,
         requires_approval,
         presentation,

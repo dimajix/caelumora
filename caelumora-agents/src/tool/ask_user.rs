@@ -17,8 +17,8 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{self, Operation};
-use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
+use caelumora_domain::operation::{Invokers, OperationDescription};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
@@ -82,7 +82,10 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     Parameter::required("questions").taking(ValueSchema::array(question)),
                     Parameter::required("ask").taking(ValueSchema::array(ValueSchema::string())),
                 ]),
+                summary: Some("Asks the users questions and waits for their answers.".to_string()),
                 presentation: QUESTIONS_PRESENTATION,
+                // A person asks others by writing to them.
+                invokers: Invokers::Model,
                 ..OperationDescription::new(OperationName::of_tool_name(ASK_USER_TOOL_NAME))
             },
             &limits,

@@ -22,6 +22,7 @@ use caelumora_domain::tool::{
 use chrono::Utc;
 use std::future::Future;
 use std::iter;
+use std::sync::Arc;
 use tracing::{debug, error, info, warn};
 
 /// What other calls are like `call`, as its `tool` says (issue 13); `None` where that is no rule a
@@ -91,6 +92,14 @@ impl ToolExecutor {
         addressed.map(Some).map_err(|e| ToolError::InvalidParameter(e.to_string()))
     }
 
+    /// The tool `call` names, as the tools are now, if its invoker may invoke it (`Invokers`,
+    /// issue 645): a call of one it may not is answered as one of an unknown tool, as a call of one
+    /// not offered is.
+    fn tool_of(&self, call: &ToolCall) -> Option<Arc<dyn Tool>> {
+        let tool = self.providers.find(&call.function_name)?;
+        tool.description().invokers.admits(&call.invoker).then_some(tool)
+    }
+
     /// Runs `call` with the tool of its name as the tools are now (`ToolProviders::find`) if it may
     /// be run now, with the `answers` to the questions its tool asked, reading its turn through
     /// `turn`, and answers it either way - with what the call changes of its turn, where it is to
@@ -113,7 +122,7 @@ impl ToolExecutor {
         if let Err(e) = self.check(call, turn).await {
             return unchanged(self.failed(call, e, turn));
         }
-        let Some(tool) = self.providers.find(&call.function_name) else {
+        let Some(tool) = self.tool_of(call) else {
             let unknown = ToolError::UnknownTool(call.function_name.clone());
             return unchanged(self.failed(call, unknown, turn));
         };
@@ -302,9 +311,9 @@ impl ToolExecutor {
             CallPermit::Ask | CallPermit::Open => {}
         }
         // The tool as the tools are now: one offered may be gone since the turn began.
-        let Some(tool) = self.providers.find(&call.function_name) else {
+        let Some(tool) = self.tool_of(call) else {
             info!(
-                "Tool call '{}' by agent {} names a tool that is gone",
+                "Tool call '{}' by agent {} names a tool that is gone, or not its invoker's",
                 call.function_name, agent
             );
             let result =
@@ -414,7 +423,7 @@ mod tests {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::Message;
     use caelumora_domain::message::MessageId;
-    use caelumora_domain::operation::OperationDescription;
+    use caelumora_domain::operation::{Invoker, Invokers, OperationDescription};
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
@@ -422,6 +431,7 @@ mod tests {
     use caelumora_domain::tool::{Access, ToolCallStatus, ToolResultStatus};
     use caelumora_domain::turn::StagedChange;
     use caelumora_domain::turn::TurnState;
+    use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::Work;
     use caelumora_kernel::controller::SessionController;
@@ -1236,6 +1246,49 @@ mod tests {
         .await;
         assert_eq!(ran.status, ToolResultStatus::UnknownTool);
         assert!(ran.started_at.is_none(), "it never ran");
+    }
+
+    /// Issue 645: a call of a tool its invoker may not invoke is answered as unknown, as it is
+    /// admitted and again when it runs, and never runs - a person's call of the model's own tool.
+    #[tokio::test]
+    async fn a_call_of_a_tool_its_invoker_may_not_invoke_is_answered_as_unknown() {
+        let models = Answering {
+            description: OperationDescription {
+                invokers: Invokers::Model,
+                ..tool("models", false, None)
+            },
+            answer: |_| json!({ "done": true }).into(),
+        };
+        let provider = FixedTools::new("tools".to_string(), vec![Arc::new(models)]);
+        let guarded = guarding(
+            Arc::new(AllowAllPolicy::new()),
+            vec![("tools", Arc::new(provider))],
+            Places::default(),
+        )
+        .await;
+        let mut agent_channel_state = guarded.agent_turn().await;
+        let mut turn = guarded.turn(&mut agent_channel_state);
+        let persons = || ToolCall {
+            invoker: Invoker::Person(ActorId::User(UserId::new())),
+            ..call("models")
+        };
+
+        let admitted = guarded.executor.admit(&mut persons(), &turn.view()).await;
+        assert!(
+            matches!(
+                admitted.status(),
+                ToolCallStatus::Finished(r) if r.status == ToolResultStatus::UnknownTool
+            ),
+            "{admitted:?}"
+        );
+        let ran = executed(&guarded.executor, &persons(), None, &mut turn, future::pending()).await;
+        assert_eq!(ran.status, ToolResultStatus::UnknownTool);
+        assert!(ran.started_at.is_none(), "it never ran");
+        let models = guarded.executor.admit(&mut call("models"), &turn.view()).await;
+        assert!(
+            matches!(models.status(), ToolCallStatus::Ready { .. }),
+            "the model's own call runs"
+        );
     }
 
     #[tokio::test]

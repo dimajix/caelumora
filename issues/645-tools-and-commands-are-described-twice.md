@@ -411,3 +411,16 @@ sends a command today, so nothing differs yet.
   calls of a step run trips the transcript's assertion, which commit 5 has to mind once `compact`
   is a call. Left for commit 5: whether `Turn::branch` stays an `Option` once `compact` is a
   person's call (the `turn://transcript` access decides).
+- **2026-12-12** — Step 2, commit 3: who may invoke an operation is declared at it
+  (`OperationDescription::invokers`, `Invokers`: anyone by default, the model alone, a person
+  alone - an enum rather than the plan's pair of flags, so that an operation no one may invoke
+  cannot be written). The model's alone: `stop`, `bye`, `silence`, `create_plan`, `sleep`,
+  `ask_user`; a person's alone: compaction's `compact`, which the agent itself invokes as it is
+  due. A model is offered only what it may invoke (`ToolProviders::tool_sets`), and the executor
+  answers a call of a tool its invoker may not invoke as one of an unknown tool, as it is admitted
+  and again when it runs (`ToolExecutor::tool_of`). Every built-in tool has a `summary`, written
+  in code; a remote side's tool has none. The web UI's type carries `invokers`; it reads it
+  nowhere yet. `/memory` and `/private-notes` become operations a person alone invokes with
+  commit 5, where they become tools. Nothing a model is told changes; the digest of the tool sets
+  holding a tool of the model's alone changes once, since its description now says so, and so do
+  the records of what a model was offered (read as before: an older record's tools are anyone's).

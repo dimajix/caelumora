@@ -88,6 +88,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
     ];
     let mut tools = note_tools(prompts, NOTES_KIND, NoteKind::Public, names)?;
     let read_notes = OperationDescription {
+        summary: Some("Reads what the agents noted in a channel of the session.".to_string()),
         parameters: Parameters::new([Parameter::optional("channel")]),
         presentation: NOTE_LIST_PRESENTATION,
         accesses: Accesses::Declared(vec![Access::read(NOTES)]),
@@ -115,12 +116,13 @@ pub(crate) fn note_tools(
     kind: NoteKind,
     [write, update, revoke, reclassify]: [&str; 4],
 ) -> Result<Vec<Arc<dyn Tool>>, PromptError> {
-    let visibility = match kind {
-        NoteKind::Public => ToolVisibility::SHOWN,
-        NoteKind::Private => ToolVisibility::HIDDEN,
+    let (visibility, note) = match kind {
+        NoteKind::Public => (ToolVisibility::SHOWN, "a note"),
+        NoteKind::Private => (ToolVisibility::HIDDEN, "a private note"),
     };
-    let described = |name: &str, parameters, requires_approval| {
+    let described = |name: &str, summary: String, parameters, requires_approval| {
         let tool = OperationDescription {
+            summary: Some(summary),
             parameters,
             requires_approval,
             visibility,
@@ -137,11 +139,30 @@ pub(crate) fn note_tools(
     ]);
     let id = Parameters::new([Parameter::required("id").taking(ValueSchema::number())]);
     Ok(vec![
-        Arc::new(WriteNoteTool { description: described(write, text, false)?, kind }),
-        Arc::new(UpdateNoteTool { description: described(update, id_and_text, false)?, kind }),
-        Arc::new(RevokeNoteTool { description: described(revoke, id, false)?, kind }),
+        Arc::new(WriteNoteTool {
+            description: described(write, format!("Writes {note} of the agent's."), text, false)?,
+            kind,
+        }),
+        Arc::new(UpdateNoteTool {
+            description: described(
+                update,
+                format!("Rewrites {note} of the agent's."),
+                id_and_text,
+                false,
+            )?,
+            kind,
+        }),
+        Arc::new(RevokeNoteTool {
+            description: described(revoke, format!("Revokes {note} of the agent's."), id, false)?,
+            kind,
+        }),
         Arc::new(ReclassifyNoteTool {
-            description: described(reclassify, reclassify_parameters(prompts)?, true)?,
+            description: described(
+                reclassify,
+                format!("Changes how sensitive {note} of the agent's is."),
+                reclassify_parameters(prompts)?,
+                true,
+            )?,
             kind,
         }),
     ])

@@ -58,8 +58,14 @@ impl ReadFileTool {
     ) -> Result<Self, PromptError> {
         let parameters =
             Parameters::new([Parameter::required("path")].into_iter().chain(page_parameters()));
-        let description =
-            tool(prompts, READ_FILE, parameters, requires_approval, FILE_READ_PRESENTATION, ())?;
+        let description = tool(
+            prompts,
+            (READ_FILE, "Reads a file of the workspace."),
+            parameters,
+            requires_approval,
+            FILE_READ_PRESENTATION,
+            (),
+        )?;
         Ok(Self { description, params: Arc::clone(params), prompts: prompts.clone() })
     }
 }

@@ -66,8 +66,9 @@ pub(super) fn tools(
     requires_approval: ApprovalMode,
 ) -> Result<FixedTools, PromptError> {
     let prompts = &skills.prompts;
-    let tool = |name: &str, parameters, requires_approval, presentation| {
+    let tool = |name: &str, summary: &str, parameters, requires_approval, presentation| {
         let tool = OperationDescription {
+            summary: Some(summary.to_string()),
             parameters,
             requires_approval,
             presentation,
@@ -80,6 +81,7 @@ pub(super) fn tools(
         Arc::new(ListSkillsTool {
             description: tool(
                 LIST_SKILLS_TOOL_NAME,
+                "Lists the skills the agent can load here.",
                 Parameters::default(),
                 false,
                 SKILL_LIST_PRESENTATION,
@@ -88,6 +90,7 @@ pub(super) fn tools(
         Arc::new(LoadSkillTool {
             description: tool(
                 LOAD_SKILL_TOOL_NAME,
+                "Gives the agent a skill to follow, by its name.",
                 Parameters::new([Parameter::required("name")]),
                 false,
                 SKILL_PRESENTATION,
@@ -97,6 +100,7 @@ pub(super) fn tools(
         Arc::new(CreateSkillTool {
             description: tool(
                 CREATE_SKILL_TOOL_NAME,
+                "Writes down a new skill of the agent's owner's.",
                 Parameters::new([
                     Parameter::required("name"),
                     Parameter::required("description"),
@@ -110,6 +114,7 @@ pub(super) fn tools(
         Arc::new(UpdateSkillTool {
             description: tool(
                 UPDATE_SKILL_TOOL_NAME,
+                "Changes a skill of the agent's owner's.",
                 Parameters::new([
                     Parameter::required("name"),
                     Parameter::optional("description"),

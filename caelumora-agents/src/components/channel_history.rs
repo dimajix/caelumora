@@ -60,6 +60,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             NAMESPACE,
             CHANNEL_HISTORY_KIND,
             OperationDescription {
+                summary: Some("Reads the history of another channel of the session.".to_string()),
                 parameters: Parameters::new([
                     Parameter::required("channel"),
                     Parameter::optional("last").taking(ValueSchema::number()),

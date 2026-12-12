@@ -16,8 +16,8 @@ use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
-use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
+use caelumora_domain::operation::{Invokers, OperationDescription};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
@@ -92,7 +92,10 @@ fn tools(
                 parameters: Parameters::new([
                     Parameter::optional("seconds").taking(ValueSchema::number())
                 ]),
+                summary: Some("Waits a few seconds before the agent goes on.".to_string()),
                 requires_approval,
+                // A pause in the model's own turn.
+                invokers: Invokers::Model,
                 ..OperationDescription::new(OperationName::of_tool_name(SLEEP_TOOL_NAME))
             },
             &values,

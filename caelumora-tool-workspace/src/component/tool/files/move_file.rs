@@ -54,7 +54,7 @@ impl MoveFileTool {
         Ok(Self {
             description: tool(
                 prompts,
-                MOVE_FILE,
+                (MOVE_FILE, "Moves or renames a file of the workspace."),
                 parameters,
                 requires_approval,
                 FILE_MOVE_PRESENTATION,

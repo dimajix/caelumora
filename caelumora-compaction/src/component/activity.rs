@@ -19,7 +19,7 @@ use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult
 use caelumora_agents::turn::Turn;
 use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{Invokers, OperationDescription};
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;
@@ -45,6 +45,8 @@ impl Compact {
     pub(super) fn new(compaction: Arc<CompactionComponent>) -> Self {
         let description = OperationDescription {
             summary: Some(COMPACT_SUMMARY.to_string()),
+            // Not the model's: the agent compacts as it is due, a person when they ask.
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(COMPACT_NAME))
         };
         Self { description, compaction }

@@ -6,7 +6,7 @@
 use crate::situation::Situation;
 use crate::tool::{Tool, ToolProvider};
 use caelumora_api::component::{ComponentError, ComponentImpl, ComponentResult};
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::tool::ToolSet;
 use std::sync::Arc;
 use tracing::warn;
@@ -53,19 +53,26 @@ impl ToolProviders {
         })
     }
 
-    /// The tools offered in `situation`, in the sets of the providers they come
-    /// from (issue 194), in the order of the configuration: each as its
-    /// provider offers them there (`ToolProvider::offered`, issue 290), or
-    /// unavailable without tools, saying why. A tool of the name of one
-    /// offered before is withheld, with a warning: a provider's tools may
-    /// change after `new` checked them (issue 126), and a call of that name
-    /// reaches the first (`find`).
+    /// The tools offered in `situation`, in the sets of the providers they come from (issue 194),
+    /// in the order of the configuration: each as its provider offers them there
+    /// (`ToolProvider::offered`, issue 290) - of them those its model may invoke (`Invokers`, issue
+    /// 645) -, or unavailable without tools, saying why. A tool of the name of one offered before
+    /// is withheld, with a warning: a provider's tools may change after `new` checked them (issue
+    /// 126), and a call of that name reaches the first (`find`).
     pub(super) async fn tool_sets(&self, situation: &Situation<'_>) -> Vec<ToolSet> {
         let mut sets: Vec<ToolSet> = Vec::with_capacity(self.providers.len());
         for provider in &self.providers {
             let (mut tools, unavailable): (Vec<OperationDescription>, _) =
                 match provider.offered(situation).await {
-                    Ok(tools) => (tools.iter().map(|t| t.description().clone()).collect(), None),
+                    Ok(tools) => (
+                        tools
+                            .iter()
+                            .map(|t| t.description())
+                            .filter(|t| t.invokers.admits(&Invoker::Model))
+                            .cloned()
+                            .collect(),
+                        None,
+                    ),
                     Err(why) => (Vec::new(), Some(why)),
                 };
             tools.retain(|tool| {
@@ -98,6 +105,7 @@ mod tests {
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
+    use caelumora_domain::operation::Invokers;
     use caelumora_domain::question::{Addressee, GivenAnswers, Question, Questions};
     use caelumora_domain::tool::testing::make_tool_description;
     use caelumora_domain::turn::TurnState;
@@ -283,6 +291,41 @@ mod tests {
             ("local".to_string(), "mock tools".to_string(), vec!["test_tool".to_string()], None),
             ("remote".to_string(), "remote tools".to_string(), Vec::new(), Some("its server cannot be reached".to_string())),
         ], "in the order of the configuration, an unavailable one included, without the tools it has");
+    }
+
+    /// A model is offered only what it may invoke (issue 645): a tool of a person's is not offered,
+    /// one of the model's or of anyone's is.
+    #[tokio::test]
+    async fn a_model_is_offered_only_what_it_may_invoke() {
+        let invoked_by = |name: &str, invokers| -> Arc<dyn Tool> {
+            Arc::new(Answering(OperationDescription { invokers, ..described(name) }))
+        };
+        let tools = vec![
+            invoked_by("anyones", Invokers::Anyone),
+            invoked_by("models", Invokers::Model),
+            invoked_by("persons", Invokers::Person),
+        ];
+        let component = ComponentImpl {
+            id: "tools".to_string(),
+            fail_policy: Default::default(),
+            facet: Arc::new(FixedTools::new("tools".to_string(), tools)) as Arc<dyn ToolProvider>,
+        };
+        let providers = ToolProviders::new(vec![component]).unwrap();
+        let mut agent_channel_state = agent_state();
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+
+        let offered: Vec<String> = providers
+            .tool_sets(&turn.situation())
+            .await
+            .into_iter()
+            .flat_map(|set| set.tools)
+            .map(|tool| tool.tool_name())
+            .collect();
+        assert_eq!(offered, ["anyones", "models"]);
+        assert!(
+            providers.find("persons").is_some(),
+            "found all the same: offering is not permitting"
+        );
     }
 
     /// A provider whose tools are named as it is told, and may change.

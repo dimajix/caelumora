@@ -131,7 +131,7 @@ impl GrepFilesTool {
         let values = context! { max_matches => MAX_MATCHES, default_matches => DEFAULT_MATCHES };
         let description = tool(
             prompts,
-            GREP_FILES,
+            (GREP_FILES, "Searches the files of the workspace for a pattern."),
             parameters,
             requires_approval,
             FILE_SEARCH_PRESENTATION,

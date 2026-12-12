@@ -11,7 +11,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::Operation;
 use caelumora_domain::course::{Landing, Steering};
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{Invokers, OperationDescription};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::{Access, Accesses};
 use caelumora_domain::value::operation_name::OperationName;
@@ -24,13 +24,17 @@ pub const STOP_TOOL_NAME: &str = "stop";
 pub const BYE_TOOL_NAME: &str = "bye";
 pub const SILENCE_TOOL_NAME: &str = "silence";
 
-/// The tools that end the turn with the current tool step, each with where the agent lands: a
-/// successful call of one asks the course to end the turn as its step is collected
-/// (`Steering::End`).
-const TURN_END_TOOLS: [(&str, Landing); 3] = [
-    (STOP_TOOL_NAME, Landing::Asleep),
-    (BYE_TOOL_NAME, Landing::Asleep),
-    (SILENCE_TOOL_NAME, Landing::Awake),
+/// The tools that end the turn with the current tool step, each with where the agent lands and
+/// what a person is told it does: a successful call of one asks the course to end the turn as its
+/// step is collected (`Steering::End`).
+const TURN_END_TOOLS: [(&str, Landing, &str); 3] = [
+    (STOP_TOOL_NAME, Landing::Asleep, "Ends the agent's turn; it sleeps until it is woken."),
+    (
+        BYE_TOOL_NAME,
+        Landing::Asleep,
+        "Ends the agent's turn with a goodbye; it sleeps until woken.",
+    ),
+    (SILENCE_TOOL_NAME, Landing::Awake, "Ends the agent's turn without an answer; it stays awake."),
 ];
 
 /// A tool that ends the turn with the current tool step (`stop`, `bye`, `silence`): it asks the
@@ -71,19 +75,24 @@ impl Tool for TurnEndTool {
 /// # Errors
 /// `PromptError` if one of them cannot be had.
 fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
-    let tool = |(name, landing): &(&str, Landing)| -> Result<Arc<dyn Tool>, PromptError> {
-        let description = described(
-            prompts,
-            NAMESPACE,
-            TURN_END_KIND,
-            OperationDescription {
-                accesses: Accesses::Declared(vec![Access::write("turn://end")]),
-                ..OperationDescription::new(OperationName::of_tool_name(name))
-            },
-            (),
-        )?;
-        Ok(Arc::new(TurnEndTool { description, landing: *landing }))
-    };
+    let tool =
+        |(name, landing, summary): &(&str, Landing, &str)| -> Result<Arc<dyn Tool>, PromptError> {
+            let description = described(
+                prompts,
+                NAMESPACE,
+                TURN_END_KIND,
+                OperationDescription {
+                    summary: Some(summary.to_string()),
+                    accesses: Accesses::Declared(vec![Access::write("turn://end")]),
+                    // The end of the model's own turn: a person ends an agent's turn by
+                    // `/agent cancel`.
+                    invokers: Invokers::Model,
+                    ..OperationDescription::new(OperationName::of_tool_name(name))
+                },
+                (),
+            )?;
+            Ok(Arc::new(TurnEndTool { description, landing: *landing }))
+        };
     let tools: Result<Vec<_>, _> = TURN_END_TOOLS.iter().map(tool).collect();
     Ok(FixedTools::new(tool_text(prompts, NAMESPACE, TURN_END_KIND, "description", ())?, tools?))
 }

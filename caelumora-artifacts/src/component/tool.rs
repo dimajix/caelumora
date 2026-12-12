@@ -65,6 +65,9 @@ impl PublishArtifactTool {
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
         let tool = OperationDescription {
+            summary: Some(
+                "Publishes a file of the workspace as a version of an artifact.".to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::required("path"),
                 Parameter::optional("name"),

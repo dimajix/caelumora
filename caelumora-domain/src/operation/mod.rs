@@ -1,21 +1,22 @@
-//! What an operation is, what it takes, and who invoked a call of it (issue 645): one description
-//! for a tool and a command alike (`OperationDescription`, `description`), its parameters, in the
-//! order a line gives them, each with what a person types and a model is told of it, and the
-//! `Invoker` of a call.
+//! What an operation is, what it takes, and who may invoke it and invoked a call of it (issue 645):
+//! one description for a tool and a command alike (`OperationDescription`, `description`), its
+//! parameters, in the order a line gives them, each with what a person types and a model is told of
+//! it, who may invoke it (`Invokers`) and the `Invoker` of a call.
 //!
 //! A tool is offered to a model as one object of its parameters (`Parameters::schema`); a command
 //! is typed by a person as a line, its parameters in their order, a keyword before one that has it
 //! (`Parameters::usage`), and read by them into the object a model would give
 //! (`Parameters::read_line`), or refused with why (`LineError`). What a parameter's value is - its
 //! type and description, nested values included - is a `ValueSchema` (`value`); what a frontend
-//! may complete it from is its `ParameterKind`. Who invoked a call of it is its `Invoker`.
+//! may complete it from is its `ParameterKind`. Who may invoke it are its `Invokers`, who invoked a
+//! call of it its `Invoker`.
 
 mod description;
 mod invoker;
 mod value;
 
 pub use description::OperationDescription;
-pub use invoker::Invoker;
+pub use invoker::{Invoker, Invokers};
 pub use value::{ArgumentLanguage, ValueSchema};
 
 use serde::{Deserialize, Serialize};

@@ -18,8 +18,8 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::Steering;
-use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
+use caelumora_domain::operation::{Invokers, OperationDescription};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::plan::{Plan, PlanId, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -92,8 +92,11 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                         ["description"],
                     ))),
                 ]),
+                summary: Some("Adopts a plan of steps for the agent's turn.".to_string()),
                 presentation: PLAN_PRESENTATION,
                 accesses: Accesses::Declared(vec![Access::write("turn://plan")]),
+                // The course of the model's own turn.
+                invokers: Invokers::Model,
                 ..OperationDescription::new(OperationName::of_tool_name(CREATE_PLAN_TOOL_NAME))
             },
             &values,

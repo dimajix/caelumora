@@ -57,7 +57,7 @@ impl PublishFileTool {
         Ok(Self {
             description: tool(
                 prompts,
-                PUBLISH_FILE,
+                (PUBLISH_FILE, "Publishes a file of the workspace for the channel to download."),
                 parameters,
                 false,
                 FILE_PUBLISH_PRESENTATION,

@@ -37,6 +37,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 NAMESPACE,
                 AGENT_MEMORY_KIND,
                 OperationDescription {
+                    summary: Some("Keeps something in the agent's memory.".to_string()),
                     parameters: Parameters::new([Parameter::required("text")]),
                     visibility: ToolVisibility::HIDDEN,
                     presentation: NOTE_PRESENTATION,
@@ -52,6 +53,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 NAMESPACE,
                 AGENT_MEMORY_KIND,
                 OperationDescription {
+                    summary: Some("Rewrites an entry of the agent's memory.".to_string()),
                     parameters: Parameters::new([
                         Parameter::required("id").taking(ValueSchema::number()),
                         Parameter::required("text"),
@@ -72,6 +74,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 NAMESPACE,
                 AGENT_MEMORY_KIND,
                 OperationDescription {
+                    summary: Some("Forgets an entry of the agent's memory.".to_string()),
                     parameters: Parameters::new([
                         Parameter::required("id").taking(ValueSchema::number())
                     ]),
@@ -89,6 +92,9 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 NAMESPACE,
                 AGENT_MEMORY_KIND,
                 OperationDescription {
+                    summary: Some(
+                        "Changes how sensitive an entry of the agent's memory is.".to_string(),
+                    ),
                     parameters: reclassify_parameters(prompts)?,
                     requires_approval: true,
                     visibility: ToolVisibility::HIDDEN,

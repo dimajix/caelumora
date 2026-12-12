@@ -53,6 +53,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             NAMESPACE,
             ECHO_KIND,
             OperationDescription {
+                summary: Some("Gives back the message it is given.".to_string()),
                 parameters: Parameters::new([Parameter::required("message")]),
                 accesses: Accesses::Declared(Vec::new()),
                 ..OperationDescription::new(OperationName::of_tool_name(ECHO_TOOL_NAME))

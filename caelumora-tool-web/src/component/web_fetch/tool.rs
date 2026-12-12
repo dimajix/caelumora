@@ -77,6 +77,7 @@ impl FetchPageTool {
         keep_whole_above: Option<KeepWholeAbove>,
     ) -> Result<Self, PromptError> {
         let tool = OperationDescription {
+            summary: Some("Fetches a page of the web by its URL.".to_string()),
             parameters: Parameters::new(
                 [Parameter::required("url")].into_iter().chain(page_parameters()),
             ),

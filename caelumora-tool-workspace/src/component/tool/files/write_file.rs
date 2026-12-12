@@ -48,7 +48,7 @@ impl WriteFileTool {
         Ok(Self {
             description: tool(
                 prompts,
-                WRITE_FILE,
+                (WRITE_FILE, "Writes a file of the workspace."),
                 parameters,
                 requires_approval,
                 FILE_WRITE_PRESENTATION,

@@ -52,7 +52,7 @@ impl ListFilesTool {
         Ok(Self {
             description: tool(
                 prompts,
-                LIST_FILES,
+                (LIST_FILES, "Lists the files of a directory of the workspace."),
                 parameters,
                 requires_approval,
                 FILE_LIST_PRESENTATION,

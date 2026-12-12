@@ -74,6 +74,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             NAMESPACE,
             CALCULATOR_KIND,
             OperationDescription {
+                summary: Some("Works out an arithmetic expression.".to_string()),
                 parameters: Parameters::new([Parameter::required("expression")]),
                 accesses: Accesses::Declared(Vec::new()),
                 ..OperationDescription::new(OperationName::of_tool_name(CALCULATE_TOOL_NAME))

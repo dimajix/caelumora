@@ -93,7 +93,7 @@ pub(super) fn tools(
     let run_command = RunCommandTool {
         description: tool(
             prompts,
-            RUN_COMMAND,
+            (RUN_COMMAND, "Runs a shell command in the session's workspace."),
             Parameters::new([
                 Parameter::required("command").taking(ValueSchema::shell()),
                 Parameter::optional("wait_secs").taking(ValueSchema::number()),
@@ -108,7 +108,7 @@ pub(super) fn tools(
     let command_output = CommandOutputTool {
         description: tool(
             prompts,
-            COMMAND_OUTPUT,
+            (COMMAND_OUTPUT, "Reads the output of a command running in the workspace."),
             Parameters::new([
                 Parameter::required("id"),
                 Parameter::optional("offset").taking(ValueSchema::number()),
@@ -124,7 +124,7 @@ pub(super) fn tools(
     let kill_command = KillCommandTool {
         description: tool(
             prompts,
-            KILL_COMMAND,
+            (KILL_COMMAND, "Ends a command running in the workspace."),
             Parameters::new([Parameter::required("id")]),
             false,
             SHELL_PRESENTATION,

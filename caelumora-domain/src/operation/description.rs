@@ -2,7 +2,7 @@
 //! command alike - its name and short forms, its texts for a person and for a model, what it takes,
 //! and how its calls are approved, shown and classified.
 
-use super::Parameters;
+use super::{Invokers, Parameters};
 use crate::confidentiality::Classification;
 use crate::tool::{Accesses, ToolPresentation, ToolVisibility};
 use crate::value::operation_name::OperationName;
@@ -61,12 +61,15 @@ pub struct OperationDescription {
     /// channel. `false` unless named; meaningless for a command the session runs.
     #[serde(default)]
     pub owners_only: bool,
+    /// Who may invoke it (`Invokers`): anyone unless named - the model alone, a person alone.
+    #[serde(default, skip_serializing_if = "Invokers::is_anyone")]
+    pub invokers: Invokers,
 }
 
 impl OperationDescription {
     /// The operation `name`, which says nothing yet and takes nothing: no short forms, no texts,
     /// no parameters, asking nobody, shown, classified as its channel, presented and accessing as
-    /// by default, for everyone - each to be set where it differs
+    /// by default, for everyone and invoked by anyone - each to be set where it differs
     /// (`OperationDescription { summary, ..OperationDescription::new(name) }`).
     pub fn new(name: OperationName) -> Self {
         Self {
@@ -81,6 +84,7 @@ impl OperationDescription {
             presentation: ToolPresentation::DEFAULT,
             accesses: Accesses::Unknown,
             owners_only: false,
+            invokers: Invokers::Anyone,
         }
     }
 

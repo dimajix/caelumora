@@ -77,6 +77,10 @@ impl GenerateImageTool {
             "default": models.first().map(|model| model.name()),
         });
         let tool = OperationDescription {
+            summary: Some(
+                "Generates an image from a prompt with one of the agent's image models."
+                    .to_string(),
+            ),
             parameters: Parameters::new([
                 Parameter::required("prompt"),
                 Parameter::optional("model"),

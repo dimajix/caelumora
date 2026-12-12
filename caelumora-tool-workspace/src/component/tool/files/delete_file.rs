@@ -40,7 +40,7 @@ impl DeleteFileTool {
         Ok(Self {
             description: tool(
                 prompts,
-                DELETE_FILE,
+                (DELETE_FILE, "Deletes a file of the workspace."),
                 parameters,
                 requires_approval,
                 ToolPresentation::DEFAULT,
