@@ -60,6 +60,7 @@ use caelumora_domain::group::GroupId;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::query::Query;
 use caelumora_domain::question::{Addressee, GivenAnswers, Questions};
@@ -73,7 +74,7 @@ use caelumora_domain::snapshot::PersonalitySnapshot;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::template::{ScopeTemplate, SessionTemplateId, WorkspaceTemplate};
 use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{ToolDescription, ToolVisibility};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::command_name::CommandName;
@@ -1863,7 +1864,7 @@ impl Commands {
         let description = ToolDescription {
             description: "runs a command".to_string(),
             parameters: Parameters::new([Parameter::required("command")
-                .taking(ToolParameters::shell().described("The command line"))]),
+                .taking(ValueSchema::shell().described("The command line"))]),
             requires_approval: true,
             ..make_tool_description("run")
         };

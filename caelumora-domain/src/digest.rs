@@ -924,10 +924,11 @@ mod tests {
 
     #[test]
     fn the_tools_offered_are_told_apart_by_what_the_model_is_told() {
+        use crate::operation::ValueSchema;
         use crate::operation::{Parameter, Parameters};
-        use crate::tool::{ToolDescription, ToolParameters, ToolSet};
+        use crate::tool::{ToolDescription, ToolSet};
         let first = Parameter::required("a").described("x");
-        let second = Parameter::optional("b").taking(ToolParameters::number().described("y"));
+        let second = Parameter::optional("b").taking(ValueSchema::number().described("y"));
         let tool = |name: &str, description: &str| ToolDescription {
             description: description.to_string(),
             parameters: Parameters::new([first.clone(), second.clone()]),

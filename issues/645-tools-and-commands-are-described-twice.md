@@ -306,3 +306,9 @@ sends a command today, so nothing differs yet.
   are, read by a `serde(rename)`; whether they get names without spaces before step 3 offers the
   commands to a model is open; and whether a line may quote a word, so that `/subagent` names a
   personality of several words.
+- **2026-12-12** — The schema of a value is a `ValueSchema` (was `ToolParameters`, which since
+  the first commit of step 1 described one value alone, also of a command), in
+  `caelumora_domain::operation` with the language a string is written in (`ArgumentLanguage`) and
+  the reading of a JSON Schema (`operation/value.rs`); `tool` no longer holds them, and only
+  `tool` imports `operation`. A rename: no behaviour changes, no stored data breaks - the
+  serialized form is the same.

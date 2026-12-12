@@ -17,13 +17,12 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::Steering;
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::plan::{Plan, PlanId, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{
-    Access, Accesses, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
-};
+use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolPresentation, ToolVisibility};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -88,12 +87,10 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 description: String::new(),
                 parameters: Parameters::new([
                     Parameter::required("summary"),
-                    Parameter::required("steps").taking(ToolParameters::array(
-                        ToolParameters::object(
-                            [("description", ToolParameters::string())],
-                            ["description"],
-                        ),
-                    )),
+                    Parameter::required("steps").taking(ValueSchema::array(ValueSchema::object(
+                        [("description", ValueSchema::string())],
+                        ["description"],
+                    ))),
                 ]),
                 requires_approval: false,
                 visibility: ToolVisibility::SHOWN,

@@ -1096,7 +1096,7 @@ export interface Parameter {
   required: boolean;
   keyword?: string;
   kind?: ParameterKind;
-  /** Its value's type and description (`ToolParameters`). */
+  /** Its value's type and description (`ValueSchema`). */
   value: unknown;
 }
 

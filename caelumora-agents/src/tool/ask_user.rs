@@ -16,12 +16,13 @@ use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
     Addressee, GivenAnswers, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
 };
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -51,20 +52,20 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
         max_choices => MAX_CHOICES,
         max_header_chars => MAX_HEADER_CHARS,
     };
-    let choice = ToolParameters::object(
+    let choice = ValueSchema::object(
         vec![
-            ("label", ToolParameters::string()),
-            ("description", ToolParameters::string()),
-            ("recommended", ToolParameters::boolean()),
+            ("label", ValueSchema::string()),
+            ("description", ValueSchema::string()),
+            ("recommended", ValueSchema::boolean()),
         ],
         vec!["label"],
     );
-    let question = ToolParameters::object(
+    let question = ValueSchema::object(
         vec![
-            ("header", ToolParameters::string()),
-            ("question", ToolParameters::string()),
-            ("choices", ToolParameters::array(choice)),
-            ("multi_select", ToolParameters::boolean()),
+            ("header", ValueSchema::string()),
+            ("question", ValueSchema::string()),
+            ("choices", ValueSchema::array(choice)),
+            ("multi_select", ValueSchema::boolean()),
         ],
         vec!["header", "question"],
     );
@@ -77,9 +78,8 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 name: ASK_USER_TOOL_NAME.to_string(),
                 description: String::new(),
                 parameters: Parameters::new([
-                    Parameter::required("questions").taking(ToolParameters::array(question)),
-                    Parameter::required("ask")
-                        .taking(ToolParameters::array(ToolParameters::string())),
+                    Parameter::required("questions").taking(ValueSchema::array(question)),
+                    Parameter::required("ask").taking(ValueSchema::array(ValueSchema::string())),
                 ]),
                 requires_approval: false,
                 visibility: ToolVisibility::SHOWN,

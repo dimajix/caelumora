@@ -31,13 +31,12 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::tool::{
-    Access, Accesses, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
-};
+use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolPresentation, ToolVisibility};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -137,10 +136,10 @@ pub(crate) fn note_tools(
     };
     let text = Parameters::new([Parameter::required("text")]);
     let id_and_text = Parameters::new([
-        Parameter::required("id").taking(ToolParameters::number()),
+        Parameter::required("id").taking(ValueSchema::number()),
         Parameter::required("text"),
     ]);
-    let id = Parameters::new([Parameter::required("id").taking(ToolParameters::number())]);
+    let id = Parameters::new([Parameter::required("id").taking(ValueSchema::number())]);
     Ok(vec![
         Arc::new(WriteNoteTool { description: described(write, text, false)?, kind }),
         Arc::new(UpdateNoteTool { description: described(update, id_and_text, false)?, kind }),

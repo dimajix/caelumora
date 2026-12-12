@@ -17,10 +17,11 @@ use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
 };
 use caelumora_domain::approval::ToolMatcher;
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters};
+use caelumora_domain::tool::ToolDescription;
 use caelumora_domain::workspace::Workspace;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use serde::Deserialize;
@@ -94,8 +95,8 @@ pub(super) fn tools(
             prompts,
             RUN_COMMAND,
             Parameters::new([
-                Parameter::required("command").taking(ToolParameters::shell()),
-                Parameter::optional("wait_secs").taking(ToolParameters::number()),
+                Parameter::required("command").taking(ValueSchema::shell()),
+                Parameter::optional("wait_secs").taking(ValueSchema::number()),
             ]),
             params.requires_approval.required(false),
             SHELL_PRESENTATION,
@@ -110,8 +111,8 @@ pub(super) fn tools(
             COMMAND_OUTPUT,
             Parameters::new([
                 Parameter::required("id"),
-                Parameter::optional("offset").taking(ToolParameters::number()),
-                Parameter::optional("wait_secs").taking(ToolParameters::number()),
+                Parameter::optional("offset").taking(ValueSchema::number()),
+                Parameter::optional("wait_secs").taking(ValueSchema::number()),
             ]),
             false,
             SHELL_PRESENTATION,

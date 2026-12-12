@@ -16,10 +16,11 @@ use caelumora_agents::tool::{
     tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -56,7 +57,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     name: UPDATE_MEMORY_TOOL_NAME.to_string(),
                     description: String::new(),
                     parameters: Parameters::new([
-                        Parameter::required("id").taking(ToolParameters::number()),
+                        Parameter::required("id").taking(ValueSchema::number()),
                         Parameter::required("text"),
                     ]),
                     requires_approval: false,
@@ -77,7 +78,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     name: FORGET_TOOL_NAME.to_string(),
                     description: String::new(),
                     parameters: Parameters::new([
-                        Parameter::required("id").taking(ToolParameters::number())
+                        Parameter::required("id").taking(ValueSchema::number())
                     ]),
                     requires_approval: false,
                     visibility: ToolVisibility::HIDDEN,

@@ -8,12 +8,11 @@ use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, 
 use caelumora_agents::turn::Turn;
 use caelumora_api::image::{Image, ImageModelClient, ImageRequest};
 use caelumora_domain::content;
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{
-    ToolContent, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
-};
+use caelumora_domain::tool::{ToolContent, ToolDescription, ToolPresentation, ToolVisibility};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -82,9 +81,9 @@ impl GenerateImageTool {
                 Parameter::required("prompt"),
                 Parameter::optional("model"),
                 Parameter::optional("negative_prompt"),
-                Parameter::optional("width").taking(ToolParameters::number()),
-                Parameter::optional("height").taking(ToolParameters::number()),
-                Parameter::optional("seed").taking(ToolParameters::number()),
+                Parameter::optional("width").taking(ValueSchema::number()),
+                Parameter::optional("height").taking(ValueSchema::number()),
+                Parameter::optional("seed").taking(ValueSchema::number()),
             ]),
             requires_approval,
             visibility: ToolVisibility::SHOWN,

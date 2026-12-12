@@ -9,12 +9,13 @@ use async_trait::async_trait;
 use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::Secrets;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::tool::{ToolDescription, ToolPresentation, ToolVisibility};
 use reqwest::Client as HttpClient;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -68,7 +69,7 @@ impl SearchWebTool {
             description: String::new(),
             parameters: Parameters::new([
                 Parameter::required("query"),
-                Parameter::optional("max_results").taking(ToolParameters::number()),
+                Parameter::optional("max_results").taking(ValueSchema::number()),
             ]),
             requires_approval,
             visibility: ToolVisibility::SHOWN,

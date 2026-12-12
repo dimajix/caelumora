@@ -21,7 +21,7 @@ server - is a `DiscoveredTools` over its `ToolSource`, which plugs in how they a
 made, while the set keeps them for a time and decides what is offered when discovering fails ([MCP
 servers](#mcp-servers)); one whose offer depends on its tools holds each with what it is offered by,
 never choosing among them by their names. A parameter written in a language - a bash command line,
-`ToolParameters::shell` - says so; the model is not told of it, but the default `matcher` derives
+`ValueSchema::shell` - says so; the model is not told of it, but the default `matcher` derives
 from it a rule on the words a command begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)).
 A tool that knows more of what makes two calls alike says better than the default.
 
@@ -62,7 +62,7 @@ Approval and classification are decided per tool by its provider, not by the per
 What a tool, its parameters and its tool set say to the model are texts of the prompt catalogue
 (issue 57, see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), kept apart from the tool's
 schema. The code builds the schema - the parameters in their order, which are required, the type of
-each value (`Parameters`, `Parameter::required`, `taking(ToolParameters::number())`) -, offered to
+each value (`Parameters`, `Parameter::required`, `taking(ValueSchema::number())`) -, offered to
 the model as one object (`Parameters::schema`), and `tool::described` gives the tool and each of its
 parameters the text of its path among the tools of its component kind, in the namespace of the
 agents or of the library that brings it (`<namespace>.tools.<kind>`): `notes.write_note` is the
@@ -395,7 +395,7 @@ one), and its credential resolved for the URL of each request.
     own, `body`, so that no field of a body collides with a parameter. They keep the order of the
     operation's parameters, the body last - where an MCP tool's input as a whole is read by
     `Parameters::from_json_schema`, in the order of the names. Each schema is read as the values of
-    an MCP tool's are (`ToolParameters::from_json_schema`), references into the whole document. A
+    an MCP tool's are (`ValueSchema::from_json_schema`), references into the whole document. A
     value of the path that is empty, `.` or `..` is refused: it would make the call reach another
     path than its operation's.
 *   **Results.** A call is one request; an interrupted call drops it. JSON is given as JSON, text as

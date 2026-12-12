@@ -22,11 +22,12 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{calls_in_words, KnowledgeRef, KnowledgeSource};
 use caelumora_domain::history::{HistoryEntry, HistoryField};
 use caelumora_domain::message::Message;
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::query::Filter;
 use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::{ToolDescription, ToolVisibility};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -63,7 +64,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 description: String::new(),
                 parameters: Parameters::new([
                     Parameter::required("channel"),
-                    Parameter::optional("last").taking(ToolParameters::number()),
+                    Parameter::optional("last").taking(ValueSchema::number()),
                     Parameter::optional("query"),
                 ]),
                 requires_approval: false,

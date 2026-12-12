@@ -49,9 +49,10 @@ use caelumora_api::model::{unlabelled_message, ModelError, ModelResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::message::{CallMeasures, Message, MessageEvent, MessageId, MessageRole};
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::text::shortened;
-use caelumora_domain::tool::{ToolCall, ToolDescription, ToolParameters};
+use caelumora_domain::tool::{ToolCall, ToolDescription};
 use caelumora_kernel::backend::Backends;
 use caelumora_model::LanguageModelBackend;
 use dashmap::DashMap;
@@ -173,27 +174,25 @@ impl OllamaFunctionParameters {
     }
 }
 
-impl From<ToolParameters> for OllamaFunctionParameters {
-    fn from(value: ToolParameters) -> Self {
+impl From<ValueSchema> for OllamaFunctionParameters {
+    fn from(value: ValueSchema) -> Self {
         match value {
-            ToolParameters::Object { properties, required } => OllamaFunctionParameters::Object {
+            ValueSchema::Object { properties, required } => OllamaFunctionParameters::Object {
                 properties: properties
                     .into_iter()
                     .map(|(k, v)| (k, OllamaFunctionParameters::from(v)))
                     .collect(),
                 required,
             },
-            ToolParameters::String { description, .. } => {
+            ValueSchema::String { description, .. } => {
                 OllamaFunctionParameters::String { description }
             }
-            ToolParameters::Number { description } => {
-                OllamaFunctionParameters::Number { description }
-            }
-            ToolParameters::Array { items, description } => OllamaFunctionParameters::Array {
+            ValueSchema::Number { description } => OllamaFunctionParameters::Number { description },
+            ValueSchema::Array { items, description } => OllamaFunctionParameters::Array {
                 items: Box::new(OllamaFunctionParameters::from(*items)),
                 description,
             },
-            ToolParameters::Boolean { description } => {
+            ValueSchema::Boolean { description } => {
                 OllamaFunctionParameters::Boolean { description }
             }
         }

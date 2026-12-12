@@ -4,8 +4,8 @@
 use super::result::result_text;
 use super::{ToolError, ToolResult};
 use caelumora_domain::operation::Parameter;
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
-use caelumora_domain::tool::ToolParameters;
 use serde_json::{json, Value};
 use tracing::error;
 
@@ -63,7 +63,7 @@ impl TextPage {
 
 /// The parameters of a tool that reads a page of a text, which its own texts describe.
 pub fn page_parameters() -> [Parameter; 3] {
-    let number = |name| Parameter::optional(name).taking(ToolParameters::number());
+    let number = |name| Parameter::optional(name).taking(ValueSchema::number());
     [number("start_line"), number("start_offset"), number("line_count")]
 }
 

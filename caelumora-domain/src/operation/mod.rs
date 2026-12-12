@@ -5,10 +5,13 @@
 //! is typed by a person as a line, its parameters in their order, a keyword before one that has it
 //! (`Parameters::usage`), and read by them into the object a model would give
 //! (`Parameters::read_line`), or refused with why (`LineError`). What a parameter's value is - its
-//! type and description, nested values included - is a `ToolParameters`; what a frontend may
-//! complete it from is its `ParameterKind`.
+//! type and description, nested values included - is a `ValueSchema` (`value`); what a frontend
+//! may complete it from is its `ParameterKind`.
 
-use crate::tool::{ArgumentLanguage, ToolParameters};
+mod value;
+
+pub use value::{ArgumentLanguage, ValueSchema};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
@@ -26,16 +29,15 @@ impl Parameters {
     }
 
     /// The parameters of the object a JSON Schema describes - as MCP and OpenAPI write a tool's
-    /// input -, read as `ToolParameters::from_json_schema` reads a value, its references resolved
+    /// input -, read as `ValueSchema::from_json_schema` reads a value, its references resolved
     /// in `document`: each property of the object, in the order of its name, required where the
     /// object says so. A schema of anything but an object takes none, since what a model gives a
     /// call is an object; a name the object's `required` lists without a property of its is left
     /// out, since a model is offered the parameters alone (`schema`).
     pub fn from_json_schema(schema: &Value, document: &Value) -> Self {
-        match ToolParameters::from_json_schema(schema, document) {
-            ToolParameters::Object { properties, required } => {
-                let mut properties: Vec<(String, ToolParameters)> =
-                    properties.into_iter().collect();
+        match ValueSchema::from_json_schema(schema, document) {
+            ValueSchema::Object { properties, required } => {
+                let mut properties: Vec<(String, ValueSchema)> = properties.into_iter().collect();
                 properties.sort_by(|(l, _), (r, _)| l.cmp(r));
                 Self::new(properties.into_iter().map(|(name, value)| Parameter {
                     required: required.contains(&name),
@@ -66,14 +68,14 @@ impl Parameters {
 
     /// Them as the one object a model is offered and gives a call: each a property of it, by its
     /// name, required where it is.
-    pub fn schema(&self) -> ToolParameters {
+    pub fn schema(&self) -> ValueSchema {
         let properties = self.0.iter().map(|p| (p.name.clone(), p.value.clone()));
         let required = self.0.iter().filter(|p| p.required).map(|p| p.name.clone());
-        ToolParameters::object(properties, required.collect::<Vec<_>>())
+        ValueSchema::object(properties, required.collect::<Vec<_>>())
     }
 
     /// Describes every parameter not described yet, and what it holds, by what `text` answers for
-    /// its path: `<path>.<name>` for a parameter, below it as `ToolParameters::describe` describes
+    /// its path: `<path>.<name>` for a parameter, below it as `ValueSchema::describe` describes
     /// a value - `ask_user.questions.choices.label`. One described already keeps its description:
     /// a text that several tools share.
     ///
@@ -93,7 +95,7 @@ impl Parameters {
     /// The language the parameter `name` is written in, if it is a string written in one.
     pub fn language_of(&self, name: &str) -> Option<ArgumentLanguage> {
         match &self.0.iter().find(|parameter| parameter.name == name)?.value {
-            ToolParameters::String { language, .. } => *language,
+            ValueSchema::String { language, .. } => *language,
             _ => None,
         }
     }
@@ -209,7 +211,7 @@ pub struct Parameter {
     pub kind: ParameterKind,
     /// What its value is - its type and description -, as a model is told it: a string unless
     /// `taking` says otherwise.
-    pub value: ToolParameters,
+    pub value: ValueSchema,
 }
 
 impl Parameter {
@@ -220,7 +222,7 @@ impl Parameter {
             required: true,
             keyword: None,
             kind: ParameterKind::Text,
-            value: ToolParameters::string(),
+            value: ValueSchema::string(),
         }
     }
 
@@ -240,11 +242,11 @@ impl Parameter {
     }
 
     /// The parameter, its value what `value` says: its type and description.
-    pub fn taking(self, value: ToolParameters) -> Self {
+    pub fn taking(self, value: ValueSchema) -> Self {
         Self { value, ..self }
     }
 
-    /// The parameter, described by `text` (`ToolParameters::described`).
+    /// The parameter, described by `text` (`ValueSchema::described`).
     pub fn described(self, text: impl Into<String>) -> Self {
         Self { value: self.value.described(text), ..self }
     }
@@ -262,16 +264,16 @@ impl Parameter {
             expected,
         };
         match self.value {
-            ToolParameters::String { .. } => Ok(Value::String(text.to_string())),
-            ToolParameters::Number { .. } => serde_json::from_str::<Number>(text)
+            ValueSchema::String { .. } => Ok(Value::String(text.to_string())),
+            ValueSchema::Number { .. } => serde_json::from_str::<Number>(text)
                 .map(Value::Number)
                 .map_err(|_| mistyped("number")),
-            ToolParameters::Boolean { .. } => match text {
+            ValueSchema::Boolean { .. } => match text {
                 "true" => Ok(Value::Bool(true)),
                 "false" => Ok(Value::Bool(false)),
                 _ => Err(mistyped("boolean")),
             },
-            ToolParameters::Array { .. } | ToolParameters::Object { .. } => {
+            ValueSchema::Array { .. } | ValueSchema::Object { .. } => {
                 Err(LineError::NotInALine(self.name.clone()))
             }
         }
@@ -367,7 +369,7 @@ mod tests {
     fn a_model_is_offered_the_parameters_as_one_object() {
         let parameters = Parameters::new([
             Parameter::required("path").described("Where"),
-            Parameter::optional("all").taking(ToolParameters::boolean()),
+            Parameter::optional("all").taking(ValueSchema::boolean()),
         ]);
         let schema = serde_json::to_value(parameters.schema()).unwrap();
         assert_eq!(
@@ -467,8 +469,8 @@ mod tests {
     #[test]
     fn a_value_is_read_as_its_parameter_takes_it() {
         let parameters = Parameters::new([
-            Parameter::required("count").taking(ToolParameters::number()),
-            Parameter::optional("all").taking(ToolParameters::boolean()),
+            Parameter::required("count").taking(ValueSchema::number()),
+            Parameter::optional("all").taking(ValueSchema::boolean()),
         ]);
         assert_eq!(parameters.read_line("3 true").unwrap(), json!({ "count": 3, "all": true }));
         assert_eq!(parameters.read_line("2.5").unwrap(), json!({ "count": 2.5 }));
@@ -481,7 +483,7 @@ mod tests {
             "'yes' is no boolean, which <all> takes"
         );
         let listed = Parameters::new([
-            Parameter::required("ask").taking(ToolParameters::array(ToolParameters::string()))
+            Parameter::required("ask").taking(ValueSchema::array(ValueSchema::string()))
         ]);
         assert_eq!(
             listed.read_line("alice").unwrap_err(),
@@ -512,7 +514,7 @@ mod tests {
         let mut parameters = Parameters::new([
             Parameter::required("text"),
             Parameter::optional("ask")
-                .taking(ToolParameters::array(ToolParameters::string()))
+                .taking(ValueSchema::array(ValueSchema::string()))
                 .described("Whom"),
         ]);
         parameters.describe("ask_user", &mut |path| Ok::<_, ()>(format!("<{path}>"))).unwrap();

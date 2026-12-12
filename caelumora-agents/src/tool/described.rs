@@ -3,9 +3,10 @@
 //! every tool that reclassifies shares (`reclassify_parameters`).
 
 use crate::prompt::NAMESPACE;
+use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::{ToolDescription, ToolParameters};
+use caelumora_domain::tool::ToolDescription;
 use serde::Serialize;
 
 /// The text `key` of `prompts` about the tools the component kind `kind`
@@ -56,11 +57,11 @@ pub fn described(
 pub fn reclassify_parameters(prompts: &PromptTexts) -> Result<Parameters, PromptError> {
     let shared = |key| tool_text(prompts, NAMESPACE, "reclassify", key, ());
     Ok(Parameters::new([
-        Parameter::required("id").taking(ToolParameters::number()),
+        Parameter::required("id").taking(ValueSchema::number()),
         Parameter::required("level").described(shared("level")?),
         Parameter::optional("compartments")
-            .taking(ToolParameters::array(
-                ToolParameters::string().described(shared("compartments.item")?),
+            .taking(ValueSchema::array(
+                ValueSchema::string().described(shared("compartments.item")?),
             ))
             .described(shared("compartments")?),
     ]))

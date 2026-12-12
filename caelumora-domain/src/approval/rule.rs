@@ -4,8 +4,9 @@
 
 use super::shell;
 use crate::channel::ChannelId;
+use crate::operation::ArgumentLanguage;
 use crate::session::SessionId;
-use crate::tool::{ArgumentLanguage, ToolCall, ToolDescription};
+use crate::tool::{ToolCall, ToolDescription};
 use chrono::{DateTime, Utc};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -463,9 +464,9 @@ impl ApprovalRule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operation::ValueSchema;
     use crate::operation::{Parameter, Parameters};
     use crate::tool::testing::{make_tool_call, make_tool_description};
-    use crate::tool::ToolParameters;
     use chrono::Duration;
     use serde_json::json;
 
@@ -856,7 +857,7 @@ mod tests {
     #[test]
     fn a_command_line_proposes_the_rule_for_the_commands_beginning_as_it_begins() {
         let parameters = Parameters::new([
-            Parameter::required("command").taking(ToolParameters::shell().described("a line")),
+            Parameter::required("command").taking(ValueSchema::shell().described("a line")),
             Parameter::optional("cwd").described("where"),
         ]);
         let running =
