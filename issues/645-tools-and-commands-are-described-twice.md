@@ -351,3 +351,16 @@ sends a command today, so nothing differs yet.
   `instructions` now, its name words); approval rules on a tool of an MCP or OpenAPI server
   (`ToolMatcher::tool`, which names it as the model was offered it), which no longer match; calls
   of such tools in histories and transcripts keep the old name.
+- **2026-12-12** — Step 2 planned
+  ([work/2026-12-12-645-step2-plan.md](../work/2026-12-12-645-step2-plan.md)) and, the maintainer
+  being away, decided by its recommendations, to be reviewed with the whole work: `Tool` stays the
+  name of the agent host's kind of operation, and takes `AgentCommand` and what an activity
+  carries out; a call is given one `Invocation` (its arguments, answers and `Invoker`: the model,
+  a person, the agent itself); `invokers` declared at the operation; the twins become one
+  operation each (`load skill` with the short form `/skill`, …); a person's request begins a turn
+  of its own holding one call, run by the `ToolExecutor` as a model's call is, recorded by the
+  agent, its result classified and withheld; the command turn and the agents' command events go;
+  `InvokeOperation` replaces `ShowAgentCommand` and `ExecuteAgentCommand`; the approval rules
+  with the invoker's agreement become the policy of calls (`CallPolicy`), `owners_only` goes;
+  external agents follow in a commit of their own. 642's open question (To decide in step 2):
+  yes, invoking is decided by taking part in the channel, asked as the acting participant.
