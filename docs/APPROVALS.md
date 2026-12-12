@@ -14,7 +14,10 @@ by its decision (`InquiryDecided`), or, its agent no longer waiting (`InquiryWit
 it (`InquiryClosed`) -; questions the agent that asked, by the first answer that counts, closing
 them as they are answered or declined (`InquiryClosed`). Only for an approval someone decides
 between the agent and the people. The turn is the record of every inquiry
-(`TurnState::pending_inquiries`).
+(`TurnState::pending_inquiries`). An inquiry names who caused its call (`Asked::initiator_id`), the
+initiator of the turn that made it: where another than its agent did (`Asked::on_request_of`), both
+frontends show on whose request the call was made, so that whoever approves sees on whose request
+the agent acts.
 
 ## Approvals
 

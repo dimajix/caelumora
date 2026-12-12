@@ -274,7 +274,7 @@ pub struct ChannelParticipantSnapshot {
     /// no tokens (an external agent, a user), before its first call, and if
     /// the agent's state could not be read.
     pub usage: Option<TokenUsage>,
-    /// The asks an agent participant's turn waits for (issues 165, 172, 648), for a viewer who
+    /// The inquiries an agent participant's turn waits for (issues 165, 172, 648), for a viewer who
     /// takes part in the channel as a user and reads all of it - sensitive questions only if they
     /// are asked - with `Detail::INQUIRIES`.
     pub pending_inquiries: Vec<Inquiry>,

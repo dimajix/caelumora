@@ -89,7 +89,7 @@ import {PurposeDialog} from './PurposeDialog';
 import {AddParticipantDialog} from './AddParticipantDialog';
 import {ApprovalRuleOffer} from './ApprovalRuleOffer';
 import {QuestionCard} from './QuestionCard';
-import {approvalsAmong, questionsAmong} from '../inquiries';
+import {approvalsAmong, questionsAmong, requesterOf} from '../inquiries';
 import {approveEverything, approvingEverything, initialChoice, ruleOf, type RuleChoice} from '../approvalRules';
 import {APPROVER_NAME, actorKey, actorPath, agentIdOf, isApprover, sameActor, userActor, userIdOf} from '../actor';
 import {openEventStream} from '../stream';
@@ -180,7 +180,8 @@ function withCall(usage: TokenUsage | undefined, message: Message): TokenUsage |
 
 /**
  * Whose name an actor has in `channel` - a participant's, or one's that left
- * (issue 164) - to name whose turn was given up (issue 258).
+ * (issue 164) - to name who sent what is shown, whose turn was given up (issue
+ * 258), and on whose request a call that waits was made (issue 648).
  */
 function nameIn(channel: ChannelResponse | null): (actor: ActorId) => string | undefined {
   return actor => isApprover(actor)
@@ -1006,6 +1007,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
               waiting={asked}
               asked={askedOf(asked).some(id => sameActor(id, me))}
               askedNames={askedOf(asked).flatMap(id => participants.find(m => sameActor(m.id, id))?.name ?? [])}
+              requester={requesterOf(asked, nameIn(channel))}
               answered={answeredQuestions.includes(asked.id)}
               onAnswer={responses => answerQuestions(asked, responses)}
             />
@@ -1027,57 +1029,61 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
               </button>
             )}
           </h4>
-          {approvals.map(approval => (
-            <div key={approval.id} className="bg-white dark:bg-gray-800 rounded-lg border border-yellow-200 dark:border-yellow-900/50 shadow-xs p-4">
-              <div className="flex items-center justify-between mb-2">
-                 <div className="text-xs font-mono font-bold text-gray-500">{approval.tool_call.function_name}</div>
-                 <div className="text-[11px] text-gray-400">ID: {approval.id}</div>
+          {approvals.map(approval => {
+            const requester = requesterOf(approval, nameIn(channel));
+            return (
+              <div key={approval.id} className="bg-white dark:bg-gray-800 rounded-lg border border-yellow-200 dark:border-yellow-900/50 shadow-xs p-4">
+                <div className="flex items-center justify-between mb-2">
+                   <div className="text-xs font-mono font-bold text-gray-500">{approval.tool_call.function_name}</div>
+                   <div className="text-[11px] text-gray-400">ID: {approval.id}</div>
+                </div>
+                {requester && <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">On request of {requester}</p>}
+                {approval.tool_call.description && (
+                  <p className="text-sm whitespace-pre-wrap mb-2">{approval.tool_call.description}</p>
+                )}
+                <pre className="text-xs font-mono bg-gray-50 dark:bg-gray-900 p-2 rounded-sm mb-4 overflow-x-auto">
+                  {formatArguments(approval.tool_call.arguments)}
+                </pre>
+                {approval.explicit && (
+                  <p className="text-xs text-yellow-800 dark:text-yellow-200 mb-3 flex items-center gap-1">
+                    <ShieldAlert size={12} />
+                    A rule of the system, this session or this channel asks for this call to be decided by a person, each time.
+                  </p>
+                )}
+                {answeredApprovals.includes(approval.id) ? (
+                  <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
+                    {answeredByRule[approval.id] ? 'Answered by your rule' : 'Answered'} - waiting for the decision.
+                  </p>
+                ) : !mayApprove(approval) ? (
+                  <p className="text-sm text-gray-500 dark:text-gray-400 text-center">Waiting for whoever is responsible for the agent.</p>
+                ) : (
+                <>
+                {!approval.explicit && approval.suggested && (
+                  <ApprovalRuleOffer
+                    choice={ruleChoices[approval.id] ?? null}
+                    initial={initialChoice(approval.suggested)}
+                    onChange={(choice) => setRuleChoices(prev => ({...prev, [approval.id]: choice}))}
+                  />
+                )}
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleApproval(approval, true)}
+                    className="flex-1 bg-green-600 hover:bg-green-700 text-white text-sm py-2 rounded-md transition-colors"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    onClick={() => handleApproval(approval, false)}
+                    className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm py-2 rounded-md transition-colors"
+                  >
+                    Deny
+                  </button>
+                </div>
+                </>
+                )}
               </div>
-              {approval.tool_call.description && (
-                <p className="text-sm whitespace-pre-wrap mb-2">{approval.tool_call.description}</p>
-              )}
-              <pre className="text-xs font-mono bg-gray-50 dark:bg-gray-900 p-2 rounded-sm mb-4 overflow-x-auto">
-                {formatArguments(approval.tool_call.arguments)}
-              </pre>
-              {approval.explicit && (
-                <p className="text-xs text-yellow-800 dark:text-yellow-200 mb-3 flex items-center gap-1">
-                  <ShieldAlert size={12} />
-                  A rule of the system, this session or this channel asks for this call to be decided by a person, each time.
-                </p>
-              )}
-              {answeredApprovals.includes(approval.id) ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
-                  {answeredByRule[approval.id] ? 'Answered by your rule' : 'Answered'} - waiting for the decision.
-                </p>
-              ) : !mayApprove(approval) ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400 text-center">Waiting for whoever is responsible for the agent.</p>
-              ) : (
-              <>
-              {!approval.explicit && approval.suggested && (
-                <ApprovalRuleOffer
-                  choice={ruleChoices[approval.id] ?? null}
-                  initial={initialChoice(approval.suggested)}
-                  onChange={(choice) => setRuleChoices(prev => ({...prev, [approval.id]: choice}))}
-                />
-              )}
-              <div className="flex gap-2">
-                <button
-                  onClick={() => handleApproval(approval, true)}
-                  className="flex-1 bg-green-600 hover:bg-green-700 text-white text-sm py-2 rounded-md transition-colors"
-                >
-                  Approve
-                </button>
-                <button
-                  onClick={() => handleApproval(approval, false)}
-                  className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm py-2 rounded-md transition-colors"
-                >
-                  Deny
-                </button>
-              </div>
-              </>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </>

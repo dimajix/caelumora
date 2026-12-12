@@ -570,12 +570,14 @@ mod tests {
     use crate::testing::StandIn;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::Approval;
+    use caelumora_domain::channel::ChannelId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::history::Audience;
+    use caelumora_domain::inquiry::testing::make_asked_approval;
     use caelumora_domain::inquiry::{Asked, Inquiry};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
+    use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::ToolCall;
     use caelumora_domain::turn::GivenUpReason;
@@ -1785,13 +1787,12 @@ mod tests {
                     agents[0],
                     ActorEvent::InquiryPut {
                         inquiry: Inquiry::Approval(Asked {
-                            id: Default::default(),
-                            session_id: Default::default(),
-                            channel_id: Default::default(),
-                            thread_id: Default::default(),
-                            agent_id: AgentId::new(),
                             tool_call: call.clone(),
-                            asks: Approval::default(),
+                            ..make_asked_approval(
+                                SessionId::default(),
+                                ChannelId::default(),
+                                AgentId::new(),
+                            )
                         }),
                         to: None,
                     },

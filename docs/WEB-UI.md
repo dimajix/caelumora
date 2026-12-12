@@ -469,7 +469,9 @@ A channel that does not run, its components unreadable, says so and why above th
     the whole of them declined; a question's text keeps its line breaks, so that a command of
     several lines reads as written. Sensitive questions mask the input and say that the answers go
     to the tool alone; the others that they go to the agent, and that writing a message instead
-    declines them.
+    declines them. Its card and an approval's say on whose request the call was made, where another
+    than its agent caused it (`requesterOf`, issue 648): by the name the channel gives them - also
+    one who left -, else the system, else someone unknown; the terminal names them alike.
 *   **Brave mode** adds a rule that allows every tool call in the session for an hour; while a rule
     of this user's allows everything in the channel, a bar says so, until when, and stops it.
 *   **Stop.** The stop button of the line ends the current turn of every agent, that of a thread's

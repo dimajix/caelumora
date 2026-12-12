@@ -214,7 +214,7 @@ impl Channels {
         };
         for followed in &self.followed {
             if self.talked_in != Some(followed.channel_id()) {
-                printed.extend(Printed::elsewhere(&followed.name(), followed.waiting()));
+                printed.extend(Printed::elsewhere(&followed.name(), followed.waiting().await));
             }
         }
         if self.followed.len() > 1 {
@@ -262,7 +262,7 @@ impl Channels {
             printed.push(Printed::Notice(format!(
                 "You take part in channel {name} now: type '/switch {name}' to talk there"
             )));
-            printed.extend(Printed::elsewhere(&name, followed.waiting()));
+            printed.extend(Printed::elsewhere(&name, followed.waiting().await));
         }
         printed
     }

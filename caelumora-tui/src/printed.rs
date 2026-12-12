@@ -48,13 +48,22 @@ pub(crate) enum Printed {
         result: Box<ToolCallResult>,
     },
     /// An approval requested, with how to answer it.
-    Approval(Box<Asked<Approval>>),
+    Approval {
+        /// The approval.
+        approval: Box<Asked<Approval>>,
+        /// The name of whom its call was made on request of (`Asked::on_request_of`), if not of
+        /// its agent's own accord.
+        requester: Option<String>,
+    },
     /// Questions a tool asks, with how to answer them if they are put to the user.
     Questions {
         /// The questions.
         asked: Box<Asked<Questions>>,
         /// Whether they are put to the user.
         put_to_user: bool,
+        /// The name of whom their call was made on request of (`Asked::on_request_of`), if not
+        /// of its agent's own accord.
+        requester: Option<String>,
     },
     /// What the terminal tells of itself and of the channels it follows: which one it talks in,
     /// that one is followed no more, that an approval ended.

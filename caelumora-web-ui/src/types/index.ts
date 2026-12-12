@@ -1379,7 +1379,10 @@ export type Inquiry = {approval: Asked<Approval>} | {questions: Asked<Questions>
  */
 export type InquiryReply = {approval: {approved: boolean}} | {responses: QuestionResponse[]} | 'declined';
 
-/** A call put to people: where and by whom it was made, the call, and beside them what `K` asks. */
+/**
+ * A call put to people: where and by whom it was made, on whose request, the call, and beside them
+ * what `K` asks.
+ */
 export type Asked<K> = K & {
   id: string;
   session_id: string;
@@ -1387,6 +1390,11 @@ export type Asked<K> = K & {
   /** The thread of the turn whose call waits (issue 595). */
   thread_id: string;
   agent_id: string;
+  /**
+   * Who caused the call (issue 648): whoever asked the agent, or whoever asked whoever asked; the
+   * agent itself where nobody did.
+   */
+  initiator_id: ActorId;
   tool_call: ToolCall;
 };
 

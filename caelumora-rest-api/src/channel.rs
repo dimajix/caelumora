@@ -32,9 +32,9 @@ pub struct ChannelSnapshot {
     pub channel: ChannelResponse,
     pub items: Vec<HistoryPageItem<Message>>,
     pub earlier: Option<Position>,
-    /// The asks the channel's agents wait for (issues 165, 172, 648), as their turns are stored -
-    /// sensitive questions only for those asked: the stream tells only of inquiries put while it
-    /// listens. Empty for a viewer who does not take part as a user.
+    /// The inquiries the channel's agents wait for (issues 165, 172, 648), as their turns are
+    /// stored - sensitive questions only for those asked: the stream tells only of inquiries put
+    /// while it listens. Empty for a viewer who does not take part as a user.
     pub pending_inquiries: Vec<Inquiry>,
 }
 

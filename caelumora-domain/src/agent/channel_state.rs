@@ -852,7 +852,7 @@ impl AgentChannelState {
         mem::take(&mut self.to_tell)
     }
 
-    /// The asks its turns wait for (issues 165, 172, 648), in all its threads.
+    /// The inquiries its turns wait for (issues 165, 172, 648), in all its threads.
     pub fn pending_inquiries(&self) -> Vec<Inquiry> {
         self.turns().flat_map(TurnState::pending_inquiries).collect()
     }
@@ -2711,6 +2711,27 @@ mod tests {
             })
             .collect();
         assert_eq!(asked, [third], "and the questions of another thread's");
+    }
+
+    /// Issue 648: what a turn waits for is put on the request of the turn's initiator.
+    #[test]
+    fn what_its_turns_wait_for_is_put_on_the_request_of_their_initiator() {
+        let call = ToolCallState::pending(make_tool_call("first"), Approval::default(), None);
+        let alice = ActorId::User(UserId::new());
+        let mut turn = TurnState { kind: in_tools(vec![call]), ..TurnState::default() };
+        turn.work.event_context.sender_id = ActorId::Agent(AgentId::new());
+        turn.work.event_context.initiator_id = alice;
+        let mut state = in_thread(ThreadId::default(), None);
+        *turn_slot(&mut state) = Some(turn);
+        let initiators: Vec<ActorId> = state
+            .pending_inquiries()
+            .into_iter()
+            .filter_map(|inquiry| match inquiry {
+                Inquiry::Approval(asked) => asked.on_request_of(),
+                Inquiry::Questions(_) => None,
+            })
+            .collect();
+        assert_eq!(initiators, [alice]);
     }
 
     #[test]

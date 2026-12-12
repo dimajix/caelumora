@@ -547,7 +547,7 @@ impl ChannelView {
         Filter::all_given([Filter::readable(&self.reading, compartments), filter])
     }
 
-    /// The asks the channel's agents wait for (issues 165, 172, 648), read from their turns as
+    /// The inquiries the channel's agents wait for (issues 165, 172, 648), read from their turns as
     /// stored - the record they are put again from after a restart - for a viewer who takes part
     /// in the channel as a user: the users answer, and are told of every inquiry as it is put -
     /// sensitive questions only if they are asked. None for any other viewer.
@@ -1088,8 +1088,8 @@ impl ParticipantView {
         Ok(agent.stored().await?.used())
     }
 
-    /// The asks the participant's turn waits for (issues 165, 172), as stored and as the viewer
-    /// is shown them (`shown`); none for a participant that is no agent or has left.
+    /// The inquiries the participant's turn waits for (issues 165, 172), as stored and as the
+    /// viewer is shown them (`shown`); none for a participant that is no agent or has left.
     ///
     /// # Errors
     /// `Failed` if the agent's state cannot be read.

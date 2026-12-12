@@ -33,13 +33,18 @@ interface QuestionCardProps {
   asked: boolean;
   /** Who they are put to and still take part, by name: one who left answers nothing (issue 482). */
   askedNames: string[];
+  /**
+   * On whose request their call was made, by name - `null` where its agent made it of its own
+   * accord (issue 648).
+   */
+  requester: string | null;
   /** Whether this user's answer is on its way, until the agent closes the questions. */
   answered: boolean;
   /** Sends the responses, one per question - or `null` to decline them all. */
   onAnswer: (responses: QuestionResponse[] | null) => Promise<void>;
 }
 
-export const QuestionCard: React.FC<QuestionCardProps> = ({waiting, asked, askedNames, answered, onAnswer}) => {
+export const QuestionCard: React.FC<QuestionCardProps> = ({waiting, asked, askedNames, requester, answered, onAnswer}) => {
   const {questions, sensitive} = waiting;
   const [drafts, setDrafts] = useState<Draft[]>(() => questions.map(() => EMPTY));
   const [sending, setSending] = useState(false);
@@ -76,6 +81,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({waiting, asked, asked
           </span>
         )}
       </div>
+      {requester && <p className="text-xs text-gray-500 dark:text-gray-400">On request of {requester}</p>}
       {questions.map((question, index) => {
         const draft = drafts[index] ?? EMPTY;
         const disabled = !editable || draft.skipped;

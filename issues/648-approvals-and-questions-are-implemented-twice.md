@@ -1,6 +1,6 @@
 # 648 — Approvals and questions are one concept implemented twice, and a request does not say who caused the call
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Tools and approvals
@@ -86,3 +86,14 @@ who asked for the call.
 - **2026-12-11** — The register of the user's actor is a part of its own, without behaviour
   changes: `OpenInquiries` (`caelumora-kernel/src/actor/user/open_inquiries.rs`), tested without a
   kernel; the user's actor puts, closes and answers through it and keeps the sending.
+- **2026-12-12** — Decided with the maintainer: an inquiry carries who caused its call as an id
+  alone, which the frontends name from the channel's participants - no name in `EventContext`,
+  which would have to reach every place that sets an initiator anew (`Answering::in_channel` from
+  the `SecurityContext`, a delegation's initiator), while `Situation::initiator_name` looks names
+  up already. Step 3 done: `Asked::initiator_id`, the turn's initiator, and
+  `Asked::on_request_of`, which is it where another than the agent caused the call. Both
+  frontends write "On request of …" with an approval and with questions - the terminal by the
+  view of the channel (`ChannelView::participant`), the web UI by its participants
+  (`requesterOf`) -, naming them alike: by the name the channel gives them, also one who left,
+  else the system, else someone unknown. Inquiries stored in histories before this step lack
+  `initiator_id` and are read no more.

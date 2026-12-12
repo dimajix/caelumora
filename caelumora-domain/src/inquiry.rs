@@ -35,8 +35,8 @@ pub enum Inquiry {
     Questions(Asked<Questions>),
 }
 
-/// A call put to people, waiting for what `asks` says: where and by whom it was made, and the call
-/// itself - with how its tool describes it (`ToolCall::description`).
+/// A call put to people, waiting for what `asks` says: where and by whom it was made, on whose
+/// request, and the call itself - with how its tool describes it (`ToolCall::description`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Asked<K> {
     /// The inquiry's, from the agent's request to its end - not the model's call id, which some
@@ -47,9 +47,21 @@ pub struct Asked<K> {
     /// The thread of the turn whose call waits (issue 595).
     pub thread_id: ThreadId,
     pub agent_id: AgentId,
+    /// Who caused the call - the initiator of the turn that made it (`EventContext::initiator_id`,
+    /// issue 432): whoever asked the agent, or whoever asked whoever asked; the agent itself where
+    /// nobody did.
+    pub initiator_id: ActorId,
     pub tool_call: ToolCall,
     #[serde(flatten)]
     pub asks: K,
+}
+
+impl<K> Asked<K> {
+    /// On whose request the call was made, if not of its agent's own accord: what whoever answers
+    /// it is shown beside the call.
+    pub fn on_request_of(&self) -> Option<ActorId> {
+        (self.initiator_id != ActorId::Agent(self.agent_id)).then_some(self.initiator_id)
+    }
 }
 
 impl Inquiry {
@@ -173,7 +185,8 @@ pub mod testing {
     use crate::tool::ToolCall;
 
     /// What agent `agent_id` asks to be approved in the line of channel `channel_id` of session
-    /// `session_id`: a call of `test_tool`, described so, without a matcher suggested.
+    /// `session_id`, of its own accord: a call of `test_tool`, described so, without a matcher
+    /// suggested.
     pub fn make_asked_approval(
         session_id: SessionId,
         channel_id: ChannelId,
@@ -185,6 +198,7 @@ pub mod testing {
             channel_id,
             thread_id: ThreadId::line(channel_id),
             agent_id,
+            initiator_id: ActorId::Agent(agent_id),
             tool_call: ToolCall {
                 description: Some("call test_tool".to_string()),
                 ..make_tool_call("test_tool")
@@ -194,7 +208,7 @@ pub mod testing {
     }
 
     /// What agent `agent_id` asks in the line of channel `channel_id` of session `session_id` by a
-    /// call of `ask`: one question without choices, put to `addressee`.
+    /// call of `ask`, of its own accord: one question without choices, put to `addressee`.
     pub fn make_asked_questions(
         session_id: SessionId,
         channel_id: ChannelId,
@@ -207,6 +221,7 @@ pub mod testing {
             channel_id,
             thread_id: ThreadId::line(channel_id),
             agent_id,
+            initiator_id: ActorId::Agent(agent_id),
             tool_call: make_tool_call("ask"),
             asks: make_questions(addressee),
         }
@@ -272,6 +287,19 @@ mod tests {
             sensitive,
             "read back as written"
         );
+    }
+
+    /// Issue 648: an inquiry names on whose request its call was made, where another than its
+    /// agent caused it.
+    #[test]
+    fn an_inquiry_names_on_whose_request_its_call_was_made() {
+        let own = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
+        assert_eq!(own.on_request_of(), None, "of its agent's own accord");
+        let alice = ActorId::User(UserId::new());
+        let asked = Asked { initiator_id: alice, ..own };
+        assert_eq!(asked.on_request_of(), Some(alice), "on alice's request");
+        let json = serde_json::to_value(Inquiry::Approval(asked)).unwrap();
+        assert_eq!(json["approval"]["initiator_id"], serde_json::json!(alice), "{json}");
     }
 
     #[test]

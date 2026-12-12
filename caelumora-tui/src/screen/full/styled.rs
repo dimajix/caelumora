@@ -21,8 +21,8 @@ use super::{Keyboard, PROMPT};
 use crate::activity::{next_place, Activity, Place, PlaceId};
 use crate::printed::{Printed, Said, Saying, Sender, Words};
 use crate::screen::words::{
-    attachment, error_word, how_to_answer, how_to_approve, missed, question_rows, to_decide,
-    EXPLICIT,
+    attachment, error_word, how_to_answer, how_to_approve, missed, question_rows, requester_words,
+    to_decide, EXPLICIT,
 };
 use crate::typeable::read_input;
 use crate::under_way::UnderWay;
@@ -269,8 +269,10 @@ pub(super) fn kept(printed: &Printed, elsewhere: Option<&Name>, voices: &mut Voi
             let (channel_id, result) = (*channel_id, result.clone());
             return Kept::Ending { channel_id, result, alone };
         }
-        Printed::Approval(approval) => approval_lines(approval),
-        Printed::Questions { asked, put_to_user } => questions_lines(asked, *put_to_user),
+        Printed::Approval { approval, requester } => approval_lines(approval, requester.as_deref()),
+        Printed::Questions { asked, put_to_user, requester } => {
+            questions_lines(asked, *put_to_user, requester.as_deref())
+        }
         Printed::Notice(notice) => text_lines(notice, Look::Notice),
         Printed::Error { kind, message } => {
             text_lines(&format!("{}: {message}", error_word(*kind)), Look::Failed)
@@ -638,9 +640,9 @@ fn marked_parts<'a>(text: &'a str, marked: &[Range<usize>]) -> Vec<(&'a str, boo
     parts
 }
 
-/// The lines that show `approval` to be decided, and how to answer it: what is decided whole, a
-/// line each of its own.
-fn approval_lines(approval: &Asked<Approval>) -> Vec<Line<'static>> {
+/// The lines that show `approval` to be decided - on request of `requester`, if another than its
+/// agent caused its call -, and how to answer it: what is decided whole, a line each of its own.
+fn approval_lines(approval: &Asked<Approval>, requester: Option<&str>) -> Vec<Line<'static>> {
     let mut lines = vec![Line::default()];
     let decided = to_decide(&approval.tool_call);
     for (index, row) in decided.split('\n').enumerate() {
@@ -650,6 +652,7 @@ fn approval_lines(approval: &Asked<Approval>) -> Vec<Line<'static>> {
         };
         lines.push(Line::from(vec![lead, Span::raw(row.to_string())]));
     }
+    lines.extend(requester.map(|name| Line::styled(requester_words(name), Look::Secondary)));
     if approval.asks.explicit {
         lines.push(Line::styled(EXPLICIT, Look::Secondary));
     }
@@ -657,10 +660,16 @@ fn approval_lines(approval: &Asked<Approval>) -> Vec<Line<'static>> {
     lines
 }
 
-/// The lines that show the questions `asked`, and how to answer them if they are `put_to_user`.
-fn questions_lines(asked: &Asked<Questions>, put_to_user: bool) -> Vec<Line<'static>> {
+/// The lines that show the questions `asked` - on request of `requester`, if another than their
+/// agent caused their call -, and how to answer them if they are `put_to_user`.
+fn questions_lines(
+    asked: &Asked<Questions>,
+    put_to_user: bool,
+    requester: Option<&str>,
+) -> Vec<Line<'static>> {
     let header = format!("Questions of {}:", asked.tool_call.function_name);
     let mut lines = vec![Line::default(), Line::styled(header, Look::Request)];
+    lines.extend(requester.map(|name| Line::styled(requester_words(name), Look::Secondary)));
     lines.extend(question_rows(asked).into_iter().map(Line::from));
     let how = how_to_answer(asked, put_to_user);
     lines.extend(how.into_iter().map(|how| Line::styled(how, Look::Secondary)));
@@ -698,12 +707,13 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::confidentiality::Visibility;
-    use caelumora_domain::inquiry::testing::make_asked_approval;
+    use caelumora_domain::inquiry::testing::{make_asked_approval, make_asked_questions};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
+    use caelumora_domain::user::UserId;
     use caelumora_domain::work::TurnId;
     use std::time::Duration;
 
@@ -799,8 +809,9 @@ mod tests {
         );
     }
 
-    /// An approval is drawn with what is decided whole, a line each of its own, and how to answer
-    /// it (issue 586).
+    /// An approval is drawn with what is decided whole, a line each of its own, on whose request
+    /// its call was made, and how to answer it (issues 586, 648); questions with on whose request
+    /// below their heading.
     #[test]
     fn an_approval_is_drawn_with_what_is_decided_whole() {
         let approval = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
@@ -808,9 +819,18 @@ mod tests {
             description: Some("Run in the workspace:\nls -la".to_string()),
             ..approval.tool_call
         };
-        let approval = Asked { tool_call, ..approval };
-        let lines = texts(&styled(&Printed::Approval(Box::new(approval))));
-        assert_eq!(lines[..3], ["", "Approval requested: Run in the workspace:", "  ls -la"]);
+        let approval = Box::new(Asked { tool_call, ..approval });
+        let requester = Some("Alice".to_string());
+        let lines = texts(&styled(&Printed::Approval { approval, requester: requester.clone() }));
+        assert_eq!(
+            lines[..4],
+            ["", "Approval requested: Run in the workspace:", "  ls -la", "On request of Alice."]
+        );
+        let me = ActorId::User(UserId::new());
+        let asked = make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let asked = Box::new(asked);
+        let lines = texts(&styled(&Printed::Questions { asked, put_to_user: true, requester }));
+        assert_eq!(lines[..3], ["", "Questions of ask:", "On request of Alice."], "and questions");
     }
 
     /// What an answer under way streamed is drawn by its agent, reasoning before words - told

@@ -231,6 +231,12 @@ pub(super) fn how_to_approve(approval: &Asked<Approval>) -> String {
     format!("Type '/approve {id}' or '/deny {id}' to respond.")
 }
 
+/// What tells on whose request - `requester`'s - a call was made that waits for people (issue
+/// 648).
+pub(super) fn requester_words(requester: &str) -> String {
+    format!("On request of {requester}.")
+}
+
 /// The beginning of `id` the terminal names it by: enough for the commands, which take the
 /// beginning of an id (`id_prefix::beginning_with`).
 pub(super) fn short_id(id: &Uuid) -> String {

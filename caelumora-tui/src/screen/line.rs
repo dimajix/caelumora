@@ -5,7 +5,7 @@
 
 use super::words::{
     attachment, error_word, how_to_answer, how_to_approve, missed, offered_words, outcome,
-    question_rows, to_decide, what_is_asked, Called, EXPLICIT,
+    question_rows, requester_words, to_decide, what_is_asked, Called, EXPLICIT,
 };
 use super::{Screen, Typed};
 use crate::activity::Activity;
@@ -229,8 +229,10 @@ fn lines_of(printed: &Printed) -> Vec<String> {
         Printed::Answering { sender } => vec![format!("{sender} is answering.")],
         Printed::ToolCall { sender, call, .. } => vec![call_line(&sender.name, call)],
         Printed::ToolResult { result, .. } => vec![result_line(result)],
-        Printed::Approval(approval) => approval_lines(approval),
-        Printed::Questions { asked, put_to_user } => questions_lines(asked, *put_to_user),
+        Printed::Approval { approval, requester } => approval_lines(approval, requester.as_deref()),
+        Printed::Questions { asked, put_to_user, requester } => {
+            questions_lines(asked, *put_to_user, requester.as_deref())
+        }
         Printed::Notice(text)
         | Printed::Output(text)
         | Printed::Help(text)
@@ -269,10 +271,13 @@ fn result_line(result: &ToolCallResult) -> String {
     format!("{} {told}", result.tool_name)
 }
 
-/// The lines that show `approval` to be decided, and how to answer it.
-fn approval_lines(approval: &Asked<Approval>) -> Vec<String> {
+/// The lines that show `approval` to be decided - on request of `requester`, if another than its
+/// agent caused its call -, and how to answer it.
+fn approval_lines(approval: &Asked<Approval>, requester: Option<&str>) -> Vec<String> {
     let id = approval.id.0;
-    let mut lines = vec![format!("Approval requested, id {id}:"), to_decide(&approval.tool_call)];
+    let mut lines = vec![format!("Approval requested, id {id}:")];
+    lines.extend(requester.map(requester_words));
+    lines.push(to_decide(&approval.tool_call));
     if approval.asks.explicit {
         lines.push(EXPLICIT.to_string());
     }
@@ -302,11 +307,16 @@ fn asked_lines(asking: &Asking) -> Vec<String> {
     lines
 }
 
-/// The lines that show the questions `asked` (issue 165), and how to answer them if they are
-/// `put_to_user`.
-fn questions_lines(asked: &Asked<Questions>, put_to_user: bool) -> Vec<String> {
+/// The lines that show the questions `asked` (issue 165) - on request of `requester`, if another
+/// than their agent caused their call -, and how to answer them if they are `put_to_user`.
+fn questions_lines(
+    asked: &Asked<Questions>,
+    put_to_user: bool,
+    requester: Option<&str>,
+) -> Vec<String> {
     let id = asked.id.0;
     let mut lines = vec![format!("Questions of {}, id {id}:", asked.tool_call.function_name)];
+    lines.extend(requester.map(requester_words));
     lines.extend(question_rows(asked));
     lines.extend(how_to_answer(asked, put_to_user));
     lines
@@ -428,7 +438,8 @@ mod tests {
         let asked = make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
         let id = asked.id.0;
         let questions = |asked: &Asked<Questions>, put_to_user| {
-            lines_of(&Printed::Questions { asked: Box::new(asked.clone()), put_to_user })
+            let asked = Box::new(asked.clone());
+            lines_of(&Printed::Questions { asked, put_to_user, requester: None })
         };
         let theirs = questions(&asked, false);
         assert_eq!(theirs.last().map(String::as_str), Some("They are put to others."));
@@ -442,6 +453,25 @@ mod tests {
         sensitive.asks.sensitive = true;
         assert!(questions(&sensitive, true).join("\n").contains("Sensitive"));
         assert!(!questions(&sensitive, false).join("\n").contains("Sensitive"), "not the user's");
+    }
+
+    /// What waits for people is written with on whose request its call was made, where another
+    /// than its agent caused it (issue 648).
+    #[test]
+    fn what_waits_is_written_with_on_whose_request_its_call_was_made() {
+        let (session, channel, agent) = (SessionId::new(), ChannelId::new(), AgentId::new());
+        let approval = Box::new(make_asked_approval(session, channel, agent));
+        let id = approval.id.0;
+        let requester = Some("Alice".to_string());
+        let printed = Printed::Approval { approval, requester: requester.clone() };
+        let alice = "On request of Alice.".to_string();
+        let written =
+            [format!("Approval requested, id {id}:"), alice.clone(), "call test_tool".into()];
+        assert_eq!(lines_of(&printed)[..3], written, "before the call to decide");
+        let asked = Box::new(make_asked_questions(session, channel, agent, ActorId::None));
+        let id = asked.id.0;
+        let printed = Printed::Questions { asked, put_to_user: false, requester };
+        assert_eq!(lines_of(&printed)[..2], [format!("Questions of ask, id {id}:"), alice]);
     }
 
     /// A tool called is written by what its tool says it does, or else with its arguments in one

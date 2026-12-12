@@ -215,13 +215,14 @@ impl Followed {
         }
         if let Some(mut pending) = self.read_pending_approvals().await {
             pending.retain(|approval| !self.answered_approvals.contains(&approval.id));
-            let unknown = pending.iter().filter(|approval| !self.is_pending(approval.id));
-            printed.extend(unknown.map(approval_printed));
+            for approval in pending.iter().filter(|approval| !self.is_pending(approval.id)) {
+                printed.push(self.approval_printed(approval).await);
+            }
             self.pending_approvals = pending;
         }
         for questions in self.put_to_user() {
             if self.known_questions.insert(questions.id) {
-                printed.push(questions_printed(&questions, self.me()));
+                printed.push(self.questions_printed(&questions).await);
             }
         }
         if let Some(under_way) = self.read_under_way().await {
@@ -395,7 +396,7 @@ impl Followed {
             printed.push(Printed::Notice(format!("Following {title}: /thread line for the line")));
         }
         printed.extend(self.who_answers().await);
-        printed.extend(self.waiting());
+        printed.extend(self.waiting().await);
         printed
     }
 
@@ -532,11 +533,15 @@ impl Followed {
     /// What shows again what waits for the user in the channel: the approvals pending and the open
     /// questions put to them that are known - one asked since, which the channel has yet to show,
     /// is shown as it shows it, and not twice.
-    pub(crate) fn waiting(&self) -> Vec<Printed> {
-        let approvals = self.pending_approvals.iter().map(approval_printed);
-        let to_answer = self.questions_to_answer();
-        let put_to_user = to_answer.iter().map(|q| questions_printed(q, self.me()));
-        approvals.chain(put_to_user).collect()
+    pub(crate) async fn waiting(&self) -> Vec<Printed> {
+        let mut printed = Vec::new();
+        for approval in &self.pending_approvals {
+            printed.push(self.approval_printed(approval).await);
+        }
+        for questions in self.questions_to_answer() {
+            printed.push(self.questions_printed(&questions).await);
+        }
+        printed
     }
 
     /// Takes in what the channel showed: keeps what the user's commands and what is printed later
@@ -559,7 +564,7 @@ impl Followed {
         if !self.shows(envelope) {
             return printed;
         }
-        printed.extend(self.taken_in(envelope));
+        printed.extend(self.taken_in(envelope).await);
         printed
     }
 
@@ -613,7 +618,7 @@ impl Followed {
     }
 
     /// What the terminal prints of `envelope`, which the view of the thread followed shows.
-    fn taken_in(&mut self, envelope: &Envelope) -> Vec<Printed> {
+    async fn taken_in(&mut self, envelope: &Envelope) -> Vec<Printed> {
         let sender_id = envelope.context.sender_id;
         if sender_id == self.me() {
             return self.take_in_own(&envelope.event);
@@ -659,13 +664,13 @@ impl Followed {
             }
             ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } => {
                 self.pending_approvals.push(approval.clone());
-                vec![approval_printed(approval)]
+                vec![self.approval_printed(approval).await]
             }
             // Shown once: known as what waits was read (`catch_up`), or asked anew by an agent
             // that resumed its turn.
             ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), .. } => {
                 match self.known_questions.insert(asked.id) {
-                    true => vec![questions_printed(asked, self.me())],
+                    true => vec![self.questions_printed(asked).await],
                     false => Vec::new(),
                 }
             }
@@ -722,6 +727,37 @@ impl Followed {
     /// The approvals known as pending (`is_pending`), in the order they became known.
     pub(crate) fn pending_approvals(&self) -> &[Asked<Approval>] {
         &self.pending_approvals
+    }
+
+    /// What shows `approval` to be decided, with on whose request its call was made.
+    async fn approval_printed(&self, approval: &Asked<Approval>) -> Printed {
+        let requester = self.requester(approval).await;
+        Printed::Approval { approval: Box::new(approval.clone()), requester }
+    }
+
+    /// What shows the questions `asked` (issue 165), with whether they are put to the user and on
+    /// whose request their call was made.
+    async fn questions_printed(&self, asked: &Asked<Questions>) -> Printed {
+        let put_to_user = asked.asks.is_asked(self.me());
+        let requester = self.requester(asked).await;
+        Printed::Questions { asked: Box::new(asked.clone()), put_to_user, requester }
+    }
+
+    /// The name of whom the call of `asked` was made on request of, if not of its agent's own
+    /// accord (`Asked::on_request_of`, issue 648): as the view of the channel names them - also
+    /// one who left (`ChannelView::participant`) -, else the system, else someone unknown.
+    async fn requester<K>(&self, asked: &Asked<K>) -> Option<String> {
+        let initiator = asked.on_request_of()?;
+        let participant = match self.view().await {
+            Ok(view) => view.participant(initiator).await.ok(),
+            Err(_) => None,
+        };
+        let unnamed = match initiator {
+            ActorId::System => "system",
+            _ => "someone unknown",
+        };
+        let named = participant.and_then(|p| p.name().map(Name::to_string));
+        Some(named.unwrap_or_else(|| unnamed.to_string()))
     }
 
     /// Whether questions `id` of this channel are still the user's to answer, as their actor
@@ -1114,17 +1150,6 @@ fn given_up(sender: &str, reason: &GivenUpReason) -> Printed {
             Printed::Plain(format!("{sender} gave its answer up: {}", reason.cause()))
         }
     }
-}
-
-/// What shows `approval` to be decided.
-fn approval_printed(approval: &Asked<Approval>) -> Printed {
-    Printed::Approval(Box::new(approval.clone()))
-}
-
-/// What shows the questions `asked` (issue 165), and whether they are put to `me`.
-fn questions_printed(asked: &Asked<Questions>, me: ActorId) -> Printed {
-    let put_to_user = asked.asks.is_asked(me);
-    Printed::Questions { asked: Box::new(asked.clone()), put_to_user }
 }
 
 /// What `message` says, sent by the user `me` or another, in a message of the kind `saying`, with
@@ -1675,7 +1700,36 @@ mod tests {
         assert!(followed.is_pending(id), "still pending after another's answer");
         assert!(followed.take_in(&from(&channel, me, answered(me, id, None))).await.is_empty());
         assert!(!followed.is_pending(id), "the user's own answer: theirs to give no longer");
-        assert!(followed.waiting().is_empty(), "nor shown again as waiting for them");
+        assert!(followed.waiting().await.is_empty(), "nor shown again as waiting for them");
+    }
+
+    /// What waits for people is shown with on whose request its call was made, by the name the
+    /// view of the channel gives them, where another than its agent caused it (issue 648).
+    #[tokio::test]
+    async fn what_waits_is_shown_with_on_whose_request_its_call_was_made() {
+        let (mut followed, channel, me) = followed().await;
+        let agent_id = AgentId::new();
+        let agent = ActorId::Agent(agent_id);
+        let mine = channel.participants().into_iter().find(|p| p.id == me).expect("taking part");
+        let by_me = format!("On request of {}.", mine.name);
+        let unknown = ActorId::User(UserId::new());
+        for (initiator, told) in [
+            (me, Some(by_me.clone())),
+            (unknown, Some("On request of someone unknown.".to_string())),
+            (ActorId::System, Some("On request of system.".to_string())),
+            (agent, None),
+        ] {
+            let approval = Asked { initiator_id: initiator, ..approval_in(&channel, agent_id) };
+            let put = ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), to: None };
+            let shown = lines(&followed.take_in(&from(&channel, agent, put)).await);
+            let requester = shown.get(1).filter(|l| l.starts_with("On request"));
+            assert_eq!(requester, told.as_ref(), "{shown:?}");
+        }
+        let asked = make_asked_questions(channel.session_id(), channel.id(), agent_id, me);
+        let asked = Asked { initiator_id: me, ..asked };
+        let put = ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), to: None };
+        let shown = lines(&followed.take_in(&from(&channel, agent, put)).await);
+        assert_eq!(shown.get(1), Some(&by_me), "questions too: {shown:?}");
     }
 
     #[tokio::test]
@@ -1784,7 +1838,7 @@ mod tests {
             assert!(!followed.concerns_user(&envelope), "{:?}", envelope.event);
             routed(&mut followed, envelope).await;
         }
-        let waiting = lines(&followed.waiting()).join("\n");
+        let waiting = lines(&followed.waiting().await).join("\n");
         assert!(waiting.contains(&ids[0]) && waiting.contains(&ids[1]), "{waiting}");
         assert!(!waiting.contains(&ids[2]), "put to another: {waiting}");
     }
@@ -1857,7 +1911,7 @@ mod tests {
             Followed::new(Arc::clone(&channel), views).await.expect("the owner takes part");
         assert!(followed.is_pending(id), "the approval the agent's turn waits for");
         assert!(followed.knows_questions(question_id), "the questions put to the user");
-        let waiting = lines(&followed.waiting()).join("\n");
+        let waiting = lines(&followed.waiting().await).join("\n");
         let shown_again = [id.0, question_id.0].map(|id| waiting.contains(&id.to_string()));
         assert_eq!(shown_again, [true, true], "{waiting}");
 
@@ -1881,10 +1935,13 @@ mod tests {
                 ActorEvent::InquiryPut { inquiry: Inquiry::Questions(later), to: None },
             ))
             .await;
-        assert!(!lines(&followed.waiting()).join("\n").contains(&later_id), "not known yet");
+        assert!(!lines(&followed.waiting().await).join("\n").contains(&later_id), "not known yet");
         let shown = next_taken_in(&mut followed).await;
         assert!(lines(&shown).join("\n").contains(&later_id), "{shown:?}");
-        assert!(lines(&followed.waiting()).join("\n").contains(&later_id), "known once shown");
+        assert!(
+            lines(&followed.waiting().await).join("\n").contains(&later_id),
+            "known once shown"
+        );
     }
 
     /// An approval the user answered is pending for them no more as the answer is sent - also
@@ -1917,7 +1974,7 @@ mod tests {
             followed.take_in(&requested).await.is_empty(),
             "nor as the agent asks for it again"
         );
-        assert!(!followed.is_pending(id) && followed.waiting().is_empty(), "nor waiting");
+        assert!(!followed.is_pending(id) && followed.waiting().await.is_empty(), "nor waiting");
 
         let approver = ActorId::Approver(ApproverId::new());
         let granted = ActorEvent::InquiryDecided {
@@ -1954,7 +2011,10 @@ mod tests {
         };
         followed.take_in(&from(&channel, approver, refused)).await;
         followed.catch_up().await;
-        assert!(!followed.is_pending(id) && followed.waiting().is_empty(), "refused, still so");
+        assert!(
+            !followed.is_pending(id) && followed.waiting().await.is_empty(),
+            "refused, still so"
+        );
 
         let granted = ActorEvent::InquiryDecided {
             verdict: ApprovalVerdict::new(id, agent_id),

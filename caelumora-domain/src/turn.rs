@@ -258,10 +258,10 @@ impl TurnState {
 
     /// The inquiries of the calls of the current step that still wait for people (issue 648) - for
     /// a decision whether they may run, or for the answers to their questions -, as the turn puts
-    /// them: the same ids every time, in the name of the agent the turn's context is sent by. The
-    /// turn is their record (issues 165, 172): the inquiries are put again from it when the turn
-    /// resumes, and a client is shown them from it. None for a turn whose context is sent by no
-    /// agent.
+    /// them: the same ids every time, in the name of the agent the turn's context is sent by, on
+    /// the request of the context's initiator. The turn is their record (issues 165, 172): the
+    /// inquiries are put again from it when the turn resumes, and a client is shown them from it.
+    /// None for a turn whose context is sent by no agent.
     pub fn pending_inquiries(&self) -> Vec<Inquiry> {
         let ActorId::Agent(agent) = self.work.event_context.sender_id else { return Vec::new() };
         let calls = self.tool_step().map(|step| step.calls.as_slice()).unwrap_or_default();
@@ -281,8 +281,8 @@ impl TurnState {
     }
 }
 
-/// Call `call` of agent `agent_id`, made in `context`, as it is put to people under the id `id`,
-/// waiting for what `asks` says.
+/// Call `call` of agent `agent_id`, made in `context` - on the request of its initiator -, as it is
+/// put to people under the id `id`, waiting for what `asks` says.
 fn asked<K>(
     context: &EventContext,
     agent_id: AgentId,
@@ -296,6 +296,7 @@ fn asked<K>(
         channel_id: context.channel_id,
         thread_id: context.thread_id,
         agent_id,
+        initiator_id: context.initiator_id,
         tool_call: call.tool_call.clone(),
         asks,
     }

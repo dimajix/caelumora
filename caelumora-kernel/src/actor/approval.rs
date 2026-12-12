@@ -479,6 +479,7 @@ mod tests {
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::channel::{Channel, InternalActor};
+    use caelumora_domain::inquiry::testing::make_asked_approval;
     use caelumora_domain::inquiry::Asked;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::bare_session;
@@ -577,14 +578,10 @@ mod tests {
 
     impl Approving {
         fn asked(&self) -> Asked<Approval> {
+            let (session, channel) = (self.channel.session_id(), self.channel.id());
             Asked {
-                id: InquiryId::new(),
-                session_id: self.channel.session_id(),
-                channel_id: self.channel.id(),
-                thread_id: ThreadId::line(self.channel.id()),
-                agent_id: self.agent,
                 tool_call: ToolCall { arguments: json!({}), ..make_tool_call("test_tool") },
-                asks: Approval::default(),
+                ..make_asked_approval(session, channel, self.agent)
             }
         }
 
