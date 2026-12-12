@@ -10,7 +10,7 @@
 
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{
-    about_agent_commands, agent_runtime, calling, register_scripted, work_for,
+    about_invoking_operations, agent_runtime, calling, register_scripted, work_for,
 };
 use caelumora_api::command::CommandError;
 use caelumora_domain::actor::{ActorEvent, ActorId};
@@ -149,8 +149,8 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
         "unknown to him: {refused}"
     );
     assert_eq!(
-        about_agent_commands(&asked),
-        ["bob: ShowAgentCommand(alice's) no"],
+        about_invoking_operations(&asked),
+        ["bob: InvokeOperation(alice's) no"],
         "never granted to him"
     );
 
@@ -175,9 +175,9 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
     assert_eq!(
         asked,
         [
-            "alice: ShowAgentCommand(alice's) yes",
-            "alice: ShowAgentCommand(alice's) yes",
-            "alice: ExecuteAgentCommand(alice's) yes",
+            // Found as she may invoke it, then admitted at the door.
+            "alice: InvokeOperation(alice's) yes",
+            "alice: InvokeOperation(alice's) yes",
             // Read as its turns read it, in its name.
             "alice as helper: GetSession(alice's) yes",
             "alice as helper: GetMemory(alice's) yes",

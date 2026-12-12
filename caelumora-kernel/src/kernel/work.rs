@@ -1,6 +1,7 @@
 //! `AgentWork`: the kernel's implementation of a piece of work of an agent as the agent side is
 //! given it (`caelumora_api::runtime::WorkRuntime`, issue 644).
 
+use super::call_policy::CallPolicy;
 use super::{Kernel, ParticipantRuntime};
 use crate::view::{SessionView, Viewer, Views};
 use anyhow::anyhow;
@@ -11,17 +12,17 @@ use caelumora_api::reader::{ChannelReader, SessionReader, ViewError, ViewResult}
 use caelumora_api::runtime::{CallPermit, WorkRuntime};
 use caelumora_api::staging::{CommitError, CommitResult};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId, RuleDecision};
+use caelumora_domain::approval::{ApprovalDecision, ApprovalRuleId};
 use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::tool::{ToolCall, ToolContent};
 use caelumora_domain::turn::StagedChanges;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
-use caelumora_security::{ActionType, Enforcement, SecurityContext};
-use chrono::Utc;
+use caelumora_security::SecurityContext;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -100,15 +101,35 @@ impl AgentWork {
         self.kernel.extensions().made(face, key, session).await
     }
 
-    /// The rule of a place that decides `call` now, if one does, with what it decides of it: the
-    /// strongest of the system's, the session's and the channel's.
-    fn place_rule(&self, call: &ToolCall) -> Option<(ApprovalRuleId, RuleDecision)> {
-        let session = self.participant.session_controller().load();
-        let channel = self.participant.channel_controller().load();
-        let system = self.kernel.approval_rules().iter();
-        let rules = system.chain(&session.approval_rules).chain(&channel.approval_rules);
-        ApprovalRule::decide(rules, call, session.id, channel.id, Utc::now())
-            .map(|(rule, decision)| (rule.id, decision))
+    /// The policy of the agent's calls in its channel (issue 645): the access policy, and the
+    /// rules of the system, its session and its channel as they stand now.
+    fn call_policy(&self) -> CallPolicy {
+        CallPolicy::new(
+            Arc::clone(self.kernel.access_policy()),
+            Arc::clone(self.kernel.approval_rules()),
+            self.participant.session_controller().load(),
+            self.participant.channel_controller().load(),
+        )
+    }
+
+    /// The agreement of the person who invoked `call`, where one did and answers for the agent
+    /// (`CallPolicy::agreement`): asked in their context as the channel admits what they send,
+    /// named as the channel names them. `None` for a call no person invoked, and where the channel
+    /// does not run, the agent cannot be read or the person no longer takes part: then nobody
+    /// agreed.
+    async fn agreement(&self, policy: &CallPolicy, call: &ToolCall) -> Option<ApprovalDecision> {
+        let Invoker::Person(person) = call.invoker else { return None };
+        let running = self.participant.channel_loop()?;
+        let name = running.actor(person)?.name().to_string();
+        let agent = self.participant.actor.as_agent_id()?;
+        let attributes = match self.participant.agent_attributes(agent).await {
+            Ok(attributes) => attributes,
+            Err(e) => {
+                warn!(%agent, "The agent of a call a person invoked could not be read: {e}");
+                return None;
+            }
+        };
+        policy.agreement(person, &running.context_of(person), name, &attributes).await
     }
 }
 
@@ -177,23 +198,13 @@ impl WorkRuntime for AgentWork {
     }
 
     async fn admit_tool_call(&self, call: &ToolCall) -> CallPermit {
-        let context = &self.acting();
-        let call_tool = ActionType::CallTool(call);
-        if self.kernel.access_policy().require(context, call_tool, |_| ()).await.is_err() {
-            return CallPermit::Forbidden;
-        }
-        match self.place_rule(call) {
-            Some((rule, RuleDecision::Deny)) => CallPermit::Denied(rule),
-            Some((_, RuleDecision::Ask)) => CallPermit::Ask,
-            Some((_, RuleDecision::Allow)) | None => CallPermit::Open,
-        }
+        let policy = self.call_policy();
+        let agreement = self.agreement(&policy, call).await;
+        policy.admit(&self.acting(), call, agreement).await
     }
 
     fn rule_denying(&self, call: &ToolCall) -> Option<ApprovalRuleId> {
-        match self.place_rule(call)? {
-            (rule, RuleDecision::Deny) => Some(rule),
-            (_, RuleDecision::Ask | RuleDecision::Allow) => None,
-        }
+        self.call_policy().rule_denying(call)
     }
 
     fn address_questions(&self, questions: Questions) -> Option<Result<Questions, QuestionError>> {

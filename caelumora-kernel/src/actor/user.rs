@@ -721,10 +721,10 @@ impl UserActor {
     /// What follows the command begins with whom: `@handle` names one agent, `@all` - or another
     /// group handle, as a mention (issue 401) - every agent here that carries the command out;
     /// the rest is the command's. Whom it names is found among the agents that take part in
-    /// `thread` and carry it out as this user sees them (`ChannelLoop::agent_commands`,
-    /// `ShowAgentCommand`) - offering, which asks nothing of the agent's queue. Whether this user
-    /// may ask for it (`ExecuteAgentCommand`) is decided at the channel's door; a rejection is
-    /// its `EventRejected` (issue 516). Sent as `CommandRequested`, by the command's name, one
+    /// `thread` and carry it out as this user may invoke them (`ChannelLoop::agent_commands`,
+    /// `InvokeOperation`) - offering, which asks nothing of the agent's queue. Whether this user
+    /// may invoke it is asked again at the channel's door; a rejection is its `EventRejected`
+    /// (issue 516). Sent as `CommandRequested`, by the command's name, one
     /// per agent under one span, through this actor's transport; no wakeup ahead of it - a
     /// sleeping agent carries a command out asleep.
     ///

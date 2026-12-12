@@ -119,16 +119,22 @@ async fn an_agent_carries_out_a_command_in_a_turn_of_its_own_and_answers_the_iss
     running.abort();
 }
 
-/// A command its issuer may see but not ask for is rejected at the channel's
-/// door (issue 516): her actor finds the agent by what she sees and asks
-/// nothing more; the channel asks once, as it admits the request, and tells
-/// her alone that it was not let in. The agent hears nothing of it.
+/// A command its issuer may invoke as their actor finds it, but no longer as the channel admits
+/// the request - their rights changed meanwhile -, is rejected at the channel's door (issues 516,
+/// 645): offering is not permitting. Her actor finds the agent by what she may invoke and asks
+/// nothing more; the channel asks again, as it admits the request, and tells her alone that it was
+/// not let in, as for a command the agent does not carry out. The agent hears nothing of it.
 #[tokio::test]
-async fn a_command_its_issuer_may_see_but_not_ask_for_is_rejected_at_the_door() {
+async fn a_command_the_door_no_longer_lets_its_issuer_invoke_is_rejected_there() {
     use caelumora_domain::actor::Rejection;
-    let seen_not_asked = Policy(|action| !matches!(action, ActionType::ExecuteAgentCommand { .. }));
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static INVOKING: AtomicUsize = AtomicUsize::new(0);
+    let offered_once = Policy(|action| {
+        !matches!(action, ActionType::InvokeOperation { .. })
+            || INVOKING.fetch_add(1, Ordering::SeqCst) == 0
+    });
     let Stuck { channel, context, agent, running, .. } =
-        with_a_marking_agent_under(Arc::new(seen_not_asked), false).await;
+        with_a_marking_agent_under(Arc::new(offered_once), false).await;
     let alice = alice_of(&context);
     let actor = channel.user_actor(alice).unwrap();
     let mut watch = actor.watch();
@@ -152,8 +158,8 @@ async fn a_command_its_issuer_may_see_but_not_ask_for_is_rejected_at_the_door() 
     };
     assert_eq!(
         (rejected.as_str(), reason),
-        ("CommandRequested", Rejection::Forbidden),
-        "not hers to ask for"
+        ("CommandRequested", Rejection::Invalid),
+        "not hers to invoke, told as one the agent does not carry out"
     );
     let state = channel.stored_agent_channel_state(agent).await.unwrap();
     assert!(state.turns().next().is_none(), "nothing reached the agent");

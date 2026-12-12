@@ -301,10 +301,10 @@ impl ChannelLoop {
 
     /// Nothing if `issuer` may ask the agent `agent` of this channel for its command `command`
     /// (issue 516); why not otherwise. The agent takes part and carries the command out, and the
-    /// issuer may see it (`ShowAgentCommand`) and ask for it (`ExecuteAgentCommand`) - asked here,
-    /// at the door, with the attributes of the agent and of the channel, never by the agent. A
-    /// command the issuer may not see does not fit the channel as they see it; one they may see
-    /// but not ask for is forbidden.
+    /// issuer may invoke it (`InvokeOperation`, issue 645) - asked here, at the door, with the
+    /// attributes of the agent and of the channel, never by the agent. A command the issuer may
+    /// not invoke does not fit the channel as they see it, as one the agent does not carry out:
+    /// what they may not invoke they are not offered either.
     pub(super) async fn admit_command(
         &self,
         issuer: &SecurityContext,
@@ -315,21 +315,9 @@ impl ChannelLoop {
         let command =
             commands.iter().find(|c| c.name.as_str() == command).ok_or(Rejection::Invalid)?;
         let channel = self.security_attributes();
-        let policy = self.policies.access_policy();
-        policy
-            .require(
-                issuer,
-                ActionType::ShowAgentCommand { command, agent: &agent, channel: &channel },
-                |_| Rejection::Invalid,
-            )
-            .await?;
-        policy
-            .require(
-                issuer,
-                ActionType::ExecuteAgentCommand { command, agent: &agent, channel: &channel },
-                |_| Rejection::Forbidden,
-            )
-            .await
+        let invoke =
+            ActionType::InvokeOperation { operation: command, agent: &agent, channel: &channel };
+        self.policies.access_policy().require(issuer, invoke, |_| Rejection::Invalid).await
     }
 
     /// Nothing if `event`, sent in `context`, may give `recipient` `message` to read (issue 557);

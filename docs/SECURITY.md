@@ -242,16 +242,17 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     Reclassifying a message or a note is the author's and the channel's owner's, as what is in the
     channel is. One action asks it, `ActionType::Authored`, naming what was written:
     `UpdateMessage`, `DeleteMessage`, `ReclassifyMessage`, `ReclassifyNote` in the log.
-*   A command an agent carries out itself is seen and asked for (`ShowAgentCommand`,
-    `ExecuteAgentCommand`) by whoever may write in the channel - its participants -, unless the
-    command is for the agent's owners alone: then by whoever answers for the agent, as
-    `ApproveAgent` is granted. Who may not run one does not see it.
+*   An agent's operation is invoked (`InvokeOperation`, issue 645) - asked for at the channel's
+    door, and offered in lists and completion - by whoever takes part in the channel, asked as the
+    participant who invokes it, unless it is for the agent's owners alone: then by whoever answers
+    for the agent, as `ApproveAgent` is granted. Who may not invoke one is not offered it either.
 *   A command of the session is decided alike, by the channel it is run in (`ShowCommand`,
     `ExecuteCommand`): by whoever reads the channel, or for a command for the owners alone by the
     channel's owner.
 *   Calling a tool (`CallTool`) is always allowed. It stays an action so that another policy can
-    decide it; what decides a call here is the tools offered and the rules of its place (see
-    [APPROVALS.md](APPROVALS.md#rules-of-a-place)).
+    decide it; what decides a call here is the tools offered and the kernel's policy of calls -
+    the rules of its places and whether its invoker agreed (see
+    [APPROVALS.md](APPROVALS.md#the-policy-of-calls)).
 *   Using a secret (`UseSecret`) is granted by an entry of its vault's access list alone, not by
     the system's owning the vault (see [Secrets](#secrets)).
 *   Deleting an agent is its owner's. The channels it takes part in are not changed: it rests in

@@ -150,8 +150,8 @@ command and holding the commands themselves: finding the command a line begins a
 collide are the same whoever runs the commands, and an agent's actor keeps its commands in one too.
 What a command is given to run with - the session, or an agent's turn - and who asks whether it may
 be seen and run are its kind's: the channel's commands the executor itself (`ShowCommand`,
-`ExecuteCommand`), an agent's the channel's door as it admits the request (`ShowAgentCommand`,
-`ExecuteAgentCommand`, issue 516). What a command takes is described by its parameters (issues 583,
+`ExecuteCommand`), an agent's the channel's door as it admits the request (`InvokeOperation`,
+issues 516, 645). What a command takes is described by its parameters (issues 583,
 645, `Parameters`), as a tool's are: each with its name, whether it is required, the word that
 introduces it, if one does - `as` of `/agent create <personality> [as <name>]` -, the last taking
 the rest of the line, and what it takes (`ParameterKind`, issue 579) - text, a participant or an
@@ -301,11 +301,13 @@ external agent alike.
     `@channel`, as for a mention, names every agent that carries it out and takes part in the
     thread the command is issued in (issue 602), as a handle names only such an agent. Without a
     handle, or with one that names no such agent, it is refused with the handles to choose from.
-*   **Seen and asked for.** `ShowAgentCommand` and `ExecuteAgentCommand` carry the command and the
-    attributes of the agent and of the channel. Under the ownership policy they are granted to
-    whoever may write in the channel, unless the command is for the agent's owners alone: then to
+*   **Invoked.** `InvokeOperation` carries the command and the attributes of the agent and of the
+    channel, asked in the issuer's context as they are offered the command and again as the
+    channel admits the request (issue 645). Under the ownership policy it is granted to whoever
+    takes part in the channel, unless the command is for the agent's owners alone: then to
     whoever answers for the agent, as approving its calls (see
-    [SECURITY.md](SECURITY.md#the-ownership-policy)). Who may not see a command finds it unknown.
+    [SECURITY.md](SECURITY.md#the-ownership-policy)). Who may not invoke a command finds it
+    unknown, also at the door.
 *   **Sent, then carried out.** The issuer's actor asks the session's commands first, then the
     agents of the channel, each splitting the line by its own commands: an agent is asked if the
     line begins with one of its commands and the word after it names the agent or a group of them.

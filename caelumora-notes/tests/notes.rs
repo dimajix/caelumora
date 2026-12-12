@@ -11,7 +11,7 @@
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{
-    about_agent_commands, agent_runtime, calling, register_scripted, work_for,
+    about_invoking_operations, agent_runtime, calling, register_scripted, work_for,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandError;
@@ -627,8 +627,8 @@ async fn an_agents_private_notes_are_shown_by_command_to_its_owner_alone() {
         "unknown to him: {refused}"
     );
     assert_eq!(
-        about_agent_commands(&asked),
-        ["bob: ShowAgentCommand(alice's) no"],
+        about_invoking_operations(&asked),
+        ["bob: InvokeOperation(alice's) no"],
         "never granted to him"
     );
 

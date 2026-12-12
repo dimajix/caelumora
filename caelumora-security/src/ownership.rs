@@ -218,12 +218,11 @@ impl AccessPolicy for OwnershipPolicy {
                 self.granted(agent, Grant::Read, context).await
                     || self.granted(channel, Grant::Read, context).await
             }
-            // A command of an agent is run by whoever may write in the
-            // channel - its participants -, unless the command is for the agent's
-            // owners alone, as approving its calls is (issue 269).
-            ActionType::ShowAgentCommand { command, agent, channel }
-            | ActionType::ExecuteAgentCommand { command, agent, channel } => {
-                if command.owners_only {
+            // An agent's operation is invoked by whoever takes part in the channel - who reads
+            // it -, asked as the participant who acts (issue 645, 642's rule), unless it is for
+            // the agent's owners alone, as approving its calls is (issue 269).
+            ActionType::InvokeOperation { operation, agent, channel } => {
+                if operation.owners_only {
                     self.answers_for(agent, context).await
                 } else {
                     self.granted(channel, Grant::Read, context).await
@@ -512,29 +511,22 @@ mod tests {
             ..OperationDescription::new(OperationName::fixed("x"))
         };
         let (for_everyone, owners) = (command(false), command(true));
-        let run =
-            |command, agent, channel| ActionType::ExecuteAgentCommand { command, agent, channel };
-        let show =
-            |command, agent, channel| ActionType::ShowAgentCommand { command, agent, channel };
+        let invoke =
+            |operation, agent, channel| ActionType::InvokeOperation { operation, agent, channel };
         assert!(
-            allows(carol, run(&for_everyone, &hers, &theirs)).await,
-            "a command for everyone: whoever may write in the channel"
+            allows(carol, invoke(&for_everyone, &hers, &theirs)).await,
+            "an operation for everyone: whoever takes part in the channel"
         );
-        assert!(allows(carol, show(&for_everyone, &hers, &theirs)).await);
         assert!(
-            !allows(bob, run(&for_everyone, &hers, &theirs)).await,
+            !allows(bob, invoke(&for_everyone, &hers, &theirs)).await,
             "not the agent's reader outside the channel"
         );
         assert!(
-            allows(alice, run(&owners, &hers, &theirs)).await,
-            "a command for the owners: the agent's owner"
+            allows(alice, invoke(&owners, &hers, &theirs)).await,
+            "an operation for the owners: the agent's owner"
         );
-        assert!(allows(bob, run(&owners, &hers, &theirs)).await, "and its readers");
-        assert!(!allows(carol, run(&owners, &hers, &theirs)).await, "not whose channel it is");
-        assert!(
-            !allows(carol, show(&owners, &hers, &theirs)).await,
-            "who may not run it does not see it"
-        );
+        assert!(allows(bob, invoke(&owners, &hers, &theirs)).await, "and its readers");
+        assert!(!allows(carol, invoke(&owners, &hers, &theirs)).await, "not whose channel it is");
         // A command of the session is decided alike (issue 304), by the
         // channel alone.
         let run = |command, channel| ActionType::ExecuteCommand { command, channel };

@@ -260,19 +260,21 @@ impl ToolExecutor {
         work.create_content(classification.clone(), files).await.map_err(not_kept)
     }
 
-    /// The state `call`, made by the model in `turn`, starts with, as it is admitted (issue 155): a
-    /// call that cannot succeed is answered at once (`Finished`) rather than put to a user who
-    /// could only approve it in vain - in the order `execute` would find out: first what the kernel
-    /// decides of it (`WorkRuntime::admit_tool_call`, issue 516) - the policy (`CallTool`) and a
-    /// rule of a place that denies it (issue 13; `execute` asks the rules again) -, then the call
-    /// itself (issue 118) and the questions it asks (issue 165). Otherwise a user is asked
-    /// (`WaitingApproval`) if a rule of a place asks for it - explicitly, for a decision of their
-    /// own - or if its tool, as the turn began with it (issue 137), requires approval; the
-    /// questions are asked once it is approved, or at once (`WaitingAnswers`), and a call that asks
-    /// nothing is `Ready`. A call that comes so far is stamped with what its tool says it does
-    /// (`ToolCall::description`, issue 586), which whoever decides on it is shown and its channel
-    /// shows with it, and keeps what it reads and writes, as its tool says (`Tool::accesses`, issue
-    /// 667); one answered before has neither.
+    /// The state `call`, made in `turn`, starts with, as it is admitted (issue 155): a call that
+    /// cannot succeed is answered at once (`Finished`) rather than put to a user who could only
+    /// approve it in vain - in the order `execute` would find out: first what the kernel's policy
+    /// of calls decides of it (`WorkRuntime::admit_tool_call`, issues 516, 645) - the policy
+    /// (`CallTool`) and a rule of a place that denies it (issue 13; `execute` asks the rules
+    /// again) -, then the call itself (issue 118) and the questions it asks (issue 165). Otherwise
+    /// a user is asked (`WaitingApproval`) if the policy asks for it - a rule of a place,
+    /// explicitly, for a decision of their own, or a person who does not answer for the agent
+    /// invoked it - or if its tool, as the turn began with it (issue 137), requires approval; not
+    /// where a person who answers for the agent invoked it, whose invocation is their agreement,
+    /// kept as who approved it. The questions are asked once it is approved, or at once
+    /// (`WaitingAnswers`), and a call that asks nothing is `Ready`. A call that comes so far is
+    /// stamped with what its tool says it does (`ToolCall::description`, issue 586), which whoever
+    /// decides on it is shown and its channel shows with it, and keeps what it reads and writes, as
+    /// its tool says (`Tool::accesses`, issue 667); one answered before has neither.
     pub(crate) async fn admit(&self, call: &mut ToolCall, turn: &Turn<'_>) -> ToolCallState {
         let agent = turn.situation().agent_id();
         if !offered(call, turn) {
@@ -308,7 +310,7 @@ impl ToolExecutor {
                 info!(rule = %rule_id, "Tool call '{}' by agent {} denied by a rule", call.function_name, agent);
                 return forbidden();
             }
-            CallPermit::Ask | CallPermit::Open => {}
+            CallPermit::Agreed(_) | CallPermit::Ask { .. } | CallPermit::Open => {}
         }
         // The tool as the tools are now: one offered may be gone since the turn began.
         let Some(tool) = self.tool_of(call) else {
@@ -341,12 +343,15 @@ impl ToolExecutor {
                 return ToolCallState::answered(call.clone(), self.failed(call, e, turn));
             }
         };
-        let explicit = permit == CallPermit::Ask;
-        let asks = explicit
-            || turn
-                .situation()
-                .tools()
-                .any(|t| t.is_tool_named(&call.function_name) && t.requires_approval);
+        let requires_approval = || {
+            let mut tools = turn.situation().tools();
+            tools.any(|t| t.is_tool_named(&call.function_name) && t.requires_approval)
+        };
+        let (asks, explicit, agreed) = match permit {
+            CallPermit::Agreed(agreement) => (false, false, Some(agreement)),
+            CallPermit::Ask { explicit } => (true, explicit, None),
+            _ => (requires_approval(), false, None),
+        };
         let admitted = match questions {
             _ if asks => {
                 let suggested = suggested(tool.as_ref(), call);
@@ -354,6 +359,10 @@ impl ToolExecutor {
             }
             Some(questions) => ToolCallState::asking(call.clone(), questions),
             None => ToolCallState::approved(call.clone()),
+        };
+        let admitted = match agreed {
+            Some(agreement) => admitted.agreed_to(agreement),
+            None => admitted,
         };
         admitted.touching(tool.accesses(&call.arguments))
     }
@@ -866,6 +875,30 @@ mod tests {
             ),
             "the tool's own default is no rule: {default:?}"
         );
+    }
+
+    /// A call a person invoked who does not agree to it - here nobody of the channel answers for
+    /// the agent - is put to whoever does, though its tool would not ask (issue 645): not
+    /// explicitly, since no rule asks; the model's call of the same tool runs.
+    #[tokio::test]
+    async fn a_call_a_person_invoked_without_agreeing_is_put_to_approval() {
+        use caelumora_domain::operation::Invoker;
+        use caelumora_domain::user::UserId;
+        let guarded = guarded(Arc::new(AllowAllPolicy::new()), false, Places::default()).await;
+        let mut agent_channel_state = guarded.agent_turn().await;
+        let turn = guarded.turn(&mut agent_channel_state);
+        let invoker = Invoker::Person(ActorId::User(UserId::new()));
+        let mut invoked = ToolCall { invoker, ..call("test_tool") };
+        let asked = guarded.executor.admit(&mut invoked, &turn.view()).await;
+        assert!(
+            matches!(
+                asked.status(),
+                ToolCallStatus::WaitingApproval { approval: Approval { explicit: false, .. }, .. }
+            ),
+            "put to approval: {asked:?}"
+        );
+        let modelled = guarded.executor.admit(&mut call("test_tool"), &turn.view()).await;
+        assert!(matches!(modelled.status(), ToolCallStatus::Ready { .. }), "{modelled:?}");
     }
 
     #[tokio::test]

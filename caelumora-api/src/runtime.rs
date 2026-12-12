@@ -12,7 +12,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{Agent, AgentChannelState, Personality};
-use caelumora_domain::approval::ApprovalRuleId;
+use caelumora_domain::approval::{ApprovalDecision, ApprovalRuleId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, ThreadId, ThreadOrigin};
 use caelumora_domain::component::ComponentConfig;
@@ -34,16 +34,23 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::sync::Arc;
 
-/// What the kernel decides of a tool call as it is admitted (`WorkRuntime::admit_tool_call`, issue
-/// 516).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the kernel's policy of calls decides of a tool call as it is admitted
+/// (`WorkRuntime::admit_tool_call`, issues 516, 645): from whether the access policy lets it be
+/// called, what the rules of the places decide of it, and whether its invoker agreed to it.
+#[derive(Debug, Clone, PartialEq)]
 pub enum CallPermit {
     /// The policy does not let it be called (`CallTool`).
     Forbidden,
-    /// A rule of a place denies it.
+    /// A rule of a place denies it - whoever invoked it.
     Denied(ApprovalRuleId),
-    /// A rule of a place asks a person to decide it, whatever its tool says (issue 13).
-    Ask,
+    /// A person who answers for the agent invoked it (issue 645): their invocation is their
+    /// agreement, also where its tool or a rule of a place would ask - it runs without asking
+    /// anyone, `decision` its record of who approved it.
+    Agreed(ApprovalDecision),
+    /// A person is asked to decide it, whatever its tool says: `explicit` where a rule of a place
+    /// asks (issue 13); otherwise because a person who does not answer for the agent invoked it,
+    /// and would have it act with its owner's rights unasked (issue 645).
+    Ask { explicit: bool },
     /// Nothing of the kernel stands against it: whether a person is asked is its tool's.
     Open,
 }
@@ -226,9 +233,10 @@ pub trait WorkRuntime: Send + Sync + Debug {
     /// once either is gone; `Attachment` if it may not or cannot be copied.
     async fn copy_attachment(&self, message: MessageId, id: ContentId) -> ViewResult<ContentRef>;
 
-    /// How a call of `call`, made by the agent in the work, is admitted (issue 516): whether the
-    /// policy lets it be called, and what the strongest rule of the system, the session and the
-    /// channel decides of it now (issue 13).
+    /// How `call`, made by the agent in the work, is admitted (issue 516), as the kernel's policy
+    /// of calls decides it (issue 645): whether the access policy lets it be called, what the
+    /// strongest rule of the system, the session and the channel decides of it now (issue 13), and
+    /// whether its invoker (`ToolCall::invoker`) agreed to it by invoking it.
     async fn admit_tool_call(&self, call: &ToolCall) -> CallPermit;
 
     /// The rule of a place that denies `call` now, if one does (issue 13): asked again as an

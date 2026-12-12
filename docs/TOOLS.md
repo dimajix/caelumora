@@ -179,9 +179,10 @@ An agent's tool calls are run by its `ToolExecutor`, built with the `ToolProvide
 components. The executor is no component: how a call runs is its tool's business, but whether it
 runs and what the model is told is never the choice of whoever may write a personality. What of a
 call is the kernel's to decide it asks of the kernel, through the turn's work (issues 516, 644):
-whether the policy permits the call (`CallTool`) and what the rules of its places say, once, as the
-call is admitted (`WorkRuntime::admit_tool_call`, see
-[Checked before anyone is asked](APPROVALS.md#checked-before-anyone-is-asked)); whether a rule
+what its policy of calls decides - whether the access policy permits the call (`CallTool`), what
+the rules of its places say and whether a person who invoked it agreed -, once, as the call is
+admitted (`WorkRuntime::admit_tool_call`, see
+[The policy of calls](APPROVALS.md#the-policy-of-calls)); whether a rule
 denies it now, again as it runs (`rule_denying`); and what may flow where (`may_publish`). It finds
 a call's tool among the tools its providers have now (`ToolProviders::find`), the one of the
 provider configured first, and asks that tool, never a provider by the tool's name: once as the call

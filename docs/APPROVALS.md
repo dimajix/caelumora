@@ -151,6 +151,22 @@ the approver is not involved. Patterns are matched without backtracking and boun
 whose pattern cannot be matched restricts and never allows. A pattern is reliable for arguments
 with a structure of their own, not for one that is a language, such as a shell command.
 
+### The policy of calls
+
+What the kernel decides of a call an agent's work makes is one policy, of three parts (issue 645,
+`CallPolicy` in the kernel): whether the access policy lets it be called (`CallTool`), what the
+rules of the places decide of it, and whether its invoker agreed. Who invoked a call the call says
+(`ToolCall::invoker`): the agent's model, or a person.
+
+*   **A place's `deny`** holds for every invoker.
+*   **A person who answers for the agent** - who may approve its calls, `ApproveAgent` - agrees by
+    invoking: the call runs without asking anyone, also where its tool or a rule of a place would
+    ask, and its record names them as who approved it.
+*   **Any other person's** invocation is put to whoever answers for the agent, as a call whose tool
+    requires approval is - explicitly where a rule of a place asks: otherwise they would have the
+    agent act with its owner's rights, asked of no one.
+*   **The model's call** is decided by the rules of the places and its tool's own flag.
+
 ### Rules of a person
 
 A person can give their answer in advance: "for my part, `ls` is always fine". Such a rule has the
@@ -235,7 +251,7 @@ it also in someone else's channel. No agent is the system's (issue
 
 Before a call is registered, the `ToolExecutor` decides how it is admitted (`ToolExecutor::admit`):
 answered at once, put to a user, or run as it is. The actor only records what the executor decided.
-What of it is the kernel's - the policy and the rules of the places - the executor asks of the
+What of it is the kernel's - its [policy of calls](#the-policy-of-calls) - the executor asks of the
 kernel (`WorkRuntime::admit_tool_call`, issue 516), and decides the rest itself.
 
 *   **Policy.** A call the `AccessPolicy` does not permit is refused before any approval is

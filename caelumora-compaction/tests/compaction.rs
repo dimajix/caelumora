@@ -10,7 +10,7 @@
 
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{
-    about_agent_commands, activities_until_the_turn_ends, register_scripted, saying,
+    about_invoking_operations, activities_until_the_turn_ends, register_scripted, saying,
 };
 use caelumora_agents::tool::sleep::SLEEP_KIND;
 use caelumora_api::command::CommandError;
@@ -239,7 +239,7 @@ async fn only_an_agents_owner_compacts_its_context() {
         "unknown to him: {refused}"
     );
     assert!(
-        about_agent_commands(&asked).iter().all(|line| line.ends_with(" no")),
+        about_invoking_operations(&asked).iter().all(|line| line.ends_with(" no")),
         "never granted to him: {asked:?}"
     );
 

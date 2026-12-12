@@ -288,8 +288,7 @@ pub fn attributes_of<'a>(action: &ActionType<'a>) -> Option<&'a SecurityAttribut
     match *action {
         Entity { attributes: a, .. }
         | ReadAgentTools { agent: a, .. }
-        | ShowAgentCommand { agent: a, .. }
-        | ExecuteAgentCommand { agent: a, .. }
+        | InvokeOperation { agent: a, .. }
         | LeaveChannel(a)
         | LeaveSession(a)
         | ShowCommand { channel: a, .. }

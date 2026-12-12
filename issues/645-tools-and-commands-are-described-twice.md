@@ -424,3 +424,16 @@ sends a command today, so nothing differs yet.
   commit 5, where they become tools. Nothing a model is told changes; the digest of the tool sets
   holding a tool of the model's alone changes once, since its description now says so, and so do
   the records of what a model was offered (read as before: an older record's tools are anyone's).
+- **2026-12-12** — Step 2, commit 4: one action invokes an agent's operation,
+  `ActionType::InvokeOperation` - in place of `ShowAgentCommand` and `ExecuteAgentCommand`, which
+  the ownership policy decided alike -, asked in the invoker's context as they are offered the
+  operation and again at the channel's door, granted to whoever takes part in the channel, asked as
+  the participant who invokes it (642's rule), or to whoever answers for the agent for an
+  operation of its owners alone (`owners_only`, which stays until commit 5 removes the agent's
+  commands). One that may not be invoked is unknown at the door too: `Forbidden` no longer comes of
+  a request. The kernel's policy of calls is a type of its own, `CallPolicy`: `CallTool`, the
+  rules of the places and the invoker's agreement, decided in `WorkRuntime::admit_tool_call` into
+  a `CallPermit` - `Agreed` with the record of who approved for a person who answers for the agent
+  (no inquiry, also where a rule asks), `Ask { explicit }` for any other person's call or where a
+  rule asks, `Denied` for every invoker. A model's call is decided as before; no person's call is
+  made yet (commit 5). No stored data breaks: no policy or rule names the actions.

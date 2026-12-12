@@ -372,8 +372,8 @@ impl ChannelLoop {
         found
     }
 
-    /// The commands the agent `agent` carries out itself that `issuer` may see in this channel
-    /// (`ShowAgentCommand`, issue 516), by name: asked with the agent's attributes and the
+    /// The commands the agent `agent` carries out itself that `issuer` may invoke in this channel
+    /// (`InvokeOperation`, issues 516, 645), by name: asked with the agent's attributes and the
     /// channel's, as a command is admitted at the door (`admit_command`). None if `agent` is no
     /// agent taking part.
     pub(crate) async fn commands_of(
@@ -387,12 +387,12 @@ impl ChannelLoop {
         let channel = self.security_attributes();
         let mut visible = Vec::new();
         for command in commands {
-            let show = ActionType::ShowAgentCommand {
-                command: &command,
+            let invoke = ActionType::InvokeOperation {
+                operation: &command,
                 agent: &attributes,
                 channel: &channel,
             };
-            if self.policies.access_policy().check(issuer, show).await {
+            if self.policies.access_policy().check(issuer, invoke).await {
                 visible.push(command);
             }
         }
@@ -400,7 +400,7 @@ impl ChannelLoop {
     }
 
     /// The commands the agent `agent` carries out in this channel, and its attributes, by which
-    /// who may see and ask for them is decided (`ShowAgentCommand`, `ExecuteAgentCommand`); `None`
+    /// who may invoke them is decided (`InvokeOperation`); `None`
     /// if it is no agent taking part, or no longer exists.
     pub(super) async fn commands_held(
         &self,

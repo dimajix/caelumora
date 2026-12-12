@@ -108,8 +108,8 @@ pub trait Actor: Any + Debug + Send + Sync {
     }
 
     /// The commands it carries out itself (issue 269), all of them, sorted
-    /// by name: who may see which is the channel's to decide
-    /// (`ShowAgentCommand`, issue 516). None for an actor that carries out
+    /// by name: who may invoke which is the channel's to decide
+    /// (`InvokeOperation`, issues 516, 645). None for an actor that carries out
     /// none - a user, an approver, an agent whose personality provides none.
     fn commands(&self) -> Vec<OperationDescription> {
         Vec::new()

@@ -331,6 +331,12 @@ impl ToolCallState {
         Self { tool_call, status, decisions: Vec::new(), accesses: Accesses::Unknown }
     }
 
+    /// It, approved by `agreement` before anyone was asked: the person who invoked it answers for
+    /// its agent, and agreed by invoking it (issue 645) - kept as who decided its approval is.
+    pub fn agreed_to(self, agreement: ApprovalDecision) -> Self {
+        Self { decisions: vec![agreement], ..self }
+    }
+
     /// It, reading and writing what `accesses` names (issue 667).
     pub fn touching(self, accesses: Accesses) -> Self {
         Self { accesses, ..self }

@@ -452,10 +452,10 @@ pub fn saying(text: &str) -> Message {
     }
 }
 
-/// What of `asked` - the questions a test recorded - is about the commands
-/// of agents (issue 269).
-pub fn about_agent_commands(asked: &Checks) -> Vec<String> {
-    asked.lines().into_iter().filter(|line| line.contains("AgentCommand")).collect()
+/// What of `asked` - the questions a test recorded - is about invoking agents' operations (issues
+/// 269, 645).
+pub fn about_invoking_operations(asked: &Checks) -> Vec<String> {
+    asked.lines().into_iter().filter(|line| line.contains("InvokeOperation")).collect()
 }
 
 /// That `asked` asked for an agent's call on the workspace: all of it in one context (issue 255) -
