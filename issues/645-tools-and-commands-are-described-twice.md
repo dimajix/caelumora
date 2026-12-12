@@ -1,6 +1,6 @@
 # 645 — Tools and commands are two models of one operation, each open to one kind of invoker
 
-**Status:** open
+**Status:** in progress
 **Type:** feature
 **Priority:** medium
 **Area:** Tools and approvals
@@ -245,3 +245,19 @@ sends a command today, so nothing differs yet.
   type (`feature`, as 646 and 647 were) changed; the priority stays `medium`, 647's `low` with it.
   Its "no behaviour changes" no longer holds: step 1 changes what the web UI is given of a
   command.
+- **2026-12-12** — Decided with the maintainer before step 1, as proposed: the cut by hosts
+  (Considerations) holds. The line parser comes with step 1: the commands of every kind take the
+  argument object a line gives (`execute(args: &Value, …)`), as a tool takes its call's, and read
+  it as a tool does; a request names its command and keeps the raw line, which its host parses
+  (changes 28, see there). The questions: (1) an operation gives one result - a value with its
+  classification, as `ToolOutput` -, which each surface tells; a person is told it by the call's
+  presentation (step 2). (2) The concept is an `Operation`; "tool" and "command" stay the names
+  of its two surfaces. (3) An operation has one name, its words (`OperationName`, was
+  `CommandName`); a model is offered them joined by `_`, so the built-in tools keep their names,
+  and a discovered tool's remote name is normalised into words. (4) Two texts: a `summary` for a
+  person, `instructions` for a model from the prompt catalogue, either optional. (5) Who may
+  invoke an operation is declared at it, anyone by default; the field comes with step 2, its
+  first reader. Step 1 is three commits: one type of parameters, the line parser, one
+  description (`OperationDescription`, the trait `Operation`). The maintainer reviews the work as
+  a whole before the merge; questions that arise meanwhile are decided by the recommendations
+  and collected for that review.

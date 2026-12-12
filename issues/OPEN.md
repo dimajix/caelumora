@@ -61,7 +61,7 @@ issue files by `issues/generate.sh`, like [INDEX.md](INDEX.md) - never edit it b
 | No. | Status | Priority | Type | Issue |
 |---|---|---|---|---|
 | [226](226-concurrent-tool-calls.md) | open | medium | feature | The tool calls of one step run one after the other, because every tool holds the turn while it runs, so a step of several slow calls takes the sum of their durations. |
-| [645](645-tools-and-commands-are-described-twice.md) | open | medium | feature | An operation an actor may invoke is described by two parallel models and carried out by three mechanisms in an agent's turn, the same capability is written as a tool and as a command, a person makes an agent act with its owner's rights without anyone who answers for the agent agreeing, and an agent cannot invoke the kernel's operations at all, since a command's issuer is a user's actor and channel commands are admitted from users alone. Part of epic [632](632-epic-architecture-of-the-core.md). |
+| [645](645-tools-and-commands-are-described-twice.md) | in progress | medium | feature | An operation an actor may invoke is described by two parallel models and carried out by three mechanisms in an agent's turn, the same capability is written as a tool and as a command, a person makes an agent act with its owner's rights without anyone who answers for the agent agreeing, and an agent cannot invoke the kernel's operations at all, since a command's issuer is a user's actor and channel commands are admitted from users alone. Part of epic [632](632-epic-architecture-of-the-core.md). |
 
 ## User interaction
 

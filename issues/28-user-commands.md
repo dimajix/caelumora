@@ -178,3 +178,10 @@ should contain.
   shared agent ([14](14-approval-privilege.md)), and whether a command visible but not runnable, or
   the reverse, is useful - for the first real policy ([23](23-acls-in-security-attributes.md),
   [24](24-opa-security-manager.md)).
+- **2026-12-12** — Changed by [645](645-tools-and-commands-are-described-twice.md), decided with the
+  maintainer: a command's line is parsed by its declared parameters into the argument object a
+  tool's call gives, by one parser for every command, rather than handed to the command as the raw
+  remainder; what the arguments name - whom, which channel - is still resolved by the command. And
+  commands and tools become the two surfaces of one operation, which a model may invoke too, its
+  call going through the approvals as every call does - the concern "commands are for users" was
+  raised for.
