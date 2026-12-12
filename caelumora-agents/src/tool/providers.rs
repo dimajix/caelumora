@@ -9,7 +9,7 @@ use caelumora_api::component::{ComponentError, ComponentImpl, ComponentResult};
 use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::tool::ToolSet;
 use std::sync::Arc;
-use tracing::warn;
+use tracing::{debug, warn};
 
 /// The tool providers of an agent's components. It keeps the providers,
 /// not their tools: those are asked for each time, since a provider's tools
@@ -51,6 +51,40 @@ impl ToolProviders {
         self.providers.iter().find_map(|provider| {
             provider.tools().into_iter().find(|t| t.description().is_tool_named(name))
         })
+    }
+
+    /// The operations a person may invoke of the providers' tools as they are now (issue 645), in
+    /// the order of the configuration - what a person's line names, as the agent's commands are
+    /// named (`OperationDescription::strip_from`): of two a line could not tell apart
+    /// (`OperationDescription::collides_with`) the first alone, the other left out, logged - a
+    /// remote side names its tools as it will, and one it names so is still the model's to call.
+    pub(super) fn for_persons(&self) -> Vec<OperationDescription> {
+        let mut operations: Vec<OperationDescription> = Vec::new();
+        for provider in &self.providers {
+            for tool in provider.tools() {
+                let operation = tool.description();
+                if !operation.invokers.admits_persons() {
+                    continue;
+                }
+                match operations.iter().find(|kept| kept.collides_with(operation)) {
+                    Some(kept) => debug!(
+                        "Tool '{}' of component '{}' is not offered to persons: a line could not tell it from '{}'",
+                        operation.tool_name(),
+                        provider.id,
+                        kept.tool_name()
+                    ),
+                    None => operations.push(operation.clone()),
+                }
+            }
+        }
+        operations
+    }
+
+    /// The tool a person invokes by the name `name` of an operation (issue 645), as the providers'
+    /// tools are now (`for_persons`): `None` if none of that name may be invoked by a person.
+    pub(super) fn for_person(&self, name: &str) -> Option<Arc<dyn Tool>> {
+        let operation = self.for_persons().into_iter().find(|o| o.name.as_str() == name)?;
+        self.find(&operation.tool_name())
     }
 
     /// The tools offered to `invoker` in `situation`, in the sets of the providers they come from

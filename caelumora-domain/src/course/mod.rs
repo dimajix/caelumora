@@ -94,6 +94,10 @@ pub enum Course {
     /// A plan worked through: each of its steps, and then its final answer, a loop of its own
     /// (`inner`), so that each may call the model as often as a turn (issue 412).
     Plan { plan: Plan, at: PlanProgress, inner: Loop },
+    /// A person's call of one of the agent's operations (issue 645): one tool step holding the
+    /// call, run as a model's calls are (`inner`), and then the turn's end - its model is never
+    /// asked.
+    Call(Loop),
 }
 
 /// What happened in a course as it went on (issue 688), in order, for its turn to place and tell:
@@ -128,15 +132,21 @@ impl Course {
     /// The loop that runs now: the plain loop, or that of the plan's step or final answer.
     pub fn running_loop(&self) -> &Loop {
         match self {
-            Course::Loop(inner) | Course::Plan { inner, .. } => inner,
+            Course::Loop(inner) | Course::Plan { inner, .. } | Course::Call(inner) => inner,
         }
     }
 
     /// The loop that runs now, to change.
     pub fn running_loop_mut(&mut self) -> &mut Loop {
         match self {
-            Course::Loop(inner) | Course::Plan { inner, .. } => inner,
+            Course::Loop(inner) | Course::Plan { inner, .. } | Course::Call(inner) => inner,
         }
+    }
+
+    /// Whether it is a person's call (`Call`): no model is asked, and the turn ends with its one
+    /// tool step.
+    pub fn is_call(&self) -> bool {
+        matches!(self, Course::Call(_))
     }
 
     /// Whether what the turn says now is internal: a step of a plan, not its final answer - kept
@@ -148,7 +158,7 @@ impl Course {
     /// The plan in play and where it stands, if any.
     pub fn plan(&self) -> Option<(&Plan, PlanProgress)> {
         match self {
-            Course::Loop(_) => None,
+            Course::Loop(_) | Course::Call(_) => None,
             Course::Plan { plan, at, .. } => Some((plan, *at)),
         }
     }
@@ -190,9 +200,10 @@ impl Course {
 
     /// A tool step of `calls` was collected: what its successful calls ask of the course
     /// (`ToolCallResult::steering`) is taken, in their order - a plan adopted, or steps added to
-    /// the plan in play (`adopt`) -, then the turn ends as the last call that ends it says.
-    /// `instruct` words the instruction for a plan where it stands. Returns what happened, in
-    /// order.
+    /// the plan in play (`adopt`) -, then the turn ends as the last call that ends it says. A
+    /// person's call (`Call`) ends the turn with its step, the agent landing where it stood: no
+    /// call a person may invoke steers a course (`Invokers`). `instruct` words the instruction
+    /// for a plan where it stands. Returns what happened, in order.
     ///
     /// # Errors
     /// `PromptError` if an instruction cannot be worded; nothing changes then - no plan adopted,
@@ -202,6 +213,9 @@ impl Course {
         calls: &[ToolCallState],
         instruct: impl Fn(&Plan, PlanProgress) -> Result<String, PromptError>,
     ) -> Result<Vec<CourseEvent>, PromptError> {
+        if self.is_call() {
+            return Ok(vec![CourseEvent::Ends { then: Landing::Awake }]);
+        }
         let mut course = self.clone();
         let mut events = Vec::new();
         let mut ends = None;
@@ -242,7 +256,7 @@ impl Course {
         instruct: &impl Fn(&Plan, PlanProgress) -> Result<String, PromptError>,
     ) -> Result<Option<CourseEvent>, PromptError> {
         match self {
-            Course::Loop(_) => {
+            Course::Loop(_) | Course::Call(_) => {
                 let (event, at) = going_on(&proposed, 0, instruct)?;
                 *self = Course::Plan { plan: proposed, at, inner: Loop::default() };
                 Ok(Some(event))

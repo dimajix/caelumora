@@ -291,6 +291,15 @@ Some commands act on an agent rather than on the channel: `/skill` puts a skill 
 command is not run by the session but carried out by the agent itself - an agent run here and an
 external agent alike.
 
+An operation of the agent's tools a person may invoke (`Invokers`, issue 645) is one of its
+commands as well, by its name and its short forms - but one a line could not tell from another of
+them, or from one of the session, which the channel does not offer. A request for it is carried out
+not as a command, but as the person's call of the operation, in a call turn of its own
+([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)): made with the arguments its parameters read of the
+line, admitted, approved, run, classified and withheld as a model's call is, the person who answers
+for the agent agreeing by invoking it ([APPROVALS.md](APPROVALS.md#the-policy-of-calls)), and
+recorded as the agent's message carrying the call and its result.
+
 *   **Contributed by components.** A component of the personality offers them as `AgentCommand`s
     (`CommandProvider<dyn AgentCommand>`), as a tool is offered, carried out in a turn of the
     agent's own, reading it through its view (`Turn`) as a tool's call does.

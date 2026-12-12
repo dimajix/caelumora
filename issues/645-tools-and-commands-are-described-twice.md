@@ -460,3 +460,21 @@ sends a command today, so nothing differs yet.
   the invocation as their part of the inquiry, was not taken. Left to commit 5: the kernel checks
   a person's call against the request they were admitted with; until then, who invoked a call is
   the agent side's word (SECURITY.md).
+- **2026-12-12** — Step 2, commit 5a: a person's request of an operation of the agent's tools is a
+  call. An operation a person may invoke (`Invokers`) is one of the agent's commands
+  (`ToolExecutor::for_persons`) - one a line could not tell from another is left out, and one the
+  session's commands hide is no longer a reason to refuse the agent but left out of what the
+  channel offers (`ChannelLoop::commands_held`). Its request begins a call turn
+  (`AgentChannelState::begin_call_turn`, `Course::Call`): its first step makes the call of the
+  person's line, marked as theirs (`Invoker::Person`), and admits it (`Step::Invoke`,
+  `ToolExecutor::invoked`); the agent says the call, the step runs as a model's tool step does,
+  and the turn ends with it. A sleeping agent carries it out asleep; what came before it in its
+  thread waits with it while it waits for a person (`Batch::take`). The kernel checks a person's
+  call against the request its door admitted of them, which the work answers
+  (`ChannelLoop::take_invocation`, `CallPolicy`), once; a call said to be a person's that answers
+  none is forbidden. `/workspace run` marks its call as the person's, a result keeps who invoked its
+  call (`ToolCallResult::invoker`), and a model is given a call it did not make in words
+  (`calls_in_words`, `kernel.calls_invoked` for what its own call turn carried out). The agent's
+  commands of its components are carried out in command turns still, until commit 5b. Behaviour
+  changes: every tool a person may invoke is listed and completed as a command of its agent and
+  answered as a call; an agent whose command the session hides starts. No stored data breaks.

@@ -14,6 +14,7 @@ mod listener;
 #[cfg(test)]
 pub(crate) use listener::{Listener, Told};
 
+use crate::channel::door::AdmittedInvocation;
 use crate::channel::thread::Thread;
 use crate::channel::ResolvedParticipant;
 use crate::channel::{ChannelLoop, Ending, ThreadSpec};
@@ -37,7 +38,7 @@ use caelumora_api::actor::{Actor, Turns};
 use caelumora_api::command::{CommandError, CommandProvider};
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::transport::{EventReceiver, EventSender};
-use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
+use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext, EventId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalStrategy, Approver};
 use caelumora_domain::chain::Position;
@@ -57,6 +58,7 @@ use caelumora_domain::history::{
 };
 use caelumora_domain::message::Message;
 use caelumora_domain::message::MessageId;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::SessionId;
@@ -324,6 +326,20 @@ impl ResolvedParticipant {
 /// alone, under names of their own - the channel's API is not widened by
 /// them.
 impl ChannelLoop {
+    /// Keeps that the person `by` was admitted to invoke `operation` of the agent `agent` by the
+    /// request `request` (issue 645), as its door keeps a request it admitted
+    /// (`AdmittedInvocations`): what the call an agent's work makes for that request is checked
+    /// against - for a test of a person's call without the request that leads to it.
+    pub fn admit_invocation(
+        &self,
+        request: EventId,
+        by: UserId,
+        agent: ActorId,
+        operation: OperationDescription,
+    ) {
+        self.invocations.admit(AdmittedInvocation { request, by, agent, operation });
+    }
+
     /// A thread at the line, delegated into as `delegation` says, whose delegate is forged
     /// (issue 557): an actor in its place that sends what `envelopes` makes for the thread as it
     /// is written (`Forger`) - what the channel admits of a delegate, tested without one. The

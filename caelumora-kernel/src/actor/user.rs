@@ -28,7 +28,7 @@ use caelumora_domain::history::Takes;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::mention::{handle_of, is_group_handle};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
@@ -332,12 +332,12 @@ impl UserActor {
     }
 
     /// Sends `call`, a call this user made themselves - a command they ran in the workspace (issue
-    /// 587) -, with its `result` as their message, in `thread` (issue 602), classified as the
-    /// channel: the others hear the call with its result, as what the user did, and it asks nobody
-    /// to respond, saying nothing in words (`Message::says_something`); nor does it wake anyone.
-    /// Whether the result may enter the channel is the channel's to decide as it admits the
-    /// message. The kernel's alone: what a frontend hands over as a result would be its word for
-    /// what came out.
+    /// 587) -, marked as theirs (`Invoker::Person`, issue 645), with its `result` as their message,
+    /// in `thread` (issue 602), classified as the channel: the others hear the call with its
+    /// result, as what the user did, and it asks nobody to respond, saying nothing in words
+    /// (`Message::says_something`); nor does it wake anyone. Whether the result may enter the
+    /// channel is the channel's to decide as it admits the message. The kernel's alone: what a
+    /// frontend hands over as a result would be its word for what came out.
     ///
     /// # Errors
     /// An error if the channel is gone.
@@ -348,6 +348,7 @@ impl UserActor {
         result: ToolCallResult,
     ) -> Result<()> {
         let channel_loop = self.channel_loop()?;
+        let call = ToolCall { invoker: Invoker::Person(self.user.id()), ..call };
         let msg = Message {
             role: MessageRole::User,
             content: None,

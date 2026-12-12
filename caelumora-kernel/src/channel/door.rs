@@ -3,18 +3,22 @@
 
 use super::thread::Thread;
 use super::ChannelLoop;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventId, Rejection, RetryTarget};
 use caelumora_domain::channel::{Channel, ChannelState, Circle};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::inquiry::Answer;
 use caelumora_domain::message::Message;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::store::Stored;
+use caelumora_domain::user::UserId;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
 use caelumora_security::{
     ActionType, Enforcement, SecurityContext, Verb, ANSWER, RECLASSIFY, RETRY,
 };
+use std::collections::VecDeque;
 use std::iter;
+use std::sync::{self, PoisonError};
 
 /// An event an actor sent into the channel, as the channel admitted it (`ChannelLoop::admit`): the
 /// envelope, its mentions resolved, the context of its sender the channel built to admit it, and
@@ -64,6 +68,45 @@ impl Admitted {
     /// `envelope`, admitted in `context`, its sender having turns of its own if `has_turns`.
     pub(crate) fn new(envelope: Envelope, context: SecurityContext, has_turns: bool) -> Self {
         Self { envelope, context, has_turns }
+    }
+}
+
+/// The most requests to invoke an operation of an agent kept as admitted (`AdmittedInvocations`):
+/// one is taken as the agent's call of it is admitted, which follows at once - unless the agent is
+/// busy meanwhile; a request read back from the history is admitted again as it is delivered.
+const ADMITTED_INVOCATIONS: usize = 256;
+
+/// A person's request to invoke an operation of an agent, as the door admitted it (issue 645): the
+/// event of the request, who asked, of which agent, and the operation.
+#[derive(Debug)]
+pub(super) struct AdmittedInvocation {
+    pub(super) request: EventId,
+    pub(super) by: UserId,
+    pub(super) agent: ActorId,
+    pub(super) operation: OperationDescription,
+}
+
+/// The requests to invoke an operation of an agent the door admitted and no call was made of yet
+/// (issue 645), the oldest dropped beyond `ADMITTED_INVOCATIONS`: what the kernel checks a call a
+/// person invoked against, rather than take the agent side's word for who invoked it.
+#[derive(Debug, Default)]
+pub(super) struct AdmittedInvocations(sync::Mutex<VecDeque<AdmittedInvocation>>);
+
+impl AdmittedInvocations {
+    /// Keeps `admitted`.
+    pub(super) fn admit(&self, admitted: AdmittedInvocation) {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.len() >= ADMITTED_INVOCATIONS {
+            held.pop_front();
+        }
+        held.push_back(admitted);
+    }
+
+    /// Takes the first kept that `matches`; whether there was one.
+    fn take(&self, matches: impl Fn(&AdmittedInvocation) -> bool) -> bool {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = held.iter().position(matches);
+        found.and_then(|at| held.remove(at)).is_some()
     }
 }
 
@@ -270,8 +313,8 @@ impl ChannelLoop {
             // What an actor did not take it tells whom it was of, someone else in the channel.
             ActorEvent::EventRefused { to, .. } => given(*to != sender && self.runs(*to)),
             // Of an agent that takes part in the thread it is issued in (issue 602).
-            ActorEvent::CommandRequested { agent, command, .. } => {
-                self.admit_command(context, *agent, command).await?;
+            ActorEvent::CommandRequested { agent, .. } => {
+                self.admit_command(context, event).await?;
                 given(self.runs_in(*agent, thread))
             }
             // It asks nothing of the policy beyond what a message does - an `@`-mention asks the
@@ -305,19 +348,56 @@ impl ChannelLoop {
     /// attributes of the agent and of the channel, never by the agent. A command the issuer may
     /// not invoke does not fit the channel as they see it, as one the agent does not carry out:
     /// what they may not invoke they are not offered either.
+    ///
+    /// Admitted, the request is kept as one its issuer was admitted with (`AdmittedInvocations`),
+    /// which the call the agent makes of it is checked against (`take_invocation`, issue 645): who
+    /// invoked a call is not the agent side's word.
     pub(super) async fn admit_command(
         &self,
         issuer: &SecurityContext,
-        agent: ActorId,
-        command: &str,
+        request: &Envelope,
     ) -> Result<(), Rejection> {
-        let (commands, agent) = self.commands_held(agent).await.ok_or(Rejection::Invalid)?;
+        let ActorEvent::CommandRequested { agent, command, .. } = &request.event else {
+            return Err(Rejection::Invalid);
+        };
+        let (commands, attributes) = self.commands_held(*agent).await.ok_or(Rejection::Invalid)?;
         let command =
-            commands.iter().find(|c| c.name.as_str() == command).ok_or(Rejection::Invalid)?;
+            commands.into_iter().find(|c| c.name.as_str() == command).ok_or(Rejection::Invalid)?;
         let channel = self.security_attributes();
-        let invoke =
-            ActionType::InvokeOperation { operation: command, agent: &agent, channel: &channel };
-        self.policies.access_policy().require(issuer, invoke, |_| Rejection::Invalid).await
+        let invoke = ActionType::InvokeOperation {
+            operation: &command,
+            agent: &attributes,
+            channel: &channel,
+        };
+        self.policies.access_policy().require(issuer, invoke, |_| Rejection::Invalid).await?;
+        if let ActorId::User(by) = request.context.sender_id {
+            self.invocations.admit(AdmittedInvocation {
+                request: request.context.event_id,
+                by,
+                agent: *agent,
+                operation: command,
+            });
+        }
+        Ok(())
+    }
+
+    /// Whether the call `tool_name` of the agent `agent`, made for the request `request` - the
+    /// event its work answers -, is one the person `by` was admitted to invoke there
+    /// (`admit_command`): the request is taken, so that it is one call's alone (issue 645). The
+    /// kernel's check that a call the agent side says a person invoked is theirs.
+    pub(crate) fn take_invocation(
+        &self,
+        request: EventId,
+        by: UserId,
+        agent: ActorId,
+        tool_name: &str,
+    ) -> bool {
+        self.invocations.take(|admitted| {
+            admitted.request == request
+                && admitted.by == by
+                && admitted.agent == agent
+                && admitted.operation.is_tool_named(tool_name)
+        })
     }
 
     /// Nothing if `event`, sent in `context`, may give `recipient` `message` to read (issue 557);

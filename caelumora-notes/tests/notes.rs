@@ -626,11 +626,10 @@ async fn an_agents_private_notes_are_shown_by_command_to_its_owner_alone() {
         ),
         "unknown to him: {refused}"
     );
-    assert_eq!(
-        about_invoking_operations(&asked),
-        ["bob: InvokeOperation(alice's) no"],
-        "never granted to him"
-    );
+    // Asked of every operation of the agent a person may invoke, as its list is offered: this one
+    // never granted to him.
+    let invoking = about_invoking_operations(&asked);
+    assert!(invoking.contains(&"bob: InvokeOperation(alice's) no".to_string()), "{invoking:?}");
 
     let alice = main.user_actor(world.alice).unwrap();
     let mut hers = alice.watch();

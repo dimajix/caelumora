@@ -472,6 +472,12 @@ pub(super) struct TakenIn {
 }
 
 impl TakenIn {
+    /// Whether any of it happened in a thread of `waiting`.
+    fn waits(&self, waiting: &BTreeSet<ThreadId>) -> bool {
+        let threads = self.request.iter().chain(&self.retries).map(|e| e.context.thread_id);
+        threads.into_iter().any(|thread| waiting.contains(&thread))
+    }
+
     /// This batch followed by `next`, taken in after the command that ended
     /// this one was carried out: the later request to respond, the requests
     /// to answer again of both in order, and the command that ended `next`.
@@ -483,9 +489,12 @@ impl TakenIn {
     }
 }
 
-/// The rest of a batch taken in that a command ended (issue 269) - the request to respond and the
-/// requests to answer again that came before it -, taken in with what follows once the command is
-/// carried out (`TakenIn::then`), before anything else: for every agent's machine.
+/// The rest of a batch taken in that a command or a person's call ended (issues 269, 645) - the
+/// request to respond and the requests to answer again that came before it -, taken in with what
+/// follows once the command is carried out (`TakenIn::then`), before anything else: for every
+/// agent's machine. Where a person's call waits for a person in the thread of the rest, the rest
+/// waits with it, as everything there does (`Intake::take_in`), and what comes meanwhile is taken
+/// in apart.
 #[derive(Default)]
 pub(super) struct Batch(Option<TakenIn>);
 
@@ -503,11 +512,25 @@ impl Batch {
         self.0.is_some()
     }
 
-    /// What to handle of `taken`, after the rest held: the command that ends it, the rest held
-    /// once more, or the whole batch.
-    pub(super) fn take(&mut self, taken: TakenIn) -> Taking {
-        let mut taken = match self.0.take() {
+    /// Whether a rest is held that may be taken in now: none of it in a thread of `waiting`, the
+    /// threads of the turns that wait (issue 645).
+    pub(super) fn is_ready(&self, waiting: &BTreeSet<ThreadId>) -> bool {
+        self.0.as_ref().is_some_and(|held| !held.waits(waiting))
+    }
+
+    /// What to handle of `taken`, after the rest held unless it waits in a thread of `waiting`
+    /// (`is_ready`): the command that ends it, the rest held once more, or the whole batch.
+    pub(super) fn take(&mut self, mut taken: TakenIn, waiting: &BTreeSet<ThreadId>) -> Taking {
+        let held = self.0.take_if(|held| !held.waits(waiting));
+        let mut taken = match held {
             Some(held) => held.then(taken),
+            None if self.0.is_some() => {
+                // What waits stays held; what came meanwhile is taken apart.
+                return match taken.command.take() {
+                    Some(command) => Taking::Command(Box::new(command)),
+                    None => Taking::Whole(Box::new(taken)),
+                };
+            }
             None => taken,
         };
         match taken.command.take() {
@@ -1412,9 +1435,10 @@ mod tests {
             command: Some(envelope(commanded)),
             settled: None,
         };
-        assert!(matches!(batch.take(taken), Taking::Command(_)), "the command first");
+        let none = BTreeSet::new();
+        assert!(matches!(batch.take(taken, &none), Taking::Command(_)), "the command first");
         assert!(batch.is_held(), "the rest held");
-        let Taking::Whole(rest) = batch.take(TakenIn::default()) else {
+        let Taking::Whole(rest) = batch.take(TakenIn::default(), &none) else {
             panic!("a command where the batch was expected")
         };
         assert!(rest.request.is_some(), "the request before it, after it");

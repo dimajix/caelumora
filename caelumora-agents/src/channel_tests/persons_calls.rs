@@ -1,19 +1,19 @@
-//! The commands an agent carries out itself in a running channel (issue
-//! 269): an agent's, which move with the agents' logic (issue 370).
+//! What a person has an agent carry out in a running channel (issues 269, 645): a call of one of
+//! its operations, made in a turn of its own as a model's call is; which moves with the agents'
+//! logic (issue 370).
 
 use super::*;
 use crate::tool::turn_end::TURN_END_KIND;
 use caelumora_api::command::CommandError;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::history::Takes;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_kernel::command::{CommandContext, CommandReply};
+use caelumora_security::Verb;
 
-/// A running channel with alice and an agent, `helper`, that carries
-/// out `/mark`, idle after it answered alice's "hello" - or asleep, if
-/// it said good-bye.
+/// A running channel with alice and an agent, `helper`, whose operation `mark` a person may invoke,
+/// idle after it answered alice's "hello" - or asleep, if it said good-bye.
 async fn with_a_marking_agent(asleep: bool) -> Stuck {
     with_a_marking_agent_under(Arc::new(AllowAllPolicy::new()), asleep).await
 }
@@ -47,79 +47,104 @@ async fn with_a_marking_agent_under(access_policy: Arc<dyn AccessPolicy>, asleep
     stuck
 }
 
+/// Issue 645: a person's call - by its short form (issue 560) - is carried out in a turn of its
+/// own, begun as every turn is and ended with its one tool step: the agent says the call, marked as
+/// hers, and its result, as it says a model's, in the span of her request and on her word. She
+/// answers for the agent, so her invocation is her agreement: it runs unasked, recorded as approved
+/// by her.
 #[tokio::test]
-async fn an_agent_carries_out_a_command_in_a_turn_of_its_own_and_answers_the_issuer_alone() {
+async fn a_persons_call_is_carried_out_in_a_turn_of_its_own_and_recorded_as_a_call() {
+    use caelumora_domain::operation::Invoker;
     let Stuck { channel, context, agent, helper, running, .. } = with_a_marking_agent(false).await;
     let line = ThreadId::line(channel.id());
     let alice = alice_of(&context);
     let actor = channel.user_actor(alice).unwrap();
     let mut watch = actor.watch();
 
-    // By its short form (issue 560): what is told and recorded is its name.
     let reply = actor.execute_command(None, "mk  @helper twice").await.expect("sent to the agent");
-    assert!(
-        reply.output.is_none() && reply.span_id.is_some(),
-        "answered later, on the stream: {reply:?}"
-    );
+    assert!(reply.output.is_none() && reply.span_id.is_some(), "answered later: {reply:?}");
     assert_eq!(reply.command, "mark", "answered by its name");
-    let (started, states, answer) = command_events(&mut watch).await;
-    let started = started.expect("she is told it began (issue 299)");
-    let ActorEvent::CommandStarted { command, args, to, turn_id: begun } = started.event else {
-        unreachable!()
-    };
-    assert_eq!((command.as_str(), args.as_str(), to), ("mark", "twice", ActorId::User(alice)));
+    let (said, answered, states) = call_events(&mut watch).await;
+    let [call] = said.tool_calls.as_slice() else { panic!("one call: {said:?}") };
     assert_eq!(
-        (started.context.sender_id, started.context.span_id),
-        (ActorId::Agent(agent), reply.span_id.unwrap()),
-        "by the agent, in the span of the request"
+        (call.function_name.as_str(), call.invoker, &call.arguments),
+        ("mark", Invoker::Person(alice), &serde_json::json!({ "text": "twice" })),
+        "her call, with what her line gave"
     );
-    assert_eq!(states, [ActorState::CarryingOutCommand], "shown carrying it out meanwhile");
-    let ActorEvent::CommandExecuted { command, args, output, to, turn_id } = answer.event else {
-        panic!("carried out, not {:?}", answer.event)
-    };
-    assert_eq!(turn_id, Some(begun), "the answer ends what began");
+    assert_eq!(said.sender_id, ActorId::Agent(agent), "the agent's message");
+    let [result] = answered.tool_results.as_slice() else { panic!("one result: {answered:?}") };
+    assert!(result.status.is_ok() && result.content.contains("Marked."), "{result:?}");
     assert_eq!(
-        (command.as_str(), args.as_str(), output.as_str(), to),
-        ("mark", "twice", "Marked.", Some(ActorId::User(alice))),
-        "without the handle, to her alone"
+        result.decisions.iter().map(|decision| decision.by).collect::<Vec<_>>(),
+        [ActorId::User(alice)],
+        "approved by her invoking it"
     );
-    assert_eq!(answer.context.sender_id, ActorId::Agent(agent));
-    assert_eq!(answer.context.span_id, reply.span_id.unwrap(), "in the span of the request");
-    assert_eq!(
-        (answer.context.sender_id, answer.context.initiator_id),
-        (ActorId::Agent(agent), ActorId::User(alice)),
-        "carried out by the agent, on her word"
-    );
+    assert!(states.contains(&ActorState::ExecutingTools), "shown running it: {states:?}");
 
     let state = channel.stored_agent_channel_state(agent).await.unwrap();
     assert!(state.turns().next().is_none(), "the turn is over");
     assert!(
         matches!(
             state.transcript.last(line).map(|node| &node.entry),
-            Some(TranscriptEntry::TurnFinished { turn_id: t, .. }) if Some(*t) == turn_id
+            Some(TranscriptEntry::TurnFinished { .. })
         ),
         "its transcript records the turn's end"
     );
     let recorded = channel.history_entries().await.into_iter().any(|item| {
         matches!(
             item,
-            HistoryEntry::CommandExecuted { issuer, actor, ref command, .. }
-                if issuer == ActorId::User(alice)
-                    && actor == ActorId::Agent(agent)
-                    && command == "mark"
+            HistoryEntry::Said { ref message }
+                if message.tool_calls.iter().any(|c| c.invoker == Invoker::Person(alice))
         )
     });
-    assert!(recorded, "the channel's history records what was carried out, and on whose word");
-    assert_eq!(
-        told_states(&mut watch, agent, ActorState::Idle).await,
-        [ActorState::Idle],
-        "idle again after, and no answer begun"
-    );
-    assert_eq!(helper.turns().expect("an agent's turns").state(), ActorState::Idle);
+    assert!(recorded, "the channel's history records the call, and on whose word");
+    settled(&helper, ActorState::Idle).await;
     running.abort();
 }
 
-/// A command its issuer may invoke as their actor finds it, but no longer as the channel admits
+/// Issue 645: a call that fails is answered so, as a model's is: recorded with its result, the
+/// turn ended as every turn.
+#[tokio::test]
+async fn a_persons_call_that_fails_is_answered_with_its_failure() {
+    let Stuck { channel, context, helper, running, .. } = with_a_marking_agent(false).await;
+    let actor = channel.user_actor(alice_of(&context)).unwrap();
+    let mut watch = actor.watch();
+
+    actor.execute_command(None, "mark @helper fail").await.expect("sent to the agent");
+    let (_, answered, _) = call_events(&mut watch).await;
+    let [result] = answered.tool_results.as_slice() else { panic!("one result: {answered:?}") };
+    assert!(!result.status.is_ok() && result.content.contains("it was told to"), "{result:?}");
+    settled(&helper, ActorState::Idle).await;
+    running.abort();
+}
+
+/// Issue 645: a person who does not answer for the agent has it act with its owner's rights only
+/// as someone who may approve its calls agrees: their call is put to the approver - here nobody
+/// may approve it, and it is denied, the turn ending with it.
+#[tokio::test]
+async fn a_call_of_one_who_does_not_answer_for_the_agent_is_put_to_the_approver() {
+    use caelumora_domain::tool::ToolResultStatus;
+    let may_not_approve = Policy(
+        |action| !matches!(action, ActionType::Entity { verb: Verb::Custom(verb), .. } if verb.name == "Approve"),
+    );
+    let Stuck { channel, context, helper, running, .. } =
+        with_a_marking_agent_under(Arc::new(may_not_approve), false).await;
+    let actor = channel.user_actor(alice_of(&context)).unwrap();
+    let mut watch = actor.watch();
+
+    actor.execute_command(None, "mark @helper").await.expect("sent to the agent");
+    let (_, answered, _) = call_events(&mut watch).await;
+    let [result] = answered.tool_results.as_slice() else { panic!("one result: {answered:?}") };
+    assert_eq!(
+        (result.status, result.decisions.len()),
+        (ToolResultStatus::Denied, 0),
+        "put to the approver, not run on her word - and nobody may approve it: {result:?}"
+    );
+    settled(&helper, ActorState::Idle).await;
+    running.abort();
+}
+
+/// An operation its issuer may invoke as their actor finds it, but no longer as the channel admits
 /// the request - their rights changed meanwhile -, is rejected at the channel's door (issues 516,
 /// 645): offering is not permitting. Her actor finds the agent by what she may invoke and asks
 /// nothing more; the channel asks again, as it admits the request, and tells her alone that it was
@@ -168,57 +193,6 @@ async fn a_command_the_door_no_longer_lets_its_issuer_invoke_is_rejected_there()
         matches!(recorded.as_slice(), [HistoryEntry::EventRejected { .. }]),
         "in the channel's history only that it was not let in, to her (issue 417): {recorded:?}"
     );
-    running.abort();
-}
-
-#[tokio::test]
-async fn a_command_that_fails_is_told_to_the_issuer_and_leaves_nothing_behind() {
-    let Stuck { channel, context, agent, running, .. } = with_a_marking_agent(false).await;
-    let alice = alice_of(&context);
-    let actor = channel.user_actor(alice).unwrap();
-    let mut watch = actor.watch();
-    let before = channel.history_entries().await.len();
-    let ends_at = channel.stored_agent_channel_state(agent).await.unwrap().transcript.end();
-
-    actor.execute_command(None, "mark @helper fail").await.expect("sent to the agent");
-    let (started, _, answer) = command_events(&mut watch).await;
-    let Some(ActorEvent::CommandStarted { turn_id: begun, .. }) = started.map(|e| e.event) else {
-        panic!("it began")
-    };
-    let ActorEvent::CommandFailed { command, reason, to, turn_id } = answer.event else {
-        panic!("failed, not {:?}", answer.event)
-    };
-    assert_eq!(
-        (command.as_str(), to, turn_id),
-        ("mark", ActorId::User(alice), Some(begun)),
-        "ending what began"
-    );
-    assert!(reason.contains("it was told to"), "{reason}");
-
-    let state = channel.stored_agent_channel_state(agent).await.unwrap();
-    assert!(state.turns().next().is_none());
-    assert_eq!(
-        state.transcript.end(),
-        ends_at,
-        "nothing recorded in its transcript, on whichever branch: nothing happened"
-    );
-    let recorded = channel.history_entries().await.split_off(before);
-    assert!(
-        matches!(
-            recorded.as_slice(),
-            [HistoryEntry::CommandFailed { turn_id: Some(turn_id), .. }] if *turn_id == begun
-        ),
-        "in the channel's history only that it failed (issue 417): {recorded:?}"
-    );
-    for (reader, told) in [(ActorId::User(alice), 1), (ActorId::User(UserId::new()), 0)] {
-        let seen = channel
-            .visible_entries(reader, Takes::Channel)
-            .await
-            .iter()
-            .filter(|e| matches!(e, HistoryEntry::CommandFailed { .. }))
-            .count();
-        assert_eq!(seen, told, "told to her alone: {reader}");
-    }
     running.abort();
 }
 
@@ -290,26 +264,22 @@ async fn a_command_of_an_agent_is_issued_in_a_thread_it_takes_part_in() {
     running.abort();
 }
 
+/// Issue 645: a sleeping agent carries a person's call out asleep, and sleeps on: a call wakes
+/// nobody.
 #[tokio::test]
-async fn a_sleeping_agent_carries_out_a_command_and_sleeps_on() {
+async fn a_sleeping_agent_carries_out_a_persons_call_and_sleeps_on() {
     let Stuck { channel, context, helper, running, .. } = with_a_marking_agent(true).await;
     let actor = channel.user_actor(alice_of(&context)).unwrap();
     let mut watch = actor.watch();
 
     actor.execute_command(None, "mark @helper asleep").await.expect("sent to the agent");
-    let (started, states, answer) = command_events(&mut watch).await;
+    let (_, answered, states) = call_events(&mut watch).await;
+    assert!(answered.tool_results.iter().all(|r| r.status.is_ok()), "carried out asleep");
     assert!(
-        matches!(answer.event, ActorEvent::CommandExecuted { .. }),
-        "carried out asleep: {:?}",
-        answer.event
+        states.iter().all(|s| *s == ActorState::Sleeping),
+        "shown asleep all along: {states:?}"
     );
-    assert!(started.is_some(), "she is told it began, asleep or not");
-    assert!(states.is_empty(), "shown asleep all along (issue 299): {states:?}");
-    assert_eq!(
-        helper.turns().expect("an agent's turns").state(),
-        ActorState::Sleeping,
-        "a command wakes nobody"
-    );
+    assert_eq!(helper.turns().expect("an agent's turns").state(), ActorState::Sleeping);
     running.abort();
 }
 

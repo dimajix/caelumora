@@ -1935,27 +1935,42 @@ fn sleeping(decision: RuleDecision, reach: Reach) -> ApprovalRule {
 /// the model's call is decided by the rules and its tool, as before. A rule of a place that denies
 /// it holds for every invoker, and one that asks asks bob explicitly. Where the channel's approver
 /// needs more answers than one (`All`), alice's invocation does not decide it: it is put to the
-/// approver, where she answers as everyone does.
+/// approver, where she answers as everyone does. Who invoked a call is not the agent side's word:
+/// a call said to be a person's is admitted only for the request the channel's door admitted of
+/// them, which the work answers, once - else it is forbidden.
 #[tokio::test]
 async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent() {
     use caelumora_api::runtime::CallPermit;
+    use caelumora_domain::actor::{EventContext, EventId};
     use caelumora_domain::operation::Invoker;
     use caelumora_domain::tool::ToolCall;
+    use caelumora_domain::value::operation_name::OperationName;
+    use caelumora_domain::work::Work;
     use caelumora_kernel::testing::participant_runtime_in;
     let call = |invoker| ToolCall {
         invoker,
         ..ToolCall::new(None, "sleep", serde_json::json!({ "seconds": 0 }))
     };
+    let sleep = OperationDescription::new(OperationName::fixed("sleep"));
     let (world, session, main, helper) = with_a_call_to_approve().await;
     let runtime =
         agent_testing::agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
-    let work = runtime.own_work();
+    // A work answering a request of a person's call, as a call turn does.
+    let request = EventId::new();
+    let asked = EventContext::new(session.id(), main.id(), ActorId::Agent(helper), "helper");
+    let asked = EventContext { correlation_id: request, ..asked };
+    let work = runtime.work(&Work::new(asked, None, main.classification(), Default::default()));
     let (alice, bob) = (world.alice, world.bob);
     let admitted = |invoker| {
+        if let Invoker::Person(by) = invoker {
+            main.admit_invocation(request, by, ActorId::Agent(helper), sleep.clone());
+        }
         let work = Arc::clone(&work);
         async move { work.admit_tool_call(&call(invoker)).await }
     };
 
+    let forged = work.admit_tool_call(&call(Invoker::Person(alice))).await;
+    assert_eq!(forged, CallPermit::Forbidden, "no request of hers: not hers");
     let agreed = admitted(Invoker::Person(alice)).await;
     assert!(
         matches!(
@@ -1965,6 +1980,8 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
         ),
         "hers, as who answers for it: {agreed:?}"
     );
+    let again = work.admit_tool_call(&call(Invoker::Person(alice))).await;
+    assert_eq!(again, CallPermit::Forbidden, "her request answered once");
     assert_eq!(
         admitted(Invoker::Person(bob)).await,
         CallPermit::Ask { explicit: false },
@@ -1990,7 +2007,10 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
         with_a_call_to_approve_deciding_by(ApprovalStrategy::All).await;
     let runtime =
         agent_testing::agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
-    let work = runtime.own_work();
+    let asked = EventContext::new(session.id(), main.id(), ActorId::Agent(helper), "helper");
+    let asked = EventContext { correlation_id: request, ..asked };
+    let work = runtime.work(&Work::new(asked, None, main.classification(), Default::default()));
+    main.admit_invocation(request, world.alice, ActorId::Agent(helper), sleep);
     let theirs = work.admit_tool_call(&call(Invoker::Person(world.alice))).await;
     assert_eq!(
         theirs,

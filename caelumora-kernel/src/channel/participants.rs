@@ -401,7 +401,8 @@ impl ChannelLoop {
 
     /// The commands the agent `agent` carries out in this channel, and its attributes, by which
     /// who may invoke them is decided (`InvokeOperation`); `None`
-    /// if it is no agent taking part, or no longer exists.
+    /// if it is no agent taking part, or no longer exists. One a line could not tell from a command
+    /// of the session is left out (issues 37, 645): the session's would hide it.
     pub(super) async fn commands_held(
         &self,
         agent: ActorId,
@@ -411,7 +412,10 @@ impl ChannelLoop {
         let agent_id = agent.as_agent_id()?;
         let attributes = self.controllers.agent_controller(&system, agent_id).await.ok()?;
         let attributes = attributes.security_attributes();
-        Some((actor.commands(), attributes))
+        let session = self.runtime.command_executor();
+        let mut commands = actor.commands();
+        commands.retain(|command| session.colliding(command).is_none());
+        Some((commands, attributes))
     }
 
     /// `questions` of a call made in `context`, addressed to the users of the

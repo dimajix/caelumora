@@ -148,11 +148,10 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
         matches!(as_command_error(&refused), CommandError::Unknown(name) if name == "memory"),
         "unknown to him: {refused}"
     );
-    assert_eq!(
-        about_invoking_operations(&asked),
-        ["bob: InvokeOperation(alice's) no"],
-        "never granted to him"
-    );
+    // Asked of every operation of the agent a person may invoke, as its list is offered: this one
+    // never granted to him.
+    let invoking = about_invoking_operations(&asked);
+    assert!(invoking.contains(&"bob: InvokeOperation(alice's) no".to_string()), "{invoking:?}");
 
     let alice = main.user_actor(world.alice).unwrap();
     let mut hers = alice.watch();
@@ -162,7 +161,9 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
             shown(&mut hers, "CommandExecuted").await
         })
         .await;
-    let asked = asked.lines();
+    let mut asked = asked.lines();
+    // Asked of every operation of the agent a person may invoke, as its list is offered.
+    asked.dedup();
     assert!(
         matches!(
             answer,
@@ -176,7 +177,6 @@ async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
         asked,
         [
             // Found as she may invoke it, then admitted at the door.
-            "alice: InvokeOperation(alice's) yes",
             "alice: InvokeOperation(alice's) yes",
             // Read as its turns read it, in its name.
             "alice as helper: GetSession(alice's) yes",

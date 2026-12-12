@@ -470,6 +470,22 @@ command out as a step (`Step::Command`, `AgentBody::begin_command`, `end_command
 in what follows it with the rest of the batch (`Next::TakeIn`). See
 [COMMANDS.md](COMMANDS.md#commands-of-an-agent).
 
+### A call turn
+
+A call turn carries out a person's call of one of the agent's operations - a tool a person may
+invoke (`Invokers`) - rather than answering (issue 645, `AgentChannelState::begin_call_turn`): its
+course is the call (`Course::Call`), one tool step and then its end, without a model call. Begun as
+every turn is (`ResponseStarted`), its first step makes the call of what the person's line asks
+for, marked as theirs (`Invoker::Person`), and admits it as every call is (`Step::Invoke`,
+`ToolExecutor::invoked`); the agent says it, its message carrying the call, and the step runs as a
+model's tool step does - waiting for an approval or for answers, classifying and withholding its
+result -, and the turn ends with it, taken over and stored as every turn. It answers nobody's
+request to respond, and a cancel ends it as any turn. A sleeping agent carries it out asleep and
+stays `Sleeping`, also after a restart (`AgentChannelState::resumes_in`). It begins where the
+request came in what is taken in, as a command turn does; what came before it in its thread waits
+with it while it waits for a person (`Batch`). A model is given what a call turn did in words, never
+as its own calls (`calls_in_words`).
+
 ### Storing and resuming
 
 The state is stored after every move of the machine, together with the state that comes next, and

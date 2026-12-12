@@ -157,7 +157,9 @@ What the kernel decides of a call an agent's work makes is one policy, of three 
 order (issue 645, `CallPolicy` in the kernel): whether the access policy lets it be called
 (`CallTool`), what the rules of the places decide of it, and whether its invoker agreed - a call
 refused by the first two asks nothing more. Who invoked a call the call says
-(`ToolCall::invoker`): the agent's model, or a person.
+(`ToolCall::invoker`): the agent's model, or a person - which the kernel does not take the agent
+side's word for: a call said to be a person's answers the request of theirs the channel's door
+admitted (`ChannelLoop::take_invocation`), once, or is forbidden.
 
 *   **A place's `deny`** holds for every invoker.
 *   **A person who answers for the agent** - who may approve its calls, `ApproveAgent`, asked as

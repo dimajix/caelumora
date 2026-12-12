@@ -28,10 +28,12 @@ use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::history::Heard;
+use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolCall, ToolSet};
 use caelumora_domain::type_map::TypeKey;
+use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::{TurnId, Work};
 use futures::stream::{self, BoxStream};
@@ -138,6 +140,7 @@ impl AgentActor {
             Step::RunCall { call, answers, turn, .. } => {
                 Ok(self.run_call(&call, answers.as_ref(), turn, aborted).await)
             }
+            Step::Invoke { request, by, turn } => Ok(self.invoke(&request, by, turn).await),
         };
         ran.unwrap_or_else(StepEnd::Failed)
     }
@@ -156,6 +159,29 @@ impl AgentActor {
         let turn = Turn::new(turn, &*self.body.runtime);
         let (result, changes) = self.tool_executor.execute(call, answers, &turn, aborted).await;
         StepEnd::CallDone { result, changes }
+    }
+
+    /// The call the person `by` asks for by `request` (`CommandRequested`, issue 645), made and
+    /// admitted in the call turn `turn` (`ToolExecutor::invoked`), and the agent's message that
+    /// carries it - said as a model's answer with calls is (`StepEnd::Answered`): the agent's, in
+    /// its turn, labelled as the turn is. Its result comes with the turn's tool step.
+    async fn invoke(&self, request: &Envelope, by: UserId, turn: Arc<TurnSnapshot>) -> StepEnd {
+        let ActorEvent::CommandRequested { command, args, .. } = &request.event else {
+            return StepEnd::Failed(anyhow!("a call turn begun for no request of a call"));
+        };
+        let turn = Turn::new(turn, &*self.body.runtime);
+        let admitted = self.tool_executor.invoked(command, args, by, &turn).await;
+        let message = Message {
+            id: MessageId::new(),
+            sender_id: ActorId::Agent(turn.situation().agent_id()),
+            sender_name: turn.agent_name().to_string(),
+            role: MessageRole::Assistant,
+            content: None,
+            tool_calls: vec![admitted.tool_call.clone()],
+            turn_id: Some(turn.turn_id()),
+            ..Message::new(turn.situation().label())
+        };
+        StepEnd::Answered { message: Some(message), admitted: vec![admitted], seen: Vec::new() }
     }
 
     /// Prepares the new turn under way in `thread` of `state`, a copy of the agent's: the tools its
@@ -257,8 +283,17 @@ impl Actor for AgentActor {
         self.body.components()
     }
 
+    /// Its commands, and the operations of its tools a person may invoke (issue 645) - but one a
+    /// line could not tell from one of its commands.
     fn commands(&self) -> Vec<OperationDescription> {
-        self.body.commands()
+        let mut commands = self.body.commands();
+        let operations = self.tool_executor.for_persons();
+        let apart: Vec<_> = operations
+            .into_iter()
+            .filter(|operation| !commands.iter().any(|c| c.collides_with(operation)))
+            .collect();
+        commands.extend(apart);
+        commands
     }
 
     async fn heard(&self) -> Option<Heard> {

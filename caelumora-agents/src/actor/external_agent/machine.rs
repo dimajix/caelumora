@@ -259,7 +259,8 @@ impl<'a> ExternalMachine<'a> {
     /// queued, to the last request.
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
         self.moving.change();
-        let taken = match self.batch.take(taken) {
+        let waiting = self.waiting();
+        let taken = match self.batch.take(taken, &waiting) {
             Taking::Command(command) => return self.begin_command(*command),
             Taking::Whole(taken) => *taken,
         };

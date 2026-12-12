@@ -37,8 +37,10 @@ pub struct ToolCall {
     /// (`withhold_arguments`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Who invoked it (issue 645): its agent's model unless named. A person's own call
-    /// (`/workspace run`) is told apart by the message it is in, theirs.
+    /// Who invoked it (issue 645): its agent's model unless named - a person who had the agent
+    /// call one of its operations, or who made a call of their own (`/workspace run`), as the
+    /// kernel marks it (`UserActor::send_call`). A model is given a call it did not make in words
+    /// (`calls_in_words`).
     #[serde(default, skip_serializing_if = "Invoker::is_model")]
     pub invoker: Invoker,
 }
@@ -142,6 +144,10 @@ pub struct ToolCallResult {
     /// How the result is presented (issue 586): its call's, stamped by `of` as `visibility` is.
     #[serde(default, skip_serializing_if = "ToolPresentation::is_default")]
     pub presentation: ToolPresentation,
+    /// Who invoked its call (issue 645): its call's, stamped by `of` as `visibility` is, so that a
+    /// result is told a model as its call is where they are kept apart (`calls_in_words`).
+    #[serde(default, skip_serializing_if = "Invoker::is_model")]
+    pub invoker: Invoker,
     /// How sensitive `content` is and for whom (issue 133): as the tool
     /// classified its result, else as the tool is configured, else as the
     /// channel. Never above the channel: what may not flow into it is
@@ -211,6 +217,7 @@ impl ToolCallResult {
             status,
             visibility: call.visibility,
             presentation: call.presentation,
+            invoker: call.invoker,
             classification,
             started_at: None,
             finished_at: None,

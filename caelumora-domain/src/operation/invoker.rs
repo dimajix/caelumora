@@ -57,6 +57,11 @@ impl Invokers {
         }
     }
 
+    /// Whether a person may invoke it: what a person's line may name (issue 645).
+    pub fn admits_persons(&self) -> bool {
+        matches!(self, Invokers::Anyone | Invokers::Person)
+    }
+
     /// Whether anyone may invoke it, the default.
     pub(crate) fn is_anyone(&self) -> bool {
         *self == Invokers::Anyone

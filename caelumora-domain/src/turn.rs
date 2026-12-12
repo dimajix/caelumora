@@ -201,6 +201,12 @@ impl TurnState {
         self.kind.standing()
     }
 
+    /// Whether it carries out a person's call (`Course::Call`, issue 645): it asks no model, goes
+    /// on while its agent sleeps, and answers nobody's request to respond.
+    pub fn is_call(&self) -> bool {
+        self.course().is_some_and(Course::is_call)
+    }
+
     /// Its course, if it answers.
     pub fn course(&self) -> Option<&Course> {
         match &self.kind {

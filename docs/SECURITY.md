@@ -684,11 +684,13 @@ classification of the place it stages for (`WorkRuntime::commit_staged`), the bo
 its side - a tool's `requires_approval` and `ToolVisibility`, the personalities a sub-agent may be
 of -, that it asks the kernel whether a tool call is admitted and keeps to the answer
 (`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system
-runs if the library runs it -, who invoked a call (`ToolCall::invoker`, which the policy of calls
-takes a person's agreement by; until the kernel checks a person's call against the request they
-were admitted with, issue 645), and an agent's transcript. That what it writes is classified at
-least as what it has seen is kept by `caelumora-agents` (`Work::see`). The kernel would have to
-track every turn and read a library's configuration to check these, taking the agents' logic over.
+runs if the library runs it -, and an agent's transcript. Who invoked a call (`ToolCall::invoker`)
+is its word for the model's and the agent's own calls alone: a call it says a person invoked is
+admitted only as the one of the request the channel's door admitted of that person, which the work
+answers (`ChannelLoop::take_invocation`, issue 645), once - else it is forbidden. That what it
+writes is classified at least as what it has seen is kept by `caelumora-agents` (`Work::see`).
+The kernel would have to track every turn and read a library's configuration to check these,
+taking the agents' logic over.
 What the kernel answers when asked - the policy, the rules of the places - holds whatever a
 library's flags say, and the bounds above whatever it states. A library is designed as if it ran in
 a process of its own and reached the kernel through its API alone (see

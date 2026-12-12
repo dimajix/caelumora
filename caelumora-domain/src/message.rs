@@ -821,6 +821,7 @@ pub(crate) mod tests {
             status: Default::default(),
             visibility,
             presentation: Default::default(),
+            invoker: Default::default(),
             classification: Classification::CHANNEL_DEFAULT,
             started_at: Some(started_at),
             finished_at: Some(started_at + Duration::milliseconds(250)),

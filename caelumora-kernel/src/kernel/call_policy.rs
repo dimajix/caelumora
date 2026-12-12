@@ -15,10 +15,15 @@
 //! who answers for the agent where the approver needs more answers than theirs, which they give
 //! there as everyone does. A call of the model, or of the agent itself, is decided by the rules
 //! and its tool's own flag.
+//!
+//! Who invoked a call is the agent side's word, which the kernel does not take for a person: a
+//! call said to be a person's is admitted only as the one the request answered by its work stands
+//! for, which the channel's door admitted of them (`ChannelLoop::take_invocation`) - else it is
+//! forbidden.
 
 use super::ParticipantRuntime;
 use caelumora_api::runtime::CallPermit;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorId, EventId};
 use caelumora_domain::approval::{
     ApprovalDecision, ApprovalRule, ApprovalRuleId, ApprovalStrategy, RuleDecision,
 };
@@ -39,29 +44,43 @@ pub(super) struct CallPolicy {
     access_policy: Arc<dyn AccessPolicy>,
     system: Arc<[ApprovalRule]>,
     participant: ParticipantRuntime,
+    /// The event the work answers: for a person's call, the request they were admitted with.
+    answers: EventId,
 }
 
 impl CallPolicy {
     /// The policy of the calls of the agent `participant` is the runtime of, by `access_policy`
-    /// and the rules of the system `system`.
+    /// and the rules of the system `system`, for the work that answers the event `answers`.
     pub(super) fn new(
         access_policy: Arc<dyn AccessPolicy>,
         system: Arc<[ApprovalRule]>,
         participant: ParticipantRuntime,
+        answers: EventId,
     ) -> Self {
-        Self { access_policy, system, participant }
+        Self { access_policy, system, participant, answers }
     }
 
     /// How `call`, made in `acting` - the agent's context for the work -, is admitted:
-    /// `Forbidden` where the access policy does not let it be called; `Denied` where a rule of a
-    /// place denies it, whoever invoked it; for a call a person invoked, `Agreed` where they
-    /// answer for the agent and their answer alone decides (`agreement`), else asked of a
-    /// person - explicitly where a rule asks; for any other, asked explicitly where a rule asks,
-    /// else `Open`, its tool's flag deciding.
+    /// `Forbidden` where the access policy does not let it be called, and for a call a person
+    /// invoked that is not one they were admitted to invoke - the request the work answers
+    /// (`ChannelLoop::take_invocation`), which it takes; `Denied` where a rule of a place denies
+    /// it, whoever invoked it; for a call a person invoked, `Agreed` where they answer for the
+    /// agent and their answer alone decides (`agreement`), else asked of a person - explicitly
+    /// where a rule asks; for any other, asked explicitly where a rule asks, else `Open`, its
+    /// tool's flag deciding.
     pub(super) async fn admit(&self, acting: &SecurityContext, call: &ToolCall) -> CallPermit {
         let call_tool = ActionType::CallTool(call);
         if self.access_policy.require(acting, call_tool, |_| ()).await.is_err() {
             return CallPermit::Forbidden;
+        }
+        if let Invoker::Person(person) = call.invoker {
+            if !self.invoked_by(person, call) {
+                warn!(
+                    actor = %self.participant.actor,
+                    "A call said to be invoked by {person} answers no request of theirs"
+                );
+                return CallPermit::Forbidden;
+            }
         }
         let rule = self.place_rule(call);
         if let Some((rule, RuleDecision::Deny)) = rule {
@@ -76,6 +95,14 @@ impl CallPolicy {
             Invoker::Model | Invoker::Agent if asks => CallPermit::Ask { explicit: true },
             Invoker::Model | Invoker::Agent => CallPermit::Open,
         }
+    }
+
+    /// Whether `call` is one `person` was admitted to invoke of the agent, by the request the work
+    /// answers (`ChannelLoop::take_invocation`): not where the channel does not run.
+    fn invoked_by(&self, person: UserId, call: &ToolCall) -> bool {
+        let Some(running) = self.participant.channel_loop() else { return false };
+        let agent = self.participant.actor;
+        running.take_invocation(self.answers, person, agent, &call.function_name)
     }
 
     /// The agreement of `person`, who invoked a call of the agent: their record of approving it,

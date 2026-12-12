@@ -11,7 +11,7 @@ use caelumora_api::error::AttachmentResult;
 use caelumora_api::reader::{ChannelReader, SessionReader, ViewError, ViewResult};
 use caelumora_api::runtime::{CallPermit, WorkRuntime};
 use caelumora_api::staging::{CommitError, CommitResult};
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorId, EventId};
 use caelumora_domain::approval::ApprovalRuleId;
 use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::content::{ContentId, ContentRef};
@@ -45,17 +45,21 @@ pub(super) struct AgentWork {
 
 impl AgentWork {
     /// The work of the agent `participant` is the runtime of, for `initiator`, reading from its
-    /// channel at `classification`.
+    /// channel at `classification`, answering the event `answers` (`EventContext::correlation_id`
+    /// of its context): a person's call it makes is theirs where it answers the request they were
+    /// admitted with (`CallPolicy`).
     pub(super) fn new(
         participant: ParticipantRuntime,
         initiator: ActorId,
         classification: Classification,
+        answers: EventId,
     ) -> Self {
         let kernel = Arc::clone(participant.kernel());
         let calls = CallPolicy::new(
             Arc::clone(kernel.access_policy()),
             Arc::clone(kernel.approval_rules()),
             participant.clone(),
+            answers,
         );
         Self { kernel, participant, initiator, classification, calls }
     }

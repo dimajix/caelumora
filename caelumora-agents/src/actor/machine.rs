@@ -51,6 +51,7 @@ use caelumora_domain::question::{GivenAnswers, QuestionError};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallState, ToolSet};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::{GivenUpReason, TurnState};
+use caelumora_domain::user::UserId;
 use caelumora_domain::work::TurnId;
 use chrono::Utc;
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,6 +81,11 @@ pub(super) enum Step {
     /// Run `call` of the turn's tool step - which, its step says (`StepId::Call`) - with the
     /// answers to its questions, reading `turn` as it stood when the call started.
     RunCall { call: Box<ToolCall>, answers: Option<GivenAnswers>, turn: Arc<TurnSnapshot> },
+    /// Make the call the person `by` asks for by `request` - the operation it names, with the rest
+    /// of their line - and admit it as `turn` is (`ToolExecutor::invoked`, issue 645): the call
+    /// turn's first step, which brings the agent's message carrying the call, as a model's answer
+    /// does (`StepEnd::Answered`).
+    Invoke { request: Box<Envelope>, by: UserId, turn: Arc<TurnSnapshot> },
 }
 
 /// How a step ended, with what it brought.
@@ -472,7 +478,11 @@ impl<'a> AgentMachine<'a> {
             state.turn(**thread).and_then(TurnState::ending).is_some_and(Ending::is_cut_short)
         };
         let asked = waiting.iter().find(decided).copied();
-        let going_on = || waiting.iter().find(goes_on).copied().filter(|_| !state.asleep);
+        // Asleep, it goes on with a person's call alone, which it carries out asleep (issue 645).
+        let awake = |thread: &ThreadId| {
+            !state.asleep || state.turn(*thread).is_some_and(TurnState::is_call)
+        };
+        let going_on = || waiting.iter().find(goes_on).copied().filter(awake);
         let Some(thread) = asked.or_else(going_on) else { return false };
         self.doing = Doing::between(thread);
         true
@@ -495,8 +505,12 @@ impl<'a> AgentMachine<'a> {
             self.settle_waiting(&settling);
             return self.handled();
         }
-        let taken = match self.batch.take(taken) {
-            Taking::Command(command) => return self.begin_command(*command),
+        let waiting = self.waiting();
+        let taken = match self.batch.take(taken, &waiting) {
+            Taking::Command(command) if self.body.carries_out(&command) => {
+                return self.begin_command(*command)
+            }
+            Taking::Command(call) => return self.begin_call(*call),
             Taking::Whole(taken) => *taken,
         };
         let (request, mut retries) = (taken.request, taken.retries);
@@ -545,6 +559,33 @@ impl<'a> AgentMachine<'a> {
         self.doing = Doing::Command(request.clone());
         let state = Box::new(self.state.clone());
         self.started(Step::Command { request, state })
+    }
+
+    /// Begins carrying out the person's call `request` asks for in a turn of its own
+    /// (`AgentBody::begin_call`, issue 645), whose first step makes the call and admits it
+    /// (`Step::Invoke`): from there it runs as a model's calls do - waiting for a person where it
+    /// must, a sleeping agent carrying it out asleep -, and ends with its tool step. The batch it
+    /// came in goes on once it ended, or waits for a person - what came before it in its thread
+    /// waits with it (`Batch::take`).
+    fn begin_call(&mut self, request: Envelope) -> Moved {
+        let Some((thread, by)) =
+            self.body.begin_call(self.state, &request, &mut self.moving.telling)
+        else {
+            return self.moved(Next::TakeIn);
+        };
+        self.doing = Doing::between(thread);
+        self.moving.change();
+        let snapshot = self.body.turn_under_way(self.state, Some(thread)).map(|t| t.snapshot());
+        match snapshot {
+            Ok(turn) => {
+                let request = Box::new(request);
+                self.started(Step::Invoke { request, by, turn: Arc::new(turn) })
+            }
+            Err(e) => {
+                self.fail_turn(&e);
+                self.handled()
+            }
+        }
     }
 
     /// The command carried out (`carried_out`): its turn ended (`AgentBody::end_command`) -
@@ -1076,9 +1117,12 @@ impl Machine for AgentMachine<'_> {
     /// stands, resumed when the channel runs again (issue 377); a turn whose end a cancel or a
     /// retry decided is ended, whatever step it stands at - as is one whose answer is done.
     fn advance(&mut self) -> Moved {
-        // The rest of a batch a command ended is taken in first, also before the run ends: it was
-        // taken from the inbox, and where the agent stands in its history is past it.
-        if self.batch.is_held() {
+        // The rest of a batch a command or a person's call ended is taken in first once it is done,
+        // also before the run ends: it was taken from the inbox, and where the agent stands in its
+        // history is past it - unless the call waits for a person in its thread, and then it waits
+        // with it (issue 645).
+        let between_turns = !self.doing.stepping() && self.doing.thread().is_none();
+        if between_turns && self.batch.is_ready(&self.waiting()) {
             return self.moved(Next::TakeIn);
         }
         // Calls of its turn run: what else it does waits until none runs.
@@ -1139,9 +1183,11 @@ impl Machine for AgentMachine<'_> {
                 // Cancelled, it is taken over as it stands.
                 Ending::Cancelled => self.or_failed(|machine| machine.end_turn(true)),
                 // A request to respond that is the very next event, in the turn's authority, the
-                // turn answered too, and it is dropped (issue 567).
+                // turn answered too, and it is dropped (issue 567) - not by a person's call, which
+                // answers nobody.
                 Ending::Done { .. } => {
-                    let initiator = self.under_way().map(|t| t.work.event_context.initiator_id);
+                    let answer = self.under_way().filter(|turn| !turn.is_call());
+                    let initiator = answer.map(|t| t.work.event_context.initiator_id);
                     self.or_failed(|machine| machine.end_turn(false));
                     if let Some(initiator) = initiator {
                         self.moving.answered(thread, initiator);
@@ -1150,7 +1196,12 @@ impl Machine for AgentMachine<'_> {
             }
             return self.handled();
         }
-        match self.standing() {
+        // A person's call goes on while the agent sleeps (issue 645), at the step of its turn.
+        let standing = match self.under_way() {
+            Some(turn) if turn.is_call() => turn.standing(),
+            _ => self.standing(),
+        };
+        match standing {
             // A turn that waits for a person waits, stored at that step, and the agent goes on
             // between turns (issue 602): what settles it is taken in there.
             ActorState::WaitingForUser => {
@@ -1312,7 +1363,7 @@ impl Machine for AgentMachine<'_> {
 mod tests {
     use super::*;
     use anyhow::anyhow;
-    use caelumora_domain::actor::RequestReason;
+    use caelumora_domain::actor::{EventContext, RequestReason};
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::approval::Approval;
     use caelumora_domain::command::CommandOutput;
@@ -1325,6 +1376,7 @@ mod tests {
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{Access, Accesses, ToolResultStatus};
     use caelumora_domain::work::Work;
+    use serde_json::Value;
 
     /// The body of an agent with a turn under way in its line, standing at `step` - a model call
     /// or a call waiting for a person -, and its state.
@@ -1369,6 +1421,7 @@ mod tests {
             Step::CarryOut { .. } => "carry out",
             Step::Command { .. } => "carry out the command",
             Step::RunCall { .. } => "run a call",
+            Step::Invoke { .. } => "make the call",
         });
         kinds.extend(started.map(str::to_string));
         let next = match moved.next {
@@ -2000,10 +2053,11 @@ mod tests {
         assert_eq!(kinds(&machine.advance()), ended, "taken over: idle, as published in between");
     }
 
-    /// Issue 269: a command is carried out where it came in what is taken in - one not carried
-    /// out answered so -, and what came before it is taken in with what follows it.
+    /// Issues 269, 645: a request the agent carries out no command of is a person's call, made in
+    /// a turn of its own where it came in what is taken in - begun, then made and admitted as its
+    /// first step -, and what came before it is taken in with what follows it once it ended.
     #[test]
-    fn a_command_is_carried_out_where_it_came_and_the_batch_goes_on() {
+    fn a_persons_call_is_made_where_it_came_and_the_batch_goes_on() {
         let body = AgentBody::detached();
         let mut state = AgentChannelState::default();
         let control = control_of(&state);
@@ -2016,7 +2070,13 @@ mod tests {
             args: String::new(),
             agent: ActorId::Agent(body.agent_id()),
         };
-        let command = Envelope::new(Default::default(), commanded);
+        let alice = EventContext::new(
+            Default::default(),
+            Default::default(),
+            ActorId::User(UserId::new()),
+            "alice",
+        );
+        let command = Envelope::new(alice, commanded);
         let taken = TakenIn {
             request: Some(request),
             retries: Vec::new(),
@@ -2024,7 +2084,29 @@ mod tests {
             settled: None,
         };
         let moved = machine.take(Input::TakenIn(Box::new(taken)));
-        assert_eq!(kinds(&moved), ["tell [\"CommandFailed\"]", "take in"], "no such command");
+        let begun = ["store", "tell [\"ResponseStarted\", \"StateChanged\"]", "make the call"];
+        assert_eq!(kinds(&moved), begun, "a turn of its own");
+        let unknown = ToolCall::new(Some("c".to_string()), "unknown", Value::Null);
+        let result = ToolCallResult::of(
+            &unknown,
+            ToolResultStatus::UnknownTool,
+            String::new(),
+            Default::default(),
+        );
+        let made =
+            Message { tool_calls: vec![unknown.clone()], ..Message::new(Default::default()) };
+        let answered = StepEnd::Answered {
+            message: Some(made),
+            admitted: vec![ToolCallState::answered(unknown, result)],
+            seen: Vec::new(),
+        };
+        machine.step_ended(StepId::Turn, answered);
+        let collected = kinds(&machine.advance());
+        assert_eq!(collected, ["store", "tell [\"CompleteMessageGenerated\"]"], "its result said");
+        let ended = kinds(&machine.advance());
+        assert!(ended.iter().any(|kind| kind.contains("TurnFinished")), "ended: {ended:?}");
+        let moved = machine.advance();
+        assert_eq!(kinds(&moved), ["tell []", "take in"], "then what came before it");
         let moved = machine.take(Input::TakenIn(Box::default()));
         assert_eq!(
             kinds(&moved),

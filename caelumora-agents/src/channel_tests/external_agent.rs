@@ -709,7 +709,7 @@ async fn an_external_agent_is_shown_carrying_out_a_command_as_an_agent_run_here_
         Ok(ExternalEvent::Completed),
     ]]));
     let mut components = external_components();
-    components.component_nodes.push(ComponentDescriptor::new("marking", "test_marking"));
+    components.component_nodes.push(ComponentDescriptor::new("marking", "test_marking_command"));
     let Stuck { channel, context, agent, mut events, running, .. } =
         start(external_channel(remote, components, |_, _| None).await.expect("runs")).await;
     answered(&mut events, agent).await;

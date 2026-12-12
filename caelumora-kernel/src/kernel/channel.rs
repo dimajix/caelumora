@@ -176,6 +176,10 @@ impl ChannelRuntime {
         self.kernel.component_builder()
     }
 
+    pub(crate) fn command_executor(&self) -> &Arc<CommandExecutor> {
+        &self.command_executor
+    }
+
     pub(crate) fn agent_kinds(&self) -> &Arc<AgentKinds> {
         self.kernel.agent_kinds()
     }

@@ -11,7 +11,7 @@ use crate::content::ContentId;
 use crate::context::{
     ContextRef, ContextResolver, FrameRef, KnowledgeRef, KnowledgeSource, PromptAt, PromptRef,
 };
-use crate::course::{AfterStep, ToolStep, TurnKind, UnrunResults};
+use crate::course::{AfterStep, Course, Loop, ToolStep, TurnKind, UnrunResults};
 use crate::digest;
 use crate::digest::Digest;
 use crate::external_agent::RemoteState;
@@ -217,13 +217,16 @@ impl AgentChannelState {
 
     /// The thread of the turn the agent goes on with as it resumes (issue 75): the first stored
     /// under way that goes on by itself (`AgentThreadState::has_work_under_way`) - one at a time
-    /// (issue 557) -, none while it sleeps, which takes no turn up before it is woken. Every other
-    /// turn waits.
+    /// (issue 557) -, while it sleeps none but a person's call (issue 645), which it carries out
+    /// asleep: it takes no answer up before it is woken. Every other turn waits.
     pub fn resumes_in(&self) -> Option<ThreadId> {
         let goes_on = |(thread, part): (&ThreadId, &AgentThreadState)| {
             part.has_work_under_way().then_some(*thread)
         };
-        self.threads.iter().filter(|_| !self.asleep).find_map(goes_on)
+        let awake = |(_, part): &(&ThreadId, &AgentThreadState)| {
+            !self.asleep || part.turn.as_ref().is_some_and(TurnState::is_call)
+        };
+        self.threads.iter().filter(awake).find_map(goes_on)
     }
 
     /// What its calls used in all its threads (issue 602): the calls and tokens summed, the
@@ -782,6 +785,17 @@ impl AgentChannelState {
         if let Some(turn) = self.turn_mut(thread) {
             turn.work.context.frame.tools = offered;
         }
+    }
+
+    /// Begins a turn that carries out a person's call of one of the agent's operations (issue 645),
+    /// as `begin_turn` does: its course is the call (`Course::Call`), whose one tool step its
+    /// actor enters once the call is admitted; its model is offered nothing, nor asked.
+    pub fn begin_call_turn(&mut self, thread: ThreadId, work: Work) -> TurnId {
+        let turn_id = self.begin_turn(thread, work);
+        if let Some(turn) = self.turn_mut(thread) {
+            turn.kind = TurnKind::Answer { course: Course::Call(Loop::default()), ending: None };
+        }
+        turn_id
     }
 
     /// Begins a turn that carries out `request` (issue 269): as `begin_turn`

@@ -22,6 +22,14 @@ impl AgentBody {
         self.commands.descriptions()
     }
 
+    /// Whether the `CommandRequested` in `request` asks for a command of its own, which it carries
+    /// out in a command turn (`begin_command`) - else what it asks for is a call of one of its
+    /// operations (issue 645).
+    pub(super) fn carries_out(&self, request: &Envelope) -> bool {
+        let ActorEvent::CommandRequested { command, .. } = &request.event else { return false };
+        self.commands.named(command).is_some()
+    }
+
     /// Begins carrying out the `CommandRequested` in `request` in a turn of its own, begun on
     /// `state` in the thread of the request, in its context continued in the agent's name
     /// (`AgentBody::work_for`): its owner's rights, whoever asked its initiator. Whether the issuer

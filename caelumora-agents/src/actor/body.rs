@@ -33,6 +33,7 @@ use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::type_map::TypeKey;
+use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::Work;
 use std::sync::Arc;
@@ -198,6 +199,37 @@ impl AgentBody {
             self.runtime.session_time_zone(),
         );
         (answering, work)
+    }
+
+    /// Begins carrying out the person's call `request` asks for (`CommandRequested`, issue 645) in
+    /// a turn of its own on `state` (`AgentChannelState::begin_call_turn`), in the thread of the
+    /// request, in its context continued in the agent's name (`work_for`): its owner's rights, the
+    /// person its initiator - the request the work answers being what the kernel checks the call
+    /// against. Told begun as every turn is (`ResponseStarted`); the call is made and admitted as
+    /// its first step (`ToolExecutor::invoked`). Returns its thread and the person who asked;
+    /// `None`, and nothing begun, for a request of anyone but a person, which the channel admits
+    /// from none.
+    pub(super) fn begin_call(
+        &self,
+        state: &mut AgentChannelState,
+        request: &Envelope,
+        telling: &mut Telling,
+    ) -> Option<(ThreadId, UserId)> {
+        let ActorId::User(by) = request.context.sender_id else {
+            warn!(
+                "Agent {} was asked for a call by {}, who is no person",
+                self.id(),
+                request.context.sender_id
+            );
+            return None;
+        };
+        let (_, work) = self.work_for(request);
+        let thread = request.context.thread_id;
+        let turn_id = state.begin_call_turn(thread, work.given_as(self.profile));
+        if let Some(turn) = self.turn(state, thread) {
+            turn.tell(ActorEvent::ResponseStarted { turn_id }, telling);
+        }
+        Some((thread, by))
     }
 
     /// The situation of `work`, served as `work_runtime` (`ActorRuntime::work`), on the branch of

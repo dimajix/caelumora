@@ -4,8 +4,8 @@
 //! they share with the kernel's tests is `channel::testing`.
 
 mod agent;
-mod agent_commands;
 mod external_agent;
+mod persons_calls;
 mod questions;
 
 use crate::activity::ActivityProvider;
@@ -38,7 +38,7 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{Invokers, OperationDescription, Parameter, Parameters};
 use caelumora_domain::question::Questions;
 use caelumora_domain::tool::testing::make_tool_description;
 use caelumora_domain::tool::{Access, Accesses, ToolVisibility};
@@ -692,8 +692,9 @@ impl Tool for Asking {
     }
 }
 
-/// A component whose agent carries out `/mark [text]` (issue 269), also by its short form `/mk`
-/// (issue 560): it answers the issuer alone - with `fail`, it fails.
+/// A component whose agent carries out `mark [text]` on a person's word (issues 269, 645), also by
+/// its short form `/mk` (issue 560): a tool a person may invoke, never offered to the model, which
+/// answers "Marked." - with `fail`, it fails.
 #[derive(Debug)]
 struct Marking(OperationDescription);
 
@@ -703,6 +704,7 @@ impl Marking {
             aliases: vec![OperationName::fixed("mk")],
             summary: Some("Marks.".to_string()),
             parameters: Parameters::new([Parameter::optional("text")]),
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed("mark"))
         })
     }
@@ -715,7 +717,32 @@ impl Operation for Marking {
 }
 
 #[async_trait::async_trait]
-impl AgentCommand for Marking {
+impl Tool for Marking {
+    async fn execute(
+        &self,
+        invocation: &Invocation<'_>,
+        _turn: &Turn<'_>,
+    ) -> ToolResult<ToolOutput> {
+        if invocation.arguments["text"] == "fail" {
+            return Err(ToolError::ExecutionFailed("it was told to".to_string()));
+        }
+        Ok(Value::String("Marked.".to_string()).into())
+    }
+}
+
+/// The command `/mark [text]` an external agent carries out itself (issue 269), also by its short
+/// form `/mk`: it answers the issuer alone - with `fail`, it fails.
+#[derive(Debug)]
+struct MarkingCommand(OperationDescription);
+
+impl Operation for MarkingCommand {
+    fn description(&self) -> &OperationDescription {
+        &self.0
+    }
+}
+
+#[async_trait::async_trait]
+impl AgentCommand for MarkingCommand {
     async fn execute(
         &self,
         args: &Value,
@@ -734,10 +761,23 @@ impl AgentCommand for Marking {
 
 fn register_marking_command(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
-        ComponentKind::new("test_marking").provides::<dyn CommandProvider<dyn AgentCommand>>(),
+        ComponentKind::new("test_marking").provides::<dyn ToolProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
-            let marking: Vec<Arc<dyn AgentCommand>> = vec![Arc::new(Marking::new())];
+            let marking: Vec<Arc<dyn Tool>> = vec![Arc::new(Marking::new())];
+            let tools = FixedTools::new("Marking.".to_string(), marking);
+            facets.insert::<dyn ToolProvider>(Arc::new(tools));
+            Ok(facets)
+        },
+    )?;
+    registry.register(
+        ComponentKind::new("test_marking_command")
+            .provides::<dyn CommandProvider<dyn AgentCommand>>(),
+        |_descriptor, _context| {
+            let mut facets = ComponentFacets::empty();
+            let description =
+                OperationDescription { invokers: Invokers::Anyone, ..Marking::new().0 };
+            let marking: Vec<Arc<dyn AgentCommand>> = vec![Arc::new(MarkingCommand(description))];
             facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(marking));
             Ok(facets)
         },
@@ -847,9 +887,9 @@ fn register_activities(registry: &mut ComponentRegistry) -> Result<(), Registere
     Ok(())
 }
 
-/// What reaches `watch` of a command carried out (issues 269, 299): that it began, if it was told
-/// so, the states the agent told of after it was told so - after what began, where it stands then
-/// (issue 667) -, and the answer.
+/// What reaches `watch` of a command an external agent carried out (issues 269, 299): that it
+/// began, if it was told so, the states the agent told of after it was told so - after what began,
+/// where it stands then (issue 667) -, and the answer.
 async fn command_events(watch: &mut ChannelWatch) -> (Option<Envelope>, Vec<ActorState>, Envelope) {
     time::timeout(Duration::from_secs(5), async {
         let (mut started, mut states) = (None, Vec::new());
@@ -867,6 +907,35 @@ async fn command_events(watch: &mut ChannelWatch) -> (Option<Envelope>, Vec<Acto
     })
     .await
     .expect("the command is answered")
+}
+
+/// What reaches `watch` of a person's call an agent carried out (issue 645), in its turn of its
+/// own: the message carrying the call, the one carrying its result, and the states the agent told
+/// of meanwhile - until the turn's end.
+async fn call_events(watch: &mut ChannelWatch) -> (Message, Message, Vec<ActorState>) {
+    time::timeout(Duration::from_secs(5), async {
+        let (mut call, mut result, mut states) = (None, None, Vec::new());
+        loop {
+            let envelope = watch.recv().await.expect("the channel is running");
+            match envelope.event {
+                ActorEvent::CompleteMessageGenerated(message) if !message.tool_calls.is_empty() => {
+                    call = Some(message)
+                }
+                ActorEvent::CompleteMessageGenerated(message)
+                    if !message.tool_results.is_empty() =>
+                {
+                    result = Some(message)
+                }
+                ActorEvent::StateChanged(state) => states.push(state),
+                ActorEvent::TurnFinished { .. } => {
+                    break (call.expect("the call said"), result.expect("its result"), states)
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the call is carried out")
 }
 
 /// What `test_asking_tool` is configured with: whether its questions are sensitive.
