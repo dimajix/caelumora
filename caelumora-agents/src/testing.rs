@@ -573,8 +573,20 @@ impl TurnUnderWay<'_> {
         params: &Value,
         answers: Option<&GivenAnswers>,
     ) -> ToolResult<ToolOutput> {
-        let invocation = Invocation { answers, ..Invocation::by_model(params) };
-        let output = tool.execute(&invocation, &self.view()).await?;
+        self.invoke(tool, &Invocation { answers, ..Invocation::by_model(params) }).await
+    }
+
+    /// Carries out `invocation` of `tool` in the turn as `call` does - invoked by whom it says, a
+    /// person's call too (issue 645).
+    ///
+    /// # Errors
+    /// What the tool fails with.
+    pub async fn invoke(
+        &mut self,
+        tool: &dyn Tool,
+        invocation: &Invocation<'_>,
+    ) -> ToolResult<ToolOutput> {
+        let output = tool.execute(invocation, &self.view()).await?;
         self.take_changes(output.changes.clone())
             .map_err(|e| ToolError::ExecutionFailed(format!("{e:#}")))?;
         Ok(output)

@@ -9,25 +9,23 @@
 )]
 
 use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{
-    about_invoking_operations, activities_until_the_turn_ends, register_scripted, saying,
-};
+use caelumora_agents::testing::{activities_until_the_turn_ends, register_scripted, saying};
 use caelumora_agents::tool::sleep::SLEEP_KIND;
-use caelumora_api::command::CommandError;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
-use caelumora_domain::actor::ActorEvent;
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::history::HistoryEntry;
+use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::message::{CallMeasures, Message};
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::ToolCall;
 use caelumora_kernel::channel::ChannelLoop;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::testing::{shown, World};
+use caelumora_kernel::testing::{approval_put, call_answered, World};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -217,44 +215,42 @@ async fn an_agent_whose_personality_does_not_list_compaction_does_not_compact() 
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// Compacting a shared agent's context is its owners' (issue 16, `owners_only` as for approving
-/// its calls): bob, who may write in the channel, neither sees nor asks for `/compact` of alice's
-/// `helper`; alice does, and the agent carries it out for her - here refusing, since it heard
-/// nothing yet.
+/// Compacting a shared agent's context is a person's call of its operation `compact` (issues 16,
+/// 645): alice, who answers for her `helper`, has it run unasked - the agent has nothing to compact
+/// yet, and says so -; bob, who takes part but does not answer for it, has his put to her, and it
+/// runs once she approved it, in a call turn that waited for her meanwhile.
 #[tokio::test]
-async fn only_an_agents_owner_compacts_its_context() {
+async fn compacting_an_agents_context_is_put_to_whoever_answers_for_it() {
     let world = world(vec![Message::new(Classification::PUBLIC)]).await;
-    let (session, main, _) = helper_with(&world, vec![compaction()]).await;
+    let (session, main, helper) = helper_with(&world, vec![compaction()]).await;
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
+    let alice = main.user_actor(world.alice).unwrap();
+    let bob = main.user_actor(world.bob).unwrap();
+    let (mut hers, mut his) = (alice.watch(), bob.watch());
 
-    let (refused, asked) = world
-        .asked(main.user_actor(world.bob).unwrap().execute_command(None, "compact @helper"))
-        .await;
-    let refused = refused.expect_err("not his");
+    alice.execute_command(None, "compact @helper").await.expect("hers");
+    let hers_answered = call_answered(&mut hers).await;
     assert!(
-        matches!(
-            refused.downcast_ref::<CommandError>(),
-            Some(CommandError::Unknown(name)) if name == "compact"
-        ),
-        "unknown to him: {refused}"
+        hers_answered.status.is_ok() && hers_answered.content.contains("nothing to compact"),
+        "carried out for her unasked, with nothing to compact yet: {hers_answered:?}"
     );
-    assert!(
-        about_invoking_operations(&asked).iter().all(|line| line.ends_with(" no")),
-        "never granted to him: {asked:?}"
-    );
+    assert_eq!(hers_answered.decisions.len(), 1, "her invocation is her approval");
 
-    let mut hers = main.user_actor(world.alice).unwrap().watch();
-    main.user_actor(world.alice)
-        .unwrap()
-        .execute_command(None, "compact @helper")
+    bob.execute_command(None, "compact @helper").await.expect("his to ask for");
+    let approval = approval_put(&mut hers).await;
+    let stored = main.stored_agent_channel_state(helper).await.unwrap();
+    let waits = stored.turns().any(|turn| turn.is_call() && !turn.pending_inquiries().is_empty());
+    assert!(waits, "his call turn waits for her");
+    alice
+        .answer(approval, InquiryReply::Approval { approved: true })
         .await
-        .expect("hers, as its owner");
-    assert!(
-        matches!(
-            shown(&mut hers, "CommandFailed").await,
-            ActorEvent::CommandFailed { ref reason, .. } if reason.contains("nothing to compact")
-        ),
-        "carried out for her by the agent, which has nothing to compact yet"
+        .expect("hers to approve");
+    let his_answered = call_answered(&mut his).await;
+    assert!(his_answered.status.is_ok(), "run once she approved it: {his_answered:?}");
+    assert_eq!(
+        his_answered.decisions.iter().map(|decision| decision.by).collect::<Vec<_>>(),
+        [ActorId::User(world.alice)],
+        "approved by her"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

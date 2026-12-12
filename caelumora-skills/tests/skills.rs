@@ -8,21 +8,19 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::command::AgentCommand;
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::prompt::PromptProvider;
 use caelumora_agents::testing::{
     self as agent_testing, activities_until_the_turn_ends, described_tools, register_scripted,
     saying, tool_named,
 };
-use caelumora_agents::tool::{ToolError, ToolOutput, ToolProvider, ToolResult};
+use caelumora_agents::tool::{Invocation, ToolError, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agents::turn::TurnUnderWay;
-use caelumora_api::command::CommandProvider;
 use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
 use caelumora_compaction::KnowledgeRestorer;
-use caelumora_domain::actor::{ActorEvent, ActorId};
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, ChannelState};
@@ -33,8 +31,10 @@ use caelumora_domain::event::EntityChange;
 use caelumora_domain::group::GroupId;
 use caelumora_domain::history::testing::{items_of, messages_of};
 use caelumora_domain::history::HistoryEntry;
+use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{CallMeasures, Message, MessageId, MessageRole};
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::query::Query;
 use caelumora_domain::scope::Scope;
@@ -42,8 +42,10 @@ use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreError, Stored};
 use caelumora_domain::tool::testing::make_tool_call;
+use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::tool::{ToolCall, ToolVisibility};
 use caelumora_domain::transcript::{GivenSource, TranscriptEntry};
+use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_kernel::actor::user::ChannelWatch;
@@ -51,12 +53,12 @@ use caelumora_kernel::channel::ChannelLoop;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::testing::{asked_for, shown, TestKernel, World, STAFF};
+use caelumora_kernel::testing::{approval_put, asked_for, call_answered, TestKernel, World, STAFF};
 use caelumora_kernel::view::{EntityView, Viewer};
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_skills::component::{
     CREATE_SKILL_TOOL_NAME, LIST_SKILLS_TOOL_NAME, LOAD_SKILL_TOOL_NAME, SKILLS_KIND,
-    SKILL_COMMAND_NAME, UPDATE_SKILL_TOOL_NAME,
+    SKILL_SHORT_FORM, UPDATE_SKILL_TOOL_NAME,
 };
 use caelumora_skills::extension::{SkillError, SkillReader, SkillWriter};
 use caelumora_skills::library::SkillsLibrary;
@@ -92,14 +94,20 @@ async fn skills<T: ?Sized + Send + Sync + 'static>(world: &World, params: Value)
     built(&world.kernel, descriptor("skills", SKILLS_KIND, params)).await.unwrap()
 }
 
-/// The command `/skill` of a component `skills` built in `world`.
-async fn skill_command(world: &World) -> Arc<dyn AgentCommand> {
-    let commands = skills::<dyn CommandProvider<dyn AgentCommand>>(world, json!({})).await;
-    commands
-        .commands()
-        .into_iter()
-        .find(|c| c.description().name.as_str() == SKILL_COMMAND_NAME)
-        .expect("a command of skills")
+/// Gives the agent of `turn` the skill `name` as `person`'s call of `load_skill` (`/skill`, issue
+/// 645), with the tools of a component `skills` built in `world`.
+async fn given_by(
+    world: &World,
+    turn: &mut TurnUnderWay<'_>,
+    person: UserId,
+    name: &str,
+) -> ToolResult<ToolOutput> {
+    let tools = skills::<dyn ToolProvider>(world, json!({})).await;
+    let load = tool_named(tools.as_ref(), LOAD_SKILL_TOOL_NAME);
+    let arguments = json!({ "name": name });
+    let invocation =
+        Invocation { arguments: &arguments, answers: None, invoker: Invoker::Person(person) };
+    turn.invoke(&*load, &invocation).await
 }
 
 /// A session of alice and bob with alice's agent `helper`, in a channel
@@ -411,7 +419,7 @@ async fn the_skills_given_are_given_again_where_they_may_still_be_loaded() {
         .unwrap();
     let mut state = AgentChannelState::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
-    turn.carry_out(&*skill_command(&world).await, "release-notes").await.expect("given");
+    given_by(&world, &mut turn, world.alice, "release-notes").await.expect("given");
     let system = SecurityContext::system();
     let kept_skill = manager.controller(&system, kept.id).await.unwrap();
     kept_skill.set_body(&system, "1. Collect.\n2. Group.").await.unwrap();
@@ -439,9 +447,9 @@ async fn the_skills_given_are_given_again_where_they_may_still_be_loaded() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// Issue 541: a skill that stands in the agent's transcript as it is is not given again - not by
-/// `load_skill`, which answers `given above`, nor by `/skill`, which says the agent has it
-/// already -; once it changed, it is.
+/// Issue 541: a skill that stands in the agent's transcript as it is is not given again by
+/// `load_skill`, which answers `given above` - whoever invoked it, its model or a person by
+/// `/skill` (issue 645) -; once it changed, it is.
 #[tokio::test]
 async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
     let world = world().await;
@@ -460,12 +468,11 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
         .await
         .unwrap();
     let tools = skills::<dyn ToolProvider>(&world, json!({})).await;
-    let skill = skill_command(&world).await;
     let load = json!({ "name": "release-notes" });
     let mut state = AgentChannelState::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
-    let given = turn.carry_out(&*skill, "release-notes").await.expect("given");
-    assert!(given.text.ends_with(" now."), "{}", given.text);
+    let given = given_by(&world, &mut turn, world.alice, "release-notes").await.expect("given");
+    assert_eq!(given.value["status"], "loaded", "{:?}", given.value);
 
     let loaded = call(tools.as_ref(), &mut turn, LOAD_SKILL_TOOL_NAME, load.clone()).await.unwrap();
     assert_eq!(
@@ -473,8 +480,8 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
         json!({ "status": "given above", "name": "release-notes", "skill_id": made.id }),
         "the skill alice gave stands above"
     );
-    let again = turn.carry_out(&*skill, "release-notes").await.expect("answered");
-    assert!(again.text.ends_with(" already."), "{}", again.text);
+    let again = given_by(&world, &mut turn, world.alice, "release-notes").await.expect("answered");
+    assert_eq!(again.value["status"], "given above", "{:?}", again.value);
 
     let system = SecurityContext::system();
     let made_skill = manager.controller(&system, made.id).await.unwrap();
@@ -564,21 +571,21 @@ async fn a_compaction_gives_again_the_skills_given_in_the_part_it_replaces_that_
     activities_until_the_turn_ends(&mut events, helper).await.1.expect("answered");
     for name in ["quiz-round", "release-notes"] {
         alice
-            .execute_command(None, &format!("{SKILL_COMMAND_NAME} @helper {name}"))
+            .execute_command(None, &format!("{SKILL_SHORT_FORM} @helper {name}"))
             .await
             .expect("hers");
-        shown(&mut hers, "CommandExecuted").await;
+        call_answered(&mut hers).await;
+        // Each call is a turn of its own: its end is what the channel shows of it last.
+        activities_until_the_turn_ends(&mut events, helper).await.1.expect("its turn ended");
     }
     alice.send_message(None, Some("@helper next".to_string()), None, Vec::new()).await.unwrap();
     activities_until_the_turn_ends(&mut events, helper).await.1.expect("answered");
     alice.execute_command(None, "compact @helper").await.expect("hers, as its owner");
 
-    let told = shown(&mut hers, "CommandExecuted").await;
+    let told = call_answered(&mut hers).await;
     assert!(
-        matches!(
-            told,
-            ActorEvent::CommandExecuted { ref output, .. }
-                if output.contains("Given again: skill release-notes. No longer needed, not given again: skill quiz-round.")
+        told.content.contains(
+            "Given again: skill release-notes. No longer needed, not given again: skill quiz-round."
         ),
         "{told:?}"
     );
@@ -818,34 +825,32 @@ async fn with_a_skilled_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, A
     (world, session, main, helper, his)
 }
 
-/// A skill loaded by a command (issue 22) is loaded by the agent for its
-/// owner, on the word of whoever asked: bob's `/skill` loads alice's skill
-/// into her agent - `UseSkill` asked as the agent for alice, bob the
-/// initiator. Its text goes into the agent's transcript in bob's name, as
-/// what is given to read, and the channel's history records the command, not
-/// the text.
+/// A skill loaded on a person's word (issues 22, 645) is loaded by the agent for its owner: bob's
+/// `/skill` - put to alice, who answers for the agent, and approved by her - loads alice's skill
+/// into her agent, `UseSkill` asked as the agent for alice, bob the initiator. Its text goes into
+/// the agent's transcript in bob's name, as what is given to read, and the channel's history
+/// records the call, not the text.
 #[tokio::test]
 async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
     let (world, session, main, helper, mut his) = with_a_skilled_agent().await;
 
+    let alice = main.user_actor(world.alice).unwrap();
+    let mut hers = alice.watch();
+    main.user_actor(world.bob)
+        .unwrap()
+        .execute_command(None, "skill @helper release-notes")
+        .await
+        .expect("his to give");
+    let approval = approval_put(&mut hers).await;
     let (answer, asked) = world
         .asked(async {
-            main.user_actor(world.bob)
-                .unwrap()
-                .execute_command(None, "skill @helper release-notes")
-                .await
-                .expect("his to give");
-            shown(&mut his, "CommandExecuted").await
+            let approved = InquiryReply::Approval { approved: true };
+            alice.answer(approval, approved).await.expect("hers to approve");
+            call_answered(&mut his).await
         })
         .await;
     let asked = asked.lines();
-    assert!(
-        matches!(
-            answer,
-            ActorEvent::CommandExecuted { ref output, .. } if output.contains("release-notes")
-        ),
-        "{answer:?}"
-    );
+    assert!(answer.status.is_ok() && answer.content.contains("release-notes"), "{answer:?}");
     let using: Vec<&String> = asked.iter().filter(|line| line.contains("UseSkill")).collect();
     assert_eq!(
         using,
@@ -886,10 +891,12 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
     assert!(
         items_of(stored.history()).iter().any(|item| matches!(
             item,
-            HistoryEntry::CommandExecuted { command, issuer, .. }
-                if command == "skill" && *issuer == ActorId::User(world.bob)
+            HistoryEntry::Said { message } if message.tool_calls.iter().any(|call| {
+                call.function_name == LOAD_SKILL_TOOL_NAME
+                    && call.invoker == Invoker::Person(world.bob)
+            })
         )),
-        "but the command"
+        "but the call"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -899,7 +906,7 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
 /// that does not exist.
 #[tokio::test]
 async fn a_skill_classified_above_the_channel_is_neither_listed_nor_loaded() {
-    let (world, session, main, _, mut his) = with_a_skilled_agent().await;
+    let (world, session, main, _, _) = with_a_skilled_agent().await;
     manager(&world)
         .create(
             &World::system(),
@@ -911,20 +918,21 @@ async fn a_skill_classified_above_the_channel_is_neither_listed_nor_loaded() {
         )
         .await
         .expect("the system's");
-    let bob = main.user_actor(world.bob).unwrap();
 
-    bob.execute_command(None, "skills @helper").await.expect("his to ask");
-    let ActorEvent::CommandExecuted { output, .. } = shown(&mut his, "CommandExecuted").await
-    else {
-        unreachable!()
-    };
-    assert!(output.contains("release-notes") && !output.contains("secret-plan"), "{output}");
+    let alice = main.user_actor(world.alice).unwrap();
+    let mut hers = alice.watch();
+    alice.execute_command(None, "skills @helper").await.expect("hers to ask");
+    let listed = call_answered(&mut hers).await.content;
+    assert!(listed.contains("release-notes") && !listed.contains("secret-plan"), "{listed}");
 
-    bob.execute_command(None, "skill @helper secret-plan").await.expect("sent");
-    let ActorEvent::CommandFailed { reason, .. } = shown(&mut his, "CommandFailed").await else {
-        unreachable!()
-    };
-    assert!(reason.contains("no skill named \"secret-plan\""), "as absent: {reason}");
+    alice.execute_command(None, "skill @helper secret-plan").await.expect("sent");
+    let refused = call_answered(&mut hers).await;
+    assert!(
+        refused.status == ToolResultStatus::InvalidArguments
+            && refused.content.contains("there is no skill named")
+            && refused.content.contains("secret-plan"),
+        "as absent: {refused:?}"
+    );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

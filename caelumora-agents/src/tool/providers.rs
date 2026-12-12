@@ -100,19 +100,28 @@ impl ToolProviders {
     ) -> Vec<ToolSet> {
         let mut sets: Vec<ToolSet> = Vec::with_capacity(self.providers.len());
         for provider in &self.providers {
-            let (mut tools, unavailable): (Vec<OperationDescription>, _) =
-                match provider.offered(situation).await {
-                    Ok(tools) => (
-                        tools
-                            .iter()
-                            .map(|t| t.description())
-                            .filter(|t| t.invokers.admits(invoker))
-                            .cloned()
-                            .collect(),
-                        None,
-                    ),
-                    Err(why) => (Vec::new(), Some(why)),
-                };
+            let (mut tools, unavailable): (Vec<OperationDescription>, _) = match provider
+                .offered(situation)
+                .await
+            {
+                // A provider whose every tool is another invoker's offers no set to this one.
+                Ok(tools) if !tools.iter().any(|t| t.description().invokers.admits(invoker)) => {
+                    if !tools.is_empty() {
+                        continue;
+                    }
+                    (Vec::new(), None)
+                }
+                Ok(tools) => (
+                    tools
+                        .iter()
+                        .map(|t| t.description())
+                        .filter(|t| t.invokers.admits(invoker))
+                        .cloned()
+                        .collect(),
+                    None,
+                ),
+                Err(why) => (Vec::new(), Some(why)),
+            };
             tools.retain(|tool| {
                 match sets.iter().find(|set| set.tools.iter().any(|t| t.name == tool.name)) {
                     Some(set) => {

@@ -478,3 +478,20 @@ sends a command today, so nothing differs yet.
   commands of its components are carried out in command turns still, until commit 5b. Behaviour
   changes: every tool a person may invoke is listed and completed as a command of its agent and
   answered as a call; an agent whose command the session hides starts. No stored data breaks.
+- **2026-12-12** — Step 2, commit 5b, first part: the twins are one operation each. `/skill` and
+  `/skills` are the short forms of `load_skill` and `list_skills`, `/subagent` that of
+  `start_subagent`, `/compact` the operation `compact` - now also a tool of its component, for
+  persons alone -; the agent commands of `skills`, `subagents` and `compaction` are gone. A
+  person's call is carried out as 5a made it: `load_skill` gives the skill in the name of who
+  invoked it, `start_subagent` hangs the thread at the message carrying the call. A call that
+  writes the agent's transcript (`TRANSCRIPT`, `turn://transcript`) is given the branch of its
+  turn (`Step::RunCall` carries a copy of the state for it): `Turn::branch` stays an `Option`,
+  given to such a call and to an activity alone. A call whose changes cannot be taken over - a
+  replacement that does not apply - is recorded as failed, saying why, and its turn goes on
+  (`take_over_calls`); the compaction's assertion admits a step of its one call. A provider whose
+  every tool is another invoker's offers that invoker no set. Behaviour changes: a person's
+  `/skill`, `/skills`, `/subagent`, `/compact` is a call, its result shown in the channel as the
+  model's is (`/skills` was private); one who does not answer for the agent has it put to whoever
+  does (was refused for `/subagent` and `/compact`); `/compact` with nothing to compact succeeds
+  saying so (was refused); `/subagent` gives the agent no message of its own, the call stands for
+  it. No stored data breaks: an agent command turn is never stored under way.

@@ -30,8 +30,10 @@ use crate::activity::{ActivityFailed, ActivityProvider};
 use crate::command::AgentCommandOutput;
 use crate::error::failure_message;
 use crate::telling::Telling;
-use crate::tool::{Interruption, ToolOutput};
-use crate::turn::{CommittedTurn, ModelRequest, TurnChanges, TurnSnapshot, TurnUnderWay};
+use crate::tool::{Interruption, ToolError, ToolOutput};
+use crate::turn::{
+    CommittedTurn, ModelRequest, TurnChanges, TurnSnapshot, TurnUnderWay, TRANSCRIPT,
+};
 use anyhow::{Context, Error, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::CommandResult;
@@ -79,8 +81,15 @@ pub(super) enum Step {
     /// view of its turn in `state`, a copy of the agent's state (`StepEnd::CommandDone`).
     Command { request: Box<Envelope>, state: Box<AgentChannelState> },
     /// Run `call` of the turn's tool step - which, its step says (`StepId::Call`) - with the
-    /// answers to its questions, reading `turn` as it stood when the call started.
-    RunCall { call: Box<ToolCall>, answers: Option<GivenAnswers>, turn: Arc<TurnSnapshot> },
+    /// answers to its questions, reading `turn` as it stood when the call started - and, for a
+    /// call that writes the agent's transcript (`TRANSCRIPT`, issue 645), on the branch of `state`,
+    /// a copy of the agent's state.
+    RunCall {
+        call: Box<ToolCall>,
+        answers: Option<GivenAnswers>,
+        turn: Arc<TurnSnapshot>,
+        state: Option<Box<AgentChannelState>>,
+    },
     /// Make the call the person `by` asks for by `request` - the operation it names, with the rest
     /// of their line - and admit it as `turn` is (`ToolExecutor::invoked`, issue 645): the call
     /// turn's first step, which brings the agent's message carrying the call, as a model's answer
@@ -295,28 +304,47 @@ impl<'a> AgentMachine<'a> {
     }
 
     /// Takes over what the calls of the turn's tool step that ended brought, `taken`, in its order
-    /// (`TurnUnderWay::take_call`), each result recorded by its place - every one of them, also
-    /// after a call whose changes could not be taken over, each call's all or nothing: a call that
-    /// ran did its work, and a turn given up for the failure keeps its result (`give_up`).
+    /// (`TurnUnderWay::take_call`), each result recorded by its place - every one of them, each
+    /// call's all or nothing: a call that ran did its work. A call whose changes cannot be taken
+    /// over - a compaction whose replacement does not apply to the transcript (issue 645) - is
+    /// recorded as failed, saying why, never as what it would have done; the turn goes on.
     ///
     /// # Errors
-    /// If the turn is not under way; else the first failure to take over what a call brought
-    /// (`TurnUnderWay::take_call`), once every call is taken over.
+    /// If the turn is not under way.
     fn take_over_calls(&mut self, taken: Vec<(usize, Brought)>) -> Result<()> {
         if taken.is_empty() {
             return Ok(());
         }
         let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;
-        let mut failure = None;
         for (index, (result, changes)) in taken {
-            if let Err(e) = turn.take_call(&result, changes) {
-                failure.get_or_insert(e);
-            }
+            let result = match turn.take_call(&result, changes) {
+                Ok(()) => result,
+                Err(e) => {
+                    let body = self.body;
+                    warn!(
+                        "Agent {} cannot take over what call '{}' brought: {e:#}",
+                        body.id(),
+                        result.tool_name
+                    );
+                    let texts = turn.situation().texts();
+                    let failed = ToolError::ExecutionFailed(format!("{e:#}"));
+                    let (status, content) = failed.to_result(&texts, &[]);
+                    ToolCallResult {
+                        status,
+                        content,
+                        files: Vec::new(),
+                        shown: Vec::new(),
+                        knowledge: Vec::new(),
+                        steering: None,
+                        ..result
+                    }
+                }
+            };
             if let Some(step) = turn.tool_step_mut() {
                 step.record(index, result);
             }
         }
-        failure.map_or(Ok(()), Err)
+        Ok(())
     }
 
     /// What the move leaves its shell to do: what it committed, whether to store, what it told -
@@ -920,10 +948,18 @@ impl<'a> AgentMachine<'a> {
             if let Some(step) = turn.tool_step_mut() {
                 to_run.iter().for_each(|(index, ..)| step.start(*index));
             }
-            Arc::new(turn.snapshot())
+            // A call that rewrites the transcript is given the branch it rewrites (issue 645).
+            let calls = turn.tool_step().map(ToolStep::calls).unwrap_or_default();
+            let rewrites = |index: usize| {
+                calls.get(index).is_some_and(|call| call.accesses.writes(TRANSCRIPT))
+            };
+            let rewriting: BTreeSet<usize> =
+                to_run.iter().map(|(index, ..)| *index).filter(|index| rewrites(*index)).collect();
+            let state = (!rewriting.is_empty()).then(|| turn.agent_channel_state().clone());
+            (Arc::new(turn.snapshot()), rewriting, state)
         });
-        let turn = match snapshot {
-            Ok(turn) => turn,
+        let (turn, rewriting, state) = match snapshot {
+            Ok(taken) => taken,
             Err(e) => {
                 self.fail_turn(&e);
                 return self.handled();
@@ -932,7 +968,9 @@ impl<'a> AgentMachine<'a> {
         self.moving.change();
         let steps = to_run.into_iter().map(|(index, call, answers)| {
             let call = Box::new(call);
-            (StepId::Call(index), Step::RunCall { call, answers, turn: Arc::clone(&turn) })
+            let state = state.clone().filter(|_| rewriting.contains(&index)).map(Box::new);
+            let turn = Arc::clone(&turn);
+            (StepId::Call(index), Step::RunCall { call, answers, turn, state })
         });
         self.hand_over(Next::Await, steps.collect())
     }
@@ -1632,6 +1670,38 @@ mod tests {
         let results = &messages.last().unwrap().tool_results;
         let ids: Vec<&str> = results.iter().map(|r| r.tool_name.as_str()).collect();
         assert_eq!(ids, ["a", "b"], "the results in the order the model made the calls");
+    }
+
+    /// Issue 645: a call whose changes cannot be taken over - a compaction whose replacement does
+    /// not apply to the transcript - is recorded as failed, saying why, not as what it would have
+    /// done; nothing of its changes is taken over, and the turn goes on.
+    #[test]
+    fn a_call_whose_changes_cannot_be_taken_over_is_recorded_as_failed() {
+        use caelumora_domain::agent::BranchReplacement;
+        use caelumora_domain::digest::Encoder;
+        let (body, mut state) = under_way(ActorState::Planning);
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        let compacting = calling(&[("a", vec![Access::write(TRANSCRIPT)])]);
+        let started = started_calls(&mut machine, compacting);
+        assert_eq!(started, [StepId::Call(0)]);
+        let StepEnd::CallDone { result, mut changes } = ran("a") else { unreachable!() };
+        let nowhere = Some(Encoder::new("on no branch").finish());
+        changes.replace(BranchReplacement {
+            messages: vec![(answer("summary"), None)],
+            further_calls: Vec::new(),
+            keep_from: nowhere,
+        });
+        changes.give(answer("of a"), None);
+        machine.step_ended(StepId::Call(0), StepEnd::CallDone { result, changes });
+        let step = machine.under_way().and_then(TurnState::tool_step).expect("a tool step");
+        let failed = step.calls()[0].result().expect("recorded");
+        assert_eq!(failed.status, ToolResultStatus::Failed, "{failed:?}");
+        assert!(failed.content != "done", "not what it would have done: {failed:?}");
+        machine.advance();
+        assert_eq!(machine.standing(), ActorState::Planning, "the turn goes on");
+        let given = machine.state().transcript.messages(ThreadId::default());
+        assert!(given.iter().all(|m| m.content.as_deref() != Some("of a")), "nothing taken over");
     }
 
     /// The result of the call `id` of the step, which gives the agent `text` to read.

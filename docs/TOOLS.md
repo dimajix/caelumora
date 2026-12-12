@@ -92,11 +92,11 @@ person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by a
     (`told_a_person`, `told_a_model`).
 *   **Who may invoke it** (`Invokers`): anyone, unless it is bound to one by its nature - what
     belongs to the model's own course, its turn's end, its plan, its questions, is the model's
-    alone; the operation that compacts the agent's context is declared a person's, for when
-    `/compact` becomes it. A model is offered only what it may invoke, and a call of a tool not
-    offered to its invoker is answered as one of an unknown tool, before the kernel is asked
-    anything (`ToolExecutor`). The agent itself invokes only the operation of an activity of its
-    own ([AGENT-TURN.md](AGENT-TURN.md#compaction)), which every operation admits.
+    alone; the operation that compacts the agent's context is a person's, `/compact`. A model is
+    offered only what it may invoke, and a call of a tool not offered to its invoker is answered
+    as one of an unknown tool, before the kernel is asked anything (`ToolExecutor`). The agent
+    itself invokes only the operation of an activity of its own
+    ([AGENT-TURN.md](AGENT-TURN.md#compaction)), which every operation admits.
 *   **Its parameters** in their order (`Parameters`), offered to a model as one object and read from
     a person's line by the same description (below, and
     [COMMANDS.md](COMMANDS.md#commands-are-components)).
@@ -809,16 +809,11 @@ as a refusal, saying what was refused and not by which rule; anything else as us
 work that may not reach its own channel among them, which is not found, as a channel one may not
 reach is.
 
-An agent's owner has it start one by a command of the agent, `/subagent @agent <personality>
-<brief>` (issue 596), offered by the same component with the same personalities - the one its first
-word names, compared as names are; the rest is the brief, so that a personality whose name holds a
-space is started by the tool alone, and where one listed begins another's name, a line starts the
-one of the first word (issue 645) - and for the agent's owners alone: whoever issues it would
-approve the tool's call, so it asks for no approval. The agent carries it out in a command turn and
-delegates as with the tool, and is given to read in the issuer's name what it started, as `/skill`
-gives a skill: the personality, the brief and the thread, since a command turn leaves nothing else
-in its transcript. The thread hangs at that message, in the thread the command was issued in, where
-what the sub-agent answers is given back and the agent responds; a message given goes to nobody, so
-the frontends mark the thread at no message they show, while its opening is announced to everyone. A
-start that fails gives nothing; one whose text cannot be given is ended again.
+A person has the agent start one by `/subagent @agent <personality> <brief>` (issues 596, 645),
+the short form of `start_subagent`: their call of it, which the agent makes in a call turn
+([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)) - put to whoever answers for the agent unless they do.
+The line names the personality by its first word, compared as names are; the rest is the brief, so
+that a personality whose name holds a space is started by the model alone. The thread hangs at the
+message that carries the call, in the thread it was issued in, where what the sub-agent answers is
+given back and the agent responds. A start that fails gives nothing.
 

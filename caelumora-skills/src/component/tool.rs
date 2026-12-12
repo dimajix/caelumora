@@ -2,12 +2,14 @@
 //! may load, and write and change those of its owner's, each a type of its own.
 //!
 //! - **`list_skills`** gives the catalogue as a tool, for a model whose prompt was built before a
-//!   skill appeared - each skill with its id, for the channel to link to (issue 301);
-//!   **`load_skill`** names the skill in its result, classified as the skill, and gives its text
-//!   after the step's results, as `/skill` does (issue 389): the channel sees only which skill was
-//!   loaded (issue 281), its history records the text as what the agent was given, gone to nobody
-//!   (issue 417), and it is not given again where it stands so already, which the result says
-//!   (`given above`, issue 541).
+//!   skill appeared - each skill with its id, for the channel to link to (issue 301) -, and to a
+//!   person by its short form `/skills` (issue 645); **`load_skill`** names the skill in its
+//!   result, classified as the skill, and gives its text after the step's results (issue 389), in
+//!   the name of who invoked it - the agent for its model, a person for theirs, by its short form
+//!   `/skill` (issues 22, 645): the channel sees only which skill was loaded (issue 281), its
+//!   history records the text as what the agent was given, gone to nobody (issue 417), and it is
+//!   not given again where it stands so already, which the result says (`given above`, issue
+//!   541).
 //! - **`create_skill`** and **`update_skill`** let the agent write down
 //!   what it has learnt to do (issue 22, decision 6): a skill of its owner's,
 //!   in the session's scope or the owner's - never the global one -,
@@ -28,7 +30,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{Invoker, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::PromptError;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
@@ -51,6 +53,10 @@ pub const SKILL_LIST_PRESENTATION: ToolPresentation = ToolPresentation::new("ski
 pub const LIST_SKILLS_TOOL_NAME: &str = "list_skills";
 /// The tool that loads a skill.
 pub const LOAD_SKILL_TOOL_NAME: &str = "load_skill";
+/// The short form a person lists the skills the agent may load by (`/skills`, issue 645).
+const SKILLS_SHORT_FORM: &str = "skills";
+/// The short form a person gives the agent a skill by (`/skill`, issue 645).
+pub const SKILL_SHORT_FORM: &str = "skill";
 /// The tool that writes a skill of the agent's owner's.
 pub const CREATE_SKILL_TOOL_NAME: &str = "create_skill";
 /// The tool that changes a skill of the agent's owner's.
@@ -71,6 +77,7 @@ pub(super) fn tools(
     let tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(ListSkillsTool {
             description: tool(OperationDescription {
+                aliases: vec![OperationName::fixed(SKILLS_SHORT_FORM)],
                 summary: Some("Lists the skills the agent can load here.".to_string()),
                 presentation: SKILL_LIST_PRESENTATION,
                 ..OperationDescription::new(OperationName::of_tool_name(LIST_SKILLS_TOOL_NAME))
@@ -78,6 +85,7 @@ pub(super) fn tools(
         }),
         Arc::new(LoadSkillTool {
             description: tool(OperationDescription {
+                aliases: vec![OperationName::fixed(SKILL_SHORT_FORM)],
                 summary: Some("Gives the agent a skill to follow, by its name.".to_string()),
                 parameters: Parameters::new([Parameter::required("name")]),
                 presentation: SKILL_PRESENTATION,
@@ -282,14 +290,24 @@ impl Tool for LoadSkillTool {
         }
         let Load { name } = operation::arguments(self.description(), invocation.arguments)?;
         let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;
-        // Its text is given after the step's results, as a skill a user loads is (issue
-        // 389): the transcript holds every skill as what it is, for a compaction to give it
-        // again - unless it stands there as it is already (issue 541). The result only
-        // names it, classified as the skill, as the catalogue names it.
+        // Its text is given after the step's results (issue 389): the transcript holds every
+        // skill as what it is, for a compaction to give it again - unless it stands there as it is
+        // already (issue 541) -, in the name of who invoked it: a person who gave the agent the
+        // skill, as the channel knows them, or the agent itself (issue 645). The result only names
+        // it, classified as the skill, as the catalogue names it.
+        let (sender_id, sender_name) = match invocation.invoker {
+            Invoker::Person(person) => {
+                let name = turn.situation().initiator_name().await;
+                (ActorId::User(person), name.unwrap_or_else(|| "a user".to_string()))
+            }
+            Invoker::Model | Invoker::Agent => {
+                (ActorId::Agent(turn.situation().agent_id()), turn.agent_name().to_string())
+            }
+        };
         let given = Message {
             id: MessageId::new(),
-            sender_id: ActorId::Agent(turn.situation().agent_id()),
-            sender_name: turn.agent_name().to_string(),
+            sender_id,
+            sender_name,
             content: Some(
                 self.skills.given(&skill).map_err(|e| ToolError::ExecutionFailed(e.to_string()))?,
             ),

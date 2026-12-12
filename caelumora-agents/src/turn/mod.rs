@@ -75,6 +75,11 @@ use caelumora_domain::work::Work;
 use serde_json::Value;
 use std::sync::{Arc, LazyLock};
 
+/// The resource of the agent's transcript (issue 645), which a call that rewrites it - a
+/// compaction - declares it writes (`Accesses`): such a call is given the branch of its turn
+/// (`Turn::branch`).
+pub const TRANSCRIPT: &str = "turn://transcript";
+
 /// What a turn reads as when none runs.
 static NO_TURN: LazyLock<TurnState> = LazyLock::new(TurnState::default);
 

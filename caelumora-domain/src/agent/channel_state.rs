@@ -575,9 +575,10 @@ impl AgentChannelState {
         let BranchReplacement { messages: replacement, further_calls, keep_from } = replacement;
         let part = self.threads.get_mut(&thread)?;
         let turn = part.turn.as_mut()?;
-        // A compaction comes before a call of the model, never while the
-        // calls of a step run: nothing is put aside to be given (issue 389).
-        debug_assert!(turn.tool_step().is_none());
+        // A compaction comes before a call of the model, or is the one call of a person's call
+        // turn (issue 645), whose step holds no other call: what is put aside to be given during a
+        // step (issue 389) waits in the step, and is written after the replacement.
+        debug_assert!(turn.tool_step().is_none_or(|step| step.calls().len() == 1));
         let from = self.transcript.digest(thread)?;
         let given = replacement
             .iter()

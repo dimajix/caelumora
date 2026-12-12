@@ -16,7 +16,7 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
@@ -26,6 +26,10 @@ use std::sync::Arc;
 
 /// The tool that starts a sub-agent.
 pub const START_SUBAGENT: &str = "start_subagent";
+/// The short form a person has the agent start a sub-agent by (`/subagent`, issues 596, 645): its
+/// line gives the personality as its first word, so that one whose name holds a space is started
+/// by the model alone.
+pub const SUBAGENT_SHORT_FORM: &str = "subagent";
 /// The tool that gives a sub-agent more to read.
 pub const ASK_SUBAGENT: &str = "ask_subagent";
 /// The tool that ends a sub-agent.
@@ -123,13 +127,16 @@ impl StartSubagentTool {
         personalities: Vec<Name>,
         requires_approval: bool,
     ) -> Result<Self, PromptError> {
-        let parameters =
-            Parameters::new([Parameter::required("personality"), Parameter::required("brief")]);
+        let parameters = Parameters::new([
+            Parameter::required("personality").of_kind(ParameterKind::Personality),
+            Parameter::required("brief"),
+        ]);
         let names: Vec<String> = personalities.iter().map(Name::to_string).collect();
         let values = context! { personalities => names, ask => ASK_SUBAGENT, end => END_SUBAGENT };
         let description = tool(
             prompts,
             OperationDescription {
+                aliases: vec![OperationName::fixed(SUBAGENT_SHORT_FORM)],
                 summary: Some("Starts a sub-agent on a brief in a thread of its own.".to_string()),
                 parameters,
                 requires_approval,

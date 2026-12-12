@@ -124,6 +124,17 @@ impl Accesses {
         }
     }
 
+    /// Whether it is known to write what `pattern` names: declared so, not merely unknown.
+    pub fn writes(&self, pattern: &str) -> bool {
+        let written = Access::write(pattern);
+        match self {
+            Accesses::Unknown => false,
+            Accesses::Declared(accesses) => accesses
+                .iter()
+                .any(|access| access.mode == AccessMode::Write && access.conflicts(&written)),
+        }
+    }
+
     /// Whether nothing is known of what it touches: what a description leaves out.
     pub fn is_unknown(&self) -> bool {
         matches!(self, Accesses::Unknown)

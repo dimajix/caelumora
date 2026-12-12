@@ -8,19 +8,21 @@
 //! size gives nothing to measure against: its agent does not compact on its own, which the
 //! component says once.
 //!
-//! The operation is no tool its model is offered: it is declared a person's (`Invokers::Person`),
-//! for when `/compact` becomes it - today a command of its own (`command`) -, and the agent
-//! itself invokes it as its activity (`Invoker::Agent`), which is always admitted.
+//! The operation is no tool its model is offered: it is a person's (`Invokers::Person`), who
+//! invokes it as `/compact`, and the agent itself invokes it as its activity (`Invoker::Agent`),
+//! which is always admitted. It writes the agent's transcript (`turn://transcript`): a call of it
+//! is given the branch it replaces the start of (`Turn::branch`), and runs alone.
 
 use super::{nothing_to_compact, CompactionComponent, COMPACT_SUMMARY};
 use async_trait::async_trait;
 use caelumora_agents::activity::ActivityProvider;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
-use caelumora_agents::turn::Turn;
+use caelumora_agents::turn::{Turn, TRANSCRIPT};
 use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
 use caelumora_domain::operation::{Invokers, OperationDescription};
+use caelumora_domain::tool::{Access, Accesses};
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;
@@ -46,9 +48,9 @@ impl Compact {
     pub(super) fn new(compaction: Arc<CompactionComponent>) -> Self {
         let description = OperationDescription {
             summary: Some(COMPACT_SUMMARY.to_string()),
-            // Not the model's: the agent compacts as it is due (its activity, always admitted),
-            // and the operation is declared a person's for when `/compact` becomes it.
+            // Not the model's: the agent compacts as it is due (its activity, always admitted).
             invokers: Invokers::Person,
+            accesses: Accesses::Declared(vec![Access::write(TRANSCRIPT)]),
             ..OperationDescription::new(OperationName::fixed(COMPACT_NAME))
         };
         Self { description, compaction }

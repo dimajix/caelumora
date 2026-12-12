@@ -1,22 +1,17 @@
 //! The component kind `subagents` (issue 558): what it is configured with - the personalities its
-//! tools and its command may start an agent of, and whether starting one by a tool asks for
-//! approval -; its tools `start_subagent`, `ask_subagent` and `end_subagent` are `tool`'s, its
-//! command `/subagent`, with which the agent's owner has it start one (issue 596), `command`'s;
-//! the component is the tools' `ToolProvider`, which offers them where the work can start a
-//! sub-agent.
+//! tools may start an agent of, and whether starting one asks for approval -; its tools
+//! `start_subagent`, `ask_subagent` and `end_subagent` are `tool`'s - a person starts one by the
+//! short form `/subagent` (issues 596, 645) -; the component is the tools' `ToolProvider`, which
+//! offers them where the work can start a sub-agent.
 
-mod command;
 mod tool;
 
-pub use command::SUBAGENT_COMMAND_NAME;
-pub use tool::{ASK_SUBAGENT, END_SUBAGENT, START_SUBAGENT};
+pub use tool::{ASK_SUBAGENT, END_SUBAGENT, START_SUBAGENT, SUBAGENT_SHORT_FORM};
 
 use crate::extension::SubAgentWriter;
 use crate::NAMESPACE;
-use caelumora_agents::command::AgentCommand;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model};
 use caelumora_agents::tool::{tool_text, ApprovalMode, Tool, ToolProvider};
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{
     ComponentError, ComponentFacets, ComponentKind, ComponentResult, LibraryComponents, Params,
 };
@@ -32,12 +27,12 @@ pub const SUBAGENTS_KIND: &str = "subagents";
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SubagentsParams {
-    /// The names of the personalities its tools and its command may start an agent of, one at
-    /// least: whose components bring the sub-agent's tools and everything else.
+    /// The names of the personalities its tools may start an agent of, one at least: whose
+    /// components bring the sub-agent's tools and everything else.
     personalities: Vec<Name>,
     /// Whether starting a sub-agent by its tool needs approval: unless configured, it does not -
-    /// the personalities listed bound what may be started. The command needs none: whoever may
-    /// issue it would approve it.
+    /// the personalities listed bound what may be started. A person who does not answer for the
+    /// agent has it put to approval all the same (the policy of calls, issue 645).
     #[serde(default = "ApprovalMode::never")]
     requires_approval: ApprovalMode,
 }
@@ -103,19 +98,15 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
             ComponentKind::new(SUBAGENTS_KIND)
                 .params::<SubagentsParams>()
                 .provides::<dyn ToolProvider>()
-                .provides::<dyn CommandProvider<dyn AgentCommand>>()
                 .writes::<dyn SubAgentWriter>(),
         ),
         |descriptor, context| async move {
             let texts = texts_of(&context).await?;
             let SubagentsParams { personalities, requires_approval } =
                 SubagentsParams::read(&descriptor.params)?;
-            let command = command::SubagentCommand::new(personalities.clone(), texts.clone());
-            let commands: Vec<Arc<dyn AgentCommand>> = vec![Arc::new(command)];
             let tools = SubagentsComponent::new(personalities, requires_approval, &texts)?;
             let mut facets = ComponentFacets::empty();
             facets.insert::<dyn ToolProvider>(Arc::new(tools));
-            facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(commands));
             Ok(facets)
         },
     )

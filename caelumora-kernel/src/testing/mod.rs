@@ -77,6 +77,8 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
 use caelumora_domain::group::Group;
+use caelumora_domain::inquiry::{Inquiry, InquiryId};
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::Query;
@@ -91,6 +93,7 @@ use caelumora_domain::template::{
     ChannelTemplate, InternalActorTemplate, ParticipantTemplate, ScopeTemplate, SessionTemplate,
     SessionTemplateId,
 };
+use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::{User, UserId, UserUpdateEvent};
 use caelumora_domain::value::name::{Name, ScopedName};
@@ -880,6 +883,40 @@ pub async fn shown(watch: &mut ChannelWatch, wanted: &str) -> ActorEvent {
     })
     .await
     .unwrap_or_else(|_| panic!("{wanted} is shown"))
+}
+
+/// The result of the next call `watch` is shown answered that is not the model's - a person's
+/// call an agent carried out (issue 645) -, as it is published.
+pub async fn call_answered(watch: &mut ChannelWatch) -> ToolCallResult {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let envelope = watch.recv().await.expect("the channel runs");
+            let ActorEvent::CompleteMessageGenerated(message) = envelope.event else { continue };
+            let persons = message.tool_results.into_iter().find(|r| r.invoker != Invoker::Model);
+            if let Some(result) = persons {
+                break result;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("a person's call is answered"))
+}
+
+/// The approval `watch` is shown put up next (issue 645): what whoever answers for an agent
+/// answers to have a call run.
+pub async fn approval_put(watch: &mut ChannelWatch) -> InquiryId {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let envelope = watch.recv().await.expect("the channel runs");
+            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
+                envelope.event
+            {
+                break approval.id;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("an approval is put up"))
 }
 
 /// The component kinds a test builds components with that has no kernel: the kernel's own

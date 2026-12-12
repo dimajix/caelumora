@@ -137,8 +137,8 @@ impl AgentActor {
             Step::Command { request, mut state } => {
                 Ok(StepEnd::CommandDone(self.body.execute_command(&mut state, &request).await))
             }
-            Step::RunCall { call, answers, turn, .. } => {
-                Ok(self.run_call(&call, answers.as_ref(), turn, aborted).await)
+            Step::RunCall { call, answers, turn, state } => {
+                self.run_call(&call, answers.as_ref(), turn, state, aborted).await
             }
             Step::Invoke { request, by, turn } => Ok(self.invoke(&request, by, turn).await),
         };
@@ -146,19 +146,32 @@ impl AgentActor {
     }
 
     /// Runs `call` of the turn's tool step with the `answers` to its questions,
-    /// reading `turn` as it stood when the call started, behind the kernel's permission checks
-    /// (`ToolExecutor`). The turn's end, a stop or a user interrupting it alone (issue 276) breaks
-    /// it off (`aborted`): it ends with a result all the same (`Interruption`).
+    /// reading `turn` as it stood when the call started - on the branch of `state`, a copy of the
+    /// agent's, for a call that rewrites the transcript (issue 645) -, behind the kernel's
+    /// permission checks (`ToolExecutor`). The turn's end, a stop or a user interrupting it alone
+    /// (issue 276) breaks it off (`aborted`): it ends with a result all the same (`Interruption`).
     async fn run_call(
         &self,
         call: &ToolCall,
         answers: Option<&GivenAnswers>,
         turn: Arc<TurnSnapshot>,
+        state: Option<Box<AgentChannelState>>,
         aborted: impl Future<Output = Interruption>,
-    ) -> StepEnd {
-        let turn = Turn::new(turn, &*self.body.runtime);
-        let (result, changes) = self.tool_executor.execute(call, answers, &turn, aborted).await;
-        StepEnd::CallDone { result, changes }
+    ) -> Result<StepEnd> {
+        let executor = &self.tool_executor;
+        let (result, changes) = match state {
+            Some(mut state) => {
+                let under_way = self.body.turn_under_way(&mut state, Some(turn.thread()))?;
+                let branch = under_way.branch();
+                let view = Turn::new(turn, &*self.body.runtime).on_branch(&branch);
+                executor.execute(call, answers, &view, aborted).await
+            }
+            None => {
+                let view = Turn::new(turn, &*self.body.runtime);
+                executor.execute(call, answers, &view, aborted).await
+            }
+        };
+        Ok(StepEnd::CallDone { result, changes })
     }
 
     /// The call the person `by` asks for by `request` (`CommandRequested`, issue 645), made and
