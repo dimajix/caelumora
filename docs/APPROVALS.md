@@ -65,7 +65,7 @@ part with the answer, and its decision says whose answers made it: every counted
 with it - the first who approved under `Any`, the majority under `Majority`, all who approved
 under `All` or the first who denied -, in the order they were given; none where it timed out or
 nobody may approve. The agent keeps that with the call from the decision on, whatever the call
-waits for next, and takes it into the call's result as it ends (`ToolCallResult::approval`): so the
+waits for next, and takes it into the call's result as it ends (`ToolCallResult::decisions`): so the
 tool message in the transcript and the channel's history says by whom the call was approved or
 denied - whether it was, its status says. It is published with the call even where its result is
 withheld, since every user was told the decision, and never given to the model. The chat shows it

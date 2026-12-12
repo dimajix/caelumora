@@ -374,7 +374,7 @@ export interface ToolResult {
    * each with the rule that answered for them and when; whether it was approved says `status`.
    * Shown with the call even where its result is not.
    */
-  approval?: ApprovalDecision[];
+  decisions?: ApprovalDecision[];
   /**
    * What the tool gave its model besides `content` (issue 282); absent where its result is not
    * shown.

@@ -244,7 +244,7 @@ it, given as what it is.
 
 A call that ran records when it started and ended, around the tool's own run, so that a client can
 show the duration. A call that needed approval records who approved or denied it, with the rule
-that answered for them where one did, and when (`ToolCallResult::approval`, see
+that answered for them where one did, and when (`ToolCallResult::decisions`, see
 [APPROVALS.md](APPROVALS.md#what-is-recorded-of-an-approval)); a call that asked questions, how they
 were answered (`answers`). Both are for the record and never given to the model.
 

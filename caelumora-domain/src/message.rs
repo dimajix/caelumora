@@ -825,7 +825,7 @@ pub(crate) mod tests {
             started_at: Some(started_at),
             finished_at: Some(started_at + Duration::milliseconds(250)),
             answers: None,
-            approval: Vec::new(),
+            decisions: Vec::new(),
             files: Vec::new(),
             shown: Vec::new(),
             knowledge: Vec::new(),
@@ -1097,7 +1097,7 @@ pub(crate) mod tests {
                 ask: vec![Addressee::Owner],
                 sensitive: false,
             };
-            let approval = vec![ApprovalDecision {
+            let decisions = vec![ApprovalDecision {
                 by: ActorId::None,
                 name: "alice".to_string(),
                 by_rule: None,
@@ -1109,7 +1109,7 @@ pub(crate) mod tests {
                     ActorId::None,
                     "alice".to_string(),
                 )),
-                approval,
+                decisions,
                 ..result
             }
         };
@@ -1131,7 +1131,7 @@ pub(crate) mod tests {
             .map(|r| (r.content.as_str(), r.answers.is_some()))
             .collect();
         assert_eq!(contents, [("secret", true), ("", false), ("", false)], "the hidden result is gone, the call-only one and the one without its result empty, the record of its answers with it");
-        assert!(published.tool_results.iter().all(|r| r.approval.len() == 1), "who approved the call stays with it, its result withheld or not: every user was told (issue 419)");
+        assert!(published.tool_results.iter().all(|r| r.decisions.len() == 1), "who approved the call stays with it, its result withheld or not: every user was told (issue 419)");
         let ran = |r: &ToolCallResult| (r.started_at, r.finished_at);
         assert_eq!(
             ran(&published.tool_results[1]),

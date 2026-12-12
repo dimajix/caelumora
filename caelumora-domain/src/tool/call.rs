@@ -164,7 +164,7 @@ pub struct ToolCallResult {
     /// and never given to the model; published with the call even where
     /// its result is withheld, since every user was told the decision.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub approval: Vec<ApprovalDecision>,
+    pub decisions: Vec<ApprovalDecision>,
     /// What the tool gave its model besides `content` (issue 282): seen, not said - no attachment
     /// of the message, heard by no other agent, published as `content` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -209,7 +209,7 @@ impl ToolCallResult {
             started_at: None,
             finished_at: None,
             answers: None,
-            approval: Vec::new(),
+            decisions: Vec::new(),
             files: Vec::new(),
             shown: Vec::new(),
             knowledge: Vec::new(),
@@ -349,7 +349,7 @@ impl ToolCallState {
         if let Some(answers) = answers {
             result.answers = answers.record();
         }
-        result.approval = self.decisions.clone();
+        result.decisions = self.decisions.clone();
         self.status = ToolCallStatus::Finished(result);
     }
 

@@ -1167,10 +1167,10 @@ export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, message
             <span>Attached: {attached.map(item => item.name).join(', ')}</span>
           </div>
         )}
-        {result?.approval && result.approval.length > 0 && (
+        {result?.decisions && result.decisions.length > 0 && (
           // Set apart from what the presentation shows, where it shows anything.
           <div className="not-first:mt-2 not-first:pt-2 not-first:border-t border-gray-200 dark:border-gray-700">
-            <ApprovalRecord approval={result.approval} denied={result.status === 'denied'} />
+            <ApprovalRecord decisions={result.decisions} denied={result.status === 'denied'} />
           </div>
         )}
         {result?.answers && (
@@ -1188,11 +1188,11 @@ export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, message
  * Who approved or denied a call (issue 419): each person whose answer decided it, with the rule of
  * theirs that answered where one did, and when.
  */
-const ApprovalRecord: React.FC<{approval: ApprovalDecision[]; denied: boolean}> = ({approval, denied}) => (
+const ApprovalRecord: React.FC<{decisions: ApprovalDecision[]; denied: boolean}> = ({decisions, denied}) => (
   <div className="text-[11px] uppercase opacity-50 flex items-center gap-1 flex-wrap">
     {denied ? <ShieldX size={11} /> : <ShieldCheck size={11} />}
     <span>{denied ? 'Denied by' : 'Approved by'}</span>
-    {approval.map((decision, index) => {
+    {decisions.map((decision, index) => {
       const at = formatTimestamp(decision.at);
       return (
         <span key={index} title={at?.full}>

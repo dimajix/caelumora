@@ -97,3 +97,8 @@ who asked for the call.
   (`requesterOf`) -, naming them alike: by the name the channel gives them, also one who left,
   else the system, else someone unknown. Inquiries stored in histories before this step lack
   `initiator_id` and are read no more.
+- **2026-12-12** — What a call's result records of who approved or denied it is called as the
+  call's own record is: `ToolCallResult::decisions`, as `ToolCallState::decisions`, no longer
+  `approval` - the word for what is put to people. Results stored in histories and transcripts
+  before keep their decisions under the old name, which is read no more: they show no longer who
+  decided.

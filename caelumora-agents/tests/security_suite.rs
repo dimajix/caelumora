@@ -1890,7 +1890,7 @@ impl Tool for Commands {
 /// Who approved or denied the call of `helper` in `main`, as the result
 /// of the call keeps it in the channel's history, once it is there (issue
 /// 419).
-async fn recorded_approval(main: &ChannelLoop) -> Vec<ApprovalDecision> {
+async fn recorded_decisions(main: &ChannelLoop) -> Vec<ApprovalDecision> {
     time::timeout(Duration::from_secs(5), async {
         loop {
             let recorded = main
@@ -1899,12 +1899,12 @@ async fn recorded_approval(main: &ChannelLoop) -> Vec<ApprovalDecision> {
                 .into_iter()
                 .filter_map(|entry| {
                     entry.said().and_then(|message| {
-                        message.tool_results.first().map(|result| result.approval.clone())
+                        message.tool_results.first().map(|result| result.decisions.clone())
                     })
                 })
                 .next();
-            if let Some(approval) = recorded {
-                break approval;
+            if let Some(decisions) = recorded {
+                break decisions;
             }
             time::sleep(Duration::from_millis(10)).await;
         }
@@ -1954,9 +1954,9 @@ async fn a_persons_rule_answers_for_them_as_they_would() {
         [(ActorId::User(world.alice), Some(rule.id))],
         "naming her and her rule as who decided (issue 419)"
     );
-    let approval = recorded_approval(&main).await;
+    let decisions = recorded_decisions(&main).await;
     assert_eq!(
-        approval.iter().map(|decision| (decision.by, decision.by_rule)).collect::<Vec<_>>(),
+        decisions.iter().map(|decision| (decision.by, decision.by_rule)).collect::<Vec<_>>(),
         decided_by,
         "kept with the call's result"
     );
@@ -2293,8 +2293,8 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
         [(ActorId::User(world.alice), "alice", None)],
         "approved by alice, of the two who answered, herself (issue 419)"
     );
-    let approval = recorded_approval(&main).await;
-    assert_eq!(approval, decided_by, "kept with the call's result in the channel's history");
+    let decisions = recorded_decisions(&main).await;
+    assert_eq!(decisions, decided_by, "kept with the call's result in the channel's history");
     let approving: Vec<&String> =
         asked.iter().filter(|line| line.contains("ApproveAgent")).collect();
     assert_eq!(

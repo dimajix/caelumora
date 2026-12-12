@@ -529,7 +529,7 @@ mod tests {
         let result = |name: &str| named(&step, name).result().cloned().expect("finished");
         let denied = result("denied");
         assert_eq!(
-            (denied.status, denied.content.as_str(), denied.approval.as_slice()),
+            (denied.status, denied.content.as_str(), denied.decisions.as_slice()),
             (ToolResultStatus::Denied, "Denied", &[bob][..]),
             "who denied it"
         );
@@ -606,7 +606,7 @@ mod tests {
         step.record(*index, ran(run));
         let result = |name: &str| named(&step, name).result().cloned().expect("finished");
         assert_eq!(result("asking").answers.as_ref(), Some(answers), "what it ran with");
-        assert!(result("asking").approval.is_empty(), "nothing of approval where none was needed");
+        assert!(result("asking").decisions.is_empty(), "nothing of approval where none was needed");
         let declined = result("approved");
         assert_eq!(
             (declined.status, declined.content.as_str()),
@@ -618,7 +618,7 @@ mod tests {
             "who declined"
         );
         assert_eq!(
-            declined.approval.iter().map(|d| d.by).collect::<Vec<_>>(),
+            declined.decisions.iter().map(|d| d.by).collect::<Vec<_>>(),
             [alice],
             "and who approved it before (issue 419)"
         );
@@ -778,7 +778,7 @@ mod tests {
         );
         let started_at = Some(Default::default());
         assert_eq!(cut_off.started_at, started_at, "it ran: told so to a retry (issue 145)");
-        assert_eq!(cut_off.approval, approved_by, "who approved it is kept (issue 419)");
+        assert_eq!(cut_off.decisions, approved_by, "who approved it is kept (issue 419)");
         let never_ran = ended("ready");
         assert_eq!(
             (never_ran.status, never_ran.content.as_str()),
