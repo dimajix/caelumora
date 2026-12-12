@@ -583,7 +583,7 @@ thread asks nothing again. One put anew - by an agent that resumed its turn - is
 approval the user answered waits for them no more and is not answered by their rule again, since
 the approver keeps the answer; questions are open again, since the agent that asks them anew has
 none (issue 580). With each inquiry the actor keeps the thread it was put in, where the user
-answers it (`OpenInquiry`), by one method whatever it asks (`UserActor::answer`, with an
+answers it (`OpenInquiries`), by one method whatever it asks (`UserActor::answer`, with an
 `InquiryReply`).
 
 *   **Given by the views.** A channel's snapshot gives a user taking part how many inquiries wait

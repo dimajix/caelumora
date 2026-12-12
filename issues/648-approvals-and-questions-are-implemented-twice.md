@@ -83,3 +83,6 @@ who asked for the call.
   becomes a part of its own (`OpenInquiries`), tested without a kernel, in a refactoring step
   before step 3; that one count of what waits may miss a change where one inquiry ends and another
   is put within one pass of the actor is accepted and documented (`CHANNELS.md`).
+- **2026-12-11** — The register of the user's actor is a part of its own, without behaviour
+  changes: `OpenInquiries` (`caelumora-kernel/src/actor/user/open_inquiries.rs`), tested without a
+  kernel; the user's actor puts, closes and answers through it and keeps the sending.
