@@ -8,7 +8,7 @@ mod agent_commands;
 mod external_agent;
 mod questions;
 
-use crate::activity::{ActivityError, ActivityOutput, ActivityProvider};
+use crate::activity::ActivityProvider;
 use crate::command::{AgentCommand, AgentCommandOutput};
 use crate::library::AgentsLibrary;
 use crate::message::testing::RenamingCalls;
@@ -744,36 +744,81 @@ fn register_marking_command(registry: &mut ComponentRegistry) -> Result<(), Regi
     )
 }
 
-/// An activity that is always due and changes nothing (issue 464), done
-/// as `test_tidying`, named by its component's id.
+/// An activity that is always due and changes nothing (issue 464), done as `test_tidying`, named
+/// by its component's id: its own operation (issue 645), whose value tells it was done.
 #[derive(Debug)]
-struct Tidying(String);
+struct Tidying {
+    name: String,
+    description: OperationDescription,
+}
+
+impl Tidying {
+    /// The activity, named `name`.
+    fn new(name: String) -> Self {
+        let description = OperationDescription {
+            summary: Some("Tidies up.".to_string()),
+            ..OperationDescription::new(OperationName::fixed("tidy"))
+        };
+        Self { name, description }
+    }
+}
+
+impl Operation for Tidying {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
+}
 
 #[async_trait::async_trait]
+impl Tool for Tidying {
+    async fn execute(&self, _: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
+        Ok(Value::String(format!("{} done", self.name)).into())
+    }
+}
+
 impl ActivityProvider for Tidying {
     fn activity(&self) -> &str {
-        &self.0
+        &self.name
     }
 
     fn is_due(&self, _: &Situation<'_>, _: &Branch<'_>) -> bool {
         true
     }
 
-    async fn carry_out(
-        &self,
-        _: &Turn<'_>,
-        _: &Branch<'_>,
-    ) -> Result<ActivityOutput, ActivityError> {
-        Ok(ActivityOutput { told: format!("{} done", self.0), replacement: None })
+    fn operation(&self) -> &dyn Tool {
+        self
     }
 }
 
-/// An activity that is always due and never done (issue 464), done as
-/// `test_hanging`: what a stop has to interrupt.
+/// An activity that is always due and never done (issue 464), done as `test_hanging`: what a stop
+/// has to interrupt.
 #[derive(Debug)]
-struct Hanging;
+struct Hanging(OperationDescription);
+
+impl Hanging {
+    /// The activity, whose operation never ends.
+    fn new() -> Self {
+        let description = OperationDescription {
+            summary: Some("Never ends.".to_string()),
+            ..OperationDescription::new(OperationName::fixed("hang"))
+        };
+        Self(description)
+    }
+}
+
+impl Operation for Hanging {
+    fn description(&self) -> &OperationDescription {
+        &self.0
+    }
+}
 
 #[async_trait::async_trait]
+impl Tool for Hanging {
+    async fn execute(&self, _: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
+        future::pending().await
+    }
+}
+
 impl ActivityProvider for Hanging {
     fn activity(&self) -> &str {
         "hanging"
@@ -783,12 +828,8 @@ impl ActivityProvider for Hanging {
         true
     }
 
-    async fn carry_out(
-        &self,
-        _: &Turn<'_>,
-        _: &Branch<'_>,
-    ) -> Result<ActivityOutput, ActivityError> {
-        future::pending().await
+    fn operation(&self) -> &dyn Tool {
+        self
     }
 }
 
@@ -799,7 +840,7 @@ fn register_activities(registry: &mut ComponentRegistry) -> Result<(), Registere
         ComponentKind::new("test_tidying").provides::<dyn ActivityProvider>(),
         |descriptor, _context| {
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn ActivityProvider>(Arc::new(Tidying(descriptor.id.clone())));
+            facets.insert::<dyn ActivityProvider>(Arc::new(Tidying::new(descriptor.id.clone())));
             Ok(facets)
         },
     )?;
@@ -807,7 +848,7 @@ fn register_activities(registry: &mut ComponentRegistry) -> Result<(), Registere
         ComponentKind::new("test_hanging").provides::<dyn ActivityProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn ActivityProvider>(Arc::new(Hanging));
+            facets.insert::<dyn ActivityProvider>(Arc::new(Hanging::new()));
             Ok(facets)
         },
     )?;

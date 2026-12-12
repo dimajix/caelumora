@@ -183,8 +183,12 @@ async fn a_compaction_that_fails_ends_the_turn() {
     assert_eq!(told, ["started compacting its context".to_string(), "busy".to_string()]);
     assert_eq!(
         ended.err().as_deref(),
-        Some("helper could not compact its context: its model wrote no summary"),
-        "given up: the call it was to make room for would not fit"
+        Some(
+            "tool execution failed: helper could not compact its context: its model wrote no \
+             summary"
+        ),
+        "given up as its operation failed (issue 645): the call it was to make room for would not \
+         fit"
     );
     let stored = main.stored_agent_channel_state(helper).await.unwrap();
     assert!(

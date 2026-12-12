@@ -452,7 +452,7 @@ mod tests {
         interrupted: impl Future<Output = Interruption>,
     ) -> ToolCallResult {
         let (result, changes) = executor.execute(call, answers, &turn.view(), interrupted).await;
-        turn.take_call(&result, changes);
+        turn.take_call(&result, changes).expect("taken over");
         result
     }
 

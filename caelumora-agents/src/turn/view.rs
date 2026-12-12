@@ -22,7 +22,7 @@ use caelumora_api::reader::ViewResult;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::AgentId;
+use caelumora_domain::agent::{AgentId, Branch};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::context::{ContextItem, KnowledgeSource};
@@ -45,13 +45,29 @@ pub struct Turn<'a> {
     /// is made: in whose name the view acts.
     work_runtime: Arc<dyn WorkRuntime>,
     runtime: &'a dyn ActorRuntime,
+    /// The branch of the agent's transcript the turn runs on, where the step that is given the view
+    /// works on it (`on_branch`, issue 645): compacting the agent's context.
+    branch: Option<&'a Branch<'a>>,
 }
 
 impl<'a> Turn<'a> {
     /// The view of the turn `snapshot` copied, acting through `runtime` in the name of its work.
     pub(crate) fn new(snapshot: Arc<TurnSnapshot>, runtime: &'a dyn ActorRuntime) -> Self {
         let work_runtime = runtime.work(&snapshot.turn.work);
-        Self { snapshot, work_runtime, runtime }
+        Self { snapshot, work_runtime, runtime, branch: None }
+    }
+
+    /// This view, given `branch`, the branch of the agent's transcript the turn runs on, for a
+    /// step that works on it (issue 645) - an activity's operation; the snapshot holds none.
+    pub(crate) fn on_branch(self, branch: &'a Branch<'a>) -> Self {
+        Self { branch: Some(branch), ..self }
+    }
+
+    /// The branch of the agent's transcript the turn runs on (issue 645), where the step was given
+    /// it (`on_branch`): what compacting the agent's context works on. `None` for a step that is
+    /// not - a model's call reads no transcript.
+    pub fn branch(&self) -> Option<&Branch<'a>> {
+        self.branch
     }
 
     /// This view, its copy of the turn having seen what is classified as each of `seen`

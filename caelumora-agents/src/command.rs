@@ -38,20 +38,20 @@ pub trait AgentCommand: Operation {
     ) -> CommandResult<AgentCommandOutput>;
 }
 
-/// What a command of an agent brings (issue 667): what it answers, what it changes of its turn,
-/// and how it replaces the start of its branch, if it does - which the agent takes over as it
-/// succeeded. A command turn says no answer: an attachment a command puts aside goes with none.
+/// What a command of an agent brings (issue 667): what it answers, and what it changes of its
+/// turn - how it replaces the start of its branch among it, if it does -, which the agent takes
+/// over as it succeeded. A command turn says no answer: an attachment a command puts aside goes
+/// with none.
 #[derive(Debug)]
 pub struct AgentCommandOutput {
     pub said: CommandOutput,
     pub changes: TurnChanges,
-    pub replacement: Option<BranchReplacement>,
 }
 
 /// An answer that changes nothing.
 impl From<CommandOutput> for AgentCommandOutput {
     fn from(said: CommandOutput) -> Self {
-        Self { said, changes: TurnChanges::default(), replacement: None }
+        Self { said, changes: TurnChanges::default() }
     }
 }
 
@@ -64,7 +64,7 @@ impl AgentCommandOutput {
 
     /// The output replacing the start of the agent's branch as `replacement` says.
     pub fn replace(mut self, replacement: BranchReplacement) -> Self {
-        self.replacement = Some(replacement);
+        self.changes.replace(replacement);
         self
     }
 }

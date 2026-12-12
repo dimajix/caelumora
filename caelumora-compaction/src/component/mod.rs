@@ -1,7 +1,7 @@
 //! The component kind `compaction` (issues 269, 284, 464, 534): an agent's context compacted, on
 //! its own and when asked; configured with how full the context may be and how much of it is
-//! kept. It serves two facets: the compaction on its own, an activity (`activity`), and `/compact`
-//! (`command`).
+//! kept. It serves two facets: the compaction on its own, an activity that invokes its operation
+//! `compact` (`activity`, issue 645), and `/compact` (`command`).
 //!
 //! On its own, as an activity, once its context fills `threshold` of its model's context size;
 //! when asked, by `/compact @agent`, a command the agent carries out itself, for its owners alone.
@@ -17,6 +17,7 @@ mod testing;
 
 use crate::compactor::Compactor;
 use crate::{CompactionError, CompactionStrategy, KnowledgeRestorer};
+use activity::Compact;
 use caelumora_agents::activity::ActivityProvider;
 use caelumora_agents::command::AgentCommand;
 use caelumora_agents::turn::Turn;
@@ -47,8 +48,8 @@ const DEFAULT_KEEP: f64 = 0.25;
 /// 542).
 const ROOM_TO_GIVE_AGAIN: f64 = 0.5;
 
-/// A component of the kind `compaction`: the agent's context compacted on its own, as an activity,
-/// once it fills `threshold`, and by `/compact`.
+/// A component of the kind `compaction`: the agent's context compacted on its own, by an activity
+/// once it fills `threshold`, and by `/compact` - what both its facets compact with.
 #[derive(Debug)]
 struct CompactionComponent {
     /// What carries out a compaction, with the agent's strategy.
@@ -111,6 +112,12 @@ impl CompactionComponent {
     }
 }
 
+/// What compacting the agent's context does, in one sentence for a person: of the operation
+/// `compact` and of `/compact`, which do the same.
+const COMPACT_SUMMARY: &str =
+    "Compacts the agent's context: the older part of its conversation is \
+     replaced by a shorter one, the newest is kept. What it saw before stays recorded.";
+
 /// What the agent `agent_name`'s channel is told when there was nothing to compact.
 fn nothing_to_compact(agent_name: &str) -> String {
     format!(
@@ -147,7 +154,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
             let compact: Vec<Arc<dyn AgentCommand>> =
                 vec![Arc::new(CompactCommand::new(Arc::clone(&component)))];
             facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(compact));
-            facets.insert::<dyn ActivityProvider>(component);
+            facets.insert::<dyn ActivityProvider>(Arc::new(Compact::new(component)));
             Ok(facets)
         },
     )

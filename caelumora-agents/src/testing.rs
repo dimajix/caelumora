@@ -8,11 +8,12 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
+use crate::activity::{self, ActivityProvider};
 use crate::command::AgentCommand;
 use crate::library::{register_components, AgentsLibrary};
 use crate::prompt::{NAMESPACE, PROMPTS};
 use crate::telling::Telling;
-use crate::tool::{Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
+use crate::tool::{Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::{TurnChanges, TurnUnderWay};
 use anyhow::Result;
 use async_trait::async_trait;
@@ -574,8 +575,24 @@ impl TurnUnderWay<'_> {
     ) -> ToolResult<ToolOutput> {
         let invocation = Invocation { answers, ..Invocation::by_model(params) };
         let output = tool.execute(&invocation, &self.view()).await?;
-        self.take_changes(output.changes.clone());
+        self.take_changes(output.changes.clone())
+            .map_err(|e| ToolError::ExecutionFailed(format!("{e:#}")))?;
         Ok(output)
+    }
+
+    /// Carries out `activity` in the turn as the agent's actor does once it is due: its operation
+    /// invoked by the agent on the turn's view and branch (`activity::carry_out`), what it brought
+    /// taken over (`TurnUnderWay::take_activity_output`, issue 645) - for a test of what an
+    /// activity does in a turn. What came of it, in words for the channel.
+    ///
+    /// # Errors
+    /// What its operation fails with, or taking over what it brought.
+    pub async fn carry_out_activity(
+        &mut self,
+        activity: &dyn ActivityProvider,
+    ) -> ToolResult<String> {
+        let done = activity::carry_out(activity, self).await?;
+        self.take_activity_output(activity.activity(), done)
     }
 
     /// Carries out `command` with the arguments its parameters read of `line`, the rest of its
@@ -605,7 +622,7 @@ impl TurnUnderWay<'_> {
     pub fn record_staged<C: StagedChange>(&mut self, change: &C) -> serde_json::Result<()> {
         let mut changes = TurnChanges::default();
         changes.stage(change)?;
-        self.take_changes(changes);
+        self.take_changes(changes).expect("nothing to replace");
         Ok(())
     }
 

@@ -26,11 +26,11 @@ use super::body::{retry_target, AgentBody, Told};
 use super::doing::{Brought, CallEnd, Doing};
 use super::intake::{Batch, TakenIn, Taking};
 use super::shell::{self, Input, Machine, Moving, Next, Storing};
-use crate::activity::{ActivityOutput, ActivityProvider};
+use crate::activity::ActivityProvider;
 use crate::command::AgentCommandOutput;
 use crate::error::failure_message;
 use crate::telling::Telling;
-use crate::tool::Interruption;
+use crate::tool::{Interruption, ToolOutput};
 use crate::turn::{CommittedTurn, ModelRequest, TurnChanges, TurnSnapshot, TurnUnderWay};
 use anyhow::{Context, Error, Result};
 use caelumora_api::actor::Answering;
@@ -91,8 +91,8 @@ pub(super) enum StepEnd {
     /// guard admitted them, and how what the call was given along is classified (`seen`); its
     /// partials the step showed.
     Answered { message: Option<Message>, admitted: Vec<ToolCallState>, seen: Vec<Classification> },
-    /// The activity at `activity` was carried out.
-    ActivityDone { activity: usize, output: ActivityOutput },
+    /// The activity at `activity` was carried out: what its operation brought.
+    ActivityDone { activity: usize, output: ToolOutput },
     /// A call ran - or was broken off -, with what it changes of its turn
     /// (`ToolExecutor::execute`); which call, its step says (`StepId::Call`).
     CallDone { result: ToolCallResult, changes: TurnChanges },
@@ -292,14 +292,15 @@ impl<'a> AgentMachine<'a> {
     /// (`TurnUnderWay::take_call`), each result recorded by its place.
     ///
     /// # Errors
-    /// If the turn is not under way.
+    /// If the turn is not under way, or what a call brought cannot be taken over
+    /// (`TurnUnderWay::take_call`): those after it are not taken over either.
     fn take_over_calls(&mut self, taken: Vec<(usize, Brought)>) -> Result<()> {
         if taken.is_empty() {
             return Ok(());
         }
         let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;
         for (index, (result, changes)) in taken {
-            turn.take_call(&result, changes);
+            turn.take_call(&result, changes)?;
             if let Some(step) = turn.tool_step_mut() {
                 step.record(index, result);
             }
@@ -807,7 +808,7 @@ impl<'a> AgentMachine<'a> {
     /// reacts to it - a user interface reading what the agent uses - reads the context as it is
     /// now. A failure ends the turn - of a compaction, the call it was to make room for would not
     /// fit.
-    fn activity_done(&mut self, activity: usize, output: ActivityOutput) -> Result<()> {
+    fn activity_done(&mut self, activity: usize, output: ToolOutput) -> Result<()> {
         let component = &self.activities[activity];
         let name = component.activity().to_string();
         let mut turn = self.body.turn_under_way(self.state, self.doing.thread())?;

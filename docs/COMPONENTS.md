@@ -116,7 +116,7 @@ facet trait lives next to the code that uses it, not among the implementations -
 | `ToolProvider` | tools the model may call, each a `Tool` | `crate::tool` |
 | `CommandProvider<dyn ChannelCommand>` | user commands run on the channel (`ChannelCommand`: `crate::command`) | `caelumora_api::command` |
 | `CommandProvider<dyn AgentCommand>` | user commands an agent carries out itself, of agents and external agents alike (`AgentCommand`: `caelumora_agents::command`) | `caelumora_api::command` |
-| `ActivityProvider` | what an agent does of its own accord before a model call - compacting its context | `crate::activity` |
+| `ActivityProvider` | when an operation of a component is due of the agent's own accord, before a model call - compacting its context -, and which operation that is (a `Tool`, issue 645) | `crate::activity` |
 | `PromptProvider` | prompt parts, of agents and external agents alike | `crate::prompt` |
 | `ContextProvider` | what the model is given | `crate::prompt` |
 | `LanguageModelClient` | the language model the agent talks to | `caelumora_api::model` |

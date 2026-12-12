@@ -134,9 +134,12 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     asks for the next one due - stored before `ActivityFinished` is sent, so that whoever reacts to
     it reads the context as the activity left it. A cancel ends it as it ends a call; a failure
     ends the turn. The actor knows no activity by name: what one does and when it is due is its
-    component's. An activity changes nothing itself (issue 667): it reads the branch it works on
-    (`Branch`) and the view of its turn, and brings what came of it and what replaces the start of
-    its branch (`ActivityOutput`), which the actor writes once it is done
+    component's, and what it carries out is an operation of its component (issue 645,
+    `ActivityProvider::operation`), a `Tool` the agent invokes itself (`Invoker::Agent`), without
+    arguments and past the tool executor - nobody is asked. It changes nothing itself (issue 667):
+    it reads the view of its turn and the branch it works on (`Turn::branch`), and brings what came
+    of it - the text of its value - and what replaces the start of its branch with its output
+    (`ToolOutput::replace`), which the actor takes over once it is done
     (`TurnUnderWay::take_activity_output`).
 *   **`ExecutingTools`** runs the calls that may run, several at once: what the model asks for in
     one answer may count on the order of their effects, so no call runs before an earlier one it
@@ -362,12 +365,14 @@ that starts it (`TurnUnderWay::snapshot`): the situation, what the turn staged, 
 the results of its calls so far, what the agent knew and was given - read, never changed; what a
 call changes of the turn comes with its output, which the machine takes over as the call's end
 comes back (`TurnUnderWay::take_call`, see
-[TOOLS.md](TOOLS.md#tools)). An activity is given the view and its branch, and brings what replaces
-the start of the branch, which the actor writes (`ActivityOutput`,
-`TurnUnderWay::take_activity_output`). A command is given the view and the branch as well, and
-brings what it answers, what it changes of the turn and what replaces the start of the branch, which
-the agent takes over as it succeeded (`AgentCommandOutput`, `TurnUnderWay::take_command_output`). No
-component is handed the `TurnUnderWay` itself (issue 667).
+[TOOLS.md](TOOLS.md#tools)). An activity's operation is given the view with its branch
+(`Turn::branch`), and brings what replaces the start of the branch with its output, which the actor
+takes over (`TurnUnderWay::take_activity_output`). A command is given the view and the branch as
+well, and brings what it answers and what it changes of the turn, what replaces the start of the
+branch among it, which the agent takes over as it succeeded (`AgentCommandOutput`,
+`TurnUnderWay::take_command_output`). Whatever brings a replacement, it is written by one path
+before the rest is taken over (`TurnUnderWay::take_changes`). No component is handed the
+`TurnUnderWay` itself (issue 667).
 
 **The turn's id** is given when it begins and stored with it, so that a turn resumed after a restart
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
@@ -900,15 +905,17 @@ which reads the branch it is given (`Branch`) and changes nothing itself. When t
 where its context is cut and what is given again is its `compaction` component's; what stands in the
 place of the part cut off, its one `CompactionStrategy`'s (issue 413), so that the rules every
 compaction keeps cannot be exchanged with the strategy. The component is asked by two triggers with
-the same code: the agent itself before a model call, as an activity of the component (issues 284,
-464), and `/compact`, which the component carries out as a command. An agent whose personality does
+the same code: the agent itself before a model call, by an activity of the component that invokes
+its operation `compact` (issues 284, 464, 645), and `/compact`, which the component carries out as a
+command. An agent whose personality does
 not list `compaction` does not compact at all. Before every call of a turn - the first of the next
 turn as well, with what was heard since - the activity is due once the context fills `threshold` of
 the model's context size, as soon as a call made on the branch measured it; a model that
 reports no context size gives nothing to measure against, which the component says once. The agent
 then compacts in the state `Busy` (see [In a turn](#in-a-turn)); the strategy's calls do not count
 against `MAX_MODEL_CALLS`. A compaction that fails gives the turn up: the call it was to make room
-for would not fit. `/compact` tells of itself as a command does.
+for would not fit - told as the failure of its operation. `/compact` tells of itself as a command
+does.
 
 A compaction keeps `keep` of the model's context size as it stands, less than `threshold`, or it
 would free too little. It cuts only before a message, by the positions the resolver measured

@@ -374,3 +374,18 @@ sends a command today, so nothing differs yet.
   arguments of tools (`id_argument`, `classification_argument`, `text_argument`) take the tool's
   description as every reading does. No behaviour changes, no stored data breaks: the new field is
   left out where it is the model.
+- **2026-12-12** — Step 2, commit 2: an activity carries out an operation of its component. The
+  `ActivityProvider` says what it does, when it is due and which operation it invokes
+  (`operation`, a `Tool` - held as the object, not named, so that nothing looks it up by name);
+  the actor invokes it as the agent (`Invoker::Agent`), without arguments, past the tool executor
+  (`activity::carry_out`), on the view of its turn with the branch it works on (`Turn::branch`,
+  `Turn::on_branch`). Compaction's activity invokes its operation `compact`, which no model is
+  offered and no person issues yet - `/compact` stays a command until the twins are merged.
+  `ActivityProvider::carry_out`, `ActivityOutput` and `ActivityError` are gone: what an activity
+  brings is a `ToolOutput`, its value the words it is told by; how it replaces the start of the
+  branch is part of `TurnChanges` (`ToolOutput::replace`, also `AgentCommandOutput`'s), which
+  `TurnUnderWay::take_changes` writes first, all or nothing - the one path every compaction
+  takes, whoever invokes it. Changed beside: a compaction that fails gives the turn up with its
+  operation's failure, told as a tool's ("tool execution failed: … could not compact its context:
+  …"). The plan's `turn://transcript` access is left to the commit that makes `compact` a call.
+  No stored data breaks.

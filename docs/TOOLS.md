@@ -13,38 +13,41 @@ its description (`Operation`, see [below](#one-description-of-an-operation)), ca
 (`execute`) - given what it is invoked with (`Invocation`): its arguments, which every operation
 reads as the struct that names its parameters (`caelumora_api::operation::arguments`), the answers
 to its questions, and who invoked it (`Invoker`, kept on the call as `ToolCall::invoker`; its model
-so far) -, and says what a call does in words for a person (`describe`), which calls are like a
-given one (`matcher`, for a rule derived from it), what a call asks a person before it runs
-(`questions`), and what a call reads and writes (`accesses`). A component gives an agent tools
-through the facet `ToolProvider`, which hands out its tools as objects and answers for them as a
-set: what they are for, which of them it offers in a turn and why it offers none (`offered`, in
-general terms, never with the error), and where their arguments go (`destination`). A provider that
-decides none of this beyond a description and a destination is `FixedTools`, the tools its component
-made as it was built; one whose tools are discovered of its remote side - an MCP server, an OpenAPI
-server - is a `DiscoveredTools` over its `ToolSource`, which plugs in how they are discovered and
-made, while the set keeps them for a time and decides what is offered when discovering fails ([MCP
-servers](#mcp-servers)); one whose offer depends on its tools holds each with what it is offered by,
-never choosing among them by their names. A parameter written in a language - a bash command line,
-`ValueSchema::shell` - says so; the model is not told of it, but the default `matcher` derives from
-it a rule on the words a command begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)). A
-tool that knows more of what makes two calls alike says better than the default.
+so far, or the agent itself where an activity carries the tool out - compacting its context,
+[AGENT-TURN.md](AGENT-TURN.md#in-a-turn)) -, and says what a call does in words for a person
+(`describe`), which calls are like a given one (`matcher`, for a rule derived from it), what a call
+asks a person before it runs (`questions`), and what a call reads and writes (`accesses`). A
+component gives an agent tools through the facet `ToolProvider`, which hands out its tools as
+objects and answers for them as a set: what they are for, which of them it offers in a turn and why
+it offers none (`offered`, in general terms, never with the error), and where their arguments go
+(`destination`). A provider that decides none of this beyond a description and a destination is
+`FixedTools`, the tools its component made as it was built; one whose tools are discovered of its
+remote side - an MCP server, an OpenAPI server - is a `DiscoveredTools` over its `ToolSource`, which
+plugs in how they are discovered and made, while the set keeps them for a time and decides what is
+offered when discovering fails ([MCP servers](#mcp-servers)); one whose offer depends on its tools
+holds each with what it is offered by, never choosing among them by their names. A parameter written
+in a language - a bash command line, `ValueSchema::shell` - says so; the model is not told of it,
+but the default `matcher` derives from it a rule on the words a command begins with
+([APPROVALS.md](APPROVALS.md#rules-on-commands)). A tool that knows more of what makes two calls
+alike says better than the default.
 
 **A call reads its turn, and changes nothing of it** (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it
-stood when the call started (`Turn`, read from a copy, `TurnSnapshot`): where the turn's work
-stands (`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the
-results of its calls so far and the message whose calls run
-(`tool_results`, `calling_message`), what the agent last knew of a place and whether something is
-given to it already (`last_known`, `given_already`), the attachments its transcript numbers - never
-the agent's transcript itself. What a call changes of its turn comes with its output, which the
-executor hands back beside the result, and the agent takes it over where the model is given the
-result (`TurnUnderWay::take_call`): what it stages for a system service
+stood when the call started (`Turn`, read from a copy, `TurnSnapshot`): where the turn's work stands
+(`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the results of
+its calls so far and the message whose calls run (`tool_results`, `calling_message`), what the agent
+last knew of a place and whether something is given to it already (`last_known`, `given_already`),
+the attachments its transcript numbers - never the agent's transcript itself, but for the branch an
+activity's operation works on (`Turn::branch`, issue 645). What a call changes of its turn comes
+with its output, which the executor hands back beside the result, and the agent takes it over where
+the model is given the result (`TurnUnderWay::take_call`): what it stages for a system service
 (`ToolOutput::stage`), what it gives the agent to read (`give`), what it puts aside for the answer
-(`put_aside`), and what it asks of the turn's course (`steer`: a plan, the turn's end, issue 668),
-kept with its result. A call that fails, is broken off or whose result is withheld leaves nothing.
-What a call does in the world - a file written, a request sent - it does itself, through the writers
-the view hands out in the turn's name (`Turn::writer`), and that is not undone
-([20](../issues/20-transactional-effects.md)).
+(`put_aside`), what it asks of the turn's course (`steer`: a plan, the turn's end, issue 668), kept
+with its result, and what replaces the start of the turn's branch (`replace`), written before the
+rest by the one path every compaction takes (`TurnUnderWay::take_changes`). A call that fails, is
+broken off or whose result is withheld leaves nothing. What a call does in the world - a file
+written, a request sent - it does itself, through the writers the view hands out in the turn's name
+(`Turn::writer`), and that is not undone ([20](../issues/20-transactional-effects.md)).
 
 What a call does, as its tool describes it, is the call's: the agent stamps it on the call as the
 executor admits it (`ToolCall::description`, issue 586), whoever decides on the call is shown it,

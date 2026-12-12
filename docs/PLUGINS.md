@@ -336,14 +336,14 @@ facet in turn that other libraries serve - `caelumora-compaction` the `Knowledge
 `skills` and `workspace` components serve (issues 464, 538) -: they depend on it and answer in its
 error type, `CompactionError`, as they answer the agents in theirs; what is shown of it, the
 defining library decides where it answers the agents - the `compaction` component carries its text
-into its `ActivityError` and `CommandError`.
+into the `ToolError` of its operation `compact` and the `CommandError` of `/compact`.
 
 So the trait names its error type, and the plugin translates its own error into it where it
 answers - deciding there what may be shown, what is a refusal and what is a failure:
 
-*   a tool answers `ToolError`, an agent's command `CommandError`, a knowledge restorer
-    `CompactionError`, an external agent `ExternalAgentError`, an agent's activity
-    `ActivityError`;
+*   a tool answers `ToolError` - an agent's activity too, which carries out a tool -, an agent's
+    command `CommandError`, a knowledge restorer `CompactionError`, an external agent
+    `ExternalAgentError`;
 *   a prompt provider and a context provider answer `prompt::ContextError`, a message processor
     `message::ProcessingError` - each with `Failed`, a failure in words that may be shown, and the
     view's and the store's errors, judged as those are;

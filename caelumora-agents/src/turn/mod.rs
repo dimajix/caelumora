@@ -51,10 +51,10 @@ pub(crate) use ending::{CommittedTurn, StagedCommit};
 pub(crate) use snapshot::TurnSnapshot;
 pub use view::Turn;
 
-use crate::activity::{ActivityError, ActivityOutput};
 use crate::command::AgentCommandOutput;
 use crate::situation::Situation;
 use crate::telling::Telling;
+use crate::tool::{ToolError, ToolOutput, ToolResult};
 use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::command::{CommandError, CommandResult};
@@ -72,6 +72,7 @@ use caelumora_domain::turn::TurnState;
 use caelumora_domain::work::TurnId;
 #[cfg(test)]
 use caelumora_domain::work::Work;
+use serde_json::Value;
 use std::sync::{Arc, LazyLock};
 
 /// What a turn reads as when none runs.
@@ -292,56 +293,76 @@ impl<'a> TurnUnderWay<'a> {
         self.current_mut().work.record_knowledge(reference);
     }
 
-    /// Takes over what a step of the turn that succeeded - a tool's call, a command - changes of
-    /// it (issue 667): what it staged after what the turn staged (`stage`), what it gives to read
-    /// (`give`) - after the step, as all that comes during one -, and the attachments it puts
-    /// aside for the turn's answer, which carries them (`say`, issue 282).
-    pub(crate) fn take_changes(&mut self, changes: TurnChanges) {
-        let TurnChanges { staged, given, put_aside } = changes;
+    /// Takes over what a step of the turn that succeeded - a tool's call, a command, an activity -
+    /// changes of it (issue 667), all of it or nothing: how it replaces the start of the turn's
+    /// branch first (`compact`, issue 645), which alone can fail and then takes over nothing; then
+    /// what it staged after what the turn staged (`stage`), what it gives to read (`give`) - after
+    /// the step, and after the replacement, as all that comes during one -, and the attachments it
+    /// puts aside for the turn's answer, which carries them (`say`, issue 282). One path for every
+    /// step that compacts the agent's context, whoever invoked it.
+    ///
+    /// # Errors
+    /// If what replaces the start of the branch cannot be written (`compact`); nothing is taken
+    /// over then.
+    pub(crate) fn take_changes(&mut self, changes: TurnChanges) -> Result<()> {
+        let TurnChanges { staged, given, put_aside, replacement } = changes;
+        if let Some(replacement) = replacement {
+            self.compact(replacement)?;
+        }
         let turn = self.current_mut();
         turn.staged.append(staged);
         turn.attachments.extend(put_aside);
         for (message, knowledge) in given {
             self.give(message, knowledge);
         }
+        Ok(())
     }
 
     /// Takes over what a call of the turn that ended with `result` changes of it (issue 667): what
     /// it read, kept on its result where its model is given it, recorded with the turn (issue
     /// 538), and what it brought besides taken over (`take_changes`) - which is nothing where it
     /// did not succeed (`ToolExecutor::execute`).
-    pub(crate) fn take_call(&mut self, result: &ToolCallResult, changes: TurnChanges) {
+    ///
+    /// # Errors
+    /// As `take_changes`.
+    pub(crate) fn take_call(
+        &mut self,
+        result: &ToolCallResult,
+        changes: TurnChanges,
+    ) -> Result<()> {
         for read in &result.knowledge {
             self.record_knowledge(read.clone());
         }
-        self.take_changes(changes);
+        self.take_changes(changes)
     }
 
-    /// Takes over what the activity `activity`, carried out in the turn, brought (issue 667): what
-    /// replaces the start of the turn's branch (`compact`), written once it is done, as a whole.
-    /// Returns what came of it, in words for the channel.
+    /// Takes over what the operation of the activity `activity`, carried out in the turn, brought
+    /// (issues 667, 645): what it changes of the turn (`take_changes`) - what replaces the start of
+    /// the turn's branch, for a compaction -, written once it is done, as a whole. Returns what
+    /// came of it, in words for the channel: the text of its value. What else a result holds - its
+    /// classification, what it shows a model - is not taken: nobody's model is given it.
     ///
     /// # Errors
-    /// `ActivityError::Failed`, told to the users as the activity would tell its own failure, if
-    /// what replaces the start of the branch cannot be written; nothing is taken over then.
+    /// `ToolError::ExecutionFailed`, told to the users as the operation would tell its own failure,
+    /// if what replaces the start of the branch cannot be written; nothing is taken over then.
     pub(crate) fn take_activity_output(
         &mut self,
         activity: &str,
-        done: ActivityOutput,
-    ) -> Result<String, ActivityError> {
-        let ActivityOutput { told, replacement } = done;
-        if let Some(replacement) = replacement {
-            self.compact(replacement).map_err(|e| {
-                ActivityError::Failed(format!("{}, {activity}: {e:#}", self.agent_name))
-            })?;
-        }
-        Ok(told)
+        done: ToolOutput,
+    ) -> ToolResult<String> {
+        let ToolOutput { value, changes, .. } = done;
+        self.take_changes(changes).map_err(|e| {
+            ToolError::ExecutionFailed(format!("{}, {activity}: {e:#}", self.agent_name))
+        })?;
+        Ok(match value {
+            Value::String(told) => told,
+            other => other.to_string(),
+        })
     }
 
     /// Takes over what the command `command`, carried out in the turn, brought (issue 667), all of
-    /// it or nothing: what replaces the start of the turn's branch first (`compact`), which alone
-    /// can fail and then changes nothing, then what it changes of the turn (`take_changes`), given
-    /// after the replacement. Returns what it answers.
+    /// it or nothing (`take_changes`): what replaces the start of the turn's branch first, then
+    /// what it changes of the turn, given after the replacement. Returns what it answers.
     ///
     /// # Errors
     /// `CommandError::Failed` if what replaces the start of the branch cannot be written; nothing
@@ -351,14 +372,11 @@ impl<'a> TurnUnderWay<'a> {
         command: &str,
         done: AgentCommandOutput,
     ) -> CommandResult<CommandOutput> {
-        let AgentCommandOutput { said, changes, replacement } = done;
-        if let Some(replacement) = replacement {
-            self.compact(replacement).map_err(|e| CommandError::Failed {
-                command: command.to_string(),
-                reason: format!("{e:#}"),
-            })?;
-        }
-        self.take_changes(changes);
+        let AgentCommandOutput { said, changes } = done;
+        self.take_changes(changes).map_err(|e| CommandError::Failed {
+            command: command.to_string(),
+            reason: format!("{e:#}"),
+        })?;
         Ok(said)
     }
 
@@ -540,7 +558,7 @@ mod tests {
         let aside = make_content_ref("a.png", b"a");
         let mut changes = TurnChanges::default();
         changes.put_aside(aside.clone());
-        turn.take_changes(changes);
+        turn.take_changes(changes).expect("taken over");
         let said = |role, internal| Message {
             role,
             internal,

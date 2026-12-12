@@ -1,7 +1,7 @@
 //! The command of `compaction` (issue 269): `/compact @agent`, which compacts the agent's context
 //! when its owners ask, and tells the channel what it did.
 
-use super::{nothing_to_compact, CompactionComponent};
+use super::{nothing_to_compact, CompactionComponent, COMPACT_SUMMARY};
 use async_trait::async_trait;
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::turn::Turn;
@@ -30,7 +30,7 @@ impl CompactCommand {
     /// The command, compacting with `compaction`.
     pub(super) fn new(compaction: Arc<CompactionComponent>) -> Self {
         let description = OperationDescription {
-            summary: Some("Compacts the agent's context: the older part of its conversation is replaced by a shorter one, the newest is kept. What it saw before stays recorded.".to_string()),
+            summary: Some(COMPACT_SUMMARY.to_string()),
             // Like approving its calls (issue 269): its owners'.
             owners_only: true,
             ..OperationDescription::new(OperationName::fixed(COMPACT_COMMAND_NAME))

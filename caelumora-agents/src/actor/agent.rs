@@ -8,7 +8,7 @@ use super::doing::Doing;
 use super::machine::{AgentMachine, Step, StepEnd};
 use super::model_call::ModelCall;
 use super::shell::{self, Aborted, Effects};
-use crate::activity::ActivityProvider;
+use crate::activity::{self, ActivityProvider};
 use crate::command::AgentCommand;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
@@ -174,8 +174,9 @@ impl AgentActor {
     }
 
     /// Carries out the activity at `activity` for the turn under way in `thread` of `state`, a copy
-    /// of the agent's (issue 284). The turn's end breaks it off (`aborted`), as it breaks off a
-    /// model call, and a stop leaves it to be carried out again as the turn resumes.
+    /// of the agent's (issues 284, 645): its operation, invoked by the agent on the turn's branch
+    /// (`activity::carry_out`). The turn's end breaks it off (`aborted`), as it breaks off a model
+    /// call, and a stop leaves it to be carried out again as the turn resumes.
     async fn carry_out(
         &self,
         state: &mut AgentChannelState,
@@ -185,7 +186,6 @@ impl AgentActor {
     ) -> Result<StepEnd> {
         let turn = self.body.turn_under_way(state, Some(thread))?;
         let component = &self.activities[activity];
-        let (view, branch) = (turn.view(), turn.branch());
         tokio::select! {
             biased;
             _ = aborted => {
@@ -197,7 +197,7 @@ impl AgentActor {
                 );
                 Ok(StepEnd::Interrupted)
             }
-            carried_out = component.carry_out(&view, &branch) => {
+            carried_out = activity::carry_out(&*component.facet, &turn) => {
                 let output = carried_out.with_context(|| {
                     format!("component '{}' failed at {}", component.id, component.activity())
                 })?;
