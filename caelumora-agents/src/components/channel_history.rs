@@ -10,14 +10,14 @@
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
 use crate::tool::{
-    arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
+    described, tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::chain::Position;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{calls_in_words, KnowledgeRef, KnowledgeSource};
@@ -28,10 +28,8 @@ use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::query::Filter;
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
-use serde_json::Value;
 use std::sync::Arc;
 
 pub const CHANNEL_HISTORY_KIND: &str = "channel_history";
@@ -88,8 +86,7 @@ impl Operation for ReadHistoryTool {
 impl Tool for ReadHistoryTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
@@ -100,7 +97,7 @@ impl Tool for ReadHistoryTool {
             #[serde(default)]
             query: Option<String>,
         }
-        let Asked { channel, last, query } = arguments(params)?;
+        let Asked { channel, last, query } = arguments(self.description(), invocation.arguments)?;
         let channel = channel.trim();
         if channel.is_empty() {
             return Err(ToolError::InvalidParameter("'channel' must name a channel".to_string()));
@@ -213,6 +210,7 @@ mod tests {
     use caelumora_kernel::command::SHELL_KIND;
     use caelumora_kernel::testing::World;
     use caelumora_kernel::workspace::WorkspaceSpec;
+    use serde_json::Value;
 
     /// `message`, said in a channel's line, recorded as the store keeps it.
     fn recorded(message: Message) -> Value {
@@ -299,7 +297,7 @@ mod tests {
         let turn = testing::turn(&session, helper, world.alice, &mut state);
 
         let params = serde_json::json!({ "channel": main.name() });
-        let read = tool.execute(&params, None, &turn.view()).await.unwrap();
+        let read = tool.execute(&Invocation::by_model(&params), &turn.view()).await.unwrap();
         let text = read.value["messages"][0]["text"].as_str().expect("her call");
         assert!(
             text.starts_with("I called `run_command` with ") && text.contains(r#"notes.md\n"#),
@@ -311,9 +309,11 @@ mod tests {
             "as what it answered"
         );
         let sought = |query| serde_json::json!({ "channel": main.name(), "query": query });
-        let found = tool.execute(&sought("ECHO notes"), None, &turn.view()).await.unwrap();
+        let found =
+            tool.execute(&Invocation::by_model(&sought("ECHO notes")), &turn.view()).await.unwrap();
         assert_eq!(found.value["messages"].as_array().map(Vec::len), Some(1), "by its description");
-        let found = tool.execute(&sought("coffee"), None, &turn.view()).await.unwrap();
+        let found =
+            tool.execute(&Invocation::by_model(&sought("coffee")), &turn.view()).await.unwrap();
         assert_eq!(found.value["messages"].as_array().map(Vec::len), Some(0), "or not at all");
         drop(turn);
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
@@ -334,7 +334,7 @@ mod tests {
         let turn = testing::turn(&session, helper, world.alice, &mut state);
 
         let params = serde_json::json!({ "channel": main.name() });
-        let read = tool.execute(&params, None, &turn.view()).await.unwrap();
+        let read = tool.execute(&Invocation::by_model(&params), &turn.view()).await.unwrap();
         assert!(
             matches!(
                 read.knowledge.as_slice(),

@@ -11,16 +11,15 @@ use super::WEB_FETCH_KIND;
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::{
-    arguments, described, page_of, page_parameters, KeepWholeAbove, TextPosition, Tool, ToolError,
+    described, page_of, page_parameters, Invocation, KeepWholeAbove, TextPosition, Tool, ToolError,
     ToolOutput, ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::redact_endpoint;
 use caelumora_domain::tool::{ToolContent, ToolPresentation};
 use caelumora_domain::value::operation_name::OperationName;
@@ -131,11 +130,11 @@ impl Operation for FetchPageTool {
 impl Tool for FetchPageTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Fetch { url, start_line, start_offset, line_count } = arguments(params)?;
+        let Fetch { url, start_line, start_offset, line_count } =
+            arguments(self.description(), invocation.arguments)?;
         let page = self.client.fetch(&url).await?;
         // What a page is classified, and so what is kept of it, as the executor keeps it.
         let classification = Classification::PUBLIC;
@@ -239,7 +238,7 @@ mod tests {
             detached_actor_runtime(AgentId::new()),
         )
         .unwrap();
-        tool.execute(&params, None, &turn.view()).await
+        tool.execute(&Invocation::by_model(&params), &turn.view()).await
     }
 
     /// What `tool` gives for each call of `fetch_page` with one of `calls`, each fetched, in a
@@ -258,7 +257,7 @@ mod tests {
         for params in calls {
             let mut state = AgentChannelState::default();
             let turn = turn(&session, helper, world.alice, &mut state);
-            let output = tool.execute(params, None, &turn.view()).await;
+            let output = tool.execute(&Invocation::by_model(params), &turn.view()).await;
             outputs.push(output.expect("fetched"));
         }
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();

@@ -20,14 +20,14 @@ use caelumora_agents::prompt::{
 };
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    arguments, classification_argument, described, id_argument, reclassify_parameters,
-    text_argument, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+    classification_argument, described, id_argument, reclassify_parameters, text_argument,
+    tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
     NOTE_PRESENTATION,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
@@ -36,7 +36,6 @@ use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::{Access, Accesses, ToolPresentation, ToolVisibility};
 use caelumora_domain::value::operation_name::OperationName;
@@ -177,11 +176,15 @@ impl Operation for WriteNoteTool {
 impl Tool for WriteNoteTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (id, change) = TurnNotes::note(turn, self.kind, text_argument(params)?).await?;
+        let (id, change) = TurnNotes::note(
+            turn,
+            self.kind,
+            text_argument(self.description(), invocation.arguments)?,
+        )
+        .await?;
         let status = match self.kind {
             NoteKind::Public => "noted",
             NoteKind::Private => "noted privately",
@@ -209,12 +212,17 @@ impl Operation for UpdateNoteTool {
 impl Tool for UpdateNoteTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let id: NoteId = id_argument(params)?;
-        let updated = TurnNotes::update(turn, self.kind, id, text_argument(params)?).await?;
+        let id: NoteId = id_argument(self.description(), invocation.arguments)?;
+        let updated = TurnNotes::update(
+            turn,
+            self.kind,
+            id,
+            text_argument(self.description(), invocation.arguments)?,
+        )
+        .await?;
         let change = updated.ok_or_else(|| missing(self.kind, id, "updated"))?;
         ToolOutput::of_turn(serde_json::json!({ "status": "updated", "id": id.0 }), turn)
             .stage(&change)
@@ -239,11 +247,10 @@ impl Operation for RevokeNoteTool {
 impl Tool for RevokeNoteTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let id: NoteId = id_argument(params)?;
+        let id: NoteId = id_argument(self.description(), invocation.arguments)?;
         let revoked = TurnNotes::revoke(turn, self.kind, id).await?;
         let change = revoked.ok_or_else(|| missing(self.kind, id, "revoked"))?;
         ToolOutput::of_turn(serde_json::json!({ "status": "revoked", "id": id.0 }), turn)
@@ -269,12 +276,11 @@ impl Operation for ReclassifyNoteTool {
 impl Tool for ReclassifyNoteTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let id: NoteId = id_argument(params)?;
-        let classification = classification_argument(params)?;
+        let id: NoteId = id_argument(self.description(), invocation.arguments)?;
+        let classification = classification_argument(self.description(), invocation.arguments)?;
         let change = TurnNotes::reclassify(turn, self.kind, id, classification.clone()).await?;
         ToolOutput::of_turn(
             serde_json::json!({ "status": "reclassified", "id": id.0, "classification": classification.to_string() }),
@@ -302,8 +308,7 @@ impl Operation for ReadNotesTool {
 impl Tool for ReadNotesTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
@@ -311,7 +316,7 @@ impl Tool for ReadNotesTool {
             #[serde(default)]
             channel: Option<String>,
         }
-        let Asked { channel } = arguments(params)?;
+        let Asked { channel } = arguments(self.description(), invocation.arguments)?;
         let Some(session) = turn.situation().session().await? else {
             return Err(ToolError::ExecutionFailed(
                 "the turn is in no session to read from".to_string(),

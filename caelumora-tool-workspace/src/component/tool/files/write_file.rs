@@ -6,14 +6,13 @@ use super::super::tool;
 use super::WRITE_FILE;
 use super::{changing_alike, digest, of_file, path, unchanged, write, writing_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::workspace::Workspace;
@@ -74,12 +73,11 @@ impl Tool for WriteFileTool {
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
-        let Write { path: at, content } = arguments(params)?;
+        let Write { path: at, content } = arguments(self.description(), invocation.arguments)?;
         let at = path(&at)?;
         if let Some(knew) = turn.last_known::<Workspace>(workspace.id, &at.to_string()) {
             match files.stat(&at).await {
@@ -95,7 +93,7 @@ impl Tool for WriteFileTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Write { path, content } = arguments(params)?;
+        let Write { path, content } = arguments(self.description(), params)?;
         Ok(Some(format!("Write '{path}' in the workspace ({} bytes):\n{content}", content.len())))
     }
 
@@ -109,7 +107,7 @@ mod tests {
     use super::super::WRITE_FILE;
     use crate::component::testing::component;
     use caelumora_agents::testing::{tool_named, workspace_turn};
-    use caelumora_agents::tool::ToolError;
+    use caelumora_agents::tool::{Invocation, ToolError};
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_kernel::workspace::testing::{session_with_workspace, MAX_FILE_BYTES};
     use serde_json::json;
@@ -122,7 +120,10 @@ mod tests {
         let tool = component(json!({}));
         let too_large = "x".repeat(MAX_FILE_BYTES as usize + 1);
         let refused = tool_named(&tool, WRITE_FILE)
-            .execute(&json!({ "path": "big.txt", "content": too_large }), None, &turn.view())
+            .execute(
+                &Invocation::by_model(&json!({ "path": "big.txt", "content": too_large })),
+                &turn.view(),
+            )
             .await;
         assert!(
             matches!(

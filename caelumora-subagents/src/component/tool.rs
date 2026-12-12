@@ -11,14 +11,13 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    arguments, described, tool_text, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+    described, tool_text, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
@@ -151,17 +150,16 @@ impl Operation for StartSubagentTool {
 #[async_trait]
 impl Tool for StartSubagentTool {
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Start { personality, .. } = arguments(params)?;
+        let Start { personality, .. } = arguments(self.description(), params)?;
         Ok(Some(format!("Start a sub-agent of '{personality}'")))
     }
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Start { personality, brief } = arguments(params)?;
+        let Start { personality, brief } = arguments(self.description(), invocation.arguments)?;
         let known = Name::new(&personality).is_ok_and(|named| self.personalities.contains(&named));
         if !known {
             let allowed = listed(&self.personalities);
@@ -217,11 +215,10 @@ impl Operation for AskSubagentTool {
 impl Tool for AskSubagentTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Ask { thread, text } = arguments(params)?;
+        let Ask { thread, text } = arguments(self.description(), invocation.arguments)?;
         // Never answered within the turn: the answer is given to read between turns.
         if briefed_in(turn, thread) {
             return Err(ToolError::ExecutionFailed(self.briefed_already.clone()));
@@ -264,11 +261,10 @@ impl Operation for EndSubagentTool {
 impl Tool for EndSubagentTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let End { thread } = arguments(params)?;
+        let End { thread } = arguments(self.description(), invocation.arguments)?;
         writer(turn).await?.end(thread).await?;
         Ok(json!({ "thread": thread, "ended": self.ended }).into())
     }

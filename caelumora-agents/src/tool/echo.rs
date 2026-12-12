@@ -1,7 +1,9 @@
 //! The `echo` component: a tool that echoes its input, for testing.
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
-use crate::tool::{described, tool_text, FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
+use crate::tool::{
+    described, tool_text, FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult,
+};
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
@@ -9,10 +11,8 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::Operation;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::value::operation_name::OperationName;
-use serde_json::Value;
 use std::sync::Arc;
 
 pub const ECHO_KIND: &str = "echo";
@@ -35,11 +35,10 @@ impl Operation for EchoTool {
 impl Tool for EchoTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        Ok(ToolOutput::of_turn(params.clone(), turn))
+        Ok(ToolOutput::of_turn(invocation.arguments.clone(), turn))
     }
 }
 

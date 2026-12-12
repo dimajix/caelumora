@@ -171,7 +171,7 @@ and again as it carries it out, the terminal - reads its arguments so (`read_arg
 refuses a line that gives arguments to a command without parameters, leaves out one that is
 required, gives a value its parameter does not take, or would give a list or an object, which a
 line does not write (`LineError`), so that no command splits its line or checks it itself; the
-command reads the object as a tool reads its call's (`caelumora_api::command::arguments`), the
+command reads the object as a tool reads its call's (`caelumora_api::operation::arguments`), the
 terminal's too. A request for an agent's command keeps the line as it was typed, which the agent
 reads. What the arguments name - whom, which channel - the command finds itself. How a command
 runs is the command's business, and there is nothing about running commands to try out.

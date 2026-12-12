@@ -2,8 +2,8 @@
 
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, CommandError, CommandResult};
-use caelumora_api::operation::Operation;
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::value::name::Name;

@@ -12,20 +12,19 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    arguments, described, page_of, page_parameters, tool_text, workspace_reader, workspace_writer,
+    described, page_of, page_parameters, tool_text, workspace_reader, workspace_writer, Invocation,
     TextPosition, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::reader::ChannelReader;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::operation_name::OperationName;
 use futures::TryStreamExt;
@@ -213,11 +212,10 @@ impl Operation for ViewAttachmentTool {
 impl Tool for ViewAttachmentTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Named { reference } = arguments(params)?;
+        let Named { reference } = arguments(self.description(), invocation.arguments)?;
         let attachment = attachment(turn, &reference).await?;
         if !attachment.is_image() {
             return Err(ToolError::InvalidParameter(format!(
@@ -261,11 +259,11 @@ impl Operation for ReadAttachmentTool {
 impl Tool for ReadAttachmentTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Read { reference, start_line, start_offset, line_count } = arguments(params)?;
+        let Read { reference, start_line, start_offset, line_count } =
+            arguments(self.description(), invocation.arguments)?;
         let (attachment, content) = attachment_content(turn, &reference).await?;
         let bytes: Vec<u8> = content
             .map_ok(|chunk| chunk.to_vec())
@@ -318,11 +316,10 @@ impl Operation for CopyAttachmentTool {
 impl Tool for CopyAttachmentTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let CopyTo { reference, path } = arguments(params)?;
+        let CopyTo { reference, path } = arguments(self.description(), invocation.arguments)?;
         // A workspace used in the channel takes what the channel holds: the attachment's
         // label flows into it as the channel's does.
         let writer = workspace_writer(turn).await?;
@@ -339,7 +336,7 @@ impl Tool for CopyAttachmentTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let CopyTo { reference, path } = arguments(params)?;
+        let CopyTo { reference, path } = arguments(self.description(), params)?;
         Ok(Some(match path {
             Some(path) => format!("Copy attachment '{reference}' into the workspace as '{path}'"),
             None => {
@@ -385,11 +382,10 @@ impl Operation for AttachTool {
 impl Tool for AttachTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Named { reference } = arguments(params)?;
+        let Named { reference } = arguments(self.description(), invocation.arguments)?;
         let (message, id) = attachment_named(turn, &reference)?;
         let copy = turn.copy_attachment(message, id).await?;
         let (classification, name) = (copy.classification.clone(), copy.name.clone());
@@ -513,7 +509,7 @@ mod tests {
 
         let args = json!({ "ref": "a1" });
         let first = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap()
             .value;
@@ -521,7 +517,7 @@ mod tests {
         assert!(first["next"].as_str().unwrap().contains("start_offset 65536"), "{first}");
         let args = json!({ "ref": "a1", "start_offset": MAX_PAGE_BYTES });
         let last = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap()
             .value;
@@ -559,13 +555,14 @@ mod tests {
 
         let args = json!({ "ref": "a1" });
         let read = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap();
         assert_eq!(read.value["content"], "\u{1b}[1mbold\u{1b}[0m\0\n", "nothing replaced");
         let args = json!({ "ref": "a2" });
-        let refused =
-            testing::tool_named(&tool, READ_ATTACHMENT).execute(&args, None, &turn.view()).await;
+        let refused = testing::tool_named(&tool, READ_ATTACHMENT)
+            .execute(&Invocation::by_model(&args), &turn.view())
+            .await;
         assert!(
             matches!(&refused, Err(ToolError::InvalidParameter(e)) if e.contains("not UTF-8")),
             "{refused:?}"
@@ -597,12 +594,12 @@ mod tests {
 
         let args = json!({ "ref": "a1" });
         let read = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap();
         assert_eq!(read.value["content"], "text\n");
         let copied = testing::tool_named(&tool, COPY_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap();
         assert_eq!(copied.value["path"], "attachments/page.txt");
@@ -651,7 +648,7 @@ mod tests {
 
         let (notes, chart) = (&said.attachments[0], &said.attachments[1]);
         let read = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&json!({ "ref": "a1", "line_count": 1 }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "ref": "a1", "line_count": 1 })), &turn.view())
             .await
             .unwrap();
         assert_eq!(
@@ -667,7 +664,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, READ_ATTACHMENT)
-                    .execute(&json!({ "ref": "a2" }), None, &turn.view())
+                    .execute(&Invocation::by_model(&json!({ "ref": "a2" })), &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(e)) if e.contains("image/png")
             ),
@@ -675,7 +672,7 @@ mod tests {
         );
 
         let viewed = testing::tool_named(&tool, VIEW_ATTACHMENT)
-            .execute(&json!({ "ref": "a2" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "ref": "a2" })), &turn.view())
             .await
             .unwrap();
         assert_eq!(
@@ -686,7 +683,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, VIEW_ATTACHMENT)
-                    .execute(&json!({ "ref": "a1" }), None, &turn.view())
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(e)) if e.contains("text/plain")
             ),
@@ -695,7 +692,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, VIEW_ATTACHMENT)
-                    .execute(&json!({ "ref": "a9" }), None, &turn.view())
+                    .execute(&Invocation::by_model(&json!({ "ref": "a9" })), &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(_))
             ),
@@ -703,7 +700,7 @@ mod tests {
         );
 
         let copied = testing::tool_named(&tool, COPY_ATTACHMENT)
-            .execute(&json!({ "ref": "a2" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "ref": "a2" })), &turn.view())
             .await
             .unwrap();
         assert_eq!(copied.value["path"], "attachments/chart.png");
@@ -720,7 +717,7 @@ mod tests {
         );
 
         let attached = testing::tool_named(&tool, ATTACH)
-            .execute(&json!({ "ref": "a1" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view())
             .await
             .unwrap();
         let told = tool_text(&prompts(), NAMESPACE, ATTACHMENTS_KIND, "attached", ()).unwrap();
@@ -762,7 +759,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, READ_ATTACHMENT)
-                    .execute(&json!({ "ref": "a1" }), None, &turn.view())
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(_))
             ),
@@ -813,25 +810,22 @@ mod tests {
         let turn = testing::turn(&session, helper, world.alice, &mut state);
         let tool = tool();
         let (_, read) = world
-            .asked(testing::tool_named(&tool, READ_ATTACHMENT).execute(
-                &json!({ "ref": "a1" }),
-                None,
-                &turn.view(),
-            ))
+            .asked(
+                testing::tool_named(&tool, READ_ATTACHMENT)
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view()),
+            )
             .await;
         let (_, attached) = world
-            .asked(testing::tool_named(&tool, ATTACH).execute(
-                &json!({ "ref": "a1" }),
-                None,
-                &turn.view(),
-            ))
+            .asked(
+                testing::tool_named(&tool, ATTACH)
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view()),
+            )
             .await;
         let (_, copied) = world
-            .asked(testing::tool_named(&tool, COPY_ATTACHMENT).execute(
-                &json!({ "ref": "a1" }),
-                None,
-                &turn.view(),
-            ))
+            .asked(
+                testing::tool_named(&tool, COPY_ATTACHMENT)
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view()),
+            )
             .await;
         let reaching = [
             "alice as helper: GetSession(alice's) yes",

@@ -11,9 +11,9 @@
 use super::{next, of_workspace, shell, tool, Use, UsingTool};
 use crate::component::WorkspaceParams;
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
 };
@@ -22,7 +22,6 @@ use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::workspace::Workspace;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use serde::Deserialize;
@@ -180,12 +179,11 @@ impl Operation for RunCommandTool {
 impl Tool for RunCommandTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
-        let Run { command, wait_secs } = arguments(params)?;
+        let Run { command, wait_secs } = arguments(self.description(), invocation.arguments)?;
         if command.trim().is_empty() {
             return Err(ToolError::InvalidParameter("'command' must name a command".to_string()));
         }
@@ -198,7 +196,7 @@ impl Tool for RunCommandTool {
 
     /// What the call does, as an approver reads it and its channel shows it: the command, whole.
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Run { command, .. } = arguments(params)?;
+        let Run { command, .. } = arguments(self.description(), params)?;
         Ok(Some(run_description(&command)))
     }
 
@@ -225,18 +223,18 @@ impl Operation for CommandOutputTool {
 impl Tool for CommandOutputTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
-        let Follow { id, offset, wait_secs } = arguments(params)?;
+        let Follow { id, offset, wait_secs } = arguments(self.description(), invocation.arguments)?;
         let state = shell.output(&id, offset.unwrap_or(0), wait(&self.params, wait_secs)).await?;
         Ok(standing(&self.params, &self.prompts, state, workspace))
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        arguments::<Follow>(params).map(|follow| Some(format!("Follow process {}", follow.id)))
+        let Follow { id, .. } = arguments(self.description(), params)?;
+        Ok(Some(format!("Follow process {id}")))
     }
 
     fn matcher(&self, params: &Value) -> ToolMatcher {
@@ -262,18 +260,18 @@ impl Operation for KillCommandTool {
 impl Tool for KillCommandTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
-        let Follow { id, offset, .. } = arguments(params)?;
+        let Follow { id, offset, .. } = arguments(self.description(), invocation.arguments)?;
         let state = shell.kill(&id, offset.unwrap_or(0)).await?;
         Ok(standing(&self.params, &self.prompts, state, workspace))
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        arguments::<Follow>(params).map(|follow| Some(format!("Kill process {}", follow.id)))
+        let Follow { id, .. } = arguments(self.description(), params)?;
+        Ok(Some(format!("Kill process {id}")))
     }
 
     fn matcher(&self, params: &Value) -> ToolMatcher {
@@ -320,8 +318,9 @@ mod tests {
         let turn = workspace_turn(&world, &mut state);
         let ran = tool_named(&the_component(), RUN_COMMAND)
             .execute(
-                &json!({ "command": "echo draft > notes.md; cat notes.md; ls" }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "command": "echo draft > notes.md; cat notes.md; ls" }),
+                ),
                 &turn.view(),
             )
             .await
@@ -370,8 +369,9 @@ mod tests {
         let tool = the_component();
         let running = tool_named(&tool, RUN_COMMAND)
             .execute(
-                &json!({ "command": "echo begun; sleep 30", "wait_secs": 0.3 }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "command": "echo begun; sleep 30", "wait_secs": 0.3 }),
+                ),
                 &turn.view(),
             )
             .await
@@ -382,8 +382,9 @@ mod tests {
         assert_eq!((begun.status, begun.exit_code), (ProcessStatus::Running, None));
         let followed = tool_named(&tool, COMMAND_OUTPUT)
             .execute(
-                &json!({ "id": begun.id, "offset": begun.next_offset, "wait_secs": 0.1 }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "id": begun.id, "offset": begun.next_offset, "wait_secs": 0.1 }),
+                ),
                 &turn.view(),
             )
             .await
@@ -395,13 +396,13 @@ mod tests {
             "nothing new"
         );
         let killed = tool_named(&tool, KILL_COMMAND)
-            .execute(&json!({ "id": begun.id }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "id": begun.id })), &turn.view())
             .await
             .unwrap();
         let killed = read_back(&killed.value);
         assert_eq!(killed.status, ProcessStatus::Killed);
         let unknown = tool_named(&tool, COMMAND_OUTPUT)
-            .execute(&json!({ "id": "nonesuch" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "id": "nonesuch" })), &turn.view())
             .await;
         assert!(
             matches!(unknown, Err(ToolError::InvalidParameter(_))),
@@ -419,11 +420,8 @@ mod tests {
         let command = format!("sleep 1.5 && touch {}", marker.display());
         let interrupted = time::timeout(
             Duration::from_millis(300),
-            tool_named(&tool, RUN_COMMAND).execute(
-                &json!({ "command": command }),
-                None,
-                &turn.view(),
-            ),
+            tool_named(&tool, RUN_COMMAND)
+                .execute(&Invocation::by_model(&json!({ "command": command })), &turn.view()),
         )
         .await;
         assert!(interrupted.is_err(), "dropped while it waited");

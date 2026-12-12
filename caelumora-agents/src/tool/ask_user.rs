@@ -9,20 +9,20 @@
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
 use crate::tool::{
-    arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
+    described, tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
-    Addressee, GivenAnswers, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
+    Addressee, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
 };
 use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::operation_name::OperationName;
@@ -112,12 +112,11 @@ impl Operation for AskUserTool {
 impl Tool for AskUserTool {
     async fn execute(
         &self,
-        _params: &Value,
-        answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         // The executor runs it only with its answers.
-        let answers = answers.ok_or_else(|| {
+        let answers = invocation.answers.ok_or_else(|| {
             ToolError::ExecutionFailed("it ran without the answers to its questions".to_string())
         })?;
         // What users wrote: classified as the channel, as configured for none.
@@ -125,7 +124,7 @@ impl Tool for AskUserTool {
     }
 
     fn questions(&self, params: &Value) -> ToolResult<Option<Questions>> {
-        let AskUser { questions, ask } = arguments(params)?;
+        let AskUser { questions, ask } = arguments(self.description(), params)?;
         Ok(Some(Questions {
             questions,
             ask: ask.into_iter().map(Addressee::Handle).collect(),
@@ -153,7 +152,7 @@ mod tests {
     use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
-    use caelumora_domain::question::Response;
+    use caelumora_domain::question::{GivenAnswers, Response};
 
     #[test]
     fn its_arguments_are_its_questions_put_to_the_handles_named() {
@@ -212,7 +211,13 @@ mod tests {
             ],
         };
 
-        let output = tool.execute(&params, Some(&answers), &turn.view()).await.unwrap();
+        let output = tool
+            .execute(
+                &Invocation { answers: Some(&answers), ..Invocation::by_model(&params) },
+                &turn.view(),
+            )
+            .await
+            .unwrap();
         assert_eq!(
             output.value,
             serde_json::json!({
@@ -225,7 +230,7 @@ mod tests {
             "classified as the channel, like what users write"
         );
         assert!(matches!(
-            tool.execute(&params, None, &turn.view()).await,
+            tool.execute(&Invocation::by_model(&params), &turn.view()).await,
             Err(ToolError::ExecutionFailed(_))
         ));
     }

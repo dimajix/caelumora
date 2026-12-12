@@ -151,12 +151,11 @@ impl<S: ToolSource> ToolProvider for DiscoveredTools<S> {
 mod tests {
     use super::*;
     use crate::testing::{described_tools, offered_anywhere};
-    use crate::tool::{ToolOutput, ToolResult};
+    use crate::tool::{Invocation, ToolOutput, ToolResult};
     use crate::turn::Turn;
     use caelumora_api::operation::Operation;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::operation::OperationDescription;
-    use caelumora_domain::question::GivenAnswers;
     use caelumora_domain::tool::testing::make_tool_description;
     use serde_json::Value;
     use std::collections::VecDeque;
@@ -191,8 +190,7 @@ mod tests {
     impl Tool for Named {
         async fn execute(
             &self,
-            _params: &Value,
-            _answers: Option<&GivenAnswers>,
+            _invocation: &Invocation<'_>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(Value::Null.into())

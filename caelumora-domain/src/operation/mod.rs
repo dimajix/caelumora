@@ -7,12 +7,14 @@
 //! (`Parameters::usage`), and read by them into the object a model would give
 //! (`Parameters::read_line`), or refused with why (`LineError`). What a parameter's value is - its
 //! type and description, nested values included - is a `ValueSchema` (`value`); what a frontend
-//! may complete it from is its `ParameterKind`.
+//! may complete it from is its `ParameterKind`. Who invoked a call of it is its `Invoker`.
 
 mod description;
+mod invoker;
 mod value;
 
 pub use description::OperationDescription;
+pub use invoker::Invoker;
 pub use value::{ArgumentLanguage, ValueSchema};
 
 use serde::{Deserialize, Serialize};

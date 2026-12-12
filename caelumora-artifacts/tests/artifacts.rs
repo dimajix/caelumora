@@ -20,7 +20,7 @@ use caelumora_agents::testing::{
     self as agent_testing, asked_as_a_call_on_the_workspace, asked_for_a_call, calling,
     register_scripted, tool_named, ONCE_MODEL_KIND,
 };
-use caelumora_agents::tool::{ToolError, ToolProvider};
+use caelumora_agents::tool::{Invocation, ToolError, ToolProvider};
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
@@ -179,8 +179,9 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
 
     let (first, asked) = world
         .asked(tool_named(tool.as_ref(), PUBLISH_ARTIFACT).execute(
-            &json!({ "path": "out/report.csv", "description": "The figures" }),
-            None,
+            &Invocation::by_model(
+                &json!({ "path": "out/report.csv", "description": "The figures" }),
+            ),
             &turn.view(),
         ))
         .await;
@@ -230,7 +231,10 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
 
     fs::write(dir.join("out/report.csv"), "a,b\n1,2").unwrap();
     let second = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&json!({ "path": "out/report.csv", "name": "report.csv" }), None, &turn.view())
+        .execute(
+            &Invocation::by_model(&json!({ "path": "out/report.csv", "name": "report.csv" })),
+            &turn.view(),
+        )
         .await
         .unwrap()
         .value;
@@ -251,16 +255,19 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
     assert!(content(2).is_file(), "kept beyond the file");
 
     let missing = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&json!({ "path": "out/report.csv" }), None, &turn.view())
+        .execute(&Invocation::by_model(&json!({ "path": "out/report.csv" })), &turn.view())
         .await;
     assert!(matches!(missing, Err(ToolError::InvalidParameter(_))), "{missing:?}");
     let directory = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&json!({ "path": "out" }), None, &turn.view())
+        .execute(&Invocation::by_model(&json!({ "path": "out" })), &turn.view())
         .await;
     assert!(matches!(directory, Err(ToolError::InvalidParameter(_))), "{directory:?}");
     fs::write(dir.join("out/x.csv"), "x").unwrap();
     let long = tool_named(tool.as_ref(), PUBLISH_ARTIFACT)
-        .execute(&json!({ "path": "out/x.csv", "name": "x".repeat(101) }), None, &turn.view())
+        .execute(
+            &Invocation::by_model(&json!({ "path": "out/x.csv", "name": "x".repeat(101) })),
+            &turn.view(),
+        )
         .await;
     assert!(
         matches!(long, Err(ToolError::InvalidParameter(_))),

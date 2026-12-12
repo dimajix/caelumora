@@ -12,7 +12,7 @@ use crate::command::AgentCommand;
 use crate::library::{register_components, AgentsLibrary};
 use crate::prompt::{NAMESPACE, PROMPTS};
 use crate::telling::Telling;
-use crate::tool::{Tool, ToolOutput, ToolProvider, ToolResult};
+use crate::tool::{Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::{TurnChanges, TurnUnderWay};
 use anyhow::Result;
 use async_trait::async_trait;
@@ -31,7 +31,7 @@ use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId, MessageRole};
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptTexts, KERNEL, KERNEL_PROMPTS};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
@@ -138,7 +138,7 @@ pub async fn executed_anywhere(
     let runtime = detached_actor_runtime(AgentId::new());
     let turn =
         TurnUnderWay::of(&mut state, ThreadId::default(), runtime).expect("a turn was begun");
-    tool_named(provider, name).execute(&params, None, &turn.view()).await
+    tool_named(provider, name).execute(&Invocation::by_model(&params), &turn.view()).await
 }
 
 /// The tools `provider` has now, as they are described: for a test of what a component gives.
@@ -541,6 +541,15 @@ fn register_model(
     Ok(())
 }
 
+/// How tests invoke a tool themselves, past the `ToolExecutor`, which makes an invocation of a
+/// call it admitted.
+impl<'a> Invocation<'a> {
+    /// A call its model invoked with `arguments`, asking nothing.
+    pub fn by_model(arguments: &'a Value) -> Self {
+        Self { arguments, answers: None, invoker: Invoker::Model }
+    }
+}
+
 /// What tests of other crates do with a turn, under names of their own -
 /// the turn's API is not widened by them.
 impl TurnUnderWay<'_> {
@@ -550,10 +559,10 @@ impl TurnUnderWay<'_> {
         self.push_message(message)
     }
 
-    /// Carries out a call of `tool` with `params` and `answers` in the turn as its `ToolExecutor`
-    /// does once the call may run: on the turn's view, what it changes of the turn taken over where
-    /// it succeeds (`TurnUnderWay::take_changes`, issue 667) - for a test of what a tool does in a
-    /// turn, past the executor's checks.
+    /// Carries out a call of `tool` its model invoked with `params` and `answers` in the turn as
+    /// its `ToolExecutor` does once the call may run: on the turn's view, what it changes of the
+    /// turn taken over where it succeeds (`TurnUnderWay::take_changes`, issue 667) - for a test of
+    /// what a tool does in a turn, past the executor's checks.
     ///
     /// # Errors
     /// What the tool fails with.
@@ -563,7 +572,8 @@ impl TurnUnderWay<'_> {
         params: &Value,
         answers: Option<&GivenAnswers>,
     ) -> ToolResult<ToolOutput> {
-        let output = tool.execute(params, answers, &self.view()).await?;
+        let invocation = Invocation { answers, ..Invocation::by_model(params) };
+        let output = tool.execute(&invocation, &self.view()).await?;
         self.take_changes(output.changes.clone());
         Ok(output)
     }

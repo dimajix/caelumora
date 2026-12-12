@@ -6,15 +6,14 @@ use super::super::{changing, of_workspace};
 use super::MOVE_FILE;
 use super::{changing_alike, knowing, known, path, writing_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::workspace::Workspace;
@@ -80,12 +79,11 @@ impl Tool for MoveFileTool {
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
-        let Move { from, to } = arguments(params)?;
+        let Move { from, to } = arguments(self.description(), invocation.arguments)?;
         let (from, to) = (path(&from)?, path(&to)?);
         files.move_entry(&from, &to).await.map_err(|e| match e {
             StorageError::InvalidPath(_) if from.is_root() || to.is_root() => {
@@ -108,7 +106,7 @@ impl Tool for MoveFileTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Move { from, to } = arguments(params)?;
+        let Move { from, to } = arguments(self.description(), params)?;
         let how = if renames(&path(&from)?, &path(&to)?) { "Rename" } else { "Move" };
         Ok(Some(format!("{how} '{from}' to '{to}' in the workspace")))
     }
@@ -142,8 +140,7 @@ mod tests {
 
         let renamed = tool_named(&tool, MOVE_FILE)
             .execute(
-                &json!({ "from": "docs/plan.md", "to": "docs/plan-v2.md" }),
-                None,
+                &Invocation::by_model(&json!({ "from": "docs/plan.md", "to": "docs/plan-v2.md" })),
                 &turn.view(),
             )
             .await
@@ -155,8 +152,9 @@ mod tests {
         assert_eq!(renamed.classification.as_ref(), Some(&world.workspace.classification));
         let moved = tool_named(&tool, MOVE_FILE)
             .execute(
-                &json!({ "from": "docs/plan-v2.md", "to": "archive/2026/plan.md" }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "from": "docs/plan-v2.md", "to": "archive/2026/plan.md" }),
+                ),
                 &turn.view(),
             )
             .await
@@ -171,8 +169,9 @@ mod tests {
 
         let over = tool_named(&tool, MOVE_FILE)
             .execute(
-                &json!({ "from": "docs/notes.md", "to": "archive/2026/plan.md" }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "from": "docs/notes.md", "to": "archive/2026/plan.md" }),
+                ),
                 &turn.view(),
             )
             .await;
@@ -182,11 +181,14 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(world.dir().join("archive/2026/plan.md")).unwrap(), "plan");
         let missing = tool_named(&tool, MOVE_FILE)
-            .execute(&json!({ "from": "docs/gone.md", "to": "docs/here.md" }), None, &turn.view())
+            .execute(
+                &Invocation::by_model(&json!({ "from": "docs/gone.md", "to": "docs/here.md" })),
+                &turn.view(),
+            )
             .await;
         assert!(matches!(missing, Err(ToolError::InvalidParameter(_))), "{missing:?}");
         let top = tool_named(&tool, MOVE_FILE)
-            .execute(&json!({ "from": "", "to": "elsewhere" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "from": "", "to": "elsewhere" })), &turn.view())
             .await;
         assert!(
             matches!(
@@ -197,7 +199,10 @@ mod tests {
         );
 
         tool_named(&tool, MOVE_FILE)
-            .execute(&json!({ "from": "docs", "to": "old/docs" }), None, &turn.view())
+            .execute(
+                &Invocation::by_model(&json!({ "from": "docs", "to": "old/docs" })),
+                &turn.view(),
+            )
             .await
             .expect("a directory with what it holds");
         assert_eq!(fs::read_to_string(world.dir().join("old/docs/notes.md")).unwrap(), "notes");

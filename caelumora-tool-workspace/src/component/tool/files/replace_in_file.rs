@@ -6,15 +6,14 @@ use super::super::tool;
 use super::REPLACE_IN_FILE;
 use super::{changing_alike, of_file, path, text, unchanged, write, writing_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::workspace::Workspace;
@@ -83,12 +82,12 @@ impl Tool for ReplaceInFileTool {
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
-        let Replace { path: at, old_text, new_text, replace_all } = arguments(params)?;
+        let Replace { path: at, old_text, new_text, replace_all } =
+            arguments(self.description(), invocation.arguments)?;
         if old_text.is_empty() {
             return Err(ToolError::InvalidParameter("'old_text' must not be empty".to_string()));
         }
@@ -109,7 +108,8 @@ impl Tool for ReplaceInFileTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Replace { path, old_text, new_text, replace_all } = arguments(params)?;
+        let Replace { path, old_text, new_text, replace_all } =
+            arguments(self.description(), params)?;
         let how = if replace_all { "every occurrence" } else { "once" };
         Ok(Some(format!(
             "Replace in '{path}' in the workspace, {how}:\n--- old\n{old_text}\n+++ new\n{new_text}"

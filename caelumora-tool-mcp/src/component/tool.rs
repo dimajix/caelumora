@@ -18,14 +18,14 @@
 use super::{Discovered, McpServer, McpServerParams};
 use async_trait::async_trait;
 use caelumora_agents::tool::{
-    cut_to_preview, named_apart, Tool, ToolError, ToolOutput, ToolResult, ToolSource, Undiscovered,
+    cut_to_preview, named_apart, Invocation, Tool, ToolError, ToolOutput, ToolResult, ToolSource,
+    Undiscovered,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::operation::Operation;
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::Parameters;
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::{SecretError, Secrets};
 use caelumora_domain::tool::ToolContent;
@@ -259,8 +259,7 @@ impl Operation for McpTool {
 impl Tool for McpTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let server = &self.server;
@@ -273,7 +272,7 @@ impl Tool for McpTool {
 
             let service = connect(&server.params.endpoint, auth_header).await?;
             let mut request = CallToolRequestParams::new(self.remote_name.clone());
-            if let Some(arguments) = params.as_object().cloned() {
+            if let Some(arguments) = invocation.arguments.as_object().cloned() {
                 request = request.with_arguments(arguments);
             }
             // An interrupted call is dropped here (issue 161), and `service`

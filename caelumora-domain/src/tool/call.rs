@@ -10,6 +10,7 @@ use crate::content::ContentRef;
 use crate::context::KnowledgeRef;
 use crate::course::Steering;
 use crate::inquiry::InquiryId;
+use crate::operation::Invoker;
 use crate::question::{GivenAnswers, Questions};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -36,13 +37,18 @@ pub struct ToolCall {
     /// (`withhold_arguments`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Who invoked it (issue 645): its agent's model unless named - the only invoker of an agent's
+    /// call so far. A person's own call (`/workspace run`) is told apart by the message it is in,
+    /// theirs.
+    #[serde(default, skip_serializing_if = "Invoker::is_model")]
+    pub invoker: Invoker,
 }
 
 impl ToolCall {
-    /// A call of `function_name` with `arguments`, under `id` if it has one: shown and presented
-    /// as by default until it is stamped by what it is made with - an agent's call as the agent
-    /// admits it, with what its tool declares; a person's by the command they make it with
-    /// (`/workspace run`).
+    /// A call of `function_name` with `arguments`, under `id` if it has one, invoked by its model:
+    /// shown and presented as by default until it is stamped by what it is made with - an agent's
+    /// call as the agent admits it, with what its tool declares; a person's by the command they
+    /// make it with (`/workspace run`).
     pub fn new(id: Option<String>, function_name: impl Into<String>, arguments: Value) -> Self {
         Self {
             id,
@@ -51,6 +57,7 @@ impl ToolCall {
             visibility: ToolVisibility::default(),
             presentation: ToolPresentation::default(),
             description: None,
+            invoker: Invoker::Model,
         }
     }
 

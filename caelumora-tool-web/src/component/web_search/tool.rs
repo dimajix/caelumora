@@ -6,22 +6,21 @@
 use super::{tavily, Found, Provider, SearchError, WEB_SEARCH_KIND};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{described, Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::operation_name::OperationName;
 use reqwest::Client as HttpClient;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::json;
 
 /// The one tool of the component.
 const SEARCH_WEB: &str = "search_web";
@@ -132,11 +131,10 @@ impl Operation for SearchWebTool {
 impl Tool for SearchWebTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Search { query, max_results } = arguments(params)?;
+        let Search { query, max_results } = arguments(self.description(), invocation.arguments)?;
         if query.trim().is_empty() {
             return Err(ToolError::InvalidParameter("the query is empty".to_string()));
         }
@@ -173,6 +171,7 @@ mod tests {
     use caelumora_security::secret::{SecretBackend, SecretManager};
     use caelumora_security::{AllowAllPolicy, SecurityContext};
     use reqwest::Client as HttpClient;
+    use serde_json::Value;
     use std::sync::{Arc, Mutex};
     use tokio::net::TcpListener;
 
@@ -328,13 +327,13 @@ mod tests {
             json!({ "query": "tokio", "max_results": MAX_RESULTS + 1 }),
             json!({ "query": " " }),
         ] {
-            let refused = component.execute(&params, None, &turn.view()).await;
+            let refused = component.execute(&Invocation::by_model(&params), &turn.view()).await;
             assert!(matches!(refused, Err(ToolError::InvalidParameter(_))), "{refused:?}");
         }
         assert!(asked.lock().unwrap().is_empty(), "nothing asked");
         // The key is resolved of the secrets of whoever acts in the turn: here, there are none.
         let params = json!({ "query": "tokio" });
-        let unresolved = component.execute(&params, None, &turn.view()).await;
+        let unresolved = component.execute(&Invocation::by_model(&params), &turn.view()).await;
         assert!(
             matches!(&unresolved, Err(ToolError::ExecutionFailed(m)) if m.contains("TAVILY_KEY")),
             "{unresolved:?}"

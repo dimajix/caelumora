@@ -91,7 +91,7 @@ impl ToolProviders {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tool::{FixedTools, ToolOutput, ToolResult};
+    use crate::tool::{FixedTools, Invocation, ToolOutput, ToolResult};
     use crate::turn::{Turn, TurnUnderWay};
     use async_trait::async_trait;
     use caelumora_api::operation::Operation;
@@ -127,8 +127,7 @@ mod tests {
     impl Tool for Answering {
         async fn execute(
             &self,
-            _params: &Value,
-            _answers: Option<&GivenAnswers>,
+            _invocation: &Invocation<'_>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(json!({"result": "ok"}).into())
@@ -166,7 +165,8 @@ mod tests {
         let context = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
 
         let tool = providers.find("test_tool").expect("found");
-        let output = tool.execute(&json!({}), None, &context.view()).await.unwrap();
+        let output =
+            tool.execute(&Invocation::by_model(&json!({})), &context.view()).await.unwrap();
         assert_eq!(output.value, json!({"result": "ok"}));
         assert!(providers.find("does_not_exist").is_none());
     }
@@ -185,11 +185,11 @@ mod tests {
     impl Tool for Asking {
         async fn execute(
             &self,
-            _params: &Value,
-            answers: Option<&GivenAnswers>,
+            invocation: &Invocation<'_>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
-            Ok(json!({"answered_by": answers.map(|a| a.answered_by_name.clone())}).into())
+            Ok(json!({"answered_by": invocation.answers.map(|a| a.answered_by_name.clone())})
+                .into())
         }
         fn questions(&self, _params: &Value) -> ToolResult<Option<Questions>> {
             Ok(Some(Questions {
@@ -228,8 +228,13 @@ mod tests {
         let mut agent_channel_state = agent_state();
         let context = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let answers = GivenAnswers::declined(questions, ActorId::None, "alice".to_string());
-        let output =
-            asking_tool.execute(&json!({}), Some(&answers), &context.view()).await.unwrap();
+        let output = asking_tool
+            .execute(
+                &Invocation { answers: Some(&answers), ..Invocation::by_model(&json!({})) },
+                &context.view(),
+            )
+            .await
+            .unwrap();
         assert_eq!(output.value, json!({"answered_by": "alice"}));
     }
 

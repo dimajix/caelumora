@@ -5,8 +5,8 @@ use crate::command::{
 };
 use crate::procedure::participant::LetGo;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, CommandResult};
-use caelumora_api::operation::Operation;
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;

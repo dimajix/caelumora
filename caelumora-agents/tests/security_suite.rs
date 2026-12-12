@@ -32,7 +32,7 @@ use caelumora_agents::testing::{
 };
 use caelumora_agents::tool::echo::ECHO_KIND;
 use caelumora_agents::tool::sleep::SLEEP_KIND;
-use caelumora_agents::tool::{FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
+use caelumora_agents::tool::{FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::{CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
@@ -65,7 +65,7 @@ use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::query::Query;
-use caelumora_domain::question::{Addressee, GivenAnswers, Questions};
+use caelumora_domain::question::{Addressee, Questions};
 use caelumora_domain::remote::{RemoteAuthConfig, RemoteEndpoint};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
@@ -783,12 +783,7 @@ impl Operation for Keeping {
 
 #[async_trait]
 impl Tool for Keeping {
-    async fn execute(
-        &self,
-        _: &Value,
-        _: Option<&GivenAnswers>,
-        _: &Turn<'_>,
-    ) -> ToolResult<ToolOutput> {
+    async fn execute(&self, _invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
     }
 }
@@ -1539,13 +1534,8 @@ impl Operation for Asking {
 
 #[async_trait]
 impl Tool for Asking {
-    async fn execute(
-        &self,
-        _: &Value,
-        answers: Option<&GivenAnswers>,
-        _: &Turn<'_>,
-    ) -> ToolResult<ToolOutput> {
-        Ok(serde_json::json!({ "answered": answers.is_some() }).into())
+    async fn execute(&self, invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
+        Ok(serde_json::json!({ "answered": invocation.answers.is_some() }).into())
     }
     fn questions(&self, _: &Value) -> ToolResult<Option<Questions>> {
         use caelumora_domain::question::{Question, Questions};
@@ -1888,12 +1878,7 @@ impl Operation for Commands {
 
 #[async_trait]
 impl Tool for Commands {
-    async fn execute(
-        &self,
-        _: &Value,
-        _: Option<&GivenAnswers>,
-        _: &Turn<'_>,
-    ) -> ToolResult<ToolOutput> {
+    async fn execute(&self, _invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
     }
 }
@@ -2351,12 +2336,7 @@ impl Operation for Outward {
 
 #[async_trait]
 impl Tool for Outward {
-    async fn execute(
-        &self,
-        _: &Value,
-        _: Option<&GivenAnswers>,
-        _: &Turn<'_>,
-    ) -> ToolResult<ToolOutput> {
+    async fn execute(&self, _invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
         panic!("a withheld tool is never run")
     }
 }

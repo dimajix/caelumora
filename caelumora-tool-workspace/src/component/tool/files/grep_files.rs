@@ -6,15 +6,14 @@ use super::super::tool;
 use super::GREP_FILES;
 use super::{of_file, path, reading_files, text, READ_LIMIT};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
@@ -157,12 +156,12 @@ impl Tool for GrepFilesTool {
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
-        let Grep { pattern, path: at, max_matches } = arguments(params)?;
+        let Grep { pattern, path: at, max_matches } =
+            arguments(self.description(), invocation.arguments)?;
         if pattern.chars().count() > MAX_PATTERN_CHARS {
             return Err(ToolError::InvalidParameter(format!(
                 "the pattern is longer than {MAX_PATTERN_CHARS} characters"
@@ -186,7 +185,7 @@ impl Tool for GrepFilesTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Grep { pattern, path, .. } = arguments(params)?;
+        let Grep { pattern, path, .. } = arguments(self.description(), params)?;
         Ok(Some(format!("Search the workspace's '{}' for:\n{pattern}", path.unwrap_or_default())))
     }
 }

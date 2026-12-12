@@ -21,16 +21,15 @@ use crate::extension::{SkillError, SkillReader, SkillWriter};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::{
-    arguments, described, tool_text, ApprovalMode, FixedTools, Tool, ToolError, ToolOutput,
+    described, tool_text, ApprovalMode, FixedTools, Invocation, Tool, ToolError, ToolOutput,
     ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::PromptError;
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::tool::ToolPresentation;
@@ -160,13 +159,13 @@ struct Update {
 }
 
 impl Update {
-    /// The change `params` ask for.
+    /// The change the arguments `args` of a call of `tool` ask for.
     ///
     /// # Errors
     /// `InvalidParameter` for arguments that do not fit, or that change nothing - neither the
     /// description nor the steps.
-    fn of(params: &Value) -> ToolResult<Self> {
-        let update: Self = arguments(params)?;
+    fn of(tool: &OperationDescription, args: &Value) -> ToolResult<Self> {
+        let update: Self = arguments(tool, args)?;
         if update.description.is_none() && update.body.is_none() {
             return Err(ToolError::InvalidParameter(
                 "give a new description, new steps, or both".to_string(),
@@ -251,8 +250,7 @@ impl Operation for ListSkillsTool {
 impl Tool for ListSkillsTool {
     async fn execute(
         &self,
-        _params: &Value,
-        _answers: Option<&GivenAnswers>,
+        _invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let skills = tool_reader(turn).await?.usable_skills().await?;
@@ -282,15 +280,14 @@ impl Operation for LoadSkillTool {
 impl Tool for LoadSkillTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Load {
             name: String,
         }
-        let Load { name } = arguments(params)?;
+        let Load { name } = arguments(self.description(), invocation.arguments)?;
         let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;
         // Its text is given after the step's results, as a skill a user loads is (issue
         // 389): the transcript holds every skill as what it is, for a compaction to give it
@@ -333,11 +330,11 @@ impl Operation for CreateSkillTool {
 impl Tool for CreateSkillTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Create { name, description, body, scope } = arguments(params)?;
+        let Create { name, description, body, scope } =
+            arguments(self.description(), invocation.arguments)?;
         let skills = tool_writer(turn).await?;
         let scope = match SkillScope::of(&scope)? {
             SkillScope::Session => {
@@ -359,7 +356,7 @@ impl Tool for CreateSkillTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Create { name, description, body, scope } = arguments(params)?;
+        let Create { name, description, body, scope } = arguments(self.description(), params)?;
         let scope = SkillScope::of(&scope)?;
         Ok(Some(format!("Write the skill \"{name}\" ({}): {description}\n\n{body}", scope.told())))
     }
@@ -381,11 +378,11 @@ impl Operation for UpdateSkillTool {
 impl Tool for UpdateSkillTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Update { name, description, body } = Update::of(params)?;
+        let Update { name, description, body } =
+            Update::of(self.description(), invocation.arguments)?;
         let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;
         let skills = tool_writer(turn).await?;
         // What the turn saw goes into the skill: raised to it first,
@@ -409,7 +406,7 @@ impl Tool for UpdateSkillTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Update { name, description, body } = Update::of(params)?;
+        let Update { name, description, body } = Update::of(self.description(), params)?;
         let mut text = format!("Change the skill \"{name}\"");
         if let Some(description) = description {
             text.push_str(&format!(" - what it is for, from now on: {description}"));

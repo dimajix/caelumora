@@ -364,3 +364,13 @@ sends a command today, so nothing differs yet.
   with the invoker's agreement become the policy of calls (`CallPolicy`), `owners_only` goes;
   external agents follow in a commit of their own. 642's open question (To decide in step 2):
   yes, invoking is decided by taking part in the channel, asked as the acting participant.
+- **2026-12-12** — Step 2, commit 1, a refactoring: a call is given one `Invocation` - its
+  arguments, the answers to its questions, who invoked it (`Invoker`: the model, a person, the
+  agent itself; `caelumora_domain::operation`) -, `Tool::execute(&Invocation, &Turn)`, and the
+  call keeps who invoked it (`ToolCall::invoker`, its model unless named, which every call still
+  is). The two ways of reading arguments are one, `caelumora_api::operation::arguments(operation,
+  args)`, which fails with an `ArgumentsError` naming the operation, told as a tool's
+  (`ToolError::InvalidParameter`) or a command's (`CommandError::InvalidArguments`); the shared
+  arguments of tools (`id_argument`, `classification_argument`, `text_argument`) take the tool's
+  description as every reading does. No behaviour changes, no stored data breaks: the new field is
+  left out where it is the model.

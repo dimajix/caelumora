@@ -197,6 +197,7 @@ mod tests {
     use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing as agent_testing;
     use caelumora_agents::testing::workspace_turn;
+    use caelumora_agents::tool::Invocation;
     use caelumora_api::workspace::shell::RUN_COMMAND;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::scope::Scope;
@@ -236,11 +237,10 @@ mod tests {
         let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
 
         let (read, asked) = world
-            .asked(agent_testing::tool_named(&tool, READ_FILE).execute(
-                &json!({ "path": "notes/a.md" }),
-                None,
-                &turn.view(),
-            ))
+            .asked(
+                agent_testing::tool_named(&tool, READ_FILE)
+                    .execute(&Invocation::by_model(&json!({ "path": "notes/a.md" })), &turn.view()),
+            )
             .await;
         let asked = asked.lines();
         read.expect("read");
@@ -292,8 +292,9 @@ mod tests {
             (RUN_COMMAND, json!({ "command": "touch here" })),
             (WRITE_FILE, json!({ "path": "here", "content": "x" })),
         ] {
-            let refused =
-                agent_testing::tool_named(&tool, name).execute(&params, None, &turn.view()).await;
+            let refused = agent_testing::tool_named(&tool, name)
+                .execute(&Invocation::by_model(&params), &turn.view())
+                .await;
             assert!(
                 matches!(
                     &refused,

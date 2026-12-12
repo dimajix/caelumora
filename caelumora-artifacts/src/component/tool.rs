@@ -16,15 +16,14 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    arguments, described, workspace_reader, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+    described, workspace_reader, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::tool::ToolPresentation;
@@ -133,7 +132,7 @@ impl Tool for PublishArtifactTool {
     /// What the call does, as an approver reads it and its channel shows it: which file is
     /// published as what.
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Publish { path, name, .. } = arguments(params)?;
+        let Publish { path, name, .. } = arguments(self.description(), params)?;
         Ok(Some(match name {
             Some(name) => format!("Publish '{path}' in the workspace as the artifact '{name}'"),
             None => format!("Publish '{path}' in the workspace as an artifact"),
@@ -142,11 +141,11 @@ impl Tool for PublishArtifactTool {
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Publish { path, name, description } = arguments(params)?;
+        let Publish { path, name, description } =
+            arguments(self.description(), invocation.arguments)?;
         let at = WorkspacePath::parse(&path)?;
         let name = match name.as_deref().map(str::trim) {
             Some(name) if !name.is_empty() => name.to_string(),

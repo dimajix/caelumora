@@ -6,14 +6,13 @@ use super::super::{changing, of_workspace};
 use super::DELETE_FILE;
 use super::{changing_alike, path, writing_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
 use serde::Deserialize;
@@ -66,12 +65,11 @@ impl Tool for DeleteFileTool {
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
-        let at = path(&arguments::<Delete>(params)?.path)?;
+        let at = path(&arguments::<Delete>(self.description(), invocation.arguments)?.path)?;
         files.delete(&at).await.map_err(|e| match e {
             StorageError::InvalidPath(_) if at.is_root() => {
                 ToolError::InvalidParameter("the workspace itself cannot be deleted".to_string())
@@ -83,7 +81,10 @@ impl Tool for DeleteFileTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        Ok(Some(format!("Delete '{}' from the workspace", arguments::<Delete>(params)?.path)))
+        Ok(Some(format!(
+            "Delete '{}' from the workspace",
+            arguments::<Delete>(self.description(), params)?.path
+        )))
     }
 
     fn matcher(&self, params: &Value) -> ToolMatcher {

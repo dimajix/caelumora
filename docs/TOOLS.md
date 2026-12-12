@@ -10,9 +10,12 @@ person, is in [APPROVALS.md](APPROVALS.md); how components are built in
 
 Every tool is an object of its own, a `Tool` (issue 584): an operation a model invokes, which holds
 its description (`Operation`, see [below](#one-description-of-an-operation)), carries out a call
-(`execute`), and says what a call does in words for a person (`describe`), which calls
-are like a given one (`matcher`, for a rule derived from it), what a call asks a person before it
-runs (`questions`), and what a call reads and writes (`accesses`). A component gives an agent tools
+(`execute`) - given what it is invoked with (`Invocation`): its arguments, which every operation
+reads as the struct that names its parameters (`caelumora_api::operation::arguments`), the answers
+to its questions, and who invoked it (`Invoker`, kept on the call as `ToolCall::invoker`; its model
+so far) -, and says what a call does in words for a person (`describe`), which calls are like a
+given one (`matcher`, for a rule derived from it), what a call asks a person before it runs
+(`questions`), and what a call reads and writes (`accesses`). A component gives an agent tools
 through the facet `ToolProvider`, which hands out its tools as objects and answers for them as a
 set: what they are for, which of them it offers in a turn and why it offers none (`offered`, in
 general terms, never with the error), and where their arguments go (`destination`). A provider that
@@ -22,9 +25,9 @@ server - is a `DiscoveredTools` over its `ToolSource`, which plugs in how they a
 made, while the set keeps them for a time and decides what is offered when discovering fails ([MCP
 servers](#mcp-servers)); one whose offer depends on its tools holds each with what it is offered by,
 never choosing among them by their names. A parameter written in a language - a bash command line,
-`ValueSchema::shell` - says so; the model is not told of it, but the default `matcher` derives
-from it a rule on the words a command begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)).
-A tool that knows more of what makes two calls alike says better than the default.
+`ValueSchema::shell` - says so; the model is not told of it, but the default `matcher` derives from
+it a rule on the words a command begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)). A
+tool that knows more of what makes two calls alike says better than the default.
 
 **A call reads its turn, and changes nothing of it** (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it

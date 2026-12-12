@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use caelumora_agents::tool::NOTE_PRESENTATION;
 use caelumora_agents::tool::{
     classification_argument, described, id_argument, reclassify_parameters, text_argument,
-    tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolResult,
+    tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolResult,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::operation::Operation;
@@ -21,10 +21,8 @@ use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{Access, Accesses, ToolVisibility};
 use caelumora_domain::value::operation_name::OperationName;
-use serde_json::Value;
 use std::sync::Arc;
 
 /// The tools of the component, their texts from `prompts`.
@@ -124,11 +122,12 @@ impl Operation for RememberTool {
 impl Tool for RememberTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let (id, change) = TurnMemory::remember(turn, text_argument(params)?).await?;
+        let (id, change) =
+            TurnMemory::remember(turn, text_argument(self.description(), invocation.arguments)?)
+                .await?;
         ToolOutput::of_turn(serde_json::json!({ "status": "remembered", "id": id.0 }), turn)
             .stage(&change)
     }
@@ -151,12 +150,11 @@ impl Operation for UpdateMemoryTool {
 impl Tool for UpdateMemoryTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let id: MemoryId = id_argument(params)?;
-        let text = text_argument(params)?;
+        let id: MemoryId = id_argument(self.description(), invocation.arguments)?;
+        let text = text_argument(self.description(), invocation.arguments)?;
         let Some(change) = TurnMemory::update(turn, id, text).await? else {
             return Err(ToolError::InvalidParameter(format!(
                 "you remember nothing numbered {id} here"
@@ -183,11 +181,10 @@ impl Operation for ForgetTool {
 impl Tool for ForgetTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let id: MemoryId = id_argument(params)?;
+        let id: MemoryId = id_argument(self.description(), invocation.arguments)?;
         let Some(change) = TurnMemory::forget(turn, id).await? else {
             return Err(ToolError::InvalidParameter(format!(
                 "you remember nothing numbered {id} here"
@@ -215,12 +212,11 @@ impl Operation for ReclassifyMemoryTool {
 impl Tool for ReclassifyMemoryTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let id: MemoryId = id_argument(params)?;
-        let classification = classification_argument(params)?;
+        let id: MemoryId = id_argument(self.description(), invocation.arguments)?;
+        let classification = classification_argument(self.description(), invocation.arguments)?;
         let change = TurnMemory::reclassify(turn, id, classification.clone()).await?;
         ToolOutput::of_turn(
             serde_json::json!({ "status": "reclassified", "id": id.0, "classification": classification.to_string() }),
@@ -241,6 +237,7 @@ mod tests {
     use crate::PROMPTS;
     use caelumora_agents::testing::prompts_with;
     use caelumora_agents::tool::ToolProvider;
+    use serde_json::Value;
 
     #[test]
     fn every_entry_acted_on_is_shown_as_a_note_to_the_owner_alone() {

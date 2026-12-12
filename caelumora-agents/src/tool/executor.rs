@@ -5,7 +5,8 @@ use super::error::not_kept;
 use super::providers::ToolProviders;
 use super::result::{forbidden_result, unsuccessful_result, withheld_result};
 use super::{
-    successful_result, Interruption, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+    successful_result, Interruption, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
+    ToolResult,
 };
 use crate::situation::Situation;
 use crate::turn::{Turn, TurnChanges};
@@ -117,10 +118,11 @@ impl ToolExecutor {
             return unchanged(self.failed(call, unknown, turn));
         };
         let started_at = Utc::now();
+        let invocation = Invocation { arguments: &call.arguments, answers, invoker: call.invoker };
         // A tool that is done when it is interrupted has its result.
         let ran = tokio::select! {
             biased;
-            outcome = tool.execute(&call.arguments, answers, turn) => Ok(outcome),
+            outcome = tool.execute(&invocation, turn) => Ok(outcome),
             interruption = interrupted => Err(interruption),
         };
         let finished_at = Utc::now();
@@ -471,8 +473,7 @@ mod tests {
     impl Tool for Answering {
         async fn execute(
             &self,
-            _params: &Value,
-            _answers: Option<&GivenAnswers>,
+            _invocation: &Invocation<'_>,
             turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok((self.answer)(turn))
@@ -493,8 +494,7 @@ mod tests {
     impl Tool for Hanging {
         async fn execute(
             &self,
-            _params: &Value,
-            _answers: Option<&GivenAnswers>,
+            _invocation: &Invocation<'_>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             future::pending().await
@@ -515,8 +515,7 @@ mod tests {
     impl Tool for Describing {
         async fn execute(
             &self,
-            _params: &Value,
-            _answers: Option<&GivenAnswers>,
+            _invocation: &Invocation<'_>,
             _turn: &Turn<'_>,
         ) -> ToolResult<ToolOutput> {
             Ok(json!({ "done": true }).into())

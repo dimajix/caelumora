@@ -8,14 +8,14 @@ use crate::prompt::{
 };
 use crate::situation::Situation;
 use crate::tool::{
-    arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
+    described, tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::Steering;
 use caelumora_domain::operation::OperationDescription;
@@ -23,7 +23,6 @@ use caelumora_domain::operation::ValueSchema;
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::plan::{Plan, PlanId, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{Access, Accesses, ToolPresentation};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
@@ -131,11 +130,11 @@ struct CreatePlanStepArg {
     description: String,
 }
 
-/// The plan `args` describe. Arguments that do not describe one are the
-/// model's to correct - `InvalidParameter`, not a failure of the tool
-/// (issue 82) - and serde's message says what is wrong with them.
-fn parse_plan(args: &Value) -> ToolResult<Plan> {
-    let args: CreatePlanArgs = arguments(args)?;
+/// The plan the arguments `args` of a call of `tool` describe. Arguments that do not describe one
+/// are the model's to correct - `InvalidParameter`, not a failure of the tool (issue 82) - and
+/// serde's message says what is wrong with them.
+fn parse_plan(tool: &OperationDescription, args: &Value) -> ToolResult<Plan> {
+    let args: CreatePlanArgs = arguments(tool, args)?;
 
     Ok(Plan {
         id: PlanId::new(),
@@ -154,11 +153,10 @@ impl Operation for CreatePlanTool {
 impl Tool for CreatePlanTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let incoming = parse_plan(params)?;
+        let incoming = parse_plan(self.description(), invocation.arguments)?;
         // A plan larger than a plan may be is the model's to correct; the
         // plan in play stays as it was (issue 412).
         let planned = turn.planned_steps();
@@ -177,7 +175,7 @@ impl Tool for CreatePlanTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let plan = parse_plan(params)?;
+        let plan = parse_plan(self.description(), params)?;
         let steps = plan
             .steps
             .iter()
@@ -237,7 +235,7 @@ mod tests {
     /// A call of `create_plan` with `params` that succeeded, as a step holds it once it ran: asking
     /// the course to adopt its plan.
     fn succeeded(params: Value) -> ToolCallState {
-        let plan = parse_plan(&params).expect("a plan");
+        let plan = parse_plan(create_plan().description(), &params).expect("a plan");
         let call = ToolCall {
             id: Some("1".to_string()),
             arguments: params,
@@ -269,7 +267,10 @@ mod tests {
             ]
         });
 
-        let result = create_plan.execute(&params, None, &turn.view()).await.expect("accepted");
+        let result = create_plan
+            .execute(&Invocation::by_model(&params), &turn.view())
+            .await
+            .expect("accepted");
         assert_eq!(result.value["status"], "accepted");
         let Some(Steering::Plan(plan)) = result.steering else { panic!("asks for its plan") };
         assert_eq!(plan.steps.len(), 2, "the plan it was given");
@@ -290,7 +291,10 @@ mod tests {
         )
         .expect("it answers");
 
-        let result = create_plan.execute(&params, None, &turn.view()).await.expect("accepted");
+        let result = create_plan
+            .execute(&Invocation::by_model(&params), &turn.view())
+            .await
+            .expect("accepted");
         assert_eq!(result.value["status"], "steps_added", "an earlier call of its step planned");
     }
 
@@ -300,7 +304,7 @@ mod tests {
         let mut agent_channel_state = AgentChannelState::default();
         let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
 
-        let result = create_plan.execute(&json!({}), None, &turn.view()).await;
+        let result = create_plan.execute(&Invocation::by_model(&json!({})), &turn.view()).await;
         assert!(
             matches!(result, Err(ToolError::InvalidParameter(_))),
             "the model is asked to correct the call: {result:?}"
@@ -315,7 +319,9 @@ mod tests {
         let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         let steps = |n: usize| json!({ "summary": "work", "steps": (0..n).map(|i| json!({ "description": format!("step {i}") })).collect::<Vec<_>>() });
 
-        let result = create_plan.execute(&steps(Plan::MAX_STEPS + 1), None, &turn.view()).await;
+        let result = create_plan
+            .execute(&Invocation::by_model(&steps(Plan::MAX_STEPS + 1)), &turn.view())
+            .await;
         assert!(
             matches!(&result, Err(ToolError::InvalidParameter(m)) if m.contains("at most 20")),
             "the model is asked to correct the call: {result:?}"
@@ -328,13 +334,13 @@ mod tests {
             vec![earlier, ToolCallState::approved(make_tool_call("x"))],
         )
         .expect("it answers");
-        let result = create_plan.execute(&steps(2), None, &turn.view()).await;
+        let result = create_plan.execute(&Invocation::by_model(&steps(2)), &turn.view()).await;
         assert!(
             matches!(result, Err(ToolError::InvalidParameter(_))),
             "added, it would have one too many: {result:?}"
         );
         create_plan
-            .execute(&steps(1), None, &turn.view())
+            .execute(&Invocation::by_model(&steps(1)), &turn.view())
             .await
             .expect("the last step it may have");
     }
@@ -385,7 +391,8 @@ mod tests {
             ]
         });
 
-        let plan = parse_plan(&args).expect("valid create_plan arguments should parse");
+        let plan = parse_plan(create_plan().description(), &args)
+            .expect("valid create_plan arguments should parse");
         assert_eq!(plan.summary, "Investigate and fix the bug");
         assert_eq!(plan.steps.len(), 3);
         assert_eq!(plan.steps[0].description, "Reproduce the issue");
@@ -398,7 +405,7 @@ mod tests {
 
         assert!(
             matches!(
-                parse_plan(&args),
+                parse_plan(create_plan().description(), &args),
                 Err(ToolError::InvalidParameter(ref m)) if m.contains("steps")
             ),
             "serde names what is missing"

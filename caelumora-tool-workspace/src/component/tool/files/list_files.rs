@@ -6,13 +6,12 @@ use super::super::tool;
 use super::LIST_FILES;
 use super::{of_file, path, reading_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::workspace::files::FileEntry;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
 use serde::Deserialize;
@@ -78,12 +77,13 @@ impl Tool for ListFilesTool {
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
-        let at = path(&arguments::<At>(params)?.path.unwrap_or_default())?;
+        let at = path(
+            &arguments::<At>(self.description(), invocation.arguments)?.path.unwrap_or_default(),
+        )?;
         let entries = files.list(&at).await?;
         let listed: Vec<Value> = entries.iter().take(MAX_ENTRIES).map(entry).collect();
         let value = json!({ "path": at.to_string(), "entries": listed, "complete": entries.len() <= MAX_ENTRIES });
@@ -93,7 +93,7 @@ impl Tool for ListFilesTool {
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
         Ok(Some(format!(
             "List '{}' in the workspace",
-            arguments::<At>(params)?.path.unwrap_or_default()
+            arguments::<At>(self.description(), params)?.path.unwrap_or_default()
         )))
     }
 }

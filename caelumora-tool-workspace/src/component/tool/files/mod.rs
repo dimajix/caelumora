@@ -304,7 +304,7 @@ mod tests {
     use super::*;
     use crate::component::testing::component;
     use caelumora_agents::testing::{tool_named, workspace_turn};
-    use caelumora_agents::tool::ToolProvider;
+    use caelumora_agents::tool::{Invocation, ToolProvider};
     use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::digest;
@@ -337,8 +337,10 @@ mod tests {
             run(WRITE_FILE, json!({ "path": "docs/notes.txt", "content": "a side step\n" })),
         ];
         for (name, params) in calls {
-            let written =
-                tool_named(&tool, name).execute(&params, None, &turn.view()).await.unwrap();
+            let written = tool_named(&tool, name)
+                .execute(&Invocation::by_model(&params), &turn.view())
+                .await
+                .unwrap();
             assert_eq!(written.classification.as_ref(), Some(&world.workspace.classification));
             known.extend(written.knowledge);
         }
@@ -348,7 +350,7 @@ mod tests {
         );
 
         let listed = tool_named(&tool, LIST_FILES)
-            .execute(&json!({ "path": "docs" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "docs" })), &turn.view())
             .await
             .unwrap();
         known.extend(listed.knowledge);
@@ -363,8 +365,9 @@ mod tests {
 
         let read = tool_named(&tool, READ_FILE)
             .execute(
-                &json!({ "path": "docs/plan.md", "start_line": 2, "line_count": 1 }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "path": "docs/plan.md", "start_line": 2, "line_count": 1 }),
+                ),
                 &turn.view(),
             )
             .await
@@ -377,7 +380,7 @@ mod tests {
         );
 
         let found = tool_named(&tool, GREP_FILES)
-            .execute(&json!({ "pattern": "step$" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "pattern": "step$" })), &turn.view())
             .await
             .unwrap();
         known.extend(found.knowledge);
@@ -400,8 +403,9 @@ mod tests {
 
         let ambiguous = tool_named(&tool, REPLACE_IN_FILE)
             .execute(
-                &json!({ "path": "docs/plan.md", "old_text": "step", "new_text": "move" }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "path": "docs/plan.md", "old_text": "step", "new_text": "move" }),
+                ),
                 &turn.view(),
             )
             .await;
@@ -412,10 +416,10 @@ mod tests {
             ),
             "{ambiguous:?}"
         );
-        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&json!({ "path": "docs/plan.md", "old_text": "first step", "new_text": "first move" }), None, &turn.view()).await.unwrap();
+        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&Invocation::by_model(&json!({ "path": "docs/plan.md", "old_text": "first step", "new_text": "first move" })), &turn.view()).await.unwrap();
         assert_eq!(replaced.value["replacements"], 1);
         known.extend(replaced.knowledge);
-        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&json!({ "path": "docs/plan.md", "old_text": "step", "new_text": "stride", "replace_all": true }), None, &turn.view()).await.unwrap();
+        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&Invocation::by_model(&json!({ "path": "docs/plan.md", "old_text": "step", "new_text": "stride", "replace_all": true })), &turn.view()).await.unwrap();
         known.extend(replaced.knowledge);
         assert_eq!(
             fs::read_to_string(world.dir().join("docs/plan.md")).unwrap(),
@@ -423,15 +427,16 @@ mod tests {
         );
         let absent = tool_named(&tool, REPLACE_IN_FILE)
             .execute(
-                &json!({ "path": "docs/plan.md", "old_text": "nowhere", "new_text": "x" }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "path": "docs/plan.md", "old_text": "nowhere", "new_text": "x" }),
+                ),
                 &turn.view(),
             )
             .await;
         assert!(matches!(absent, Err(ToolError::InvalidParameter(_))));
 
         let not_empty = tool_named(&tool, DELETE_FILE)
-            .execute(&json!({ "path": "docs" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "docs" })), &turn.view())
             .await;
         assert!(
             matches!(
@@ -441,12 +446,12 @@ mod tests {
             "{not_empty:?}"
         );
         tool_named(&tool, DELETE_FILE)
-            .execute(&json!({ "path": "docs/notes.txt" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "docs/notes.txt" })), &turn.view())
             .await
             .unwrap();
         assert!(!world.dir().join("docs/notes.txt").exists());
         let outside = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "../secret" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "../secret" })), &turn.view())
             .await;
         assert!(matches!(outside, Err(ToolError::InvalidParameter(_))), "the model's to correct");
 
@@ -526,69 +531,74 @@ mod tests {
         let replace =
             |old: &str, new: &str| json!({ "path": "a.txt", "old_text": old, "new_text": new });
 
-        let written =
-            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "one"), None, &turn.view()).await;
+        let written = tool_named(&tool, WRITE_FILE)
+            .execute(&Invocation::by_model(&write("a.txt", "one")), &turn.view())
+            .await;
         kept(&mut turn, written.unwrap());
         fs::write(file("a.txt"), "two").unwrap();
         let refused = tool_named(&tool, WRITE_FILE)
-            .execute(&write("a.txt", "three"), None, &turn.view())
+            .execute(&Invocation::by_model(&write("a.txt", "three")), &turn.view())
             .await;
         assert!(changed(&refused), "changed since written: {refused:?}");
         let refused = tool_named(&tool, REPLACE_IN_FILE)
-            .execute(&replace("two", "four"), None, &turn.view())
+            .execute(&Invocation::by_model(&replace("two", "four")), &turn.view())
             .await;
         assert!(changed(&refused), "nor replaced in: {refused:?}");
         let searched = json!({ "pattern": "two", "path": "a.txt" });
-        let searched = tool_named(&tool, GREP_FILES).execute(&searched, None, &turn.view()).await;
+        let searched = tool_named(&tool, GREP_FILES)
+            .execute(&Invocation::by_model(&searched), &turn.view())
+            .await;
         kept(&mut turn, searched.unwrap());
         let refused = tool_named(&tool, WRITE_FILE)
-            .execute(&write("a.txt", "three"), None, &turn.view())
+            .execute(&Invocation::by_model(&write("a.txt", "three")), &turn.view())
             .await;
         assert!(changed(&refused), "a search is no reading: {refused:?}");
         assert_eq!(fs::read_to_string(file("a.txt")).unwrap(), "two", "as the other left it");
 
         let read = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "a.txt" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "a.txt" })), &turn.view())
             .await;
         kept(&mut turn, read.unwrap());
         let replaced = tool_named(&tool, REPLACE_IN_FILE)
-            .execute(&replace("two", "four"), None, &turn.view())
+            .execute(&Invocation::by_model(&replace("two", "four")), &turn.view())
             .await;
         kept(&mut turn, replaced.unwrap());
         let written = tool_named(&tool, WRITE_FILE)
-            .execute(&write("a.txt", "five"), None, &turn.view())
+            .execute(&Invocation::by_model(&write("a.txt", "five")), &turn.view())
             .await;
         assert!(written.is_ok(), "read again, and changed by itself since: {written:?}");
         kept(&mut turn, written.unwrap());
         assert_eq!(fs::read_to_string(file("a.txt")).unwrap(), "five");
 
         let deleted = tool_named(&tool, DELETE_FILE)
-            .execute(&json!({ "path": "a.txt" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "a.txt" })), &turn.view())
             .await;
         kept(&mut turn, deleted.unwrap());
         fs::write(file("a.txt"), "theirs").unwrap();
-        let refused =
-            tool_named(&tool, WRITE_FILE).execute(&write("a.txt", "six"), None, &turn.view()).await;
+        let refused = tool_named(&tool, WRITE_FILE)
+            .execute(&Invocation::by_model(&write("a.txt", "six")), &turn.view())
+            .await;
         assert!(changed(&refused), "made anew by another: {refused:?}");
         fs::remove_file(file("a.txt")).unwrap();
         let written = tool_named(&tool, WRITE_FILE)
-            .execute(&write("a.txt", "seven"), None, &turn.view())
+            .execute(&Invocation::by_model(&write("a.txt", "seven")), &turn.view())
             .await;
         assert!(written.is_ok(), "gone since: {written:?}");
 
         let moved = json!({ "from": "a.txt", "to": "b.txt" });
         kept(&mut turn, written.unwrap());
-        let moved = tool_named(&tool, MOVE_FILE).execute(&moved, None, &turn.view()).await;
+        let moved =
+            tool_named(&tool, MOVE_FILE).execute(&Invocation::by_model(&moved), &turn.view()).await;
         kept(&mut turn, moved.unwrap());
         fs::write(file("b.txt"), "theirs").unwrap();
         let refused = tool_named(&tool, WRITE_FILE)
-            .execute(&write("b.txt", "eight"), None, &turn.view())
+            .execute(&Invocation::by_model(&write("b.txt", "eight")), &turn.view())
             .await;
         assert!(changed(&refused), "known where it was moved to: {refused:?}");
 
         fs::write(file("c.txt"), "theirs").unwrap();
         let never = tool_named(&tool, WRITE_FILE)
-            .execute(&write("c.txt", "mine"), None, &turn.view())
+            .execute(&Invocation::by_model(&write("c.txt", "mine")), &turn.view())
             .await;
         assert!(never.is_ok(), "never known: written as now");
     }
@@ -603,7 +613,7 @@ mod tests {
         fs::write(world.dir().join("image.bin"), [0xff, 0xfe, 0x00, 0x81]).unwrap();
 
         let first = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "long.txt" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "long.txt" })), &turn.view())
             .await
             .unwrap()
             .value;
@@ -613,26 +623,32 @@ mod tests {
         );
         assert!(first["next"].as_str().unwrap().contains("start_line 2"), "{first}");
         let last = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "long.txt", "start_line": 3 }), None, &turn.view())
+            .execute(
+                &Invocation::by_model(&json!({ "path": "long.txt", "start_line": 3 })),
+                &turn.view(),
+            )
             .await
             .unwrap()
             .value;
         assert_eq!(last["content"], "line 3\n");
         assert!(last.get("next").is_none());
         let beyond = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "long.txt", "start_line": 9 }), None, &turn.view())
+            .execute(
+                &Invocation::by_model(&json!({ "path": "long.txt", "start_line": 9 })),
+                &turn.view(),
+            )
             .await;
         assert!(matches!(beyond, Err(ToolError::InvalidParameter(_))));
 
         let binary = tool_named(&tool, READ_FILE)
-            .execute(&json!({ "path": "image.bin" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "image.bin" })), &turn.view())
             .await;
         assert!(
             matches!(&binary, Err(ToolError::InvalidParameter(why)) if why.contains("no text")),
             "{binary:?}"
         );
         let searched = tool_named(&tool, GREP_FILES)
-            .execute(&json!({ "pattern": "line" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "pattern": "line" })), &turn.view())
             .await
             .unwrap()
             .value;
@@ -646,7 +662,7 @@ mod tests {
             "{searched}"
         );
         let bad = tool_named(&tool, GREP_FILES)
-            .execute(&json!({ "pattern": "(" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "pattern": "(" })), &turn.view())
             .await;
         assert!(matches!(bad, Err(ToolError::InvalidParameter(_))));
     }

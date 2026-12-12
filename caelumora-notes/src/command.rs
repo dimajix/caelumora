@@ -4,10 +4,10 @@
 
 use crate::view::AgentNotesBoard;
 use async_trait::async_trait;
-use caelumora_api::command::{arguments, CommandProvider, CommandResult};
+use caelumora_api::command::{CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;

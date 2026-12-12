@@ -246,12 +246,12 @@ kernel (`WorkRuntime::admit_tool_call`, issue 516), and decides the rest itself.
 
 ## Questions
 
-A tool may ask a person before its call runs (`Tool::questions`), and the answers are handed
-to its `execute`. They are no messages, and the model learns of them only what the tool puts into
-its result. The turn waits for them as for an approval. The built-in `ask_user` is the simplest such
-tool: the model writes the questions and names whom to ask by their handles, and the result is the
-answers. Its calls are presented as `questions`: frontends show the questions and, once answered,
-the record of the answers, nothing raw.
+A tool may ask a person before its call runs (`Tool::questions`), and the answers are handed to its
+`execute`, with the call's arguments (`Invocation`). They are no messages, and the model learns of
+them only what the tool puts into its result. The turn waits for them as for an approval. The
+built-in `ask_user` is the simplest such tool: the model writes the questions and names whom to ask
+by their handles, and the result is the answers. Its calls are presented as `questions`: frontends
+show the questions and, once answered, the record of the answers, nothing raw.
 
 1.  **Admission.** The executor asks the tool for the call's questions after `describe`, checks them
     (`Questions::check`) and puts them to the users of the channel: by handle, the agent's owner

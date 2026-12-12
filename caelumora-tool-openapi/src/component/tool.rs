@@ -18,14 +18,14 @@ use super::document::{self, ApiOperation, DocumentError, Offered, Place, BODY};
 use super::{Discovered, DocumentSource, OpenApiServer};
 use async_trait::async_trait;
 use caelumora_agents::tool::{
-    cut_to_preview, named_apart, Tool, ToolError, ToolOutput, ToolResult, ToolSource, Undiscovered,
+    cut_to_preview, named_apart, Invocation, Tool, ToolError, ToolOutput, ToolResult, ToolSource,
+    Undiscovered,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::error::describe_request_error;
 use caelumora_api::operation::Operation;
 use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::{SecretError, Secrets};
 use caelumora_domain::tool::ToolContent;
@@ -341,19 +341,19 @@ impl Operation for OpenApiTool {
 impl Tool for OpenApiTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let server = &self.server;
         let name = &self.description.tool_name();
         let secrets = turn.situation().secrets();
-        let url = url_of(&server.params.endpoint, &self.operation, params)?;
+        let url = url_of(&server.params.endpoint, &self.operation, invocation.arguments)?;
         let request = server
             .request(self.operation.method.clone(), url, &*secrets)
             .await
             .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
-        let body = params.get(BODY).filter(|body| self.operation.body && !body.is_null());
+        let body =
+            invocation.arguments.get(BODY).filter(|body| self.operation.body && !body.is_null());
         let request = match body {
             Some(body) => request.json(body),
             None => request,

@@ -1,8 +1,9 @@
-//! Tools (issues 52, 584): a tool (`Tool`), the facet that gives an agent tools (`ToolProvider`,
-//! `FixedTools`, and `DiscoveredTools` for tools discovered of a remote side) with which of their
-//! calls require approval (`ApprovalMode`), and what goes with them, a module each: what a call
-//! fails with (`error`), what a tool gives back (`output`), how it reads its arguments
-//! (`arguments`) and is described by the prompt catalogue (`described`), what the model is given
+//! Tools (issues 52, 584): a tool (`Tool`) and what a call of it is carried out with
+//! (`Invocation`), the facet that gives an agent tools (`ToolProvider`, `FixedTools`, and
+//! `DiscoveredTools` for tools discovered of a remote side) with which of their calls require
+//! approval (`ApprovalMode`), and what goes with them, a module each: what a call fails with
+//! (`error`), what a tool gives back (`output`), the arguments tools share (`arguments`), how a
+//! tool is described by the prompt catalogue (`described`), what the model is given
 //! as a call's result (`result`), and the `ToolExecutor` that runs an agent's tool calls with the
 //! tools of its providers and with the checks the kernel keeps to itself (`executor`, issues 127,
 //! 280). Beside them what tools share: the workspace a tool reads or writes (`workspace_reader`,
@@ -28,7 +29,7 @@ mod result;
 pub mod sleep;
 pub mod turn_end;
 
-pub use arguments::{arguments, classification_argument, id_argument, text_argument};
+pub use arguments::{classification_argument, id_argument, text_argument};
 pub use described::{described, reclassify_parameters, tool_text};
 pub use discovered::{named_apart, DiscoveredTools, ToolSource, Undiscovered};
 pub use error::{ToolError, ToolResult};
@@ -48,6 +49,7 @@ use caelumora_api::operation::Operation;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::{Accesses, ToolPresentation};
 use serde::Deserialize;
@@ -68,15 +70,12 @@ pub const NOTE_PRESENTATION: ToolPresentation = ToolPresentation::new("note");
 /// (`OperationDescription::tool_name`, `ToolProviders`), never matching it again.
 #[async_trait]
 pub trait Tool: Operation {
-    /// Carries a call out with `params` - with the `answers` to the questions it asked for the
-    /// call (`questions`), if it asked any -, reading its turn through `turn`: what it changes of
-    /// the turn comes with its output (issue 667).
-    async fn execute(
-        &self,
-        params: &Value,
-        answers: Option<&GivenAnswers>,
-        turn: &Turn<'_>,
-    ) -> ToolResult<ToolOutput>;
+    /// Carries the call `invocation` out - its arguments, read as the tool's parameters name them
+    /// (`caelumora_api::operation::arguments`), the answers to the questions it asked for the call
+    /// (`questions`), if it asked any, and who invoked it -, reading its turn through `turn`: what
+    /// it changes of the turn comes with its output (issue 667).
+    async fn execute(&self, invocation: &Invocation<'_>, turn: &Turn<'_>)
+        -> ToolResult<ToolOutput>;
 
     /// What a call with `params` asks a person before it runs (issue 165): the answers are handed
     /// to `execute`, and reach the model only as far as the tool puts them into its result. By
@@ -108,6 +107,16 @@ pub trait Tool: Operation {
     fn describe(&self, _params: &Value) -> ToolResult<Option<String>> {
         Ok(None)
     }
+}
+
+/// What a call of a tool is carried out with (issue 645): its arguments, the answers to the
+/// questions it asked, if it asked any (`Tool::questions`) - never stored, handed from the
+/// decision to the run -, and who invoked it (`ToolCall::invoker`).
+#[derive(Debug, Clone, Copy)]
+pub struct Invocation<'a> {
+    pub arguments: &'a Value,
+    pub answers: Option<&'a GivenAnswers>,
+    pub invoker: Invoker,
 }
 
 /// The facet of a component that gives an agent tools (issues 52, 584): the tools themselves, and

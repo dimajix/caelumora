@@ -2,7 +2,9 @@
 //! conversation - `stop`, `bye` and `silence`.
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
-use crate::tool::{described, tool_text, FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
+use crate::tool::{
+    described, tool_text, FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult,
+};
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
@@ -11,10 +13,8 @@ use caelumora_api::operation::Operation;
 use caelumora_domain::course::{Landing, Steering};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{Access, Accesses};
 use caelumora_domain::value::operation_name::OperationName;
-use serde_json::Value;
 use std::sync::Arc;
 use tracing::info;
 
@@ -52,8 +52,7 @@ impl Operation for TurnEndTool {
 impl Tool for TurnEndTool {
     async fn execute(
         &self,
-        _params: &Value,
-        _answers: Option<&GivenAnswers>,
+        _invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         // What the model is told, and what the log says the agent is made to do.
@@ -108,13 +107,14 @@ mod tests {
     use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use serde_json::json;
+    use serde_json::Value;
 
     /// What a turn-end tool `name` asks of the course, and what it tells the model.
     async fn ending(provider: &FixedTools, name: &str) -> (Option<Landing>, Value) {
         let mut agent_channel_state = AgentChannelState::default();
         let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         let output = testing::tool_named(provider, name)
-            .execute(&json!({}), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({})), &turn.view())
             .await
             .unwrap();
         assert!(turn.ending().is_none(), "the tool itself changes nothing of the turn");

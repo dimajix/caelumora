@@ -6,11 +6,10 @@
 //! agents' `AgentCommand`, the terminal's its `TerminalCommand`.
 
 use crate::component::{ComponentError, ComponentImpl, ComponentResult};
-use crate::operation::Operation;
+use crate::operation::{ArgumentsError, Operation};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::Refused;
 use caelumora_domain::value::operation_name::OperationName;
-use serde::Deserialize;
 use serde_json::Value;
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -60,25 +59,15 @@ pub fn read_arguments(command: &OperationDescription, line: &str) -> CommandResu
     })
 }
 
-/// The arguments `args` of `command` (`read_arguments`), read as `T` - as a tool reads its
-/// call's -, which may borrow its texts of them.
-///
-/// Beside the tools' (`caelumora_agents::tool::arguments`, issue 645), which fails as a tool call
-/// does (`ToolError`), reads owned values and takes missing arguments as none, since a model may
-/// give none: a command's are read by its parameters first, an object always there, and fail as a
-/// command does. Step 2 of issue 645 makes them one, with the error of an operation.
-///
-/// # Errors
-/// `CommandError::InvalidArguments` if they are not what `T` reads, which arguments read by the
-/// command's parameters always are.
-pub fn arguments<'a, T: Deserialize<'a>>(
-    command: &OperationDescription,
-    args: &'a Value,
-) -> CommandResult<T> {
-    T::deserialize(args).map_err(|e| CommandError::InvalidArguments {
-        command: command.name.to_string(),
-        reason: e.to_string(),
-    })
+/// A call of a command whose arguments are not what it reads (`crate::operation::arguments`),
+/// told as the command's: never where they were read by its parameters, as a command's are.
+impl From<ArgumentsError> for CommandError {
+    fn from(error: ArgumentsError) -> Self {
+        CommandError::InvalidArguments {
+            command: error.operation.to_string(),
+            reason: error.reason,
+        }
+    }
 }
 
 /// The facet of a component that contributes commands of the kind `C` (issue 583): `dyn
@@ -209,8 +198,10 @@ impl<C: ?Sized + Operation> CommandSet<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operation::arguments;
     use caelumora_domain::component::ComponentFailPolicy;
     use caelumora_domain::operation::{Parameter, Parameters};
+    use serde::Deserialize;
     use serde_json::json;
 
     /// A command of the tests, which does nothing but describe itself.
@@ -297,7 +288,10 @@ mod tests {
         struct Wanted {
             agent: Option<String>,
         }
-        let read = |line| arguments::<Wanted>(&wakeup, &read_arguments(&wakeup, line).unwrap());
+        let read = |line| {
+            let args = read_arguments(&wakeup, line).unwrap();
+            arguments::<Wanted>(&wakeup, &args).map_err(CommandError::from)
+        };
         assert_eq!(read("@bob").unwrap(), Wanted { agent: Some("@bob".to_string()) });
         assert_eq!(read("").unwrap(), Wanted { agent: None }, "read as a tool reads its call's");
     }

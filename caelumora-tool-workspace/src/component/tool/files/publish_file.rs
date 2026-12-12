@@ -7,12 +7,11 @@ use super::super::tool;
 use super::PUBLISH_FILE;
 use super::{digest, of_file, path, reading_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::Accesses;
 use caelumora_domain::tool::ToolPresentation;
 use serde::Deserialize;
@@ -83,12 +82,12 @@ impl Tool for PublishFileTool {
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
-        let Publish { path: at, name, description } = arguments(params)?;
+        let Publish { path: at, name, description } =
+            arguments(self.description(), invocation.arguments)?;
         let at = path(&at)?;
         let found = files.stat(&at).await?;
         if found.is_dir {
@@ -118,7 +117,7 @@ impl Tool for PublishFileTool {
     }
 
     fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Publish { path, name, .. } = arguments(params)?;
+        let Publish { path, name, .. } = arguments(self.description(), params)?;
         Ok(Some(match name {
             Some(name) => format!("Offer '{path}' in the workspace for download as '{name}'"),
             None => format!("Offer '{path}' in the workspace for download"),
@@ -149,7 +148,7 @@ mod tests {
         fs::create_dir_all(world.dir().join("out")).unwrap();
         fs::write(world.dir().join("out/report.csv"), "a,b\n1,2\n").unwrap();
 
-        let offered = tool_named(&tool, PUBLISH_FILE).execute(&json!({ "path": "out/report.csv", "name": " Report Q3.csv ", "description": "The figures" }), None, &turn.view()).await.unwrap();
+        let offered = tool_named(&tool, PUBLISH_FILE).execute(&Invocation::by_model(&json!({ "path": "out/report.csv", "name": " Report Q3.csv ", "description": "The figures" })), &turn.view()).await.unwrap();
         let read: Vec<_> = offered.knowledge.iter().map(|k| k.source.clone()).collect();
         let value = offered.value;
         assert_eq!(
@@ -167,7 +166,7 @@ mod tests {
         assert!(value["modified"].is_string(), "{value}");
         assert_eq!(offered.classification.as_ref(), Some(&world.workspace.classification));
         let plain = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out/report.csv" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "out/report.csv" })), &turn.view())
             .await
             .unwrap()
             .value;
@@ -175,7 +174,7 @@ mod tests {
         assert!(plain.get("description").is_none());
 
         let directory = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "out" })), &turn.view())
             .await;
         assert!(
             matches!(
@@ -185,11 +184,14 @@ mod tests {
             "{directory:?}"
         );
         let missing = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out/gone.csv" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "out/gone.csv" })), &turn.view())
             .await;
         assert!(matches!(missing, Err(ToolError::InvalidParameter(_))), "{missing:?}");
         let slashed = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out/report.csv", "name": "../x.csv" }), None, &turn.view())
+            .execute(
+                &Invocation::by_model(&json!({ "path": "out/report.csv", "name": "../x.csv" })),
+                &turn.view(),
+            )
             .await;
         assert!(matches!(slashed, Err(ToolError::InvalidParameter(_))), "{slashed:?}");
         assert!(world.dir().join("out/report.csv").is_file(), "nothing changed");
