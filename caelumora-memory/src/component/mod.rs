@@ -9,34 +9,30 @@
 //! hands the work through its `MemoryReader` (issue 131). Under the ownership policy that is the
 //! flow rule of issue 133 - the entry's channel's classification must flow into this one's - within
 //! the session, and beyond it only where the entry's session permits it, then and now (issue 134).
-//! Only those can be updated or forgotten here. Its tools are `ToolVisibility::HIDDEN`: like
-//! private notes, memory is the agent's own, seen by its owner in the context panel - and through
-//! its command `/memory @agent` (`command`), for the agent's owners alone, which shows what the
+//! Only those can be updated or forgotten here. Its tools are `CallVisibility::HIDDEN`: like
+//! private notes, memory is the agent's own, seen by its owner in the context panel - and by
+//! whoever invokes its operation `/memory @agent` (issue 645), a person's, which shows what the
 //! prompt part shows the model. Its entries are numbered differently from notes, on purpose: see
 //! `TurnMemory::remember`.
 
-mod command;
 mod tool;
 mod turn;
 
 use crate::extension::{MemoryReader, MemoryWriter};
 use crate::memory::{AgentMemory, Memory};
 use async_trait::async_trait;
-use caelumora_agents::command::AgentCommand;
 use caelumora_agents::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
     PromptProvider,
 };
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::ToolProvider;
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use command::MemoryCommand;
 use std::fmt;
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -47,6 +43,8 @@ pub const REMEMBER_TOOL_NAME: &str = "remember";
 pub const UPDATE_MEMORY_TOOL_NAME: &str = "update_memory";
 pub const FORGET_TOOL_NAME: &str = "forget";
 pub const RECLASSIFY_MEMORY_TOOL_NAME: &str = "reclassify_memory";
+/// The operation `/memory`, a person's (`tool::MemoryOperation`).
+pub const MEMORY_OPERATION_NAME: &str = "memory";
 
 /// The text of its prompt part in the prompt catalogue.
 const TEXT: &str = "memory.agent_memory";
@@ -87,28 +85,36 @@ impl PromptProvider for AgentMemoryComponent {
         if recalled.is_empty() {
             return Ok(Prompt::default());
         }
-        // Once for every channel the entries come from, so that knowledge
-        // from another session can be told (issue 134); the agent's own, so private.
-        let agent = ActorId::Agent(situation.agent_id());
-        let source = KnowledgeSource::kept_by::<AgentMemory>(agent, None, memory.digest());
-        let mut knowledge: Vec<KnowledgeRef> = Vec::new();
-        for entry in recalled {
-            if !knowledge.iter().any(|k| k.channel == entry.origin.channel) {
-                let from_there = recalled
-                    .iter()
-                    .filter(|m| m.origin.channel == entry.origin.channel)
-                    .map(|m| &m.classification);
-                knowledge.push(KnowledgeRef {
-                    channel: entry.origin.channel,
-                    session: entry.origin.session.id,
-                    source: source.clone(),
-                    classification: Classification::join_all(from_there),
-                    private: true,
-                });
-            }
-        }
+        let knowledge = knowledge_of(situation, &*memory);
         Ok(Prompt::of_knowledge(render(&self.prompts, recalled)?, knowledge))
     }
+}
+
+/// What the work in `situation` knows having been given what `memory` lets it recall: once for
+/// every channel the entries come from, so that knowledge from another session can be told (issue
+/// 134), classified as the join of the entries from there; the agent's own, so private. What the
+/// prompt part and `/memory` record of what they show.
+fn knowledge_of(situation: &Situation<'_>, memory: &dyn MemoryReader) -> Vec<KnowledgeRef> {
+    let recalled = memory.recalled();
+    let agent = ActorId::Agent(situation.agent_id());
+    let source = KnowledgeSource::kept_by::<AgentMemory>(agent, None, memory.digest());
+    let mut knowledge: Vec<KnowledgeRef> = Vec::new();
+    for entry in recalled {
+        if !knowledge.iter().any(|k| k.channel == entry.origin.channel) {
+            let from_there = recalled
+                .iter()
+                .filter(|m| m.origin.channel == entry.origin.channel)
+                .map(|m| &m.classification);
+            knowledge.push(KnowledgeRef {
+                channel: entry.origin.channel,
+                session: entry.origin.session.id,
+                source: source.clone(),
+                classification: Classification::join_all(from_there),
+                private: true,
+            });
+        }
+    }
+    knowledge
 }
 
 /// The prompt part of `prompts` for what the agent `recalled` here.
@@ -134,8 +140,7 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
                 .reads::<dyn MemoryReader>()
                 .writes::<dyn MemoryWriter>()
                 .provides::<dyn ToolProvider>()
-                .provides::<dyn PromptProvider>()
-                .provides::<dyn CommandProvider<dyn AgentCommand>>(),
+                .provides::<dyn PromptProvider>(),
         ),
         |descriptor, context| async move {
             let texts = texts_of(&context).await?;
@@ -145,8 +150,6 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
             facets.insert::<dyn ToolProvider>(Arc::new(tool::tools(&texts)?));
             facets
                 .insert::<dyn PromptProvider>(Arc::new(AgentMemoryComponent::new(position, texts)));
-            let memory: Vec<Arc<dyn AgentCommand>> = vec![Arc::new(MemoryCommand::new())];
-            facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(memory));
             Ok(facets)
         },
     )
@@ -166,7 +169,6 @@ mod tests {
     use caelumora_agents::tool::ToolError;
     use caelumora_agents::tool::{FixedTools, Tool};
     use caelumora_agents::turn::TurnUnderWay;
-    use caelumora_api::command::{CommandError, CommandResult};
     use caelumora_api::runtime::ActorRuntime;
     use caelumora_api::staging::CommitError;
     use caelumora_domain::actor::{ActorId, EventContext};
@@ -175,11 +177,11 @@ mod tests {
     use caelumora_domain::channel::testing::{bare_channel, main_channel};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::channel::{ChannelId, Participant};
-    use caelumora_domain::command::{CommandOutput, CommandVisibility};
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::confidentiality::{Compartment, Compartments, Place, Reading};
     use caelumora_domain::ledger::Change;
     use caelumora_domain::message::MessageId;
+    use caelumora_domain::operation::{CallVisibility, Invokers};
     use caelumora_domain::privacy::{PrivacyConfig, SessionPrivacy};
     use caelumora_domain::role::{RoleId, Roles};
     use caelumora_domain::session::testing::{bare_session, make_session};
@@ -198,6 +200,7 @@ mod tests {
     use caelumora_security::{Policies, SecurityContext};
     use caelumora_store::testing::{record_users, stored_agent};
     use caelumora_store::{EntityStore, EntityStores, Persistence};
+    use serde_json::Value;
     use std::collections::HashMap;
     use std::ops::Deref;
     use std::slice;
@@ -536,13 +539,14 @@ mod tests {
         assert!(sessions.remembered(agent).await.is_empty());
     }
 
-    /// What `/memory` answers in a turn of `agent` in channel `at`.
+    /// What `/memory` answers in a turn of `agent` in channel `at` that has seen nothing, and how
+    /// it classifies it.
     async fn shown(
         memory: &Remembering,
         sessions: &Sessions,
         agent: AgentId,
         at: At,
-    ) -> CommandResult<CommandOutput> {
+    ) -> (String, Option<Classification>) {
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &at);
         let mut turn = TurnUnderWay::of(
@@ -551,14 +555,17 @@ mod tests {
             Arc::new(AgentRuntime::in_test(memory.runtime_in(sessions, &at, agent))),
         )
         .expect("a turn was begun");
-        turn.carry_out(&MemoryCommand::new(), "").await
+        let output = turn.call(&*memory.tool(MEMORY_OPERATION_NAME), &Value::Null, None).await;
+        let output = output.expect("shown");
+        (output.value.as_str().expect("words").to_string(), output.classification)
     }
 
     /// `/memory` (issue 574) shows what the prompt part shows the model: what may be recalled
-    /// where it is carried out, each entry with its number, to the issuer alone - nothing where
-    /// nothing may be recalled.
+    /// where it is invoked, each entry with its number - nothing where nothing may be recalled. A
+    /// person's, seen by whoever invoked it alone, and classified as what it shows, above what its
+    /// turn had seen (issue 645).
     #[tokio::test]
-    async fn the_memory_command_shows_what_is_recalled_where_it_is_carried_out() {
+    async fn the_memory_operation_shows_what_is_recalled_where_it_is_invoked() {
         let mut sessions = Sessions::under(Default::default());
         let owner = sessions.user("owner").await;
         let agent = sessions.agent(owner).await;
@@ -573,18 +580,25 @@ mod tests {
         remember(&memory, &sessions, agent, team.clone(), "Kaya likes tea.").await;
         remember(&memory, &sessions, agent, team.clone(), "Bob likes coffee.").await;
 
-        let answer = shown(&memory, &sessions, agent, team).await.expect("shown");
-        assert_eq!(answer.visibility, CommandVisibility::Private, "to the issuer alone");
+        let operation = memory.tool(MEMORY_OPERATION_NAME);
+        let described = operation.description();
+        assert_eq!(described.invokers, Invokers::Person, "a person's");
+        assert_eq!(described.visibility, CallVisibility::HIDDEN, "seen by its invoker alone");
+        let (answer, classification) = shown(&memory, &sessions, agent, team).await;
         assert_eq!(
-            answer.text,
+            answer,
             "What agent recalls of its memory here:\n- #1 Kaya likes tea.\n- #2 Bob likes coffee.",
             "each entry with its number"
         );
-        let answer = shown(&memory, &sessions, agent, public).await.expect("shown");
+        assert_eq!(
+            classification,
+            Some(Classification::general(Confidentiality::Internal)),
+            "as its entries, though its turn had seen nothing"
+        );
+        let (answer, _) = shown(&memory, &sessions, agent, public).await;
         assert!(
-            answer.text.ends_with("recalls nothing of its memory here."),
-            "a public channel may not read an internal one: {}",
-            answer.text
+            answer.ends_with("recalls nothing of its memory here."),
+            "a public channel may not read an internal one: {answer}"
         );
     }
 
@@ -736,8 +750,8 @@ mod tests {
             memory.get_prompt(&turn.situation()).await.unwrap().text.is_empty(),
             "nor to recall from"
         );
-        let unread = turn.carry_out(&MemoryCommand::new(), "").await;
-        assert!(matches!(unread, Err(CommandError::Failed { .. })), "nor to show: {unread:?}");
+        let unread = turn.call(&*memory.tool(MEMORY_OPERATION_NAME), &Value::Null, None).await;
+        assert!(matches!(unread, Err(ToolError::ExecutionFailed(_))), "nor to show: {unread:?}");
     }
 
     /// Lets channels read each other until it is told to refuse, and records in whose name it is

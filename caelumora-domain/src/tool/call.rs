@@ -2,7 +2,6 @@
 //! `ToolResultStatus`) with what its tool gave its model (`ToolContent`), and where it stands while
 //! its turn runs (`ToolCallState`, `ToolCallStatus`).
 
-use super::{Accesses, ToolPresentation, ToolVisibility};
 use crate::actor::ActorEvent;
 use crate::approval::{Approval, ApprovalDecision};
 use crate::confidentiality::Classification;
@@ -10,6 +9,7 @@ use crate::content::ContentRef;
 use crate::context::KnowledgeRef;
 use crate::course::Steering;
 use crate::inquiry::InquiryId;
+use crate::operation::{Accesses, CallPresentation, CallVisibility, Invoker};
 use crate::question::{GivenAnswers, Questions};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -24,10 +24,10 @@ pub struct ToolCall {
     pub arguments: Value,
     /// The labels of the tool at the time of the call, stamped by the agent:
     /// what applied then counts, even if the tool changes later.
-    #[serde(default, skip_serializing_if = "ToolVisibility::is_shown")]
-    pub visibility: ToolVisibility,
-    #[serde(default, skip_serializing_if = "ToolPresentation::is_default")]
-    pub presentation: ToolPresentation,
+    #[serde(default, skip_serializing_if = "CallVisibility::is_shown")]
+    pub visibility: CallVisibility,
+    #[serde(default, skip_serializing_if = "CallPresentation::is_default")]
+    pub presentation: CallPresentation,
     /// What its tool says the call does, in words for a person - put to whoever decides on it,
     /// and shown with it -, stamped by the agent as it admits the call (issue 586), and on a
     /// person's call by the command they make it with (`run_description` of `/workspace run`,
@@ -36,21 +36,28 @@ pub struct ToolCall {
     /// (`withhold_arguments`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Who invoked it (issue 645): its agent's model unless named - a person who had the agent
+    /// call one of its operations, or who made a call of their own (`/workspace run`), as the
+    /// kernel marks it (`UserActor::send_call`). A model is given a call it did not make in words
+    /// (`calls_in_words`).
+    #[serde(default, skip_serializing_if = "Invoker::is_model")]
+    pub invoker: Invoker,
 }
 
 impl ToolCall {
-    /// A call of `function_name` with `arguments`, under `id` if it has one: shown and presented
-    /// as by default until it is stamped by what it is made with - an agent's call as the agent
-    /// admits it, with what its tool declares; a person's by the command they make it with
-    /// (`/workspace run`).
+    /// A call of `function_name` with `arguments`, under `id` if it has one, invoked by its model:
+    /// shown and presented as by default until it is stamped by what it is made with - an agent's
+    /// call as the agent admits it, with what its tool declares; a person's by the command they
+    /// make it with (`/workspace run`).
     pub fn new(id: Option<String>, function_name: impl Into<String>, arguments: Value) -> Self {
         Self {
             id,
             function_name: function_name.into(),
             arguments,
-            visibility: ToolVisibility::default(),
-            presentation: ToolPresentation::default(),
+            visibility: CallVisibility::default(),
+            presentation: CallPresentation::default(),
             description: None,
+            invoker: Invoker::Model,
         }
     }
 
@@ -131,11 +138,15 @@ pub struct ToolCallResult {
     pub status: ToolResultStatus,
     /// Who sees it: the call's flags; `content` is empty where it was
     /// published without its result.
-    #[serde(default, skip_serializing_if = "ToolVisibility::is_shown")]
-    pub visibility: ToolVisibility,
+    #[serde(default, skip_serializing_if = "CallVisibility::is_shown")]
+    pub visibility: CallVisibility,
     /// How the result is presented (issue 586): its call's, stamped by `of` as `visibility` is.
-    #[serde(default, skip_serializing_if = "ToolPresentation::is_default")]
-    pub presentation: ToolPresentation,
+    #[serde(default, skip_serializing_if = "CallPresentation::is_default")]
+    pub presentation: CallPresentation,
+    /// Who invoked its call (issue 645): its call's, stamped by `of` as `visibility` is, so that a
+    /// result is told a model as its call is where they are kept apart (`calls_in_words`).
+    #[serde(default, skip_serializing_if = "Invoker::is_model")]
+    pub invoker: Invoker,
     /// How sensitive `content` is and for whom (issue 133): as the tool
     /// classified its result, else as the tool is configured, else as the
     /// channel. Never above the channel: what may not flow into it is
@@ -205,6 +216,7 @@ impl ToolCallResult {
             status,
             visibility: call.visibility,
             presentation: call.presentation,
+            invoker: call.invoker,
             classification,
             started_at: None,
             finished_at: None,
@@ -325,6 +337,12 @@ impl ToolCallState {
         Self { tool_call, status, decisions: Vec::new(), accesses: Accesses::Unknown }
     }
 
+    /// It, approved by `agreement` before anyone was asked: the person who invoked it answers for
+    /// its agent, and agreed by invoking it (issue 645) - kept as who decided its approval is.
+    pub fn agreed_to(self, agreement: ApprovalDecision) -> Self {
+        Self { decisions: vec![agreement], ..self }
+    }
+
     /// It, reading and writing what `accesses` names (issue 667).
     pub fn touching(self, accesses: Accesses) -> Self {
         Self { accesses, ..self }
@@ -418,6 +436,44 @@ mod tests {
         assert!(serde_json::to_string(&denied).unwrap().contains("\"status\":\"denied\""));
     }
 
+    /// A call agreed to by the person who invoked it (issue 645) keeps them as who approved it,
+    /// into its result as it ends.
+    #[test]
+    fn a_call_agreed_to_keeps_who_agreed_into_its_result() {
+        use crate::actor::ActorId;
+        use crate::user::UserId;
+        let call = make_tool_call("echo");
+        let alice = ActorId::User(UserId::new());
+        let agreement = ApprovalDecision {
+            by: alice,
+            name: "alice".to_string(),
+            by_rule: None,
+            at: Utc::now(),
+        };
+        let mut state = ToolCallState::approved(call.clone()).agreed_to(agreement.clone());
+        let result =
+            ToolCallResult::of(&call, Default::default(), String::new(), Default::default());
+        state.finish(result);
+        let ToolCallStatus::Finished(result) = state.status() else { panic!("it ended") };
+        assert_eq!(result.decisions, vec![agreement], "she approved it");
+    }
+
+    /// A call its model invoked is written without its invoker, and one stored without it is read
+    /// back as its model's; one a person invoked keeps who.
+    #[test]
+    fn a_call_is_its_models_unless_it_names_its_invoker() {
+        use crate::user::UserId;
+        let call = make_tool_call("echo");
+        let written = serde_json::to_value(&call).unwrap();
+        assert!(written.get("invoker").is_none(), "the model is not written: {written}");
+        let read: ToolCall = serde_json::from_value(written).unwrap();
+        assert_eq!(read.invoker, Invoker::Model);
+        let alice = UserId::new();
+        let asked = ToolCall { invoker: Invoker::Person(alice), ..call };
+        let read: ToolCall = serde_json::from_value(serde_json::to_value(&asked).unwrap()).unwrap();
+        assert_eq!(read.invoker, Invoker::Person(alice));
+    }
+
     #[test]
     fn a_call_state_is_read_back_as_written() {
         let call = ToolCall {
@@ -501,13 +557,13 @@ mod tests {
         let ended = |call: &ToolCall| {
             ToolCallResult::of(call, ToolResultStatus::Ok, "{}".to_string(), Default::default())
         };
-        let shell = ToolPresentation::new("shell");
+        let shell = CallPresentation::new("shell");
         let result = ended(&ToolCall { presentation: shell, ..make_tool_call("run_command") });
         assert_eq!(result.presentation, shell);
         assert_eq!(serde_json::to_value(&result).unwrap()["presentation"], "shell");
         let plain = serde_json::to_value(ended(&make_tool_call("look"))).unwrap();
         assert!(plain.get("presentation").is_none(), "`default` is not written");
         let read: ToolCallResult = serde_json::from_value(plain).unwrap();
-        assert_eq!(read.presentation, ToolPresentation::DEFAULT);
+        assert_eq!(read.presentation, CallPresentation::DEFAULT);
     }
 }

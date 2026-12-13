@@ -3,11 +3,11 @@
 //!
 //! When a context is compacted and how are kept apart. The [`component`] - `compaction` -
 //! compacts the agent's context on its own, as an activity (`caelumora_agents::activity`, issue
-//! 284), once it fills a share of its model's size, and carries out `/compact @agent` for the
-//! agent's owners; an agent whose personality does not list it does not compact. What stands in
-//! the place of the older part of the context is left to the agent's [`CompactionStrategy`] in
-//! either case - by default the [`summary_compaction`], which has the agent's model summarise it.
-//! Of strategies an agent has exactly one.
+//! 284), once it fills a share of its model's size, and offers the operation `compact`, which a
+//! person invokes by `/compact @agent` (issue 645); an agent whose personality does not list it
+//! does not compact. What stands in the place of the older part of the context is left to the
+//! agent's [`CompactionStrategy`] in either case - by default the [`summary_compaction`], which has
+//! the agent's model summarise it. Of strategies an agent has exactly one.
 //!
 //! Whatever the strategy, the rules of a compaction are the same, and the component's (issue
 //! 413): where the transcript is cut, whose the replacement is and how it is classified, what is

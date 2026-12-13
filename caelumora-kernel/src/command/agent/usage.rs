@@ -7,39 +7,42 @@ use crate::command::{
 use crate::view::ParticipantView;
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
 use caelumora_domain::message::TokenUsage;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const USAGE_COMMAND_NAME: &str = "agent usage";
 
 /// `/agent usage [agent]`: how full the contexts of the agents of the channel are, or of one of
 /// them, and what their calls used.
 #[derive(Debug)]
-pub(super) struct UsageCommand(CommandDescription);
+pub(super) struct UsageCommand(OperationDescription);
 
 impl UsageCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(USAGE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Tells how full the context of each agent of this channel is, or of the one \
                           named, and how many tokens its calls used."
                     .to_string(),
-            parameters: vec![CommandParameter::optional("agent").of_kind(ParameterKind::Agent)],
-            owners_only: false,
+            ),
+            parameters: Parameters::new([
+                Parameter::optional("agent").of_kind(ParameterKind::Agent)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(USAGE_COMMAND_NAME))
         })
     }
 }
 
-impl Command for UsageCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for UsageCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -57,15 +60,20 @@ impl ChannelCommand for UsageCommand {
     /// `CommandError::Failed` if the channel or an agent's state cannot be read.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            agent: Option<&'a str>,
+        }
+        let Arguments { agent } = arguments(self.description(), args)?;
         let failed = |e: Error| command_error(USAGE_COMMAND_NAME, &e);
         let mut participants = taking_part(USAGE_COMMAND_NAME, context).await?;
         participants.retain(|p| p.id().as_agent_id().is_some());
         let agents = named_participants(participants);
-        let wanted = args.trim();
-        if !wanted.is_empty() {
+        if let Some(wanted) = agent {
             let (name, agent) = named_one(
                 USAGE_COMMAND_NAME,
                 wanted,

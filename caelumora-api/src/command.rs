@@ -1,14 +1,17 @@
-//! What commands are made of, whoever runs them (issues 28, 269, 583): a command, which gives its
-//! description (`Command`); the facet of a component that contributes commands (`CommandProvider`);
-//! the set they are found in (`CommandSet`); which arguments one takes (`check_arguments`, issue
-//! 574) and how one fails (`CommandError`). Each kind of command adds how it is carried out: a
-//! session's the kernel's `ChannelCommand`, an agent's the agents' `AgentCommand`, the terminal's
-//! its `TerminalCommand`.
+//! What commands are made of, whoever runs them (issues 28, 269, 583): each an operation as a
+//! person invokes it (`crate::operation::Operation`); the set they are found in (`CommandSet`);
+//! the arguments a line gives one (`read_arguments`, issues 574, 645) and how one fails
+//! (`CommandError`). Each kind of command adds how it is carried out and where it comes from: a
+//! session's the kernel's `ChannelCommand`, which components contribute (`CommandProvider`), the
+//! terminal's its `TerminalCommand`. What a person invokes of an agent is an operation of its
+//! tools, made a call (issue 645).
 
-use crate::component::{ComponentError, ComponentImpl, ComponentResult};
-use caelumora_domain::command::CommandDescription;
+use crate::component::{ComponentError, ComponentResult};
+use crate::operation::{ArgumentsError, Operation};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::Refused;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
+use serde_json::Value;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -41,104 +44,68 @@ pub enum CommandError {
 
 pub type CommandResult<T> = Result<T, CommandError>;
 
-/// Whether `args` may be given to `command` (issues 574, 583): a command that names no parameters
-/// (`CommandDescription::parameters`) takes no arguments, and one with a required parameter is not
-/// run without any. Whoever runs a command - the `CommandExecutor`, an agent's actor, the
-/// terminal - checks it once the command may be run, so that no command checks it itself; what
-/// the arguments given name is the command's to read.
+/// The arguments the rest of a line, `line`, gives `command` (issues 574, 583, 645): the object
+/// its parameters read of it (`Parameters::read_line`). Whoever runs a command - the
+/// `CommandExecutor`, the terminal, an agent making a person's call - reads them once the command
+/// may be run, so that no command splits its line or refuses it itself; what the arguments name is
+/// the command's to find.
 ///
 /// # Errors
-/// `CommandError::InvalidArguments` if `command` takes no arguments and `args` holds some, or it
-/// requires one and `args` holds none.
-pub fn check_arguments(command: &CommandDescription, args: &str) -> CommandResult<()> {
-    let invalid = |reason: String| {
-        Err(CommandError::InvalidArguments { command: command.name.to_string(), reason })
-    };
-    let given = !args.trim().is_empty();
-    match command.usage() {
-        None if given => invalid("it takes no arguments".to_string()),
-        Some(usage) if !given && command.parameters.iter().any(|p| p.required) => {
-            invalid(format!("it takes {usage}"))
+/// `CommandError::InvalidArguments` if the line gives arguments to a command that takes none,
+/// leaves out one it requires, or gives a value its parameter does not take.
+pub fn read_arguments(command: &OperationDescription, line: &str) -> CommandResult<Value> {
+    command.parameters.read_line(line).map_err(|e| CommandError::InvalidArguments {
+        command: command.name.to_string(),
+        reason: e.to_string(),
+    })
+}
+
+/// A call of a command whose arguments are not what it reads (`crate::operation::arguments`),
+/// told as the command's: never where they were read by its parameters, as a command's are.
+impl From<ArgumentsError> for CommandError {
+    fn from(error: ArgumentsError) -> Self {
+        CommandError::InvalidArguments {
+            command: error.operation.to_string(),
+            reason: error.reason,
         }
-        _ => Ok(()),
     }
 }
 
-/// A command that can be carried out (issue 583), of whichever kind: what every command says of
-/// itself, by which its set finds it. How it is carried out is its kind's - `ChannelCommand`,
-/// `AgentCommand`, `TerminalCommand` -, since what it is given to run with differs.
-pub trait Command: Send + Sync + Debug {
-    /// The command as users see it: its names, what it does, what it takes - held by the command.
-    fn description(&self) -> &CommandDescription;
-}
-
-/// The facet of a component that contributes commands of the kind `C` (issue 583): `dyn
-/// ChannelCommand` for a session's, `dyn AgentCommand` for an agent's.
-pub trait CommandProvider<C: ?Sized>: Send + Sync + Debug {
-    /// The commands it contributes.
-    fn commands(&self) -> Vec<Arc<C>>;
-}
-
-/// The commands a component made as it was built, which it contributes as they are.
-impl<C: ?Sized + Command> CommandProvider<C> for Vec<Arc<C>> {
-    fn commands(&self) -> Vec<Arc<C>> {
-        self.clone()
-    }
-}
-
-/// The commands of whoever runs them - a session's, from the global ones and the session's own; an
-/// agent's (`caelumora_agents::command`, issue 370); the terminal's, of no component -, each found
-/// by the line it begins (issue 560), no two that a line could not tell apart. Generic over the
-/// kind of command, since what a command is given to run with is its kind's; finding one and
-/// refusing two that collide are the same for every kind. Who may see and run one is asked by
-/// whoever runs it: the `CommandExecutor` for the channel's, the channel's door for an agent's
-/// (issue 516).
+/// The commands of whoever runs them - a session's, from the global ones and the session's own;
+/// the terminal's, of no component -, each found by the line it begins (issue 560), no two that a
+/// line could not tell apart. Generic over the kind of command, since what a command is given to
+/// run with is its kind's; finding one and refusing two that collide are the same for every kind.
+/// Where the commands come from is up to whoever runs them: the kernel's components contribute a
+/// session's (`CommandProvider`), the terminal has its own. Who may see and run one is asked by
+/// whoever runs it: the `CommandExecutor` for the channel's (issue 516).
 #[derive(Debug)]
 pub struct CommandSet<C: ?Sized> {
     commands: Vec<Arc<C>>,
 }
 
-impl<C: ?Sized + Command> CommandSet<C> {
-    /// The commands `providers` contribute.
+impl<C: ?Sized + Operation> CommandSet<C> {
+    /// The commands of `origins`, each the commands of one origin with the words that name it -
+    /// `component 'help'`, `the terminal` -, should one of them not be a command name or another
+    /// collide with it.
     ///
     /// # Errors
     /// `ComponentError::InvalidConfig` if a name or alias of them is no command name - one taken
-    /// unchecked (`CommandName::fixed`) -, if two names of one of them begin one another, or if
-    /// two of them collide (`CommandDescription::collides_with`): that is a mistake in the
+    /// unchecked (`OperationName::fixed`) -, if two names of one of them begin one another, or if
+    /// two of them collide (`OperationDescription::collides_with`): that is a mistake in the
     /// configuration, and resolving it by order or by the longer name would silently hide one.
-    pub fn new(providers: Vec<ComponentImpl<dyn CommandProvider<C>>>) -> ComponentResult<Self> {
-        Self::checked(
-            providers
-                .into_iter()
-                .map(|provider| (format!("component '{}'", provider.id), provider.commands()))
-                .collect(),
-        )
-    }
-
-    /// The commands `commands`, which no component contributes - the terminal's -, named
-    /// `origin` should they not be told apart.
-    ///
-    /// # Errors
-    /// As `new`.
-    pub fn of(origin: &str, commands: Vec<Arc<C>>) -> ComponentResult<Self> {
-        Self::checked(vec![(origin.to_string(), commands)])
-    }
-
-    /// The commands of `origins`, each with what it came from, to name it should one of them not
-    /// be a command name or another collide with it (`new`).
-    fn checked(origins: Vec<(String, Vec<Arc<C>>)>) -> ComponentResult<Self> {
+    pub fn new(origins: Vec<(String, Vec<Arc<C>>)>) -> ComponentResult<Self> {
         let mut found: Vec<(Arc<C>, String)> = Vec::new();
         for (origin, commands) in origins {
             for command in commands {
                 let described = command.description();
                 if let Some(name) =
-                    described.names().find(|name| CommandName::new(name.as_str()).is_err())
+                    described.names().find(|name| OperationName::new(name.as_str()).is_err())
                 {
                     return Err(ComponentError::InvalidConfig(format!(
                         "{origin} provides a command named '{name}', which is no command name"
                     )));
                 }
-                let names: Vec<&CommandName> = described.names().collect();
+                let names: Vec<&OperationName> = described.names().collect();
                 if let Some((_, name)) = names.iter().enumerate().find(|(i, name)| {
                     names[i + 1..].iter().any(|other| name.begins(other) || other.begins(name))
                 }) {
@@ -170,27 +137,15 @@ impl<C: ?Sized + Command> CommandSet<C> {
     }
 
     /// The command `line` begins with - by its name or an alias - and the rest of the line, its
-    /// arguments (`CommandDescription::strip_from`); at most one, since none of the set collide.
+    /// arguments (`OperationDescription::strip_from`); at most one, since none of the set collide.
     pub fn find<'a>(&self, line: &'a str) -> Option<(&Arc<C>, &'a str)> {
         self.commands.iter().find_map(|c| c.description().strip_from(line).map(|args| (c, args)))
     }
 
-    /// The command named `name` - by its name, not an alias -, if the set has it: for a command
-    /// named by its name alone, as a request from another actor names it (`CommandRequested`).
-    pub fn named(&self, name: &str) -> Option<&Arc<C>> {
-        self.commands.iter().find(|c| c.description().name.as_str() == name)
-    }
-
-    /// The command of the set that `command` collides with (`CommandDescription::collides_with`),
-    /// if any.
-    pub fn colliding(&self, command: &CommandDescription) -> Option<&CommandDescription> {
-        self.commands.iter().map(|c| c.description()).find(|c| c.collides_with(command))
-    }
-
     /// The descriptions of the commands, sorted by name: the order components are built in follows
     /// their dependencies, not the configuration, so it is no order to show.
-    pub fn descriptions(&self) -> Vec<CommandDescription> {
-        let mut commands: Vec<CommandDescription> =
+    pub fn descriptions(&self) -> Vec<OperationDescription> {
+        let mut commands: Vec<OperationDescription> =
             self.commands.iter().map(|c| c.description().clone()).collect();
         commands.sort_by(|l, r| l.name.cmp(&r.name));
         commands
@@ -200,99 +155,91 @@ impl<C: ?Sized + Command> CommandSet<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_domain::command::CommandParameter;
-    use caelumora_domain::component::ComponentFailPolicy;
+    use crate::operation::arguments;
+    use caelumora_domain::operation::{Parameter, Parameters};
+    use serde::Deserialize;
+    use serde_json::json;
 
     /// A command of the tests, which does nothing but describe itself.
     #[derive(Debug)]
-    struct Described(CommandDescription);
+    struct Described(OperationDescription);
 
-    impl Command for Described {
-        fn description(&self) -> &CommandDescription {
+    impl Operation for Described {
+        fn description(&self) -> &OperationDescription {
             &self.0
         }
     }
 
-    /// A provider of the tests, offering what it is given.
-    #[derive(Debug)]
-    struct Offering(Vec<Arc<dyn Command>>);
-
-    impl CommandProvider<dyn Command> for Offering {
-        fn commands(&self) -> Vec<Arc<dyn Command>> {
-            self.0.clone()
+    fn command(name: &'static str, aliases: &[&'static str]) -> OperationDescription {
+        OperationDescription {
+            aliases: aliases.iter().map(|alias| OperationName::fixed(alias)).collect(),
+            ..OperationDescription::new(OperationName::fixed(name))
         }
     }
 
-    fn command(name: &'static str, aliases: &[&'static str]) -> CommandDescription {
-        CommandDescription {
-            name: CommandName::fixed(name),
-            aliases: aliases.iter().map(|alias| CommandName::fixed(alias)).collect(),
-            description: String::new(),
-            parameters: Vec::new(),
-            owners_only: false,
-        }
-    }
-
-    fn provider(
-        id: &str,
-        commands: Vec<CommandDescription>,
-    ) -> ComponentImpl<dyn CommandProvider<dyn Command>> {
+    /// The commands `commands` of the origin named `origin`.
+    fn origin(
+        origin: &str,
+        commands: Vec<OperationDescription>,
+    ) -> (String, Vec<Arc<dyn Operation>>) {
         let commands =
-            commands.into_iter().map(|c| Arc::new(Described(c)) as Arc<dyn Command>).collect();
-        ComponentImpl {
-            id: id.to_string(),
-            fail_policy: ComponentFailPolicy::FailOpen,
-            facet: Arc::new(Offering(commands)),
-        }
-    }
-
-    fn set(
-        providers: Vec<ComponentImpl<dyn CommandProvider<dyn Command>>>,
-    ) -> CommandSet<dyn Command> {
-        CommandSet::new(providers).expect("no two collide")
+            commands.into_iter().map(|c| Arc::new(Described(c)) as Arc<dyn Operation>).collect();
+        (origin.to_string(), commands)
     }
 
     /// A command that names no parameters takes no arguments (issue 574), one with a required
-    /// parameter is not run without any (issue 583); what it is given beside that it reads itself.
+    /// parameter is not run without it (issue 583); what it is given is read by its parameters
+    /// (issue 645), and what that names it finds itself.
     #[test]
-    fn a_command_takes_the_arguments_its_parameters_allow() {
+    fn a_command_takes_the_arguments_its_parameters_read() {
         let list = command("participant list", &[]);
-        assert!(check_arguments(&list, "").is_ok());
-        assert!(check_arguments(&list, "  ").is_ok(), "whitespace is none");
+        assert_eq!(read_arguments(&list, "").unwrap(), json!({}));
+        assert_eq!(read_arguments(&list, "  ").unwrap(), json!({}), "whitespace is none");
         assert!(
             matches!(
-                check_arguments(&list, "everyone"),
+                read_arguments(&list, "everyone"),
                 Err(CommandError::InvalidArguments { ref command, ref reason })
                     if command == "participant list" && reason == "it takes no arguments"
             ),
             "refused"
         );
-        let add = CommandDescription {
-            parameters: vec![CommandParameter::required("name")],
+        let add = OperationDescription {
+            parameters: Parameters::new([Parameter::required("name")]),
             ..command("participant add", &[])
         };
-        assert!(check_arguments(&add, "Bob Smith").is_ok(), "its own to check");
+        assert_eq!(read_arguments(&add, "Bob Smith").unwrap(), json!({ "name": "Bob Smith" }));
         assert!(
             matches!(
-                check_arguments(&add, " "),
+                read_arguments(&add, " "),
                 Err(CommandError::InvalidArguments { ref reason, .. })
                     if reason == "it takes <name>"
             ),
             "required"
         );
-        let wakeup = CommandDescription {
-            parameters: vec![CommandParameter::optional("agent")],
+        let wakeup = OperationDescription {
+            parameters: Parameters::new([Parameter::optional("agent")]),
             ..command("agent wakeup", &[])
         };
-        assert!(check_arguments(&wakeup, "").is_ok(), "not required");
+        assert_eq!(read_arguments(&wakeup, "").unwrap(), json!({}), "not required");
+        #[derive(Deserialize, Debug, PartialEq)]
+        struct Wanted {
+            agent: Option<String>,
+        }
+        let read = |line| {
+            let args = read_arguments(&wakeup, line).unwrap();
+            arguments::<Wanted>(&wakeup, &args).map_err(CommandError::from)
+        };
+        assert_eq!(read("@bob").unwrap(), Wanted { agent: Some("@bob".to_string()) });
+        assert_eq!(read("").unwrap(), Wanted { agent: None }, "read as a tool reads its call's");
     }
 
     #[test]
     fn a_line_finds_the_command_it_begins_with_by_its_name_or_an_alias() {
-        let commands = set(vec![
-            provider("participant", vec![command("participant add", &["add"])]),
-            provider("help", vec![command("help", &[])]),
-        ]);
+        let commands = CommandSet::new(vec![
+            origin("component 'participant'", vec![command("participant add", &["add"])]),
+            origin("component 'help'", vec![command("help", &[])]),
+        ])
+        .expect("no two collide");
         let found =
             |line| commands.find(line).map(|(c, args)| (c.description().name.to_string(), args));
         let add = Some(("participant add".to_string(), "Bob Smith"));
@@ -301,8 +248,6 @@ mod tests {
         assert_eq!(found("help"), Some(("help".to_string(), "")));
         assert_eq!(found("participant"), None);
         assert_eq!(found("adder"), None);
-        assert!(commands.named("participant add").is_some(), "by its name");
-        assert!(commands.named("add").is_none(), "not by an alias");
     }
 
     #[test]
@@ -315,7 +260,7 @@ mod tests {
         ] {
             let (left_name, right_name) = (left.name.to_string(), right.name.to_string());
             let error =
-                CommandSet::new(vec![provider("one", vec![left]), provider("two", vec![right])])
+                CommandSet::new(vec![origin("one", vec![left]), origin("two", vec![right])])
                     .expect_err("one would hide the other");
             let message = error.to_string();
             assert!(
@@ -323,44 +268,30 @@ mod tests {
                     && message.contains(&format!("/{right_name}")),
                 "{message}"
             );
-            assert!(message.contains("'one'") && message.contains("'two'"), "{message}");
+            assert!(message.contains("of one") && message.contains("of two"), "{message}");
         }
+        // Two commands of one origin, as the terminal's are.
+        let (exit, quit_now) = (command("exit", &["quit"]), command("quit now", &[]));
+        let error = CommandSet::new(vec![origin("the terminal", vec![exit, quit_now])])
+            .expect_err("one would hide the other");
+        assert!(error.to_string().contains("of the terminal"), "{error}");
         for alone in [
             command("participant add", &["participant"]),
             command("add more", &["add"]),
             command("add", &["add"]),
         ] {
-            let error = CommandSet::new(vec![provider("one", vec![alone])])
+            let error = CommandSet::new(vec![origin("one", vec![alone])])
                 .expect_err("its own names cannot be told apart");
-            assert!(error.to_string().contains("'one'"), "{error}");
+            assert!(error.to_string().contains("of one"), "{error}");
         }
-        let commands = set(vec![provider("help", vec![command("help", &[])])]);
-        assert!(commands.colliding(&command("help me", &[])).is_some());
-        assert!(commands.colliding(&command("helper", &[])).is_none());
-    }
-
-    /// Commands no component contributes are checked as those of components are, named by
-    /// where they came from.
-    #[test]
-    fn commands_of_no_component_are_checked_alike() {
-        let of = |commands: Vec<CommandDescription>| {
-            let commands =
-                commands.into_iter().map(|c| Arc::new(Described(c)) as Arc<dyn Command>).collect();
-            CommandSet::of("the terminal", commands)
-        };
-        let commands = of(vec![command("exit", &["quit"]), command("help", &[])]).expect("apart");
-        assert!(commands.find("quit").is_some(), "by an alias");
-        let error = of(vec![command("exit", &["quit"]), command("quit now", &[])])
-            .expect_err("one would hide the other");
-        assert!(error.to_string().contains("of the terminal"), "{error}");
     }
 
     #[test]
     fn a_name_taken_unchecked_is_checked_with_the_set() {
         for (name, aliases) in [("Help", &[][..]), ("channel  list", &[]), ("add", &["a b "][..])] {
-            let error = CommandSet::new(vec![provider("odd", vec![command(name, aliases)])])
+            let error = CommandSet::new(vec![origin("odd", vec![command(name, aliases)])])
                 .expect_err("no command name");
-            assert!(error.to_string().contains("'odd'"), "{error}");
+            assert!(error.to_string().contains("odd provides"), "{error}");
         }
     }
 }

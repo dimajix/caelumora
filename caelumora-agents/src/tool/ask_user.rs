@@ -9,18 +9,22 @@
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
 use crate::tool::{
-    arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
+    described, tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::{self, Operation};
+use caelumora_domain::operation::{
+    CallPresentation, Invokers, OperationDescription, Parameter, Parameters, ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
-    Addressee, GivenAnswers, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
+    Addressee, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
 };
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -28,7 +32,7 @@ use std::sync::Arc;
 /// Questions put to users (issue 268): its `questions` as they were
 /// put, and whom they wait for (`ask`); once answered, nothing beyond
 /// the record of the answers every call that asked shows.
-pub const QUESTIONS_PRESENTATION: ToolPresentation = ToolPresentation::new("questions");
+pub const QUESTIONS_PRESENTATION: CallPresentation = CallPresentation::new("questions");
 
 pub const ASK_USER_KIND: &str = "ask_user";
 
@@ -37,7 +41,7 @@ pub const ASK_USER_TOOL_NAME: &str = "ask_user";
 /// The tool `ask_user`.
 #[derive(Debug)]
 struct AskUserTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 /// The tools of the component, their texts from `prompts`, told the limits of a call.
@@ -50,20 +54,20 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
         max_choices => MAX_CHOICES,
         max_header_chars => MAX_HEADER_CHARS,
     };
-    let choice = ToolParameters::object(
+    let choice = ValueSchema::object(
         vec![
-            ("label", ToolParameters::string()),
-            ("description", ToolParameters::string()),
-            ("recommended", ToolParameters::boolean()),
+            ("label", ValueSchema::string()),
+            ("description", ValueSchema::string()),
+            ("recommended", ValueSchema::boolean()),
         ],
         vec!["label"],
     );
-    let question = ToolParameters::object(
+    let question = ValueSchema::object(
         vec![
-            ("header", ToolParameters::string()),
-            ("question", ToolParameters::string()),
-            ("choices", ToolParameters::array(choice)),
-            ("multi_select", ToolParameters::boolean()),
+            ("header", ValueSchema::string()),
+            ("question", ValueSchema::string()),
+            ("choices", ValueSchema::array(choice)),
+            ("multi_select", ValueSchema::boolean()),
         ],
         vec!["header", "question"],
     );
@@ -72,21 +76,16 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             prompts,
             NAMESPACE,
             ASK_USER_KIND,
-            ToolDescription {
-                name: ASK_USER_TOOL_NAME.to_string(),
-                description: String::new(),
-                parameters: ToolParameters::object(
-                    vec![
-                        ("questions", ToolParameters::array(question)),
-                        ("ask", ToolParameters::array(ToolParameters::string())),
-                    ],
-                    vec!["questions", "ask"],
-                ),
-                requires_approval: false,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
+            OperationDescription {
+                parameters: Parameters::new([
+                    Parameter::required("questions").taking(ValueSchema::array(question)),
+                    Parameter::required("ask").taking(ValueSchema::array(ValueSchema::string())),
+                ]),
+                summary: Some("Asks the users questions and waits for their answers.".to_string()),
                 presentation: QUESTIONS_PRESENTATION,
-                accesses: Default::default(),
+                // A person asks others by writing to them.
+                invokers: Invokers::Model,
+                ..OperationDescription::new(OperationName::of_tool_name(ASK_USER_TOOL_NAME))
             },
             &limits,
         )?,
@@ -105,28 +104,29 @@ struct AskUser {
     ask: Vec<String>,
 }
 
-#[async_trait]
-impl Tool for AskUserTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for AskUserTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for AskUserTool {
     async fn execute(
         &self,
-        _params: &Value,
-        answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         // The executor runs it only with its answers.
-        let answers = answers.ok_or_else(|| {
+        let answers = invocation.answers.ok_or_else(|| {
             ToolError::ExecutionFailed("it ran without the answers to its questions".to_string())
         })?;
         // What users wrote: classified as the channel, as configured for none.
         Ok(serde_json::json!({ "answered_by": answers.answered_by_name, "responses": answers.responses }).into())
     }
 
-    fn questions(&self, params: &Value) -> ToolResult<Option<Questions>> {
-        let AskUser { questions, ask } = arguments(params)?;
+    fn questions(&self, arguments: &Value) -> ToolResult<Option<Questions>> {
+        let AskUser { questions, ask } = operation::arguments(self.description(), arguments)?;
         Ok(Some(Questions {
             questions,
             ask: ask.into_iter().map(Addressee::Handle).collect(),
@@ -154,7 +154,7 @@ mod tests {
     use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
-    use caelumora_domain::question::Response;
+    use caelumora_domain::question::{GivenAnswers, Response};
 
     #[test]
     fn its_arguments_are_its_questions_put_to_the_handles_named() {
@@ -213,7 +213,13 @@ mod tests {
             ],
         };
 
-        let output = tool.execute(&params, Some(&answers), &turn.view()).await.unwrap();
+        let output = tool
+            .execute(
+                &Invocation { answers: Some(&answers), ..Invocation::by_model(&params) },
+                &turn.view(),
+            )
+            .await
+            .unwrap();
         assert_eq!(
             output.value,
             serde_json::json!({
@@ -226,7 +232,7 @@ mod tests {
             "classified as the channel, like what users write"
         );
         assert!(matches!(
-            tool.execute(&params, None, &turn.view()).await,
+            tool.execute(&Invocation::by_model(&params), &turn.view()).await,
             Err(ToolError::ExecutionFailed(_))
         ));
     }

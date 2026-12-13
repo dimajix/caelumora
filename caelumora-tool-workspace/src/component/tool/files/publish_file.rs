@@ -7,12 +7,14 @@ use super::super::tool;
 use super::PUBLISH_FILE;
 use super::{digest, of_file, path, reading_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{self, Operation};
+use caelumora_domain::operation::{
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
+};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Accesses, ToolDescription};
-use caelumora_domain::tool::{ToolParameters, ToolPresentation};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -32,13 +34,13 @@ struct Publish {
 /// A file of the workspace offered for download (issue 273): its
 /// `name`, `size`, `description` and `path`, and whether the file is
 /// still as it was (`size`, `modified`) or gone.
-pub(super) const FILE_PUBLISH_PRESENTATION: ToolPresentation =
-    ToolPresentation::new("file_publish");
+pub(super) const FILE_PUBLISH_PRESENTATION: CallPresentation =
+    CallPresentation::new("file_publish");
 
 /// `publish_file`: a file of the workspace offered for download, as a link to it as it is now.
 #[derive(Debug)]
 pub(super) struct PublishFileTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl PublishFileTool {
@@ -48,46 +50,51 @@ impl PublishFileTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object(
-            [
-                ("path", ToolParameters::string()),
-                ("name", ToolParameters::string()),
-                ("description", ToolParameters::string()),
-            ],
-            ["path"],
-        );
+        let parameters = Parameters::new([
+            Parameter::required("path"),
+            Parameter::optional("name"),
+            Parameter::optional("description"),
+        ]);
         Ok(Self {
             description: tool(
                 prompts,
-                PUBLISH_FILE,
-                parameters,
-                false,
-                FILE_PUBLISH_PRESENTATION,
+                OperationDescription {
+                    summary: Some(
+                        "Publishes a file of the workspace for the channel to download."
+                            .to_string(),
+                    ),
+                    parameters,
+                    requires_approval: false,
+                    presentation: FILE_PUBLISH_PRESENTATION,
+                    ..OperationDescription::new(OperationName::of_tool_name(PUBLISH_FILE))
+                },
                 (),
             )?,
         })
     }
 }
 
-#[async_trait]
-impl Tool for PublishFileTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for PublishFileTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for PublishFileTool {
     /// What a call reads: the file it offers, as it is now - it changes nothing (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        reading_files(params, "path", false)
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        reading_files(arguments, "path", false)
     }
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
-        let Publish { path: at, name, description } = arguments(params)?;
+        let Publish { path: at, name, description } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let at = path(&at)?;
         let found = files.stat(&at).await?;
         if found.is_dir {
@@ -116,8 +123,8 @@ impl Tool for PublishFileTool {
         Ok(of_file(turn, workspace, &at, None, result))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Publish { path, name, .. } = arguments(params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Publish { path, name, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(match name {
             Some(name) => format!("Offer '{path}' in the workspace for download as '{name}'"),
             None => format!("Offer '{path}' in the workspace for download"),
@@ -148,7 +155,7 @@ mod tests {
         fs::create_dir_all(world.dir().join("out")).unwrap();
         fs::write(world.dir().join("out/report.csv"), "a,b\n1,2\n").unwrap();
 
-        let offered = tool_named(&tool, PUBLISH_FILE).execute(&json!({ "path": "out/report.csv", "name": " Report Q3.csv ", "description": "The figures" }), None, &turn.view()).await.unwrap();
+        let offered = tool_named(&tool, PUBLISH_FILE).execute(&Invocation::by_model(&json!({ "path": "out/report.csv", "name": " Report Q3.csv ", "description": "The figures" })), &turn.view()).await.unwrap();
         let read: Vec<_> = offered.knowledge.iter().map(|k| k.source.clone()).collect();
         let value = offered.value;
         assert_eq!(
@@ -166,7 +173,7 @@ mod tests {
         assert!(value["modified"].is_string(), "{value}");
         assert_eq!(offered.classification.as_ref(), Some(&world.workspace.classification));
         let plain = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out/report.csv" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "out/report.csv" })), &turn.view())
             .await
             .unwrap()
             .value;
@@ -174,7 +181,7 @@ mod tests {
         assert!(plain.get("description").is_none());
 
         let directory = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "out" })), &turn.view())
             .await;
         assert!(
             matches!(
@@ -184,11 +191,14 @@ mod tests {
             "{directory:?}"
         );
         let missing = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out/gone.csv" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "path": "out/gone.csv" })), &turn.view())
             .await;
         assert!(matches!(missing, Err(ToolError::InvalidParameter(_))), "{missing:?}");
         let slashed = tool_named(&tool, PUBLISH_FILE)
-            .execute(&json!({ "path": "out/report.csv", "name": "../x.csv" }), None, &turn.view())
+            .execute(
+                &Invocation::by_model(&json!({ "path": "out/report.csv", "name": "../x.csv" })),
+                &turn.view(),
+            )
             .await;
         assert!(matches!(slashed, Err(ToolError::InvalidParameter(_))), "{slashed:?}");
         assert!(world.dir().join("out/report.csv").is_file(), "nothing changed");

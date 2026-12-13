@@ -2,35 +2,37 @@
 
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::value::text::Briefing;
+use serde::Deserialize;
+use serde_json::Value;
 
 const BRIEFING_COMMAND_NAME: &str = "channel briefing";
 
 /// `/channel briefing [text]`: says what an agent should know before it works in the channel the
 /// command is issued in.
 #[derive(Debug)]
-pub(super) struct BriefingCommand(CommandDescription);
+pub(super) struct BriefingCommand(OperationDescription);
 
 impl BriefingCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(BRIEFING_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
-                "Says what an agent should know before it works in this channel; without a text, removes it."
-                    .to_string(),
-            parameters: vec![CommandParameter::optional("text")],
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some(
+                "Says what an agent should know before it works in this channel; without a text, removes it.".to_string(),
+            ),
+            parameters: Parameters::new([Parameter::optional("text")]),
+            ..OperationDescription::new(OperationName::fixed(BRIEFING_COMMAND_NAME))
         })
     }
 }
 
-impl Command for BriefingCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for BriefingCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -43,10 +45,15 @@ impl ChannelCommand for BriefingCommand {
     /// answered.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let briefing = Some(args.trim()).filter(|text| !text.is_empty());
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            text: Option<&'a str>,
+        }
+        let Arguments { text: briefing } = arguments(self.description(), args)?;
         if let Some(text) = briefing {
             Briefing::new(text).map_err(|e| CommandError::InvalidArguments {
                 command: BRIEFING_COMMAND_NAME.to_string(),

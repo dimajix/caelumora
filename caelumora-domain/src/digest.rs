@@ -924,27 +924,28 @@ mod tests {
 
     #[test]
     fn the_tools_offered_are_told_apart_by_what_the_model_is_told() {
-        use crate::tool::{ToolDescription, ToolParameters, ToolSet};
-        let tool = |name: &str, description: &str| ToolDescription {
-            description: description.to_string(),
-            parameters: ToolParameters::object(
-                [
-                    ("a", ToolParameters::string().described("x")),
-                    ("b", ToolParameters::number().described("y")),
-                ],
-                ["a"],
-            ),
+        use crate::operation::{OperationDescription, Parameter, Parameters, ValueSchema};
+        use crate::tool::ToolSet;
+        let first = Parameter::required("a").described("x");
+        let second = Parameter::optional("b").taking(ValueSchema::number().described("y"));
+        let tool = |name: &str, description: &str| OperationDescription {
+            instructions: Some(description.to_string()),
+            parameters: Parameters::new([first.clone(), second.clone()]),
             ..make_tool_description(name)
         };
-        let set = |name: &str, tools: Vec<ToolDescription>| {
+        let set = |name: &str, tools: Vec<OperationDescription>| {
             ToolSet::new(name, format!("the {name} tools"), tools)
         };
         let (a, b) = (tool("a", "does a"), tool("b", "does b"));
-        let sets = |tools: Vec<ToolDescription>| tool_sets(&[set("s", tools)]);
-        assert_eq!(
-            sets(vec![a.clone(), b.clone()]),
-            sets(vec![a.clone(), b.clone()]),
-            "the order of parameters in a map does not matter"
+        let sets = |tools: Vec<OperationDescription>| tool_sets(&[set("s", tools)]);
+        let turned = OperationDescription {
+            parameters: Parameters::new([second.clone(), first.clone()]),
+            ..a.clone()
+        };
+        assert_ne!(
+            sets(vec![a.clone()]),
+            sets(vec![turned]),
+            "the order of its parameters does, which a line reads them in"
         );
         assert_ne!(
             sets(vec![a.clone(), b.clone()]),
@@ -958,7 +959,7 @@ mod tests {
         );
         assert_ne!(
             sets(vec![a.clone()]),
-            sets(vec![ToolDescription { requires_approval: true, ..a.clone() }]),
+            sets(vec![OperationDescription { requires_approval: true, ..a.clone() }]),
             "and how its calls are treated"
         );
         assert_ne!(

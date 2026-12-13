@@ -141,7 +141,8 @@ that an actor cannot forget one:
 
 *   **`stop`** - the channel stops, because its session is stopped or the process shuts down. The
     actor keeps what it is in the middle of, to be resumed when the channel runs again: an agent
-    stores its turn at the step it stands at, an external agent keeps its remote tasks.
+    stores its turn at the step it stands at and what it is yet to answer (`Batch`, issue 645), an
+    external agent keeps its remote tasks.
 *   **`end`** - the actor ends for good, because it left the channel: removed from it, or the
     channel or its session deleted. An agent gives its turn up and says so, an external agent
     cancels its remote tasks.
@@ -177,13 +178,13 @@ leaves between SIGTERM and SIGKILL; what is still under way then ends with Caelu
 What a shutdown or a crash interrupted goes on by itself when the server starts again (issue
 [388](../issues/388-resume-interrupted-work-after-a-restart.md)). Once it is seeded, the server has
 `procedure::session::resume_interrupted` start every session in which an agent's stored state has
-work under way: a turn stored at a step it goes on from, or a remote task the remote agent works
-on. The state store keeps an index of them (see [STORAGE.md](STORAGE.md#work-under-way)), so
-nothing else is loaded. Nobody asked for these sessions, so the kernel opens them in its own name;
-what the agents then do is done in their own names, as at every start. They are started one after
-another, beside the first requests, and not bounded otherwise: what they resume is the work that ran
-when the server stopped, no more (issue
-[436](../issues/436-work-resumed-after-a-restart-is-not-bounded.md)).
+work under way: a turn stored at a step it goes on from, what it took in and is yet to answer where
+no turn waits (`Batch`, issue 645), or a remote task the remote agent works on. The state store
+keeps an index of them (see [STORAGE.md](STORAGE.md#work-under-way)), so nothing else is loaded.
+Nobody asked for these sessions, so the kernel opens them in its own name; what the agents then do
+is done in their own names, as at every start. They are started one after another, beside the first
+requests, and not bounded otherwise: what they resume is the work that ran when the server stopped,
+no more (issue [436](../issues/436-work-resumed-after-a-restart-is-not-bounded.md)).
 
 Not started is a session whose agents only wait for a person - an approval, a question, a remote
 task that asked back -, since the person's answer starts it; nor one deleted. A message delivered to
@@ -267,17 +268,17 @@ person opens a thread only at the line, at a message said there (`MessageNotFoun
 as their view of the history reaches, issue 595); deeper threads come from agents. Of an agent,
 whether the origin's message is in its thread is not asked: a tool opens a thread while the message
 with its call may still be on its way into the channel, which takes what was sent first and so
-records it before the opening; and `/subagent` hangs one at the message it gives the agent, which is
-never said in the channel (issue 596). The opening and the closing of a thread are announced in the
-line (`ThreadOpened`, `ThreadClosed`), of the whole channel and told to its users; every thread is
-kept in the channel's state (`ChannelState::threads`), the closed ones as closed, from which the
-channel builds the open ones again as it starts; every actor starts again in the threads its ranges
-of attendance hold open, in the line if each of them was closed - and one without such a range joins
-where it last took part (`ChannelLoop::start_member`, issue 659). Every founder new to the channel
-is asked before the thread is there; one that cannot be taken in after all - whose actor cannot
-start - rolls the opening back: whoever was taken in is taken out again as if never taken in, the
-thread closed in the opener's name as a thread is closed, refused while anyone still takes part in
-it.
+records it before the opening - also where a person's `/subagent` has the agent call
+`start_subagent`, hanging the thread at the agent's message carrying the call (issues 596, 645). The
+opening and the closing of a thread are announced in the line (`ThreadOpened`, `ThreadClosed`), of
+the whole channel and told to its users; every thread is kept in the channel's state
+(`ChannelState::threads`), the closed ones as closed, from which the channel builds the open ones
+again as it starts; every actor starts again in the threads its ranges of attendance hold open, in
+the line if each of them was closed - and one without such a range joins where it last took part
+(`ChannelLoop::start_member`, issue 659). Every founder new to the channel is asked before the
+thread is there; one that cannot be taken in after all - whose actor cannot start - rolls the
+opening back: whoever was taken in is taken out again as if never taken in, the thread closed in the
+opener's name as a thread is closed, refused while anyone still takes part in it.
 
 A thread is **closed** by whoever opened it, or whoever may change the channel
 (`procedure::thread::Close`, which holds it until the channel closed it), once nobody takes part in
@@ -613,7 +614,7 @@ approves or announces, and its task sends it on through the transport, like ever
 actor takes a way around it. The queue closes when the actor's task ends, so that sending to a
 stopped channel fails instead of waiting. What a user says, nudges or issues happens in the thread
 they name, the line where they name none (issue 602): a message, a `/nudge` and the other commands,
-a command of an agent; a request to answer a message or a turn again happens in the thread it was
+an operation of an agent; a request to answer a message or a turn again happens in the thread it was
 said or runs in, which the channel knows (`ChannelLoop::said_in`, `retryable_turn`); an answer to an
 agent's questions, and to an approval, happens in the thread they were asked in, whose context they
 are of - the line shows the user both of another thread, which its calls wait for (see [Its
@@ -667,11 +668,11 @@ what it needs to build what it sends, or to address it. It rejects first whateve
 does not have (issue 557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`), then
 what comes from a sender the event is not for: who may send an event is the event's
 (`ActorEvent::sent_by`, issue 658) - anyone, a person, an actor with turns of its own - an
-agent's, as the actor tells (`Actor::turns`), not its id -, the approver, a thread's delegate, or no
-actor, for the channel's own word. The channel asks, in the sender's name, then whether the
-sender may act so - the action an event asks of the access policy is one table (`action`), but for a
-command asked of an agent, which asks the actions of the command it names (`admit_command`) -, then
-whether what it carries may flow in:
+agent's, as the actor tells (`Actor::turns`), not its id -, the approver, a thread's delegate, no
+actor, for the channel's own word, or nobody at all, for a record of old. The channel asks, in the
+sender's name, then whether the sender may act so - the action an event asks of the access policy is
+one table (`action`), but for a command asked of an agent, which asks the actions of the command it
+names (`admit_command`) -, then whether what it carries may flow in:
 
 | What enters | What the channel asks |
 |---|---|
@@ -684,8 +685,9 @@ whether what it carries may flow in:
 | `InquiryAnswered` | sent by a user (issue 649): to questions, `AnswerChannel` of the channel - whether the sender was asked is the agent's to check -; to an approval, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`), is the approver's to tell, which holds the approval (issues 312, 567) |
 | `InquiryDecided` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
-| `PlanStepStarted`, `PlanStepFinished`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent in its own name by an actor that answers in turns of its own - an agent's -, as the actor told as its task started (`Actor::turns`), not as its id says; the history records what it keeps of them (issue 284) |
-| `CommandStarted`, `CommandFailed` | sent in its own name by an actor that answers in turns of its own, in a turn or before one (issue 658) |
+| `PlanStepStarted`, `PlanStepFinished`, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent in its own name by an actor that answers in turns of its own - an agent's -, as the actor told as its task started (`Actor::turns`), not as its id says; the history records what it keeps of them (issue 284) |
+| `CommandExecuted` to everyone, of no turn | sent by a user: what a command of the session they carried out said to everyone |
+| `CommandExecuted` of a turn or to one alone, `CommandFailed` | sent by nobody (`SentBy::Nobody`): what an agent once told of a command it carried out, a record read back from the history (issue 645) |
 
 A message is admitted as it arrives, so one said after the channel was lowered below its turn is
 rejected. What is rejected is written nowhere and delivered to nobody. The channel tells its sender
@@ -701,8 +703,8 @@ Waking the channel for a message is the actor's job, too: it sends a `WakeupRequ
 every message. Neither a frontend nor the channel decides that by itself.
 
 User commands (`/help`, `/agent wakeup`, `/participant nudge`) are run by the user's actor in the
-same way; a command an agent carries out itself is sent to that agent, which carries it out in a
-turn of its own. See [COMMANDS.md](COMMANDS.md).
+same way; an operation of an agent a person invokes is asked of that agent, which makes a call of
+it in a turn of its own. See [COMMANDS.md](COMMANDS.md#operations-of-an-agent).
 
 A person can make a call themselves, as an agent calls a tool: `/workspace run` runs a command in
 the workspace and sends it as theirs (`UserActor::send_call`, issue 587) - a message of the person
@@ -787,7 +789,7 @@ Whoever takes part may ask an agent to answer again instead of one of its messag
 answer and nothing else, since a new answer cannot be placed above what answered the old one without
 forking - or instead of its answer still under way, or anew after its last turn, given up because
 it failed, the channel was lowered or it reached the limit of its model calls, while nothing
-followed it. It is a request to the agent, not an operation of the channel: `RetryRequested`,
+followed it. It is a request to the agent, not an act of the channel: `RetryRequested`,
 naming a message or a turn.
 
 *   **A user** asks through their actor, which refuses at once, without an event, only a message
@@ -822,7 +824,8 @@ naming a message or a turn.
         (`RetryRefused`), which a user interface words itself.
 
     A retry accepted and a request to respond in the same batch are one turn, in the request's
-    context; its model is given the conversation as it stands, without what was replaced.
+    context; its model is given the conversation as it stands, without what was replaced. A batch
+    is of one thread's branch: a request or a retry of another thread ends it, for a turn there.
 *   **An external agent** refuses every request to answer again: its remote agent keeps what it was
     given, and nothing here takes the answer back from it.
 
@@ -1117,9 +1120,9 @@ its requests by.
 A removed actor leaves at once - an agent without finishing its turn, which it gives up and says
 so - and its state is kept, for the record and for a later return, as are its notes; what it noted
 there is no longer read as the channel's (see [MEMORY.md](MEMORY.md#notes)). The approver answers a
-leaving agent's pending approvals as denied, so that nothing keeps waiting, and decides the others
-again, since who may approve them changed. The approver itself is no participant and is never
-removed.
+leaving agent's pending approvals as unapprovable, so that nothing keeps waiting, and decides the
+others again, since who may approve them changed. The approver itself is no participant and is
+never removed.
 
 Whoever lets a participant go waits until `run` answers that its actor has ended, at most a little
 past the grace (`LEAVE_GRACE`), holding the participant: who takes them in again waits for that
@@ -1321,7 +1324,7 @@ events before changes -, delegating returns only once `run` recorded the brief.
 The channel knows nothing of what delegates: it offers the building blocks - opening a thread with
 its founders, delegating into it, closing it - and sub-agents are made of them, in a crate of their
 own (`caelumora-subagents`, issue 558; see [TOOLS.md](TOOLS.md#sub-agents)): an agent made for a
-brief, the thread founded with it - at the call, or at what `/subagent` gives the agent - and owning
+brief, the thread founded with it - at the call, also of a person's `/subagent` - and owning
 it, the brief delegated to it by the agent that started it, which is given back what came of it,
 and the thread closed with it as it ends.
 
@@ -1406,16 +1409,17 @@ An **actor** is anything that sends and receives events in a channel.
     delegate's actor have none. `stop`, `end` and the control methods of `Turns` are synchronous,
     because they come from other tasks and must take effect at once. The trait is
     public, so that a kind of agent can be built in a crate of its own (issue 370); only the channel
-    controls its actors, after the operation that does it checked its permission - a rule for linked
-    code, not a boundary (see [SECURITY.md](SECURITY.md#operations-that-check-themselves)). What an
+    controls its actors, after the act that does it checked its permission - a rule for linked
+    code, not a boundary (see [SECURITY.md](SECURITY.md#acts-that-check-themselves)). What an
     agent's model saw is read through the views, not asked of its actor (see
     [AGENT-TURN.md](AGENT-TURN.md#asking-what-an-agent-saw)).
 *   **Actors reach each other through the channel alone** (issue 567): what one has for another
     it sends as an envelope, and whom it went to answers by one - also a refusal of what it does
     not take (`EventRefused`). No actor calls into another, nor reads its state, its context or
     what it holds: what another's state decides - whether a turn can be answered again, whether an
-    agent's actor runs, which commands an agent carries out - the channel tells, which holds its
-    actors (`ChannelLoop::runs`, `context_of`, `agent_commands`), and what enters is decided at its
+    agent's actor runs, which operations of an agent a person may invoke - the channel tells, which
+    holds its actors (`ChannelLoop::runs`, `context_of`, `commands_of`), and what enters is decided
+    at its
     door. Whether an agent asked is answering
     already is the agent's own to tell; nobody guards it.
 *   **What actors send** the channel takes from one queue they share, of 100 places
@@ -1464,7 +1468,7 @@ An **actor** is anything that sends and receives events in a channel.
     tells the two apart.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
-    `AgentChannelState`, its context provider, the commands it carries out itself, and its intake
+    `AgentChannelState`, its context provider, and its intake
     (`Intake`): how it takes in what it hears, by the threads it follows (`Threads`). Each moves as
     a machine of its own on one shell (`shell::run`, issue 667) - an agent run here as an
     `AgentMachine`, an external agent as an `ExternalMachine` -, which keeps what it works on,
@@ -1481,7 +1485,7 @@ An **actor** is anything that sends and receives events in a channel.
     It carries no `SecurityContext`: in whose name it is checked the channel builds itself as it
     admits it, from the sender it names - the sender's context as the channel knows it then, with
     the initiator the event names (issue 516, see
-    [SECURITY.md](SECURITY.md#operations-that-check-themselves)) -, so a client is shown an envelope
+    [SECURITY.md](SECURITY.md#acts-that-check-themselves)) -, so a client is shown an envelope
     as it is. Every envelope the kernel sends is built through `Answering` (issue 352): the context
     of a request continued in the actor's name (`to`) - an agent's, an external agent's, the
     approver's -, an actor's own (`own`) - a user's -, or, for what the channel says itself, its
@@ -1495,7 +1499,8 @@ An **actor** is anything that sends and receives events in a channel.
 
 ### External agents
 
-An external agent has no turn and no tools here. It hears what others say and takes it in as an
+An external agent has no turn and no tools here, so it carries out no operation a person invokes
+(issue 645): a line naming it is refused, saying so. It hears what others say and takes it in as an
 agent does: what it hears through its perceive processors into its transcript. When it is asked to
 respond - once for all it took in together, in the context of the last request - it gives its
 remote agent:
@@ -1541,7 +1546,7 @@ nothing of what came before, and a stream that breaks before the task ends says 
 stays open and is followed again, as is one that could not be followed, after a pause that doubles
 with each try in a row, from a second up to five minutes (issue 591). A task its remote agent does
 not know (`ExternalAgentError::UnknownTask`) is given up as failed. While it answers a request, what
-its other tasks send waits, as it does while it carries out a command.
+its other tasks send waits.
 
 **How it moves.** An external agent moves by a machine of its own on the shell every agent's
 machine has (`ExternalMachine`, issue 667, see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)):
@@ -1611,9 +1616,9 @@ of the work (`session`, `channel`), from which the session's other channels are 
 confidentiality rules allow (see [MEMORY.md](MEMORY.md#reading-other-channels)); what the kernel
 decides of the work; the extensions bound to it; and what a turn staged for a system service,
 handed to the writer that commits it (`commit_staged`, issue 518). No controller, no registry and no
-store leaves either. Whether a command of an agent is hidden by a command
-of its session the kernel decides as it builds the actor: an agent whose command has the name of one
-of the session's is refused (issue 37).
+store leaves either. An operation of an agent that a line could not tell from a command of its
+session is left out wherever the agent's operations are offered to persons, and the kernel warns of
+it as it builds the actor (`told_apart`, issues 37, 645).
 
 Components from other crates are handed neither the `ChannelLoop` nor the `SessionLoop`, nor their
 actor's runtime, only what their `ComponentContext` holds; see [COMPONENTS.md](COMPONENTS.md).
@@ -1652,10 +1657,10 @@ whole channel - a user's frontend -, and the *hearers*, given their threads - an
 *   how an answer comes about - its start, partial and intermediate messages, plan steps - where an
     agent stands, how a turn ended and what an agent does of its own accord go to the watchers, not
     to the hearers;
-*   approvals, questions and commands go to whom they concern: a request for a command to the agent
-    it names, that it began to the issuer, its answer to the issuer alone if private, else to every
-    watcher; an approval through the approvers - their request to every watcher, or to the one
-    person it names (issue 603); questions to the persons asked;
+*   approvals, questions and requests go to whom they concern: a request of an agent's operation to
+    the agent it names, which answers it as a call; an approval through the approvers - their
+    request to every watcher, or to the one person it names (issue 603); questions to the persons
+    asked;
 *   nothing goes back to its sender, but what the channel announces in their name;
 *   what goes to every hearer goes to those of the thread it happens in, and to every hearer if it
     happens in the whole channel (see [Its threads](#its-threads)); a watcher is given it wherever
@@ -1663,11 +1668,15 @@ whole channel - a user's frontend -, and the *hearers*, given their threads - an
 
 Everybody is given an event as published (`Envelope::published`, see
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md#redaction)), and so is the moderator, which decides on that
-alone. The one exception: a message of an agent's whose reasoning is the owner's, which the users
-who may read the agent's context are given with that reasoning, in place of the message as
-published - and also where nothing else of it is published, without a moderator, where the rule
-sends it, and recorded so (`ChannelLoop::route_event`, issues 628, 630; see
-[CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
+alone. The two exceptions (`Envelope::apart`): a message carrying a person's call, which that
+person is given with their call whole; and a message of an agent's whose reasoning is
+the owner's, which the users who may read the agent's context are given with that reasoning - each
+in place of the message as published, and also where nothing else of it is published, without a
+moderator, where the rule sends it, and recorded so (`ChannelLoop::route_event`, issues 628, 630;
+see [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)). An event is one exception or the other: one
+carrying a person's call goes to them, and the readers of the context are given it as published,
+live, though they read the owner's reasoning in it from the history - no event carries both today,
+since a person's call turn asks no model.
 
 A moderator answers each event with a `Routing`: whether it goes where the rule sends it or to some
 participants alone, whom to ask to respond, and which of its own notices to tell whom - of a fixed

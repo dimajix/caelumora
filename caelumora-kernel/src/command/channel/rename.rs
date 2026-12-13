@@ -2,32 +2,34 @@
 
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const RENAME_COMMAND_NAME: &str = "channel rename";
 
-/// `/channel rename <new name>`: renames the channel the command is issued in.
+/// `/channel rename <name>`: renames the channel the command is issued in.
 #[derive(Debug)]
-pub(super) struct RenameCommand(CommandDescription);
+pub(super) struct RenameCommand(OperationDescription);
 
 impl RenameCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(RENAME_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Renames this channel.".to_string(),
-            parameters: vec![CommandParameter::required("new name")],
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some("Renames this channel.".to_string()),
+            parameters: Parameters::new([Parameter::required("name")]),
+            ..OperationDescription::new(OperationName::fixed(RENAME_COMMAND_NAME))
         })
     }
 }
 
-impl Command for RenameCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for RenameCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -39,14 +41,18 @@ impl ChannelCommand for RenameCommand {
     /// the channel tells everyone its new name.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            name: &'a str,
+        }
+        let Arguments { name } = arguments(self.description(), args)?;
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: RENAME_COMMAND_NAME.to_string(),
             reason,
         };
-        let name = args.trim();
         Name::new(name).map_err(|e| invalid(e.to_string()))?;
         context
             .channel

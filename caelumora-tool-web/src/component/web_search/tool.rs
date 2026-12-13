@@ -6,24 +6,27 @@
 use super::{tavily, Found, Provider, SearchError, WEB_SEARCH_KIND};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{described, Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::{
+    CallPresentation, OperationDescription, Parameter, Parameters, ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::Secrets;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use reqwest::Client as HttpClient;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::json;
 
 /// The one tool of the component.
 const SEARCH_WEB: &str = "search_web";
 
 /// The web searched: its `query`, and the `results` of its result - each `title`, `url` and
 /// `snippet`.
-const WEB_RESULTS_PRESENTATION: ToolPresentation = ToolPresentation::new("web_results");
+const WEB_RESULTS_PRESENTATION: CallPresentation = CallPresentation::new("web_results");
 
 /// How many pages a search finds unless the call says otherwise.
 const DEFAULT_RESULTS: usize = 5;
@@ -43,7 +46,7 @@ struct Search {
 /// The tool `search_web`: the web searched with one provider.
 #[derive(Debug)]
 pub(super) struct SearchWebTool {
-    description: ToolDescription,
+    description: OperationDescription,
     http: HttpClient,
     provider: Provider,
     endpoint: RemoteEndpoint,
@@ -62,18 +65,15 @@ impl SearchWebTool {
         provider: Provider,
         endpoint: RemoteEndpoint,
     ) -> Result<Self, PromptError> {
-        let tool = ToolDescription {
-            name: SEARCH_WEB.to_string(),
-            description: String::new(),
-            parameters: ToolParameters::object(
-                [("query", ToolParameters::string()), ("max_results", ToolParameters::number())],
-                ["query"],
-            ),
+        let tool = OperationDescription {
+            summary: Some("Searches the web.".to_string()),
+            parameters: Parameters::new([
+                Parameter::required("query"),
+                Parameter::optional("max_results").taking(ValueSchema::number()),
+            ]),
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation: WEB_RESULTS_PRESENTATION,
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(SEARCH_WEB))
         };
         let values = json!({ "default_results": DEFAULT_RESULTS, "max_results": MAX_RESULTS });
         let description = described(prompts, NAMESPACE, WEB_SEARCH_KIND, tool, values)?;
@@ -121,19 +121,20 @@ impl From<SearchError> for ToolError {
     }
 }
 
-#[async_trait]
-impl Tool for SearchWebTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for SearchWebTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for SearchWebTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Search { query, max_results } = arguments(params)?;
+        let Search { query, max_results } = arguments(self.description(), invocation.arguments)?;
         if query.trim().is_empty() {
             return Err(ToolError::InvalidParameter("the query is empty".to_string()));
         }
@@ -170,6 +171,7 @@ mod tests {
     use caelumora_security::secret::{SecretBackend, SecretManager};
     use caelumora_security::{AllowAllPolicy, SecurityContext};
     use reqwest::Client as HttpClient;
+    use serde_json::Value;
     use std::sync::{Arc, Mutex};
     use tokio::net::TcpListener;
 
@@ -325,13 +327,13 @@ mod tests {
             json!({ "query": "tokio", "max_results": MAX_RESULTS + 1 }),
             json!({ "query": " " }),
         ] {
-            let refused = component.execute(&params, None, &turn.view()).await;
+            let refused = component.execute(&Invocation::by_model(&params), &turn.view()).await;
             assert!(matches!(refused, Err(ToolError::InvalidParameter(_))), "{refused:?}");
         }
         assert!(asked.lock().unwrap().is_empty(), "nothing asked");
         // The key is resolved of the secrets of whoever acts in the turn: here, there are none.
         let params = json!({ "query": "tokio" });
-        let unresolved = component.execute(&params, None, &turn.view()).await;
+        let unresolved = component.execute(&Invocation::by_model(&params), &turn.view()).await;
         assert!(
             matches!(&unresolved, Err(ToolError::ExecutionFailed(m)) if m.contains("TAVILY_KEY")),
             "{unresolved:?}"

@@ -12,6 +12,7 @@ use crate::controller::{ChannelController, SessionController};
 use arc_swap::ArcSwap;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
+use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{Channel, ChannelId, ThreadId, ThreadOrigin};
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::SessionId;
@@ -74,6 +75,12 @@ impl ParticipantRuntime {
     /// are: what an actor of the agent side needs decided it asks its `ActorRuntime` (issue 516).
     pub(crate) fn access_policy(&self) -> &Arc<dyn AccessPolicy> {
         self.runtime.kernel.access_policy()
+    }
+
+    /// The rules of the system that decide calls (`AppConfig::approvals`, issue 13) - the kernel's,
+    /// as its access policy is.
+    pub(crate) fn approval_rules(&self) -> &Arc<[ApprovalRule]> {
+        self.runtime.kernel.approval_rules()
     }
 
     /// Where the actor's outbox is kept across its runs (issue 386).

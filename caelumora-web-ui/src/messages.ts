@@ -1,6 +1,6 @@
 // Helpers for showing messages, shared by the chat and the context panel.
 
-import type {ActorId, Envelope, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, ToolPresentation, ToolResult, ToolVisibility} from './types';
+import type {ActorId, ChannelParticipant, Envelope, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, CallPresentation, ToolResult, CallVisibility} from './types';
 import {classificationLabel} from './confidentiality';
 import {actorKey, isSystem, sameActor} from './actor';
 import {handleOf} from './mention';
@@ -9,6 +9,19 @@ import type {Said} from './globalEvents';
 /** Whether `message` was said by `me` (issue 407); one without a sender is no one's own. */
 export function isOwn(message: Message, me: ActorId): boolean {
   return message.sender_id !== undefined && sameActor(message.sender_id, me);
+}
+
+/**
+ * The name of the person on whose word `call`, said in `message`, was made (issue 645), as they
+ * take part among `participants` - none for the model's own call, for a person's call of their own,
+ * which says nothing besides its sender, and for one who no longer takes part.
+ */
+export function onWordOf(call: ToolCall, message: Message, participants: ChannelParticipant[]): string | undefined {
+  const invoker = call.invoker;
+  if (typeof invoker !== 'object') return undefined;
+  const person: ActorId = {User: invoker.person};
+  if (isOwn(message, person)) return undefined;
+  return participants.find(p => sameActor(p.id, person))?.name;
 }
 
 /**
@@ -32,10 +45,10 @@ export function formatArguments(args: unknown): string {
 }
 
 /**
- * What of a tool's calls only the agent's owner sees (issues 54, 133, 281) - `call`, `arguments and
+ * What of a call only the agent's owner sees (issues 54, 133, 281) - `call`, `arguments and
  * result`, `arguments` or `result` - or `null` if the channel sees all of it.
  */
-export function ownerOnly(visibility: ToolVisibility | undefined): string | null {
+export function ownerOnly(visibility: CallVisibility | undefined): string | null {
   if (!visibility) return null;
   if (visibility.call === 'owner') return 'call';
   const parts = [visibility.arguments === 'owner' ? 'arguments' : null, visibility.result === 'owner' ? 'result' : null];
@@ -81,10 +94,22 @@ export function mergeToolResults(messages: Message[]): Message[] {
 }
 
 /**
+ * The operation a call of the tool `toolName` is of, in its words, as a person names it and the
+ * tools are listed (issue 645): the name a model calls it by with each `_` a space between two
+ * words - the reverse of how a model is offered an operation (`OperationDescription.name`),
+ * `load_skill` is `load skill`. The terminal reads it as the domain reads a tool named in code
+ * (`OperationName::of_tool_name`), which splits a word where its case changes besides: the two
+ * differ only for a name no operation is offered by, a remote tool's of old, `createIssue`.
+ */
+export function operationOf(toolName: string): string {
+  return toolName.replaceAll('_', ' ');
+}
+
+/**
  * How a call is shown (issue 589): by its own presentation until its result came, then by the
  * result's; one that has none is presented `default`.
  */
-export function presentationOf(call: ToolCall, result?: ToolResult): ToolPresentation {
+export function presentationOf(call: ToolCall, result?: ToolResult): CallPresentation {
   return (result ? result.presentation : call.presentation) ?? 'default';
 }
 
@@ -278,21 +303,20 @@ export function entryId(position: number | undefined): string | undefined {
 }
 
 /**
- * The notice of a command an agent carried out (issue 269), as the chat
- * shows it - live and from the history alike, named for the turn it was
- * carried out in so that it is shown once: which command, by which agent,
- * when, on whose word where that is known, and what it answered, to whom
- * it was answered (issue 417).
+ * The notice of a command an agent carried out (issue 269) - a record of old, read back from the
+ * history: an agent carries out what a person asks of it as a call now (issue 645) -, named for
+ * the turn it was carried out in so that it is shown once: which command, by which agent, when, on
+ * whose word where that is known, and what it answered, to whom it was answered (issue 417).
  */
-export function commandNotice(turnId: string, command: string, args: string, agent: ActorId, agentName: string | undefined, issuer: string | undefined, at: string, answer?: {output: string; private: boolean}): Message {
+export function commandNotice(turnId: string, command: string, args: string, agent: ActorId, agentName: string | undefined, issuer: string | undefined, at: string, answer: {output: string; private: boolean}): Message {
   return {
     id: `command:${turnId}`,
     role: 'System',
-    content: answer?.output ?? null,
+    content: answer.output,
     sender_id: agent,
     sender_name: agentName,
     turn_id: turnId,
-    commandOutput: {command, args, private: answer?.private ?? false, agent: agentName ?? 'An agent', issuer},
+    commandOutput: {command, args, private: answer.private, agent: agentName ?? 'An agent', issuer},
     timestamp: at,
   };
 }
@@ -313,10 +337,10 @@ export function channelCommandNotice(command: string, output: string, senderName
 }
 
 /**
- * The notice that an agent, called `agentName`, did not carry out
- * `command` for `reason` (issue 269) - for its issuer alone -, in the place
- * of its start if it began in the turn `turnId`, at the position `position`
- * otherwise.
+ * The notice that an agent, called `agentName`, did not carry out `command` for `reason` (issue
+ * 269) - for its issuer alone -, a record of old read back from the history (issue 645): named
+ * for the turn `turnId` it failed in, so that it is shown once, at the position `position` where
+ * it had none.
  */
 export function commandFailedNotice(turnId: string | null, command: string, reason: string, agentName: string | undefined, at: string, position?: number): Message {
   return {

@@ -3,33 +3,33 @@
 use crate::command::{command_error, taking_part, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
+use serde_json::Value;
 
 const LIST_COMMAND_NAME: &str = "participant list";
 
 /// `/participant list`: who takes part in the channel.
 #[derive(Debug)]
-pub(super) struct ListCommand(CommandDescription);
+pub(super) struct ListCommand(OperationDescription);
 
 impl ListCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(LIST_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Lists who takes part in this channel.".to_string(),
-            parameters: Vec::new(),
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some("Lists who takes part in this channel.".to_string()),
+            ..OperationDescription::new(OperationName::fixed(LIST_COMMAND_NAME))
         })
     }
 }
 
-impl Command for ListCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for ListCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -41,7 +41,7 @@ impl ChannelCommand for ListCommand {
     /// and an agent's personality. Only the issuer is answered.
     async fn execute(
         &self,
-        _args: &str,
+        _args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let failed = |e: Error| command_error(LIST_COMMAND_NAME, &e);

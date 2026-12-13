@@ -7,34 +7,38 @@ use crate::procedure::participant::TakeIn;
 use crate::session::SessionError;
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
-use caelumora_api::command::{Command, CommandError, CommandResult};
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::store::StoreError;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const JOIN_COMMAND_NAME: &str = "channel join";
 
 /// `/channel join <channel>`: takes the issuer into a channel of the session, by their own act.
 #[derive(Debug)]
-pub(super) struct JoinCommand(CommandDescription);
+pub(super) struct JoinCommand(OperationDescription);
 
 impl JoinCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(JOIN_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Joins the channel of this session named, if you may join it.".to_string(),
-            parameters: vec![CommandParameter::required("channel").of_kind(ParameterKind::Channel)],
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some(
+                "Joins the channel of this session named, if you may join it.".to_string(),
+            ),
+            parameters: Parameters::new([
+                Parameter::required("channel").of_kind(ParameterKind::Channel)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(JOIN_COMMAND_NAME))
         })
     }
 }
 
-impl Command for JoinCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for JoinCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -65,14 +69,18 @@ impl ChannelCommand for JoinCommand {
     /// joined.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            channel: &'a str,
+        }
+        let Arguments { channel: wanted } = arguments(self.description(), args)?;
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: JOIN_COMMAND_NAME.to_string(),
             reason,
         };
-        let wanted = args.trim();
         let nowhere = || invalid(format!("no channel '{wanted}' you may join"));
         let session = context.session_loop(JOIN_COMMAND_NAME)?;
         let channel = session.channel_named(wanted).ok_or_else(nowhere)?;

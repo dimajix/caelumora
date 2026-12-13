@@ -14,10 +14,14 @@ mod thread;
 
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandSet};
+use caelumora_api::command::{read_arguments, CommandResult, CommandSet};
 use caelumora_api::component::ComponentResult;
-use caelumora_domain::command::{help_topic, CommandDescription};
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::help_topic;
+use caelumora_domain::operation::OperationDescription;
+use caelumora_kernel::command::help::{HelpArguments, HelpCommand};
 use caelumora_kernel::command::RUN_COMMAND_NAME;
+use serde_json::Value;
 use std::sync::Arc;
 
 /// A command the terminal carries out itself (issues 570, 583), in the user's talk: named by the
@@ -25,20 +29,24 @@ use std::sync::Arc;
 /// forms for what is typed often, no name or short form the beginning of another, nor of a command
 /// of the channel, which a line goes to where it begins none of these.
 #[async_trait]
-pub(crate) trait TerminalCommand: Command {
-    /// Carries out the command with `args`, the rest of the command line after its name, trimmed,
-    /// in `talk`: what the line came to. A command that names no parameters is never given any,
-    /// one with a required parameter never none (`check_arguments`). Unlike a command of the
-    /// channel or of an agent, it answers no `CommandResult`: what failed is printed as what it
-    /// did, by the method of `Talk` it calls, which tells it as the terminal tells every failure
+pub(crate) trait TerminalCommand: Operation {
+    /// Carries out the command with `args`, the arguments the rest of the command line after its
+    /// name gives it, read by its parameters (`read_arguments`): each by its name, one not given
+    /// left out, a required one always there - which it reads as a type (`arguments`), as a
+    /// command of the channel or of an agent does. What failed of what it does is printed as what
+    /// it did, by the method of `Talk` it calls, which tells it as the terminal tells every failure
     /// (`error_printed`).
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled;
+    ///
+    /// # Errors
+    /// `CommandError::InvalidArguments` if `args` are not what it reads, which arguments read by
+    /// its parameters always are; the terminal prints it as it prints a line its parameters refuse.
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled>;
 }
 
-/// The commands of the terminal, as a set (`CommandSet::of`).
+/// The commands of the terminal, as a set (`CommandSet::new`).
 ///
 /// # Errors
-/// As `CommandSet::of`, which a test keeps from happening.
+/// As `CommandSet::new`, which a test keeps from happening.
 pub(crate) fn commands() -> ComponentResult<CommandSet<dyn TerminalCommand>> {
     let commands: Vec<Arc<dyn TerminalCommand>> = vec![
         Arc::new(exit::ExitCommand::new()),
@@ -56,17 +64,22 @@ pub(crate) fn commands() -> ComponentResult<CommandSet<dyn TerminalCommand>> {
         Arc::new(thread::FollowCommand::new()),
         Arc::new(thread::LineCommand::new()),
     ];
-    CommandSet::of("the terminal", commands)
+    CommandSet::new(vec![("the terminal".to_string(), commands)])
 }
 
-/// What `/help` with `args` tells of `commands`, the terminal's: all of them without one - and
-/// `!`, its short form of `/workspace run` (issue 587) -, the one named by its name or a short
-/// form, or those of the group named; `None` if it names none of them.
+/// What `/help`, the rest of whose line is `line`, tells of `commands`, the terminal's: what it is
+/// asked about read by the parameters of `/help` (`HelpArguments`), as the channel's reads it -
+/// all of them without a topic - and `!`, its short form of `/workspace run` (issue 587) -, the
+/// one named by its name or a short form, or those of the group named; `None` if it names none of
+/// them, or the line is no topic.
 pub(crate) fn terminal_help(
     commands: &CommandSet<dyn TerminalCommand>,
-    args: &str,
+    line: &str,
 ) -> Option<String> {
-    let topic = help_topic(args).ok()?;
+    let help = HelpCommand::new();
+    let args = read_arguments(help.description(), line).ok()?;
+    let HelpArguments { topic } = arguments(help.description(), &args).ok()?;
+    let topic = help_topic(topic.unwrap_or_default()).ok()?;
     let commands = commands.descriptions();
     if let Some(name) = &topic {
         if let Some(command) = commands.iter().find(|command| command.is_named(name)) {
@@ -74,7 +87,7 @@ pub(crate) fn terminal_help(
         }
     }
     let in_group =
-        |command: &&CommandDescription| topic.as_ref().is_none_or(|g| g.begins(&command.name));
+        |command: &&OperationDescription| topic.as_ref().is_none_or(|g| g.begins(&command.name));
     let mut listed: Vec<String> = commands
         .iter()
         .filter(in_group)

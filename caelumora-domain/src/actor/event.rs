@@ -13,6 +13,7 @@ use crate::digest::Digest;
 use crate::inquiry::{Answer, Inquiry, InquiryId};
 use crate::message::{Message, MessageId};
 use crate::turn::GivenUpReason;
+use crate::user::UserId;
 use crate::work::TurnId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -165,11 +166,11 @@ pub enum ActorEvent {
     /// A command was carried out (issues 28, 269): `command` is its name
     /// without the slash, `args` what it was given, `output` what it
     /// answered. One of the session - `/agent wakeup` - the envelope's sender is
-    /// the user who ran it, sent only when the answer concerns everybody;
-    /// one an agent carried out, the sender is the agent, `turn_id` the
-    /// turn it was carried out in, and `to` the issuer alone if the answer
-    /// is theirs, `None` if it is everybody's - the issuer is the event
-    /// context's initiator either way.
+    /// the user who ran it, sent only when the answer concerns everybody (`to` is `None`, and so
+    /// is `turn_id`). One an agent carried out in a turn of its own, the sender the agent,
+    /// `turn_id` that turn and `to` its issuer alone if the answer was theirs, is a record of old
+    /// read back from a history: an agent carries out what a person asks of it as a call (issue
+    /// 645), and sends none.
     ///
     /// Shown to users, never heard by agents. Recorded by the channel with
     /// its output, to whom it went (`HistoryEntry::CommandExecuted`, issue
@@ -181,25 +182,10 @@ pub enum ActorEvent {
         to: Option<ActorId>,
         turn_id: Option<TurnId>,
     },
-    /// The agent began to carry out the command `command` with `args`,
-    /// asked by `to` (issue 299), in the turn `turn_id`: it took it up and
-    /// may ask for it. Told to the issuer alone, whatever its answer's
-    /// visibility - the answer, `CommandExecuted` or `CommandFailed` with
-    /// the same `turn_id`, ends it. Never written to a history.
-    CommandStarted {
-        command: String,
-        args: String,
-        to: ActorId,
-        turn_id: TurnId,
-    },
-    /// The agent did not carry out the command `command` (issue 269): it
-    /// is none of its own, the issuer may not run it, its arguments are
-    /// invalid, or it failed. `reason` is worded for the issuer, `to`, as
-    /// `CommandError` words it - never the error itself, which stays in
-    /// the log. `turn_id` is the turn it had begun in, if it told the
-    /// issuer so (`CommandStarted`). Shown to the issuer alone, and
-    /// recorded to them alone (`HistoryEntry::CommandFailed`, issue 417):
-    /// nothing else happened.
+    /// An agent did not carry out the command `command` (issue 269): `reason` worded for the
+    /// issuer, `to`, and `turn_id` the turn it had begun in, if any. A record of old read back
+    /// from a history (`HistoryEntry::CommandFailed`, issue 417), shown to the issuer alone: an
+    /// agent carries out what a person asks of it as a call (issue 645), and sends none.
     CommandFailed {
         command: String,
         reason: String,
@@ -483,11 +469,12 @@ pub enum SentBy {
     /// actor did not take - and every kind not named for another (`ActorEvent::sent_by` names
     /// each).
     Anyone,
-    /// A person: a command asked of an agent, a nudge, an answer to an inquiry.
+    /// A person: an operation asked of an agent, a nudge, an answer to an inquiry, what a command
+    /// of the session they carried out said to everyone.
     User,
-    /// An actor that answers in turns of its own: the steps and the end of its turn, a command it
-    /// begins or fails, what it was given, a compaction of its context. Whether it does is the
-    /// actor's to tell (`Actor::turns`), not its id's: the channel hands it to `admits`.
+    /// An actor that answers in turns of its own: the steps and the end of its turn, what it was
+    /// given, a compaction of its context. Whether it does is the actor's to tell
+    /// (`Actor::turns`), not its id's: the channel hands it to `admits`.
     Turns,
     /// The channel's approver: what came of an approval.
     Approver,
@@ -498,6 +485,10 @@ pub enum SentBy {
     /// rejections. What it tells in someone's name reaches them too: nothing of theirs is echoed
     /// back to them.
     Channel,
+    /// Nobody any more: a record of old, read back from the history as it was sent then - what an
+    /// agent told of a command it carried out (issue 645). Admitted from no actor, and delivered as
+    /// any event its sender sent, not echoed back to them.
+    Nobody,
 }
 
 impl SentBy {
@@ -510,7 +501,7 @@ impl SentBy {
             SentBy::Turns => answers,
             SentBy::Approver => matches!(sender, ActorId::Approver(_)),
             SentBy::Delegate => matches!(sender, ActorId::Delegate(_)),
-            SentBy::Channel => false,
+            SentBy::Channel | SentBy::Nobody => false,
         }
     }
 }
@@ -535,37 +526,25 @@ impl fmt::Display for RetryTarget {
 }
 
 impl ActorEvent {
-    /// What whoever may read its sender's context is given of the event apart from everybody
-    /// (issues 628, 630): of a message whose reasoning is the owner's - streaming, complete, or
-    /// among the answer of a turn that finished -, the message as published with that reasoning
-    /// (`Message::published_with_reasoning`); `None` for anything else, of which they are given
-    /// what everybody is (`published`).
-    pub fn for_context_readers(&self) -> Option<ActorEvent> {
-        let theirs = |message: &Message, wrap: fn(Message) -> ActorEvent| {
-            let owners = message.has_owners_reasoning();
-            owners.then(|| message.published_with_reasoning().map(wrap)).flatten()
-        };
+    /// The event with every message it says made by `apart` - a message streaming, complete,
+    /// intermediate, or among the answer of a turn that finished -: what some readers are given of
+    /// it apart from everybody, and what everybody is (`published`). `None` for any other event,
+    /// a modified message among them, and for one of a single message `apart` leaves nothing of.
+    fn said_apart(&self, apart: impl Fn(&Message) -> Option<Message>) -> Option<ActorEvent> {
+        let one = |message: &Message, wrap: fn(Message) -> ActorEvent| apart(message).map(wrap);
         match self {
-            ActorEvent::PartialMessageGenerated(m) => {
-                theirs(m, ActorEvent::PartialMessageGenerated)
-            }
-            ActorEvent::CompleteMessageGenerated(m) => {
-                theirs(m, ActorEvent::CompleteMessageGenerated)
-            }
+            ActorEvent::PartialMessageGenerated(m) => one(m, ActorEvent::PartialMessageGenerated),
+            ActorEvent::CompleteMessageGenerated(m) => one(m, ActorEvent::CompleteMessageGenerated),
             ActorEvent::IntermediatePartialGenerated(m) => {
-                theirs(m, ActorEvent::IntermediatePartialGenerated)
+                one(m, ActorEvent::IntermediatePartialGenerated)
             }
             ActorEvent::IntermediateMessageGenerated(m) => {
-                theirs(m, ActorEvent::IntermediateMessageGenerated)
+                one(m, ActorEvent::IntermediateMessageGenerated)
             }
             ActorEvent::TurnFinished { turn_id, messages, deferred } => {
-                let owners = messages.iter().any(Message::has_owners_reasoning);
-                owners.then(|| ActorEvent::TurnFinished {
+                Some(ActorEvent::TurnFinished {
                     turn_id: *turn_id,
-                    messages: messages
-                        .iter()
-                        .filter_map(Message::published_with_reasoning)
-                        .collect(),
+                    messages: messages.iter().filter_map(apart).collect(),
                     deferred: *deferred,
                 })
             }
@@ -573,36 +552,37 @@ impl ActorEvent {
         }
     }
 
+    /// What whoever may read its sender's context is given of the event apart from everybody
+    /// (issues 628, 630): of an event saying a message whose reasoning is the owner's, the messages
+    /// it says as published with that reasoning (`Message::published_with_reasoning`); `None` for
+    /// anything else, of which they are given what everybody is (`published`).
+    pub(crate) fn for_context_readers(&self) -> Option<ActorEvent> {
+        let owners = self.messages().into_iter().any(Message::has_owners_reasoning);
+        owners.then(|| self.said_apart(Message::published_with_reasoning)).flatten()
+    }
+
+    /// What `invoker` is given of the event apart from everybody (issue 645): every message it says
+    /// as they are given it - their own calls whole, all else as published
+    /// (`Message::published_to_invoker`). Asked only of an event that carries their call
+    /// (`Envelope::apart`); `None` for an event that says no message.
+    pub(crate) fn for_invoker(&self, invoker: UserId) -> Option<ActorEvent> {
+        self.said_apart(|message| message.published_to_invoker(invoker))
+    }
+
     /// The event as it leaves its sender for the channel (issues 54, 133): the messages it carries
     /// without what only their owner sees (`Message::published`). `None` if it carried a single
     /// message of which nothing is left to show. Asks are left as they are: the approvers see the
     /// arguments of a call they are asked to decide.
     pub fn published(self) -> Option<ActorEvent> {
-        let publish =
-            |message: Message, wrap: fn(Message) -> ActorEvent| message.published().map(wrap);
         match self {
-            ActorEvent::PartialMessageGenerated(m) => {
-                publish(m, ActorEvent::PartialMessageGenerated)
-            }
-            ActorEvent::CompleteMessageGenerated(m) => {
-                publish(m, ActorEvent::CompleteMessageGenerated)
-            }
-            ActorEvent::IntermediatePartialGenerated(m) => {
-                publish(m, ActorEvent::IntermediatePartialGenerated)
-            }
-            ActorEvent::IntermediateMessageGenerated(m) => {
-                publish(m, ActorEvent::IntermediateMessageGenerated)
-            }
-            ActorEvent::MessageModified(m) => publish(m, ActorEvent::MessageModified),
+            said @ (ActorEvent::PartialMessageGenerated(_)
+            | ActorEvent::CompleteMessageGenerated(_)
+            | ActorEvent::IntermediatePartialGenerated(_)
+            | ActorEvent::IntermediateMessageGenerated(_)
+            | ActorEvent::TurnFinished { .. }) => said.said_apart(Message::published),
+            ActorEvent::MessageModified(m) => m.published().map(ActorEvent::MessageModified),
             ActorEvent::GivenToRead { recipient, message } => {
                 message.published().map(|message| ActorEvent::GivenToRead { recipient, message })
-            }
-            ActorEvent::TurnFinished { turn_id, messages, deferred } => {
-                Some(ActorEvent::TurnFinished {
-                    turn_id,
-                    messages: messages.iter().filter_map(Message::published).collect(),
-                    deferred,
-                })
             }
             // The agent's record of what it read and did to its context.
             ActorEvent::MessageGiven { .. }
@@ -625,7 +605,6 @@ impl ActorEvent {
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::StateChanged(_)
             | ActorEvent::ResponseStarted { .. }
-            | ActorEvent::CommandStarted { .. }
             | ActorEvent::ActivityStarted { .. }
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::WakeupRequested
@@ -677,7 +656,6 @@ impl ActorEvent {
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::StateChanged(_)
             | ActorEvent::ResponseStarted { .. }
-            | ActorEvent::CommandStarted { .. }
             | ActorEvent::ActivityStarted { .. }
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::WakeupRequested
@@ -775,26 +753,28 @@ impl ActorEvent {
             | ActorEvent::ResponseRequested { .. }
             // Why it did not let something in, to its sender alone (issue 304).
             | ActorEvent::EventRejected { .. } => SentBy::Channel,
+            // What an agent told of a command it carried out, to its issuer or to everyone: a
+            // record of old read back from the history, which no actor sends any more (issue 645).
+            ActorEvent::CommandFailed { .. }
+            | ActorEvent::CommandExecuted { turn_id: Some(_), .. }
+            | ActorEvent::CommandExecuted { to: Some(_), .. } => SentBy::Nobody,
             // What the channel records of a turn besides its messages, the start of an activity
             // and the end of a step of its plan (issue 284): of one that has turns; what an agent
-            // was given to read and a compaction of its context (issue 417). A command asked of an
-            // agent is begun and fails as the agent says, in a turn or before one (issues 299,
-            // 658).
+            // was given to read and a compaction of its context (issue 417).
             ActorEvent::PlanStepStarted { .. }
             | ActorEvent::PlanStepFinished { .. }
-            | ActorEvent::CommandStarted { .. }
-            | ActorEvent::CommandFailed { .. }
             | ActorEvent::MessageWithdrawn { .. }
             | ActorEvent::ContextCompacted { .. }
-            | ActorEvent::CommandExecuted { turn_id: Some(_), .. }
             | ActorEvent::ActivityStarted { .. }
             | ActorEvent::ActivityFinished { .. }
             | ActorEvent::TurnFinished { .. }
             | ActorEvent::TurnGivenUp { .. }
             | ActorEvent::MessageGiven { .. } => SentBy::Turns,
-            // A command for an agent (issue 269), a nudge (issue 278), an answer to an inquiry
-            // (issues 165, 419): asks are answered by persons (issue 649).
+            // An operation asked of an agent (issues 269, 645), a nudge (issue 278), an answer to
+            // an inquiry (issues 165, 419): asks are answered by persons (issue 649); what a
+            // command of the session said to everyone, by the person who carried it out.
             ActorEvent::CommandRequested { .. }
+            | ActorEvent::CommandExecuted { turn_id: None, to: None, .. }
             | ActorEvent::NudgeRequested { .. }
             | ActorEvent::InquiryAnswered { .. } => SentBy::User,
             ActorEvent::InquiryDecided { .. } => SentBy::Approver,
@@ -811,7 +791,6 @@ impl ActorEvent {
             | ActorEvent::WakeupRequested
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::IntermediateMessageGenerated(_)
-            | ActorEvent::CommandExecuted { turn_id: None, .. }
             | ActorEvent::MessageModified(_)
             | ActorEvent::MessageRevoked { .. }
             | ActorEvent::MessageReclassified { .. }
@@ -854,7 +833,6 @@ impl ActorEvent {
             ActorEvent::TurnGivenUp { .. } => "TurnGivenUp",
             ActorEvent::CommandRequested { .. } => "CommandRequested",
             ActorEvent::NudgeRequested { .. } => "NudgeRequested",
-            ActorEvent::CommandStarted { .. } => "CommandStarted",
             ActorEvent::CommandExecuted { .. } => "CommandExecuted",
             ActorEvent::CommandFailed { .. } => "CommandFailed",
             ActorEvent::ActivityStarted { .. } => "ActivityStarted",
@@ -929,12 +907,13 @@ mod tests {
 
     #[test]
     fn published_events_carry_redacted_messages() {
-        use crate::tool::{ToolCall, ToolVisibility};
+        use crate::operation::CallVisibility;
+        use crate::tool::ToolCall;
         let hidden = Message {
             tool_calls: vec![ToolCall {
                 id: None,
                 arguments: serde_json::json!({}),
-                visibility: ToolVisibility::HIDDEN,
+                visibility: CallVisibility::HIDDEN,
                 ..make_tool_call("f")
             }],
             content: None,
@@ -981,9 +960,10 @@ mod tests {
 
     /// Issue 658: who may send an event into a channel is the event's: the channel's own word - an
     /// announcement, a notice of a routing, a request to respond - comes from no actor, what is
-    /// said from anyone, a nudge from a person, what an agent was given from one that answers in
-    /// turns of its own - as it tells, whatever its id -, and what a delegate gives from a thread's
-    /// delegate.
+    /// said from anyone, a nudge and what a command of the session said to everyone from a person,
+    /// what an agent was given from one that answers in turns of its own - as it tells, whatever
+    /// its id -, and what a delegate gives from a thread's delegate; a record of old from nobody
+    /// any more (issue 645).
     #[test]
     fn who_may_send_an_event_into_a_channel_is_the_events() {
         use crate::agent::AgentId;
@@ -992,8 +972,18 @@ mod tests {
         let delegate = ActorId::Delegate(ThreadId::new());
         let said = make_message(MessageId::new());
         let declined = Answer::Declined { agent_id: AgentId::new() };
+        let executed = |to: Option<ActorId>, turn_id: Option<TurnId>| ActorEvent::CommandExecuted {
+            command: "agent".into(),
+            args: String::new(),
+            output: String::new(),
+            to,
+            turn_id,
+        };
         let rules = [
             (ActorEvent::ThreadClosed { thread: ThreadId::new() }, SentBy::Channel),
+            (executed(None, None), SentBy::User),
+            (executed(Some(user), None), SentBy::Nobody),
+            (executed(None, Some(TurnId::new())), SentBy::Nobody),
             (ActorEvent::ResponderUndecided { message: MessageId::new() }, SentBy::Channel),
             (ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }, SentBy::Channel),
             (ActorEvent::CompleteMessageGenerated(said.clone()), SentBy::Anyone),
@@ -1009,6 +999,7 @@ mod tests {
         let senders = [(user, false), (agent, true), (delegate, false)];
         let admitted = |rule: SentBy| senders.map(|(sender, answers)| rule.admits(sender, answers));
         assert_eq!(admitted(SentBy::Channel), [false; 3], "by no actor");
+        assert_eq!(admitted(SentBy::Nobody), [false; 3], "by no actor any more");
         assert_eq!(admitted(SentBy::Anyone), [true; 3], "by anyone");
         assert_eq!(admitted(SentBy::User), [true, false, false], "by a person");
         assert_eq!(admitted(SentBy::Turns), [false, true, false], "by one that answers in turns");

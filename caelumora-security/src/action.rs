@@ -2,7 +2,7 @@
 //! them the verbs on stored entities.
 
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::command::CommandDescription;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::{Grant, Refused, SecurityAttributes};
 use caelumora_domain::store::EntityKind;
 use caelumora_domain::tool::ToolCall;
@@ -85,30 +85,27 @@ pub enum ActionType<'a> {
     },
     /// Seeing that the session's command `command` exists in the channel
     /// with `channel` attributes - in `/help` and in completion (issue 28).
-    /// Shaped as a command of an agent is, so that both are decided alike
-    /// (issue 304).
+    /// Shaped as invoking an agent's operation is (`InvokeOperation`), so that both are decided
+    /// alike (issue 304).
     ShowCommand {
-        command: &'a CommandDescription,
+        command: &'a OperationDescription,
         channel: &'a SecurityAttributes,
     },
-    /// Running the session's command `command` in the channel, alike. Whom
-    /// the command is for is the command's own word (`CommandDescription::owners_only`).
+    /// Running the session's command `command` in the channel, alike.
     ExecuteCommand {
-        command: &'a CommandDescription,
+        command: &'a OperationDescription,
         channel: &'a SecurityAttributes,
     },
-    /// Seeing that an agent carries out `command` (issue 269) - in `/help`,
-    /// in completion, in the participant's snapshot. Carries the agent's
-    /// attributes and those of the channel it is asked in.
-    ShowAgentCommand {
-        command: &'a CommandDescription,
-        agent: &'a SecurityAttributes,
-        channel: &'a SecurityAttributes,
-    },
-    /// Asking the agent to carry out `command` (issue 269), alike. Whom the
-    /// command is for is the command's own word (`CommandDescription::owners_only`).
-    ExecuteAgentCommand {
-        command: &'a CommandDescription,
+    /// Invoking the agent's operation `operation` (issues 269, 645) - asking the agent for it at
+    /// the channel's door, and seeing that it may be asked for: in `/help`, in completion, in the
+    /// participant's snapshot. Asked in the context of who invokes it, carrying the attributes of
+    /// the channel it is invoked in and the agent's, as every action carries what it acts on: the
+    /// ownership policy decides by the channel alone, a policy may decide by the agent too - who
+    /// owns it, whom its access list admits. Whether one who does not answer for the agent needs
+    /// the agreement of one who does is not this action's question but the kernel's policy of
+    /// calls' (`CallPolicy`, its agreement).
+    InvokeOperation {
+        operation: &'a OperationDescription,
         agent: &'a SecurityAttributes,
         channel: &'a SecurityAttributes,
     },
@@ -186,11 +183,8 @@ impl<'a> ActionType<'a> {
             ActionType::ExecuteCommand { command, .. } => {
                 format!("ExecuteCommand(/{})", command.name)
             }
-            ActionType::ShowAgentCommand { command, .. } => {
-                format!("ShowAgentCommand(/{})", command.name)
-            }
-            ActionType::ExecuteAgentCommand { command, .. } => {
-                format!("ExecuteAgentCommand(/{})", command.name)
+            ActionType::InvokeOperation { operation, .. } => {
+                format!("InvokeOperation({})", operation.name)
             }
             ActionType::CallTool(call) => format!("CallTool({})", call.function_name),
         }
@@ -205,10 +199,8 @@ impl<'a> ActionType<'a> {
             ActionType::LeaveSession(_) => "session",
             ActionType::LeaveChannel(_) => "channel",
             ActionType::Authored { what, .. } => what,
-            ActionType::ShowCommand { .. }
-            | ActionType::ExecuteCommand { .. }
-            | ActionType::ShowAgentCommand { .. }
-            | ActionType::ExecuteAgentCommand { .. } => "command",
+            ActionType::ShowCommand { .. } | ActionType::ExecuteCommand { .. } => "command",
+            ActionType::InvokeOperation { .. } => "operation",
             ActionType::CallTool(_) => "tool",
         };
         Refused { subject, action: self.describe() }

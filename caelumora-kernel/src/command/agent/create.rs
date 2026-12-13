@@ -4,14 +4,16 @@ use crate::agent::{AgentManager, AgentSpec};
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::reader::ViewError;
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::scope::Scope;
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 const CREATE_COMMAND_NAME: &str = "agent create";
@@ -19,31 +21,29 @@ const CREATE_COMMAND_NAME: &str = "agent create";
 /// `/agent create <personality> [as <name>]`: makes an agent of the personality named.
 #[derive(Debug)]
 pub(super) struct CreateCommand {
-    description: CommandDescription,
+    description: OperationDescription,
     agents: Arc<AgentManager>,
 }
 
 impl CreateCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new(agents: Arc<AgentManager>) -> Self {
-        let description = CommandDescription {
-            name: CommandName::fixed(CREATE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
-                "Makes an agent of the personality named, in this session, named after it unless named."
-                    .to_string(),
-            parameters: vec![
-                CommandParameter::required("personality").of_kind(ParameterKind::Personality),
-                CommandParameter::optional("name").introduced_by("as"),
-            ],
-            owners_only: false,
+        let description = OperationDescription {
+            summary: Some(
+                "Makes an agent of the personality named, in this session, named after it unless named.".to_string(),
+            ),
+            parameters: Parameters::new([
+                Parameter::required("personality").of_kind(ParameterKind::Personality),
+                Parameter::optional("name").introduced_by("as"),
+            ]),
+            ..OperationDescription::new(OperationName::fixed(CREATE_COMMAND_NAME))
         };
         Self { description, agents }
     }
 }
 
-impl Command for CreateCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for CreateCommand {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
 }
@@ -59,18 +59,22 @@ impl ChannelCommand for CreateCommand {
     /// nothing changed in the channel.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            personality: &'a str,
+            #[serde(borrow)]
+            name: Option<&'a str>,
+        }
+        let Arguments { personality, name } = arguments(self.description(), args)?;
         let agents = self.agents.as_ref();
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: CREATE_COMMAND_NAME.to_string(),
             reason,
         };
-        let (personality, name) = match args.rsplit_once(" as ") {
-            Some((personality, name)) => (personality.trim(), name.trim()),
-            None => (args.trim(), args.trim()),
-        };
+        let name = name.unwrap_or(personality);
         let unusable = |what: &str| invalid(format!("'{what}' is no name"));
         let personality = Name::new(personality).map_err(|_| unusable(personality))?;
         let name = Name::new(name).map_err(|_| unusable(name))?;

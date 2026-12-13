@@ -11,8 +11,9 @@ use crate::tool::sleep::SLEEP_KIND;
 use crate::tool::turn_end::TURN_END_KIND;
 use anyhow::Result;
 use caelumora_api::model::{LanguageModelClient, ModelError, ModelProfileProvider, ModelResult};
+use caelumora_domain::agent::testing::{asked_in, requested_operation};
 use caelumora_domain::agent::{
-    AgentChannelState, AgentId, HearsDuringTurn, HearsFrom, RetryRefused,
+    AgentChannelState, AgentId, BatchTaken, HearsDuringTurn, HearsFrom, RetryRefused, Taking,
 };
 use caelumora_domain::approval::{Approval, ApprovalStatus, ApprovalStrategy};
 use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
@@ -25,9 +26,10 @@ use caelumora_domain::inquiry::InquiryId;
 use caelumora_domain::inquiry::{Asked, Inquiry, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::tool::testing::make_tool_call;
-use caelumora_domain::tool::{ToolCallState, ToolDescription, ToolResultStatus};
+use caelumora_domain::tool::{ToolCallState, ToolResultStatus};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::{GivenUpReason, TurnState};
 use caelumora_domain::work::TurnId;
@@ -35,11 +37,12 @@ use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
 use caelumora_kernel::session::testing::{create, spec};
 use caelumora_kernel::session::SessionLoop;
+use caelumora_kernel::testing::approval_put;
 use caelumora_security::AllowAllPolicy;
 use futures::stream;
 use futures::stream::BoxStream;
 use serde_json::Value;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::Instant;
 use tokio::sync::broadcast::Receiver;
@@ -506,7 +509,7 @@ impl LanguageModelClient for Gated {
         &self,
         _: ActorId,
         messages: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         self.seen.lock().unwrap().push(messages.iter().filter_map(|m| m.content.clone()).collect());
         let Some(answer) = self.answers.lock().unwrap().pop_front() else {
@@ -713,7 +716,7 @@ async fn what_an_agent_was_delivered_and_did_not_store_before_a_restart_is_deliv
 }
 
 /// A running session of alice and an agent of `components` that talks to `model`, with a channel
-/// of both, "talk".
+/// of both, "talk", with an approver deciding by `Any`: a call put to a person waits there.
 struct InASession {
     kernel: Arc<Kernel>,
     context: SecurityContext,
@@ -725,6 +728,8 @@ struct InASession {
 
 impl InASession {
     async fn new(model: Arc<dyn TestModel>, components: ComponentConfig) -> Self {
+        use caelumora_domain::template::InternalActorTemplate;
+        use caelumora_kernel::session::ChannelSpec;
         let store = Persistence::in_memory();
         let personality = Personality { components, ..make_personality("plain") };
         let (context, agent, alice) = alice_and_an_agent(&store, "helper", personality).await;
@@ -733,7 +738,9 @@ impl InASession {
         session.participants = vec![Participant::User(alice), Participant::Agent(agent)];
         let session = create(&kernel, &context, session).await.unwrap();
         let founders = vec![ActorId::User(alice), ActorId::Agent(agent)];
-        let channel = session.create_channel(&context, spec("talk", founders)).await.unwrap();
+        let approver = InternalActorTemplate::Approver { strategy: ApprovalStrategy::Any };
+        let talk = ChannelSpec { internal_actors: vec![approver], ..spec("talk", founders) };
+        let channel = session.create_channel(&context, talk).await.unwrap();
         Self { kernel, context, agent, alice, session, channel }
     }
 
@@ -885,6 +892,50 @@ async fn an_agent_let_go_from_a_thread_and_taken_in_again_while_stopped_gives_it
     );
     assert_eq!(model.seen.lock().unwrap().len(), 2, "not resumed: its model is not asked again");
     running.kernel.stop_session(&running.context, id).await.unwrap();
+}
+
+/// Issue 645 (question 43): what an agent holds asked in a thread it was let go from while its
+/// session did not run - alone, or taken in again in a new membership - it lets go as it starts,
+/// as taking in the leave would have (`AgentChannelState::renew_memberships`): stored without it,
+/// and its model not asked for it.
+#[tokio::test]
+async fn a_rest_held_in_a_thread_left_while_stopped_is_let_go_as_it_starts() {
+    for again in [false, true] {
+        let model = Arc::new(Gated::saying(&["At the line.", "never given", "Answered."], 1));
+        let running = InASession::new(Arc::<Gated>::clone(&model) as _, Default::default()).await;
+        let thread = running.stopped_in_a_thread(&model).await;
+        let (id, talk) = (running.session.id(), running.channel.id());
+        let helper = ActorId::Agent(running.agent);
+        let mut stored = running.stored().await;
+        let command = Some(requested_operation(EventContext::default(), ActorId::None));
+        let held = BatchTaken { asked: asked_in(thread), command };
+        assert!(matches!(stored.batch.take(held, &BTreeSet::new()), Taking::Command(_)));
+        let store = running.kernel.state_store();
+        store.put((running.agent, talk), &mut stored).await.unwrap();
+        assert!(!running.stored().await.batch.is_empty(), "{again}: held as stored");
+
+        let procedures = running.kernel.procedures();
+        let context = &running.context;
+        procedures.run(LetGoFromThread::removed(context, id, talk, thread, helper)).await.unwrap();
+        if again {
+            procedures.run(TakeIntoThread::added(context, id, talk, thread, helper)).await.unwrap();
+        }
+        running.kernel.open_session(context, id).await.unwrap();
+        let renewed = time::timeout(Duration::from_secs(5), async {
+            loop {
+                let state = running.stored().await;
+                if state.turns().next().is_none() {
+                    break state;
+                }
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("its turn there is given up as it starts");
+        assert!(renewed.batch.is_empty(), "{again}: what it held there let go");
+        assert_eq!(model.seen.lock().unwrap().len(), 2, "{again}: its model not asked for it");
+        running.kernel.stop_session(context, id).await.unwrap();
+    }
 }
 
 /// `InASession`, after alice said "hello" and the agent came to stand at `standing`: the session
@@ -1744,7 +1795,8 @@ async fn a_step_whose_message_is_dropped_ends_and_the_plan_goes_on() {
 /// run - said as it left the processor, labelled as its tool declares: hidden, its owner's.
 #[tokio::test]
 async fn a_call_an_emit_processor_changes_runs_as_it_changed_it() {
-    use caelumora_domain::tool::{ToolCall, ToolVisibility};
+    use caelumora_domain::operation::CallVisibility;
+    use caelumora_domain::tool::ToolCall;
 
     let drafted = Message {
         role: MessageRole::Assistant,
@@ -1778,7 +1830,7 @@ async fn a_call_an_emit_processor_changes_runs_as_it_changed_it() {
         .collect();
     assert_eq!(
         called,
-        [("whisper".to_string(), ToolVisibility::HIDDEN)],
+        [("whisper".to_string(), CallVisibility::HIDDEN)],
         "said as the processor made it, labelled as its tool declares: {said:?}"
     );
     let results: Vec<_> = said
@@ -1933,7 +1985,7 @@ impl LanguageModelClient for StreamsAPart {
         &self,
         _: ActorId,
         _: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         use futures::StreamExt;
         let part = Message {
@@ -2425,7 +2477,7 @@ impl LanguageModelClient for FailsWhere {
         &self,
         _: ActorId,
         _: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         match self.0.lock().unwrap().pop_front() {
             Some(Some(answer)) => Box::pin(stream::iter([Ok(MessageEvent::Complete(answer))])),
@@ -2605,7 +2657,7 @@ impl LanguageModelClient for FailsAfter {
         &self,
         _: ActorId,
         _: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         match self.0.lock().unwrap().pop_front() {
             Some(answer) => Box::pin(stream::iter([Ok(MessageEvent::Complete(answer))])),
@@ -3279,18 +3331,7 @@ async fn approving(strategy: ApprovalStrategy, with_bob: bool) -> Approving {
     let hers = channel.user_actor(alice).expect("alice takes part");
     let mut shown = hers.watch();
     hers.send_message(None, Some("hello".to_string()), None, Vec::new()).await.unwrap();
-    let approval = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let envelope = shown.recv().await.expect("followed");
-            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
-                envelope.event
-            {
-                break approval.id;
-            }
-        }
-    })
-    .await
-    .expect("the call waits for alice");
+    let approval = approval_put(&mut shown).await;
     assert!(waiting(&hers, 1).await, "and she is told");
     Approving { session, channel, context, alice, bob: bob.id, approval }
 }
@@ -4473,8 +4514,8 @@ async fn an_activity_cut_short_by_a_stop_is_carried_out_again_as_the_turn_resume
     assert!(
         stored
             .turn(ThreadId::line(channel.id()))
-            .and_then(TurnState::course)
-            .is_some_and(|course| !course.running_loop().tried("hanging")),
+            .and_then(|turn| turn.course.running_loop())
+            .is_some_and(|running| !running.tried("hanging")),
         "not tried, since it was not done"
     );
 

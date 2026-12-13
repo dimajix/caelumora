@@ -6,14 +6,16 @@ use super::super::tool;
 use super::GREP_FILES;
 use super::{of_file, path, reading_files, text, READ_LIMIT};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
+use caelumora_domain::operation::{
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters, ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::text::shortened;
-use caelumora_domain::tool::{Accesses, ToolDescription};
-use caelumora_domain::tool::{ToolParameters, ToolPresentation};
+use caelumora_domain::value::operation_name::OperationName;
 use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -105,12 +107,12 @@ async fn search(
 /// Files searched (issue 265): its `pattern` and `path`, and the
 /// `matches` of its result - each `path`, `line` and `text` - with how
 /// many files were searched and skipped, and whether it is `complete`.
-pub(super) const FILE_SEARCH_PRESENTATION: ToolPresentation = ToolPresentation::new("file_search");
+pub(super) const FILE_SEARCH_PRESENTATION: CallPresentation = CallPresentation::new("file_search");
 
 /// `grep_files`: the lines of the files of the workspace that match a pattern.
 #[derive(Debug)]
 pub(super) struct GrepFilesTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl GrepFilesTool {
@@ -120,46 +122,48 @@ impl GrepFilesTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object(
-            [
-                ("pattern", ToolParameters::string()),
-                ("path", ToolParameters::string()),
-                ("max_matches", ToolParameters::number()),
-            ],
-            ["pattern"],
-        );
+        let parameters = Parameters::new([
+            Parameter::required("pattern"),
+            Parameter::optional("path"),
+            Parameter::optional("max_matches").taking(ValueSchema::number()),
+        ]);
         let values = context! { max_matches => MAX_MATCHES, default_matches => DEFAULT_MATCHES };
         let description = tool(
             prompts,
-            GREP_FILES,
-            parameters,
-            requires_approval,
-            FILE_SEARCH_PRESENTATION,
+            OperationDescription {
+                summary: Some("Searches the files of the workspace for a pattern.".to_string()),
+                parameters,
+                requires_approval,
+                presentation: FILE_SEARCH_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(GREP_FILES))
+            },
             values,
         )?;
         Ok(Self { description })
     }
 }
 
-#[async_trait]
-impl Tool for GrepFilesTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for GrepFilesTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for GrepFilesTool {
     /// What a call reads: the files under the path it names (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        reading_files(params, "path", true)
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        reading_files(arguments, "path", true)
     }
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
-        let Grep { pattern, path: at, max_matches } = arguments(params)?;
+        let Grep { pattern, path: at, max_matches } =
+            operation::arguments(self.description(), invocation.arguments)?;
         if pattern.chars().count() > MAX_PATTERN_CHARS {
             return Err(ToolError::InvalidParameter(format!(
                 "the pattern is longer than {MAX_PATTERN_CHARS} characters"
@@ -182,8 +186,8 @@ impl Tool for GrepFilesTool {
         Ok(of_file(turn, workspace, &at, None, found))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Grep { pattern, path, .. } = arguments(params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Grep { pattern, path, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(format!("Search the workspace's '{}' for:\n{pattern}", path.unwrap_or_default())))
     }
 }

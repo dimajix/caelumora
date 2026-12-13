@@ -439,7 +439,7 @@ fn to_u16(value: usize) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_domain::command::ParameterKind;
+    use caelumora_domain::operation::ParameterKind;
 
     /// The columns the line is drawn at, where it is not about its rows.
     const WIDTH: u16 = 80;

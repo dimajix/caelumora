@@ -3,6 +3,7 @@
 
 use super::{ToolError, ToolResult};
 use crate::turn::{Turn, TurnChanges};
+use caelumora_domain::agent::BranchReplacement;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::context::KnowledgeRef;
@@ -24,9 +25,10 @@ use serde_json::Value;
 /// And what the call changes of its turn (issue 667), which the executor takes over only where the
 /// model is given the result - a call that fails, is broken off or whose result is withheld leaves
 /// nothing: what it stages for a system service, committed with the turn (issue 518), what it
-/// gives the agent to read, after the step (issue 389), and the attachments it puts aside for the
-/// turn's answer (issue 282). And what it asks of the turn's course (issue 668), which goes with
-/// the result where the model is given it (`ToolCallResult::steering`).
+/// gives the agent to read, after the step (issue 389), the attachments it puts aside for the
+/// turn's answer (issue 282), and how it replaces the start of the turn's branch (issue 645). And
+/// what it asks of the turn's course (issue 668), which goes with the result where the model is
+/// given it (`ToolCallResult::steering`).
 #[derive(Debug, Clone)]
 pub struct ToolOutput {
     pub value: Value,
@@ -48,6 +50,14 @@ impl ToolOutput {
     /// the turn was given -, classified as the turn's label (issue 168).
     pub fn of_turn(value: Value, turn: &Turn<'_>) -> Self {
         Self::classified(value, turn.situation().label())
+    }
+
+    /// `value`, made of what `knowledge` records the tool read, kept with it, and classified as
+    /// the turn's label would be having read it (`Situation::label_having_read`): what is not
+    /// classified counts as the channel, as where the executor records it.
+    pub fn of_knowledge(value: Value, knowledge: Vec<KnowledgeRef>, turn: &Turn<'_>) -> Self {
+        let label = turn.situation().label_having_read(&knowledge);
+        Self { knowledge, ..Self::classified(value, label) }
     }
 
     /// The output with `change` staged for its system service after what it staged before.
@@ -77,6 +87,13 @@ impl ToolOutput {
     /// The output asking `steering` of the turn's course: a plan adopted, the turn's end.
     pub fn steer(mut self, steering: Steering) -> Self {
         self.steering = Some(steering);
+        self
+    }
+
+    /// The output replacing the start of the turn's branch as `replacement` says (issue 645): what
+    /// compacting the agent's context brings, written before the rest of what it changes.
+    pub fn replace(mut self, replacement: BranchReplacement) -> Self {
+        self.changes.replace(replacement);
         self
     }
 }

@@ -33,7 +33,6 @@ use self::machine::{Brought, Effect, ExternalMachine};
 use super::agent_control::{AgentControl, Signal};
 use super::body::AgentBody;
 use super::shell::{self, Aborted, Effects};
-use crate::command::AgentCommand;
 use crate::external::{ExternalAgent, ExternalAgentResult, ExternalStream};
 use crate::message::PerceiveInProcessor;
 use crate::prompt::external_context::EXTERNAL_CONTEXT_KIND;
@@ -41,7 +40,6 @@ use crate::prompt::ContextProvider;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Turns};
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
@@ -49,7 +47,6 @@ use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, ActorState, Envelope};
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::context::{KnowledgeRef, PromptPart};
 use caelumora_domain::history::Heard;
@@ -70,8 +67,7 @@ use tracing::{info, warn};
 #[derive(Debug)]
 pub(crate) struct ExternalAgentActor {
     /// What it is in the channel, as every agent is (issue 355): who it is, in whose name it acts,
-    /// its state there, how it hears, its commands - what they stage is in its transcript, given to
-    /// the remote agent with its next call. Its context provider gives the remote agent what it is
+    /// its state there, how it hears. Its context provider gives the remote agent what it is
     /// given besides what was said - the frame of it, such as who is in the channel (issues 204,
     /// 214) -, by default `external_context`.
     body: AgentBody,
@@ -83,14 +79,12 @@ pub(crate) struct ExternalAgentActor {
 }
 
 impl ExternalAgentActor {
-    /// The facets it asks its components for (issue 337) - its commands
-    /// through its body.
+    /// The facets it asks its components for (issue 337).
     pub(crate) const COMPONENT_FACETS: &[TypeKey] = &[
         TypeKey::of::<dyn ExternalAgent>(),
         TypeKey::of::<dyn ModelProfileProvider>(),
         TypeKey::of::<dyn PerceiveInProcessor>(),
         TypeKey::of::<dyn ContextProvider>(),
-        TypeKey::of::<dyn CommandProvider<dyn AgentCommand>>(),
     ];
 
     /// The one thread it takes part in (`one_thread`), whose branch of its transcript all its work
@@ -309,7 +303,6 @@ impl Actor for ExternalAgentActor {
                     | ActorEvent::MessageRevoked { .. }
                     | ActorEvent::MessageReclassified { .. }
                     | ActorEvent::RetryRequested { .. }
-                    | ActorEvent::CommandRequested { .. }
                     | ActorEvent::ParticipantJoined { .. }
                     | ActorEvent::ParticipantLeft { .. }
             )
@@ -318,10 +311,6 @@ impl Actor for ExternalAgentActor {
 
     fn components(&self) -> ComponentConfig {
         self.body.components()
-    }
-
-    fn commands(&self) -> Vec<CommandDescription> {
-        self.body.commands()
     }
 
     async fn heard(&self) -> Option<Heard> {
@@ -402,8 +391,7 @@ impl Turns for ExternalAgentActor {
     }
 }
 
-/// The actor runs its machine's effects: what reaches its remote agent, its context provider and
-/// its commands.
+/// The actor runs its machine's effects: what reaches its remote agent and its context provider.
 impl<'m> Effects<ExternalMachine<'m>> for ExternalAgentActor {
     fn run<'a>(
         &'a self,
@@ -447,14 +435,6 @@ impl<'m> Effects<ExternalMachine<'m>> for ExternalAgentActor {
                     Brought::Cancelled
                 };
                 stream::once(cancelled).boxed()
-            }
-            Effect::Command { request, mut state } => {
-                let carried_out = async move {
-                    // Not broken off: kept until it ends.
-                    let _kept = aborted;
-                    Brought::CommandDone(self.body.execute_command(&mut state, &request).await)
-                };
-                stream::once(carried_out).boxed()
             }
         }
     }

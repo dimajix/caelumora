@@ -3,16 +3,17 @@
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
 use crate::tool::{
-    arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
+    described, tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::operation::{Accesses, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Accesses, ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -30,26 +31,27 @@ pub const CALCULATE_TOOL_NAME: &str = "calculate";
 /// than 8 arguments to a function (`max`, `min`), more than 32 levels of nesting.
 #[derive(Debug)]
 struct CalculateTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for CalculateTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for CalculateTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Expression {
             expression: String,
         }
-        let Expression { expression } = arguments(params)?;
+        let Expression { expression } = arguments(self.description(), invocation.arguments)?;
 
         let result = nanoexpr::evaluate::<f64>(&expression).map_err(|e| {
             ToolError::ExecutionFailed(format!("Failed to evaluate expression: {}", e))
@@ -70,18 +72,11 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             prompts,
             NAMESPACE,
             CALCULATOR_KIND,
-            ToolDescription {
-                name: CALCULATE_TOOL_NAME.to_string(),
-                description: String::new(),
-                parameters: ToolParameters::object(
-                    vec![("expression", ToolParameters::string())],
-                    vec!["expression"],
-                ),
-                requires_approval: false,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
-                presentation: Default::default(),
+            OperationDescription {
+                summary: Some("Works out an arithmetic expression.".to_string()),
+                parameters: Parameters::new([Parameter::required("expression")]),
                 accesses: Accesses::Declared(Vec::new()),
+                ..OperationDescription::new(OperationName::of_tool_name(CALCULATE_TOOL_NAME))
             },
             (),
         )?,
@@ -141,7 +136,8 @@ mod tests {
 
         for (expr, expected) in cases {
             let params = json!({ "expression": expr });
-            let result = calculate.execute(&params, None, &turn.view()).await.unwrap();
+            let result =
+                calculate.execute(&Invocation::by_model(&params), &turn.view()).await.unwrap();
             let val = result.value.as_f64().unwrap();
             assert!(
                 (val - expected).abs() < 1e-10,
@@ -179,7 +175,7 @@ mod tests {
         ];
         for expr in cases {
             let params = json!({ "expression": expr });
-            let result = calculate.execute(&params, None, &turn.view()).await;
+            let result = calculate.execute(&Invocation::by_model(&params), &turn.view()).await;
             assert!(result.is_err(), "Expression {} should fail, got {:?}", expr, result);
         }
     }

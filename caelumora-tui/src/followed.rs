@@ -11,22 +11,23 @@ use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::approval::Approval;
 use caelumora_domain::channel::{ChannelId, ThreadId};
-use caelumora_domain::command::{agents_commands, ParameterKind};
+use caelumora_domain::command::agents_commands;
 use caelumora_domain::history::{HistoryEntry, HistoryPage, HistoryPageItem};
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::mention::MentionDirectory;
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::operation::{CallPresentation, Invoker, ParameterKind};
 use caelumora_domain::query::Filter;
 use caelumora_domain::question::Questions;
 use caelumora_domain::snapshot::Detail;
-use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::tool::ToolCall;
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
 use caelumora_kernel::actor::user::{ChannelWatch, Lagged, UserActor};
 use caelumora_kernel::actor::Shown;
-use caelumora_kernel::channel::ChannelLoop;
+use caelumora_kernel::channel::{ChannelLoop, ChannelParticipant};
 use caelumora_kernel::view::{ChannelView, Views};
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -1019,8 +1020,10 @@ impl Followed {
         let channel_id = self.channel_id();
         for call in &message.tool_calls {
             let sender = Sender::of(message, me);
-            let called = Printed::ToolCall { channel_id, sender, call: Box::new(call.clone()) };
-            match (&call.id, call.presentation == ToolPresentation::QUIET) {
+            let on_word_of = on_word_of(call, message.sender_id, &self.channel.participants());
+            let call_box = Box::new(call.clone());
+            let called = Printed::ToolCall { channel_id, sender, on_word_of, call: call_box };
+            match (&call.id, call.presentation == CallPresentation::QUIET) {
                 (Some(id), true) => {
                     self.quiet_calls.insert(id.clone(), (message.sender_id, called));
                 }
@@ -1029,7 +1032,7 @@ impl Followed {
         }
         for result in &message.tool_results {
             let quiet = result.id.as_ref().and_then(|id| self.quiet_calls.remove(id));
-            if result.presentation == ToolPresentation::QUIET && result.status.is_ok() {
+            if result.presentation == CallPresentation::QUIET && result.status.is_ok() {
                 continue;
             }
             if let Some((_, called)) = quiet {
@@ -1072,12 +1075,9 @@ fn shown(envelope: &Envelope) -> Vec<Printed> {
             kind: ErrorKind::Refused,
             message: format!("{sender} did not take your {refused}: {reason}"),
         }),
-        // Told to its issuer alone (issue 299).
-        ActorEvent::CommandStarted { command, .. } => {
-            plain(format!("{sender} is carrying out /{command}."))
-        }
-        // Carried out by an agent in a turn of its own (issue 269), or run by a user: what a
-        // command answered, as the answer the user's own command gives at once (issue 578).
+        // Run by a user, or carried out by an agent in a turn of its own - a record of old (issues
+        // 269, 645): what a command answered, as the answer the user's own command gives at once
+        // (issue 578).
         ActorEvent::CommandExecuted { command, output, turn_id, .. } => {
             let verb = if turn_id.is_some() { "carried out" } else { "ran" };
             Some(Printed::Output(format!("{sender} {verb} /{command}: {output}")))
@@ -1176,6 +1176,20 @@ fn said(message: &Message, directory: &MentionDirectory) -> Option<Said> {
     });
     let attachments = message.attachments.clone();
     (words.is_some() || !attachments.is_empty()).then_some(Said { words, attachments })
+}
+
+/// The name of the person on whose word `call`, said by `sender`, is made (issue 645), as they
+/// take part among `participants` - `None` for the agent's own call, for a person's call of their
+/// own, which says nothing besides its sender, and for a person who takes part no longer.
+fn on_word_of(
+    call: &ToolCall,
+    sender: ActorId,
+    participants: &[ChannelParticipant],
+) -> Option<String> {
+    let Invoker::Person(person) = call.invoker else { return None };
+    let invoker = ActorId::User(person);
+    let named = participants.iter().find(|p| p.id == invoker && invoker != sender)?;
+    Some(named.name.to_string())
 }
 
 #[cfg(test)]
@@ -1517,7 +1531,7 @@ mod tests {
         assert!(followed.concerns_user(&event), "wherever they talk");
         let told = lines(&followed.take_in(&event).await);
         assert_eq!(told.len(), 2, "{told:?}");
-        assert!(told[0].contains("calls run_command") && told[1].contains("answered"), "{told:?}");
+        assert!(told[0].contains("calls run command") && told[1].contains("answered"), "{told:?}");
     }
 
     /// Issue 557: of another thread the line's view prints its approvals and what addresses the
@@ -1667,7 +1681,13 @@ mod tests {
             verdict: ApprovalVerdict::new(id, agent_id),
             status,
         };
-        for status in [ApprovalStatus::Approved, ApprovalStatus::Denied, ApprovalStatus::Timeout] {
+        let statuses = [
+            ApprovalStatus::Approved,
+            ApprovalStatus::Denied,
+            ApprovalStatus::Timeout,
+            ApprovalStatus::Unapprovable,
+        ];
+        for status in statuses {
             let approval = approval_in(&channel, agent_id);
             let id = approval.id;
             followed
@@ -2061,7 +2081,7 @@ mod tests {
         let shown = make_tool_call("terminal");
         let quiet = |id: &str| ToolCall {
             id: Some(id.to_string()),
-            presentation: ToolPresentation::QUIET,
+            presentation: CallPresentation::QUIET,
             ..make_tool_call("attach")
         };
         let (attached, failing) = (quiet("call_2"), quiet("call_3"));
@@ -2244,7 +2264,7 @@ mod tests {
     async fn quiet_calls_are_forgotten_as_the_turn_ends() {
         let (mut followed, channel, _) = followed().await;
         let agent = ActorId::Agent(AgentId::new());
-        let quiet = ToolCall { presentation: ToolPresentation::QUIET, ..make_tool_call("attach") };
+        let quiet = ToolCall { presentation: CallPresentation::QUIET, ..make_tool_call("attach") };
         let calling = Message { tool_calls: vec![quiet.clone()], ..message(agent, "") };
         followed
             .take_in(&from(&channel, agent, ActorEvent::CompleteMessageGenerated(calling)))
@@ -2278,7 +2298,7 @@ mod tests {
     async fn a_quiet_result_is_left_out_without_its_call() {
         let (mut followed, channel, _) = followed().await;
         let agent = ActorId::Agent(AgentId::new());
-        let quiet = ToolCall { presentation: ToolPresentation::QUIET, ..make_tool_call("attach") };
+        let quiet = ToolCall { presentation: CallPresentation::QUIET, ..make_tool_call("attach") };
         let ended = |status, content: &str| {
             let result =
                 ToolCallResult::of(&quiet, status, content.to_string(), Default::default());
@@ -2297,14 +2317,14 @@ mod tests {
     async fn a_quiet_call_is_printed_with_a_result_presented_otherwise() {
         let (mut followed, channel, _) = followed().await;
         let agent = ActorId::Agent(AgentId::new());
-        let quiet = ToolCall { presentation: ToolPresentation::QUIET, ..make_tool_call("attach") };
+        let quiet = ToolCall { presentation: CallPresentation::QUIET, ..make_tool_call("attach") };
         let calling = Message { tool_calls: vec![quiet.clone()], ..message(agent, "") };
         let called = followed
             .take_in(&from(&channel, agent, ActorEvent::CompleteMessageGenerated(calling)))
             .await;
         assert!(lines(&called).is_empty(), "the call kept back");
         let result = ToolCallResult {
-            presentation: ToolPresentation::DEFAULT,
+            presentation: CallPresentation::DEFAULT,
             ..ToolCallResult::of(
                 &quiet,
                 ToolResultStatus::Ok,
@@ -2438,7 +2458,7 @@ mod tests {
         let shown_call = make_tool_call("terminal");
         let quiet = ToolCall {
             id: Some("call_2".to_string()),
-            presentation: ToolPresentation::QUIET,
+            presentation: CallPresentation::QUIET,
             ..make_tool_call("attach")
         };
         let mine = Message { sender_name: "owner".to_string(), ..message(me, "look") };
@@ -2627,5 +2647,29 @@ mod tests {
             followed.questions_to_answer().is_empty() && !followed.is_to_answer(id),
             "none the new actor would refuse"
         );
+    }
+
+    /// Issue 645: a call is shown on a person's word where that person is not who says it: not the
+    /// model's call, not a person's call of their own, and not one of someone who left, whose name
+    /// is not known any more.
+    #[test]
+    fn a_call_is_shown_on_the_word_of_another_who_takes_part() {
+        use caelumora_domain::operation::Invoker;
+        use caelumora_domain::user::UserId;
+        use caelumora_domain::value::name::Name;
+        let (alice, gone) = (UserId::new(), UserId::new());
+        let agent = ActorId::Agent(AgentId::new());
+        let name = Name::new("alice").expect("a name");
+        let taking_part = [ChannelParticipant { id: ActorId::User(alice), name, handle: None }];
+        let call = |invoker| ToolCall { invoker, ..make_tool_call("mark") };
+        let shown = |invoker, sender| on_word_of(&call(invoker), sender, &taking_part);
+        assert_eq!(shown(Invoker::Person(alice), agent).as_deref(), Some("alice"), "her call");
+        assert_eq!(shown(Invoker::Model, agent), None, "the model's own");
+        assert_eq!(
+            shown(Invoker::Person(alice), ActorId::User(alice)),
+            None,
+            "her own, said by her"
+        );
+        assert_eq!(shown(Invoker::Person(gone), agent), None, "of one who left");
     }
 }

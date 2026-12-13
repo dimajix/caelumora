@@ -4,17 +4,20 @@
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, Shell, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
 };
 use caelumora_api::workspace::StorageResult;
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use chrono::Utc;
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -28,25 +31,25 @@ const FOLLOW_FOR: Duration = Duration::from_secs(30);
 /// `/workspace run <command>`: runs a shell command in the session's workspace, until it ends, and
 /// tells the channel - the agents too - as a call the issuer made, with its result.
 #[derive(Debug)]
-pub(super) struct RunCommand(CommandDescription);
+pub(super) struct RunCommand(OperationDescription);
 
 impl RunCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(RUN_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Runs a shell command in the session's workspace until it ends, and puts \
+        Self(OperationDescription {
+            summary: Some(
+                "Runs a shell command in the session's workspace until it ends, and puts \
                           it with its output into the channel, for everyone in it."
-                .to_string(),
-            parameters: vec![CommandParameter::required("command")],
-            owners_only: false,
+                    .to_string(),
+            ),
+            parameters: Parameters::new([Parameter::required("command")]),
+            ..OperationDescription::new(OperationName::fixed(RUN_COMMAND_NAME))
         })
     }
 }
 
-impl Command for RunCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for RunCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -63,9 +66,14 @@ impl ChannelCommand for RunCommand {
     /// process ended.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            command: &'a str,
+        }
+        let Arguments { command } = arguments(self.description(), args)?;
         let failed = |e: Error| command_error(RUN_COMMAND_NAME, &e);
         let session = context.session_loop(RUN_COMMAND_NAME)?;
         let controller = session.workspace().map_err(|e| failed(e.into()))?;
@@ -82,7 +90,7 @@ impl ChannelCommand for RunCommand {
             reason: "the workspace's storage runs no commands".to_string(),
         })?;
         let started_at = Utc::now();
-        let id = shell.start(args).await.map_err(|e| failed(e.into()))?;
+        let id = shell.start(command).await.map_err(|e| failed(e.into()))?;
         let guard = kill_on_drop(Arc::clone(&shell), id.clone());
         let state = followed(&*shell, &id).await;
         guard.disarm();
@@ -90,11 +98,11 @@ impl ChannelCommand for RunCommand {
         let ended = ended(&state);
         let call = ToolCall {
             presentation: SHELL_PRESENTATION,
-            description: Some(run_description(args)),
+            description: Some(run_description(command)),
             ..ToolCall::new(
                 Some(Uuid::new_v4().to_string()),
                 RUN_COMMAND,
-                json!({ "command": args }),
+                json!({ "command": command }),
             )
         };
         let content = json!(state).to_string();
@@ -144,6 +152,7 @@ mod tests {
     use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::config::AppConfig;
+    use caelumora_domain::operation::Invoker;
     use caelumora_domain::scope::Scope;
     use serde_json::Value;
     use std::sync::Mutex;
@@ -191,6 +200,8 @@ mod tests {
         );
         let result = &message.tool_results[0];
         assert_eq!(result.id, call.id, "the call's result");
+        let theirs = Invoker::Person(owner);
+        assert_eq!((call.invoker, result.invoker), (theirs, theirs), "both marked as theirs");
         assert_eq!(
             result.classification, world.workspace.classification,
             "classified as the workspace"

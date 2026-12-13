@@ -8,16 +8,14 @@ use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
 use caelumora_api::transport::{is_closed, EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection};
-use caelumora_domain::agent::{Agent, AgentId};
+use caelumora_domain::agent::AgentId;
 use caelumora_domain::approval::{
     Approval, ApprovalDecision, ApprovalStatus, ApprovalStrategy, ApprovalVerdict, Approver,
 };
 use caelumora_domain::channel::Participant;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId};
 use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::store::Stored;
 use caelumora_domain::value::name::Name;
-use caelumora_security::{AccessPolicy, AccessQuestions, ActionType, Enforcement, Verb, APPROVE};
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
 use std::future;
@@ -37,9 +35,9 @@ struct PendingApproval {
     /// The approval as the agent put it.
     asked: Asked<Approval>,
     strategy: ApprovalStrategy,
-    /// Each user's answer, with their part in it as their actor said it
-    /// (issue 419).
-    responses: HashMap<ActorId, (ApprovalStatus, ApprovalDecision)>,
+    /// Each user's answer - whether they approved -, with their part in it as their actor said
+    /// it (issue 419).
+    responses: HashMap<ActorId, (bool, ApprovalDecision)>,
     timeout: DateTime<Utc>,
     /// The context of the agent's inquiry, continued in the approver's name, in which everything
     /// about it is said (`ApproverActor::answering`).
@@ -52,13 +50,18 @@ impl PendingApproval {
     /// every counted answer that agrees with it, in the order they were
     /// given. `None` while it waits for more answers.
     fn decision(&self, approvers: &[ActorId]) -> Option<(ApprovalStatus, Vec<ApprovalDecision>)> {
-        let statuses: HashMap<ActorId, ApprovalStatus> =
-            self.responses.iter().map(|(by, (status, _))| (*by, *status)).collect();
-        let status = self.strategy.decide(approvers, &statuses)?;
+        let answers: HashMap<ActorId, bool> =
+            self.responses.iter().map(|(by, (approved, _))| (*by, *approved)).collect();
+        let status = self.strategy.decide(approvers, &answers)?;
+        let agrees = |approved: bool| match status {
+            ApprovalStatus::Approved => approved,
+            ApprovalStatus::Denied => !approved,
+            ApprovalStatus::Timeout | ApprovalStatus::Unapprovable => false,
+        };
         let mut decided_by: Vec<ApprovalDecision> = self
             .responses
             .iter()
-            .filter(|(by, (answered, _))| approvers.contains(by) && *answered == status)
+            .filter(|(by, (approved, _))| approvers.contains(by) && agrees(*approved))
             .map(|(_, (_, decision))| decision.clone())
             .collect();
         decided_by.sort_by_key(|decision| decision.at);
@@ -72,8 +75,6 @@ pub struct ApproverActor {
     approver: Approver,
     participant_runtime: ParticipantRuntime,
     channel: Arc<ChannelController>,
-    /// Who may approve (issue 14).
-    access_policy: Arc<dyn AccessPolicy>,
     pending: Mutex<HashMap<InquiryId, PendingApproval>>,
     /// Cancelled by `stop`: the channel is deleted, and the run ends.
     ended: CancellationToken,
@@ -85,7 +86,6 @@ impl ApproverActor {
         Self {
             id: ActorId::Approver(approver.id),
             approver,
-            access_policy: Arc::clone(participant_runtime.access_policy()),
             channel: Arc::clone(participant_runtime.channel_controller()),
             participant_runtime,
             pending: Mutex::new(HashMap::new()),
@@ -114,10 +114,9 @@ impl ApproverActor {
         }
     }
 
-    /// The users taking part who may approve the calls of `agent` (`ApproveAgent`, issue 14),
-    /// each asked in the context the channel admits what they send in, read from the channel, not
-    /// from their actors (`ChannelLoop::context_of`, issue 567). Nobody while the channel does not
-    /// run or the agent cannot be read.
+    /// The users taking part who may approve the calls of `agent` (`ChannelLoop::may_approve`,
+    /// issue 14), each asked as the channel admits what they send, not as their actors hold it
+    /// (issue 567). Nobody while the channel does not run or the agent cannot be read.
     async fn approvers_of(&self, agent: AgentId) -> Vec<ActorId> {
         let (Some(running), Some(attributes)) =
             (self.participant_runtime.channel_loop(), self.attributes_of(agent).await)
@@ -128,9 +127,8 @@ impl ApproverActor {
         let mut approvers = Vec::new();
         for participant in &channel.participants {
             let Participant::User(user) = participant else { continue };
-            let context = running.context_of(ActorId::User(*user));
-            if self.access_policy.may::<Agent>(&context, Verb::Custom(&APPROVE), &attributes).await
-            {
+            // Asked by the approver on its own, on the system's word.
+            if running.may_approve(*user, &attributes, ActorId::System).await {
                 approvers.push(ActorId::User(*user));
             }
         }
@@ -155,8 +153,8 @@ impl ApproverActor {
 
     /// Follows `participant` leaving the channel (issues 46, 603), as the channel tells it
     /// (`ParticipantLeft::out_of_channel`), its document changed before: an agent takes its
-    /// pending approvals with it - they are answered as denied, so that nobody keeps waiting for
-    /// them -, and who may approve changed, which may decide one still pending.
+    /// pending approvals with it - they are answered as unapprovable, so that nobody keeps waiting
+    /// for them -, and who may approve changed, which may decide one still pending.
     async fn participant_left(&self, participant: ActorId, output: &dyn EventSender) -> Result<()> {
         if let ActorId::Agent(agent) = participant {
             self.discard_pending_of(agent, output).await?;
@@ -182,14 +180,14 @@ impl ApproverActor {
         Ok(())
     }
 
-    /// Answers the pending approvals of `agent` as denied and forgets them.
+    /// Answers the pending approvals of `agent` as unapprovable and forgets them.
     async fn discard_pending_of(&self, agent: AgentId, output: &dyn EventSender) -> Result<()> {
         let mut pending = self.pending.lock().await;
         let ids: Vec<InquiryId> =
             pending.iter().filter(|(_, p)| p.asked.agent_id == agent).map(|(id, _)| *id).collect();
         for id in ids {
             if let Some(p) = pending.remove(&id) {
-                self.send_decision(p, ApprovalStatus::Denied, Vec::new(), output).await?;
+                self.send_decision(p, ApprovalStatus::Unapprovable, Vec::new(), output).await?;
             }
         }
         Ok(())
@@ -218,8 +216,8 @@ impl ApproverActor {
 
     /// Takes the approval `envelope` puts up and asks the users. An inquiry it already holds - put
     /// again by an agent that resumed its turn (issue 172) - is only put again: the answers given
-    /// so far and the timeout stay. One that nobody taking part may approve is denied at once, not
-    /// put to anyone (issue 14).
+    /// so far and the timeout stay. One its strategy decides already - unapprovable, nobody taking
+    /// part may approve it (issue 14) - is decided at once, not put to anyone.
     async fn handle_put(
         &self,
         asked: Asked<Approval>,
@@ -235,14 +233,17 @@ impl ApproverActor {
             timeout: Utc::now() + Duration::minutes(10), // Default timeout 10 mins
             answering: self.answering(envelope),
         });
-        if self.approvers_of(agent_id).await.is_empty() {
+        // Decided already by who may approve now: unapprovable where nobody may (issue 14).
+        if let Some((status, decided_by)) = approval.decision(&self.approvers_of(agent_id).await) {
             info!(
-                "ApproverActor: nobody in channel {} may approve the calls of agent {}; denied",
+                "ApproverActor: approval {} of agent {} in channel {} decided as it is put: {:?}",
+                id,
+                agent_id,
                 self.channel.id(),
-                agent_id
+                status
             );
             if let Some(p) = pending.remove(&id) {
-                self.send_decision(p, ApprovalStatus::Denied, Vec::new(), output).await?;
+                self.send_decision(p, status, decided_by, output).await?;
             }
             return Ok(());
         }
@@ -274,15 +275,16 @@ impl ApproverActor {
             return self.refuse(answer, Rejection::Invalid, output).await;
         };
         let Some(running) = self.participant_runtime.channel_loop() else { return Ok(()) };
-        let approving = ActionType::custom(Agent::KIND, &APPROVE, &attributes);
+        // Only a person approves: an answer of anyone else - which the door admits from no one but
+        // a user anyway - is refused, a guard behind the door's rule.
+        let ActorId::User(person) = user else {
+            return self.refuse(answer, Rejection::Forbidden, output).await;
+        };
         let forbidden = |_| Rejection::Forbidden;
-        if let Err(reason) =
-            self.access_policy.require(&running.context_of(user), approving, forbidden).await
-        {
+        if let Err(reason) = running.require_approver(person, &attributes, forbidden).await {
             return self.refuse(answer, reason, output).await;
         }
-        let status = if *approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied };
-        p.responses.insert(user, (status, decision.clone()));
+        p.responses.insert(user, (*approved, decision.clone()));
 
         let approvers = self.approvers_of(p.asked.agent_id).await;
         if let Some((status, decided_by)) = p.decision(&approvers) {
@@ -786,6 +788,39 @@ mod tests {
         );
     }
 
+    /// Only a person approves (issue 645): an answer of an agent - which the channel's door admits
+    /// from no one but a user anyway - is refused, behind that rule.
+    #[tokio::test]
+    async fn an_answer_of_no_person_is_refused() {
+        let mut approving = approving(ApprovalStrategy::Any, 1, |users| {
+            SecurityAttributes::owned_by(ActorId::User(users[0]))
+        })
+        .await;
+        let asked = approving.asked();
+        approving.ask(&asked).await;
+        let agent = ActorId::Agent(approving.agent);
+        let decision = ApprovalDecision {
+            by: agent,
+            name: "agent".to_string(),
+            by_rule: None,
+            at: Utc::now(),
+        };
+        let event = ActorEvent::InquiryAnswered {
+            id: asked.id,
+            answer: Answer::Approval { approved: true, decision },
+        };
+        approving.input.send(approving.from(agent, event)).await.unwrap();
+        let refused = approving.next().await;
+        assert!(
+            matches!(
+                refused.event,
+                ActorEvent::EventRefused { to, reason: Rejection::Forbidden, .. } if to == agent
+            ),
+            "{:?}",
+            refused.event
+        );
+    }
+
     #[tokio::test]
     async fn the_answer_of_who_may_not_approve_is_left_out_and_not_waited_for() {
         // Two users, only the first - the agent's owner - may approve.
@@ -826,7 +861,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_approval_nobody_here_may_approve_is_denied_at_once() {
+    async fn an_approval_nobody_here_may_approve_is_unapprovable_at_once() {
         // The agent belongs to someone not taking part.
         let mut approving = approving(ApprovalStrategy::All, 1, |_| {
             SecurityAttributes::owned_by(ActorId::User(UserId::new()))
@@ -845,14 +880,55 @@ mod tests {
         assert!(
             matches!(
                 decided.event,
-                ActorEvent::InquiryDecided { verdict: ref r, status: ApprovalStatus::Denied }
-                    if r.id == asked.id
+                ActorEvent::InquiryDecided {
+                    verdict: ref r,
+                    status: ApprovalStatus::Unapprovable
+                } if r.id == asked.id
             ),
-            "denied, not put to anyone: {:?}",
+            "unapprovable, not put to anyone: {:?}",
             decided.event
         );
         assert!(decided_by(&decided).is_empty(), "by nobody's answer");
         approving.holds_no_longer(&asked).await;
+    }
+
+    /// A person's denial names them; once nobody who may approve is left, the approval is
+    /// unapprovable, named by nobody - the agent tells its model so (`Unrun::Unapprovable`).
+    #[tokio::test]
+    async fn a_denial_names_who_denied_and_nobody_left_to_approve_makes_it_unapprovable() {
+        let mut approving = approving(ApprovalStrategy::All, 1, shared).await;
+        let asked = approving.asked();
+        approving.ask(&asked).await;
+        approving.answer(0, &asked, false).await;
+        let decided = approving.next().await;
+        assert!(
+            matches!(
+                decided.event,
+                ActorEvent::InquiryDecided { status: ApprovalStatus::Denied, .. }
+            ),
+            "{:?}",
+            decided.event
+        );
+        assert_eq!(decided_by(&decided), [ActorId::User(approving.users[0])], "who denied");
+
+        let asked = approving.asked();
+        approving.ask(&asked).await;
+        let leaving = ActorId::User(approving.users[0]);
+        approving.channel.remove_participant(&SecurityContext::system(), leaving).await.unwrap();
+        approving.left(leaving, true).await;
+        let decided = approving.next().await;
+        assert!(
+            matches!(
+                decided.event,
+                ActorEvent::InquiryDecided {
+                    verdict: ref r,
+                    status: ApprovalStatus::Unapprovable
+                } if r.id == asked.id
+            ),
+            "nobody left who may approve: {:?}",
+            decided.event
+        );
+        assert!(decided_by(&decided).is_empty(), "by nobody's answer");
     }
 
     #[tokio::test]
@@ -913,16 +989,19 @@ mod tests {
         approving.left(agent, false).await;
         approving.nothing().await;
 
-        // The agent leaves before anyone decided: nobody keeps waiting, the approval is denied.
+        // The agent leaves before anyone decided: nobody keeps waiting, the approval is
+        // unapprovable.
         approving.left(agent, true).await;
         let decided = approving.next().await;
         assert!(
             matches!(
                 decided.event,
-                ActorEvent::InquiryDecided { verdict: ref r, status: ApprovalStatus::Denied }
-                    if r.id == asked.id
+                ActorEvent::InquiryDecided {
+                    verdict: ref r,
+                    status: ApprovalStatus::Unapprovable
+                } if r.id == asked.id
             ),
-            "denied: {:?}",
+            "unapprovable: {:?}",
             decided.event
         );
         approving.holds_no_longer(&asked).await;

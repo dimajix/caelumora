@@ -8,39 +8,47 @@ person, is in [APPROVALS.md](APPROVALS.md); how components are built in
 [COMPONENTS.md](COMPONENTS.md); how far a tool call may travel in
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md).
 
-Every tool is an object of its own, a `Tool` (issue 584): it holds its `ToolDescription`, carries
-out a call (`execute`), and says what a call does in words for a person (`describe`), which calls
-are like a given one (`matcher`, for a rule derived from it), what a call asks a person before it
-runs (`questions`), and what a call reads and writes (`accesses`). A component gives an agent tools
-through the facet `ToolProvider`, which hands out its tools as objects and answers for them as a
-set: what they are for, which of them it offers in a turn and why it offers none (`offered`, in
-general terms, never with the error), and where their arguments go (`destination`). A provider that
-decides none of this beyond a description and a destination is `FixedTools`, the tools its component
-made as it was built; one whose tools are discovered of its remote side - an MCP server, an OpenAPI
-server - is a `DiscoveredTools` over its `ToolSource`, which plugs in how they are discovered and
-made, while the set keeps them for a time and decides what is offered when discovering fails ([MCP
-servers](#mcp-servers)); one whose offer depends on its tools holds each with what it is offered by,
-never choosing among them by their names. A parameter written in a language - a bash command line,
-`ToolParameters::shell` - says so; the model is not told of it, but the default `matcher` derives
-from it a rule on the words a command begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)).
-A tool that knows more of what makes two calls alike says better than the default.
+Every tool is an object of its own, a `Tool` (issue 584): an operation of an agent, invoked by its
+model - or by a person, as a command ([COMMANDS.md](COMMANDS.md#operations-of-an-agent)) -, which
+holds its description (`Operation`, see [below](#one-description-of-an-operation)), carries out a
+call (`execute`) - given what it is invoked with (`Invocation`): its arguments, which every
+operation reads as the struct that names its parameters (`caelumora_api::operation::arguments`), the
+answers to its questions, and who invoked it (`Invoker`: on a call, `ToolCall::invoker`, its model
+unless named; the agent itself where an activity carries the tool out - compacting its context,
+[AGENT-TURN.md](AGENT-TURN.md#in-a-turn) -, of which no call is recorded) -, and says what a call
+does in words for a person (`describe`), which calls are like a given one (`matcher`, for a rule
+derived from it), what a call asks a person before it runs (`questions`), and what a call reads and
+writes (`accesses`). A component gives an agent tools through the facet `ToolProvider`, which hands
+out its tools as objects and answers for them as a set: what they are for, which of them it offers
+in a turn and why it offers none (`offered`, in general terms, never with the error), and where
+their arguments go (`destination`). A provider that decides none of this beyond a description and a
+destination is `FixedTools`, the tools its component made as it was built; one whose tools are
+discovered of its remote side - an MCP server, an OpenAPI server - is a `DiscoveredTools` over its
+`ToolSource`, which plugs in how they are discovered and made, while the set keeps them for a time
+and decides what is offered when discovering fails ([MCP servers](#mcp-servers)); one whose offer
+depends on its tools holds each with what it is offered by, never choosing among them by their
+names. A parameter written in a language - a bash command line, `ValueSchema::shell` - says so; the
+model is not told of it, but the default `matcher` derives from it a rule on the words a command
+begins with ([APPROVALS.md](APPROVALS.md#rules-on-command-lines)). A tool that knows more of what
+makes two calls alike says better than the default.
 
 **A call reads its turn, and changes nothing of it** (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it
-stood when the call started (`Turn`, read from a copy, `TurnSnapshot`): where the turn's work
-stands (`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the
-results of its calls so far and the message whose calls run
-(`tool_results`, `calling_message`), what the agent last knew of a place and whether something is
-given to it already (`last_known`, `given_already`), the attachments its transcript numbers - never
-the agent's transcript itself. What a call changes of its turn comes with its output, which the
-executor hands back beside the result, and the agent takes it over where the model is given the
-result (`TurnUnderWay::take_call`): what it stages for a system service
+stood when the call started (`Turn`, read from a copy, `TurnSnapshot`): where the turn's work stands
+(`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the results of
+its calls so far and the message whose calls run (`tool_results`, `calling_message`), what the agent
+last knew of a place and whether something is given to it already (`last_known`, `given_already`),
+the attachments its transcript numbers - never the agent's transcript itself, but for the branch an
+activity's operation works on (`Turn::branch`, issue 645). What a call changes of its turn comes
+with its output, which the executor hands back beside the result, and the agent takes it over where
+the model is given the result (`TurnUnderWay::take_call`): what it stages for a system service
 (`ToolOutput::stage`), what it gives the agent to read (`give`), what it puts aside for the answer
-(`put_aside`), and what it asks of the turn's course (`steer`: a plan, the turn's end, issue 668),
-kept with its result. A call that fails, is broken off or whose result is withheld leaves nothing.
-What a call does in the world - a file written, a request sent - it does itself, through the writers
-the view hands out in the turn's name (`Turn::writer`), and that is not undone
-([20](../issues/20-transactional-effects.md)).
+(`put_aside`), what it asks of the turn's course (`steer`: a plan, the turn's end, issue 668), kept
+with its result, and what replaces the start of the turn's branch (`replace`), written before the
+rest by the one path every compaction takes (`TurnUnderWay::take_changes`). A call that fails, is
+broken off or whose result is withheld leaves nothing. What a call does in the world - a file
+written, a request sent - it does itself, through the writers the view hands out in the turn's name
+(`Turn::writer`), and that is not undone ([20](../issues/20-transactional-effects.md)).
 
 What a call does, as its tool describes it, is the call's: the agent stamps it on the call as the
 executor admits it (`ToolCall::description`, issue 586), whoever decides on the call is shown it,
@@ -49,9 +57,9 @@ and a frontend shows it with the call as its presentation allows (the web UI's, 
 call is shown by them; nor has a call answered before it was described. Made of the arguments, it
 is withheld with them (`ToolCall::withhold_arguments`).
 
-A `ToolDescription` declares a tool's name, description and parameters, whether it requires
-approval, its visibility, optionally the classification of its results, and its presentation: how
-frontends show its calls, so that they need not recognise a tool by its name. The presentation is
+A tool's description declares its name, its texts and parameters, whether it requires approval, its
+visibility, optionally the classification of its results, and its presentation: how frontends show
+its calls, so that they need not recognise a tool by its name. The presentation is
 display only - what a call does, and whether it waits for anyone, does not depend on it. A call's
 result carries it too (`ToolCallResult::presentation`, issue 586), stamped from the call as its
 visibility is, so that a frontend shows a result it has not joined to its call, as the terminal's
@@ -59,10 +67,51 @@ line-wise view does. A call is shown by its own presentation until its result co
 the result's - so far no tool gives its result another.
 Approval and classification are decided per tool by its provider, not by the personality.
 
+### One description of an operation
+
+A tool and a command are the two surfaces of one concept, an *operation* (issue
+[645](../issues/645-tools-and-commands-are-described-twice.md)): a model invokes it as a tool, a
+person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by an
+`OperationDescription`, which every operation holds and gives
+(`caelumora_api::operation::Operation`, the trait `Tool` and the commands' kinds derive from):
+
+*   **One name**, its words from its group to itself (`OperationName`) - as a person types it, its
+    short forms beside it (`aliases`). A model is offered the words joined by `_`
+    (`OperationDescription::tool_name`), and a call names its tool so; since no word holds `_`, one
+    name gives one tool name. A tool named in code is read into words by its tool name
+    (`OperationName::of_tool_name`): `load_skill` is `load skill`, so that a model is offered it as
+    it was; a word begins too where the case changes (`createIssue` is `create issue`). A tool a
+    remote side names - an MCP server's, an OpenAPI server's - is named by its component's id, read
+    into one word, and its remote name read so (`OperationName::of_remote_tool`): a model is
+    offered `tracker_create_issue` for the MCP tool `createIssue` of the component `tracker`, and
+    `tracker-api_get` for `get` of `tracker_api`. A person is shown a call by the words of its
+    operation, as the tools are listed: its tool name read back into words, `load_skill` as `load
+    skill` (`operationOf` in the web UI, each `_` a space; `operation` in the terminal, by
+    `of_tool_name`).
+*   **Two texts**: a `summary`, one sentence for a person - `/help`, completion, the web UI -, and
+    `instructions` for a model, from the prompt catalogue in the variant of the agent's model, or as
+    a remote side describes its tool. A command has a summary, a tool both - written in code, as a
+    command's, since a person's text is not varied by model -, a remote side's tool its
+    instructions alone; each surface is told the other's where its own is missing
+    (`told_a_person`, `told_a_model`).
+*   **Who may invoke it** (`Invokers`): anyone, unless it is bound to one by its nature - what
+    belongs to the model's own course, its turn's end, its plan, its questions, is the model's
+    alone; the operation that compacts the agent's context is a person's, `/compact`. A model is
+    offered only what it may invoke, and a call of a tool not offered to its invoker is answered
+    as one of an unknown tool, before the kernel is asked anything (`ToolExecutor`). The agent
+    itself invokes only the operation of an activity of its own
+    ([AGENT-TURN.md](AGENT-TURN.md#compaction)), which every operation admits.
+*   **Its parameters** in their order (`Parameters`), offered to a model as one object and read from
+    a person's line by the same description (below, and
+    [COMMANDS.md](COMMANDS.md#commands-are-components)).
+*   **How its calls are treated**: whether they need approval, who sees them, how their results are
+    classified and shown, and what they read and write.
+
 What a tool, its parameters and its tool set say to the model are texts of the prompt catalogue
 (issue 57, see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), kept apart from the tool's
-schema. The code builds the schema - the parameters, their types, which are required
-(`ToolParameters::string()`, `object(…)`) -, and `tool::described` gives the tool and each of its
+schema. The code builds the schema - the parameters in their order, which are required, the type of
+each value (`Parameters`, `Parameter::required`, `taking(ValueSchema::number())`) -, offered to
+the model as one object (`Parameters::schema`), and `tool::described` gives the tool and each of its
 parameters the text of its path among the tools of its component kind, in the namespace of the
 agents or of the library that brings it (`<namespace>.tools.<kind>`): `notes.write_note` is the
 tool's, `notes.write_note.text` its parameter's, `.item` an entry's of a list, and the entries of a
@@ -71,7 +120,8 @@ keeps its text, as the parameters every reclassifying tool shares (`tool::reclas
 A text a tool's result gives - what it did, what to do next - has a path of its own there
 (`subagents.started`). The texts are rendered once, when the component is made; a text missing keeps
 it from being built. A tool of a generic provider, an MCP server's, is described as it describes
-itself, its parameters read of the JSON Schema it gives (`ToolParameters::from_json_schema`).
+itself, its parameters read of the JSON Schema it gives (`Parameters::from_json_schema`): the
+properties of its object, by the order of their names.
 
 ## Tool sets
 
@@ -93,6 +143,10 @@ guard: a call of a tool not offered is answered as unknown, and a call of one of
 checks, since what may be called can change while the turn runs. What the web UI shows of an agent's
 tools is what a turn would be offered now, in the agent's own name.
 
+A person's call turn is offered as their call is made, of what the providers offer there, what the
+person may invoke; it keeps the offer as a model's turn does, and their call finds its tool by it as
+a model's call does.
+
 The model needs no prompt to learn of its tools, but a source that is unavailable leaves no trace in
 what it is offered. The optional component `tool_sets` names the unavailable sets of the turn, with
 why in general terms, and tells the model to say they are unavailable rather than that it cannot do
@@ -102,10 +156,12 @@ A set may say where the arguments of its calls go (`ToolSet::destination`): wher
 not flow there, the set is offered as unavailable, and a call of a tool the turn was not offered is
 answered as unknown (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md#what-leaves-through-tools)).
 
-## Tool visibility
+## Call visibility
 
-Every tool declares a `ToolVisibility`: whether the call is published to the channel, and whether
-its arguments and result are, or only the agent's owner sees them.
+Every tool declares a `CallVisibility`: whether the call is published to the channel, and whether
+its arguments and result are, or only the agent's owner sees them. A person who invoked the call
+sees it whole besides, live and in the history, whatever it withholds from the others
+([COMMANDS.md](COMMANDS.md#operations-of-an-agent)).
 
 *   `SHOWN`, the default: others see the call in full.
 *   `WITHOUT_RESULT`: others see that the tool was called and with what, but not what it returned.
@@ -132,15 +188,18 @@ An agent's tool calls are run by its `ToolExecutor`, built with the `ToolProvide
 components. The executor is no component: how a call runs is its tool's business, but whether it
 runs and what the model is told is never the choice of whoever may write a personality. What of a
 call is the kernel's to decide it asks of the kernel, through the turn's work (issues 516, 644):
-whether the policy permits the call (`CallTool`) and what the rules of its places say, once, as the
-call is admitted (`WorkRuntime::admit_tool_call`, see
-[Checked before anyone is asked](APPROVALS.md#checked-before-anyone-is-asked)); whether a rule
+what its policy of calls decides - whether the access policy permits the call (`CallTool`), what
+the rules of its places and its tool's own flag say, whether a person who invoked it agreed, and
+whether anyone could decide it where a person is to -, once, as the call is
+admitted (`WorkRuntime::admit_tool_call`, see
+[The policy of calls](APPROVALS.md#the-policy-of-calls)); whether a rule
 denies it now, again as it runs (`rule_denying`); and what may flow where (`may_publish`). It finds
-a call's tool among the tools its providers have now (`ToolProviders::find`), the one of the
-provider configured first, and asks that tool, never a provider by the tool's name: once as the call
+a call's tool in the set its turn was offered it in - a model's turn as it began, a person's call
+turn as it was offered what they may invoke -, among the tools that set's provider has now
+(`ToolProviders::find`), and asks that tool, never a provider by the tool's name: once as the call
 is admitted, for what it does, asks and is like, and again as it runs, since a provider's tools may
 change in between. Before it hands a call to its tool, it checks besides that the call was offered
-to it. Only agents call tools:
+to it. Only an agent's executor runs a call:
 the kernel makes an `ActorRuntime` for an agent alone, so that the executor need not ask. Afterwards
 the executor times the call, turns an error into a status and a next step, classifies the result,
 withholds what may not flow into the channel and marks what only the owner sees.
@@ -149,13 +208,13 @@ withholds what may not flow into the channel and marks what only the owner sees.
 667), kept with the call (`ToolCallState::accesses`): `Accesses`, either nothing known, or each
 resource it reads or writes (`Access`: an `AccessMode` and a `ResourcePattern`, a name in the form
 of a URI with placeholders - `workspace://src/**`, `notes://**`, `turn://plan` -, `*` for one
-segment of its path and `**` for any number). By default it is what the tool's description
-declares (`ToolDescription::accesses`), nothing known unless it says otherwise; a tool that knows
-more of a call - the file it writes - says better. Two calls conflict where one writes what both
-name, decided conservatively - a placeholder may name anything -, and a call of which nothing is
-known conflicts with every call. The calls of one answer run at once where they do not conflict:
-none before an earlier one it conflicts with has ended (`ToolStep::to_run`). A scheme is named
-after the kind of entity whose resources it names, where there is one.
+segment of its path and `**` for any number). By default it is what the tool's description declares
+(`OperationDescription::accesses`), nothing known unless it says otherwise; a tool that knows more
+of a call - the file it writes - says better. Two calls conflict where one writes what both name,
+decided conservatively - a placeholder may name anything -, and a call of which nothing is known
+conflicts with every call. The calls of one answer run at once where they do not conflict: none
+before an earlier one it conflicts with has ended (`ToolStep::to_run`). A scheme is named after the
+kind of entity whose resources it names, where there is one.
 
 What the tools say they touch:
 
@@ -170,7 +229,13 @@ What the tools say they touch:
 | `move_file` | write `workspace://<from>/**` and `workspace://<to>/**` |
 | `create_plan` | write `turn://plan` |
 | the turn-end tools | write `turn://end` |
+| `compact` | write `turn://transcript` |
 | `calculate`, `echo` | nothing |
+
+A call that writes `turn://transcript` (`TRANSCRIPT`) rewrites the agent's transcript: it alone is
+given the branch of its turn (`Turn::branch`), and what replaces the start of it is taken over with
+the rest of what it changes - where it cannot be, the call is recorded as failed, saying why, and
+the turn goes on ([AGENT-TURN.md](AGENT-TURN.md#the-turnunderway)).
 
 Every other tool says nothing is known - `run_command`, which may touch anything its place
 reaches, among them -, and its calls run one after another. A workspace path is taken as the call
@@ -185,8 +250,9 @@ application's.
 **Two tools of the same name** are a configuration error that keeps the agent from starting, naming
 both components: resolved by order, one of them would be silently unreachable. User commands follow
 the same rule. A provider whose tools change while the agent runs - an MCP server's - can bring
-such a clash later: then the tool of the component configured first keeps the name, the other is
-not offered, and a warning names both (issue 126).
+such a clash later: then the tool of the component configured first keeps the name - also where
+that component does not offer it -, the other is neither offered nor found, and a warning names
+both (issues 126, 645).
 
 **A call is not waited for longer than its turn lasts.** A cancel or a stop drops the tool's future
 wherever it stands; the call is answered as `interrupted`, and the agent starts no further call of
@@ -309,8 +375,15 @@ does not depend on it; `caelumora-app` and `caelumora-tui` list the library, and
 the kind as before. What such a component kind may use of the kernel is said in
 [PLUGINS.md](PLUGINS.md#what-a-component-kind-outside-the-kernel-may-use).
 
-*   **Several servers.** Each server is an instance of its own; its tools are named
-    `{component_id}__{remote_tool_name}`, so that servers cannot collide.
+*   **Several servers.** Each server is an instance of its own; its tools are named after the
+    component, read into one word, and the remote name, read into words (issue 645,
+    [above](#one-description-of-an-operation)) - offered to a model as
+    `{component_id}_{remote_tool_name}` in lower case, the words of the name joined by `_`, those of
+    the id by `-` -, so that two servers' tools do not share a name. Of two tools of one server
+    read into one name, the second is left out as it is discovered, with a warning in the log. A
+    tool named as another component's - a built-in one: a component `read` whose server offers
+    `file` gives `read_file` - leaves the name with the component configured first: the server's
+    tool is neither offered nor found, with a warning naming both (`ToolProviders`).
 *   **Discovery.** The tools are discovered when they are first offered, in the name of whoever
     acts there, never while the component is built (issue 126) - a component keeps no security
     context for later. They are discovered again once what was discovered is older than the
@@ -319,7 +392,10 @@ the kind as before. What such a component kind may use of the kernel is said in
     asked does not fail the agent: the tools discovered before stay; without any, its tool set is
     unavailable, with why in general terms, never the error, which may name hosts. Either way a
     warning is logged, and the server is asked again at the next offer. That a server announces a
-    change itself (`notifications/tools/list_changed`) is not heard (issue 433).
+    change itself (`notifications/tools/list_changed`) is not heard (issue 433). What a person's
+    line names is listed of the tools discovered so far, without discovering: a server's tool
+    becomes an operation a person may invoke once it was discovered - by a model's turn, or by the
+    web UI's listing of the agent's tools.
 *   **Description.** The parameter `description`, else what the server says of itself, else a
     generic text.
 *   **Credentials.** `auth.secret` names a secret by its vault and key, `vault/KEY`, resolved
@@ -363,10 +439,10 @@ a server described by an OpenAPI 3.x document as tools, chosen one by one:
 ```
 
 It is an `mcp_server` of another protocol, and alike where the protocols do not differ: one server
-per component, its tools named `{component_id}__{operationId}`, discovered as an MCP server's are -
-a `DiscoveredTools` over the server -, its parameters those of an `mcp_server` with their defaults,
-its results kept beside a preview above `keep_whole_above_bytes` as an MCP server's (JSON without
-one), and its credential resolved for the URL of each request.
+per component, its tools named `{component_id}_{operationId}` and discovered as an MCP server's
+are - a `DiscoveredTools` over the server -, its parameters those of an `mcp_server`
+with their defaults, its results kept beside a preview above `keep_whole_above_bytes` as an MCP
+server's (JSON without one), and its credential resolved for the URL of each request.
 
 *   **The document.** `spec_path`, below the endpoint (`openapi.json` unless written), read with
     the endpoint's credential and again after `refresh_secs`; or `spec_file`, a file relative to the
@@ -390,8 +466,10 @@ one), and its credential resolved for the URL of each request.
 *   **Arguments.** An operation's parameters in the path and the query, by their names - a name
     ending in `[]` (`users[]`) without it, an array sent as the name repeated
     (`users[]=1&users[]=2`) -, and its JSON request body, whatever it is, as one argument of its
-    own, `body`, so that no field of a body collides with a parameter. Their schemas are read as an
-    MCP tool's are (`ToolParameters::from_json_schema`), references into the whole document. A
+    own, `body`, so that no field of a body collides with a parameter. They keep the order of the
+    operation's parameters, the body last - where an MCP tool's input as a whole is read by
+    `Parameters::from_json_schema`, in the order of the names. Each schema is read as the values of
+    an MCP tool's are (`ValueSchema::from_json_schema`), references into the whole document. A
     value of the path that is empty, `.` or `..` is refused: it would make the call reach another
     path than its operation's.
 *   **Results.** A call is one request; an interrupted call drops it. JSON is given as JSON, text as
@@ -547,7 +625,7 @@ provider, with the tool `search_web`:
 The tools that come with Caelumora are listed with the components that offer them, their parameters
 and their approval defaults in [COMPONENTS.md](COMPONENTS.md#the-components); what the model is told
 of each - its description and arguments - is the tool's own, in the code. How frontends show the
-calls of a tool is said by its `ToolPresentation`: a name, defined as a constant next to the tools
+calls of a tool is said by its `CallPresentation`: a name, defined as a constant next to the tools
 shown so (`SKILL_PRESENTATION`, …) with what it shows of their arguments and results - the shell's,
 `SHELL_PRESENTATION`, with how a process is called, answered and read back (`process_state`) in
 `caelumora_api::workspace::shell`; a frontend shows those it knows, and every other as `default`
@@ -752,15 +830,11 @@ as a refusal, saying what was refused and not by which rule; anything else as us
 work that may not reach its own channel among them, which is not found, as a channel one may not
 reach is.
 
-An agent's owner has it start one by a command of the agent, `/subagent @agent <personality>
-<brief>` (issue 596), offered by the same component with the same personalities - the one the
-arguments begin with, compared as names are; the rest is the brief - and for the agent's owners
-alone: whoever issues it would approve the tool's call, so it asks for no approval. The agent
-carries it out in a command turn and delegates as with the tool, and is given to read in the
-issuer's name what it started, as `/skill` gives a skill: the personality, the brief and the
-thread, since a command turn leaves nothing else in its transcript. The thread hangs at that
-message, in the thread the command was issued in, where what the sub-agent answers is given back and
-the agent responds; a message given goes to nobody, so the frontends mark the thread at no message
-they show, while its opening is announced to everyone. A start that fails gives nothing; one whose
-text cannot be given is ended again.
+A person has the agent start one by `/subagent @agent <personality> <brief>` (issues 596, 645),
+the short form of `start_subagent`: their call of it, which the agent makes in a call turn
+([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)) - put to whoever answers for the agent unless they do.
+The line names the personality by its first word, compared as names are; the rest is the brief, so
+that a personality whose name holds a space is started by the model alone. The thread hangs at the
+message that carries the call, in the thread it was issued in, where what the sub-agent answers is
+given back and the agent responds. A start that fails gives nothing.
 

@@ -11,15 +11,16 @@
 use super::{next, of_workspace, shell, tool, Use, UsingTool};
 use crate::component::WorkspaceParams;
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
 };
 use caelumora_domain::approval::ToolMatcher;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ValueSchema};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::Workspace;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use serde::Deserialize;
@@ -91,13 +92,16 @@ pub(super) fn tools(
     let run_command = RunCommandTool {
         description: tool(
             prompts,
-            RUN_COMMAND,
-            ToolParameters::object(
-                [("command", ToolParameters::shell()), ("wait_secs", ToolParameters::number())],
-                ["command"],
-            ),
-            params.requires_approval.required(false),
-            SHELL_PRESENTATION,
+            OperationDescription {
+                summary: Some("Runs a shell command in the session's workspace.".to_string()),
+                parameters: Parameters::new([
+                    Parameter::required("command").taking(ValueSchema::shell()),
+                    Parameter::optional("wait_secs").taking(ValueSchema::number()),
+                ]),
+                requires_approval: params.requires_approval.required(false),
+                presentation: SHELL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(RUN_COMMAND))
+            },
             &values,
         )?,
         params: Arc::clone(params),
@@ -106,17 +110,19 @@ pub(super) fn tools(
     let command_output = CommandOutputTool {
         description: tool(
             prompts,
-            COMMAND_OUTPUT,
-            ToolParameters::object(
-                [
-                    ("id", ToolParameters::string()),
-                    ("offset", ToolParameters::number()),
-                    ("wait_secs", ToolParameters::number()),
-                ],
-                ["id"],
-            ),
-            false,
-            SHELL_PRESENTATION,
+            OperationDescription {
+                summary: Some(
+                    "Reads the output of a command running in the workspace.".to_string(),
+                ),
+                parameters: Parameters::new([
+                    Parameter::required("id"),
+                    Parameter::optional("offset").taking(ValueSchema::number()),
+                    Parameter::optional("wait_secs").taking(ValueSchema::number()),
+                ]),
+                requires_approval: false,
+                presentation: SHELL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(COMMAND_OUTPUT))
+            },
             &values,
         )?,
         params: Arc::clone(params),
@@ -125,10 +131,13 @@ pub(super) fn tools(
     let kill_command = KillCommandTool {
         description: tool(
             prompts,
-            KILL_COMMAND,
-            ToolParameters::object([("id", ToolParameters::string())], ["id"]),
-            false,
-            SHELL_PRESENTATION,
+            OperationDescription {
+                summary: Some("Ends a command running in the workspace.".to_string()),
+                parameters: Parameters::new([Parameter::required("id")]),
+                requires_approval: false,
+                presentation: SHELL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(KILL_COMMAND))
+            },
             &values,
         )?,
         params: Arc::clone(params),
@@ -144,7 +153,7 @@ pub(super) fn tools(
 /// The calls like one of the shell tool `tool` with `params`, as its parameters tell
 /// (`ToolMatcher::proposed`): for a command, those beginning with its first words, however long a
 /// call waits for it.
-fn followed_alike(tool: &ToolDescription, params: &Value) -> ToolMatcher {
+fn followed_alike(tool: &OperationDescription, params: &Value) -> ToolMatcher {
     let mut matcher = ToolMatcher::proposed(tool, params);
     matcher.arguments.remove("wait_secs");
     matcher
@@ -165,25 +174,27 @@ fn standing(
 /// then is handed back with its id, and killed if the call is dropped while it waits.
 #[derive(Debug)]
 struct RunCommandTool {
-    description: ToolDescription,
+    description: OperationDescription,
     params: Arc<WorkspaceParams>,
     prompts: PromptTexts,
 }
 
-#[async_trait]
-impl Tool for RunCommandTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for RunCommandTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for RunCommandTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
-        let Run { command, wait_secs } = arguments(params)?;
+        let Run { command, wait_secs } =
+            operation::arguments(self.description(), invocation.arguments)?;
         if command.trim().is_empty() {
             return Err(ToolError::InvalidParameter("'command' must name a command".to_string()));
         }
@@ -195,83 +206,89 @@ impl Tool for RunCommandTool {
     }
 
     /// What the call does, as an approver reads it and its channel shows it: the command, whole.
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Run { command, .. } = arguments(params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Run { command, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(run_description(&command)))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        followed_alike(&self.description, params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        followed_alike(&self.description, arguments)
     }
 }
 
 /// `command_output`: follows a process handed back as running further.
 #[derive(Debug)]
 struct CommandOutputTool {
-    description: ToolDescription,
+    description: OperationDescription,
     params: Arc<WorkspaceParams>,
     prompts: PromptTexts,
 }
 
-#[async_trait]
-impl Tool for CommandOutputTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for CommandOutputTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for CommandOutputTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
-        let Follow { id, offset, wait_secs } = arguments(params)?;
+        let Follow { id, offset, wait_secs } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let state = shell.output(&id, offset.unwrap_or(0), wait(&self.params, wait_secs)).await?;
         Ok(standing(&self.params, &self.prompts, state, workspace))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        arguments::<Follow>(params).map(|follow| Some(format!("Follow process {}", follow.id)))
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Follow { id, .. } = operation::arguments(self.description(), arguments)?;
+        Ok(Some(format!("Follow process {id}")))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        followed_alike(&self.description, params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        followed_alike(&self.description, arguments)
     }
 }
 
 /// `kill_command`: ends a process handed back as running.
 #[derive(Debug)]
 struct KillCommandTool {
-    description: ToolDescription,
+    description: OperationDescription,
     params: Arc<WorkspaceParams>,
     prompts: PromptTexts,
 }
 
-#[async_trait]
-impl Tool for KillCommandTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for KillCommandTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for KillCommandTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, shell) = shell(turn).await?;
-        let Follow { id, offset, .. } = arguments(params)?;
+        let Follow { id, offset, .. } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let state = shell.kill(&id, offset.unwrap_or(0)).await?;
         Ok(standing(&self.params, &self.prompts, state, workspace))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        arguments::<Follow>(params).map(|follow| Some(format!("Kill process {}", follow.id)))
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Follow { id, .. } = operation::arguments(self.description(), arguments)?;
+        Ok(Some(format!("Kill process {id}")))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        followed_alike(&self.description, params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        followed_alike(&self.description, arguments)
     }
 }
 
@@ -285,8 +302,9 @@ mod tests {
     use caelumora_api::workspace::shell::process_state;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::approval::ArgumentMatcher;
+    use caelumora_domain::operation::CallPresentation;
     use caelumora_domain::tool::testing::make_tool_call;
-    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolPresentation, ToolResultStatus};
+    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_domain::workspace::testing::make_process_state;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use std::collections::BTreeMap;
@@ -314,8 +332,9 @@ mod tests {
         let turn = workspace_turn(&world, &mut state);
         let ran = tool_named(&the_component(), RUN_COMMAND)
             .execute(
-                &json!({ "command": "echo draft > notes.md; cat notes.md; ls" }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "command": "echo draft > notes.md; cat notes.md; ls" }),
+                ),
                 &turn.view(),
             )
             .await
@@ -348,7 +367,7 @@ mod tests {
         let failed = ended(&written, ToolResultStatus::Failed);
         assert_eq!(process_state(&failed), None, "a call that did not answer");
         let presented_otherwise = ToolCallResult {
-            presentation: ToolPresentation::DEFAULT,
+            presentation: CallPresentation::DEFAULT,
             ..ended(&written, ToolResultStatus::Ok)
         };
         assert_eq!(process_state(&presented_otherwise), None, "a call presented otherwise");
@@ -364,8 +383,9 @@ mod tests {
         let tool = the_component();
         let running = tool_named(&tool, RUN_COMMAND)
             .execute(
-                &json!({ "command": "echo begun; sleep 30", "wait_secs": 0.3 }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "command": "echo begun; sleep 30", "wait_secs": 0.3 }),
+                ),
                 &turn.view(),
             )
             .await
@@ -376,8 +396,9 @@ mod tests {
         assert_eq!((begun.status, begun.exit_code), (ProcessStatus::Running, None));
         let followed = tool_named(&tool, COMMAND_OUTPUT)
             .execute(
-                &json!({ "id": begun.id, "offset": begun.next_offset, "wait_secs": 0.1 }),
-                None,
+                &Invocation::by_model(
+                    &json!({ "id": begun.id, "offset": begun.next_offset, "wait_secs": 0.1 }),
+                ),
                 &turn.view(),
             )
             .await
@@ -389,13 +410,13 @@ mod tests {
             "nothing new"
         );
         let killed = tool_named(&tool, KILL_COMMAND)
-            .execute(&json!({ "id": begun.id }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "id": begun.id })), &turn.view())
             .await
             .unwrap();
         let killed = read_back(&killed.value);
         assert_eq!(killed.status, ProcessStatus::Killed);
         let unknown = tool_named(&tool, COMMAND_OUTPUT)
-            .execute(&json!({ "id": "nonesuch" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "id": "nonesuch" })), &turn.view())
             .await;
         assert!(
             matches!(unknown, Err(ToolError::InvalidParameter(_))),
@@ -413,11 +434,8 @@ mod tests {
         let command = format!("sleep 1.5 && touch {}", marker.display());
         let interrupted = time::timeout(
             Duration::from_millis(300),
-            tool_named(&tool, RUN_COMMAND).execute(
-                &json!({ "command": command }),
-                None,
-                &turn.view(),
-            ),
+            tool_named(&tool, RUN_COMMAND)
+                .execute(&Invocation::by_model(&json!({ "command": command })), &turn.view()),
         )
         .await;
         assert!(interrupted.is_err(), "dropped while it waited");
@@ -439,7 +457,9 @@ mod tests {
             .tools()
             .iter()
             .map(|t| t.description())
-            .filter(|t| [RUN_COMMAND, COMMAND_OUTPUT, KILL_COMMAND].contains(&t.name.as_str()))
+            .filter(
+                |t| [RUN_COMMAND, COMMAND_OUTPUT, KILL_COMMAND].contains(&t.tool_name().as_str())
+            )
             .all(|t| t.presentation == SHELL_PRESENTATION));
 
         let matcher = tool_named(&tool, RUN_COMMAND)

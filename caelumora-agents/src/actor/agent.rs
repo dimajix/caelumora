@@ -1,6 +1,6 @@
 //! The actor of an agent run here (issue 667): its machine (`AgentMachine`), driven by the shell
 //! (`shell::run`), and the steps it runs for it (`Effects`) - preparing a turn, a model call
-//! (`ModelCall`), an activity, a tool's call, a command.
+//! (`ModelCall`), an activity, a tool's call, making a person's call.
 
 use super::agent_control::{AgentControl, Published, Signal};
 use super::body::AgentBody;
@@ -8,8 +8,7 @@ use super::doing::Doing;
 use super::machine::{AgentMachine, Step, StepEnd};
 use super::model_call::ModelCall;
 use super::shell::{self, Aborted, Effects};
-use crate::activity::ActivityProvider;
-use crate::command::AgentCommand;
+use crate::activity::{self, ActivityFailed, ActivityProvider};
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
 use crate::tool::Interruption;
@@ -18,7 +17,6 @@ use crate::turn::{Turn, TurnSnapshot};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Turns};
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider};
 use caelumora_api::runtime::ActorRuntime;
@@ -26,12 +24,14 @@ use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, ActorState, Envelope};
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::CommandDescription;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::history::Heard;
+use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolCall, ToolSet};
 use caelumora_domain::type_map::TypeKey;
+use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::{TurnId, Work};
 use futures::stream::{self, BoxStream};
@@ -63,8 +63,7 @@ pub(crate) struct AgentActor {
 }
 
 impl AgentActor {
-    /// The facets it asks its components for (issue 337) - its commands
-    /// through its body.
+    /// The facets it asks its components for (issue 337).
     pub(crate) const COMPONENT_FACETS: &[TypeKey] = &[
         TypeKey::of::<dyn ContextProvider>(),
         TypeKey::of::<dyn LanguageModelClient>(),
@@ -73,7 +72,6 @@ impl AgentActor {
         TypeKey::of::<dyn PerceiveInProcessor>(),
         TypeKey::of::<dyn EmitOutProcessor>(),
         TypeKey::of::<dyn ToolProvider>(),
-        TypeKey::of::<dyn CommandProvider<dyn AgentCommand>>(),
     ];
 
     /// The actor of the agent of `actor_runtime` (issue 516), built from its personality, in
@@ -103,6 +101,15 @@ impl AgentActor {
         let activities = components.get_all::<dyn ActivityProvider>()?;
         let emit_out_processors = components.get_all::<dyn EmitOutProcessor>()?;
         let tool_executor = Arc::new(ToolExecutor::new(components.get_all::<dyn ToolProvider>()?)?);
+        // An operation a person's line cannot name, warned of once (issue 645): its tools as they
+        // are now - one discovered later is left out unlogged.
+        for left_out in tool_executor.for_persons().left_out {
+            warn!(
+                "Agent {} in channel {}: a person's line cannot name its operation '{}', which it \
+                 cannot tell from '{}'; it is left out of what persons may invoke",
+                agent_id, channel_id, left_out.name, left_out.hidden_by
+            );
+        }
         let model_call = ModelCall::new(
             model_client,
             emit_out_processors,
@@ -118,10 +125,9 @@ impl AgentActor {
 
     /// Runs `step`, with what it reads copied into it (`Step`), and returns how it ended (issue
     /// 667): what takes long or reaches out - the tools a turn is offered and its context, a model
-    /// call, an activity, a tool's call, a command. It changes nothing of the agent's state: what
-    /// it brings, the machine takes over (`AgentMachine::step_ended`). `aborted` tells it how it is
-    /// broken off, if the machine asks (`Moved::abort`); preparing a turn and carrying out a
-    /// command are not.
+    /// call, an activity, a tool's call, making a person's call. It changes nothing of the agent's
+    /// state: what it brings, the machine takes over (`AgentMachine::step_ended`). `aborted` tells
+    /// it how it is broken off, if the machine asks (`Moved::abort`); preparing a turn is not.
     async fn run_step(&self, step: Step, aborted: Aborted, output: &dyn EventSender) -> StepEnd {
         let aborted = aborted.broken_off();
         let ran = match step {
@@ -132,30 +138,68 @@ impl AgentActor {
             Step::CarryOut { activity, thread, mut state } => {
                 self.carry_out(&mut state, thread, activity, aborted).await
             }
-            Step::Command { request, mut state } => {
-                Ok(StepEnd::CommandDone(self.body.execute_command(&mut state, &request).await))
+            Step::RunCall { call, answers, turn, state } => {
+                self.run_call(&call, answers.as_ref(), turn, state, aborted).await
             }
-            Step::RunCall { call, answers, turn, .. } => {
-                Ok(self.run_call(&call, answers.as_ref(), turn, aborted).await)
-            }
+            Step::Invoke { request, by, turn } => Ok(self.invoke(&request, by, turn).await),
         };
         ran.unwrap_or_else(StepEnd::Failed)
     }
 
     /// Runs `call` of the turn's tool step with the `answers` to its questions,
-    /// reading `turn` as it stood when the call started, behind the kernel's permission checks
-    /// (`ToolExecutor`). The turn's end, a stop or a user interrupting it alone (issue 276) breaks
-    /// it off (`aborted`): it ends with a result all the same (`Interruption`).
+    /// reading `turn` as it stood when the call started - on the branch of `state`, a copy of the
+    /// agent's, for a call that rewrites the transcript (issue 645) -, behind the kernel's
+    /// permission checks (`ToolExecutor`). The turn's end, a stop or a user interrupting it alone
+    /// (issue 276) breaks it off (`aborted`): it ends with a result all the same (`Interruption`).
     async fn run_call(
         &self,
         call: &ToolCall,
         answers: Option<&GivenAnswers>,
         turn: Arc<TurnSnapshot>,
+        state: Option<Box<AgentChannelState>>,
         aborted: impl Future<Output = Interruption>,
-    ) -> StepEnd {
+    ) -> Result<StepEnd> {
+        let executor = &self.tool_executor;
+        let (result, changes) = match state {
+            Some(mut state) => {
+                let under_way = self.body.turn_under_way(&mut state, Some(turn.thread()))?;
+                let branch = under_way.branch();
+                let view = Turn::new(turn, &*self.body.runtime).on_branch(&branch);
+                executor.execute(call, answers, &view, aborted).await
+            }
+            None => {
+                let view = Turn::new(turn, &*self.body.runtime);
+                executor.execute(call, answers, &view, aborted).await
+            }
+        };
+        Ok(StepEnd::CallDone { result, changes })
+    }
+
+    /// The call the person `by` asks for by `request` (`CommandRequested`, issue 645), made and
+    /// admitted in the call turn `turn` (`ToolExecutor::invoked`) as what the person may invoke is
+    /// offered there (`ToolExecutor::tool_sets`), which the turn keeps - as a model's turn keeps
+    /// what it was offered, by which its calls find their tools as they run -, and the agent's
+    /// message that carries it, said as a model's answer with calls is: the agent's, in its turn,
+    /// labelled as the turn is. Its result comes with the turn's tool step.
+    async fn invoke(&self, request: &Envelope, by: UserId, turn: Arc<TurnSnapshot>) -> StepEnd {
+        let ActorEvent::CommandRequested { command, args, .. } = &request.event else {
+            return StepEnd::Failed(anyhow!("a call turn begun for no request of a call"));
+        };
         let turn = Turn::new(turn, &*self.body.runtime);
-        let (result, changes) = self.tool_executor.execute(call, answers, &turn, aborted).await;
-        StepEnd::CallDone { result, changes }
+        let executor = &self.tool_executor;
+        let tool_sets = executor.tool_sets(&turn.situation(), &Invoker::Person(by)).await;
+        let admitted = executor.invoked(command, args, by, &tool_sets, &turn).await;
+        let message = Message {
+            id: MessageId::new(),
+            sender_id: ActorId::Agent(turn.situation().agent_id()),
+            sender_name: turn.agent_name().to_string(),
+            role: MessageRole::Assistant,
+            content: None,
+            tool_calls: vec![admitted.tool_call.clone()],
+            turn_id: Some(turn.turn_id()),
+            ..Message::new(turn.situation().label())
+        };
+        StepEnd::Invoked { tool_sets, message: Box::new(message), admitted: Box::new(admitted) }
     }
 
     /// Prepares the new turn under way in `thread` of `state`, a copy of the agent's: the tools its
@@ -166,7 +210,7 @@ impl AgentActor {
     async fn prepare(&self, state: &mut AgentChannelState, thread: ThreadId) -> Result<StepEnd> {
         let turn = self.body.turn_under_way(state, Some(thread))?;
         let situation = turn.situation();
-        let tool_sets = self.tool_executor.tool_sets(&situation).await;
+        let tool_sets = self.tool_executor.tool_sets(&situation, &Invoker::Model).await;
         let offered = situation.offered(&tool_sets);
         let assembled = self.body.current_context(&offered, turn.agent_channel_state()).await;
         let (parts, knowledge) = assembled?;
@@ -174,8 +218,9 @@ impl AgentActor {
     }
 
     /// Carries out the activity at `activity` for the turn under way in `thread` of `state`, a copy
-    /// of the agent's (issue 284). The turn's end breaks it off (`aborted`), as it breaks off a
-    /// model call, and a stop leaves it to be carried out again as the turn resumes.
+    /// of the agent's (issues 284, 645): its operation, invoked by the agent on the turn's branch
+    /// (`activity::carry_out`). The turn's end breaks it off (`aborted`), as it breaks off a model
+    /// call, and a stop leaves it to be carried out again as the turn resumes.
     async fn carry_out(
         &self,
         state: &mut AgentChannelState,
@@ -185,7 +230,6 @@ impl AgentActor {
     ) -> Result<StepEnd> {
         let turn = self.body.turn_under_way(state, Some(thread))?;
         let component = &self.activities[activity];
-        let (view, branch) = (turn.view(), turn.branch());
         tokio::select! {
             biased;
             _ = aborted => {
@@ -197,8 +241,8 @@ impl AgentActor {
                 );
                 Ok(StepEnd::Interrupted)
             }
-            carried_out = component.carry_out(&view, &branch) => {
-                let output = carried_out.with_context(|| {
+            carried_out = activity::carry_out(&*component.facet, &turn) => {
+                let output = carried_out.map_err(ActivityFailed).with_context(|| {
                     format!("component '{}' failed at {}", component.id, component.activity())
                 })?;
                 Ok(StepEnd::ActivityDone { activity, output })
@@ -257,8 +301,9 @@ impl Actor for AgentActor {
         self.body.components()
     }
 
-    fn commands(&self) -> Vec<CommandDescription> {
-        self.body.commands()
+    /// The operations of its tools a person may invoke (issue 645), as a line can tell them apart.
+    fn commands(&self) -> Vec<OperationDescription> {
+        self.tool_executor.for_persons().kept
     }
 
     async fn heard(&self) -> Option<Heard> {
@@ -308,7 +353,7 @@ impl Actor for AgentActor {
         let thread = work.event_context.thread_id;
         let work_runtime = runtime.work(&work);
         let situation = self.body.situation(&work, &*work_runtime, thread, &state);
-        self.tool_executor.tool_sets(&situation).await
+        self.tool_executor.tool_sets(&situation, &Invoker::Model).await
     }
 
     fn stop(&self) {

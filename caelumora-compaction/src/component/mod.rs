@@ -1,34 +1,35 @@
 //! The component kind `compaction` (issues 269, 284, 464, 534): an agent's context compacted, on
 //! its own and when asked; configured with how full the context may be and how much of it is
-//! kept. It serves two facets: the compaction on its own, an activity (`activity`), and `/compact`
-//! (`command`).
+//! kept. It serves its operation `compact` (`activity`, issue 645) as two facets: an activity, the
+//! compaction on its own, and a tool a person invokes, `/compact`.
 //!
 //! On its own, as an activity, once its context fills `threshold` of its model's context size;
-//! when asked, by `/compact @agent`, a command the agent carries out itself, for its owners alone.
+//! when asked, by `/compact @agent`, a person's call the agent carries out in a turn of its own,
+//! put to whoever answers for the agent where they did not invoke it themselves.
 //! Either way it keeps `keep` of the context size as it stands, below `threshold`, has the rest
 //! replaced by what its [`CompactionStrategy`] puts there (`Compactor`), and gives again what fits
 //! into a share of the room between the two (`ROOM_TO_GIVE_AGAIN`); it tells the channel what it
 //! did. An agent whose personality does not list it does not compact at all.
 
 mod activity;
-mod command;
 #[cfg(test)]
 mod testing;
 
 use crate::compactor::Compactor;
 use crate::{CompactionError, CompactionStrategy, KnowledgeRestorer};
+use activity::Compact;
 use caelumora_agents::activity::ActivityProvider;
-use caelumora_agents::command::AgentCommand;
+use caelumora_agents::situation::Situation;
+use caelumora_agents::tool::{FixedTools, Tool, ToolProvider};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::agent::{Branch, BranchReplacement};
-use command::CompactCommand;
 use serde::Deserialize;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use tracing::info;
 
 /// The kind of the component.
 pub const COMPACTION_KIND: &str = "compaction";
@@ -47,8 +48,8 @@ const DEFAULT_KEEP: f64 = 0.25;
 /// 542).
 const ROOM_TO_GIVE_AGAIN: f64 = 0.5;
 
-/// A component of the kind `compaction`: the agent's context compacted on its own, as an activity,
-/// once it fills `threshold`, and by `/compact`.
+/// A component of the kind `compaction`: the agent's context compacted on its own, by an activity
+/// once it fills `threshold`, and by a person's `/compact` - what both its facets compact with.
 #[derive(Debug)]
 struct CompactionComponent {
     /// What carries out a compaction, with the agent's strategy.
@@ -98,6 +99,28 @@ impl CompactionComponent {
         Self { compactor, threshold, told_no_size: AtomicBool::new(false) }
     }
 
+    /// Whether the agent of `situation` is due to compact `branch` on its own: once a call made on
+    /// it measured the context as full as `threshold` of its model's context size. A model that
+    /// reports no context size gives nothing to measure against: its agent does not compact on its
+    /// own, which the component says once.
+    fn is_due(&self, situation: &Situation<'_>, branch: &Branch<'_>) -> bool {
+        // A text that cannot be had fails the next call of the model, not this.
+        let Ok(Some((positions, true))) = branch.token_positions() else { return false };
+        let tokens = positions.last().copied().unwrap_or(0);
+        let Some(size) = branch.context_size().filter(|size| *size > 0) else {
+            if !self.told_no_size.swap(true, Ordering::Relaxed) {
+                info!(
+                    "Agent {}: its model reports no context size; it does not compact its context \
+                     on its own",
+                    situation.agent_id()
+                );
+            }
+            return false;
+        };
+        // Shares of token counts: what rounding loses is a token.
+        tokens as f64 >= self.threshold * size as f64
+    }
+
     /// Compacts `branch`, the context of `turn`'s agent: what it did, in words for its channel,
     /// and what replaces the start of the branch, or `None` if there was nothing to compact.
     async fn compact(
@@ -110,6 +133,12 @@ impl CompactionComponent {
             .map(|(compaction, replacement)| (compaction.describe(turn.agent_name()), replacement)))
     }
 }
+
+/// What compacting the agent's context does, in one sentence for a person: of the operation
+/// `compact`, which `/compact` invokes.
+const COMPACT_SUMMARY: &str =
+    "Compacts the agent's context: the older part of its conversation is \
+     replaced by a shorter one, the newest is kept. What it saw before stays recorded.";
 
 /// What the agent `agent_name`'s channel is told when there was nothing to compact.
 fn nothing_to_compact(agent_name: &str) -> String {
@@ -126,7 +155,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
     registry.register_async(
         ComponentKind::new(COMPACTION_KIND)
             .params::<CompactionParams>()
-            .provides::<dyn CommandProvider<dyn AgentCommand>>()
+            .provides::<dyn ToolProvider>()
             .provides::<dyn ActivityProvider>()
             .needs::<dyn CompactionStrategy>()
             .needs::<dyn KnowledgeRestorer>(),
@@ -144,10 +173,12 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
             let compactor = Compactor::new(strategy, restorers, keep, room);
             let component = Arc::new(CompactionComponent::new(compactor, threshold));
             let mut facets = ComponentFacets::empty();
-            let compact: Vec<Arc<dyn AgentCommand>> =
-                vec![Arc::new(CompactCommand::new(Arc::clone(&component)))];
-            facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(compact));
-            facets.insert::<dyn ActivityProvider>(component);
+            // One operation, invoked by a person as a tool and by the agent as its activity.
+            let compact = Arc::new(Compact::new(component));
+            let tools: Vec<Arc<dyn Tool>> = vec![Arc::<Compact>::clone(&compact)];
+            let description = "Compacting the agent's context.".to_string();
+            facets.insert::<dyn ToolProvider>(Arc::new(FixedTools::new(description, tools)));
+            facets.insert::<dyn ActivityProvider>(compact);
             Ok(facets)
         },
     )

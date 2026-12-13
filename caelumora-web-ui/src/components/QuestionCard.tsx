@@ -6,6 +6,7 @@
 import React, {useState} from 'react';
 import {HelpCircle, Lock} from 'lucide-react';
 import type {Asked, Question, QuestionResponse, Questions} from '../types';
+import {operationOf} from '../messages';
 import {ChoiceRows, QuestionHeading} from './QuestionView';
 
 /** What the user has given so far for one question. */
@@ -74,7 +75,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({waiting, asked, asked
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg border border-blue-200 dark:border-blue-900/50 shadow-xs p-4 space-y-4">
       <div className="flex items-center justify-between text-xs text-gray-500">
-        <span className="font-mono font-bold">{waiting.tool_call.function_name}</span>
+        <span className="font-mono font-bold">{operationOf(waiting.tool_call.function_name)}</span>
         {sensitive && (
           <span className="flex items-center gap-1" title="The answers go to the tool alone">
             <Lock size={12} /> sensitive
@@ -132,7 +133,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({waiting, asked, asked
           <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
             <HelpCircle size={12} />
             {sensitive
-              ? `Your answers go to the tool ${waiting.tool_call.function_name} alone; the agent does not see them.`
+              ? `Your answers go to the tool ${operationOf(waiting.tool_call.function_name)} alone; the agent does not see them.`
               : 'Your answers go to the agent. Writing a message instead declines the questions.'}
           </p>
           <div className="flex gap-2">

@@ -348,9 +348,9 @@ mod tests {
         let tool_sets = assistant.expect("the assistant").tool_sets().await.unwrap();
         let subagents = tool_sets.iter().find(|set| set.name == "subagents").expect("its set");
         assert!(subagents.unavailable.is_none(), "available: {:?}", subagents.unavailable);
-        let start = subagents.tools.iter().find(|tool| tool.name == START_SUBAGENT);
+        let start = subagents.tools.iter().find(|tool| tool.is_tool_named(START_SUBAGENT));
         let start = start.expect("starting one");
-        assert!(start.description.contains("helper"), "of the helper: {}", start.description);
+        assert!(start.told_a_model().contains("helper"), "of the helper: {}", start.told_a_model());
         // The helper found by its name, as a sub-agent's personality is, and built as its actor
         // asks (`every_personality_of_the_example_seed_can_be_built` of `caelumora-app`).
         let place = Scope::SessionScope { session_id: session_loop.id() };

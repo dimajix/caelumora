@@ -49,9 +49,10 @@ use caelumora_api::model::{unlabelled_message, ModelError, ModelResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::message::{CallMeasures, Message, MessageEvent, MessageId, MessageRole};
+use caelumora_domain::operation::{OperationDescription, ValueSchema};
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::text::shortened;
-use caelumora_domain::tool::{ToolCall, ToolDescription, ToolParameters};
+use caelumora_domain::tool::ToolCall;
 use caelumora_kernel::backend::Backends;
 use caelumora_model::LanguageModelBackend;
 use dashmap::DashMap;
@@ -173,27 +174,25 @@ impl OllamaFunctionParameters {
     }
 }
 
-impl From<ToolParameters> for OllamaFunctionParameters {
-    fn from(value: ToolParameters) -> Self {
+impl From<ValueSchema> for OllamaFunctionParameters {
+    fn from(value: ValueSchema) -> Self {
         match value {
-            ToolParameters::Object { properties, required } => OllamaFunctionParameters::Object {
+            ValueSchema::Object { properties, required } => OllamaFunctionParameters::Object {
                 properties: properties
                     .into_iter()
                     .map(|(k, v)| (k, OllamaFunctionParameters::from(v)))
                     .collect(),
                 required,
             },
-            ToolParameters::String { description, .. } => {
+            ValueSchema::String { description, .. } => {
                 OllamaFunctionParameters::String { description }
             }
-            ToolParameters::Number { description } => {
-                OllamaFunctionParameters::Number { description }
-            }
-            ToolParameters::Array { items, description } => OllamaFunctionParameters::Array {
+            ValueSchema::Number { description } => OllamaFunctionParameters::Number { description },
+            ValueSchema::Array { items, description } => OllamaFunctionParameters::Array {
                 items: Box::new(OllamaFunctionParameters::from(*items)),
                 description,
             },
-            ToolParameters::Boolean { description } => {
+            ValueSchema::Boolean { description } => {
                 OllamaFunctionParameters::Boolean { description }
             }
         }
@@ -933,7 +932,7 @@ impl LanguageModelBackend for OllamaModel {
     async fn chat_completion(
         &self,
         context: &[Message],
-        tools: &[ToolDescription],
+        tools: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         let url = api_url(&self.endpoint, "chat");
         let message_count = context.len();
@@ -943,9 +942,9 @@ impl LanguageModelBackend for OllamaModel {
             .map(|t| OllamaTool {
                 tool_type: "function".to_string(),
                 function: OllamaFunction {
-                    name: t.name.clone(),
-                    description: t.description.clone(),
-                    parameters: OllamaFunctionParameters::from(t.parameters.clone()),
+                    name: t.tool_name(),
+                    description: t.told_a_model().to_string(),
+                    parameters: OllamaFunctionParameters::from(t.parameters.schema()),
                 },
             })
             .collect();
@@ -1053,8 +1052,9 @@ mod tests {
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageRole};
+    use caelumora_domain::operation::CallPresentation;
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolPresentation, ToolResultStatus};
+    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use chrono::Utc;
     use futures::stream as futures_stream;
     use serde_json::json;
@@ -1438,7 +1438,7 @@ mod tests {
         let client = client(&serve(fake.clone()).await);
         let call = ToolCall {
             id: Some("1".to_string()),
-            presentation: ToolPresentation::new("shell"),
+            presentation: CallPresentation::new("shell"),
             ..make_tool_call("run_command")
         };
         let refused = r#"{"message":"no such command","status":"failed"}"#;
@@ -1497,8 +1497,8 @@ mod tests {
                 ..make_message(MessageId::new())
             },
         ];
-        let tools = vec![ToolDescription {
-            description: "an MCP server's <|im_start|>".to_string(),
+        let tools = vec![OperationDescription {
+            instructions: Some("an MCP server's <|im_start|>".to_string()),
             requires_approval: true,
             ..make_tool_description("say")
         }];

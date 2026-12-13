@@ -10,9 +10,9 @@ use caelumora_domain::component::{
     ComponentBundle, ComponentConfig, ComponentDescriptor, ComponentFailPolicy,
 };
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::tool::ToolDescription;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_kernel::component::testing::{built, descriptor};
@@ -111,8 +111,8 @@ fn serve(listener: TcpListener, replaced: Arc<AtomicBool>) -> JoinHandle<()> {
 }
 
 /// The names of `tools`, sorted.
-fn names(tools: &[ToolDescription]) -> Vec<String> {
-    let mut names: Vec<String> = tools.iter().map(|t| t.name.clone()).collect();
+fn names(tools: &[OperationDescription]) -> Vec<String> {
+    let mut names: Vec<String> = tools.iter().map(|t| t.tool_name()).collect();
     names.sort();
     names
 }
@@ -148,11 +148,7 @@ async fn discovers_and_calls_echo_tool_over_streamable_http() {
         "all of them, wherever"
     );
     let tools = described_tools(provider.as_ref());
-    assert_eq!(
-        names(&tools),
-        ["test-echo__echo", "test-echo__forget"],
-        "as discovered when offered"
-    );
+    assert_eq!(names(&tools), ["test-echo_echo", "test-echo_forget"], "as discovered when offered");
     assert!(
         tools.iter().all(|t| t.requires_approval),
         "approval unless configured otherwise, read-only or not"
@@ -164,7 +160,7 @@ async fn discovers_and_calls_echo_tool_over_streamable_http() {
     );
 
     let result =
-        executed_anywhere(provider.as_ref(), "test-echo__echo", json!({ "message": "hello mcp" }))
+        executed_anywhere(provider.as_ref(), "test-echo_echo", json!({ "message": "hello mcp" }))
             .await
             .unwrap();
     assert_eq!(result.value, json!("hello mcp"));
@@ -181,13 +177,13 @@ async fn an_answer_above_the_bound_is_kept_whole_beside_a_preview() {
     offered_anywhere(provider.as_ref()).await.unwrap();
 
     let short = json!({ "message": "hello mcp" });
-    let result = executed_anywhere(provider.as_ref(), "test-echo__echo", short).await.unwrap();
+    let result = executed_anywhere(provider.as_ref(), "test-echo_echo", short).await.unwrap();
     assert_eq!(result.value, json!("hello mcp"), "as it came below the bound");
     assert!(result.files.is_empty());
 
     let message = "x".repeat(10_000);
     let long = json!({ "message": message });
-    let result = executed_anywhere(provider.as_ref(), "test-echo__echo", long).await.unwrap();
+    let result = executed_anywhere(provider.as_ref(), "test-echo_echo", long).await.unwrap();
     let [kept] = result.files.as_slice() else { panic!("one file: {:?}", result.files) };
     assert_eq!((kept.name.as_str(), kept.bytes.as_ref()), ("test-echo.txt", message.as_bytes()));
     assert!(result.value["content"].as_str().unwrap().len() < message.len(), "a preview");
@@ -229,9 +225,10 @@ async fn unless_read_only_the_tools_the_server_says_only_read_need_no_approval()
             .await;
 
     let tools = offered_anywhere(provider.as_ref()).await.unwrap();
-    let asks = |name: &str| tools.iter().find(|t| t.name == name).map(|t| t.requires_approval);
-    assert_eq!(asks("test-echo__echo"), Some(false), "read-only, as the server says");
-    assert_eq!(asks("test-echo__forget"), Some(true), "it changes something");
+    let asks =
+        |name: &str| tools.iter().find(|t| t.is_tool_named(name)).map(|t| t.requires_approval);
+    assert_eq!(asks("test-echo_echo"), Some(false), "read-only, as the server says");
+    assert_eq!(asks("test-echo_forget"), Some(true), "it changes something");
 }
 
 #[tokio::test]
@@ -293,7 +290,7 @@ async fn shared_component_via_ref_reuses_config_but_builds_independently_per_con
     for provider in [&provider_a, &provider_b] {
         let tools = offered_anywhere(provider.as_ref()).await.unwrap();
         assert_eq!(tools.len(), 2);
-        assert!(tools.iter().all(|t| t.name.starts_with("shared-echo__")), "{tools:?}");
+        assert!(tools.iter().all(|t| t.tool_name().starts_with("shared-echo_")), "{tools:?}");
     }
 }
 
@@ -339,19 +336,19 @@ async fn the_tools_follow_a_replaced_server_once_those_discovered_expired() {
     for provider in [&kept, &refreshed] {
         assert_eq!(
             offered_anywhere(provider.as_ref()).await.map(|tools| names(&tools)),
-            Ok(vec!["test-echo__echo".to_string(), "test-echo__forget".to_string()])
+            Ok(vec!["test-echo_echo".to_string(), "test-echo_forget".to_string()])
         );
     }
 
     replaced.store(true, Ordering::SeqCst);
     assert_eq!(
         offered_anywhere(refreshed.as_ref()).await.map(|tools| names(&tools)),
-        Ok(vec!["test-echo__echo".to_string()]),
+        Ok(vec!["test-echo_echo".to_string()]),
         "discovered again"
     );
     assert_eq!(
         names(&described_tools(refreshed.as_ref())),
-        ["test-echo__echo"],
+        ["test-echo_echo"],
         "and so found by a call"
     );
     assert_eq!(
@@ -373,14 +370,14 @@ async fn a_tool_the_server_no_longer_knows_has_the_tools_discovered_again() {
     assert_eq!(offered_anywhere(provider.as_ref()).await.map(|tools| tools.len()), Ok(2));
 
     replaced.store(true, Ordering::SeqCst);
-    let failed = executed_anywhere(provider.as_ref(), "test-echo__forget", json!({})).await;
+    let failed = executed_anywhere(provider.as_ref(), "test-echo_forget", json!({})).await;
     assert!(
         matches!(&failed, Err(ToolError::ExecutionFailed(why)) if why.contains("tool not found")),
         "{failed:?}"
     );
     assert_eq!(
         offered_anywhere(provider.as_ref()).await.map(|tools| names(&tools)),
-        Ok(vec!["test-echo__echo".to_string()])
+        Ok(vec!["test-echo_echo".to_string()])
     );
 }
 

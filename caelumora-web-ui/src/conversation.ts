@@ -300,8 +300,8 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
   if (event.CommandExecuted) {
     const {command, args, output, to, turn_id} = event.CommandExecuted;
     if (turn_id) {
-      // Carried out by an agent (issue 269): part of the history, kept once by its turn, with
-      // what it answered, and to whom.
+      // Carried out by an agent (issue 269), a record of old the inbox replays from the history
+      // (issue 645): kept once by its turn, with what it answered, and to whom.
       const notice = commandNotice(turn_id, command, args, sender, envelope.context.sender_name, undefined, at, {output, private: to !== null});
       return chat(prev => replacing(prev, notice));
     }
@@ -324,16 +324,9 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
       ? without(prev, underWay)
       : prev.some(m => m.id === underWay) ? changed(prev, underWay, () => notice) : [...prev, notice]);
   }
-  if (event.CommandStarted) {
-    // An agent began a command of yours (issue 299): its notice shows it under way until the
-    // answer, kept by the same turn, replaces it.
-    const {command, args, turn_id} = event.CommandStarted;
-    const begun = commandNotice(turn_id, command, args, sender, envelope.context.sender_name, undefined, at);
-    return chat(prev => once(prev, {...begun, commandOutput: {...begun.commandOutput!, underWay: true}}));
-  }
   if (event.CommandFailed) {
-    // An agent did not carry out a command (issue 269): for the issuer alone, part of the
-    // history (issue 417). In the place of its start, if it began.
+    // An agent did not carry out a command (issue 269), a record of old the inbox replays from the
+    // history (issues 417, 645): for the issuer alone, kept once by its turn where it had one.
     const {command, reason, turn_id} = event.CommandFailed;
     const notice = commandFailedNotice(turn_id, command, reason, envelope.context.sender_name, at, position);
     return chat(prev => notice.id ? replacing(prev, notice) : [...prev, notice]);

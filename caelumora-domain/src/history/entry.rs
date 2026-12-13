@@ -13,6 +13,7 @@ use crate::digest::Digest;
 use crate::inquiry::{Answer, Inquiry, InquiryId};
 use crate::message::{Message, MessageId};
 use crate::turn::GivenUpReason;
+use crate::user::UserId;
 use crate::work::TurnId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -801,6 +802,27 @@ impl HistoryEntry {
     /// filters by.
     pub(crate) fn is_published_with_reasoning(&self) -> bool {
         self.published_with_reasoning().is_some()
+    }
+
+    /// The person whose call a message said carries (`Message::invoked_by`, issue 645): what a
+    /// store keeps of it, and filters by; `None` for every other entry.
+    pub(crate) fn invoked_by(&self) -> Option<UserId> {
+        match self {
+            HistoryEntry::Said { message } => message.invoked_by(),
+            _ => None,
+        }
+    }
+
+    /// The entry as the person whose call it carries sees it (issue 645): a message said as it is
+    /// published with their call whole (`Message::published_to_invoker`), `None` if nothing of it
+    /// is left to show; every other entry as everybody sees it (`published`).
+    pub(crate) fn published_to_invoker(&self, invoker: UserId) -> Option<HistoryEntry> {
+        match self {
+            HistoryEntry::Said { message } => {
+                message.published_to_invoker(invoker).map(|message| HistoryEntry::Said { message })
+            }
+            _ => self.published(),
+        }
     }
 
     /// The entry as whoever may read its sender's context sees it (issue 630): a message said as

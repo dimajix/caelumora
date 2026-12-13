@@ -31,7 +31,7 @@ use caelumora_domain::component::{
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::PromptAt;
 use caelumora_domain::course::testing::in_tools;
-use caelumora_domain::course::TurnKind;
+use caelumora_domain::course::Course;
 use caelumora_domain::define_id;
 use caelumora_domain::digest;
 use caelumora_domain::digest::Digest;
@@ -45,6 +45,7 @@ use caelumora_domain::history::{
 use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::operation::CallVisibility;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::{Field, Filter, Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
@@ -60,7 +61,7 @@ use caelumora_domain::store::{
 use caelumora_domain::template::testing::{make_channel_template, make_template};
 use caelumora_domain::template::{ChannelTemplate, SessionTemplate, SessionTemplateId};
 use caelumora_domain::tool::testing::{make_running_call, make_tool_call};
-use caelumora_domain::tool::{ToolCall, ToolCallState, ToolSet, ToolVisibility};
+use caelumora_domain::tool::{ToolCall, ToolCallState, ToolSet};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::TurnState;
 use caelumora_domain::user::testing::make_user;
@@ -1456,17 +1457,17 @@ async fn work_under_way_is_indexed(store: &dyn StateStore) {
     };
     assert!(listed().await.is_empty(), "nothing stored, nothing under way");
 
-    let in_turn = |kind: TurnKind| {
+    let in_turn = |course: Course| {
         let mut state = AgentChannelState::default();
         state.thread_mut(ThreadId::default()).turn =
-            Some(TurnState { kind, ..TurnState::default() });
+            Some(TurnState { course, ..TurnState::default() });
         state
     };
     let waiting =
         || in_tools(vec![ToolCallState::pending(make_tool_call("ask"), Approval::default(), None)]);
     // Cut off while a call runs: under way, not waiting (issue 20).
     let running = make_running_call("run");
-    let mut planning = in_turn(TurnKind::default());
+    let mut planning = in_turn(Course::default());
     store.put((agent, channel), &mut planning).await.expect("put");
     store.put((other_agent, channel), &mut planning).await.expect("put");
     store.put((agent, other_channel), &mut in_turn(in_tools(vec![running]))).await.expect("put");
@@ -1748,7 +1749,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     let hidden = ToolCall {
         id: Some("1".to_string()),
         arguments: serde_json::json!({}),
-        visibility: ToolVisibility::HIDDEN,
+        visibility: CallVisibility::HIDDEN,
         ..make_tool_call("look")
     };
     let answer = Message {

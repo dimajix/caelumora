@@ -2,16 +2,18 @@
 //! conversation - `stop`, `bye` and `silence`.
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
-use crate::tool::{described, tool_text, FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
+use crate::tool::{
+    described, tool_text, FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult,
+};
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_domain::course::{Landing, Steering};
+use caelumora_domain::operation::{Access, Accesses, Invokers, OperationDescription};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolParameters, ToolVisibility};
-use serde_json::Value;
+use caelumora_domain::value::operation_name::OperationName;
 use std::sync::Arc;
 use tracing::info;
 
@@ -21,13 +23,17 @@ pub const STOP_TOOL_NAME: &str = "stop";
 pub const BYE_TOOL_NAME: &str = "bye";
 pub const SILENCE_TOOL_NAME: &str = "silence";
 
-/// The tools that end the turn with the current tool step, each with where the agent lands: a
-/// successful call of one asks the course to end the turn as its step is collected
-/// (`Steering::End`).
-const TURN_END_TOOLS: [(&str, Landing); 3] = [
-    (STOP_TOOL_NAME, Landing::Asleep),
-    (BYE_TOOL_NAME, Landing::Asleep),
-    (SILENCE_TOOL_NAME, Landing::Awake),
+/// The tools that end the turn with the current tool step, each with where the agent lands and
+/// what a person is told it does: a successful call of one asks the course to end the turn as its
+/// step is collected (`Steering::End`).
+const TURN_END_TOOLS: [(&str, Landing, &str); 3] = [
+    (STOP_TOOL_NAME, Landing::Asleep, "Ends the agent's turn; it sleeps until it is woken."),
+    (
+        BYE_TOOL_NAME,
+        Landing::Asleep,
+        "Ends the agent's turn after its goodbye; it sleeps until it is woken.",
+    ),
+    (SILENCE_TOOL_NAME, Landing::Awake, "Ends the agent's turn without an answer; it stays awake."),
 ];
 
 /// A tool that ends the turn with the current tool step (`stop`, `bye`, `silence`): it asks the
@@ -35,20 +41,21 @@ const TURN_END_TOOLS: [(&str, Landing); 3] = [
 /// tells the model so. What it answers tells nothing: classified as the turn (issue 168).
 #[derive(Debug)]
 struct TurnEndTool {
-    description: ToolDescription,
+    description: OperationDescription,
     landing: Landing,
+}
+
+impl Operation for TurnEndTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for TurnEndTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
-        _params: &Value,
-        _answers: Option<&GivenAnswers>,
+        _invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         // What the model is told, and what the log says the agent is made to do.
@@ -67,25 +74,24 @@ impl Tool for TurnEndTool {
 /// # Errors
 /// `PromptError` if one of them cannot be had.
 fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
-    let tool = |(name, landing): &(&str, Landing)| -> Result<Arc<dyn Tool>, PromptError> {
-        let description = described(
-            prompts,
-            NAMESPACE,
-            TURN_END_KIND,
-            ToolDescription {
-                name: name.to_string(),
-                description: String::new(),
-                parameters: ToolParameters::none(),
-                requires_approval: false,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
-                presentation: Default::default(),
-                accesses: Accesses::Declared(vec![Access::write("turn://end")]),
-            },
-            (),
-        )?;
-        Ok(Arc::new(TurnEndTool { description, landing: *landing }))
-    };
+    let tool =
+        |(name, landing, summary): &(&str, Landing, &str)| -> Result<Arc<dyn Tool>, PromptError> {
+            let description = described(
+                prompts,
+                NAMESPACE,
+                TURN_END_KIND,
+                OperationDescription {
+                    summary: Some(summary.to_string()),
+                    accesses: Accesses::Declared(vec![Access::write("turn://end")]),
+                    // The end of the model's own turn: a person ends an agent's turn by
+                    // `/agent cancel`.
+                    invokers: Invokers::Model,
+                    ..OperationDescription::new(OperationName::of_tool_name(name))
+                },
+                (),
+            )?;
+            Ok(Arc::new(TurnEndTool { description, landing: *landing }))
+        };
     let tools: Result<Vec<_>, _> = TURN_END_TOOLS.iter().map(tool).collect();
     Ok(FixedTools::new(tool_text(prompts, NAMESPACE, TURN_END_KIND, "description", ())?, tools?))
 }
@@ -109,13 +115,14 @@ mod tests {
     use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use serde_json::json;
+    use serde_json::Value;
 
     /// What a turn-end tool `name` asks of the course, and what it tells the model.
     async fn ending(provider: &FixedTools, name: &str) -> (Option<Landing>, Value) {
         let mut agent_channel_state = AgentChannelState::default();
         let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
         let output = testing::tool_named(provider, name)
-            .execute(&json!({}), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({})), &turn.view())
             .await
             .unwrap();
         assert!(turn.ending().is_none(), "the tool itself changes nothing of the turn");
@@ -137,7 +144,7 @@ mod tests {
         assert_eq!(silent, (Some(Landing::Awake), json!("silent")), "the agent waits");
 
         let names: Vec<String> =
-            provider.tools().iter().map(|t| t.description().name.clone()).collect();
+            provider.tools().iter().map(|t| t.description().tool_name()).collect();
         assert_eq!(names, [STOP_TOOL_NAME, BYE_TOOL_NAME, SILENCE_TOOL_NAME]);
     }
 

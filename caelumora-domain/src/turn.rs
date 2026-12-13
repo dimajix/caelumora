@@ -12,7 +12,7 @@ use crate::actor::{ActorId, ActorState, EventContext};
 use crate::agent::AgentId;
 use crate::confidentiality::Classification;
 use crate::content::ContentRef;
-use crate::course::{Course, Ending, ToolStep, TurnKind};
+use crate::course::{Course, Landing, ToolStep};
 use crate::inquiry::{Asked, Inquiry, InquiryId};
 use crate::message::Message;
 use crate::prompt_catalogue::KERNEL;
@@ -121,10 +121,13 @@ pub struct TurnState {
     /// may leave nothing of it in the transcript the agent holds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answer: Vec<Message>,
-    /// What kind of turn it is - an answer with its course and its ending once decided, or a
-    /// command (issues 269, 668) -, which says where it stands (`TurnState::standing`) and where
-    /// its agent resumes it (issues 75, 85, 602).
-    pub kind: TurnKind,
+    /// How it works towards its answer (issue 668): it says where the turn stands
+    /// (`TurnState::standing`) and where its agent resumes it (issues 75, 85, 602).
+    pub course: Course,
+    /// How it ends, once that is decided (`end_as`, whose first decision stands) - kept, so that
+    /// a turn cut off between deciding its end and being taken over is ended as it resumes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ending: Option<Ending>,
     /// What the turn put aside for its answer (issue 282): copies of
     /// attachments, waiting for that message as an upload waits - in
     /// memory, so not stored: a turn resumed after a restart has lost them,
@@ -133,16 +136,25 @@ pub struct TurnState {
     pub attachments: Vec<ContentRef>,
 }
 
-/// A command an agent was asked to carry out (issue 269), as the turn
-/// keeps it: the command's name without the slash, its arguments as they
-/// came - without the handle that named the agent -, and who asked, the
-/// request's initiator, kept here so that the record of the turn's end
-/// needs nothing else.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CommandRequest {
-    pub command: String,
-    pub args: String,
-    pub issuer: ActorId,
+/// How a turn ends, once decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Ending {
+    /// Its answer is done; the agent lands as `then` says.
+    Done { then: Landing },
+    /// It was cancelled: taken over as it stands.
+    Cancelled,
+    /// Its answer was asked for again (issue 235): it is given up, and a turn of its own answers
+    /// instead - decided as the request came, carried out once no step of it runs (issue 667).
+    Retried,
+}
+
+impl Ending {
+    /// Whether it ends the turn short of its answer - cancelled, or asked for again -, as a signal
+    /// decides: taken over before its answer is done, or given up.
+    pub fn is_cut_short(self) -> bool {
+        matches!(self, Ending::Cancelled | Ending::Retried)
+    }
 }
 
 /// A change a turn stages for a system service (issue 518), committed when the turn completes: kept
@@ -196,64 +208,37 @@ impl StagedChanges {
 }
 
 impl TurnState {
-    /// Where it stands, as its agent tells it while it runs (`TurnKind::standing`).
+    /// Where it stands, as its agent tells it while it runs (`Course::standing`): the step of its
+    /// course - also once its end is decided, which is no step of its own (issue 667).
     pub fn standing(&self) -> ActorState {
-        self.kind.standing()
+        self.course.standing()
     }
 
-    /// Its course, if it answers.
-    pub fn course(&self) -> Option<&Course> {
-        match &self.kind {
-            TurnKind::Answer { course, .. } => Some(course),
-            TurnKind::Command { .. } => None,
-        }
+    /// Whether it carries out a person's call (`Course::Call`, issue 645): it asks no model, goes
+    /// on while its agent sleeps, and answers nobody's request to respond.
+    pub fn is_call(&self) -> bool {
+        self.course.is_call()
     }
 
-    /// Its course, if it answers, to change.
-    pub fn course_mut(&mut self) -> Option<&mut Course> {
-        match &mut self.kind {
-            TurnKind::Answer { course, .. } => Some(course),
-            TurnKind::Command { .. } => None,
-        }
-    }
-
-    /// How it ends, if it answers and that is decided.
-    pub fn ending(&self) -> Option<Ending> {
-        match &self.kind {
-            TurnKind::Answer { ending, .. } => *ending,
-            TurnKind::Command { .. } => None,
-        }
-    }
-
-    /// Decides that it ends as `decided` says, if it answers and its end is not decided yet: the
-    /// first decision stands - a cancel or a retry over an answer that comes after it, and the
-    /// other way round (issue 667). Whether it decided.
+    /// Decides that it ends as `decided` says, if its end is not decided yet: the first decision
+    /// stands - a cancel or a retry over an answer that comes after it, and the other way round
+    /// (issue 667). Whether it decided.
     pub fn end_as(&mut self, decided: Ending) -> bool {
-        match &mut self.kind {
-            TurnKind::Answer { ending: ending @ None, .. } => {
-                *ending = Some(decided);
-                true
-            }
-            TurnKind::Answer { .. } | TurnKind::Command { .. } => false,
+        if self.ending.is_some() {
+            return false;
         }
-    }
-
-    /// The command it carries out, if it is a command turn.
-    pub fn command(&self) -> Option<&CommandRequest> {
-        match &self.kind {
-            TurnKind::Command { command } => Some(command),
-            TurnKind::Answer { .. } => None,
-        }
+        self.ending = Some(decided);
+        true
     }
 
     /// The tool step its course stands in, if it does.
     pub fn tool_step(&self) -> Option<&ToolStep> {
-        self.course()?.tool_step()
+        self.course.tool_step()
     }
 
     /// The tool step its course stands in, if it does, to change.
     pub fn tool_step_mut(&mut self) -> Option<&mut ToolStep> {
-        self.course_mut()?.tool_step_mut()
+        self.course.tool_step_mut()
     }
 
     /// The inquiries of the calls of the current step that still wait for people (issue 648) - for
@@ -305,6 +290,35 @@ fn asked<K>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::course::testing::in_tools;
+    use crate::tool::testing::{make_ready_call, make_waiting_call};
+
+    /// Its end is no step (issue 667): decided, a turn stands where its course stands, and the
+    /// first decision stands.
+    #[test]
+    fn a_turn_whose_end_is_decided_stands_where_its_course_stands() {
+        let endings = [
+            Ending::Done { then: Landing::Awake },
+            Ending::Done { then: Landing::Asleep },
+            Ending::Cancelled,
+            Ending::Retried,
+        ];
+        let courses = [
+            Course::default(),
+            in_tools(vec![make_ready_call("run")]),
+            in_tools(vec![make_waiting_call("ask")]),
+        ];
+        for course in courses {
+            for ending in endings {
+                let mut turn = TurnState { course: course.clone(), ..TurnState::default() };
+                let standing = turn.standing();
+                assert!(turn.end_as(ending), "{ending:?}");
+                assert_eq!(turn.standing(), standing, "its end is no step: {ending:?}");
+                assert!(!turn.end_as(Ending::Cancelled), "the first decision stands");
+                assert_eq!(turn.ending, Some(ending));
+            }
+        }
+    }
 
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
     struct Said(u32);

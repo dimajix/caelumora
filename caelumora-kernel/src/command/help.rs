@@ -1,37 +1,38 @@
 //! The built-in `/help` command (issues 28, 560).
 
-use crate::command::{ChannelCommand, CommandContext};
+use crate::command::{ChannelCommand, CommandContext, CommandProvider};
 use crate::component::ComponentRegistry;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
+use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::command::{
-    self, help_topic, CommandDescription, CommandOutput, CommandParameter, ParameterKind, HELP_KIND,
-};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::{self, help_topic, CommandOutput, HELP_KIND};
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 pub const HELP_COMMAND_NAME: &str = "help";
 
-/// `/help [group or command]`: lists the commands the user may see - all, or those of a group
+/// `/help [topic]`: lists the commands the user may see - all, or those of a group
 /// (issue 560) -, or describes one, found by its name or a short form. The answer is for the user
 /// alone.
 #[derive(Debug)]
-pub struct HelpCommand(CommandDescription);
+pub struct HelpCommand(OperationDescription);
 
 impl HelpCommand {
     /// The command, as `/help` tells it.
     pub fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(HELP_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Lists the commands you can use, those of a group, or describes one."
-                .to_string(),
-            parameters: vec![
-                CommandParameter::optional("group or command").of_kind(ParameterKind::Command)
-            ],
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some(
+                "Lists the commands you can use, those of a group, or describes one.".to_string(),
+            ),
+            parameters: Parameters::new([
+                Parameter::optional("topic").of_kind(ParameterKind::Command)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(HELP_COMMAND_NAME))
         })
     }
 }
@@ -42,15 +43,24 @@ impl Default for HelpCommand {
     }
 }
 
-impl Command for HelpCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for HelpCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
+/// What `/help` reads of its arguments (issue 645): what it is asked about, if anything - by the
+/// channel's `/help`, and by the terminal's, which tells of its own commands by the same
+/// parameters.
+#[derive(Deserialize)]
+pub struct HelpArguments<'a> {
+    #[serde(borrow)]
+    pub topic: Option<&'a str>,
+}
+
 /// The commands the agents of the channel carry out that the issuer may see (issue 269), by name,
 /// each with the handles of the agents that do (`command::agents_commands`).
-async fn agents_commands(context: &CommandContext<'_>) -> Vec<(CommandDescription, Vec<String>)> {
+async fn agents_commands(context: &CommandContext<'_>) -> Vec<(OperationDescription, Vec<String>)> {
     let agents = context.channel.agent_commands(&context.issuer.security_context()).await;
     command::agents_commands(agents.into_iter().filter_map(|(agent, commands)| {
         agent.handle.map(|handle| (format!("@{handle}"), commands))
@@ -61,17 +71,19 @@ async fn agents_commands(context: &CommandContext<'_>) -> Vec<(CommandDescriptio
 impl ChannelCommand for HelpCommand {
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        let HelpArguments { topic } = arguments(self.description(), args)?;
+        let wanted = topic.unwrap_or_default();
         let visible = context
             .executor
             .visible(&context.issuer.security_context(), &context.channel.security_attributes())
             .await;
         let of_agents = agents_commands(context).await;
         // Unknown and invisible alike, as for running a command.
-        let unknown = || CommandError::Unknown(args.trim().trim_start_matches('/').to_string());
-        let topic = help_topic(args).map_err(|_| unknown())?;
+        let unknown = || CommandError::Unknown(wanted.trim_start_matches('/').to_string());
+        let topic = help_topic(wanted).map_err(|_| unknown())?;
         if let Some(name) = &topic {
             if let Some(command) = visible.iter().find(|c| c.is_named(name)) {
                 return Ok(CommandOutput::private(command.help_line()));
@@ -87,8 +99,8 @@ impl ChannelCommand for HelpCommand {
 
         // All of them, or those of the group asked for: whose name begins with it.
         let in_group =
-            |command: &CommandDescription| topic.as_ref().is_none_or(|g| g.begins(&command.name));
-        let listed: Vec<&CommandDescription> = visible.iter().filter(|c| in_group(c)).collect();
+            |command: &OperationDescription| topic.as_ref().is_none_or(|g| g.begins(&command.name));
+        let listed: Vec<&OperationDescription> = visible.iter().filter(|c| in_group(c)).collect();
         let of_agents: Vec<_> = of_agents.iter().filter(|(c, _)| in_group(c)).collect();
         if listed.is_empty() && of_agents.is_empty() {
             return Err(unknown());
@@ -121,11 +133,11 @@ impl ChannelCommand for HelpCommand {
 /// `RegisteredTwice` if what it registers is registered already.
 pub fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
-        ComponentKind::new(HELP_KIND).provides::<dyn CommandProvider<dyn ChannelCommand>>(),
+        ComponentKind::new(HELP_KIND).provides::<dyn CommandProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
             let help: Vec<Arc<dyn ChannelCommand>> = vec![Arc::new(HelpCommand::new())];
-            facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(help));
+            facets.insert::<dyn CommandProvider>(Arc::new(help));
             Ok(facets)
         },
     )

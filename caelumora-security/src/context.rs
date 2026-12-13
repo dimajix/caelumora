@@ -1,5 +1,5 @@
 //! In whose name something is done (issues 255, 341): the
-//! `SecurityContext` every operation is asked in.
+//! `SecurityContext` every act is asked in.
 
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
 /// Who acts, who answers for it, with whose rights, and for whom (issues
-/// 255, 341): what every operation is asked in.
+/// 255, 341): what every act is asked in.
 ///
 /// - `caller_id` is who acts - a user, an agent, the system.
 /// - `owner_id` is who answers for the caller: a user or the system

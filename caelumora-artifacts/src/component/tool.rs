@@ -16,17 +16,18 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    arguments, described, workspace_reader, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+    described, workspace_reader, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
+use caelumora_domain::operation::{CallPresentation, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
 use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -34,8 +35,8 @@ use std::sync::Arc;
 /// A file published as a version of an artifact (issue 271): its
 /// `name`, `version`, `size`, `description` and the `artifact` it is
 /// downloaded from.
-pub const ARTIFACT_PUBLISH_PRESENTATION: ToolPresentation =
-    ToolPresentation::new("artifact_publish");
+pub const ARTIFACT_PUBLISH_PRESENTATION: CallPresentation =
+    CallPresentation::new("artifact_publish");
 
 /// The one tool of the component.
 pub const PUBLISH_ARTIFACT: &str = "publish_artifact";
@@ -53,7 +54,7 @@ struct Publish {
 /// The tool `publish_artifact`.
 #[derive(Debug)]
 pub(super) struct PublishArtifactTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl PublishArtifactTool {
@@ -62,19 +63,18 @@ impl PublishArtifactTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
-        let string = ToolParameters::string;
-        let tool = ToolDescription {
-            name: PUBLISH_ARTIFACT.to_string(),
-            description: String::new(),
-            parameters: ToolParameters::object(
-                [("path", string()), ("name", string()), ("description", string())],
-                ["path"],
+        let tool = OperationDescription {
+            summary: Some(
+                "Publishes a file of the workspace as a version of an artifact.".to_string(),
             ),
+            parameters: Parameters::new([
+                Parameter::required("path"),
+                Parameter::optional("name"),
+                Parameter::optional("description"),
+            ]),
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation: ARTIFACT_PUBLISH_PRESENTATION,
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(PUBLISH_ARTIFACT))
         };
         Ok(Self { description: described(prompts, NAMESPACE, ARTIFACTS_KIND, tool, ())? })
     }
@@ -123,16 +123,18 @@ impl ToolProvider for ArtifactsComponent {
     }
 }
 
-#[async_trait]
-impl Tool for PublishArtifactTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for PublishArtifactTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for PublishArtifactTool {
     /// What the call does, as an approver reads it and its channel shows it: which file is
     /// published as what.
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Publish { path, name, .. } = arguments(params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Publish { path, name, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(match name {
             Some(name) => format!("Publish '{path}' in the workspace as the artifact '{name}'"),
             None => format!("Publish '{path}' in the workspace as an artifact"),
@@ -141,11 +143,11 @@ impl Tool for PublishArtifactTool {
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Publish { path, name, description } = arguments(params)?;
+        let Publish { path, name, description } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let at = WorkspacePath::parse(&path)?;
         let name = match name.as_deref().map(str::trim) {
             Some(name) if !name.is_empty() => name.to_string(),

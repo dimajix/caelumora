@@ -4,17 +4,19 @@
 use super::IMAGE_GENERATION_KIND;
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, described, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{described, Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
 use caelumora_api::image::{Image, ImageModelClient, ImageRequest};
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::content;
-use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{
-    ToolContent, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
+use caelumora_domain::operation::{
+    CallPresentation, OperationDescription, Parameter, Parameters, ValueSchema,
 };
+use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
+use caelumora_domain::tool::ToolContent;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::sync::Arc;
 
 /// The one tool of the component.
@@ -22,7 +24,7 @@ const GENERATE_IMAGE: &str = "generate_image";
 /// An image generated: the `prompt` and `negative_prompt` it was described by, its `width` and
 /// `height` where the arguments name them, and the `model` and `seed` of its result - the
 /// arguments' where it has none.
-const IMAGE_PRESENTATION: ToolPresentation = ToolPresentation::new("image");
+const IMAGE_PRESENTATION: CallPresentation = CallPresentation::new("image");
 /// The seeds chosen at random lie below: exact as a number in JSON and in a browser's JavaScript.
 const MAX_SEED: u64 = 1 << 53;
 
@@ -51,7 +53,7 @@ fn random_seed() -> u64 {
 /// The tool `generate_image`: an image generated with one of its image models.
 #[derive(Debug)]
 pub(super) struct GenerateImageTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// Every model offered, in the order of the agent's components; the first is the default.
     models: Vec<Arc<dyn ImageModelClient>>,
 }
@@ -74,25 +76,22 @@ impl GenerateImageTool {
                 .collect::<Vec<_>>(),
             "default": models.first().map(|model| model.name()),
         });
-        let tool = ToolDescription {
-            name: GENERATE_IMAGE.to_string(),
-            description: String::new(),
-            parameters: ToolParameters::object(
-                [
-                    ("prompt", ToolParameters::string()),
-                    ("model", ToolParameters::string()),
-                    ("negative_prompt", ToolParameters::string()),
-                    ("width", ToolParameters::number()),
-                    ("height", ToolParameters::number()),
-                    ("seed", ToolParameters::number()),
-                ],
-                ["prompt"],
+        let tool = OperationDescription {
+            summary: Some(
+                "Generates an image from a prompt with one of the agent's image models."
+                    .to_string(),
             ),
+            parameters: Parameters::new([
+                Parameter::required("prompt"),
+                Parameter::optional("model"),
+                Parameter::optional("negative_prompt"),
+                Parameter::optional("width").taking(ValueSchema::number()),
+                Parameter::optional("height").taking(ValueSchema::number()),
+                Parameter::optional("seed").taking(ValueSchema::number()),
+            ]),
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation: IMAGE_PRESENTATION,
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(GENERATE_IMAGE))
         };
         let description = described(prompts, NAMESPACE, IMAGE_GENERATION_KIND, tool, &values)?;
         Ok(Self { description, models })
@@ -118,20 +117,22 @@ impl GenerateImageTool {
     }
 }
 
-#[async_trait]
-impl Tool for GenerateImageTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for GenerateImageTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for GenerateImageTool {
     /// Generates the image, classified as the turn's label: it follows from the arguments alone.
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Call { model, prompt, negative_prompt, width, height, seed } = arguments(params)?;
+        let Call { model, prompt, negative_prompt, width, height, seed } =
+            arguments(self.description(), invocation.arguments)?;
         let model = self.model(model.as_deref())?;
         let request = ImageRequest { prompt, negative_prompt, width, height, seed };
         let initiator = turn.situation().initiator();
@@ -174,6 +175,7 @@ mod tests {
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::work::Work;
+    use serde_json::Value;
     use std::sync::Mutex;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\ndrawn";
@@ -231,7 +233,7 @@ mod tests {
             detached_actor_runtime(AgentId::default()),
         )
         .expect("a turn was begun");
-        tool_named(tool, GENERATE_IMAGE).execute(&params, None, &turn.view()).await
+        tool_named(tool, GENERATE_IMAGE).execute(&Invocation::by_model(&params), &turn.view()).await
     }
 
     #[tokio::test]
@@ -333,10 +335,10 @@ mod tests {
         assert_eq!(generate.presentation, IMAGE_PRESENTATION);
         assert!(
             generate
-                .description
+                .told_a_model()
                 .ends_with("generated with:\n- fast (the default): paints\n- slow: paints"),
             "one model a line: {}",
-            generate.description
+            generate.told_a_model()
         );
         assert_eq!(tool.destination(), Some(Classification::PUBLIC));
         let asked = built(json!({ "requires_approval": true }), &models).unwrap();

@@ -2,12 +2,14 @@
 //! may load, and write and change those of its owner's, each a type of its own.
 //!
 //! - **`list_skills`** gives the catalogue as a tool, for a model whose prompt was built before a
-//!   skill appeared - each skill with its id, for the channel to link to (issue 301);
-//!   **`load_skill`** names the skill in its result, classified as the skill, and gives its text
-//!   after the step's results, as `/skill` does (issue 389): the channel sees only which skill was
-//!   loaded (issue 281), its history records the text as what the agent was given, gone to nobody
-//!   (issue 417), and it is not given again where it stands so already, which the result says
-//!   (`given above`, issue 541).
+//!   skill appeared - each skill with its id, for the channel to link to (issue 301) -, and to a
+//!   person by its short form `/skills` (issue 645); **`load_skill`** names the skill in its
+//!   result, classified as the skill, and gives its text after the step's results (issue 389), in
+//!   the name of who invoked it - the agent for its model, a person for theirs, by its short form
+//!   `/skill` (issues 22, 645): the channel sees only which skill was loaded (issue 281), its
+//!   history records the text as what the agent was given, gone to nobody (issue 417), and it is
+//!   not given again where it stands so already, which the result says (`given above`, issue
+//!   541).
 //! - **`create_skill`** and **`update_skill`** let the agent write down
 //!   what it has learnt to do (issue 22, decision 6): a skill of its owner's,
 //!   in the session's scope or the owner's - never the global one -,
@@ -21,17 +23,20 @@ use crate::extension::{SkillError, SkillReader, SkillWriter};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::{
-    arguments, described, tool_text, ApprovalMode, FixedTools, Tool, ToolError, ToolOutput,
+    described, tool_text, ApprovalMode, FixedTools, Invocation, Tool, ToolError, ToolOutput,
     ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{self, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::operation::{
+    CallPresentation, Invoker, OperationDescription, Parameter, Parameters,
+};
 use caelumora_domain::prompt_catalogue::PromptError;
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -39,16 +44,20 @@ use std::sync::Arc;
 /// A skill loaded, written or changed (issue 281): its `name`, and
 /// where the arguments hold them its `description` and its `body`, as
 /// Markdown; its result's `skill_id`, where it has one, to link to.
-pub const SKILL_PRESENTATION: ToolPresentation = ToolPresentation::new("skill");
+pub const SKILL_PRESENTATION: CallPresentation = CallPresentation::new("skill");
 
 /// The skills an agent may load, listed (issue 301): the `skills` of its
 /// result - each `name`, `description` and `skill_id`, to link to.
-pub const SKILL_LIST_PRESENTATION: ToolPresentation = ToolPresentation::new("skill_list");
+pub const SKILL_LIST_PRESENTATION: CallPresentation = CallPresentation::new("skill_list");
 
 /// The tool that lists the skills the agent may load.
 pub const LIST_SKILLS_TOOL_NAME: &str = "list_skills";
 /// The tool that loads a skill.
 pub const LOAD_SKILL_TOOL_NAME: &str = "load_skill";
+/// The short form a person lists the skills the agent may load by (`/skills`, issue 645).
+const SKILLS_SHORT_FORM: &str = "skills";
+/// The short form a person gives the agent a skill by (`/skill`, issue 645).
+pub const SKILL_SHORT_FORM: &str = "skill";
 /// The tool that writes a skill of the agent's owner's.
 pub const CREATE_SKILL_TOOL_NAME: &str = "create_skill";
 /// The tool that changes a skill of the agent's owner's.
@@ -64,68 +73,53 @@ pub(super) fn tools(
     requires_approval: ApprovalMode,
 ) -> Result<FixedTools, PromptError> {
     let prompts = &skills.prompts;
-    let tool = |name: &str, parameters, requires_approval, presentation| {
-        let tool = ToolDescription {
-            name: name.to_string(),
-            description: String::new(),
-            parameters,
-            requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
-            presentation,
-            accesses: Default::default(),
-        };
-        described(prompts, NAMESPACE, SKILLS_KIND, tool, ())
-    };
+    let tool = |tool| described(prompts, NAMESPACE, SKILLS_KIND, tool, ());
     let writes = requires_approval.required(false);
     let tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(ListSkillsTool {
-            description: tool(
-                LIST_SKILLS_TOOL_NAME,
-                ToolParameters::none(),
-                false,
-                SKILL_LIST_PRESENTATION,
-            )?,
+            description: tool(OperationDescription {
+                aliases: vec![OperationName::fixed(SKILLS_SHORT_FORM)],
+                summary: Some("Lists the skills the agent can load here.".to_string()),
+                presentation: SKILL_LIST_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(LIST_SKILLS_TOOL_NAME))
+            })?,
         }),
         Arc::new(LoadSkillTool {
-            description: tool(
-                LOAD_SKILL_TOOL_NAME,
-                ToolParameters::object([("name", ToolParameters::string())], ["name"]),
-                false,
-                SKILL_PRESENTATION,
-            )?,
+            description: tool(OperationDescription {
+                aliases: vec![OperationName::fixed(SKILL_SHORT_FORM)],
+                summary: Some("Gives the agent a skill to follow, by its name.".to_string()),
+                parameters: Parameters::new([Parameter::required("name")]),
+                presentation: SKILL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(LOAD_SKILL_TOOL_NAME))
+            })?,
             skills: Arc::clone(skills),
         }),
         Arc::new(CreateSkillTool {
-            description: tool(
-                CREATE_SKILL_TOOL_NAME,
-                ToolParameters::object(
-                    [
-                        ("name", ToolParameters::string()),
-                        ("description", ToolParameters::string()),
-                        ("body", ToolParameters::string()),
-                        ("scope", ToolParameters::string()),
-                    ],
-                    ["name", "description", "body", "scope"],
-                ),
-                writes,
-                SKILL_PRESENTATION,
-            )?,
+            description: tool(OperationDescription {
+                summary: Some("Writes down a new skill of the agent's owner's.".to_string()),
+                parameters: Parameters::new([
+                    Parameter::required("name"),
+                    Parameter::required("description"),
+                    Parameter::required("body"),
+                    Parameter::required("scope"),
+                ]),
+                requires_approval: writes,
+                presentation: SKILL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(CREATE_SKILL_TOOL_NAME))
+            })?,
         }),
         Arc::new(UpdateSkillTool {
-            description: tool(
-                UPDATE_SKILL_TOOL_NAME,
-                ToolParameters::object(
-                    [
-                        ("name", ToolParameters::string()),
-                        ("description", ToolParameters::string()),
-                        ("body", ToolParameters::string()),
-                    ],
-                    ["name"],
-                ),
-                writes,
-                SKILL_PRESENTATION,
-            )?,
+            description: tool(OperationDescription {
+                summary: Some("Changes a skill of the agent's owner's.".to_string()),
+                parameters: Parameters::new([
+                    Parameter::required("name"),
+                    Parameter::optional("description"),
+                    Parameter::optional("body"),
+                ]),
+                requires_approval: writes,
+                presentation: SKILL_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(UPDATE_SKILL_TOOL_NAME))
+            })?,
         }),
     ];
     let description = tool_text(prompts, NAMESPACE, SKILLS_KIND, "description", ())?;
@@ -167,13 +161,13 @@ struct Update {
 }
 
 impl Update {
-    /// The change `params` ask for.
+    /// The change the arguments `args` of a call of `tool` ask for.
     ///
     /// # Errors
     /// `InvalidParameter` for arguments that do not fit, or that change nothing - neither the
     /// description nor the steps.
-    fn of(params: &Value) -> ToolResult<Self> {
-        let update: Self = arguments(params)?;
+    fn of(tool: &OperationDescription, args: &Value) -> ToolResult<Self> {
+        let update: Self = operation::arguments(tool, args)?;
         if update.description.is_none() && update.body.is_none() {
             return Err(ToolError::InvalidParameter(
                 "give a new description, new steps, or both".to_string(),
@@ -245,19 +239,20 @@ impl From<SkillError> for ToolError {
 /// The tool `list_skills`: the skills the agent may load.
 #[derive(Debug)]
 struct ListSkillsTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for ListSkillsTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for ListSkillsTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
-        _params: &Value,
-        _answers: Option<&GivenAnswers>,
+        _invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let skills = tool_reader(turn).await?.usable_skills().await?;
@@ -272,37 +267,49 @@ impl Tool for ListSkillsTool {
 /// The tool `load_skill`: a skill given to the agent, named in its result.
 #[derive(Debug)]
 struct LoadSkillTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// The component, which renders a skill as it is given (`SkillsComponent::given`).
     skills: Arc<SkillsComponent>,
 }
 
-#[async_trait]
-impl Tool for LoadSkillTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for LoadSkillTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for LoadSkillTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
         struct Load {
             name: String,
         }
-        let Load { name } = arguments(params)?;
+        let Load { name } = operation::arguments(self.description(), invocation.arguments)?;
         let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;
-        // Its text is given after the step's results, as a skill a user loads is (issue
-        // 389): the transcript holds every skill as what it is, for a compaction to give it
-        // again - unless it stands there as it is already (issue 541). The result only
-        // names it, classified as the skill, as the catalogue names it.
+        // Its text is given after the step's results (issue 389): the transcript holds every
+        // skill as what it is, for a compaction to give it again - unless it stands there as it is
+        // already (issue 541) -, in the name of who invoked it: a person who gave the agent the
+        // skill, as the channel knows them, or the agent itself (issue 645). The result only names
+        // it, classified as the skill, as the catalogue names it.
+        let (sender_id, sender_name) = match invocation.invoker {
+            Invoker::Person(person) => {
+                let person = ActorId::User(person);
+                let name = turn.situation().participant_name(person).await;
+                (person, name.unwrap_or_else(|| "a user".to_string()))
+            }
+            Invoker::Model | Invoker::Agent => {
+                (ActorId::Agent(turn.situation().agent_id()), turn.agent_name().to_string())
+            }
+        };
         let given = Message {
             id: MessageId::new(),
-            sender_id: ActorId::Agent(turn.situation().agent_id()),
-            sender_name: turn.agent_name().to_string(),
+            sender_id,
+            sender_name,
             content: Some(
                 self.skills.given(&skill).map_err(|e| ToolError::ExecutionFailed(e.to_string()))?,
             ),
@@ -323,22 +330,24 @@ impl Tool for LoadSkillTool {
 /// The tool `create_skill`: a skill of the agent's owner's, written.
 #[derive(Debug)]
 struct CreateSkillTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for CreateSkillTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for CreateSkillTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Create { name, description, body, scope } = arguments(params)?;
+        let Create { name, description, body, scope } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let skills = tool_writer(turn).await?;
         let scope = match SkillScope::of(&scope)? {
             SkillScope::Session => {
@@ -359,8 +368,9 @@ impl Tool for CreateSkillTool {
         ))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Create { name, description, body, scope } = arguments(params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Create { name, description, body, scope } =
+            operation::arguments(self.description(), arguments)?;
         let scope = SkillScope::of(&scope)?;
         Ok(Some(format!("Write the skill \"{name}\" ({}): {description}\n\n{body}", scope.told())))
     }
@@ -369,22 +379,24 @@ impl Tool for CreateSkillTool {
 /// The tool `update_skill`: a skill of the agent's owner's, changed.
 #[derive(Debug)]
 struct UpdateSkillTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for UpdateSkillTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for UpdateSkillTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Update { name, description, body } = Update::of(params)?;
+        let Update { name, description, body } =
+            Update::of(self.description(), invocation.arguments)?;
         let skill = tool_reader(turn).await?.usable_skill_named(name.trim()).await?;
         let skills = tool_writer(turn).await?;
         // What the turn saw goes into the skill: raised to it first,
@@ -407,8 +419,8 @@ impl Tool for UpdateSkillTool {
         ))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Update { name, description, body } = Update::of(params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Update { name, description, body } = Update::of(self.description(), arguments)?;
         let mut text = format!("Change the skill \"{name}\"");
         if let Some(description) = description {
             text.push_str(&format!(" - what it is for, from now on: {description}"));

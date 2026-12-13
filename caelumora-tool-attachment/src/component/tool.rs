@@ -12,19 +12,20 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    arguments, described, page_of, page_parameters, tool_text, workspace_reader, workspace_writer,
+    described, page_of, page_parameters, tool_text, workspace_reader, workspace_writer, Invocation,
     TextPosition, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::reader::ChannelReader;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
+use caelumora_domain::operation::{CallPresentation, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use futures::TryStreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -71,38 +72,21 @@ struct CopyTo {
     path: Option<String>,
 }
 
-/// The description of the tool `name` taking `parameters`, which asks for approval if
-/// `requires_approval`, its texts from `prompts`.
+/// `tool`, a tool of this component, described for a model by its texts from `prompts`
+/// (`described`).
 ///
 /// # Errors
 /// `PromptError` if one of its texts cannot be had.
 fn described_as(
     prompts: &PromptTexts,
-    name: &str,
-    parameters: ToolParameters,
-    requires_approval: bool,
-) -> Result<ToolDescription, PromptError> {
-    described(
-        prompts,
-        NAMESPACE,
-        ATTACHMENTS_KIND,
-        ToolDescription {
-            name: name.to_string(),
-            description: String::new(),
-            parameters,
-            requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
-            presentation: ToolPresentation::default(),
-            accesses: Default::default(),
-        },
-        context! { copied_to => COPIED_TO },
-    )
+    tool: OperationDescription,
+) -> Result<OperationDescription, PromptError> {
+    described(prompts, NAMESPACE, ATTACHMENTS_KIND, tool, context! { copied_to => COPIED_TO })
 }
 
 /// The parameter every tool takes: the attachment's number.
-fn reference() -> (&'static str, ToolParameters) {
-    ("ref", ToolParameters::string())
+fn reference() -> Parameter {
+    Parameter::required("ref")
 }
 
 /// The attachment the model of `turn` names `reference`: the message that carries it, and its id.
@@ -190,7 +174,7 @@ impl ToolProvider for AttachmentsComponent {
 /// The tool `view_attachment`: an image the agent heard, shown its model again.
 #[derive(Debug)]
 pub(super) struct ViewAttachmentTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl ViewAttachmentTool {
@@ -199,24 +183,36 @@ impl ViewAttachmentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object([reference()], ["ref"]);
-        Ok(Self { description: described_as(prompts, VIEW_ATTACHMENT, parameters, false)? })
+        let parameters = Parameters::new([reference()]);
+        Ok(Self {
+            description: described_as(
+                prompts,
+                OperationDescription {
+                    summary: Some(
+                        "Shows the agent an image attached in the channel again.".to_string(),
+                    ),
+                    parameters,
+                    ..OperationDescription::new(OperationName::of_tool_name(VIEW_ATTACHMENT))
+                },
+            )?,
+        })
+    }
+}
+
+impl Operation for ViewAttachmentTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
     }
 }
 
 #[async_trait]
 impl Tool for ViewAttachmentTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Named { reference } = arguments(params)?;
+        let Named { reference } = operation::arguments(self.description(), invocation.arguments)?;
         let attachment = attachment(turn, &reference).await?;
         if !attachment.is_image() {
             return Err(ToolError::InvalidParameter(format!(
@@ -233,7 +229,7 @@ impl Tool for ViewAttachmentTool {
 /// The tool `read_attachment`: a text the agent heard, a page at a time.
 #[derive(Debug)]
 pub(super) struct ReadAttachmentTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// The texts its results give.
     prompts: PromptTexts,
 }
@@ -244,26 +240,34 @@ impl ReadAttachmentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters =
-            ToolParameters::object([reference()].into_iter().chain(page_parameters()), ["ref"]);
-        let description = described_as(prompts, READ_ATTACHMENT, parameters, false)?;
+        let parameters = Parameters::new([reference()].into_iter().chain(page_parameters()));
+        let description = described_as(
+            prompts,
+            OperationDescription {
+                summary: Some("Reads the text of an attachment of the channel.".to_string()),
+                parameters,
+                ..OperationDescription::new(OperationName::of_tool_name(READ_ATTACHMENT))
+            },
+        )?;
         Ok(Self { description, prompts: prompts.clone() })
+    }
+}
+
+impl Operation for ReadAttachmentTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
     }
 }
 
 #[async_trait]
 impl Tool for ReadAttachmentTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Read { reference, start_line, start_offset, line_count } = arguments(params)?;
+        let Read { reference, start_line, start_offset, line_count } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let (attachment, content) = attachment_content(turn, &reference).await?;
         let bytes: Vec<u8> = content
             .map_ok(|chunk| chunk.to_vec())
@@ -292,7 +296,7 @@ impl Tool for ReadAttachmentTool {
 /// may use. It writes into the workspace: always asked, as a write there is.
 #[derive(Debug)]
 pub(super) struct CopyAttachmentTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl CopyAttachmentTool {
@@ -301,25 +305,38 @@ impl CopyAttachmentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters =
-            ToolParameters::object([reference(), ("path", ToolParameters::string())], ["ref"]);
-        Ok(Self { description: described_as(prompts, COPY_ATTACHMENT, parameters, true)? })
+        let parameters = Parameters::new([reference(), Parameter::optional("path")]);
+        Ok(Self {
+            description: described_as(
+                prompts,
+                OperationDescription {
+                    summary: Some(
+                        "Copies an attachment of the channel into the workspace.".to_string(),
+                    ),
+                    parameters,
+                    requires_approval: true,
+                    ..OperationDescription::new(OperationName::of_tool_name(COPY_ATTACHMENT))
+                },
+            )?,
+        })
+    }
+}
+
+impl Operation for CopyAttachmentTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
     }
 }
 
 #[async_trait]
 impl Tool for CopyAttachmentTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let CopyTo { reference, path } = arguments(params)?;
+        let CopyTo { reference, path } =
+            operation::arguments(self.description(), invocation.arguments)?;
         // A workspace used in the channel takes what the channel holds: the attachment's
         // label flows into it as the channel's does.
         let writer = workspace_writer(turn).await?;
@@ -335,8 +352,8 @@ impl Tool for CopyAttachmentTool {
         ))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let CopyTo { reference, path } = arguments(params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let CopyTo { reference, path } = operation::arguments(self.description(), arguments)?;
         Ok(Some(match path {
             Some(path) => format!("Copy attachment '{reference}' into the workspace as '{path}'"),
             None => {
@@ -348,10 +365,10 @@ impl Tool for CopyAttachmentTool {
 
 /// The tool `attach`: a copy of an attachment the agent heard, put aside for the turn's next
 /// answer. What it attaches is shown by the answer that carries it; the call would only say so
-/// again (`ToolPresentation::QUIET`).
+/// again (`CallPresentation::QUIET`).
 #[derive(Debug)]
 pub(super) struct AttachTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// What its result tells of what it did: that the copy goes with the next answer.
     attached: String,
 }
@@ -362,29 +379,37 @@ impl AttachTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object([reference()], ["ref"]);
-        let description = ToolDescription {
-            presentation: ToolPresentation::QUIET,
-            ..described_as(prompts, ATTACH, parameters, false)?
-        };
+        let parameters = Parameters::new([reference()]);
+        let description = described_as(
+            prompts,
+            OperationDescription {
+                summary: Some(
+                    "Attaches an attachment of the channel to the agent's next answer.".to_string(),
+                ),
+                parameters,
+                presentation: CallPresentation::QUIET,
+                ..OperationDescription::new(OperationName::of_tool_name(ATTACH))
+            },
+        )?;
         let attached = tool_text(prompts, NAMESPACE, ATTACHMENTS_KIND, "attached", ())?;
         Ok(Self { description, attached })
     }
 }
 
-#[async_trait]
-impl Tool for AttachTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for AttachTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for AttachTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Named { reference } = arguments(params)?;
+        let Named { reference } = operation::arguments(self.description(), invocation.arguments)?;
         let (message, id) = attachment_named(turn, &reference)?;
         let copy = turn.copy_attachment(message, id).await?;
         let (classification, name) = (copy.classification.clone(), copy.name.clone());
@@ -508,7 +533,7 @@ mod tests {
 
         let args = json!({ "ref": "a1" });
         let first = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap()
             .value;
@@ -516,7 +541,7 @@ mod tests {
         assert!(first["next"].as_str().unwrap().contains("start_offset 65536"), "{first}");
         let args = json!({ "ref": "a1", "start_offset": MAX_PAGE_BYTES });
         let last = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap()
             .value;
@@ -554,13 +579,14 @@ mod tests {
 
         let args = json!({ "ref": "a1" });
         let read = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap();
         assert_eq!(read.value["content"], "\u{1b}[1mbold\u{1b}[0m\0\n", "nothing replaced");
         let args = json!({ "ref": "a2" });
-        let refused =
-            testing::tool_named(&tool, READ_ATTACHMENT).execute(&args, None, &turn.view()).await;
+        let refused = testing::tool_named(&tool, READ_ATTACHMENT)
+            .execute(&Invocation::by_model(&args), &turn.view())
+            .await;
         assert!(
             matches!(&refused, Err(ToolError::InvalidParameter(e)) if e.contains("not UTF-8")),
             "{refused:?}"
@@ -592,12 +618,12 @@ mod tests {
 
         let args = json!({ "ref": "a1" });
         let read = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap();
         assert_eq!(read.value["content"], "text\n");
         let copied = testing::tool_named(&tool, COPY_ATTACHMENT)
-            .execute(&args, None, &turn.view())
+            .execute(&Invocation::by_model(&args), &turn.view())
             .await
             .unwrap();
         assert_eq!(copied.value["path"], "attachments/page.txt");
@@ -617,7 +643,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|t| t.description().name.clone())
+            .map(|t| t.description().tool_name())
             .collect();
         assert_eq!(
             before,
@@ -636,7 +662,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|t| t.description().name.clone())
+            .map(|t| t.description().tool_name())
             .collect();
         assert_eq!(
             offered,
@@ -646,7 +672,7 @@ mod tests {
 
         let (notes, chart) = (&said.attachments[0], &said.attachments[1]);
         let read = testing::tool_named(&tool, READ_ATTACHMENT)
-            .execute(&json!({ "ref": "a1", "line_count": 1 }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "ref": "a1", "line_count": 1 })), &turn.view())
             .await
             .unwrap();
         assert_eq!(
@@ -662,7 +688,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, READ_ATTACHMENT)
-                    .execute(&json!({ "ref": "a2" }), None, &turn.view())
+                    .execute(&Invocation::by_model(&json!({ "ref": "a2" })), &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(e)) if e.contains("image/png")
             ),
@@ -670,7 +696,7 @@ mod tests {
         );
 
         let viewed = testing::tool_named(&tool, VIEW_ATTACHMENT)
-            .execute(&json!({ "ref": "a2" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "ref": "a2" })), &turn.view())
             .await
             .unwrap();
         assert_eq!(
@@ -681,7 +707,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, VIEW_ATTACHMENT)
-                    .execute(&json!({ "ref": "a1" }), None, &turn.view())
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(e)) if e.contains("text/plain")
             ),
@@ -690,7 +716,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, VIEW_ATTACHMENT)
-                    .execute(&json!({ "ref": "a9" }), None, &turn.view())
+                    .execute(&Invocation::by_model(&json!({ "ref": "a9" })), &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(_))
             ),
@@ -698,7 +724,7 @@ mod tests {
         );
 
         let copied = testing::tool_named(&tool, COPY_ATTACHMENT)
-            .execute(&json!({ "ref": "a2" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "ref": "a2" })), &turn.view())
             .await
             .unwrap();
         assert_eq!(copied.value["path"], "attachments/chart.png");
@@ -715,7 +741,7 @@ mod tests {
         );
 
         let attached = testing::tool_named(&tool, ATTACH)
-            .execute(&json!({ "ref": "a1" }), None, &turn.view())
+            .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view())
             .await
             .unwrap();
         let told = tool_text(&prompts(), NAMESPACE, ATTACHMENTS_KIND, "attached", ()).unwrap();
@@ -728,7 +754,7 @@ mod tests {
         );
         assert_eq!(
             testing::tool_named(&tool, ATTACH).description().presentation,
-            ToolPresentation::QUIET,
+            CallPresentation::QUIET,
             "the answer shows what was attached, not the call"
         );
         drop(turn);
@@ -757,7 +783,7 @@ mod tests {
         assert!(
             matches!(
                 testing::tool_named(&tool, READ_ATTACHMENT)
-                    .execute(&json!({ "ref": "a1" }), None, &turn.view())
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view())
                     .await,
                 Err(ToolError::InvalidParameter(_))
             ),
@@ -784,7 +810,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|t| t.description().name.clone())
+            .map(|t| t.description().tool_name())
             .collect();
         assert_eq!(offered, [VIEW_ATTACHMENT, READ_ATTACHMENT, COPY_ATTACHMENT, ATTACH]);
         drop(seeing);
@@ -808,25 +834,22 @@ mod tests {
         let turn = testing::turn(&session, helper, world.alice, &mut state);
         let tool = tool();
         let (_, read) = world
-            .asked(testing::tool_named(&tool, READ_ATTACHMENT).execute(
-                &json!({ "ref": "a1" }),
-                None,
-                &turn.view(),
-            ))
+            .asked(
+                testing::tool_named(&tool, READ_ATTACHMENT)
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view()),
+            )
             .await;
         let (_, attached) = world
-            .asked(testing::tool_named(&tool, ATTACH).execute(
-                &json!({ "ref": "a1" }),
-                None,
-                &turn.view(),
-            ))
+            .asked(
+                testing::tool_named(&tool, ATTACH)
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view()),
+            )
             .await;
         let (_, copied) = world
-            .asked(testing::tool_named(&tool, COPY_ATTACHMENT).execute(
-                &json!({ "ref": "a1" }),
-                None,
-                &turn.view(),
-            ))
+            .asked(
+                testing::tool_named(&tool, COPY_ATTACHMENT)
+                    .execute(&Invocation::by_model(&json!({ "ref": "a1" })), &turn.view()),
+            )
             .await;
         let reaching = [
             "alice as helper: GetSession(alice's) yes",

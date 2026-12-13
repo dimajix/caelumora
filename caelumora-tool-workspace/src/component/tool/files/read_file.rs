@@ -8,12 +8,14 @@ use super::{of_file, path, reading_files, text};
 use crate::component::WorkspaceParams;
 use async_trait::async_trait;
 use caelumora_agents::tool::page_parameters;
-use caelumora_agents::tool::{arguments, page_of, TextPosition, Tool, ToolOutput, ToolResult};
+use caelumora_agents::tool::{page_of, Invocation, TextPosition, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{self, Operation};
+use caelumora_domain::operation::{
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
+};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Accesses, ToolDescription};
-use caelumora_domain::tool::{ToolParameters, ToolPresentation};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -33,12 +35,12 @@ struct Read {
 /// A file read (issue 251): its `path`, and the `content` of its result
 /// as text, with the lines it covers - `start_line`, `start_offset`,
 /// `end_line`, `total_lines` - and where to read on (`next`).
-pub(super) const FILE_READ_PRESENTATION: ToolPresentation = ToolPresentation::new("file_read");
+pub(super) const FILE_READ_PRESENTATION: CallPresentation = CallPresentation::new("file_read");
 
 /// `read_file`: a file of the workspace as text, a page at a time of at most what a result holds.
 #[derive(Debug)]
 pub(super) struct ReadFileTool {
-    description: ToolDescription,
+    description: OperationDescription,
     params: Arc<WorkspaceParams>,
     /// What its results say of where to read on.
     prompts: PromptTexts,
@@ -55,35 +57,44 @@ impl ReadFileTool {
         params: &Arc<WorkspaceParams>,
         requires_approval: bool,
     ) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object(
-            [("path", ToolParameters::string())].into_iter().chain(page_parameters()),
-            ["path"],
-        );
-        let description =
-            tool(prompts, READ_FILE, parameters, requires_approval, FILE_READ_PRESENTATION, ())?;
+        let parameters =
+            Parameters::new([Parameter::required("path")].into_iter().chain(page_parameters()));
+        let description = tool(
+            prompts,
+            OperationDescription {
+                summary: Some("Reads a file of the workspace.".to_string()),
+                parameters,
+                requires_approval,
+                presentation: FILE_READ_PRESENTATION,
+                ..OperationDescription::new(OperationName::of_tool_name(READ_FILE))
+            },
+            (),
+        )?;
         Ok(Self { description, params: Arc::clone(params), prompts: prompts.clone() })
+    }
+}
+
+impl Operation for ReadFileTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
     }
 }
 
 #[async_trait]
 impl Tool for ReadFileTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     /// What a call reads: the file it names (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        reading_files(params, "path", false)
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        reading_files(arguments, "path", false)
     }
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
-        let Read { path: at, start_line, start_offset, line_count } = arguments(params)?;
+        let Read { path: at, start_line, start_offset, line_count } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let at = path(&at)?;
         let (text, digest) = text(files.as_ref(), &at).await?;
         let mut result = page_of(
@@ -98,8 +109,11 @@ impl Tool for ReadFileTool {
         Ok(of_file(turn, workspace, &at, Some(digest), result))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        Ok(Some(format!("Read '{}' in the workspace", arguments::<Read>(params)?.path)))
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        Ok(Some(format!(
+            "Read '{}' in the workspace",
+            operation::arguments::<Read>(self.description(), arguments)?.path
+        )))
     }
 }
 
@@ -108,6 +122,7 @@ mod tests {
     use super::super::READ_FILE;
     use crate::component::testing::component;
     use caelumora_agents::testing::{tool_named, workspace_turn};
+    use caelumora_agents::tool::Invocation;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use serde_json::json;
@@ -122,15 +137,21 @@ mod tests {
         fs::write(world.dir().join("long.txt"), "first\n123456789012345\n").unwrap();
 
         let args = json!({ "path": "long.txt", "start_line": 2 });
-        let cut =
-            tool_named(&tool, READ_FILE).execute(&args, None, &turn.view()).await.unwrap().value;
+        let cut = tool_named(&tool, READ_FILE)
+            .execute(&Invocation::by_model(&args), &turn.view())
+            .await
+            .unwrap()
+            .value;
         assert_eq!(cut["content"], "1234567890");
         assert_eq!((cut["start_line"].as_u64(), cut["end_line"].as_u64()), (Some(2), Some(2)));
         let next = cut["next"].as_str().unwrap();
         assert!(next.contains("start_line 2") && next.contains("start_offset 10"), "{cut}");
         let args = json!({ "path": "long.txt", "start_line": 2, "start_offset": 10 });
-        let rest =
-            tool_named(&tool, READ_FILE).execute(&args, None, &turn.view()).await.unwrap().value;
+        let rest = tool_named(&tool, READ_FILE)
+            .execute(&Invocation::by_model(&args), &turn.view())
+            .await
+            .unwrap()
+            .value;
         assert_eq!(rest["content"], "12345\n");
         assert_eq!(rest["start_offset"], 10);
         assert!(rest.get("next").is_none(), "{rest}");

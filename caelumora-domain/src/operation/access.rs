@@ -1,5 +1,5 @@
-//! What a tool's call reads and writes (`Accesses`, issue 667), and when two calls conflict: when
-//! one of them writes what both name.
+//! What the call of an operation reads and writes (`Accesses`, issue 667), and when two calls
+//! conflict: when one of them writes what both name.
 //!
 //! A resource is named by a pattern in the form of a URI - `workspace://src/main.rs`,
 //! `notes://**`, `turn://plan` -: a scheme and a path of segments, of which `*` stands for one and
@@ -124,6 +124,17 @@ impl Accesses {
         }
     }
 
+    /// Whether it is known to write what `pattern` names: declared so, not merely unknown.
+    pub fn writes(&self, pattern: &str) -> bool {
+        let written = Access::write(pattern);
+        match self {
+            Accesses::Unknown => false,
+            Accesses::Declared(accesses) => accesses
+                .iter()
+                .any(|access| access.mode == AccessMode::Write && access.conflicts(&written)),
+        }
+    }
+
     /// Whether nothing is known of what it touches: what a description leaves out.
     pub fn is_unknown(&self) -> bool {
         matches!(self, Accesses::Unknown)
@@ -166,6 +177,16 @@ mod tests {
         let nothing = Accesses::Declared(Vec::new());
         assert!(nothing.conflicts(&Accesses::Unknown), "unknown: everything");
         assert!(!nothing.conflicts(&writes), "touching nothing");
+    }
+
+    #[test]
+    fn what_is_written_is_known_only_where_it_is_declared_written() {
+        let writes = Accesses::Declared(vec![Access::write("turn://transcript")]);
+        assert!(writes.writes("turn://transcript"));
+        assert!(!writes.writes("turn://elsewhere"), "another resource");
+        let reads = Accesses::Declared(vec![Access::read("turn://transcript")]);
+        assert!(!reads.writes("turn://transcript"), "read only");
+        assert!(!Accesses::Unknown.writes("turn://transcript"), "unknown, not known to write");
     }
 
     #[test]

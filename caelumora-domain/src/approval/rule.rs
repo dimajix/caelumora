@@ -4,8 +4,9 @@
 
 use super::shell;
 use crate::channel::ChannelId;
+use crate::operation::{ArgumentLanguage, OperationDescription};
 use crate::session::SessionId;
-use crate::tool::{ArgumentLanguage, ToolCall, ToolDescription};
+use crate::tool::ToolCall;
 use chrono::{DateTime, Utc};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -208,8 +209,9 @@ impl ToolMatcher {
     /// `PROPOSED_SHELL_WORDS` words, as far as they do not expand - a rule the call itself
     /// matches. A chain of commands, or a line that cannot be judged, keeps its exact pattern: a
     /// rule for that line alone.
-    pub fn proposed(tool: &ToolDescription, arguments: &Value) -> Self {
-        let mut matcher = Self::exact(&tool.name, arguments);
+    pub fn proposed(tool: &OperationDescription, arguments: &Value) -> Self {
+        let name = tool.tool_name();
+        let mut matcher = Self::exact(&name, arguments);
         for (argument, proposed) in &mut matcher.arguments {
             let shell = match (tool.parameters.language_of(argument), arguments.get(argument)) {
                 (Some(ArgumentLanguage::Shell), Some(Value::String(line))) => {
@@ -217,7 +219,7 @@ impl ToolMatcher {
                 }
                 _ => None,
             };
-            if let Some(shell) = shell.filter(|shell| shell.check(argument, &tool.name).is_ok()) {
+            if let Some(shell) = shell.filter(|shell| shell.check(argument, &name).is_ok()) {
                 *proposed = shell;
             }
         }
@@ -463,8 +465,8 @@ impl ApprovalRule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operation::{Parameter, Parameters, ValueSchema};
     use crate::tool::testing::{make_tool_call, make_tool_description};
-    use crate::tool::ToolParameters;
     use chrono::Duration;
     use serde_json::json;
 
@@ -478,8 +480,8 @@ mod tests {
     }
 
     /// The tool `name`, with the parameters `parameters`.
-    fn tool(name: &str, parameters: ToolParameters) -> ToolDescription {
-        ToolDescription { parameters, ..make_tool_description(name) }
+    fn tool(name: &str, parameters: Parameters) -> OperationDescription {
+        OperationDescription { parameters, ..make_tool_description(name) }
     }
 
     fn matcher(tool: &str, arguments: &[(&str, &str)]) -> ToolMatcher {
@@ -854,13 +856,10 @@ mod tests {
 
     #[test]
     fn a_command_line_proposes_the_rule_for_the_commands_beginning_as_it_begins() {
-        let parameters = ToolParameters::object(
-            [
-                ("command", ToolParameters::shell().described("a line")),
-                ("cwd", ToolParameters::string().described("where")),
-            ],
-            ["command"],
-        );
+        let parameters = Parameters::new([
+            Parameter::required("command").taking(ValueSchema::shell().described("a line")),
+            Parameter::optional("cwd").described("where"),
+        ]);
         let running =
             |command: &str| call("run_command", json!({ "command": command, "cwd": "main" }));
         let run_command = tool("run_command", parameters);
@@ -897,10 +896,7 @@ mod tests {
                 "{line}: that line alone"
             );
         }
-        let plain = ToolParameters::object(
-            [("command", ToolParameters::string().described("plain"))],
-            ["command"],
-        );
+        let plain = Parameters::new([Parameter::required("command").described("plain")]);
         assert_eq!(
             ToolMatcher::proposed(&tool("run_command", plain), &running("ls").arguments),
             exactly(&running("ls")),

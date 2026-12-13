@@ -10,10 +10,9 @@ use caelumora_agents::testing::{
     agent_runtime, calling, prompts_with, register_answering, register_scripted, work_for, Answer,
 };
 use caelumora_agents::tool::{tool_text, ToolProvider};
-use caelumora_api::command::CommandError;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
-use caelumora_domain::actor::{ActorEvent, ActorId};
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{
     Agent, AgentChannelState, AgentId, Personality, PersonalityId, PersonalityKind,
 };
@@ -25,18 +24,22 @@ use caelumora_domain::external_agent::TaskId;
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::query::Query;
 use caelumora_domain::role::RoleId;
 use caelumora_domain::scope::Scope;
+use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::testing::{participant_runtime_in, shown, World, STAFF};
+use caelumora_kernel::testing::{
+    approval_put, call_answered, participant_runtime_in, World, STAFF,
+};
 use caelumora_subagents::component::{
-    ASK_SUBAGENT, END_SUBAGENT, START_SUBAGENT, SUBAGENTS_KIND, SUBAGENT_COMMAND_NAME,
+    ASK_SUBAGENT, END_SUBAGENT, START_SUBAGENT, SUBAGENTS_KIND, SUBAGENT_SHORT_FORM,
 };
 use caelumora_subagents::extension::{SubAgentError, SubAgentWriter};
 use caelumora_subagents::library::SubagentsLibrary;
@@ -935,9 +938,10 @@ async fn a_sub_agent_is_cleared_no_wider_than_the_agent_that_starts_it() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// A session of alice's with a lead of hers, that starts sub-agents of "researcher" and "researcher
-/// assistant" - a personality nobody has - by its tools and its command, and a "researcher" of
-/// hers, whose model is `researching`: the session, its main channel and the lead.
+/// A session of alice's with a lead of hers, that starts sub-agents of "researcher", "assistant"
+/// and "research assistant" - personalities nobody has, but the first - by its tools and its
+/// command, and a "researcher" of hers, whose model is `researching`: the session, its main
+/// channel and the lead.
 async fn commanded_lead(
     world: &World,
     researching: &str,
@@ -946,7 +950,9 @@ async fn commanded_lead(
     let internal = PersonalityKind::Internal;
     personality(world, "researcher", world.alice, internal, vec![model(researching)]).await;
     let subagents = ComponentDescriptor {
-        params: serde_json::json!({ "personalities": ["researcher", "researcher assistant"] }),
+        params: serde_json::json!({
+            "personalities": ["researcher", "assistant", "research assistant"]
+        }),
         ..ComponentDescriptor::new("subagents", SUBAGENTS_KIND)
     };
     let components = vec![model("leading"), subagents];
@@ -957,10 +963,10 @@ async fn commanded_lead(
     (session, main, lead)
 }
 
-/// Issue 596: an agent's owner has it start a sub-agent by `/subagent` - the agent is given in her
-/// name what it started, its personality, its brief and its thread, and the thread hangs at that
-/// message, in the line the command was issued in -; what the sub-agent answers is given back to
-/// the agent there, which responds, and, leaving it without a word, lets it go.
+/// Issues 596, 645: an agent's owner has it start a sub-agent by `/subagent`, the short form of
+/// `start_subagent` - her call, which the agent makes in a turn of its own, the thread hanging at
+/// the message carrying it, in the line it was issued in -; what the sub-agent answers is given
+/// back to the agent there, which responds, and, leaving it without a word, lets it go.
 #[tokio::test]
 async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
     let thanks: Answer = Box::new(|_| said("thanks"));
@@ -971,13 +977,10 @@ async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
     let alice = main.user_actor(world.alice).unwrap();
     let mut hers = alice.watch();
 
-    let line_of_command = format!("{SUBAGENT_COMMAND_NAME} @lead researcher Find it.");
+    let line_of_command = format!("{SUBAGENT_SHORT_FORM} @lead researcher Find it.");
     alice.execute_command(None, &line_of_command).await.expect("hers");
-    let ActorEvent::CommandExecuted { output, .. } = shown(&mut hers, "CommandExecuted").await
-    else {
-        unreachable!()
-    };
-    assert!(output.starts_with("lead started a sub-agent of 'researcher'"), "{output}");
+    let started = call_answered(&mut hers).await;
+    assert!(started.status.is_ok() && started.content.contains("thread"), "{started:?}");
     let closed =
         |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadClosed { by, .. } if *by != lead);
     let entries = main.history_once(|entries| entries.iter().any(closed)).await;
@@ -1010,24 +1013,22 @@ async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
     });
     assert!(given_back.is_some(), "given back to the lead: {entries:?}");
     assert_eq!(main.thread_said_in("thanks").await, line, "the lead responded in the line");
-    let recorded = entries.iter().any(|e| {
-        matches!(
-            e,
-            HistoryEntry::CommandExecuted { command, issuer, .. }
-                if command == SUBAGENT_COMMAND_NAME && *issuer == ActorId::User(world.alice)
-        )
-    });
-    assert!(recorded, "the command recorded: {entries:?}");
-
     let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
     let messages = state.unwrap().unwrap().transcript.messages(line);
-    let given =
-        messages.iter().find(|m| m.id == origin.message).expect("hung at what it was given");
-    assert_eq!(given.sender_id, ActorId::User(world.alice), "in her name");
-    let content = given.content.as_deref().unwrap_or_default();
-    for told in ["researcher", "Find it.", &thread.to_string()] {
-        assert!(content.contains(told), "{told}: {content}");
-    }
+    let calling =
+        messages.iter().find(|m| m.id == origin.message).expect("hung at the call's message");
+    let [call] = calling.tool_calls.as_slice() else { panic!("her call: {calling:?}") };
+    assert_eq!(
+        (calling.sender_id, call.invoker, call.function_name.as_str()),
+        (lead, Invoker::Person(world.alice), START_SUBAGENT),
+        "the lead's, on her word"
+    );
+    let arguments = serde_json::json!({ "personality": "researcher", "brief": "Find it." });
+    assert_eq!(call.arguments, arguments, "as her line gave them");
+    let recorded = entries
+        .iter()
+        .any(|e| matches!(e, HistoryEntry::Said { message } if message.id == origin.message));
+    assert!(recorded, "the call recorded: {entries:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -1053,7 +1054,7 @@ async fn a_sub_agent_gives_back_its_answer_without_its_remarks() {
     let lead = ActorId::Agent(lead_id);
 
     let alice = main.user_actor(world.alice).unwrap();
-    let line_of_command = format!("{SUBAGENT_COMMAND_NAME} @lead remarker Find it.");
+    let line_of_command = format!("{SUBAGENT_SHORT_FORM} @lead remarker Find it.");
     alice.execute_command(None, &line_of_command).await.expect("hers");
     let closed =
         |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadClosed { by, .. } if *by != lead);
@@ -1071,49 +1072,43 @@ async fn a_sub_agent_gives_back_its_answer_without_its_remarks() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// Issue 596: `/subagent` is for the agent's owners alone - bob, who may write in the channel,
-/// finds it unknown -; arguments that begin with no personality the component lists, or give no
-/// brief, are refused with what is wanted; the longest personality listed that they begin with is
-/// taken; and a start the kernel refuses gives the agent nothing and opens no thread.
+/// Issues 596, 645: arguments that name no personality the component lists, or give no brief, are
+/// answered as invalid, saying what is wanted - a line gives the personality as its first word, so
+/// not one whose name holds a space -; a start the kernel refuses opens no thread; and bob, who
+/// takes part but does not answer for the agent, has his `/subagent` put to whoever does - nothing
+/// starts meanwhile.
 #[tokio::test]
-async fn a_sub_agent_is_started_by_command_by_an_owner_on_a_listed_personality_alone() {
-    // A lead that does not answer: a command wakes nobody.
+async fn a_sub_agent_is_started_by_command_on_a_listed_personality_alone() {
+    // A lead that does not answer: a call wakes nobody.
     let world = world(Vec::new()).await;
     let (session, main, lead_id) = commanded_lead(&world, "researching").await;
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
 
-    let bob = main.user_actor(world.bob).unwrap();
-    let line = format!("{SUBAGENT_COMMAND_NAME} @lead researcher Find it.");
-    let refused = bob.execute_command(None, &line).await;
-    let refused = refused.expect_err("not his");
-    assert!(
-        matches!(
-            refused.downcast_ref::<CommandError>(),
-            Some(CommandError::Unknown(name)) if name == SUBAGENT_COMMAND_NAME
-        ),
-        "unknown to him: {refused}"
-    );
-
     let alice = main.user_actor(world.alice).unwrap();
     let mut hers = alice.watch();
     for (args, wanted) in [
-        (
-            "nobody Find it.",
-            "begin with one of the personalities to start a sub-agent of: researcher, \
-             researcher assistant",
-        ),
-        ("researcher", "a brief for the sub-agent of 'researcher'"),
-        // The longest listed: a personality nobody has, which the kernel does not find.
-        ("researcher  Assistant Find it.", "no personality 'researcher assistant'"),
+        ("nobody Find it.", "'nobody' is none of the personalities to start a sub-agent of"),
+        ("researcher", "it takes <personality> <brief>"),
+        // Listed, but a line gives its first word alone.
+        ("research assistant Find it.", "'research' is none of the personalities"),
+        // Listed, but a personality nobody has, which the kernel does not find.
+        ("assistant Find it.", "no personality 'assistant'"),
     ] {
-        let line = format!("{SUBAGENT_COMMAND_NAME} @lead {args}");
+        let line = format!("{SUBAGENT_SHORT_FORM} @lead {args}");
         alice.execute_command(None, &line).await.expect("sent");
-        let ActorEvent::CommandFailed { reason, .. } = shown(&mut hers, "CommandFailed").await
-        else {
-            unreachable!()
-        };
-        assert!(reason.contains(wanted), "{line}: {reason}");
+        let answered = call_answered(&mut hers).await;
+        assert!(
+            !answered.status.is_ok() && answered.content.contains(wanted),
+            "{line}: {answered:?}"
+        );
+        let told = &answered.content;
+        assert!(!told.contains("research assistant"), "{line}: what a line gives alone: {told}");
     }
+    let bob = main.user_actor(world.bob).unwrap();
+    let line = format!("{SUBAGENT_SHORT_FORM} @lead researcher Find it.");
+    bob.execute_command(None, &line).await.expect("his to ask for");
+    approval_put(&mut hers).await;
+
     let entries = main.history_entries().await;
     let opened = entries.iter().any(|e| matches!(e, HistoryEntry::ThreadOpened { .. }));
     assert!(!opened, "no thread opened: {entries:?}");
@@ -1125,7 +1120,7 @@ async fn a_sub_agent_is_started_by_command_by_an_owner_on_a_listed_personality_a
 }
 
 /// Issue 596: what the writer refuses a start by `/subagent` - here a depth the operator allows
-/// none at - is answered to the issuer as a refusal, as the tool answers it, not as a failure.
+/// none at - is answered as a refusal, as the tool answers its model, not as a failure.
 #[tokio::test]
 async fn a_start_by_command_refused_is_answered_as_a_refusal() {
     let world = limited_world(Vec::new(), 5, 0).await;
@@ -1133,15 +1128,9 @@ async fn a_start_by_command_refused_is_answered_as_a_refusal() {
     let alice = main.user_actor(world.alice).unwrap();
     let mut hers = alice.watch();
 
-    let line = format!("{SUBAGENT_COMMAND_NAME} @lead researcher Find it.");
+    let line = format!("{SUBAGENT_SHORT_FORM} @lead researcher Find it.");
     alice.execute_command(None, &line).await.expect("sent");
-    let ActorEvent::CommandFailed { reason, .. } = shown(&mut hers, "CommandFailed").await else {
-        unreachable!()
-    };
-    let refused = CommandError::PermissionDenied {
-        command: SUBAGENT_COMMAND_NAME.to_string(),
-        reason: SubAgentError::TooDeep(0).to_string(),
-    };
-    assert_eq!(reason, refused.to_string(), "a refusal, not a failure");
+    let answered = call_answered(&mut hers).await;
+    assert_eq!(answered.status, ToolResultStatus::Forbidden, "a refusal, not a failure");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

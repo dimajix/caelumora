@@ -6,7 +6,7 @@ mod open_inquiries;
 use crate::actor::ChannelAnswering;
 use crate::actor::Shown;
 use crate::channel::{ChannelError, ChannelLoop};
-use crate::command::{first_word, CommandContext, CommandReply};
+use crate::command::{first_word, names, CommandContext, CommandReply};
 use crate::controller::{ChannelController, UserController};
 use crate::kernel::ParticipantRuntime;
 use anyhow::{anyhow, Result};
@@ -17,25 +17,24 @@ use caelumora_api::transport::{EventReceiver, EventSender, TransportError};
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, Envelope, RetryTarget, SpanId,
 };
-use caelumora_domain::agent::Agent;
 use caelumora_domain::approval::{
     Approval, ApprovalDecision, ApprovalRule, ApprovalRuleId, RuleDecision,
 };
 use caelumora_domain::channel::{ChannelId, ThreadId};
-use caelumora_domain::command::{addressed, CommandDescription, CommandVisibility};
+use caelumora_domain::command::{addressed, CommandVisibility};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::history::Takes;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::mention::{handle_of, is_group_handle};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
-use caelumora_domain::value::name::Name;
+use caelumora_domain::value::name::{named, Name};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
-use caelumora_security::{
-    AccessPolicy, AccessQuestions, ActionType, SecurityContext, Verb, APPROVE,
-};
+use caelumora_security::{ActionType, SecurityContext, Verb};
 use chrono::Utc;
 use open_inquiries::OpenInquiries;
 use std::future;
@@ -56,9 +55,6 @@ pub struct UserActor {
     channel_id: ChannelId,
     user: Arc<UserController>,
     participant_runtime: ParticipantRuntime,
-    /// What the user's rules answer with (issue 13): whether they may
-    /// approve the calls of an agent in this channel is asked first.
-    access_policy: Arc<dyn AccessPolicy>,
     channel: Arc<ChannelController>,
     // Envelopes built by `send_message` / `answer`, forwarded into the
     // channel by `run`.
@@ -176,7 +172,6 @@ impl UserActor {
             session_id: channel.session_id,
             channel_id: channel.id,
             user,
-            access_policy: Arc::clone(participant_runtime.access_policy()),
             participant_runtime,
             channel: channel_controller,
             user_rx: Mutex::new(urx),
@@ -338,12 +333,12 @@ impl UserActor {
     }
 
     /// Sends `call`, a call this user made themselves - a command they ran in the workspace (issue
-    /// 587) -, with its `result` as their message, in `thread` (issue 602), classified as the
-    /// channel: the others hear the call with its result, as what the user did, and it asks nobody
-    /// to respond, saying nothing in words (`Message::says_something`); nor does it wake anyone.
-    /// Whether the result may enter the channel is the channel's to decide as it admits the
-    /// message. The kernel's alone: what a frontend hands over as a result would be its word for
-    /// what came out.
+    /// 587) -, with its `result` as their message, both marked as theirs (`Invoker::Person`, issue
+    /// 645), in `thread` (issue 602), classified as the channel: the others hear the call with its
+    /// result, as what the user did, and it asks nobody to respond, saying nothing in words
+    /// (`Message::says_something`); nor does it wake anyone. Whether the result may enter the
+    /// channel is the channel's to decide as it admits the message. The kernel's alone: what a
+    /// frontend hands over as a result would be its word for what came out.
     ///
     /// # Errors
     /// An error if the channel is gone.
@@ -354,6 +349,9 @@ impl UserActor {
         result: ToolCallResult,
     ) -> Result<()> {
         let channel_loop = self.channel_loop()?;
+        let invoker = Invoker::Person(self.user.id());
+        let call = ToolCall { invoker, ..call };
+        let result = ToolCallResult { invoker, ..result };
         let msg = Message {
             role: MessageRole::User,
             content: None,
@@ -600,21 +598,20 @@ impl UserActor {
         ApprovalDecision { by: self.id(), name: self.name().to_string(), by_rule, at: Utc::now() }
     }
 
-    /// The answer the user's rules give to the approval `asked`, which `envelope`
-    /// carries (issue 13), as an envelope of this user's - the way a click
-    /// would be sent, carrying the rule. `None` if the approver did not ask,
-    /// a rule of a place asked for the user's own decision (`explicit`), no
-    /// rule of theirs applies, one only asks - a rule that denies, of a command
-    /// line it cannot judge (issue 247) -, or they may not approve the agent's
-    /// calls here - the approver would leave their answer out. That is offering,
-    /// as a client asks it to show its buttons, not permitting: the approver
-    /// asks it again as it counts the answer (issue 304, rule 5).
+    /// The answer the user's rules give to the approval `asked`, which `envelope` carries (issue
+    /// 13), as an envelope of this user's - the way a click would be sent, carrying the rule.
+    /// `None` if the approver did not ask, no rule of the user's may answer it at all
+    /// (`Asked::may_be_answered_by_a_rule_of`), none of theirs applies, one only asks - a rule that
+    /// denies, of a command line it cannot judge (issue 247) -, or they may not approve the agent's
+    /// calls here - the approver would leave their answer out. That is offering, as a client asks
+    /// it to show its buttons, not permitting: the approver asks it again as it counts the answer
+    /// (issue 304, rule 5).
     async fn answer_by_rule(
         &self,
         envelope: &Envelope,
         asked: &Asked<Approval>,
     ) -> Option<Envelope> {
-        if asked.asks.explicit {
+        if !asked.may_be_answered_by_a_rule_of(self.user.id()) {
             return None;
         }
         if !matches!(envelope.context.sender_id, ActorId::Approver(_)) {
@@ -641,11 +638,8 @@ impl UserActor {
                 return None;
             }
         };
-        if !self
-            .access_policy
-            .may::<Agent>(&self.security_context(), Verb::Custom(&APPROVE), &agent)
-            .await
-        {
+        let running = self.participant_runtime.channel_loop()?;
+        if !running.may_approve(self.user.id(), &agent, ActorId::User(self.user.id())).await {
             debug!(rule = %rule_id, "UserActor {} may not approve the calls of agent {}; its rule does not answer", self.id(), asked.agent_id);
             return None;
         }
@@ -686,17 +680,15 @@ impl UserActor {
         let executor = self.participant_runtime.command_executor();
         let thread = self.in_thread(thread);
         let context = CommandContext { issuer: self, channel: &channel, executor, thread };
-        let Some((command, args)) = executor.find(line) else {
+        let attributes = channel.security_attributes();
+        let Some((command, args)) =
+            executor.find(line, &self.security_context(), &attributes).await
+        else {
             return self.request_command(&channel, thread, line).await;
         };
         let name = &command.description().name;
         debug!("UserActor {} runs /{}", self.id, name);
-        let output = match executor.execute(command, args, &context).await {
-            Err(CommandError::Unknown(_)) => {
-                return self.request_command(&channel, thread, line).await
-            }
-            result => result?,
-        };
+        let output = executor.execute(command, args, &context).await?;
         if output.visibility == CommandVisibility::Channel {
             let event = ActorEvent::CommandExecuted {
                 command: name.to_string(),
@@ -715,22 +707,63 @@ impl UserActor {
         })
     }
 
+    /// What a line that no agent of `channel` in `thread` carries out is refused with: where it
+    /// could be an agent's operation and names one agent there that carries out no operation this
+    /// user may invoke - an external agent carries out none (issue 645) -, that it does not;
+    /// otherwise the command is unknown. A line that is the session's as this user sees it
+    /// (`CommandExecutor::begins`) - begun by one of the commands they may see, or by one of
+    /// their groups - is not refused as an agent's; one begun by a command they may not see is
+    /// answered as one no command begins, so that a hidden command cannot be found by trying
+    /// names. Whom it names is the word after the operation, as `addressed` reads it; the agent
+    /// carries out none for this user, so the operation is taken to be the words before the first
+    /// handle, as long as they may be an operation's name.
+    async fn carried_out_by_none(
+        &self,
+        channel: &ChannelLoop,
+        thread: ThreadId,
+        line: &str,
+    ) -> CommandError {
+        let command = first_word(line).to_string();
+        let executor = self.participant_runtime.command_executor();
+        let attributes = channel.security_attributes();
+        if executor.begins(line, &self.security_context(), &attributes).await {
+            return CommandError::Unknown(command);
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let handle = words
+            .iter()
+            .position(|word| word.starts_with('@'))
+            .filter(|&at| at > 0 && OperationName::new(words[..at].join(" ")).is_ok())
+            .map(|at| words[at]);
+        let Some(handle) = handle.filter(|handle| !is_group_handle(&handle_of(handle))) else {
+            return CommandError::Unknown(command);
+        };
+        match channel.agents_named_in(handle, thread).as_slice() {
+            [one] if channel.commands_of(one.id, &self.security_context()).await.is_empty() => {
+                let reason = format!("{handle} carries out no operation you may invoke here");
+                CommandError::InvalidArguments { command, reason }
+            }
+            _ => CommandError::Unknown(command),
+        }
+    }
+
     /// Asks agents of `channel` to carry out the command `line` begins with, in `thread` (issues
     /// 269, 602), by its name or an alias, as each agent's commands split the line (issue 560).
     /// What follows the command begins with whom: `@handle` names one agent, `@all` - or another
     /// group handle, as a mention (issue 401) - every agent here that carries the command out;
     /// the rest is the command's. Whom it names is found among the agents that take part in
-    /// `thread` and carry it out as this user sees them (`ChannelLoop::agent_commands`,
-    /// `ShowAgentCommand`) - offering, which asks nothing of the agent's queue. Whether this user
-    /// may ask for it (`ExecuteAgentCommand`) is decided at the channel's door; a rejection is
-    /// its `EventRejected` (issue 516). Sent as `CommandRequested`, by the command's name, one
+    /// `thread` and carry it out as this user may invoke them (`ChannelLoop::agent_commands`,
+    /// `InvokeOperation`) - offering, which asks nothing of the agent's queue. Whether this user
+    /// may invoke it is asked again at the channel's door; a rejection is its `EventRejected`
+    /// (issue 516). Sent as `CommandRequested`, by the command's name, one
     /// per agent under one span, through this actor's transport; no wakeup ahead of it - a
     /// sleeping agent carries a command out asleep.
     ///
     /// # Errors
-    /// `CommandError::Unknown` if no agent here carries it out as this user sees it;
-    /// `InvalidArguments` if the line names no agent that does; an error if a request cannot be
-    /// sent.
+    /// `CommandError::Unknown` if no agent here carries it out as this user sees it, or
+    /// `InvalidArguments` where the line names one that carries out none (`carried_out_by_none`);
+    /// `InvalidArguments` if the line names no agent that does, or names several that do; an error
+    /// if a request cannot be sent.
     async fn request_command(
         &self,
         channel: &ChannelLoop,
@@ -746,34 +779,31 @@ impl UserActor {
             .into_iter()
             .filter(|(agent, _)| channel.runs_in(agent.id, thread))
             .filter_map(|(agent, commands)| {
-                let (name, args) = commands.into_iter().find_map(|command| {
-                    command.strip_from(line).map(|args| (command.name, args))
+                let (name, after) = commands.into_iter().find_map(|command| {
+                    command.strip_from(line).map(|after| (command.name, after))
                 })?;
-                let (whom, rest) = addressed(args);
+                let (whom, rest) = addressed(after);
                 Some((agent, name, whom, rest.unwrap_or_default().trim_end()))
             })
             .collect();
         let Some((_, name, whom, _)) = understanding.first() else {
-            return Err(CommandError::Unknown(first_word(line).to_string()).into());
+            return Err(self.carried_out_by_none(channel, thread, line).await.into());
         };
         let invalid =
             |reason: String| CommandError::InvalidArguments { command: name.to_string(), reason };
+        let carrying: Vec<_> = understanding.iter().map(|(agent, ..)| agent).collect();
         let mut targets = Vec::new();
         for (agent, name, whom, rest) in &understanding {
             let addressed = match whom.strip_prefix('@') {
                 Some(group) if is_group_handle(&handle_of(group)) => true,
-                Some(handle) => match channel
-                    .agents_named(handle)
-                    .into_iter()
-                    .filter(|named| channel.runs_in(named.id, thread))
-                    .collect::<Vec<_>>()
-                    .as_slice()
-                {
+                Some(_) => match named(carrying.clone(), whom, |m| &m.name).as_slice() {
                     [one] => one.id == agent.id,
                     [] => false,
                     several => {
-                        let names: Vec<&str> = several.iter().map(|m| m.name.as_str()).collect();
-                        let reason = format!("{whom} names several agents: {}", names.join(", "));
+                        let several: Vec<String> =
+                            several.iter().map(|m| m.name.to_string()).collect();
+                        let reason =
+                            format!("'{whom}' names several agents here: {}", names(&several));
                         return Err(invalid(reason).into());
                     }
                 },
@@ -816,7 +846,7 @@ impl UserActor {
     }
 
     /// The commands this user may see, e.g. for completion.
-    pub async fn visible_commands(&self) -> Vec<CommandDescription> {
+    pub async fn visible_commands(&self) -> Vec<OperationDescription> {
         let channel = self.channel.load().security_attributes.clone();
         self.participant_runtime
             .command_executor()

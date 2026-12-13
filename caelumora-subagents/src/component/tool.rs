@@ -5,26 +5,33 @@
 //! through the `SubAgentWriter` the plugin binds to the turn's work (issue 516), offered where the
 //! work can start a sub-agent.
 
-use super::{listed, SubagentsComponent, SUBAGENTS_KIND};
-use crate::extension::{ErrorClass, SubAgentError, SubAgentWriter};
+use super::{SubagentsComponent, SUBAGENTS_KIND};
+use crate::extension::{SubAgentError, SubAgentWriter};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    arguments, described, tool_text, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+    described, tool_text, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{self, Operation};
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
+use caelumora_domain::operation::{
+    Invoker, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 /// The tool that starts a sub-agent.
 pub const START_SUBAGENT: &str = "start_subagent";
+/// The short form a person has the agent start a sub-agent by (`/subagent`, issues 596, 645): its
+/// line gives the personality as its first word, so that one whose name holds a space is started
+/// by the model alone.
+pub const SUBAGENT_SHORT_FORM: &str = "subagent";
 /// The tool that gives a sub-agent more to read.
 pub const ASK_SUBAGENT: &str = "ask_subagent";
 /// The tool that ends a sub-agent.
@@ -69,16 +76,22 @@ fn briefed_in(turn: &Turn<'_>, thread: ThreadId) -> bool {
     })
 }
 
-/// What starting, asking or ending a sub-agent failed of, as the model is told it, by its class
-/// (`SubAgentError::class`): what it can correct is a parameter, a refusal a refusal, what failed a
-/// failure.
+/// What starting, asking or ending a sub-agent failed of, as whoever invoked it is told it (issue
+/// 596): what they can correct - a personality, one cleared no wider, a thread, a sub-agent to end
+/// first - is a parameter; what is refused whatever they do - what the kernel refused, told without
+/// the rule, and a depth not allowed - a refusal; what failed a failure.
 impl From<SubAgentError> for ToolError {
     fn from(error: SubAgentError) -> Self {
         let told = error.to_string();
-        match error.class() {
-            ErrorClass::Correctable => ToolError::InvalidParameter(told),
-            ErrorClass::Refused => ToolError::PermissionDenied(told),
-            ErrorClass::Failed => ToolError::ExecutionFailed(told),
+        match error {
+            SubAgentError::UnknownPersonality(_)
+            | SubAgentError::ClearedWider(_)
+            | SubAgentError::NoSubAgent(_)
+            | SubAgentError::TooMany(_) => ToolError::InvalidParameter(told),
+            SubAgentError::TooDeep(_) | SubAgentError::Forbidden(_) => {
+                ToolError::PermissionDenied(told)
+            }
+            SubAgentError::Failed(_) => ToolError::ExecutionFailed(told),
         }
     }
 }
@@ -90,31 +103,20 @@ async fn writer(turn: &Turn<'_>) -> ToolResult<Arc<dyn SubAgentWriter>> {
         .ok_or_else(|| ToolError::ExecutionFailed("no sub-agent can be started here".to_string()))
 }
 
-/// The description of the tool `name` with `parameters`, asked for as `requires_approval` says, its
-/// texts from `prompts`, rendered with `values`.
+/// `tool`, a tool of this component, described for a model by its texts from `prompts`, rendered
+/// with `values` (`described`).
 fn tool(
     prompts: &PromptTexts,
-    (name, parameters): (&str, ToolParameters),
-    requires_approval: bool,
+    tool: OperationDescription,
     values: impl Serialize,
-) -> Result<ToolDescription, PromptError> {
-    let tool = ToolDescription {
-        name: name.to_string(),
-        description: String::new(),
-        parameters,
-        requires_approval,
-        visibility: ToolVisibility::SHOWN,
-        classification: None,
-        presentation: ToolPresentation::default(),
-        accesses: Default::default(),
-    };
+) -> Result<OperationDescription, PromptError> {
     described(prompts, NAMESPACE, SUBAGENTS_KIND, tool, values)
 }
 
 /// The tool `start_subagent`.
 #[derive(Debug)]
 pub(super) struct StartSubagentTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// The personalities it may start an agent of.
     personalities: Vec<Name>,
     /// What its result tells of what it did: that the sub-agent works on the brief and nothing
@@ -133,40 +135,64 @@ impl StartSubagentTool {
         personalities: Vec<Name>,
         requires_approval: bool,
     ) -> Result<Self, PromptError> {
-        let string = ToolParameters::string;
-        let parameters = ToolParameters::object(
-            [("personality", string()), ("brief", string())],
-            ["personality", "brief"],
-        );
+        let parameters = Parameters::new([
+            Parameter::required("personality").of_kind(ParameterKind::Personality),
+            Parameter::required("brief"),
+        ]);
         let names: Vec<String> = personalities.iter().map(Name::to_string).collect();
         let values = context! { personalities => names, ask => ASK_SUBAGENT, end => END_SUBAGENT };
-        let description = tool(prompts, (START_SUBAGENT, parameters), requires_approval, values)?;
+        let description = tool(
+            prompts,
+            OperationDescription {
+                aliases: vec![OperationName::fixed(SUBAGENT_SHORT_FORM)],
+                summary: Some("Starts a sub-agent on a brief in a thread of its own.".to_string()),
+                parameters,
+                requires_approval,
+                ..OperationDescription::new(OperationName::of_tool_name(START_SUBAGENT))
+            },
+            values,
+        )?;
         let started = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "started", ())?;
         Ok(Self { description, personalities, started })
+    }
+
+    /// Its personalities as `invoker` is told them, when they named none of them: a person those
+    /// their line can give (`Parameters::line_gives`) - so that one whose name holds a space is
+    /// started by a model alone -, a model all of them.
+    fn listed(&self, invoker: Invoker) -> String {
+        let parameters = &self.description.parameters;
+        let given = |name: &&Name| match invoker {
+            Invoker::Person(_) => parameters.line_gives("personality", name.as_str()),
+            Invoker::Model | Invoker::Agent => true,
+        };
+        let names: Vec<&str> = self.personalities.iter().filter(given).map(Name::as_str).collect();
+        format!("the personalities to start a sub-agent of: {}", names.join(", "))
+    }
+}
+
+impl Operation for StartSubagentTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
     }
 }
 
 #[async_trait]
 impl Tool for StartSubagentTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Start { personality, .. } = arguments(params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Start { personality, .. } = operation::arguments(self.description(), arguments)?;
         Ok(Some(format!("Start a sub-agent of '{personality}'")))
     }
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Start { personality, brief } = arguments(params)?;
+        let Start { personality, brief } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let known = Name::new(&personality).is_ok_and(|named| self.personalities.contains(&named));
         if !known {
-            let allowed = listed(&self.personalities);
+            let allowed = self.listed(invocation.invoker);
             return Err(ToolError::InvalidParameter(format!(
                 "'{personality}' is none of {allowed}"
             )));
@@ -184,7 +210,7 @@ impl Tool for StartSubagentTool {
 /// The tool `ask_subagent`.
 #[derive(Debug)]
 pub(super) struct AskSubagentTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// What its result tells of what it did: that the sub-agent is given the text once it answered
     /// what it was given before, and nothing more is needed until its answer (issue 616).
     asked: String,
@@ -199,30 +225,38 @@ impl AskSubagentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let string = ToolParameters::string;
         let parameters =
-            ToolParameters::object([("thread", string()), ("text", string())], ["thread", "text"]);
+            Parameters::new([Parameter::required("thread"), Parameter::required("text")]);
         let values = context! { start => START_SUBAGENT };
-        let description = tool(prompts, (ASK_SUBAGENT, parameters), false, values)?;
+        let description = tool(
+            prompts,
+            OperationDescription {
+                summary: Some("Asks a sub-agent the agent started a further question.".to_string()),
+                parameters,
+                ..OperationDescription::new(OperationName::of_tool_name(ASK_SUBAGENT))
+            },
+            values,
+        )?;
         let asked = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "asked", ())?;
         let briefed_already = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "briefed_already", ())?;
         Ok(Self { description, asked, briefed_already })
     }
 }
 
-#[async_trait]
-impl Tool for AskSubagentTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for AskSubagentTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for AskSubagentTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Ask { thread, text } = arguments(params)?;
+        let Ask { thread, text } = operation::arguments(self.description(), invocation.arguments)?;
         // Never answered within the turn: the answer is given to read between turns.
         if briefed_in(turn, thread) {
             return Err(ToolError::ExecutionFailed(self.briefed_already.clone()));
@@ -235,7 +269,7 @@ impl Tool for AskSubagentTool {
 /// The tool `end_subagent`.
 #[derive(Debug)]
 pub(super) struct EndSubagentTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// What its result tells of what it did: that the sub-agent is let go and its thread closed
     /// (issue 616).
     ended: String,
@@ -247,27 +281,36 @@ impl EndSubagentTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object([("thread", ToolParameters::string())], ["thread"]);
+        let parameters = Parameters::new([Parameter::required("thread")]);
         let values = context! { start => START_SUBAGENT };
-        let description = tool(prompts, (END_SUBAGENT, parameters), false, values)?;
+        let description = tool(
+            prompts,
+            OperationDescription {
+                summary: Some("Ends a sub-agent the agent started.".to_string()),
+                parameters,
+                ..OperationDescription::new(OperationName::of_tool_name(END_SUBAGENT))
+            },
+            values,
+        )?;
         let ended = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "ended", ())?;
         Ok(Self { description, ended })
     }
 }
 
-#[async_trait]
-impl Tool for EndSubagentTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for EndSubagentTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for EndSubagentTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let End { thread } = arguments(params)?;
+        let End { thread } = operation::arguments(self.description(), invocation.arguments)?;
         writer(turn).await?.end(thread).await?;
         Ok(json!({ "thread": thread, "ended": self.ended }).into())
     }
@@ -289,5 +332,26 @@ impl ToolProvider for SubagentsComponent {
             return Err("no sub-agent can be started here".to_string());
         }
         Ok(self.tools())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PROMPTS;
+    use caelumora_agents::testing::prompts_with;
+    use caelumora_domain::user::UserId;
+
+    /// Issue 645: a model is told every personality it may start a sub-agent of, a person only
+    /// those their line can give - not one whose name holds a space (step 1 of the issue).
+    #[test]
+    fn a_model_is_told_every_personality_and_a_person_those_a_line_gives() {
+        let names = ["researcher", "research assistant"].map(|name| Name::new(name).unwrap());
+        let tool = StartSubagentTool::new(&prompts_with(NAMESPACE, PROMPTS), names.to_vec(), false)
+            .expect("its texts are there");
+        let model = tool.listed(Invoker::Model);
+        assert!(model.ends_with("researcher, research assistant"), "{model}");
+        let person = tool.listed(Invoker::Person(UserId::new()));
+        assert!(person.ends_with(": researcher"), "{person}");
     }
 }

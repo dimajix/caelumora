@@ -60,6 +60,20 @@ calls_made: |-
   {% endif %}I called `{{ call.name }}` with {{ call.arguments }}{% if call.result is not none %}, and it answered:
   {{ call.result }}{% else %}.{% endif %}{% endfor %}
 
+# What the agent's own turn carried out on a person's word (issue 645), as its model is given it in
+# words, never as its own calls: each of the `calls` by its tool's `name`, its `arguments` as JSON
+# where the message carries the call, and what it answered, `result`, where it carries that - the
+# call and its result come in two messages of the turn, each given so. `text` is what the message
+# said besides, if anything.
+calls_invoked: |-
+  {% if text %}{{ text }}
+
+  {% endif %}{% for call in calls %}{% if not loop.first %}
+
+  {% endif %}{% if call.arguments is defined %}On a person's word, you called `{{ call.name }}` with {{ call.arguments }}{% if call.result is not none %}, and it answered:
+  {{ call.result }}{% else %}.{% endif %}{% else %}`{{ call.name }}`, which you called on a person's word, answered:
+  {{ call.result }}{% endif %}{% endfor %}
+
 # Where a turn given up ended (issue 258): why - `cause`, one of
 # `given_up_cause` -, whether what it read and said is withheld because the
 # channel was `lowered`, and that what its tools did stays done.

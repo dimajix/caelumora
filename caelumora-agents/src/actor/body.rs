@@ -3,13 +3,12 @@
 //! `ExternalAgentActor`, whose mind runs elsewhere. Who the agent is in the channel and the runtime
 //! it asks the kernel through - which builds in whose name it acts (issue 516) -, what it holds of
 //! the channel (its `AgentChannelState`) and the way to the turn under way in a thread, the work,
-//! context and telling it acts with, how it takes in what it hears there (its `Intake`), the
-//! commands it carries out itself (`commands`). Where each stands its machine derives, an agent
+//! context and telling it acts with, how it takes in what it hears there (its `Intake`). Where
+//! each stands its machine derives, an agent
 //! run here's (`AgentMachine`) and an external agent's (`ExternalMachine`, issue 667). What the two
 //! minds do with it is their actors'.
 
 use super::intake::{HandOver, Intake};
-use crate::command::AgentCommand;
 use crate::message::PerceiveInProcessor;
 use crate::prompt::ContextProvider;
 use crate::situation::Situation;
@@ -17,8 +16,6 @@ use crate::telling::Telling;
 use crate::turn::TurnUnderWay;
 use anyhow::{anyhow, Context, Result};
 use caelumora_api::actor::Answering;
-use caelumora_api::command::CommandProvider;
-use caelumora_api::command::CommandSet;
 use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::ModelProfileProvider;
@@ -33,6 +30,7 @@ use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::type_map::TypeKey;
+use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::work::Work;
 use std::sync::Arc;
@@ -40,7 +38,7 @@ use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 /// The body of one agent in one channel (issue 355): its runtime, its state in the channel, its
-/// intake, the component that frames what it is given, and its commands.
+/// intake, and the component that frames what it is given.
 #[derive(Debug)]
 pub(super) struct AgentBody {
     /// What it asks the kernel through (issue 516): who the agent and its personality are as they
@@ -52,10 +50,6 @@ pub(super) struct AgentBody {
     pub(super) intake: Intake,
     /// What frames what its mind is given (issues 98, 204, 214): exactly one.
     context_provider: ComponentImpl<dyn ContextProvider>,
-    /// The commands it carries out itself (issue 269), from its
-    /// personality's components; who may see and ask for them is the
-    /// channel's to decide (issue 516).
-    pub(super) commands: CommandSet<dyn AgentCommand>,
     /// How its model is given its context, kept with every turn of it - its
     /// model's, or its remote agent's (`ModelProfileProvider`).
     pub(super) profile: ModelProfile,
@@ -75,8 +69,7 @@ impl AgentBody {
     /// nothing over (`handing_over`).
     ///
     /// # Errors
-    /// If its components cannot be built, two of them provide the same command, or its state
-    /// cannot be loaded.
+    /// If its components cannot be built, or its state cannot be loaded.
     pub(super) async fn build(
         facets: &[TypeKey],
         defaults: &ComponentConfig,
@@ -91,15 +84,12 @@ impl AgentBody {
         let perceive_in_processors = components.get_all::<dyn PerceiveInProcessor>()?;
         let context_provider = components.one::<dyn ContextProvider>().await?;
         let profile = components.one::<dyn ModelProfileProvider>().await?.profile();
-        let commands =
-            CommandSet::new(components.get_all::<dyn CommandProvider<dyn AgentCommand>>()?)?;
         let mut state = runtime.load_channel_state().await?;
         resume(&mut state);
         let body = Self {
             intake: Intake::new(Arc::clone(&runtime), perceive_in_processors),
             runtime,
             context_provider,
-            commands,
             profile,
             built_from: components.components(),
             state: Mutex::new(state),
@@ -200,6 +190,37 @@ impl AgentBody {
         (answering, work)
     }
 
+    /// Begins carrying out the person's call `request` asks for (`CommandRequested`, issue 645) in
+    /// a turn of its own on `state` (`AgentChannelState::begin_call_turn`), in the thread of the
+    /// request, in its context continued in the agent's name (`work_for`): its owner's rights, the
+    /// person its initiator - the request the work answers being what the kernel checks the call
+    /// against. Told begun as every turn is (`ResponseStarted`); the call is made and admitted as
+    /// its first step (`ToolExecutor::invoked`). Returns its thread and the person who asked;
+    /// `None`, and nothing begun, for a request of anyone but a person, which the channel admits
+    /// from none.
+    pub(super) fn begin_call(
+        &self,
+        state: &mut AgentChannelState,
+        request: &Envelope,
+        telling: &mut Telling,
+    ) -> Option<(ThreadId, UserId)> {
+        let ActorId::User(by) = request.context.sender_id else {
+            warn!(
+                "Agent {} was asked for a call by {}, who is no person",
+                self.id(),
+                request.context.sender_id
+            );
+            return None;
+        };
+        let (_, work) = self.work_for(request);
+        let thread = request.context.thread_id;
+        let turn_id = state.begin_call_turn(thread, work.given_as(self.profile));
+        if let Some(turn) = self.turn(state, thread) {
+            turn.tell(ActorEvent::ResponseStarted { turn_id }, telling);
+        }
+        Some((thread, by))
+    }
+
     /// The situation of `work`, served as `work_runtime` (`ActorRuntime::work`), on the branch of
     /// `thread`, as the agent's components read it, with the tools it was offered as its `state` in
     /// the channel keeps them - for work that is no turn of `state`, as an external agent's answer
@@ -257,23 +278,6 @@ impl AgentBody {
             info!("Agent {} takes part elsewhere than it stored: {:?}", self.id(), stale);
         }
         stale
-    }
-
-    /// Renews its parts of the `stale` threads in `state` (issue 659), what was under way there
-    /// given up before, as taking in the leave or the join it missed would have: a thread it was
-    /// let go from it leaves (`AgentChannelState::leave_thread`); in another membership its part
-    /// keeps its branch and belongs to the new one (`AgentChannelState::join_thread`).
-    pub(super) fn renew(
-        &self,
-        state: &mut AgentChannelState,
-        stale: &[(ThreadId, Option<Position>)],
-    ) {
-        for (thread, now) in stale.iter().copied() {
-            match now {
-                Some(now) => state.join_thread(thread, None, Some(now)),
-                None => state.leave_thread(thread),
-            }
-        }
     }
 
     /// Stores its `state` in the channel - whether it sleeps too, its own as a whole (issue 602);
@@ -395,36 +399,8 @@ impl Told {
 #[cfg(test)]
 mod testing {
     use super::*;
-    use crate::command::AgentCommandOutput;
     use crate::prompt::external_context::ExternalContextProvider;
     use crate::testing::detached_actor_runtime;
-    use crate::turn::Turn;
-    use caelumora_api::command::{Command, CommandResult};
-    use caelumora_domain::agent::Branch;
-    use caelumora_domain::command::{CommandDescription, CommandOutput};
-    use caelumora_domain::value::command_name::CommandName;
-
-    /// A command that notes nothing, carried out as `/note` (issue 269).
-    #[derive(Debug)]
-    struct Noting(CommandDescription);
-
-    impl Command for Noting {
-        fn description(&self) -> &CommandDescription {
-            &self.0
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl AgentCommand for Noting {
-        async fn execute(
-            &self,
-            _: &str,
-            _: &Turn<'_>,
-            _: &Branch<'_>,
-        ) -> CommandResult<AgentCommandOutput> {
-            Ok(CommandOutput::private("Noted.").into())
-        }
-    }
 
     /// What the tests make of an agent's body past its own API.
     impl AgentBody {
@@ -440,29 +416,10 @@ mod testing {
                     fail_policy: Default::default(),
                     facet: Arc::new(ExternalContextProvider { prompt_providers: Vec::new() }),
                 },
-                commands: CommandSet::empty(),
                 profile: ModelProfile::default(),
                 built_from: ComponentConfig::default(),
                 state: Mutex::new(AgentChannelState::default()),
             }
-        }
-
-        /// This body, carrying out `commands` (issue 269).
-        pub(in crate::actor) fn commanding(self, commands: Vec<Arc<dyn AgentCommand>>) -> Self {
-            let commands = CommandSet::of("the test", commands).expect("no two collide");
-            Self { commands, ..self }
-        }
-
-        /// This body, carrying out `/note`, which notes nothing (issue 269).
-        pub(in crate::actor) fn noting(self) -> Self {
-            let description = CommandDescription {
-                name: CommandName::fixed("note"),
-                aliases: Vec::new(),
-                description: "Notes.".to_string(),
-                parameters: Vec::new(),
-                owners_only: false,
-            };
-            self.commanding(vec![Arc::new(Noting(description))])
         }
 
         /// This body, its agent taking part in `thread` as well as in its line (issue 602), with a

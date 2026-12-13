@@ -6,13 +6,15 @@ use super::super::tool;
 use super::LIST_FILES;
 use super::{of_file, path, reading_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::FileEntry;
+use caelumora_domain::operation::{
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
+};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Accesses, ToolDescription};
-use caelumora_domain::tool::{ToolParameters, ToolPresentation};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -33,12 +35,12 @@ fn entry(entry: &FileEntry) -> Value {
 /// A directory listed (issue 265): its `path`, and the `entries` of its
 /// result - each `name`, `is_dir`, `size` and `modified` - and whether
 /// they are `complete`.
-pub(super) const FILE_LIST_PRESENTATION: ToolPresentation = ToolPresentation::new("file_list");
+pub(super) const FILE_LIST_PRESENTATION: CallPresentation = CallPresentation::new("file_list");
 
 /// `list_files`: what a directory of the workspace holds.
 #[derive(Debug)]
 pub(super) struct ListFilesTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl ListFilesTool {
@@ -47,50 +49,57 @@ impl ListFilesTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
-        let parameters =
-            ToolParameters::object([("path", ToolParameters::string())], Vec::<&str>::new());
+        let parameters = Parameters::new([Parameter::optional("path")]);
         Ok(Self {
             description: tool(
                 prompts,
-                LIST_FILES,
-                parameters,
-                requires_approval,
-                FILE_LIST_PRESENTATION,
+                OperationDescription {
+                    summary: Some("Lists the files of a directory of the workspace.".to_string()),
+                    parameters,
+                    requires_approval,
+                    presentation: FILE_LIST_PRESENTATION,
+                    ..OperationDescription::new(OperationName::of_tool_name(LIST_FILES))
+                },
                 (),
             )?,
         })
     }
 }
 
-#[async_trait]
-impl Tool for ListFilesTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for ListFilesTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for ListFilesTool {
     /// What a call reads: the directory it names, and all under it (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        reading_files(params, "path", true)
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        reading_files(arguments, "path", true)
     }
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = reading(turn).await?;
-        let at = path(&arguments::<At>(params)?.path.unwrap_or_default())?;
+        let at = path(
+            &operation::arguments::<At>(self.description(), invocation.arguments)?
+                .path
+                .unwrap_or_default(),
+        )?;
         let entries = files.list(&at).await?;
         let listed: Vec<Value> = entries.iter().take(MAX_ENTRIES).map(entry).collect();
         let value = json!({ "path": at.to_string(), "entries": listed, "complete": entries.len() <= MAX_ENTRIES });
         Ok(of_file(turn, workspace, &at, None, value))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
         Ok(Some(format!(
             "List '{}' in the workspace",
-            arguments::<At>(params)?.path.unwrap_or_default()
+            operation::arguments::<At>(self.description(), arguments)?.path.unwrap_or_default()
         )))
     }
 }

@@ -5,134 +5,150 @@ use super::TerminalCommand;
 use crate::sessions::Opening;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::Command;
-use caelumora_domain::command::{CommandDescription, CommandParameter, ParameterKind};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
+
+/// What `/session resume` and `/session delete` read of their arguments: the session named by the
+/// beginning of its id.
+#[derive(Deserialize)]
+struct Id<'a> {
+    id: &'a str,
+}
 
 /// `/session list`: lists the sessions of the directory.
 #[derive(Debug)]
-pub(super) struct ListCommand(CommandDescription);
+pub(super) struct ListCommand(OperationDescription);
 
 impl ListCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed("session list"),
-            aliases: Vec::new(),
-            description: "Lists the sessions of this directory, the one spoken in last first."
-                .to_string(),
-            parameters: Vec::new(),
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some(
+                "Lists the sessions of this directory, the one spoken in last first.".to_string(),
+            ),
+            ..OperationDescription::new(OperationName::fixed("session list"))
         })
     }
 }
 
-impl Command for ListCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for ListCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
 #[async_trait]
 impl TerminalCommand for ListCommand {
-    async fn execute(&self, _args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.listed().await)
+    async fn execute(&self, _args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        Ok(Handled::Printed(talk.listed().await))
     }
 }
 
 /// `/session new [template]` (`/new`): starts a session and talks in it.
 #[derive(Debug)]
-pub(super) struct NewCommand(CommandDescription);
+pub(super) struct NewCommand(OperationDescription);
 
 impl NewCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed("session new"),
-            aliases: vec![CommandName::fixed("new")],
-            description:
+        Self(OperationDescription {
+            aliases: vec![OperationName::fixed("new")],
+            summary: Some(
                 "Starts a session from the template named, or the program's, and talks in it."
                     .to_string(),
-            parameters: vec![
-                CommandParameter::optional("template").of_kind(ParameterKind::Template)
-            ],
-            owners_only: false,
+            ),
+            parameters: Parameters::new([
+                Parameter::optional("template").of_kind(ParameterKind::Template)
+            ]),
+            ..OperationDescription::new(OperationName::fixed("session new"))
         })
     }
 }
 
-impl Command for NewCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for NewCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
 #[async_trait]
 impl TerminalCommand for NewCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        let template = (!args.is_empty()).then(|| args.to_string());
-        Handled::Printed(talk.switch_session(&Opening::Start { template }).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        #[derive(Deserialize)]
+        struct Arguments {
+            template: Option<String>,
+        }
+        let Arguments { template } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.switch_session(&Opening::Start { template }).await))
     }
 }
 
 /// `/session resume <id>` (`/resume`): continues a session of the directory and talks in it.
 #[derive(Debug)]
-pub(super) struct ResumeCommand(CommandDescription);
+pub(super) struct ResumeCommand(OperationDescription);
 
 impl ResumeCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed("session resume"),
-            aliases: vec![CommandName::fixed("resume")],
-            description:
+        Self(OperationDescription {
+            aliases: vec![OperationName::fixed("resume")],
+            summary: Some(
                 "Continues the session of this directory whose id begins so, and talks in it."
                     .to_string(),
-            parameters: vec![CommandParameter::required("id").of_kind(ParameterKind::Session)],
-            owners_only: false,
+            ),
+            parameters: Parameters::new(
+                [Parameter::required("id").of_kind(ParameterKind::Session)],
+            ),
+            ..OperationDescription::new(OperationName::fixed("session resume"))
         })
     }
 }
 
-impl Command for ResumeCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for ResumeCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
 #[async_trait]
 impl TerminalCommand for ResumeCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.switch_session(&Opening::Resume(args.to_string())).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        let Id { id } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.switch_session(&Opening::Resume(id.to_string())).await))
     }
 }
 
 /// `/session delete <id>`: deletes a session of the directory.
 #[derive(Debug)]
-pub(super) struct DeleteCommand(CommandDescription);
+pub(super) struct DeleteCommand(OperationDescription);
 
 impl DeleteCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed("session delete"),
-            aliases: Vec::new(),
-            description: "Deletes the session of this directory whose id begins so, not the one talked in; it can be restored.".to_string(),
-            parameters: vec![CommandParameter::required("id").of_kind(ParameterKind::Session)],
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some("Deletes the session of this directory whose id begins so, not the one talked in; it can be restored.".to_string()),
+            parameters: Parameters::new([
+                Parameter::required("id").of_kind(ParameterKind::Session)
+            ]),
+            ..OperationDescription::new(OperationName::fixed("session delete"))
         })
     }
 }
 
-impl Command for DeleteCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for DeleteCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
 #[async_trait]
 impl TerminalCommand for DeleteCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.delete_session(args).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        let Id { id } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.delete_session(id).await))
     }
 }

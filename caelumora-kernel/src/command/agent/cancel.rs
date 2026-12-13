@@ -2,12 +2,14 @@
 
 use crate::command::{command_error, named_one, names, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 /// The name of `/agent cancel`, by which a frontend issues it for a key of its own (issue 627).
 pub const CANCEL_COMMAND_NAME: &str = "agent cancel";
@@ -16,23 +18,24 @@ pub const CANCEL_COMMAND_NAME: &str = "agent cancel";
 /// issued in, where that is not the line -, or the turn of one of them, leaving them in the
 /// channel. `/cancel` for short.
 #[derive(Debug)]
-pub(super) struct CancelCommand(CommandDescription);
+pub(super) struct CancelCommand(OperationDescription);
 
 impl CancelCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(CANCEL_COMMAND_NAME),
-            aliases: vec![CommandName::fixed("cancel")],
-            description: "Ends the turns of the agents of this channel - of this thread, issued in one - or the turn of the one named.".to_string(),
-            parameters: vec![CommandParameter::optional("agent").of_kind(ParameterKind::Agent)],
-            owners_only: false,
+        Self(OperationDescription {
+            aliases: vec![OperationName::fixed("cancel")],
+            summary: Some("Ends the turns of the agents of this channel - of this thread, issued in one - or the turn of the one named.".to_string()),
+            parameters: Parameters::new([
+                Parameter::optional("agent").of_kind(ParameterKind::Agent)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(CANCEL_COMMAND_NAME))
         })
     }
 }
 
-impl Command for CancelCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for CancelCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -44,11 +47,16 @@ impl ChannelCommand for CancelCommand {
     /// for `CancelChannel`. Everybody in the channel is told, since it changes who answers.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let wanted = args.trim();
-        if wanted.is_empty() {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            agent: Option<&'a str>,
+        }
+        let Arguments { agent } = arguments(self.description(), args)?;
+        let Some(wanted) = agent else {
             // Issued in a thread, it ends the turns of that thread; in the line, of the channel.
             let line = ThreadId::line(context.channel.id());
             let thread = Some(context.thread).filter(|thread| *thread != line);
@@ -68,7 +76,7 @@ impl ChannelCommand for CancelCommand {
                 )
             };
             return Ok(CommandOutput::channel(text));
-        }
+        };
 
         // Anyone taking part, as `/agent wakeup` takes them; only an agent has a turn.
         let participant = named_one(

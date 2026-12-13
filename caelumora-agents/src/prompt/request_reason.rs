@@ -54,7 +54,7 @@ impl PromptProvider for RequestReasonComponent {
             .tool_sets()
             .iter()
             .flat_map(|set| &set.tools)
-            .any(|tool| tool.name == SILENCE_TOOL_NAME);
+            .any(|tool| tool.is_tool_named(SILENCE_TOOL_NAME));
         let text = self
             .prompts
             .render(TEXT, context! { silence => offered.then_some(SILENCE_TOOL_NAME) })?;

@@ -6,36 +6,39 @@ use crate::command::{
 use crate::procedure::participant::LetGo;
 use async_trait::async_trait;
 use caelumora_api::actor::Actor;
-use caelumora_api::command::{Command, CommandResult};
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const LEAVE_COMMAND_NAME: &str = "channel leave";
 
 /// `/channel leave [agent]`: takes the issuer, or an agent of theirs, out of this channel.
 #[derive(Debug)]
-pub(super) struct LeaveCommand(CommandDescription);
+pub(super) struct LeaveCommand(OperationDescription);
 
 impl LeaveCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(LEAVE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Leaves this channel, or takes the agent of yours named out of it; you stay \
                           in the session."
                     .to_string(),
-            parameters: vec![CommandParameter::optional("agent").of_kind(ParameterKind::Agent)],
-            owners_only: false,
+            ),
+            parameters: Parameters::new([
+                Parameter::optional("agent").of_kind(ParameterKind::Agent)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(LEAVE_COMMAND_NAME))
         })
     }
 }
 
-impl Command for LeaveCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for LeaveCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -50,14 +53,17 @@ impl ChannelCommand for LeaveCommand {
     /// once they left; only they are answered: the channel tells everyone that someone left.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let wanted = args.trim();
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            agent: Option<&'a str>,
+        }
+        let Arguments { agent } = arguments(self.description(), args)?;
         let name = context.channel.name();
-        let (leaving, done) = if wanted.is_empty() {
-            (context.issuer.id(), format!("You left {name}."))
-        } else {
+        let (leaving, done) = if let Some(wanted) = agent {
             let mut participants = taking_part(LEAVE_COMMAND_NAME, context).await?;
             participants.retain(|p| p.id().as_agent_id().is_some() && p.may_leave());
             let (agent, participant) = named_one(
@@ -68,6 +74,8 @@ impl ChannelCommand for LeaveCommand {
                 "of yours in this channel",
             )?;
             (participant.id(), format!("{agent} left {name}."))
+        } else {
+            (context.issuer.id(), format!("You left {name}."))
         };
         let (issuer, from) = (context.issuer.security_context(), Some(context.channel.id()));
         context

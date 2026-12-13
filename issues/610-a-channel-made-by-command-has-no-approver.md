@@ -75,3 +75,8 @@ Recommended: option 1.
   template; `/help`, `docs/COMMANDS.md` and `docs/CHANNELS.md` say the channel has an approver.
   An agent asking for approval in a channel made without one - over REST, by a template - still
   waits, as the issue leaves it.
+- **2026-12-13** — The wait this issue left open is closed by issue 645 (question 11 of its end
+  review): a call that would be put to a person in a channel without an approver is denied at
+  once, as the policy of calls admits it, the model told that nobody there can approve it. A call
+  stored waiting in such a channel before that still waits as its turn resumes, since a resumed
+  call is asked again, not admitted again; `/agent cancel` ends it.

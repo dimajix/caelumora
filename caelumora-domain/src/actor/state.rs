@@ -20,38 +20,30 @@ pub enum ActorState {
     Sleeping,
     /// Waiting for a person: an approval of a tool call (issue 165).
     WaitingForUser,
-    /// Carrying out a command an awake agent was asked for (issues 269,
-    /// 299) - `/compact`, say, which has its model summarise. Between the
-    /// turns of its answers, as `Idle` is: a command turn is no answer, and
-    /// a request to respond waits until it is done; nor can a cancel end it.
-    /// A sleeping agent carries a command out asleep, and stays `Sleeping`.
-    CarryingOutCommand,
     /// Doing something of its own accord within its turn, besides answering
-    /// (issue 284) - compacting its context: the counterpart of
-    /// `CarryingOutCommand`, which it does when asked. What it does is told
-    /// by `ActorEvent::ActivityStarted`.
+    /// (issue 284) - compacting its context; what it does when a person
+    /// invokes it is a call (`ExecutingTools`). What it does is told by
+    /// `ActorEvent::ActivityStarted`.
     Busy,
 }
 
 impl ActorState {
     /// Every state, in the order of its declaration - its byte
     /// (`#[repr(u8)]`) is its place here.
-    const ALL: [ActorState; 7] = [
+    const ALL: [ActorState; 6] = [
         ActorState::Idle,
         ActorState::Planning,
         ActorState::ExecutingTools,
         ActorState::Sleeping,
         ActorState::WaitingForUser,
-        ActorState::CarryingOutCommand,
         ActorState::Busy,
     ];
 
     /// Whether the state belongs to a turn - an error in it ends the turn, not the actor, and a
-    /// cancel can end it (issues 235, 243) - rather than waiting between turns. Carrying out a
-    /// command is between turns: it is done while the actor waits, and no cancel ends it. A turn
-    /// whose end is decided stands where it stood until it has ended (issue 667).
+    /// cancel can end it (issues 235, 243) - rather than waiting between turns. A turn whose end
+    /// is decided stands where it stood until it has ended (issue 667).
     pub fn in_turn(self) -> bool {
-        !matches!(self, ActorState::Idle | ActorState::Sleeping | ActorState::CarryingOutCommand)
+        !matches!(self, ActorState::Idle | ActorState::Sleeping)
     }
 
     /// Whether the actor answers in this state (issue 595): a step of a turn runs - not one that
@@ -116,6 +108,5 @@ mod tests {
         assert!(holder.replace(ActorState::Sleeping, ActorState::Idle));
         assert_eq!(holder.load(), ActorState::Idle);
         assert!(ActorState::WaitingForUser.in_turn() && !ActorState::Sleeping.in_turn());
-        assert!(!ActorState::CarryingOutCommand.in_turn(), "no answer, and no cancel ends it");
     }
 }

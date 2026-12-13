@@ -51,20 +51,29 @@ async fn help_answers_the_issuer_alone_and_lists_what_they_may_see() {
     let agent = ["agent cancel", "agent create", "agent delete", "agent list", "agent usage"];
     assert_eq!(names, [&agent[..], &["help"], &participant].concat());
 
-    for hidden in ["agent wakeup", "wakeup", "help agent wakeup", "help wakeup"] {
-        let error = actor.execute_command(None, hidden).await.expect_err("hidden");
-        assert!(
-            matches!(as_command_error(&error), CommandError::Unknown(_)),
-            "a hidden command looks unknown, by its name and its short form: /{hidden}: {error}"
-        );
+    // A hidden command is answered as one that does not exist, by its name and its short form.
+    let hidden_and_missing = [
+        ("agent wakeup", "agent wakeupx"),
+        ("wakeup", "wakeupx"),
+        ("help agent wakeup", "help agent wakeupx"),
+        ("help wakeup", "help wakeupx"),
+    ];
+    for (hidden, missing) in hidden_and_missing {
+        let hidden_error = actor.execute_command(None, hidden).await.expect_err(hidden);
+        let missing_error = actor.execute_command(None, missing).await.expect_err(missing);
+        let as_missing = missing_error.to_string().replace("wakeupx", "wakeup");
+        assert!(matches!(as_command_error(&hidden_error), CommandError::Unknown(_)), "{hidden}");
+        assert_eq!(hidden_error.to_string(), as_missing, "/{hidden} as /{missing}");
     }
     // A group is listed by `/help` as far as it may be seen (issue 560).
     let reply = actor.execute_command(None, "help agent").await.expect("/help agent runs");
     let text = reply.output.expect("/help answers here");
     assert!(text.contains("Commands of `/agent`") && text.contains("/agent create"), "{text}");
     assert!(!text.contains("wakeup") && !text.contains("/help"), "{text}");
+    // What `/help` does not know is the topic, not `/help` (issue 645).
     let error = actor.execute_command(None, "help nonsense").await.expect_err("no such group");
-    assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{error}");
+    let unknown = as_command_error(&error);
+    assert!(matches!(unknown, CommandError::Unknown(name) if name == "nonsense"), "{error}");
 
     // A group of which nothing may be seen is unknown as well.
     let hide_agents = Policy(|action| {
@@ -73,14 +82,17 @@ async fn help_answers_the_issuer_alone_and_lists_what_they_may_see() {
             ActionType::ShowCommand { command, .. } if command.name.as_str().starts_with("agent ")
         )
     });
-    let hidden = channel_with(&[&alice], Arc::new(hide_agents)).await;
-    let error = hidden.user_actor(alice.id).unwrap().execute_command(None, "help agent").await;
-    let error = error.expect_err("a hidden group");
-    assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{error}");
     // Given arguments it takes none of, a hidden command is unknown still (issue 574).
-    let error = hidden.user_actor(alice.id).unwrap().execute_command(None, "agent list all").await;
-    let error = error.expect_err("hidden");
-    assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{error}");
+    let hidden = channel_with(&[&alice], Arc::new(hide_agents)).await;
+    let hiding = hidden.user_actor(alice.id).unwrap();
+    for (hidden, missing) in [("help agent", "help agentx"), ("agent list all", "agentx list all")]
+    {
+        let hidden_error = hiding.execute_command(None, hidden).await.expect_err(hidden);
+        let missing_error = hiding.execute_command(None, missing).await.expect_err(missing);
+        let as_missing = missing_error.to_string().replace("agentx", "agent");
+        assert!(matches!(as_command_error(&hidden_error), CommandError::Unknown(_)), "{hidden}");
+        assert_eq!(hidden_error.to_string(), as_missing, "/{hidden} as /{missing}");
+    }
 
     let quiet = time::timeout(Duration::from_millis(200), events.recv()).await;
     assert!(quiet.is_err(), "a private answer is not sent into the channel: {quiet:?}");
@@ -208,6 +220,40 @@ async fn wakeup_reports_refusals_and_unknown_agents() {
     assert!(matches!(as_command_error(&error), CommandError::Empty), "{error}");
     let error = actor.execute_command(None, "nonsense").await.expect_err("unknown");
     assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{error}");
+}
+
+/// A line that names an agent carrying out no operation its issuer may invoke is refused as that
+/// agent's only where it could be one of its operations (issue 645): a line of the session's, as
+/// its issuer sees it, is unknown; one begun by a command they may not see is answered as one no
+/// command begins, so that a hidden command is not found by trying names; and a handle naming
+/// several agents, or none after the operation, names none.
+#[tokio::test]
+async fn a_line_is_refused_as_an_agents_only_where_it_could_be_one_of_its_operations() {
+    let hide_agents = Policy(|action| {
+        !matches!(
+            action,
+            ActionType::ShowCommand { command, .. } if command.name.as_str().starts_with("agent ")
+        )
+    });
+    let names = ["Sassy", "Dr. Who", "Dr-Who"];
+    let (channel, alice, _) = channel_with_sleepers_under(&names, Arc::new(hide_agents)).await;
+    let actor = channel.user_actor(alice).unwrap();
+    let mut refusals = Vec::new();
+    let lines =
+        ["agent wakeup @sassy", "wakeup @sassy", "agentx wakeup @sassy", "mark once @sassy"];
+    for line in lines {
+        let error = actor.execute_command(None, line).await.expect_err(line);
+        match as_command_error(&error) {
+            CommandError::InvalidArguments { reason, .. } => refusals.push(reason.clone()),
+            other => panic!("{line}: refused as the agent's, not {other:?}"),
+        }
+    }
+    let reason = "@sassy carries out no operation you may invoke here";
+    assert_eq!(refusals, [reason; 4], "a hidden command is answered as a missing one");
+    for line in ["participant lsit @sassy", "mark @dr-who", "@sassy mark", "Mark @sassy"] {
+        let error = actor.execute_command(None, line).await.expect_err(line);
+        assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{line}: {error}");
+    }
 }
 
 #[tokio::test]
@@ -629,8 +675,9 @@ async fn a_nudged_user_is_shown_who_asks_them_to_respond() {
     running.abort();
 }
 
-/// `/participant add` and `/agent create` (issue 555) refuse what they cannot use before they look
-/// anything up: nothing named, a text that is no name, nothing after `as`.
+/// `/participant add` and `/agent create` (issue 555) refuse what they cannot use: nothing named or
+/// a text that is no name, before they look anything up; with nothing after `as`, the word is the
+/// end of the personality named (issue 645) - `plain as` -, which the lookup does not find.
 #[tokio::test]
 async fn participant_add_and_agent_create_refuse_what_they_cannot_use() {
     let world = World::new().await;
@@ -706,7 +753,7 @@ async fn the_commands_of_the_groups_refuse_what_they_cannot_use() {
 }
 
 /// `/channel create` makes its channel with an approver deciding by `Any`, as the web UI's dialog
-/// does, whose actor runs - without one, a call needing approval waits for ever (issue 610).
+/// does, whose actor runs - without one, nobody could approve a call there (issue 610).
 #[tokio::test]
 async fn a_channel_made_by_command_has_an_approver() {
     use caelumora_domain::approval::ApprovalStrategy;

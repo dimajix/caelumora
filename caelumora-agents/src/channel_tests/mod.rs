@@ -4,44 +4,43 @@
 //! they share with the kernel's tests is `channel::testing`.
 
 mod agent;
-mod agent_commands;
 mod external_agent;
+mod persons_calls;
 mod questions;
 
-use crate::activity::{ActivityError, ActivityOutput, ActivityProvider};
-use crate::command::{AgentCommand, AgentCommandOutput};
+use crate::activity::ActivityProvider;
 use crate::library::AgentsLibrary;
 use crate::message::testing::RenamingCalls;
 use crate::message::{EmitOutProcessor, MessageProcessor, PerceiveInProcessor, ProcessingError};
 use crate::prompt::{ContextError, PositionParams, Prompt, PromptPosition, PromptProvider};
 use crate::situation::Situation;
 use crate::testing::Scripted;
-use crate::tool::{FixedTools, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
+use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
 use anyhow::Result;
-use caelumora_api::command::CommandError;
-use caelumora_api::command::{Command, CommandProvider, CommandResult};
 use caelumora_api::component::ComponentFacets;
 use caelumora_api::component::ComponentKind;
 use caelumora_api::component::Params;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
 use caelumora_domain::actor::{EventContext, RetryTarget};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{AgentId, Branch, HearsDuringTurn, Personality};
 use caelumora_domain::channel::{Channel, Participant};
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
-use caelumora_domain::question::{GivenAnswers, Questions};
+use caelumora_domain::operation::{
+    Access, Accesses, CallVisibility, Invokers, OperationDescription, Parameter, Parameters,
+};
+use caelumora_domain::question::Questions;
 use caelumora_domain::tool::testing::make_tool_description;
-use caelumora_domain::tool::{Access, Accesses, ToolDescription, ToolVisibility};
 use caelumora_domain::user::UserId;
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
 use caelumora_kernel::actor::user::ChannelWatch;
 use caelumora_kernel::channel::testing::*;
@@ -136,7 +135,7 @@ impl LanguageModelClient for NeverAnswers {
         &self,
         _: ActorId,
         _: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         Box::pin(stream::pending())
     }
@@ -210,7 +209,7 @@ async fn agent_channel_hearing(
         Personality { hears_during_turn: hears, components, ..make_personality("plain") };
     let (context, agent, alice) = alice_and_an_agent(&store, "helper", personality).await;
     let kernel = agent_kernel(store, access_policy, model);
-    (channel_of_alice_and(kernel, alice, agent).await, context, agent, alice)
+    (channel_of_alice_and(kernel, alice, &[agent]).await, context, agent, alice)
 }
 
 /// A kernel keeping everything in `store`, under `access_policy`, whose agents talk to `model` and
@@ -238,7 +237,7 @@ pub(super) fn agent_kernel(
         )?;
         register_no_secrets(registry)?;
         register_asking_tool(registry)?;
-        register_marking_command(registry)?;
+        register_marking(registry)?;
         register_activities(registry)?;
         register_first_only(registry)?;
         register_dropping_calls(registry)?;
@@ -435,7 +434,7 @@ fn register_shelf_tools(registry: &mut ComponentRegistry) -> Result<(), Register
         ComponentKind::new("test_shelf_tools").provides::<dyn ToolProvider>(),
         |_descriptor, _context| {
             let shelf = Arc::new(Shelf::default());
-            let described = |name: &str, access: Access| ToolDescription {
+            let described = |name: &str, access: Access| OperationDescription {
                 accesses: Accesses::Declared(vec![access]),
                 ..make_tool_description(name)
             };
@@ -464,19 +463,21 @@ struct Shelf {
 /// how many ran at once at most.
 #[derive(Debug)]
 struct Looking {
-    description: ToolDescription,
+    description: OperationDescription,
     shelf: Arc<Shelf>,
+}
+
+impl Operation for Looking {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait::async_trait]
 impl Tool for Looking {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
     async fn execute(
         &self,
-        _params: &Value,
-        _answers: Option<&GivenAnswers>,
+        _invocation: &Invocation<'_>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let shelf = &self.shelf;
@@ -496,19 +497,21 @@ impl Tool for Looking {
 /// The tool `put` on a shelf: it answers how many looks ran as it began.
 #[derive(Debug)]
 struct Putting {
-    description: ToolDescription,
+    description: OperationDescription,
     shelf: Arc<Shelf>,
+}
+
+impl Operation for Putting {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait::async_trait]
 impl Tool for Putting {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
     async fn execute(
         &self,
-        _params: &Value,
-        _answers: Option<&GivenAnswers>,
+        _invocation: &Invocation<'_>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let looking = self.shelf.looking.load(Ordering::SeqCst);
@@ -518,17 +521,19 @@ impl Tool for Putting {
 
 /// The tool `calling`, which answers the message of the turn that calls it.
 #[derive(Debug)]
-struct Calling(ToolDescription);
+struct Calling(OperationDescription);
+
+impl Operation for Calling {
+    fn description(&self) -> &OperationDescription {
+        &self.0
+    }
+}
 
 #[async_trait::async_trait]
 impl Tool for Calling {
-    fn description(&self) -> &ToolDescription {
-        &self.0
-    }
     async fn execute(
         &self,
-        _params: &Value,
-        _answers: Option<&GivenAnswers>,
+        _invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({ "calling": turn.calling_message() }).into())
@@ -538,29 +543,31 @@ impl Tool for Calling {
 /// The tool `whisper`, hidden, which answers "psst".
 #[derive(Debug)]
 struct Whispering {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl Whispering {
     /// The tool `whisper`, in a set of its own.
     fn tools() -> FixedTools {
-        let description = ToolDescription {
-            visibility: ToolVisibility::HIDDEN,
+        let description = OperationDescription {
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_description("whisper")
         };
         FixedTools::new("whispers".to_string(), vec![Arc::new(Self { description })])
     }
 }
 
-#[async_trait::async_trait]
-impl Tool for Whispering {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Whispering {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
+
+#[async_trait::async_trait]
+impl Tool for Whispering {
     async fn execute(
         &self,
-        _params: &Value,
-        _answers: Option<&GivenAnswers>,
+        _invocation: &Invocation<'_>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!("psst").into())
@@ -631,40 +638,43 @@ impl PromptProvider for FirstOnly {
 /// answered, or of sensitive answers only how many there were.
 #[derive(Debug)]
 struct Asking {
-    description: ToolDescription,
+    description: OperationDescription,
     sensitive: bool,
 }
 
 impl Asking {
     /// The tool `asking`, in a set of its own.
     fn tools(sensitive: bool) -> FixedTools {
-        let description = ToolDescription {
-            description: "asks first".to_string(),
+        let description = OperationDescription {
+            instructions: Some("asks first".to_string()),
             ..make_tool_description("asking")
         };
         FixedTools::new("asks first".to_string(), vec![Arc::new(Self { description, sensitive })])
     }
 }
 
-#[async_trait::async_trait]
-impl Tool for Asking {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Asking {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
+
+#[async_trait::async_trait]
+impl Tool for Asking {
     async fn execute(
         &self,
-        _params: &Value,
-        answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         _turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let answers =
-            answers.ok_or_else(|| ToolError::ExecutionFailed("no answers".to_string()))?;
+        let answers = invocation
+            .answers
+            .ok_or_else(|| ToolError::ExecutionFailed("no answers".to_string()))?;
         if self.sensitive {
             return Ok(serde_json::json!({ "received": answers.responses.len() }).into());
         }
         Ok(serde_json::json!({ "answered_by": answers.answered_by_name, "responses": answers.responses }).into())
     }
-    fn questions(&self, _params: &Value) -> ToolResult<Option<Questions>> {
+    fn questions(&self, _arguments: &Value) -> ToolResult<Option<Questions>> {
         use caelumora_domain::question::{Addressee, Question};
         Ok(Some(Questions {
             questions: vec![Question {
@@ -679,89 +689,128 @@ impl Tool for Asking {
     }
 }
 
-/// A component whose agent carries out `/mark [text]` (issue 269), also by its short form `/mk`
-/// (issue 560): it answers the issuer alone - with `fail`, it fails.
+/// A component whose agent carries out `mark [text]` on a person's word (issues 269, 645), also by
+/// its short form `/mk` (issue 560): a tool a person may invoke, never offered to the model, which
+/// answers "Marked." - with `fail`, it fails.
 #[derive(Debug)]
-struct Marking(CommandDescription);
+struct Marking(OperationDescription);
 
 impl Marking {
     fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed("mark"),
-            aliases: vec![CommandName::fixed("mk")],
-            description: "Marks.".to_string(),
-            parameters: vec![CommandParameter::optional("text")],
-            owners_only: false,
+        Self(OperationDescription {
+            aliases: vec![OperationName::fixed("mk")],
+            summary: Some("Marks.".to_string()),
+            parameters: Parameters::new([Parameter::optional("text")]),
+            invokers: Invokers::Person,
+            ..OperationDescription::new(OperationName::fixed("mark"))
         })
     }
 }
 
-impl Command for Marking {
-    fn description(&self) -> &CommandDescription {
+impl Operation for Marking {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
 #[async_trait::async_trait]
-impl AgentCommand for Marking {
+impl Tool for Marking {
     async fn execute(
         &self,
-        args: &str,
+        invocation: &Invocation<'_>,
         _turn: &Turn<'_>,
-        _branch: &Branch<'_>,
-    ) -> CommandResult<AgentCommandOutput> {
-        if args == "fail" {
-            return Err(CommandError::Failed {
-                command: "mark".to_string(),
-                reason: "it was told to".to_string(),
-            });
+    ) -> ToolResult<ToolOutput> {
+        if invocation.arguments["text"] == "fail" {
+            return Err(ToolError::ExecutionFailed("it was told to".to_string()));
         }
-        Ok(CommandOutput::private("Marked.").into())
+        Ok(Value::String("Marked.".to_string()).into())
     }
 }
 
-fn register_marking_command(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+fn register_marking(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
-        ComponentKind::new("test_marking").provides::<dyn CommandProvider<dyn AgentCommand>>(),
+        ComponentKind::new("test_marking").provides::<dyn ToolProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
-            let marking: Vec<Arc<dyn AgentCommand>> = vec![Arc::new(Marking::new())];
-            facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(marking));
+            let marking: Vec<Arc<dyn Tool>> = vec![Arc::new(Marking::new())];
+            let tools = FixedTools::new("Marking.".to_string(), marking);
+            facets.insert::<dyn ToolProvider>(Arc::new(tools));
             Ok(facets)
         },
     )
 }
 
-/// An activity that is always due and changes nothing (issue 464), done
-/// as `test_tidying`, named by its component's id.
+/// An activity that is always due and changes nothing (issue 464), done as `test_tidying`, named
+/// by its component's id: its own operation (issue 645), whose value tells it was done.
 #[derive(Debug)]
-struct Tidying(String);
+struct Tidying {
+    name: String,
+    description: OperationDescription,
+}
+
+impl Tidying {
+    /// The activity, named `name`.
+    fn new(name: String) -> Self {
+        let description = OperationDescription {
+            summary: Some("Tidies up.".to_string()),
+            ..OperationDescription::new(OperationName::fixed("tidy"))
+        };
+        Self { name, description }
+    }
+}
+
+impl Operation for Tidying {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
+}
 
 #[async_trait::async_trait]
+impl Tool for Tidying {
+    async fn execute(&self, _: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
+        Ok(Value::String(format!("{} done", self.name)).into())
+    }
+}
+
 impl ActivityProvider for Tidying {
     fn activity(&self) -> &str {
-        &self.0
+        &self.name
     }
 
     fn is_due(&self, _: &Situation<'_>, _: &Branch<'_>) -> bool {
         true
     }
+}
 
-    async fn carry_out(
-        &self,
-        _: &Turn<'_>,
-        _: &Branch<'_>,
-    ) -> Result<ActivityOutput, ActivityError> {
-        Ok(ActivityOutput { told: format!("{} done", self.0), replacement: None })
+/// An activity that is always due and never done (issue 464), done as `test_hanging`: what a stop
+/// has to interrupt.
+#[derive(Debug)]
+struct Hanging(OperationDescription);
+
+impl Hanging {
+    /// The activity, whose operation never ends.
+    fn new() -> Self {
+        let description = OperationDescription {
+            summary: Some("Never ends.".to_string()),
+            ..OperationDescription::new(OperationName::fixed("hang"))
+        };
+        Self(description)
     }
 }
 
-/// An activity that is always due and never done (issue 464), done as
-/// `test_hanging`: what a stop has to interrupt.
-#[derive(Debug)]
-struct Hanging;
+impl Operation for Hanging {
+    fn description(&self) -> &OperationDescription {
+        &self.0
+    }
+}
 
 #[async_trait::async_trait]
+impl Tool for Hanging {
+    async fn execute(&self, _: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
+        future::pending().await
+    }
+}
+
 impl ActivityProvider for Hanging {
     fn activity(&self) -> &str {
         "hanging"
@@ -769,14 +818,6 @@ impl ActivityProvider for Hanging {
 
     fn is_due(&self, _: &Situation<'_>, _: &Branch<'_>) -> bool {
         true
-    }
-
-    async fn carry_out(
-        &self,
-        _: &Turn<'_>,
-        _: &Branch<'_>,
-    ) -> Result<ActivityOutput, ActivityError> {
-        future::pending().await
     }
 }
 
@@ -787,7 +828,7 @@ fn register_activities(registry: &mut ComponentRegistry) -> Result<(), Registere
         ComponentKind::new("test_tidying").provides::<dyn ActivityProvider>(),
         |descriptor, _context| {
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn ActivityProvider>(Arc::new(Tidying(descriptor.id.clone())));
+            facets.insert::<dyn ActivityProvider>(Arc::new(Tidying::new(descriptor.id.clone())));
             Ok(facets)
         },
     )?;
@@ -795,33 +836,42 @@ fn register_activities(registry: &mut ComponentRegistry) -> Result<(), Registere
         ComponentKind::new("test_hanging").provides::<dyn ActivityProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn ActivityProvider>(Arc::new(Hanging));
+            facets.insert::<dyn ActivityProvider>(Arc::new(Hanging::new()));
             Ok(facets)
         },
     )?;
     Ok(())
 }
 
-/// What reaches `watch` of a command carried out (issues 269, 299): that it began, if it was told
-/// so, the states the agent told of after it was told so - after what began, where it stands then
-/// (issue 667) -, and the answer.
-async fn command_events(watch: &mut ChannelWatch) -> (Option<Envelope>, Vec<ActorState>, Envelope) {
+/// What reaches `watch` of a person's call an agent carried out (issue 645), in its turn of its
+/// own: the message carrying the call, the one carrying its result, and the states the agent told
+/// of meanwhile - until the turn's end.
+async fn call_events(watch: &mut ChannelWatch) -> (Message, Message, Vec<ActorState>) {
     time::timeout(Duration::from_secs(5), async {
-        let (mut started, mut states) = (None, Vec::new());
+        let mut call = None;
+        let mut result = None;
+        let mut states = Vec::new();
         loop {
             let envelope = watch.recv().await.expect("the channel is running");
             match envelope.event {
-                ActorEvent::CommandStarted { .. } => started = Some(envelope),
-                ActorEvent::StateChanged(state) if started.is_some() => states.push(state),
-                ActorEvent::CommandExecuted { .. } | ActorEvent::CommandFailed { .. } => {
-                    break (started, states, envelope)
+                ActorEvent::CompleteMessageGenerated(message) if !message.tool_calls.is_empty() => {
+                    call = Some(message)
+                }
+                ActorEvent::CompleteMessageGenerated(message)
+                    if !message.tool_results.is_empty() =>
+                {
+                    result = Some(message)
+                }
+                ActorEvent::StateChanged(state) => states.push(state),
+                ActorEvent::TurnFinished { .. } => {
+                    break (call.expect("the call said"), result.expect("its result"), states)
                 }
                 _ => {}
             }
         }
     })
     .await
-    .expect("the command is answered")
+    .expect("the call is carried out")
 }
 
 /// What `test_asking_tool` is configured with: whether its questions are sensitive.

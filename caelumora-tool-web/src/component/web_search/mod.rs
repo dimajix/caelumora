@@ -181,7 +181,7 @@ mod tests {
         let provider = built::<dyn ToolProvider>(&kernel, search).await.unwrap();
         let tools = provider.tools();
         assert_eq!(tools.len(), 1);
-        assert_eq!(tools[0].description().name, "search_web");
+        assert_eq!(tools[0].description().tool_name(), "search_web");
         assert!(!tools[0].description().requires_approval, "no approval unless configured");
         assert_eq!(provider.destination(), Some(Classification::PUBLIC));
         assert_eq!(provider.description(), "Search the web.");

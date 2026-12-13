@@ -10,6 +10,7 @@ use crate::context::{ContextRef, FrameRef, KnowledgeRef, ModelProfile, PromptPar
 use crate::message::Message;
 use crate::value::time_zone::TimeZone;
 use serde::{Deserialize, Serialize};
+use std::slice;
 
 define_id!(TurnId);
 
@@ -142,11 +143,20 @@ impl Work {
         self.see_classified(message.classification_with_results().as_ref());
     }
 
+    /// Its label as it would be once it has read what `knowledge` records, each as
+    /// `record_knowledge` sees it: what is not classified counts as the channel.
+    pub fn label_having_read(&self, knowledge: &[KnowledgeRef]) -> Classification {
+        let channel = &self.classification;
+        self.label_having_seen(
+            knowledge.iter().map(|k| k.classification.as_ref().unwrap_or(channel)),
+        )
+    }
+
     /// Records that it read `reference` (issue 17): it counts for the
     /// messages produced from now on, and it has seen what it is classified
-    /// (`see`). Recorded once.
+    /// (`label_having_read`). Recorded once.
     pub fn record_knowledge(&mut self, reference: KnowledgeRef) {
-        self.see_classified(reference.classification.as_ref());
+        self.seen = Some(self.label_having_read(slice::from_ref(&reference)));
         if !self.context.frame.knowledge.contains(&reference) {
             self.context.frame.knowledge.push(reference);
         }
@@ -202,6 +212,29 @@ mod tests {
         assert_eq!(work.label(), internal, "and seen");
         work.take_in_context(&[part(None)], Vec::new());
         assert_eq!(work.label(), confidential, "a part that does not say counts as the channel");
+    }
+
+    /// Issue 645: what a tool read is classified by one rule, as the work records it - what is not
+    /// classified counts as the channel, never as nothing read.
+    #[test]
+    fn what_is_read_raises_the_label_as_it_is_recorded() {
+        let internal = Classification::general(Confidentiality::Internal);
+        let confidential = Classification::general(Confidentiality::Confidential);
+        let work =
+            Work::new(EventContext::default(), None, confidential.clone(), Default::default());
+        let read = |classification: Option<Classification>| KnowledgeRef {
+            channel: Default::default(),
+            session: Default::default(),
+            source: KnowledgeSource::History { digest: None, from: None },
+            classification,
+            private: false,
+        };
+        assert_eq!(work.label_having_read(&[]), Classification::PUBLIC, "nothing read");
+        assert_eq!(work.label_having_read(&[read(Some(internal.clone()))]), internal);
+        assert_eq!(work.label_having_read(&[read(None)]), confidential, "as the channel");
+        let mut recorded = work.clone();
+        recorded.record_knowledge(read(None));
+        assert_eq!(recorded.label(), work.label_having_read(&[read(None)]), "as recorded");
     }
 
     #[test]

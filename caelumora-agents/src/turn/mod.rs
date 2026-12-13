@@ -8,7 +8,7 @@
 //! over; what it says goes into the transcript and the history at once (issue 260) -, and stages
 //! what it changes of a system service - the agent's notes, its memory -, which the kernel commits
 //! when it completes (issues 518, 607). No component is handed it (issue 667): a step of the turn,
-//! a tool's call, an activity or a command, reads the turn's view (`Turn`) and brings what it
+//! a tool's call or an activity, reads the turn's view (`Turn`) and brings what it
 //! changes as data (`TurnChanges`), which the actor takes over. A turn is begun on the agent's
 //! state (`AgentChannelState::begin_turn`); a `TurnUnderWay` is had only while one is under way
 //! (`TurnUnderWay::of`), and ending it uses it up.
@@ -22,7 +22,7 @@
 //!   and the tools (issues 47, 49, 136, 137);
 //! - `course` - how the turn's course goes on as a step ends: the plain loop,
 //!   the plan in play and its progress (issue 668);
-//! - `view` - what a step of the turn - a tool's call, an activity, a command -
+//! - `view` - what a step of the turn - a tool's call, an activity -
 //!   reads of the turn, which changes nothing of it (`Turn`, issue 667);
 //! - `snapshot` - the copy of the turn such a step reads from, made as it
 //!   starts (`TurnSnapshot`);
@@ -51,28 +51,32 @@ pub(crate) use ending::{CommittedTurn, StagedCommit};
 pub(crate) use snapshot::TurnSnapshot;
 pub use view::Turn;
 
-use crate::activity::{ActivityError, ActivityOutput};
-use crate::command::AgentCommandOutput;
 use crate::situation::Situation;
 use crate::telling::Telling;
+use crate::tool::{ToolError, ToolOutput, ToolResult};
 use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
-use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Branch, BranchReplacement};
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::CommandOutput;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::KnowledgeRef;
-use caelumora_domain::course::{Course, Ending, Loop};
+use caelumora_domain::course::{Course, Loop};
 use caelumora_domain::message::Message;
 use caelumora_domain::tool::ToolCallResult;
+use caelumora_domain::turn::Ending;
 use caelumora_domain::turn::TurnState;
 use caelumora_domain::work::TurnId;
 #[cfg(test)]
 use caelumora_domain::work::Work;
+use serde_json::Value;
 use std::sync::{Arc, LazyLock};
+
+/// The resource of the agent's transcript (issue 645), which a call that rewrites it - a
+/// compaction - declares it writes (`Accesses`): such a call is given the branch of its turn
+/// (`Turn::branch`).
+pub const TRANSCRIPT: &str = "turn://transcript";
 
 /// What a turn reads as when none runs.
 static NO_TURN: LazyLock<TurnState> = LazyLock::new(TurnState::default);
@@ -145,7 +149,7 @@ impl<'a> TurnUnderWay<'a> {
     }
 
     /// The view of the turn as it stands now (issue 667), built from a copy made here
-    /// (`snapshot`): what a command or an activity reads of the turn, and what it acts by in the
+    /// (`snapshot`): what an activity reads of the turn, and what it acts by in the
     /// turn's name. A step the agent's machine starts is given a view of the copy the move made.
     pub fn view(&self) -> Turn<'_> {
         Turn::new(Arc::new(self.snapshot()), &*self.runtime)
@@ -209,7 +213,7 @@ impl<'a> TurnUnderWay<'a> {
     }
 
     /// The branch of the agent's transcript the turn runs on, as its work reads it (issue 667):
-    /// what an activity and a command work on.
+    /// what an activity and a call that writes the transcript work on.
     pub fn branch(&self) -> Branch<'_> {
         let work = &self.current().work;
         self.agent_channel_state.branch(self.thread, work, self.agent_id, self.runtime.prompts())
@@ -253,36 +257,30 @@ impl<'a> TurnUnderWay<'a> {
     }
 
     /// How the turn works towards its answer (`Course`, issue 668).
-    ///
-    /// # Errors
-    /// If the turn carries out a command: it runs no course.
-    pub(crate) fn course(&self) -> Result<&Course> {
-        self.current().course().context("a command runs no course")
+    pub(crate) fn course(&self) -> &Course {
+        &self.current().course
     }
 
     /// How the turn works towards its answer, to move it on.
-    ///
-    /// # Errors
-    /// If the turn carries out a command: it runs no course.
-    pub(crate) fn course_mut(&mut self) -> Result<&mut Course> {
-        self.current_mut().course_mut().context("a command runs no course")
+    pub(crate) fn course_mut(&mut self) -> &mut Course {
+        &mut self.current_mut().course
     }
 
     /// The loop of the turn's course that runs now (`Course::running_loop`): the turn's, or that
     /// of the step of its plan under way, each with its own limit of model calls (issue 412).
     ///
     /// # Errors
-    /// As `course`.
+    /// For a person's call, which runs no loop.
     pub(crate) fn running_loop(&self) -> Result<&Loop> {
-        Ok(self.course()?.running_loop())
+        self.course().running_loop().context("a person's call runs no loop")
     }
 
     /// The loop of the turn's course that runs now, to move it on.
     ///
     /// # Errors
-    /// As `course`.
+    /// As `running_loop`.
     pub(crate) fn running_loop_mut(&mut self) -> Result<&mut Loop> {
-        Ok(self.course_mut()?.running_loop_mut())
+        self.course_mut().running_loop_mut().context("a person's call runs no loop")
     }
 
     /// Records that the turn read `reference` (issue 17): it is recorded with every message the
@@ -292,74 +290,72 @@ impl<'a> TurnUnderWay<'a> {
         self.current_mut().work.record_knowledge(reference);
     }
 
-    /// Takes over what a step of the turn that succeeded - a tool's call, a command - changes of
-    /// it (issue 667): what it staged after what the turn staged (`stage`), what it gives to read
-    /// (`give`) - after the step, as all that comes during one -, and the attachments it puts
-    /// aside for the turn's answer, which carries them (`say`, issue 282).
-    pub(crate) fn take_changes(&mut self, changes: TurnChanges) {
-        let TurnChanges { staged, given, put_aside } = changes;
+    /// Takes over what a step of the turn that succeeded - a tool's call, an activity -
+    /// changes of it (issue 667), all of it or nothing: how it replaces the start of the turn's
+    /// branch first (`compact`, issue 645), which alone can fail and then takes over nothing; then
+    /// what it staged after what the turn staged (`stage`), what it gives to read (`give`) - after
+    /// the step, and after the replacement, as all that comes during one -, and the attachments it
+    /// puts aside for the turn's answer, which carries them (`say`, issue 282). One path for every
+    /// step that compacts the agent's context, whoever invoked it.
+    ///
+    /// # Errors
+    /// If what replaces the start of the branch cannot be written (`compact`); nothing is taken
+    /// over then.
+    pub(crate) fn take_changes(&mut self, changes: TurnChanges) -> Result<()> {
+        let TurnChanges { staged, given, put_aside, replacement } = changes;
+        if let Some(replacement) = replacement {
+            self.compact(replacement)?;
+        }
         let turn = self.current_mut();
         turn.staged.append(staged);
         turn.attachments.extend(put_aside);
         for (message, knowledge) in given {
             self.give(message, knowledge);
         }
+        Ok(())
     }
 
-    /// Takes over what a call of the turn that ended with `result` changes of it (issue 667): what
-    /// it read, kept on its result where its model is given it, recorded with the turn (issue
-    /// 538), and what it brought besides taken over (`take_changes`) - which is nothing where it
-    /// did not succeed (`ToolExecutor::execute`).
-    pub(crate) fn take_call(&mut self, result: &ToolCallResult, changes: TurnChanges) {
+    /// Takes over what a call of the turn that ended with `result` changes of it (issue 667), all
+    /// of it or nothing: what it brought (`take_changes`) - which is nothing where it did not
+    /// succeed (`ToolExecutor::execute`) -, then what it read, kept on its result where its model
+    /// is given it, recorded with the turn (issue 538).
+    ///
+    /// # Errors
+    /// As `take_changes`; nothing is taken over then, what it read not recorded either.
+    pub(crate) fn take_call(
+        &mut self,
+        result: &ToolCallResult,
+        changes: TurnChanges,
+    ) -> Result<()> {
+        self.take_changes(changes)?;
         for read in &result.knowledge {
             self.record_knowledge(read.clone());
         }
-        self.take_changes(changes);
+        Ok(())
     }
 
-    /// Takes over what the activity `activity`, carried out in the turn, brought (issue 667): what
-    /// replaces the start of the turn's branch (`compact`), written once it is done, as a whole.
-    /// Returns what came of it, in words for the channel.
+    /// Takes over what the operation of the activity `activity`, carried out in the turn, brought
+    /// (issues 667, 645): what it changes of the turn (`take_changes`) - what replaces the start of
+    /// the turn's branch, for a compaction -, written once it is done, as a whole. Returns what
+    /// came of it, in words for the channel: the text of its value. What else a result holds - its
+    /// classification, what it shows a model - is not taken: nobody's model is given it.
     ///
     /// # Errors
-    /// `ActivityError::Failed`, told to the users as the activity would tell its own failure, if
-    /// what replaces the start of the branch cannot be written; nothing is taken over then.
+    /// `ToolError::ExecutionFailed`, told to the users as the operation would tell its own failure,
+    /// if what replaces the start of the branch cannot be written; nothing is taken over then.
     pub(crate) fn take_activity_output(
         &mut self,
         activity: &str,
-        done: ActivityOutput,
-    ) -> Result<String, ActivityError> {
-        let ActivityOutput { told, replacement } = done;
-        if let Some(replacement) = replacement {
-            self.compact(replacement).map_err(|e| {
-                ActivityError::Failed(format!("{}, {activity}: {e:#}", self.agent_name))
-            })?;
-        }
-        Ok(told)
-    }
-
-    /// Takes over what the command `command`, carried out in the turn, brought (issue 667), all of
-    /// it or nothing: what replaces the start of the turn's branch first (`compact`), which alone
-    /// can fail and then changes nothing, then what it changes of the turn (`take_changes`), given
-    /// after the replacement. Returns what it answers.
-    ///
-    /// # Errors
-    /// `CommandError::Failed` if what replaces the start of the branch cannot be written; nothing
-    /// is taken over then.
-    pub(crate) fn take_command_output(
-        &mut self,
-        command: &str,
-        done: AgentCommandOutput,
-    ) -> CommandResult<CommandOutput> {
-        let AgentCommandOutput { said, changes, replacement } = done;
-        if let Some(replacement) = replacement {
-            self.compact(replacement).map_err(|e| CommandError::Failed {
-                command: command.to_string(),
-                reason: format!("{e:#}"),
-            })?;
-        }
-        self.take_changes(changes);
-        Ok(said)
+        done: ToolOutput,
+    ) -> ToolResult<String> {
+        let ToolOutput { value, changes, .. } = done;
+        self.take_changes(changes).map_err(|e| {
+            ToolError::ExecutionFailed(format!("{}, {activity}: {e:#}", self.agent_name))
+        })?;
+        Ok(match value {
+            Value::String(told) => told,
+            other => other.to_string(),
+        })
     }
 
     /// Decides that the turn ends as `ending` says, unless its end is decided already - the first
@@ -371,7 +367,7 @@ impl<'a> TurnUnderWay<'a> {
 
     /// How the turn ends, once that is decided.
     pub(crate) fn ending(&self) -> Option<Ending> {
-        self.current().ending()
+        self.current().ending
     }
 
     /// The context the turn publishes in: the one it began with.
@@ -496,26 +492,6 @@ mod tests {
         .is_none());
     }
 
-    /// A command turn runs no course: what moves a course or its loop on fails for it, at one
-    /// place, rather than each caller deciding what its absence means.
-    #[test]
-    fn a_command_turn_runs_no_course() {
-        use caelumora_domain::turn::CommandRequest;
-        let agent = AgentId::new();
-        let mut state = AgentChannelState::default();
-        let command = CommandRequest {
-            command: "compact".to_string(),
-            args: String::new(),
-            issuer: ActorId::None,
-        };
-        state.begin_command_turn(ThreadId::default(), Work::default(), command);
-        let mut turn = TurnUnderWay::under_way(agent, &mut state);
-        assert!(turn.course().is_err() && turn.running_loop().is_err());
-        assert!(turn.answered().is_err(), "nothing to answer");
-        assert!(turn.collected(&[]).is_err(), "nothing to collect");
-        assert!(turn.register_calls(MessageId::new(), Vec::new()).is_err(), "no tool step");
-    }
-
     fn message_classified(classification: &Classification) -> Message {
         Message {
             content: None,
@@ -540,7 +516,7 @@ mod tests {
         let aside = make_content_ref("a.png", b"a");
         let mut changes = TurnChanges::default();
         changes.put_aside(aside.clone());
-        turn.take_changes(changes);
+        turn.take_changes(changes).expect("taken over");
         let said = |role, internal| Message {
             role,
             internal,
@@ -572,36 +548,52 @@ mod tests {
         assert_eq!(carried, [0, 0, 0, 1, 0], "the answer alone, once, with words or without - not a step of a plan, nor one that calls tools");
     }
 
-    /// Issue 667: what a command brings is taken over whole or not at all - a replacement that
-    /// does not apply fails it, and nothing it gives stays -; taken over, what it gives follows
-    /// the replacement.
+    /// Issue 645: what a step changes of its turn is taken over by one path, whoever invoked it,
+    /// whole or not at all - a replacement that does not apply leaves what it stages, gives and
+    /// puts aside untaken -; taken over, the replacement comes first and what it gives follows it.
     #[test]
-    fn what_a_command_brings_is_taken_over_whole_or_not_at_all() {
+    fn what_a_step_changes_is_taken_over_whole_its_replacement_first() {
+        use caelumora_domain::content::testing::make_content_ref;
         use caelumora_domain::digest;
+        use caelumora_domain::turn::StagedChange;
+        use serde::{Deserialize, Serialize};
+
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Noted(String);
+        impl StagedChange for Noted {
+            const KIND: &'static str = "test_noted";
+        }
+
         let mut state = AgentChannelState::default();
         let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
         turn.push_message(message("said"));
         let brought = |keep_from| {
-            let replacement = BranchReplacement {
+            let mut changes = TurnChanges::default();
+            changes.stage(&Noted("noted".to_string())).expect("staged");
+            changes.give(message("given"), None);
+            changes.put_aside(make_content_ref("a.png", b"a"));
+            changes.replace(BranchReplacement {
                 messages: vec![(message("summary"), None)],
                 further_calls: Vec::new(),
                 keep_from,
-            };
-            let done = AgentCommandOutput::from(CommandOutput::private("done"));
-            done.give(message("given"), None).replace(replacement)
+            });
+            changes
         };
-        let texts = |state: &AgentChannelState| -> Vec<String> {
-            let said = state.transcript.messages(ThreadId::default());
+        let texts = |turn: &TurnUnderWay<'_>| -> Vec<String> {
+            let said = turn.agent_channel_state().transcript.messages(ThreadId::default());
             said.into_iter().filter_map(|m| m.content).collect()
         };
 
         let elsewhere = Some(digest::content(b"elsewhere"));
-        let failed = turn.take_command_output("test", brought(elsewhere));
-        assert!(matches!(failed, Err(CommandError::Failed { .. })), "{failed:?}");
-        assert_eq!(texts(turn.agent_channel_state()), ["said"], "nothing of it taken over");
+        assert!(turn.take_changes(brought(elsewhere)).is_err(), "the replacement does not apply");
+        assert_eq!(texts(&turn), ["said"], "nothing given, nothing replaced");
+        assert!(turn.current().staged.is_empty(), "nothing staged");
+        assert!(turn.current().attachments.is_empty(), "nothing put aside");
 
-        turn.take_command_output("test", brought(None)).expect("taken over");
-        assert_eq!(texts(turn.agent_channel_state()), ["summary", "given"]);
+        turn.take_changes(brought(None)).expect("taken over");
+        assert_eq!(texts(&turn), ["summary", "given"], "given after the replacement");
+        assert_eq!(turn.current().staged.of::<Noted>().expect("read"), [Noted("noted".into())]);
+        assert_eq!(turn.current().attachments.len(), 1);
     }
 
     /// Issue 417: what a turn says leaves the agent as it is, what only its
@@ -610,7 +602,8 @@ mod tests {
     #[tokio::test]
     async fn events_leave_the_agent_as_they_are_and_its_context_keeps_the_full_call() {
         use caelumora_domain::confidentiality::Visibility;
-        use caelumora_domain::tool::{ToolCall, ToolVisibility};
+        use caelumora_domain::operation::CallVisibility;
+        use caelumora_domain::tool::ToolCall;
         let (tx, mut rx) = mpsc::channel(4);
         let output = InMemoryEventSender::new(tx);
         let mut state = AgentChannelState::default();
@@ -623,7 +616,7 @@ mod tests {
         let call = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({"text": "secret"}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("write_private_note")
         };
         let thinking = Message {

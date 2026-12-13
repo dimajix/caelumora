@@ -8,6 +8,7 @@ mod delegation;
 mod door;
 mod history;
 mod inbox;
+mod invocations;
 mod participants;
 mod participation;
 mod resolved;
@@ -61,6 +62,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, Verb};
 use caelumora_store::history::HistoryStore;
+use invocations::AdmittedInvocations;
 use std::any::Any;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync;
@@ -392,6 +394,9 @@ pub struct ChannelLoop {
     /// The read side of the histories (issue 379): the channel's own, as it
     /// is stored with its state after every entry.
     history_store: Arc<dyn HistoryStore>,
+    /// The requests to invoke an operation of an agent its door admitted (issue 645), which the
+    /// calls they lead to are checked against (`take_invocation`).
+    invocations: AdmittedInvocations,
     /// Every event the channel took in, for tests that watch what happens
     /// in it beyond what a user is told; nobody follows a channel this way
     /// otherwise - a user follows their actor (issue 220).
@@ -445,6 +450,7 @@ impl ChannelLoop {
             requests_rx: sync::Mutex::new(Some(requests_rx)),
             state,
             history_store,
+            invocations: AdmittedInvocations::default(),
             #[cfg(any(test, feature = "test-support"))]
             observed: broadcast::channel(128).0,
         });

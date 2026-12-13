@@ -100,8 +100,8 @@ impl Recipients {
     }
 
     /// The persons among `named` alone, by name, participant or not: what is asked of a person or
-    /// told them alone - a question, the start of a command they asked for, an approval they are
-    /// to give - is a person's, whichever way they take in the channel.
+    /// told them alone - a question, an approval they are to give - is a person's, whichever way
+    /// they take in the channel.
     pub fn persons_among(named: impl IntoIterator<Item = ActorId>) -> Self {
         Self::only(named.into_iter().filter(|actor| matches!(actor, ActorId::User(_))).collect())
     }
@@ -241,6 +241,12 @@ impl Recorded {
         self.entry.is_of_thread().then_some(self.context.thread_id)
     }
 
+    /// Whether it carries a call `actor` invoked (`HistoryEntry::invoked_by`, issue 645), which
+    /// they are given whole.
+    fn is_invoked_by(&self, actor: ActorId) -> bool {
+        matches!(actor, ActorId::User(person) if self.entry.invoked_by() == Some(person))
+    }
+
     /// Whether its sender is one of the agents of `contexts`, whose context a reader may read
     /// (issue 630).
     fn of_context_in(&self, contexts: &BTreeSet<AgentId>) -> bool {
@@ -251,7 +257,8 @@ impl Recorded {
     /// `attended` being where the reader took part as a participant - where it was given what went
     /// to every participant (`Attendance`): the channel everything; a participant what it sent,
     /// and, if anything of it is published - or, sent by an agent whose context it may read, if
-    /// anything is with its reasoning (`HistoryEntry::published_with_reasoning`, issue 630) -, what
+    /// anything is with its reasoning (`HistoryEntry::published_with_reasoning`, issue 630); or if
+    /// it carries a call the reader invoked (`HistoryEntry::invoked_by`, issue 645) -, what
     /// went to it by name or what went to every participant of its kind while and where it was one
     /// (`Recipients::reaches`, issue 557); an outsider what was published to every participant.
     /// The one rule by which a history is read, a predicate over what a store keeps of the entry -
@@ -266,7 +273,7 @@ impl Recorded {
                 let shown = match self.of_context_in(contexts) {
                     true => self.entry.is_published_with_reasoning(),
                     false => self.entry.is_published(),
-                };
+                } || self.is_invoked_by(*actor);
                 shown && self.recipients.reaches(*actor, *takes, seq, self.thread(), attended)
             }
             Reader::Outsider => self.entry.is_published() && self.recipients.watchers,
@@ -275,8 +282,10 @@ impl Recorded {
 
     /// What `reader` may see of the entry at the position `seq`, with `attended` as `seen_by` takes
     /// it: nothing unless it sees it; then the entry as it was recorded for its sender and the
-    /// channel, with its reasoning that is the owner's for a participant that may read its
-    /// sender's context (`HistoryEntry::published_with_reasoning`, issue 630), and as everybody
+    /// channel, with the call they invoked whole for the person whose call it carries
+    /// (`HistoryEntry::published_to_invoker`, issue 645), with its reasoning that is the owner's
+    /// for a participant that may read its sender's context
+    /// (`HistoryEntry::published_with_reasoning`, issue 630), and as everybody
     /// was given it for anyone else (`HistoryEntry::published`), with what else was recorded of
     /// it - its context among it, which names its thread.
     pub fn as_seen_by(
@@ -291,6 +300,11 @@ impl Recorded {
         let entry = match reader {
             Reader::Channel => self.entry.clone(),
             Reader::Participant { actor, .. } if *actor == self.sender => self.entry.clone(),
+            Reader::Participant { actor: ActorId::User(person), .. }
+                if self.is_invoked_by(ActorId::User(*person)) =>
+            {
+                self.entry.published_to_invoker(*person)?
+            }
             Reader::Participant { contexts, .. } if self.of_context_in(contexts) => {
                 self.entry.published_with_reasoning()?
             }
@@ -443,7 +457,8 @@ mod tests {
     #[test]
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     fn a_reader_is_given_what_went_to_them_and_what_they_sent_in_full() {
-        use crate::tool::{ToolCall, ToolVisibility};
+        use crate::operation::CallVisibility;
+        use crate::tool::ToolCall;
         let context = context_in(ChannelId::new());
         // Each reader taking part all along, in the line the entries are made in.
         let all = &[Attended { thread: context.thread_id, range: EVERY_POSITION }];
@@ -454,7 +469,7 @@ mod tests {
         let hidden = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("look")
         };
         let answer = Message {
@@ -607,7 +622,8 @@ mod tests {
     #[test]
     fn a_reader_of_an_agents_context_is_given_its_reasoning_besides_what_is_published() {
         use crate::confidentiality::Visibility;
-        use crate::tool::{ToolCall, ToolVisibility};
+        use crate::operation::CallVisibility;
+        use crate::tool::ToolCall;
         let context = context_in(ChannelId::new());
         let all = &[Attended { thread: context.thread_id, range: EVERY_POSITION }];
         let agent_id = AgentId::new();
@@ -616,7 +632,7 @@ mod tests {
         let hidden = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("recall")
         };
         let thinking = |content: Option<&str>| {
@@ -841,6 +857,7 @@ mod tests {
             (approver, decided(ApprovalStatus::Approved)),
             (approver, decided(ApprovalStatus::Denied)),
             (approver, decided(ApprovalStatus::Timeout)),
+            (approver, decided(ApprovalStatus::Unapprovable)),
         ]);
         events
     }
@@ -1000,7 +1017,7 @@ mod tests {
             .collect();
         assert_eq!(
             delivered_alone.len(),
-            14,
+            15,
             "the requests, approvals and questions: {:?}",
             delivered_alone.iter().map(|(_, event)| event.kind()).collect::<Vec<_>>()
         );

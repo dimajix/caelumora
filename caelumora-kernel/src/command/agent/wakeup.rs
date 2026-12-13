@@ -2,35 +2,38 @@
 
 use crate::command::{command_error, named_one, names, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const WAKEUP_COMMAND_NAME: &str = "agent wakeup";
 
 /// `/agent wakeup [agent]`: wakes the sleeping agents of the channel - of the thread it is issued
 /// in, where that is not the line (issue 595) -, or one of them. `/wakeup` for short.
 #[derive(Debug)]
-pub(super) struct WakeupCommand(CommandDescription);
+pub(super) struct WakeupCommand(OperationDescription);
 
 impl WakeupCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(WAKEUP_COMMAND_NAME),
-            aliases: vec![CommandName::fixed("wakeup")],
-            description: "Wakes the sleeping agents of this channel - of this thread, issued in one - or the one named.".to_string(),
-            parameters: vec![CommandParameter::optional("agent").of_kind(ParameterKind::Agent)],
-            owners_only: false,
+        Self(OperationDescription {
+            aliases: vec![OperationName::fixed("wakeup")],
+            summary: Some("Wakes the sleeping agents of this channel - of this thread, issued in one - or the one named.".to_string()),
+            parameters: Parameters::new([
+                Parameter::optional("agent").of_kind(ParameterKind::Agent)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(WAKEUP_COMMAND_NAME))
         })
     }
 }
 
-impl Command for WakeupCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for WakeupCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -41,11 +44,16 @@ impl ChannelCommand for WakeupCommand {
     /// answers.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let wanted = args.trim();
-        if wanted.is_empty() {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            agent: Option<&'a str>,
+        }
+        let Arguments { agent } = arguments(self.description(), args)?;
+        let Some(wanted) = agent else {
             // Issued in a thread, it wakes that thread; in the line, the whole channel (issue 595).
             let line = ThreadId::line(context.channel.id());
             let thread = Some(context.thread).filter(|thread| *thread != line);
@@ -61,7 +69,7 @@ impl ChannelCommand for WakeupCommand {
                 format!("Woke {}.", names(&woken))
             };
             return Ok(CommandOutput::channel(text));
-        }
+        };
 
         // Anyone taking part, as `/participant nudge` takes them; only an agent sleeps.
         let participant = named_one(

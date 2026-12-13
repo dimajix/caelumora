@@ -1,8 +1,8 @@
 //! User commands (issue 28): components contribute the commands run on the channel
-//! (`ChannelCommand`, issue 583), and a session's `CommandExecutor` finds and runs them on behalf
-//! of a user. Components of a personality contribute the commands an agent carries out itself
-//! (`caelumora_agents::command::AgentCommand`, issue 269), which its actor finds in a `CommandSet`
-//! once the channel admitted the request, and the agent runs in a turn of its own.
+//! (`ChannelCommand`, issue 583) through `CommandProvider`, and a session's `CommandExecutor` finds
+//! and runs them on behalf of a user. What a person asks of an agent is an operation of its tools,
+//! which the agent makes a call of in a turn of its own once the channel admitted the request
+//! (issues 269, 645).
 //!
 //! Commands are for people - agents act through tools. They are issued
 //! through `UserActor::execute_command`, on behalf of the user the actor
@@ -11,8 +11,8 @@
 //! does, as theirs.
 //!
 //! The built-in command components live here too, one file per command, each its type. What every
-//! command is made of - `Command`, `CommandProvider`, the `CommandSet`, the `CommandError` - is the
-//! API's (`caelumora_api::command`, issues 516, 583).
+//! command is made of - `Operation`, the `CommandSet`, the `CommandError` - is the API's
+//! (`caelumora_api::operation`, `caelumora_api::command`, issues 516, 583, 645).
 
 pub(crate) mod agent;
 pub(crate) mod channel;
@@ -32,21 +32,22 @@ use crate::session::{SessionError, SessionLoop};
 use crate::view::{ChannelView, ParticipantView, SessionView, Viewer, Views};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{
-    check_arguments, Command, CommandError, CommandProvider, CommandResult, CommandSet,
-};
+use caelumora_api::command::{read_arguments, CommandError, CommandResult, CommandSet};
 use caelumora_api::component::{ComponentImpl, ComponentResult};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::SpanId;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandVisibility};
+use caelumora_domain::command::{CommandOutput, CommandVisibility};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{named, Name};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
+use serde_json::Value;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -64,8 +65,8 @@ pub struct CommandReply {
     /// does not route an envelope back to its sender.
     pub visibility: CommandVisibility,
     /// For a command sent to agents (issue 269), the span of the requests:
-    /// their answers come later, as `CommandExecuted` or `CommandFailed`
-    /// on the issuer's stream, in this span.
+    /// what each agent does of it comes later, as its call and the call's
+    /// result (issue 645), in this span.
     pub span_id: Option<SpanId>,
 }
 
@@ -155,7 +156,7 @@ impl CommandContext<'_> {
             .map_err(|e| command_error(command, &e.into()))
     }
 
-    /// The channel the command `command` runs in, or the one of the session `args` names by its
+    /// The channel the command `command` runs in, or the one of the session `wanted` names by its
     /// whole name, as the issuer reads it: for a command whose argument names a channel, its own if
     /// none is named. A channel the issuer may not read is named as one that does not exist.
     ///
@@ -166,11 +167,11 @@ impl CommandContext<'_> {
     pub async fn channel_view_or_named(
         &self,
         command: &str,
-        args: &str,
+        wanted: Option<&str>,
     ) -> CommandResult<ChannelView> {
-        match args.trim() {
-            "" => self.channel_view(command).await,
-            wanted => self.channel_named(command, wanted).await,
+        match wanted {
+            None => self.channel_view(command).await,
+            Some(wanted) => self.channel_named(command, wanted).await,
         }
     }
 
@@ -200,13 +201,13 @@ impl CommandContext<'_> {
 }
 
 /// A user command run on the channel (issue 583) - `/help`, `/agent wakeup` -: given the channel,
-/// not an agent's turn. Its components contribute it through `CommandProvider<dyn
-/// ChannelCommand>`, and a session's `CommandExecutor` runs it.
+/// not an agent's turn. Its components contribute it through `CommandProvider`, and a session's
+/// `CommandExecutor` runs it.
 #[async_trait]
-pub trait ChannelCommand: Command {
-    /// Runs the command with `args`, the rest of the input line after its name, trimmed, which it
-    /// parses itself; a command that names no parameters is never given any, one with a required
-    /// parameter never none (`check_arguments`).
+pub trait ChannelCommand: Operation {
+    /// Runs the command with `args`, the arguments the rest of the input line after its name gives
+    /// it, read by its parameters (`read_arguments`): each by its name, one not given left out, a
+    /// required one always there; what they name the command finds itself.
     ///
     /// # Errors
     /// `CommandError::InvalidArguments` for arguments it cannot use,
@@ -214,9 +215,23 @@ pub trait ChannelCommand: Command {
     /// `CommandError::Failed` otherwise.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput>;
+}
+
+/// The facet of a component that contributes commands of the channel (issue 583), as a
+/// `ToolProvider` contributes an agent's tools.
+pub trait CommandProvider: Send + Sync + Debug {
+    /// The commands it contributes.
+    fn commands(&self) -> Vec<Arc<dyn ChannelCommand>>;
+}
+
+/// The commands a component made as it was built, which it contributes as they are.
+impl CommandProvider for Vec<Arc<dyn ChannelCommand>> {
+    fn commands(&self) -> Vec<Arc<dyn ChannelCommand>> {
+        self.clone()
+    }
 }
 
 /// Finds and runs the commands of the channel - the session's set, run in
@@ -236,20 +251,23 @@ pub struct CommandExecutor {
 impl CommandExecutor {
     /// The facets the commands of a session are built for (`Kernel::new_command_executor`):
     /// in the name of its owner, so that none is a library's (issue 516).
-    pub const COMPONENT_FACETS: &[TypeKey] =
-        &[TypeKey::of::<dyn CommandProvider<dyn ChannelCommand>>()];
+    pub const COMPONENT_FACETS: &[TypeKey] = &[TypeKey::of::<dyn CommandProvider>()];
 
-    /// An executor for the commands `providers` contribute. Building them is
-    /// up to whoever owns their configuration - for a session's commands,
-    /// `Kernel::new_command_executor`.
+    /// An executor for the commands `providers` contribute, each named by its component should
+    /// one of them not be told apart. Building them is up to whoever owns their configuration -
+    /// for a session's commands, `Kernel::new_command_executor`.
     ///
     /// # Errors
     /// As `CommandSet::new`.
     pub fn new(
         access_policy: Arc<dyn AccessPolicy>,
-        providers: Vec<ComponentImpl<dyn CommandProvider<dyn ChannelCommand>>>,
+        providers: Vec<ComponentImpl<dyn CommandProvider>>,
     ) -> ComponentResult<Self> {
-        Ok(Self { access_policy, commands: CommandSet::new(providers)? })
+        let origins = providers
+            .into_iter()
+            .map(|provider| (format!("component '{}'", provider.id), provider.commands()))
+            .collect();
+        Ok(Self { access_policy, commands: CommandSet::new(origins)? })
     }
 
     /// An executor without commands.
@@ -257,10 +275,10 @@ impl CommandExecutor {
         Self { access_policy, commands: CommandSet::empty() }
     }
 
-    /// The command of the session's that `command` collides with, whoever may see it
-    /// (`CommandSet::colliding`): an agent's command must not be hidden by one of the session.
-    pub(crate) fn colliding(&self, command: &CommandDescription) -> Option<&CommandDescription> {
-        self.commands.colliding(command)
+    /// The session's commands, whoever may see them, sorted by name: what an agent's command must
+    /// be told apart from, not to be hidden by one of them (`told_apart`, issue 37).
+    pub(crate) fn commands(&self) -> Vec<OperationDescription> {
+        self.commands.descriptions()
     }
 
     /// The commands `issuer` may see in the channel with `channel`
@@ -269,7 +287,7 @@ impl CommandExecutor {
         &self,
         issuer: &SecurityContext,
         channel: &SecurityAttributes,
-    ) -> Vec<CommandDescription> {
+    ) -> Vec<OperationDescription> {
         let mut visible = Vec::new();
         for command in self.commands.descriptions() {
             let show = ActionType::ShowCommand { command: &command, channel };
@@ -281,39 +299,64 @@ impl CommandExecutor {
     }
 
     /// The command `line` begins with - by its name or an alias - and the rest of the line, its
-    /// arguments (`CommandSet::find`), whoever may see it: running it asks that.
-    pub(crate) fn find<'a>(&self, line: &'a str) -> Option<(&dyn ChannelCommand, &'a str)> {
-        self.commands.find(line).map(|(command, args)| (command.as_ref(), args))
+    /// arguments (`CommandSet::find`), if `issuer` may see it in the channel with `channel`
+    /// attributes (`ShowCommand`): one they may not see is unknown to them, and the line is
+    /// answered as one no command begins.
+    pub(crate) async fn find<'a>(
+        &self,
+        line: &'a str,
+        issuer: &SecurityContext,
+        channel: &SecurityAttributes,
+    ) -> Option<(&dyn ChannelCommand, &'a str)> {
+        let (command, args) = self.commands.find(line)?;
+        let show = ActionType::ShowCommand { command: command.description(), channel };
+        self.access_policy.check(issuer, show).await.then_some((command.as_ref(), args))
     }
 
-    /// Runs `command`, found by `find`, with `args` for `context.issuer`: `Unknown` if the issuer
-    /// may not see it, since one they may not see is unknown to them, not refused; `Forbidden` if
-    /// they may see but not run it; `InvalidArguments` if it takes no arguments and was given some,
-    /// or requires one and was given none (`check_arguments`).
+    /// Whether `line` is the session's as `issuer` sees it in the channel with `channel`
+    /// attributes (`visible`): it begins with one of the commands they may see, by its name or an
+    /// alias, or its first word is the first of one's name - a group of them, as `/help agent`
+    /// lists it. A line begun by a command they may not see is not, so that it is answered as one
+    /// no command begins (issue 645).
+    pub(crate) async fn begins(
+        &self,
+        line: &str,
+        issuer: &SecurityContext,
+        channel: &SecurityAttributes,
+    ) -> bool {
+        let first = first_word(line);
+        self.visible(issuer, channel).await.iter().any(|command| {
+            command.strip_from(line).is_some() || first_word(command.name.as_str()) == first
+        })
+    }
+
+    /// Runs `command`, found by `find` for `context.issuer`, with the arguments `line`, the rest of
+    /// its line, gives it: `Forbidden` if the issuer may see but not run it; `InvalidArguments` if
+    /// its parameters read no arguments of `line` (`read_arguments`).
     ///
     /// # Errors
     /// As above; otherwise whatever the command reports.
     pub(crate) async fn execute(
         &self,
         command: &dyn ChannelCommand,
-        args: &str,
+        line: &str,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let description = command.description();
-        let name = || description.name.to_string();
         let issuer = context.issuer.security_context();
         let channel = context.channel.security_attributes();
-        let show = ActionType::ShowCommand { command: description, channel: &channel };
-        self.access_policy.require(&issuer, show, |_| CommandError::Unknown(name())).await?;
         self.access_policy
             .require(
                 &issuer,
                 ActionType::ExecuteCommand { command: description, channel: &channel },
-                |refused| CommandError::Forbidden { command: name(), refused },
+                |refused| CommandError::Forbidden {
+                    command: description.name.to_string(),
+                    refused,
+                },
             )
             .await?;
-        check_arguments(description, args)?;
-        command.execute(args, context).await
+        let args = read_arguments(description, line)?;
+        command.execute(&args, context).await
     }
 }
 
@@ -425,16 +468,17 @@ pub fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::channel::testing::Policy;
     use caelumora_domain::component::ComponentFailPolicy;
-    use caelumora_domain::value::command_name::CommandName;
+    use caelumora_domain::value::operation_name::OperationName;
     use caelumora_security::AllowAllPolicy;
 
     /// A command of the tests, named as it is told, which answers nothing.
     #[derive(Debug)]
-    struct Named(CommandDescription);
+    struct Named(OperationDescription);
 
-    impl Command for Named {
-        fn description(&self) -> &CommandDescription {
+    impl Operation for Named {
+        fn description(&self) -> &OperationDescription {
             &self.0
         }
     }
@@ -443,24 +487,16 @@ mod tests {
     impl ChannelCommand for Named {
         async fn execute(
             &self,
-            _args: &str,
+            _args: &Value,
             _context: &CommandContext<'_>,
         ) -> CommandResult<CommandOutput> {
             Ok(CommandOutput::private(""))
         }
     }
 
-    fn provider(
-        id: &str,
-        command: &'static str,
-    ) -> ComponentImpl<dyn CommandProvider<dyn ChannelCommand>> {
-        let named: Vec<Arc<dyn ChannelCommand>> = vec![Arc::new(Named(CommandDescription {
-            name: CommandName::fixed(command),
-            aliases: Vec::new(),
-            description: String::new(),
-            parameters: Vec::new(),
-            owners_only: false,
-        }))];
+    fn provider(id: &str, command: &'static str) -> ComponentImpl<dyn CommandProvider> {
+        let named: Vec<Arc<dyn ChannelCommand>> =
+            vec![Arc::new(Named(OperationDescription::new(OperationName::fixed(command))))];
         ComponentImpl {
             id: id.to_string(),
             fail_policy: ComponentFailPolicy::FailOpen,
@@ -496,6 +532,44 @@ mod tests {
             .map(|c| c.name.to_string())
             .collect();
         assert_eq!(names, vec!["help", "wakeup"], "sorted by name");
+    }
+
+    #[tokio::test]
+    async fn a_line_is_the_sessions_where_it_begins_with_a_command_or_a_group_its_issuer_sees() {
+        let executor = CommandExecutor::new(
+            Arc::new(AllowAllPolicy::new()),
+            vec![provider("wakeup", "agent wakeup"), provider("help", "help")],
+        )
+        .unwrap();
+        let (issuer, channel) = (SecurityContext::default(), SecurityAttributes::systems());
+        let begins = |line| executor.begins(line, &issuer, &channel);
+        for line in ["agent wakeup @hermes", "agent wakup @hermes", "agent", "help me"] {
+            assert!(begins(line).await, "{line}");
+        }
+        for line in ["mark @hermes", "agents @hermes", "wakeup"] {
+            assert!(!begins(line).await, "{line}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_line_begun_by_a_command_its_issuer_may_not_see_is_not_the_sessions() {
+        let hiding = Policy(|action| {
+            !matches!(
+                action,
+                ActionType::ShowCommand { command, .. } if command.name.as_str() == "admin secret"
+            )
+        });
+        let executor = CommandExecutor::new(
+            Arc::new(hiding),
+            vec![provider("secret", "admin secret"), provider("help", "help")],
+        )
+        .unwrap();
+        let (issuer, channel) = (SecurityContext::default(), SecurityAttributes::systems());
+        let begins = |line| executor.begins(line, &issuer, &channel);
+        assert!(begins("help me").await);
+        for line in ["admin secret @hermes", "admin anything @hermes", "xyzzy @hermes"] {
+            assert!(!begins(line).await, "{line}: as a line no command begins");
+        }
     }
 
     #[test]

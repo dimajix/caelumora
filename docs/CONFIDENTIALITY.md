@@ -337,14 +337,15 @@ something at all. That is ownership, not sensitivity, and a flag of its own (`Vi
 `channel` - published to the channel - or `owner` - never published; the agent sees it, and its
 owner in the context panel. The channel records it, and gives it to nobody else (issue 417) - but
 reasoning that is the owner's, which it gives whoever may read the agent's context, live and from
-the history (see [Reasoning](#reasoning)).
+the history (see [Reasoning](#reasoning)), and a person's call, which it gives the person who
+invoked it whole (see [Redaction](#redaction)).
 
 ### Tool calls
 
-A `ToolDescription` declares its tool's `ToolVisibility`: three flags for its calls - `call`,
-whether that the tool was called is published, `arguments`, whether what it was called with is, and
-`result`, whether what it returned is. Neither the arguments nor the result are seen by more than
-the call.
+An operation's description (`OperationDescription`) declares its `CallVisibility`: three flags for
+its calls - `call`, whether that it was called is published, `arguments`, whether what it was
+called with is, and `result`, whether what it returned is. Neither the arguments nor the result are
+seen by more than the call.
 
 | Constant | `call` | `arguments` | `result` | Meaning |
 |---|---|---|---|---|
@@ -444,13 +445,22 @@ it whole (issue 417). What anyone else is given of it is redacted by one rule
     as what the message was produced from is: whoever may read what the agent saw reads it;
 *   of a message with nothing left, nothing is given: it is recorded as gone to nobody - but where
     reasoning that is the owner's is left, recorded where the rule sends it for whoever may read
-    the agent's context (see [Reasoning](#reasoning)).
+    the agent's context (see [Reasoning](#reasoning)), and where it carries a person's call, for
+    that person.
+
+The person who invoked a call (`Invoker::Person`) is given it whole - its arguments and its
+result - though its visibility withholds it from everybody else (`Message::published_to_invoker`):
+who asked for an operation sees what it did, as the agent's model does; what its tool read is
+dropped for them too. The channel gives it them in place of the message as published
+(`Envelope::apart`), and every read of the history gives them the same, by the person the store
+keeps with the entry (`HistoryEntry::invoked_by`).
 
 The channel applies it as the event enters: the moderator decides on the published form, and that
 is what is delivered and announced. Every read of the history applies it too, for a reader who is
 not the sender (`Recorded::as_seen_by`, see [STORAGE.md](STORAGE.md#histories)): REST, the
 snapshot, `read_history` and an agent catching up are given the published form - with reasoning
-that is the owner's for a user who may read the agent's context (see [Reasoning](#reasoning)). The
+that is the owner's for a user who may read the agent's context (see [Reasoning](#reasoning)), with
+their call whole for the person who invoked it. The
 context panel (`ReadContextAgent`) shows the agent's own, full view.
 
 Approval requests are not redacted: the approvers see the arguments of a call they are asked to
@@ -518,9 +528,10 @@ writes is classified at least as everything it has seen: everything it wrote may
 all of that may, and no wider.
 
 "Private" means private from other agents and other users, not from the agent's owner: the owner
-sees private notes and memory in the context panel, which is theirs alone, the private notes in
-the private notes panel too, and both by the commands `/private-notes` and `/memory`, answered to
-them alone (see [MEMORY.md](MEMORY.md)).
+sees private notes and memory in the context panel, which is theirs alone, and the private notes in
+the private notes panel too. The operations `/private-notes` and `/memory`, a person's, show them to
+whoever invokes them alone - one who does not answer for the agent once one who does approved it
+by their own click, never by a rule (see [MEMORY.md](MEMORY.md)).
 
 ## Who applies the rules
 
@@ -538,7 +549,7 @@ the one Caelumora applies. It decides from the context, the classifications and 
     (`require_classifiable`) - validation, not a permission.
 
 An act that moves information asks its own permission of the `AccessPolicy` and the flow; in
-which order is [SECURITY.md](SECURITY.md#operations-that-check-themselves)'s - the flow of the
+which order is [SECURITY.md](SECURITY.md#acts-that-check-themselves)'s - the flow of the
 actor's own request may come first, since it tells them nothing of others. The two are orthogonal: a
 superuser who may act against both would need a hook in both, which is accepted. A policy outside
 the binary, such as Open Policy Agent, would state both.

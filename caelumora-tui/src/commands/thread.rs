@@ -4,37 +4,37 @@
 use super::TerminalCommand;
 use crate::talk::{Handled, Talk};
 use async_trait::async_trait;
-use caelumora_api::command::Command;
-use caelumora_domain::command::{CommandDescription, CommandParameter};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 /// `/thread list`: lists the threads open in the channel talked in, numbered.
 #[derive(Debug)]
-pub(super) struct ListCommand(CommandDescription);
+pub(super) struct ListCommand(OperationDescription);
 
 impl ListCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed("thread list"),
-            aliases: Vec::new(),
-            description: "Lists the threads open in this channel.".to_string(),
-            parameters: Vec::new(),
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some("Lists the threads open in this channel.".to_string()),
+            ..OperationDescription::new(OperationName::fixed("thread list"))
         })
     }
 }
 
-impl Command for ListCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for ListCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
 #[async_trait]
 impl TerminalCommand for ListCommand {
-    async fn execute(&self, _args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.list_threads().await)
+    async fn execute(&self, _args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        Ok(Handled::Printed(talk.list_threads().await))
     }
 }
 
@@ -42,62 +42,64 @@ impl TerminalCommand for ListCommand {
 /// `/thread list`, or the beginning of its id -: what it shows is printed, and what is typed goes
 /// there.
 #[derive(Debug)]
-pub(super) struct FollowCommand(CommandDescription);
+pub(super) struct FollowCommand(OperationDescription);
 
 impl FollowCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed("thread follow"),
-            aliases: Vec::new(),
-            description: "Follows a thread of this channel: by its number in /thread list, or the \
+        Self(OperationDescription {
+            summary: Some(
+                "Follows a thread of this channel: by its number in /thread list, or the \
                           beginning of its id."
-                .to_string(),
-            parameters: vec![CommandParameter::required("thread")],
-            owners_only: false,
+                    .to_string(),
+            ),
+            parameters: Parameters::new([Parameter::required("thread")]),
+            ..OperationDescription::new(OperationName::fixed("thread follow"))
         })
     }
 }
 
-impl Command for FollowCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for FollowCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
 #[async_trait]
 impl TerminalCommand for FollowCommand {
-    async fn execute(&self, args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.follow_thread(args).await)
+    async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            thread: &'a str,
+        }
+        let Arguments { thread } = arguments(self.description(), args)?;
+        Ok(Handled::Printed(talk.follow_thread(thread).await))
     }
 }
 
 /// `/thread line`: follows the line of the channel talked in again.
 #[derive(Debug)]
-pub(super) struct LineCommand(CommandDescription);
+pub(super) struct LineCommand(OperationDescription);
 
 impl LineCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed("thread line"),
-            aliases: Vec::new(),
-            description: "Follows the line of this channel again.".to_string(),
-            parameters: Vec::new(),
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some("Follows the line of this channel again.".to_string()),
+            ..OperationDescription::new(OperationName::fixed("thread line"))
         })
     }
 }
 
-impl Command for LineCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for LineCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
 #[async_trait]
 impl TerminalCommand for LineCommand {
-    async fn execute(&self, _args: &str, talk: &mut Talk) -> Handled {
-        Handled::Printed(talk.follow_line().await)
+    async fn execute(&self, _args: &Value, talk: &mut Talk) -> CommandResult<Handled> {
+        Ok(Handled::Printed(talk.follow_line().await))
     }
 }

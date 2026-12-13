@@ -9,14 +9,16 @@ use crate::channel::ChannelError;
 use crate::controller::{AgentController, LivePersonality};
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
 use crate::registration::{Origin, Registrations};
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use caelumora_api::actor::{Actor, AgentFactory, Threads};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::PersonalityKind;
+use caelumora_domain::operation::told_apart;
 use caelumora_domain::type_map::TypeKey;
 use std::fmt;
 use std::sync::Arc;
+use tracing::warn;
 
 /// A registered kind of agent.
 struct Registration {
@@ -83,9 +85,10 @@ impl AgentKinds {
     ///
     /// # Errors
     /// `ChannelError::UnknownAgentKind` for a kind the program runs no agent
-    /// of; an error if the agent's state cannot be loaded, if one of its commands has the name of
-    /// a command of the session, which would hide it (issue 37); whatever building the actor
-    /// reports.
+    /// of; an error if the agent's state cannot be loaded; whatever building the actor reports.
+    /// A command of it that a line could not tell from one of the session refuses nothing: the
+    /// session's hides it, and the channel does not offer it (`ChannelLoop::commands_held`) -
+    /// warned of here, once for the actor (`told_apart`).
     pub(crate) async fn build(
         &self,
         agent: Arc<AgentController>,
@@ -99,21 +102,18 @@ impl AgentKinds {
             }
             .into());
         };
-        let session_commands = Arc::clone(runtime.command_executor());
+        let session = runtime.command_executor().commands();
         let agent_runtime = AgentRuntime::new(runtime, agent, personality);
         let actor = (registration.factory)(Arc::new(agent_runtime)).await?;
-        for command in actor.commands() {
-            if let Some(session) = session_commands.colliding(&command) {
-                return Err(anyhow!(
-                    "command /{} of agent '{}' ({}), which a component of its personality \
-                     provides, cannot be told apart from command /{} of the session, which would \
-                     hide it",
-                    command.name,
-                    actor.name(),
-                    actor.id(),
-                    session.name
-                ));
-            }
+        for left_out in told_apart(&session, actor.commands(), |c| c).left_out {
+            warn!(
+                "Command /{} of agent '{}' ({}) cannot be told apart from command /{} of the \
+                 session, which hides it: it is not offered in the channel",
+                left_out.name,
+                actor.name(),
+                actor.id(),
+                left_out.hidden_by,
+            );
         }
         Ok(actor)
     }
@@ -123,25 +123,25 @@ impl AgentKinds {
 mod tests {
     use super::*;
     use crate::command::help::{HelpCommand, HELP_COMMAND_NAME};
-    use crate::command::{ChannelCommand, CommandExecutor};
+    use crate::command::{ChannelCommand, CommandExecutor, CommandProvider};
     use crate::kernel::ChannelRuntime;
     use crate::session::testing::test_kernel;
+    use anyhow::anyhow;
     use async_trait::async_trait;
     use caelumora_api::actor::agent_factory;
-    use caelumora_api::command::CommandProvider;
     use caelumora_api::component::ComponentImpl;
     use caelumora_api::transport::{EventReceiver, EventSender};
     use caelumora_domain::actor::Envelope;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, Personality};
     use caelumora_domain::channel::testing::bare_channel;
-    use caelumora_domain::command::CommandDescription;
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::UserId;
-    use caelumora_domain::value::command_name::CommandName;
     use caelumora_domain::value::name::{Name, ScopedName};
+    use caelumora_domain::value::operation_name::OperationName;
     use caelumora_security::AccessPolicy;
     use std::sync::Weak;
 
@@ -207,14 +207,8 @@ mod tests {
             Ok(())
         }
 
-        fn commands(&self) -> Vec<CommandDescription> {
-            vec![CommandDescription {
-                name: CommandName::fixed(HELP_COMMAND_NAME),
-                aliases: Vec::new(),
-                description: String::new(),
-                parameters: Vec::new(),
-                owners_only: false,
-            }]
+        fn commands(&self) -> Vec<OperationDescription> {
+            vec![OperationDescription::new(OperationName::fixed(HELP_COMMAND_NAME))]
         }
 
         fn stop(&self) {}
@@ -298,11 +292,12 @@ mod tests {
         assert_eq!(names(kinds.facets(PersonalityKind::External)), Some(Vec::new()));
     }
 
-    /// Issue 37: an agent's command of the name of a command of its session would be hidden by it -
-    /// its actor is refused, by the kernel, whatever its kind; where the session has no such
-    /// command, it is built.
+    /// Issues 37, 645: an agent's command of the name of a command of its session is hidden by it -
+    /// its actor is built all the same, whatever its kind: the channel does not offer that command
+    /// (`ChannelLoop::commands_held`), as its operations a person may invoke are many, and some are
+    /// named by a remote side.
     #[tokio::test]
-    async fn an_agent_whose_command_a_command_of_the_session_hides_is_refused() {
+    async fn an_agent_whose_command_a_command_of_the_session_hides_is_built() {
         let mut kinds = AgentKinds::default();
         let helping = agent_factory(|runtime| async move {
             Ok(Box::new(Helping(runtime.actor_id())) as Box<dyn Actor>)
@@ -315,15 +310,12 @@ mod tests {
                 id: "help".to_string(),
                 fail_policy: Default::default(),
                 facet: Arc::new(vec![Arc::new(HelpCommand::new()) as Arc<dyn ChannelCommand>])
-                    as Arc<dyn CommandProvider<dyn ChannelCommand>>,
+                    as Arc<dyn CommandProvider>,
             };
             CommandExecutor::new(policy, vec![help]).unwrap()
         };
 
-        let error = built_with(&kinds, make_personality("plain"), help)
-            .await
-            .expect_err("hidden by the session's /help");
-        assert!(error.to_string().contains("/help"), "{error:#}");
+        built_with(&kinds, make_personality("plain"), help).await.expect("hidden, not refused");
         built(&kinds, make_personality("plain")).await.expect("no session command hides it");
     }
 }

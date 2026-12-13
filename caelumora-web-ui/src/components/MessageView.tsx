@@ -8,7 +8,7 @@ import type {ActorId, ChannelParticipant, Message, ToolCall} from '../types';
 import {cn} from '../classNames';
 import {MarkdownMessage} from './MarkdownMessage';
 import {mentionedHandles} from '../mention';
-import {formatTimestamp, isOwn, usageGroups} from '../messages';
+import {formatTimestamp, isOwn, onWordOf, usageGroups} from '../messages';
 import {HoverCard} from './HoverCard';
 import {UsageStats} from './UsageStats';
 import {ToolCallView} from './ToolCallView';
@@ -182,6 +182,7 @@ export const MessageView: React.FC<MessageViewProps> = ({message: msg, me, parti
         <div className="mt-2 space-y-2">
           {msg.tool_calls.map((call, cidx) => (
             <ToolCallView key={cidx} call={call} result={msg.tool_results?.find(r => r.id === call.id)} messageId={msg.id} turnId={msg.turn_id} abandoned={msg.abandoned}
+              onWordOf={onWordOf(call, msg, participants)}
               onInterrupt={onInterruptCall && call.id ? () => onInterruptCall(call) : undefined} />
           ))}
         </div>

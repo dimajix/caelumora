@@ -7,10 +7,11 @@
 //! came, and one of `shell` whose result is no such state, one that failed or was refused.
 
 use super::styled::{of_channel, Look, Voice};
-use crate::screen::words::{arguments, outcome, Called};
+use crate::screen::words::{arguments, operation, outcome, Called};
 use caelumora_api::workspace::shell::{process_state, SHELL_PRESENTATION};
 use caelumora_domain::channel::ChannelId;
-use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolPresentation};
+use caelumora_domain::operation::CallPresentation;
+use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
 use ratatui::text::{Line, Span};
 
@@ -29,6 +30,8 @@ pub(super) struct ShownCall {
     sender: String,
     /// The voice its caller is drawn in.
     voice: Voice,
+    /// The person on whose word it is called, by name (issue 645).
+    on_word_of: Option<String>,
     call: ToolCall,
     /// How it ended, once it did.
     result: Option<ToolCallResult>,
@@ -53,6 +56,7 @@ impl ShownCall {
             elsewhere,
             sender,
             voice,
+            on_word_of: None,
             call,
             result: None,
             unfolded: false,
@@ -60,6 +64,13 @@ impl ShownCall {
         };
         shown.lines = shown.drawn();
         shown
+    }
+
+    /// It, called on the word of the person `on_word_of` names (issue 645), if any.
+    pub(super) fn on_word_of(mut self, on_word_of: Option<String>) -> Self {
+        self.on_word_of = on_word_of;
+        self.lines = self.drawn();
+        self
     }
 
     /// Whether `result`, of the channel `channel_id`, is how this call ended: the call waits for
@@ -130,8 +141,11 @@ impl ShownCall {
             Span::styled(marker.to_string(), Look::Secondary),
             Span::styled(self.sender.clone(), Look::Worker(self.voice)),
             Span::styled(" → ", Look::Secondary),
-            Span::styled(self.call.function_name.clone(), Look::Tool),
+            Span::styled(operation(&self.call.function_name), Look::Tool),
         ];
+        if let Some(person) = &self.on_word_of {
+            spans.push(Span::styled(format!(" on {person}'s word"), Look::Secondary));
+        }
         match Called::of(&self.call).on_one_line() {
             Called::Described(description) => spans.push(Span::raw(format!(" {description}"))),
             Called::Bare => {}
@@ -165,14 +179,14 @@ type Presenter = fn(&ToolCall, &ToolCallResult) -> Option<Vec<Line<'static>>>;
 
 /// The presentations the terminal knows beside `default`, by name, as the web UI keeps its own:
 /// each shows a call and its result where it can, and leaves it to `default` where not.
-const PRESENTATIONS: [(ToolPresentation, Presenter); 1] = [(SHELL_PRESENTATION, shell)];
+const PRESENTATIONS: [(CallPresentation, Presenter); 1] = [(SHELL_PRESENTATION, shell)];
 
 /// The line that tells how the call of `result` ended (`outcome`) - as `Look::Secondary`, as
 /// `Look::Failed` where it failed -, shown under its call or alone where its call was not shown.
 pub(super) fn ending_line(result: &ToolCallResult) -> Line<'static> {
     let (told, failed) = outcome(result);
     let look = if failed { Look::Failed } else { Look::Secondary };
-    Line::styled(format!("    ⎿ {} {told}", result.tool_name), look)
+    Line::styled(format!("    ⎿ {} {told}", operation(&result.tool_name)), look)
 }
 
 /// The presentation `default`, unfolded: what the tool of `call` says it does, its arguments and
@@ -255,7 +269,7 @@ mod tests {
         let mut shown = called(ChannelId::new(), call.clone());
         assert_eq!(
             texts(shown.lines()),
-            ["▸ helper → run_command Run in the workspace:⏎ls -la"],
+            ["▸ helper → run command Run in the workspace:⏎ls -la"],
             "its description and arguments to unfold, before it ended, as `default`"
         );
         let state = ProcessState {
@@ -267,8 +281,8 @@ mod tests {
         assert_eq!(
             texts(shown.lines()),
             [
-                "▸ helper → run_command Run in the workspace:⏎ls -la",
-                "    ⎿ run_command exit code 0, 2 lines"
+                "▸ helper → run command Run in the workspace:⏎ls -la",
+                "    ⎿ run command exit code 0, 2 lines"
             ],
             "folded"
         );
@@ -276,13 +290,13 @@ mod tests {
         assert_eq!(
             texts(shown.lines()),
             [
-                "▾ helper → run_command Run in the workspace:⏎ls -la",
+                "▾ helper → run command Run in the workspace:⏎ls -la",
                 "      Run in the workspace:",
                 "      ls -la",
                 "      … earlier output dropped",
                 "      a",
                 "      b",
-                "    ⎿ run_command exit code 0, 2 lines"
+                "    ⎿ run command exit code 0, 2 lines"
             ]
         );
         assert!(!shown.unfold(true), "unfolded already");
@@ -301,20 +315,20 @@ mod tests {
         assert_eq!(
             texts(shown.lines()),
             [
-                "▾ helper → run_command Run in the workspace:⏎ls -la",
+                "▾ helper → run command Run in the workspace:⏎ls -la",
                 "      Run in the workspace:",
                 "      ls -la",
                 "      {",
                 "        \"command\": \"ls -la\"",
                 "      }",
                 "      no shell here",
-                "    ⎿ run_command failed: no shell here"
+                "    ⎿ run command failed: no shell here"
             ]
         );
 
         let state = serde_json::to_string(&make_process_state(ProcessStatus::Running)).unwrap();
         let presented_otherwise = ToolCallResult {
-            presentation: ToolPresentation::DEFAULT,
+            presentation: CallPresentation::DEFAULT,
             ..ended(&call, ToolResultStatus::Ok, &state)
         };
         let mut shown = called(ChannelId::new(), call.clone());
@@ -322,7 +336,7 @@ mod tests {
         assert!(shown.unfold(true));
         assert_eq!(
             shown.lines().last().map(ToString::to_string).as_deref(),
-            Some(format!("    ⎿ run_command answered: {state}").as_str()),
+            Some(format!("    ⎿ run command answered: {state}").as_str()),
             "by the presentation of its result, not of its call"
         );
 

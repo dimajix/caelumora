@@ -7,6 +7,7 @@ use caelumora_api::error::AttachmentError;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
 use caelumora_api::model::ModelError;
+use caelumora_api::operation::ArgumentsError;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::{StorageError, WorkspaceError};
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
@@ -27,6 +28,14 @@ pub enum ToolError {
 
 /// What a tool, or what it uses, gives back or fails with.
 pub type ToolResult<T> = Result<T, ToolError>;
+
+/// Arguments of a call that are not what its tool reads (issue 111): the model's to correct, told
+/// as serde tells what does not fit ("missing field `text`", "invalid type: …").
+impl From<ArgumentsError> for ToolError {
+    fn from(error: ArgumentsError) -> Self {
+        ToolError::InvalidParameter(error.reason)
+    }
+}
 
 /// What a model is told when a tool of its agent could not follow an edge
 /// of the views: what cannot be reached is the model's to correct; a
@@ -148,6 +157,18 @@ impl From<StorageError> for ToolError {
 }
 
 impl ToolError {
+    /// What went wrong, without the kind of failure its message names before it: the name of an
+    /// unknown tool, else the error's own text - as what an agent did of its own accord is told
+    /// (`ActivityFailed`).
+    pub fn reason(&self) -> &str {
+        match self {
+            ToolError::UnknownTool(reason)
+            | ToolError::InvalidParameter(reason)
+            | ToolError::ExecutionFailed(reason)
+            | ToolError::PermissionDenied(reason) => reason,
+        }
+    }
+
     /// The status and the model-facing result, worded by `prompts`, for a
     /// call that failed with this error. `available` names the tools that do
     /// exist, offered when the model called one that does not. What went

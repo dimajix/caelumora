@@ -37,6 +37,10 @@ pub(crate) enum Printed {
         channel_id: ChannelId,
         /// Who calls it.
         sender: Sender,
+        /// The person on whose word it is called, by name: the call is theirs, made by its agent
+        /// (`ToolCall::invoker`, issue 645). `None` for the agent's own call, for a person's call
+        /// of their own, and for a person who takes part no longer.
+        on_word_of: Option<String>,
         /// The call.
         call: Box<ToolCall>,
     },
@@ -84,7 +88,7 @@ pub(crate) enum Printed {
     /// What a command answered: a list asked for, what the channel or an agent replied.
     Output(String),
     /// What `/help` answered: the commands the user can type, each set in backticks before what it
-    /// does, as `CommandDescription::help_line` writes it (issue 578).
+    /// does, as `OperationDescription::help_line` writes it (issue 578).
     Help(String),
     /// A line as it is: what happened in a channel, who answers there, that the user pressed
     /// Ctrl-C, what a command of the terminal could not find or do.

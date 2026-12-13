@@ -13,10 +13,10 @@ mod wakeup;
 pub use cancel::CANCEL_COMMAND_NAME;
 
 use crate::agent::AgentManager;
-use crate::command::{command_error, ChannelCommand, CommandContext};
+use crate::command::{command_error, ChannelCommand, CommandContext, CommandProvider};
 use crate::component::ComponentRegistry;
 use crate::view::{AgentView, SessionView};
-use caelumora_api::command::{CommandProvider, CommandResult};
+use caelumora_api::command::CommandResult;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::command::AGENT_GROUP_KIND;
@@ -57,12 +57,12 @@ async fn session_agents(
 pub(super) fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new(AGENT_GROUP_KIND)
-            .provides::<dyn CommandProvider<dyn ChannelCommand>>()
+            .provides::<dyn CommandProvider>()
             .uses::<AgentManager>(),
         |_descriptor, context| {
             let agents = Arc::clone(context.service::<AgentManager>()?);
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(commands(&agents)));
+            facets.insert::<dyn CommandProvider>(Arc::new(commands(&agents)));
             Ok(facets)
         },
     )

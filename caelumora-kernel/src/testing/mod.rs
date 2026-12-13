@@ -77,6 +77,8 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
 use caelumora_domain::group::Group;
+use caelumora_domain::inquiry::{Inquiry, InquiryId};
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::Query;
@@ -91,6 +93,7 @@ use caelumora_domain::template::{
     ChannelTemplate, InternalActorTemplate, ParticipantTemplate, ScopeTemplate, SessionTemplate,
     SessionTemplateId,
 };
+use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::{User, UserId, UserUpdateEvent};
 use caelumora_domain::value::name::{Name, ScopedName};
@@ -288,8 +291,7 @@ pub fn attributes_of<'a>(action: &ActionType<'a>) -> Option<&'a SecurityAttribut
     match *action {
         Entity { attributes: a, .. }
         | ReadAgentTools { agent: a, .. }
-        | ShowAgentCommand { agent: a, .. }
-        | ExecuteAgentCommand { agent: a, .. }
+        | InvokeOperation { agent: a, .. }
         | LeaveChannel(a)
         | LeaveSession(a)
         | ShowCommand { channel: a, .. }
@@ -720,7 +722,25 @@ impl World {
         agents: &[AgentId],
         waiting: &[AgentId],
     ) -> Arc<SessionLoop> {
-        let id = self.make_session_of(others, agents, waiting).await.expect("the session is made");
+        self.open_made(
+            self.make_session_of(others, agents, waiting, Some(ApprovalStrategy::Any)).await,
+        )
+        .await
+    }
+
+    /// As `shared_session`, its channel's approver deciding by `strategy` (issue 645) - `None`: a
+    /// channel without one.
+    pub async fn shared_session_deciding_by(
+        &self,
+        agents: &[AgentId],
+        strategy: Option<ApprovalStrategy>,
+    ) -> Arc<SessionLoop> {
+        self.open_made(self.make_session_of(&[self.bob], agents, &[], strategy).await).await
+    }
+
+    /// The session `make_session_of` `made`, opened by alice, who made it.
+    async fn open_made(&self, made: Result<SessionId>) -> Arc<SessionLoop> {
+        let id = made.expect("the session is made");
         self.kernel
             .open_session(&Self::as_user(self.alice), id)
             .await
@@ -733,15 +753,17 @@ impl World {
     /// # Errors
     /// What `Kernel::create_session` reports.
     pub async fn try_shared_session(&self, agents: &[AgentId]) -> Result<SessionId> {
-        self.make_session_of(&[self.bob], agents, &[]).await
+        self.make_session_of(&[self.bob], agents, &[], Some(ApprovalStrategy::Any)).await
     }
 
-    /// The session `session_of` makes, made by alice; its id.
+    /// The session `session_of` makes, its channel's approver deciding by `strategy` - `None`: a
+    /// channel without one -, made by alice; its id.
     async fn make_session_of(
         &self,
         others: &[UserId],
         agents: &[AgentId],
         waiting: &[AgentId],
+        strategy: Option<ApprovalStrategy>,
     ) -> Result<SessionId> {
         let alice = ActorId::User(self.alice);
         let users: Vec<Participant> =
@@ -764,8 +786,10 @@ impl World {
             None,
         );
         channel.participants = in_channel;
-        channel.internal_actors =
-            vec![InternalActor::Approver(Approver::new(ApprovalStrategy::Any))];
+        channel.internal_actors = strategy
+            .map(|strategy| InternalActor::Approver(Approver::new(strategy)))
+            .into_iter()
+            .collect();
         let session =
             Session { participants: in_session.clone(), channels: vec![channel.id], ..session };
         let id = session.id;
@@ -853,18 +877,48 @@ pub async fn asked_for(world: &World, line: &str) {
     .expect("asked");
 }
 
-/// What `watch` is shown next of the kind `wanted`.
-pub async fn shown(watch: &mut ChannelWatch, wanted: &str) -> ActorEvent {
+/// What `found` finds first of what `watch` is shown from now on: what a test waits for, `what`
+/// naming it where it is not shown in time.
+pub async fn shown_where<T>(
+    watch: &mut ChannelWatch,
+    what: &str,
+    mut found: impl FnMut(ActorEvent) -> Option<T>,
+) -> T {
     timeout(Duration::from_secs(5), async {
         loop {
             let envelope = watch.recv().await.expect("the channel runs");
-            if envelope.event.kind() == wanted {
-                break envelope.event;
+            if let Some(found) = found(envelope.event) {
+                break found;
             }
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("{wanted} is shown"))
+    .unwrap_or_else(|_| panic!("{what} is shown"))
+}
+
+/// What `watch` is shown next of the kind `wanted`.
+pub async fn shown(watch: &mut ChannelWatch, wanted: &str) -> ActorEvent {
+    shown_where(watch, wanted, |event| (event.kind() == wanted).then_some(event)).await
+}
+
+/// The result of the next call `watch` is shown answered that is not the model's - a person's
+/// call an agent carried out (issue 645) -, as it is published.
+pub async fn call_answered(watch: &mut ChannelWatch) -> ToolCallResult {
+    shown_where(watch, "a person's call answered", |event| {
+        let ActorEvent::CompleteMessageGenerated(message) = event else { return None };
+        message.tool_results.into_iter().find(|result| result.invoker != Invoker::Model)
+    })
+    .await
+}
+
+/// The approval `watch` is shown put up next (issue 645): what whoever answers for an agent
+/// answers to have a call run.
+pub async fn approval_put(watch: &mut ChannelWatch) -> InquiryId {
+    shown_where(watch, "an approval put up", |event| match event {
+        ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } => Some(approval.id),
+        _ => None,
+    })
+    .await
 }
 
 /// The component kinds a test builds components with that has no kernel: the kernel's own
@@ -925,7 +979,7 @@ impl GroupManager {
 /// What the tests do with sessions and projects as the entry points do (issues 593, 601, 633): each
 /// a procedure, carried out by the kernel's executor (`Kernel::procedures`), under the verb the
 /// entry points ask for and the kind it acts on - the managers themselves keep what makes and what
-/// runs, and the lifecycles -, so that an operation that comes to be carried out otherwise changes
+/// runs, and the lifecycles -, so that an act that comes to be carried out otherwise changes
 /// the tests here alone. Each fails as the tests looked into it before: a session's as the building
 /// block failed (`SessionError::untyped`), a project's in the procedure's own `ProjectError`.
 impl Kernel {

@@ -313,7 +313,7 @@ mod tests {
     use caelumora_api::model::{LanguageModelClient, ModelResult};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::approval::ApprovalStatus;
+    use caelumora_domain::approval::{ApprovalDecision, ApprovalStatus};
     use caelumora_domain::channel::testing::bare_channel;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -321,12 +321,13 @@ mod tests {
     use caelumora_domain::context::ModelProfile;
     use caelumora_domain::course::ToolStep;
     use caelumora_domain::message::{Message, MessageEvent, MessageId};
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::prompt_catalogue::PromptVariant;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_waiting_call;
-    use caelumora_domain::tool::ToolDescription;
     use caelumora_domain::type_map::TypeKey;
+    use caelumora_domain::user::UserId;
     use caelumora_domain::work::Work;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::component::ComponentRegistry;
@@ -335,6 +336,7 @@ mod tests {
     use caelumora_kernel::testing::TestKernel;
     use caelumora_security::SecurityContext;
     use caelumora_store::Persistence;
+    use chrono::Utc;
     use futures::stream;
     use futures::stream::BoxStream;
     use futures::StreamExt;
@@ -352,7 +354,7 @@ mod tests {
             &self,
             _: ActorId,
             _: &[Message],
-            _: &[ToolDescription],
+            _: &[OperationDescription],
         ) -> BoxStream<'static, ModelResult<MessageEvent>> {
             stream::empty().boxed()
         }
@@ -468,7 +470,7 @@ mod tests {
             .unwrap();
         let calculator = built.get_all::<dyn ToolProvider>().unwrap().remove(0);
         assert_eq!(
-            calculator.tools()[0].description().description,
+            calculator.tools()[0].description().told_a_model(),
             "Computes.",
             "the tool, in its model's variant"
         );
@@ -516,7 +518,10 @@ mod tests {
             let mut step = ToolStep::new(MessageId::new(), vec![make_waiting_call("asks")]);
             let approval = step.calls()[0].approval_id().expect("it waits");
             let unrun = unrun_results(actor_runtime.prompts(), work);
-            step.decide(approval, ApprovalStatus::Denied, Vec::new(), &unrun).expect("it waited");
+            let by = ActorId::User(UserId::new());
+            let denied_by =
+                ApprovalDecision { by, name: "alice".to_string(), by_rule: None, at: Utc::now() };
+            step.decide(approval, ApprovalStatus::Denied, vec![denied_by], &unrun).expect("waited");
             step.calls()[0].result().map(|result| result.content.clone()).expect("answered")
         };
         assert!(refused(&work).contains("Declined."), "a call's result, by its turn's profile");

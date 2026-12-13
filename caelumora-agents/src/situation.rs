@@ -8,7 +8,8 @@
 //!
 //! A situation holds none of the agent's state in its channel (issue 667): a tool's call reads
 //! where its work stands, never the agent's transcript. What reads that state is given it beside
-//! the situation: the `ContextProvider` the state, an activity the branch it works on (`Branch`).
+//! the situation: the `ContextProvider` the state, an activity the branch it works on, in the view
+//! of its turn (`Turn::branch`).
 //!
 //! Components that only read - a `PromptProvider`, a `ToolProvider` asked what it offers - are
 //! given a `Situation` rather than a `TurnUnderWay`, so that they serve both kinds of agent.
@@ -19,11 +20,12 @@ use caelumora_domain::actor::{ActorId, RequestReason};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::context::ModelProfile;
+use caelumora_domain::context::{KnowledgeRef, ModelProfile};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::tool::{ToolDescription, ToolSet};
+use caelumora_domain::tool::ToolSet;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::work::Work;
@@ -109,13 +111,13 @@ impl<'a> Situation<'a> {
         self.work.initiator()
     }
 
-    /// The name of the work's initiator (`initiator`), as its channel knows them: in whose name a
-    /// command gives the agent something to read (issues 22, 596). `None` where the work reaches
-    /// no channel, or the channel knows no name of them.
-    pub async fn initiator_name(&self) -> Option<String> {
+    /// The name of `actor` as the work's channel knows them: in whose name a person's call gives
+    /// the agent something to read (issue 645). `None` where the work reaches no channel, or the
+    /// channel knows no name of them.
+    pub async fn participant_name(&self, actor: ActorId) -> Option<String> {
         let channel = self.channel().await.ok()??;
-        let initiator = channel.participant(self.initiator()).await.ok()?;
-        initiator.name().map(Name::to_string)
+        let participant = channel.participant(actor).await.ok()?;
+        participant.name().map(Name::to_string)
     }
 
     /// The classification of the agent's channel as it was when the work
@@ -134,6 +136,12 @@ impl<'a> Situation<'a> {
     /// produced from what it is given along is classified at least so (issue 667).
     pub fn label_having_seen(&self, seen: &[Classification]) -> Classification {
         self.work.label_having_seen(seen)
+    }
+
+    /// Its label as it would be once it has read what `knowledge` records
+    /// (`Work::record_knowledge`): what is not classified counts as the channel.
+    pub(crate) fn label_having_read(&self, knowledge: &[KnowledgeRef]) -> Classification {
+        self.work.label_having_read(knowledge)
     }
 
     /// The agent's session as the work reads it from its channel (issue
@@ -193,15 +201,16 @@ impl<'a> Situation<'a> {
         self.work.context.frame.time_zone
     }
 
-    /// The tool sets the work began with, as its model is offered them (issue 194). None for work
-    /// that offers no tools, e.g. an external agent's.
+    /// The tool sets the work was offered - its model, or the person whose call it carries out
+    /// (issues 194, 645). None for work that offers no tools, e.g. an external agent's.
     pub fn tool_sets(&self) -> &'a [ToolSet] {
         self.tool_sets
     }
 
-    /// The tools of the sets the work began with (`tool_sets`): what its model is offered, and
-    /// what its calls are labelled and put up for approval by (issue 137).
-    pub(crate) fn tools(&self) -> impl Iterator<Item = &'a ToolDescription> + 'a {
+    /// The tools of the sets the work was offered (`tool_sets`): what its model or the person whose
+    /// call it carries out is offered, and what its calls are labelled and put up for approval by
+    /// (issue 137).
+    pub(crate) fn tools(&self) -> impl Iterator<Item = &'a OperationDescription> + 'a {
         self.tool_sets.iter().flat_map(|set| &set.tools)
     }
 

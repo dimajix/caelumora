@@ -4,15 +4,17 @@
 
 use crate::view::AgentNotesBoard;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandProvider, CommandResult};
+use caelumora_api::command::CommandResult;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
-use caelumora_domain::value::command_name::CommandName;
-use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext};
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext, CommandProvider};
 use caelumora_kernel::component::ComponentRegistry;
+use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 const NOTES_COMMAND_NAME: &str = "channel notes";
@@ -22,26 +24,27 @@ pub const AGENT_NOTES_KIND: &str = "agent_notes";
 
 /// `/channel notes [channel]`: what is noted in a channel.
 #[derive(Debug)]
-struct NotesCommand(CommandDescription);
+struct NotesCommand(OperationDescription);
 
 impl NotesCommand {
     /// The command, as `/help` tells it.
     fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(NOTES_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Shows what the agents noted in this channel, or in the one of this session \
                           named."
                     .to_string(),
-            parameters: vec![CommandParameter::optional("channel").of_kind(ParameterKind::Channel)],
-            owners_only: false,
+            ),
+            parameters: Parameters::new([
+                Parameter::optional("channel").of_kind(ParameterKind::Channel)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(NOTES_COMMAND_NAME))
         })
     }
 }
 
-impl Command for NotesCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for NotesCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -58,10 +61,16 @@ impl ChannelCommand for NotesCommand {
     /// read; `CommandError::Failed` if the session, the channel or an agent's notes cannot be read.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let channel = context.channel_view_or_named(NOTES_COMMAND_NAME, args).await?;
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            channel: Option<&'a str>,
+        }
+        let Arguments { channel: wanted } = arguments(self.description(), args)?;
+        let channel = context.channel_view_or_named(NOTES_COMMAND_NAME, wanted).await?;
         let published =
             channel.notes().await.map_err(|e| command_error(NOTES_COMMAND_NAME, &e.into()))?;
         let mut text = String::new();
@@ -85,11 +94,11 @@ impl ChannelCommand for NotesCommand {
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
-        ComponentKind::new(AGENT_NOTES_KIND).provides::<dyn CommandProvider<dyn ChannelCommand>>(),
+        ComponentKind::new(AGENT_NOTES_KIND).provides::<dyn CommandProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
             let commands: Vec<Arc<dyn ChannelCommand>> = vec![Arc::new(NotesCommand::new())];
-            facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(commands));
+            facets.insert::<dyn CommandProvider>(Arc::new(commands));
             Ok(facets)
         },
     )

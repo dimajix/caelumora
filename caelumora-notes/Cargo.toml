@@ -20,6 +20,7 @@ kernel = [
     "dep:tokio",
     "dep:tracing",
     "dep:anyhow",
+    "dep:serde_json",
 ]
 # The components and the library: the agent side.
 library = ["api", "dep:caelumora-agents", "dep:tracing", "dep:anyhow", "dep:serde_json"]

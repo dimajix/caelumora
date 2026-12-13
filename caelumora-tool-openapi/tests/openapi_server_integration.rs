@@ -14,7 +14,7 @@ use caelumora_agents::tool::{ToolError, ToolProvider};
 use caelumora_domain::agent::Personality;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
-use caelumora_domain::tool::ToolDescription;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::testing::{asked_for, TestKernel, World};
@@ -127,9 +127,11 @@ fn every_operation(url: &str) -> Value {
     })
 }
 
-/// The names of `tools` with whether each asks for approval.
-fn asking(tools: &[ToolDescription]) -> Vec<(&str, bool)> {
-    tools.iter().map(|tool| (tool.name.as_str(), tool.requires_approval)).collect()
+/// The names a model is offered `tools` by, with whether each asks for approval: `?` after the
+/// name of one that does.
+fn asking(tools: &[OperationDescription]) -> Vec<String> {
+    let asks = |tool: &OperationDescription| if tool.requires_approval { "?" } else { "" };
+    tools.iter().map(|tool| format!("{}{}", tool.tool_name(), asks(tool))).collect()
 }
 
 /// What the tool `name` of `provider` answers to `params`.
@@ -148,13 +150,13 @@ async fn the_operations_chosen_are_read_of_the_server_when_offered_and_called() 
     assert_eq!(
         asking(&offered),
         [
-            ("tracker__get_export", false),
-            ("tracker__get_fail", false),
-            ("tracker__get_log", false),
-            ("tracker__get_timesheets", false),
-            ("tracker__get_version", false),
-            ("tracker__patch_stop_timesheet", false),
-            ("tracker__post_timesheet", true),
+            "tracker_get_export",
+            "tracker_get_fail",
+            "tracker_get_log",
+            "tracker_get_timesheets",
+            "tracker_get_version",
+            "tracker_patch_stop_timesheet",
+            "tracker_post_timesheet?",
         ],
         "as chosen; GET trusted to read, as configured, the stop by its own"
     );
@@ -167,14 +169,14 @@ async fn the_operations_chosen_are_read_of_the_server_when_offered_and_called() 
     assert_eq!(provider.description(), "Tracks the time.", "as the document says");
 
     let provider = provider.as_ref();
-    let found = answered(provider, "tracker__get_timesheets", json!({ "users": [1, 2] })).await;
+    let found = answered(provider, "tracker_get_timesheets", json!({ "users": [1, 2] })).await;
     assert_eq!(found, json!({ "query": "users%5B%5D=1&users%5B%5D=2" }), "JSON as JSON");
     let body = json!({ "body": { "project": 3 } });
-    let created = answered(provider, "tracker__post_timesheet", body).await;
+    let created = answered(provider, "tracker_post_timesheet", body).await;
     assert_eq!(created, json!({ "created": { "project": 3 } }), "the body sent as JSON");
-    let stopped = answered(provider, "tracker__patch_stop_timesheet", json!({ "id": 7 })).await;
+    let stopped = answered(provider, "tracker_patch_stop_timesheet", json!({ "id": 7 })).await;
     assert_eq!(stopped, json!({ "status": 204 }), "nothing answered, as its status");
-    let version = answered(provider, "tracker__get_version", json!({})).await;
+    let version = answered(provider, "tracker_get_version", json!({})).await;
     assert_eq!(version, json!("2.40"), "text as text");
 }
 
@@ -183,10 +185,10 @@ async fn a_failure_or_what_cannot_be_given_fails_the_call() {
     let url = start_server().await;
     let provider = provider(every_operation(&url)).await;
     offered_anywhere(provider.as_ref()).await.unwrap();
-    let failed = executed_anywhere(provider.as_ref(), "tracker__get_fail", json!({})).await;
+    let failed = executed_anywhere(provider.as_ref(), "tracker_get_fail", json!({})).await;
     let Err(ToolError::ExecutionFailed(failed)) = failed else { panic!("it failed: {failed:?}") };
     assert!(failed.contains("500") && failed.contains("the database is down"), "{failed}");
-    let export = executed_anywhere(provider.as_ref(), "tracker__get_export", json!({})).await;
+    let export = executed_anywhere(provider.as_ref(), "tracker_get_export", json!({})).await;
     let Err(ToolError::ExecutionFailed(export)) = export else { panic!("refused: {export:?}") };
     assert!(export.contains("application/pdf"), "{export}");
 }
@@ -228,11 +230,11 @@ async fn a_document_in_a_file_is_read_once_and_the_server_called() {
     }))
     .await;
     let offered = offered_anywhere(provider.as_ref()).await.unwrap();
-    assert_eq!(asking(&offered), [("tracker__get_version", false)]);
+    assert_eq!(asking(&offered), ["tracker_get_version"]);
     fs::write(file.path(), "no JSON").unwrap();
     let offered = offered_anywhere(provider.as_ref()).await.unwrap();
     assert_eq!(offered.len(), 1, "read once");
-    let version = answered(provider.as_ref(), "tracker__get_version", json!({})).await;
+    let version = answered(provider.as_ref(), "tracker_get_version", json!({})).await;
     assert_eq!(version, json!("2.40"));
 }
 
@@ -264,14 +266,14 @@ async fn an_answer_above_the_bound_is_kept_whole() {
     offered_anywhere(provider.as_ref()).await.unwrap();
     let many: Vec<u32> = (0..2000).collect();
     let users = json!({ "users": many });
-    let found = executed_anywhere(provider.as_ref(), "tracker__get_timesheets", users).await;
+    let found = executed_anywhere(provider.as_ref(), "tracker_get_timesheets", users).await;
     let found = found.unwrap();
     let [kept] = found.files.as_slice() else { panic!("one file: {:?}", found.files) };
     assert_eq!(kept.name, "tracker.json");
     assert!(found.value.get("content").is_none(), "JSON is not cut in the middle");
     assert!(found.value["next"].is_string(), "says where it is: {}", found.value);
 
-    let log = executed_anywhere(provider.as_ref(), "tracker__get_log", json!({})).await.unwrap();
+    let log = executed_anywhere(provider.as_ref(), "tracker_get_log", json!({})).await.unwrap();
     let [kept] = log.files.as_slice() else { panic!("one file: {:?}", log.files) };
     let whole = "x".repeat(LOG_BYTES);
     assert_eq!((kept.name.as_str(), kept.bytes.as_ref()), ("tracker.txt", whole.as_bytes()));

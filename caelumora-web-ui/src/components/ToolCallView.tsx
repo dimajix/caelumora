@@ -8,10 +8,10 @@
 
 import React, {useEffect, useState} from 'react';
 import {BookOpen, CheckCircle2, Download, EyeOff, Globe, ImageIcon, Package, Paperclip, File, Search, ShieldCheck, ShieldX, Square, StickyNote, FileDiff, FileDown, FileInput, FilePen, FileText, Folder, FolderOpen, TextSearch, Terminal, Wrench, XCircle} from 'lucide-react';
-import type {ApprovalDecision, ArtifactResponse, Question, ToolCall, ToolPresentation, ToolResult, ToolResultStatus, ToolVisibility} from '../types';
+import type {ApprovalDecision, ArtifactResponse, Question, ToolCall, CallPresentation, ToolResult, ToolResultStatus, CallVisibility} from '../types';
 import {api, type WorkspaceFiles} from '../api';
 import {ApiRequestError} from '../errors';
-import {processState, formatArguments, formatSize, formatTimestamp, ownerOnly, presentationOf, type ProcessState} from '../messages';
+import {processState, formatArguments, formatSize, formatTimestamp, operationOf, ownerOnly, presentationOf, type ProcessState} from '../messages';
 import {AnswersRecord, ChoiceRows, QuestionHeading} from './QuestionView';
 import {MarkdownMessage} from './MarkdownMessage';
 import {AttachmentList} from './AttachmentList';
@@ -36,7 +36,7 @@ const TOOL_STATUS_LABELS: Record<Exclude<ToolResultStatus, 'ok'>, string> = {
  * what is the owner's, or not at all; the owner sees it in full in the
  * context panel.
  */
-function visibilityLabel(labels: ToolVisibility | undefined): string | null {
+function visibilityLabel(labels: CallVisibility | undefined): string | null {
   const owners = ownerOnly(labels);
   return owners && `${owners.charAt(0).toUpperCase()}${owners.slice(1)}: owner only`;
 }
@@ -1050,7 +1050,7 @@ const WebResultsToolCallContent: React.FC<ToolCallContentProps> = ({call, result
  * The handler of each presentation; one the server knows and this client does not falls back to the
  * default.
  */
-const PRESENTATIONS: Record<ToolPresentation, React.FC<ToolCallContentProps>> = {
+const PRESENTATIONS: Record<CallPresentation, React.FC<ToolCallContentProps>> = {
   default: DefaultToolCallContent,
   shell: ShellToolCallContent,
   plan: PlanToolCallContent,
@@ -1090,11 +1090,16 @@ interface ToolCallViewProps {
   turnId?: string;
   /** Its caller was removed from the channel before it ended. */
   abandoned?: boolean;
+  /**
+   * The name of the person on whose word its agent made it (issue 645), for a call another person
+   * made, where they still take part.
+   */
+  onWordOf?: string;
   /** Interrupts the call alone while it runs, for who may (issue 276); the turn goes on. */
   onInterrupt?: () => void;
 }
 
-export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, messageId, turnId, abandoned, onInterrupt}) => {
+export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, messageId, turnId, abandoned, onWordOf, onInterrupt}) => {
   const {attachments, digestsByTurn} = useShownChannel();
   const attachedInTurn = turnId ? digestsByTurn?.get(turnId) : undefined;
   const Content = PRESENTATIONS[presentationOf(call, result)] ?? DefaultToolCallContent;
@@ -1108,7 +1113,8 @@ export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, message
       <div className="bg-gray-100 dark:bg-gray-900 px-2 py-1 flex items-center justify-between border-b border-gray-200 dark:border-gray-600">
         <div className="flex items-center gap-2 text-xs font-mono">
           <Wrench size={12} className="text-blue-500" />
-          <span>{call.function_name}</span>
+          <span>{operationOf(call.function_name)}</span>
+          {onWordOf && <span className="font-sans text-[11px] opacity-60">on {onWordOf}'s word</span>}
           {visibilityLabel(call.visibility) && (
             <span className="flex items-center gap-1 font-sans text-[11px] opacity-60" title="Who sees this call">
               <EyeOff size={11} />

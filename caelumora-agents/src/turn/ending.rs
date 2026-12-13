@@ -316,7 +316,7 @@ mod tests {
                 None,
             ),
         ];
-        turn.register_calls(MessageId::new(), states).expect("it answers");
+        turn.register_calls(MessageId::new(), states);
         let (id, ran, _) = turn.tool_step().map(ToolStep::to_run).unwrap_or_default().remove(0);
         let mut result = ToolCallResult::of(
             &ran,

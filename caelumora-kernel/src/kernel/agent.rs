@@ -10,7 +10,7 @@ use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentResult;
 use caelumora_api::error::AttachmentResult;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorId, EventId};
 use caelumora_domain::agent::{Agent, AgentChannelState, Personality};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, ChannelState, ThreadId, ThreadOrigin};
@@ -202,13 +202,17 @@ impl ActorRuntime for AgentRuntime {
 
     fn work(&self, work: &Work) -> Arc<dyn WorkRuntime> {
         let participant = self.participant.clone();
-        Arc::new(AgentWork::new(participant, work.initiator(), work.classification.clone()))
+        let answers = work.event_context.correlation_id;
+        let classification = work.classification.clone();
+        Arc::new(AgentWork::new(participant, work.initiator(), classification, answers))
     }
 
     fn own_work(&self) -> Arc<dyn WorkRuntime> {
         let participant = self.participant.clone();
         let classification = self.channel_classification();
-        Arc::new(AgentWork::new(participant, self.participant.actor, classification))
+        // Its own work answers nothing: no call of it is a person's.
+        let answers = EventId::default();
+        Arc::new(AgentWork::new(participant, self.participant.actor, classification, answers))
     }
 }
 

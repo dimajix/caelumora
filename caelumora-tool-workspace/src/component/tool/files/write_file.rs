@@ -6,14 +6,16 @@ use super::super::tool;
 use super::WRITE_FILE;
 use super::{changing_alike, digest, of_file, path, unchanged, write, writing_files};
 use async_trait::async_trait;
-use caelumora_agents::tool::{arguments, Tool, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
+use caelumora_domain::operation::{
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
+};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Accesses, ToolDescription};
-use caelumora_domain::tool::{ToolParameters, ToolPresentation};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -27,13 +29,13 @@ struct Write {
 
 /// A file written: its `path` and its `content` as text, and how many
 /// `bytes` its result says were written.
-pub(super) const FILE_WRITE_PRESENTATION: ToolPresentation = ToolPresentation::new("file_write");
+pub(super) const FILE_WRITE_PRESENTATION: CallPresentation = CallPresentation::new("file_write");
 
 /// `write_file`: writes a file of the workspace whole - only as the agent knew it, if it did
 /// (`unchanged`) -, giving what it wrote as what the agent knows of the file now.
 #[derive(Debug)]
 pub(super) struct WriteFileTool {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl WriteFileTool {
@@ -42,42 +44,45 @@ impl WriteFileTool {
     /// # Errors
     /// `PromptError` if one of its texts cannot be had.
     pub(super) fn new(prompts: &PromptTexts, requires_approval: bool) -> Result<Self, PromptError> {
-        let parameters = ToolParameters::object(
-            [("path", ToolParameters::string()), ("content", ToolParameters::string())],
-            ["path", "content"],
-        );
+        let parameters =
+            Parameters::new([Parameter::required("path"), Parameter::required("content")]);
         Ok(Self {
             description: tool(
                 prompts,
-                WRITE_FILE,
-                parameters,
-                requires_approval,
-                FILE_WRITE_PRESENTATION,
+                OperationDescription {
+                    summary: Some("Writes a file of the workspace.".to_string()),
+                    parameters,
+                    requires_approval,
+                    presentation: FILE_WRITE_PRESENTATION,
+                    ..OperationDescription::new(OperationName::of_tool_name(WRITE_FILE))
+                },
                 (),
             )?,
         })
     }
 }
 
-#[async_trait]
-impl Tool for WriteFileTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for WriteFileTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for WriteFileTool {
     /// What a call writes: the file it names (issue 667).
-    fn accesses(&self, params: &Value) -> Accesses {
-        writing_files(params, &["path"])
+    fn accesses(&self, arguments: &Value) -> Accesses {
+        writing_files(arguments, &["path"])
     }
 
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let (workspace, files) = changing(turn).await?;
-        let Write { path: at, content } = arguments(params)?;
+        let Write { path: at, content } =
+            operation::arguments(self.description(), invocation.arguments)?;
         let at = path(&at)?;
         if let Some(knew) = turn.last_known::<Workspace>(workspace.id, &at.to_string()) {
             match files.stat(&at).await {
@@ -92,13 +97,13 @@ impl Tool for WriteFileTool {
         Ok(of_file(turn, workspace, &at, Some(digest), value))
     }
 
-    fn describe(&self, params: &Value) -> ToolResult<Option<String>> {
-        let Write { path, content } = arguments(params)?;
+    fn describe(&self, arguments: &Value) -> ToolResult<Option<String>> {
+        let Write { path, content } = operation::arguments(self.description(), arguments)?;
         Ok(Some(format!("Write '{path}' in the workspace ({} bytes):\n{content}", content.len())))
     }
 
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        changing_alike(&self.description, &["path"], params)
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        changing_alike(&self.description, &["path"], arguments)
     }
 }
 
@@ -107,7 +112,7 @@ mod tests {
     use super::super::WRITE_FILE;
     use crate::component::testing::component;
     use caelumora_agents::testing::{tool_named, workspace_turn};
-    use caelumora_agents::tool::ToolError;
+    use caelumora_agents::tool::{Invocation, ToolError};
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_kernel::workspace::testing::{session_with_workspace, MAX_FILE_BYTES};
     use serde_json::json;
@@ -120,7 +125,10 @@ mod tests {
         let tool = component(json!({}));
         let too_large = "x".repeat(MAX_FILE_BYTES as usize + 1);
         let refused = tool_named(&tool, WRITE_FILE)
-            .execute(&json!({ "path": "big.txt", "content": too_large }), None, &turn.view())
+            .execute(
+                &Invocation::by_model(&json!({ "path": "big.txt", "content": too_large })),
+                &turn.view(),
+            )
             .await;
         assert!(
             matches!(

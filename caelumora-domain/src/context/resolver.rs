@@ -12,6 +12,7 @@ use crate::confidentiality::Classification;
 use crate::digest::Digest;
 use crate::kept::Kept;
 use crate::message::{Message, MessageId, MessageRole};
+use crate::operation::Invoker;
 use crate::prompt_catalogue::{context, PromptCatalogue, PromptError, PromptTexts, KERNEL};
 use crate::tool::ToolSet;
 use crate::transcript::{as_they_stand, carried_over, Transcript, TranscriptEntry};
@@ -465,33 +466,58 @@ fn framed(
     }
 }
 
-/// `message` with the calls it carries as a `user` message - a person's, heard with their results
-/// (`Message::as_heard`, issue 587) - told in its words instead, worded by `texts`
-/// (`kernel.calls_made`): a model takes calls only from itself, and results only of its own calls.
-/// Any other message as it is. The one wording of a person's calls, wherever a model reads them -
-/// in its context, and in what it reads of another channel.
+/// `message` with the calls it carries that its model did not make told in words instead - and
+/// the results of such calls, which a call turn's tool message carries apart from the call -, a
+/// model taking calls only from itself, and results only of its own calls (issues 587, 645): who
+/// invoked a call says it (`ToolCall::invoker`, `ToolCallResult::invoker`). A person's own
+/// message - a call they made themselves, heard with its result - is worded as theirs
+/// (`kernel.calls_made`); what the agent's own turn carried out on a person's word is worded as
+/// such (`kernel.calls_invoked`) and given as a system message, never as what the agent said. Any
+/// other message as it is. The one wording of such calls in a model's context, and of a person's
+/// own in what it reads of another channel, which gives no agent's call turn.
 ///
 /// # Errors
 /// `PromptError` if the text cannot be had.
 pub fn calls_in_words(texts: &PromptTexts, mut message: Message) -> Result<Message, PromptError> {
-    if message.role != MessageRole::User || message.tool_calls.is_empty() {
+    // A person's message carries their calls alone, whatever they are marked as.
+    let persons = message.role == MessageRole::User;
+    let others = |invoker: &Invoker| persons || !invoker.is_model();
+    let (theirs, own): (Vec<_>, Vec<_>) =
+        mem::take(&mut message.tool_calls).into_iter().partition(|call| others(&call.invoker));
+    let (their_results, own_results): (Vec<_>, Vec<_>) =
+        mem::take(&mut message.tool_results).into_iter().partition(|r| others(&r.invoker));
+    message.tool_calls = own;
+    message.tool_results = own_results;
+    if theirs.is_empty() && their_results.is_empty() {
         return Ok(message);
     }
-    let results = mem::take(&mut message.tool_results);
-    let calls: Vec<_> = mem::take(&mut message.tool_calls)
-        .into_iter()
+    let result_of = |id: &Option<String>| {
+        their_results.iter().find(|r| r.id.is_some() && r.id == *id).map(|r| r.content.clone())
+    };
+    let mut calls: Vec<_> = theirs
+        .iter()
         .map(|call| {
-            let result = results.iter().find(|r| r.id.is_some() && r.id == call.id);
             context! {
-                name => call.function_name,
+                name => call.function_name.clone(),
                 arguments => call.arguments.to_string(),
-                result => result.map(|r| r.content.clone()),
+                result => result_of(&call.id),
             }
         })
         .collect();
+    let apart =
+        their_results.iter().filter(|r| !theirs.iter().any(|c| c.id.is_some() && c.id == r.id));
+    calls.extend(
+        apart.map(|r| context! { name => r.tool_name.clone(), result => r.content.clone() }),
+    );
     let text = message.content.take();
-    message.content =
-        Some(texts.render(&format!("{KERNEL}.calls_made"), context! { text, calls })?);
+    let key = match message.role {
+        MessageRole::User => "calls_made",
+        _ => {
+            message.role = MessageRole::System;
+            "calls_invoked"
+        }
+    };
+    message.content = Some(texts.render(&format!("{KERNEL}.{key}"), context! { text, calls })?);
     Ok(message)
 }
 
@@ -573,10 +599,11 @@ mod tests {
     use crate::digest;
     use crate::digest::prompt;
     use crate::message::{CallMeasures, TokenUsage};
+    use crate::operation::OperationDescription;
     use crate::prompt_catalogue::testing::kernel_catalogue;
     use crate::prompt_catalogue::{PromptVariant, KERNEL_PROMPTS};
     use crate::tool::testing::{make_tool_call, make_tool_description};
-    use crate::tool::{ToolCall, ToolCallResult, ToolDescription, ToolResultStatus};
+    use crate::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use crate::transcript::GivenSource;
     use crate::turn::TurnState;
     use crate::user::UserId;
@@ -935,6 +962,73 @@ mod tests {
         );
         let ContextItem::Conversation { message } = &seen.items[0] else { panic!("a message") };
         assert!(message.tool_calls.is_empty() && message.tool_results.is_empty(), "in words alone");
+    }
+
+    /// Issue 645: what the agent's own call turn carried out on a person's word - its message
+    /// carrying the call, then the one carrying its result - is given to its model in words, as
+    /// system text, never as calls of its own.
+    #[test]
+    fn a_call_the_agent_made_on_a_persons_word_is_given_in_words() {
+        use crate::operation::Invoker;
+        let agent = ActorId::Agent(AgentId::new());
+        let invoker = Invoker::Person(UserId::new());
+        let call = ToolCall {
+            id: Some("c1".to_string()),
+            arguments: serde_json::json!({ "name": "triage" }),
+            invoker,
+            ..make_tool_call("load_skill")
+        };
+        let result = ToolCallResult::of(
+            &call,
+            ToolResultStatus::Ok,
+            "loaded".to_string(),
+            Classification::PUBLIC,
+        );
+        let mut state = AgentChannelState::default();
+        let thread = ThreadId::default();
+        let by_agent = |message: Message| Message {
+            sender_id: agent,
+            sender_name: "Helper".to_string(),
+            ..message
+        };
+        state.transcript.push(
+            thread,
+            by_agent(Message {
+                role: MessageRole::Assistant,
+                content: None,
+                tool_calls: vec![call],
+                ..text("")
+            }),
+        );
+        state.transcript.push(
+            thread,
+            by_agent(Message {
+                role: MessageRole::Tool,
+                content: None,
+                tool_results: vec![result],
+                ..text("")
+            }),
+        );
+        let reference =
+            ContextRef { transcript: state.transcript.digest(thread), frame: FrameRef::default() };
+        let seen = ContextResolver::of(&state, thread, kernel_catalogue())
+            .resolve(&reference, TurnId::new(), agent)
+            .unwrap()
+            .expect("resolved");
+        assert_eq!(
+            contents(&seen.items),
+            [
+                "On a person's word, you called `load_skill` with {\"name\":\"triage\"}.",
+                "`load_skill`, which you called on a person's word, answered:\nloaded",
+            ]
+        );
+        for item in &seen.items {
+            let ContextItem::Conversation { message } = item else { panic!("a message") };
+            assert!(message.tool_calls.is_empty() && message.tool_results.is_empty(), "in words");
+            // System text, given as a user message where the model keeps none there.
+            let said = matches!(message.role, MessageRole::Assistant | MessageRole::Tool);
+            assert!(!said, "never as the agent's own: {message:?}");
+        }
     }
 
     #[test]
@@ -1522,14 +1616,11 @@ mod tests {
 
     #[test]
     fn the_tools_offered_are_resolved_from_their_set() {
-        use crate::tool::ToolParameters;
+        use crate::operation::{Parameter, Parameters};
         let mut state = AgentChannelState::default();
-        let echo = ToolDescription {
-            description: "echoes".to_string(),
-            parameters: ToolParameters::object(
-                [("text", ToolParameters::string().described("what"))],
-                ["text"],
-            ),
+        let echo = OperationDescription {
+            instructions: Some("echoes".to_string()),
+            parameters: Parameters::new([Parameter::required("text").described("what")]),
             requires_approval: true,
             ..make_tool_description("echo")
         };

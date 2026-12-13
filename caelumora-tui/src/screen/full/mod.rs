@@ -641,10 +641,10 @@ mod tests {
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::{ChannelId, ThreadId};
-    use caelumora_domain::command::ParameterKind;
     use caelumora_domain::inquiry::testing::make_asked_approval;
     use caelumora_domain::inquiry::testing::make_asked_questions;
     use caelumora_domain::inquiry::Asked;
+    use caelumora_domain::operation::ParameterKind;
     use caelumora_domain::question::testing::make_questions;
     use caelumora_domain::question::{Choice, Question, Questions};
     use caelumora_domain::session::SessionId;
@@ -1228,6 +1228,7 @@ mod tests {
         let called = Printed::ToolCall {
             channel_id,
             sender: Sender { name: "helper".to_string(), user: false },
+            on_word_of: None,
             call: Box::new(call.clone()),
         };
         window.print(&called);

@@ -5,12 +5,14 @@ use crate::agent::AgentManager;
 use crate::command::{command_error, named_one, ChannelCommand, CommandContext};
 use crate::view::AgentView;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 const DELETE_COMMAND_NAME: &str = "agent delete";
@@ -18,28 +20,28 @@ const DELETE_COMMAND_NAME: &str = "agent delete";
 /// `/agent delete <agent>`: deletes an agent of the session.
 #[derive(Debug)]
 pub(super) struct DeleteCommand {
-    description: CommandDescription,
+    description: OperationDescription,
     agents: Arc<AgentManager>,
 }
 
 impl DeleteCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new(agents: Arc<AgentManager>) -> Self {
-        let description = CommandDescription {
-            name: CommandName::fixed(DELETE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Deletes the agent of this session named; it can be restored.".to_string(),
-            parameters: vec![
-                CommandParameter::required("agent").of_kind(ParameterKind::SessionAgent)
-            ],
-            owners_only: false,
+        let description = OperationDescription {
+            summary: Some(
+                "Deletes the agent of this session named; it can be restored.".to_string(),
+            ),
+            parameters: Parameters::new([
+                Parameter::required("agent").of_kind(ParameterKind::SessionAgent)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(DELETE_COMMAND_NAME))
         };
         Self { description, agents }
     }
 }
 
-impl Command for DeleteCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for DeleteCommand {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
 }
@@ -53,15 +55,19 @@ impl ChannelCommand for DeleteCommand {
     /// is answered.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            agent: &'a str,
+        }
+        let Arguments { agent: wanted } = arguments(self.description(), args)?;
         let agents = self.agents.as_ref();
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: DELETE_COMMAND_NAME.to_string(),
             reason,
         };
-        let wanted = args.trim();
         let (session, found) = session_agents(DELETE_COMMAND_NAME, context).await?;
         let place = "among the agents of this session";
         let agent = named_one(DELETE_COMMAND_NAME, wanted, found, AgentView::name, place)?;

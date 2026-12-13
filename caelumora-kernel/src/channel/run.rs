@@ -13,12 +13,19 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget, SentBy};
+use caelumora_domain::actor::{
+    ActorEvent, ActorId, Apart, Envelope, Rejection, RetryTarget, SentBy,
+};
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::history::{Audience, Heard, Reader, Recorded, Takes};
-use caelumora_security::{AccessQuestions, SecurityContext, Verb, READ_CONTEXT};
+use caelumora_domain::security::{Refused, SecurityAttributes};
+use caelumora_domain::store::Stored;
+use caelumora_domain::user::UserId;
+use caelumora_security::{
+    AccessQuestions, ActionType, Enforcement, SecurityContext, Verb, APPROVE, READ_CONTEXT,
+};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::{self, Arc, Weak};
@@ -593,7 +600,7 @@ impl ChannelLoop {
         }
         let decided = thread.route(&admitted).await;
         let event = admitted.into_envelope();
-        let piece = event.for_context_readers();
+        let piece = event.apart();
         let audience = match (&decided, &piece) {
             (Some((_, routing)), _) => routing.audience.clone(),
             (None, Some(_)) => Routing::default().audience,
@@ -717,10 +724,42 @@ impl ChannelLoop {
     }
 
     /// The context of `participant` acting for itself, as the channel knows it now
-    /// (`security_context_of`): what the approver asks in whether a user may approve (issue 567),
-    /// as the channel admits what they send.
-    pub(crate) fn context_of(&self, participant: ActorId) -> SecurityContext {
+    /// (`security_context_of`), as the channel admits what they send: what is asked in what they
+    /// read of the channel's participants, and whether an answer of theirs to an approval counts
+    /// (`require_approver`, issue 567).
+    fn context_of(&self, participant: ActorId) -> SecurityContext {
         self.security_context_of(participant, participant)
+    }
+
+    /// Whether `user` may approve the calls of the agent that has `agent` attributes
+    /// (`ApproveAgent`, issue 14), asked in their context as the channel admits what they send
+    /// (`security_context_of`, issue 567), on the word of `initiator` - their own where they act,
+    /// the system's where the approver asks whom to count on its own: who answers for the agent
+    /// here - a person, never an agent. What the approver counts as approvers and what a person's
+    /// invocation is taken as their agreement by (issue 645) alike.
+    pub(crate) async fn may_approve(
+        &self,
+        user: UserId,
+        agent: &SecurityAttributes,
+        initiator: ActorId,
+    ) -> bool {
+        let context = self.security_context_of(ActorId::User(user), initiator);
+        self.policies.access_policy().may::<Agent>(&context, Verb::Custom(&APPROVE), agent).await
+    }
+
+    /// That `user` may approve the calls of the agent that has `agent` attributes, as
+    /// `may_approve` asks it, for an act of theirs that refuses them otherwise - their answer to an
+    /// approval request: `Err` with `refusal` of what was refused where not
+    /// (`Enforcement::require`).
+    pub(crate) async fn require_approver<E: Send>(
+        &self,
+        user: UserId,
+        agent: &SecurityAttributes,
+        refusal: impl FnOnce(Refused) -> E + Send,
+    ) -> Result<(), E> {
+        let approving = ActionType::custom(Agent::KIND, &APPROVE, agent);
+        let context = self.context_of(ActorId::User(user));
+        self.policies.access_policy().require(&context, approving, refusal).await
     }
 
     /// Tells the sender of `event`, which the channel did not let in, why (`EventRejected`, issue
@@ -751,17 +790,18 @@ impl ChannelLoop {
     /// Delivers `event`, recorded at `position`, as `decided`: the event as published and its
     /// routing - the moderator's of what an actor sent, the rule's of what the channel says itself
     /// (`deliver_announcement`) -, `None` where nothing of it is published (`route_event_impl`).
-    /// Everybody is given the event as published, but whoever may read its sender's context, who
-    /// is given `piece`, a message with its reasoning that is the owner's
-    /// (`Envelope::for_context_readers`, issues 628, 630) - also where nothing else of it is
-    /// published: then where the rule sends it (`Routing::default`, `Envelope::recipients`), no
-    /// moderator asked, which decides on what everybody may see alone.
+    /// Everybody is given the event as published, but those given `piece` in its place
+    /// (`Envelope::apart`): the person whose call it carries, their call whole (issue 645), else
+    /// whoever may read its sender's context, a message with its reasoning that is the owner's
+    /// (issues 628, 630) - also where nothing else of it is published: then where the rule sends
+    /// it (`Routing::default`, `Envelope::recipients`), no moderator asked, which decides on what
+    /// everybody may see alone.
     async fn route_event(
         &self,
         running: &RunningActors,
         event: Envelope,
         decided: Option<(Envelope, Routing)>,
-        piece: Option<Envelope>,
+        piece: Option<Apart>,
         position: Option<Position>,
     ) {
         // Asked for by an actor - a user's actor asks with every message it
@@ -780,7 +820,10 @@ impl ChannelLoop {
         }
 
         let readers = match piece {
-            Some(piece) => {
+            Some(Apart::Invoker(invoker, piece)) => {
+                Some((piece, HashSet::from([ActorId::User(invoker)])))
+            }
+            Some(Apart::ContextReaders(piece)) => {
                 let readers = self.context_readers_of(&piece).await;
                 Some((piece, readers))
             }
@@ -812,7 +855,8 @@ impl ChannelLoop {
     }
 
     /// Delivers `event`, as published, recorded at `position`, as `routing` decided, and to each
-    /// of the `readers` of its sender's context their piece in its place (`deliveries`).
+    /// of the `readers` given a piece apart (`Envelope::apart`) their piece in its place
+    /// (`deliveries`).
     async fn route_event_impl(
         &self,
         running: &RunningActors,
@@ -907,7 +951,7 @@ impl ChannelLoop {
         let mut delivered = event.clone();
         delivered.context.position = position;
         self.stamp(&mut delivered);
-        // Whoever may read the sender's context is given its piece in place of the event.
+        // Whoever is given a piece apart (`Envelope::apart`) is given it in place of the event.
         let theirs = readers.map(|(piece, readers)| {
             (Envelope { context: delivered.context.clone(), ..piece.clone() }, readers)
         });
@@ -1027,11 +1071,14 @@ impl Behind for ChannelLoop {
             // A command asked of this agent is admitted again, with the
             // issuer's rights as they are now (issue 516): whoever lost a
             // role meanwhile has no command carried out that the role allowed.
-            if let ActorEvent::CommandRequested { agent, command, .. } = &envelope.event {
-                let issuer = self.admitted_in(&envelope);
-                if *agent == actor && self.admit_command(&issuer, actor, command).await.is_err() {
-                    debug!("Left out {}: not admitted again", envelope.describe());
-                    continue;
+            if let ActorEvent::CommandRequested { agent, command, args } = &envelope.event {
+                if *agent == actor {
+                    let issuer = self.admitted_in(&envelope);
+                    let context = &envelope.context;
+                    if self.admit_command(&issuer, context, actor, command, args).await.is_err() {
+                        debug!("Left out {}: not admitted again", envelope.describe());
+                        continue;
+                    }
                 }
             }
             if let ActorEvent::TurnFinished { messages, .. } = &mut envelope.event {
@@ -1182,7 +1229,7 @@ mod tests {
         let admitted = channel.admitted_unchecked(event, has_turns).await;
         let decided = thread.route(&admitted).await;
         let event = admitted.into_envelope();
-        let piece = event.for_context_readers();
+        let piece = event.apart();
         channel.route_event(running, event, decided, piece, None).await;
     }
 
@@ -1291,7 +1338,9 @@ mod tests {
             ActorEvent::PartialMessageGenerated(piece),
         );
         let shown = streaming.published().expect("its words for everybody");
-        let theirs = streaming.for_context_readers().expect("its reasoning for its readers");
+        let Some(Apart::ContextReaders(theirs)) = streaming.apart() else {
+            panic!("its reasoning for its readers")
+        };
         let readers = (theirs, HashSet::from([ActorId::User(alice.id)]));
 
         let readers = Some((&readers.0, &readers.1));
@@ -1521,7 +1570,7 @@ mod tests {
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::channel::Participant;
         use caelumora_domain::confidentiality::Visibility;
-        use caelumora_domain::tool::ToolVisibility;
+        use caelumora_domain::operation::CallVisibility;
         use caelumora_security::{OwnershipPolicy, Policies};
         use caelumora_store::testing::{record_users, stored_agent};
         use caelumora_store::{EntityStores, Persistence};
@@ -1537,7 +1586,7 @@ mod tests {
         let hidden = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("recall")
         };
         let thinking = Message {
@@ -1584,6 +1633,51 @@ mod tests {
                 channel.recorded_for(reader, takes, Position::START).await.unwrap();
             assert!(said_by_it(delivered).is_empty(), "nothing of it for {who}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_record_of_old_is_read_back_by_all_but_its_sender() {
+        use caelumora_domain::agent::testing::make_personality;
+        use caelumora_domain::channel::Participant;
+        use caelumora_security::{OwnershipPolicy, Policies};
+        use caelumora_store::testing::{record_users, stored_agent};
+        use caelumora_store::{EntityStores, Persistence};
+        let store = Persistence::in_memory();
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let alice = make_user("alice");
+        let mut participants = record_users(&stores, &[&alice]).await;
+        let her = ActorId::User(alice.id);
+        let agent = stored_agent(&stores, "helper", make_personality("plain"), her).await.id;
+        participants.push(Participant::Agent(agent));
+        let channel = channel_of(store, participants, Arc::new(OwnershipPolicy::new())).await;
+        let its = ActorId::Agent(agent);
+        // What an agent once told the channel of a command it carried out in its turn (issue 645):
+        // nobody sends it any more, so it is only read back from the history - by every reader of
+        // the channel but its sender, which the channel's own word would be given back.
+        let told = ActorEvent::CommandExecuted {
+            command: "compact".to_string(),
+            args: String::new(),
+            output: "done".to_string(),
+            to: None,
+            turn_id: Some(TurnId::new()),
+        };
+        assert_eq!(told.sent_by(), SentBy::Nobody);
+        let from_it =
+            Envelope::new(EventContext { sender_id: its, ..channel.event_context() }, told);
+        channel.let_in(from_it, &none_running(&channel)).await;
+
+        let told_of = |delivered: Vec<Envelope>| {
+            delivered
+                .iter()
+                .filter(|envelope| matches!(envelope.event, ActorEvent::CommandExecuted { .. }))
+                .count()
+        };
+        let (delivered, _) =
+            channel.recorded_for(her, Takes::Channel, Position::START).await.unwrap();
+        assert_eq!(told_of(delivered), 1, "she reads it back");
+        let (delivered, _) =
+            channel.recorded_for(its, Takes::Channel, Position::START).await.unwrap();
+        assert_eq!(told_of(delivered), 0, "its sender is not given it back");
     }
 
     #[tokio::test]
@@ -3537,7 +3631,7 @@ mod tests {
     #[tokio::test]
     async fn what_only_its_owner_sees_is_recorded_and_given_to_nobody_else() {
         use caelumora_domain::confidentiality::Visibility;
-        use caelumora_domain::tool::ToolVisibility;
+        use caelumora_domain::operation::CallVisibility;
         let alice = make_user("alice");
         let told = Arc::new(Told::default());
         let channel = channel_moderated_by(&[&alice], Arc::<Told>::clone(&told)).await;
@@ -3548,7 +3642,7 @@ mod tests {
         let hidden = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("look")
         };
         let thinking = Message {

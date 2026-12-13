@@ -14,9 +14,11 @@ use crate::actor::ActorId;
 use crate::agent::AgentId;
 use crate::approval::{Approval, ApprovalDecision};
 use crate::channel::{ChannelId, ThreadId};
+use crate::operation::Invoker;
 use crate::question::{Questions, Response};
 use crate::session::SessionId;
 use crate::tool::ToolCall;
+use crate::user::UserId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -61,6 +63,17 @@ impl<K> Asked<K> {
     /// it is shown beside the call.
     pub fn on_request_of(&self) -> Option<ActorId> {
         (self.initiator_id != ActorId::Agent(self.agent_id)).then_some(self.initiator_id)
+    }
+}
+
+impl Asked<Approval> {
+    /// Whether a rule of `user` may answer it (issue 645): not where a rule of a place asked for a
+    /// person's own decision (`Approval::explicit`), nor where another person invoked the call - no
+    /// rule answers what someone else chose to invoke; a person's own invocation, and the model's
+    /// calls, it may.
+    pub fn may_be_answered_by_a_rule_of(&self, user: UserId) -> bool {
+        !self.asks.explicit
+            && !matches!(self.tool_call.invoker, Invoker::Person(person) if person != user)
     }
 }
 
@@ -236,7 +249,9 @@ mod tests {
     use crate::agent::AgentId;
     use crate::approval::Approval;
     use crate::channel::ChannelId;
+    use crate::operation::Invoker;
     use crate::session::SessionId;
+    use crate::tool::ToolCall;
     use crate::user::UserId;
 
     #[test]
@@ -248,6 +263,24 @@ mod tests {
         ));
         assert!(inquiry.is_asked(ActorId::User(UserId::new())), "anyone is asked an approval");
         assert_eq!(inquiry.shown_to(), None, "an approval is shown to every user");
+    }
+
+    /// Issue 645: a person's rule answers the model's calls and their own invocations, never what
+    /// another person invoked, nor what a rule of a place asked a person to decide.
+    #[test]
+    fn a_rule_answers_no_one_elses_invocation() {
+        let (alice, bob) = (UserId::new(), UserId::new());
+        let models = make_asked_approval(SessionId::new(), ChannelId::new(), AgentId::new());
+        let invoked_by = |person| Asked {
+            tool_call: ToolCall { invoker: Invoker::Person(person), ..models.tool_call.clone() },
+            ..models.clone()
+        };
+        let explicit =
+            Asked { asks: Approval { explicit: true, suggested: None }, ..models.clone() };
+        assert!(models.may_be_answered_by_a_rule_of(alice), "the model's call");
+        assert!(invoked_by(alice).may_be_answered_by_a_rule_of(alice), "her own invocation");
+        assert!(!invoked_by(bob).may_be_answered_by_a_rule_of(alice), "his invocation");
+        assert!(!explicit.may_be_answered_by_a_rule_of(alice), "asked of a person by a place");
     }
 
     #[test]

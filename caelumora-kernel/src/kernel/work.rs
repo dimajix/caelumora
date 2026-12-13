@@ -1,6 +1,7 @@
 //! `AgentWork`: the kernel's implementation of a piece of work of an agent as the agent side is
 //! given it (`caelumora_api::runtime::WorkRuntime`, issue 644).
 
+use super::call_policy::CallPolicy;
 use super::{Kernel, ParticipantRuntime};
 use crate::view::{SessionView, Viewer, Views};
 use anyhow::anyhow;
@@ -10,18 +11,18 @@ use caelumora_api::error::AttachmentResult;
 use caelumora_api::reader::{ChannelReader, SessionReader, ViewError, ViewResult};
 use caelumora_api::runtime::{CallPermit, WorkRuntime};
 use caelumora_api::staging::{CommitError, CommitResult};
-use caelumora_domain::actor::ActorId;
-use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId, RuleDecision};
+use caelumora_domain::actor::{ActorId, EventId};
+use caelumora_domain::approval::ApprovalRuleId;
 use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::tool::{ToolCall, ToolContent};
 use caelumora_domain::turn::StagedChanges;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
-use caelumora_security::{ActionType, Enforcement, SecurityContext};
-use chrono::Utc;
+use caelumora_security::SecurityContext;
 use std::sync::Arc;
 use tracing::warn;
 
@@ -39,18 +40,24 @@ pub(super) struct AgentWork {
     /// The classification it reads from: its channel's as the work began, or as it is now for the
     /// agent's own work (`ActorRuntime::own_work`).
     classification: Classification,
+    /// What decides the calls the work makes (issue 645), made once with it.
+    calls: CallPolicy,
 }
 
 impl AgentWork {
     /// The work of the agent `participant` is the runtime of, for `initiator`, reading from its
-    /// channel at `classification`.
+    /// channel at `classification`, answering the event `answers` (`EventContext::correlation_id`
+    /// of its context): a person's call it makes is theirs where it answers the request they were
+    /// admitted with (`CallPolicy`).
     pub(super) fn new(
         participant: ParticipantRuntime,
         initiator: ActorId,
         classification: Classification,
+        answers: EventId,
     ) -> Self {
         let kernel = Arc::clone(participant.kernel());
-        Self { kernel, participant, initiator, classification }
+        let calls = CallPolicy::new(participant.clone(), answers);
+        Self { kernel, participant, initiator, classification, calls }
     }
 
     /// The context the agent acts in now, for the work's initiator
@@ -98,17 +105,6 @@ impl AgentWork {
             }
         };
         self.kernel.extensions().made(face, key, session).await
-    }
-
-    /// The rule of a place that decides `call` now, if one does, with what it decides of it: the
-    /// strongest of the system's, the session's and the channel's.
-    fn place_rule(&self, call: &ToolCall) -> Option<(ApprovalRuleId, RuleDecision)> {
-        let session = self.participant.session_controller().load();
-        let channel = self.participant.channel_controller().load();
-        let system = self.kernel.approval_rules().iter();
-        let rules = system.chain(&session.approval_rules).chain(&channel.approval_rules);
-        ApprovalRule::decide(rules, call, session.id, channel.id, Utc::now())
-            .map(|(rule, decision)| (rule.id, decision))
     }
 }
 
@@ -176,24 +172,16 @@ impl WorkRuntime for AgentWork {
         Ok(self.kernel.attachment_manager().copy(context, &channel, &attachment).await?)
     }
 
-    async fn admit_tool_call(&self, call: &ToolCall) -> CallPermit {
-        let context = &self.acting();
-        let call_tool = ActionType::CallTool(call);
-        if self.kernel.access_policy().require(context, call_tool, |_| ()).await.is_err() {
-            return CallPermit::Forbidden;
-        }
-        match self.place_rule(call) {
-            Some((rule, RuleDecision::Deny)) => CallPermit::Denied(rule),
-            Some((_, RuleDecision::Ask)) => CallPermit::Ask,
-            Some((_, RuleDecision::Allow)) | None => CallPermit::Open,
-        }
+    async fn admit_tool_call(
+        &self,
+        call: &ToolCall,
+        declared: &OperationDescription,
+    ) -> CallPermit {
+        self.calls.admit(&self.acting(), call, declared).await
     }
 
     fn rule_denying(&self, call: &ToolCall) -> Option<ApprovalRuleId> {
-        match self.place_rule(call)? {
-            (rule, RuleDecision::Deny) => Some(rule),
-            (_, RuleDecision::Ask | RuleDecision::Allow) => None,
-        }
+        self.calls.rule_denying(call)
     }
 
     fn address_questions(&self, questions: Questions) -> Option<Result<Questions, QuestionError>> {

@@ -4,34 +4,35 @@ use super::session_agents;
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::command::{CommandDescription, CommandOutput};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::value::operation_name::OperationName;
+use serde_json::Value;
 
 const LIST_COMMAND_NAME: &str = "agent list";
 
 /// `/agent list`: the agents of the session.
 #[derive(Debug)]
-pub(super) struct ListCommand(CommandDescription);
+pub(super) struct ListCommand(OperationDescription);
 
 impl ListCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(LIST_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Lists the agents of this session: those taking part, and those made here."
                     .to_string(),
-            parameters: Vec::new(),
-            owners_only: false,
+            ),
+            ..OperationDescription::new(OperationName::fixed(LIST_COMMAND_NAME))
         })
     }
 }
 
-impl Command for ListCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for ListCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -43,7 +44,7 @@ impl ChannelCommand for ListCommand {
     /// another of the session or in none. Only the issuer is answered.
     async fn execute(
         &self,
-        _args: &str,
+        _args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let failed = |e: Error| command_error(LIST_COMMAND_NAME, &e);

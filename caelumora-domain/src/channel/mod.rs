@@ -21,7 +21,7 @@ pub use thread::{
 
 use crate::actor::ActorId;
 use crate::agent::AgentId;
-use crate::approval::ApprovalRule;
+use crate::approval::{ApprovalRule, ApprovalStrategy};
 use crate::component::{ComponentConfig, ComponentDescriptor};
 use crate::confidentiality::Classification;
 use crate::group::GroupId;
@@ -317,17 +317,17 @@ impl Channel {
         })
     }
 
-    /// A new channel `id`, owned by `owner`, as every channel is built - from a
-    /// template or on request (issue 09) -, read by its participants (issue
-    /// 23): every user and agent in it, whoever they are at the time - the
-    /// group of its participants (issue 304), which whoever stores the
-    /// channel stores with it (`Group::of_channel`). Held in `language`, if
-    /// any. Built empty (issue 420): its founders join by the one way in,
-    /// as anyone does, once it is stored; and it has no internal actors -
-    /// whoever builds it gives it those that are configured, and no others,
-    /// so that without an approver nothing in it is approved. Its `id` is
-    /// chosen by whoever builds it, so that a procedure can hold the channel
-    /// before it exists (`procedure::channel::Create`, issue 593).
+    /// A new channel `id`, owned by `owner`, as every channel is built - from a template or on
+    /// request (issue 09) -, read by its participants (issue 23): every user and agent in it,
+    /// whoever they are at the time - the group of its participants (issue 304), which whoever
+    /// stores the channel stores with it (`Group::of_channel`). Held in `language`, if any. Built
+    /// empty (issue 420): its founders join by the one way in, as anyone does, once it is stored;
+    /// and it has no internal actors - whoever builds it gives it those that are configured, and no
+    /// others, so that without an approver nothing in it is approved but the call of a person who
+    /// answers for the agent, agreed to by invoking it (issue 645): a call put to a person there is
+    /// denied at once (`CallPermit::Unapprovable`, issue 610). Its `id` is chosen by whoever
+    /// builds it, so that a procedure can hold the channel before it exists
+    /// (`procedure::channel::Create`, issue 593).
     pub fn build(
         id: ChannelId,
         session_id: SessionId,
@@ -370,6 +370,17 @@ impl Channel {
     pub fn is_internal(&self, actor: ActorId) -> bool {
         matches!(actor, ActorId::Delegate(_))
             || self.internal_actors.iter().any(|internal| internal.actor_id() == actor)
+    }
+
+    /// How the channel's approver decides by the answers of those who may approve (issue 13),
+    /// `None` where the channel has none.
+    pub fn approval_strategy(&self) -> Option<ApprovalStrategy> {
+        self.internal_actors
+            .iter()
+            .map(|internal| match internal {
+                InternalActor::Approver(approver) => approver.strategy,
+            })
+            .next()
     }
 
     /// Takes `participant` in, unless it is listed already, as `Session::take_in` takes one into

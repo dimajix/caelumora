@@ -39,8 +39,8 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolPresentation, ToolVisibility};
 use caelumora_domain::workspace::Workspace;
 use serde::Serialize;
 use std::sync::Arc;
@@ -60,29 +60,16 @@ pub(super) fn tools(
     Ok(tools)
 }
 
-/// The description of a tool of this component, `values` told its texts (issue 57), as the
-/// model is offered it.
+/// `tool`, a tool of this component, described for a model by its texts (issue 57), rendered with
+/// `values`, as the model is offered it (`described`).
 ///
 /// # Errors
 /// `PromptError` if one of its texts cannot be had.
 fn tool(
     prompts: &PromptTexts,
-    name: &str,
-    parameters: ToolParameters,
-    requires_approval: bool,
-    presentation: ToolPresentation,
+    tool: OperationDescription,
     values: impl Serialize,
-) -> Result<ToolDescription, PromptError> {
-    let tool = ToolDescription {
-        name: name.to_string(),
-        description: String::new(),
-        parameters,
-        requires_approval,
-        visibility: ToolVisibility::SHOWN,
-        classification: None,
-        presentation,
-        accesses: Default::default(),
-    };
+) -> Result<OperationDescription, PromptError> {
     described(prompts, NAMESPACE, WORKSPACE_KIND, tool, values)
 }
 
@@ -198,6 +185,7 @@ mod tests {
     use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing as agent_testing;
     use caelumora_agents::testing::workspace_turn;
+    use caelumora_agents::tool::Invocation;
     use caelumora_api::workspace::shell::RUN_COMMAND;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::scope::Scope;
@@ -237,11 +225,10 @@ mod tests {
         let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
 
         let (read, asked) = world
-            .asked(agent_testing::tool_named(&tool, READ_FILE).execute(
-                &json!({ "path": "notes/a.md" }),
-                None,
-                &turn.view(),
-            ))
+            .asked(
+                agent_testing::tool_named(&tool, READ_FILE)
+                    .execute(&Invocation::by_model(&json!({ "path": "notes/a.md" })), &turn.view()),
+            )
             .await;
         let asked = asked.lines();
         read.expect("read");
@@ -293,8 +280,9 @@ mod tests {
             (RUN_COMMAND, json!({ "command": "touch here" })),
             (WRITE_FILE, json!({ "path": "here", "content": "x" })),
         ] {
-            let refused =
-                agent_testing::tool_named(&tool, name).execute(&params, None, &turn.view()).await;
+            let refused = agent_testing::tool_named(&tool, name)
+                .execute(&Invocation::by_model(&params), &turn.view())
+                .await;
             assert!(
                 matches!(
                     &refused,
@@ -312,7 +300,7 @@ mod tests {
             component(json!({ "requires_approval": mode }))
                 .tools()
                 .iter()
-                .map(|t| (t.description().name.clone(), t.description().requires_approval))
+                .map(|t| (t.description().tool_name(), t.description().requires_approval))
                 .collect()
         };
         let asks = |mode: Value, name: &str| {
@@ -342,7 +330,7 @@ mod tests {
         let defaults = component(json!({}));
         assert!(
             defaults.tools().iter().map(|t| t.description()).all(|t| t.requires_approval
-                || [COMMAND_OUTPUT, KILL_COMMAND, PUBLISH_FILE].contains(&t.name.as_str())),
+                || [COMMAND_OUTPUT, KILL_COMMAND, PUBLISH_FILE].contains(&t.tool_name().as_str())),
             "all that may, unless configured"
         );
     }

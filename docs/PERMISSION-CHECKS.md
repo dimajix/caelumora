@@ -1,6 +1,6 @@
 # Permission Checks
 
-This document is the map of every place where the kernel asks a permission question: which operation
+This document is the map of every place where the kernel asks a permission question: which act
 asks, in whose name, what, which concept decides it, by which of the five reasons it is asked, and
 where the same question is asked again on the way. It records what the code does at the end of issue
 [304](../issues/304-review-of-the-permission-concept.md) (2026-10-11), redone from the code, and
@@ -24,7 +24,7 @@ Who may do what is decided by four concepts. Since issue 304 each has its own fu
 |---|---|---|---|
 | 1 | **Ownership and access lists**: who may read, use, change or delete a stored thing | the `AccessPolicy`, from `SecurityAttributes` (`owner_id`, `acl` naming actors, roles and groups) and the context's principal - and its caller, for what a participant may do as itself (issue 642); the `Admission` the policy gives for a verb (issue 332) | `Get*`, `Create*`, `Update*`, `Delete*`, `Write*`, `Join*`, `UseSkill`, `UseSecret`, `ReadDeleted`, `HearDeleted`, `Restore`, and the kernel's acts on one entity: in a conversation (`CancelChannel`, `WakeChannel`, `OpenThreadChannel`, `RetryChannel`, `AnswerChannel`), `ApproveAgent`, `ReadContextAgent`, `ReadComponentsAgent`, `StopSession`, `Reclassify*` of what is stored |
 | 2 | **Flow and clearance**: whether information may go where the act takes it, and who is cleared for it | the `ConfidentialityPolicy` (`ConfidentialityRules`), from the roles in the context, the classifications and the places | `may_publish`, `may_copy_information`, `cleared_for`, and their `require_*` forms; `require_classifiable` is validation |
-| 3 | **Rules of particular actions**: what is neither ownership nor flow | a rule written into the policy for the variant: authorship, who answers for an agent, the system alone; or nothing, the action being a hook | what someone wrote (`Authored`): `UpdateMessage`, `DeleteMessage`, `ReclassifyMessage`, `ReclassifyNote`; `ShowAgentCommand`, `ExecuteAgentCommand`, `ShowCommand`, `ExecuteCommand`, `Purge`, `LeaveChannel`, `LeaveSession`; `CallTool` |
+| 3 | **Rules of particular actions**: what is neither ownership nor flow | a rule written into the policy for the variant: authorship, who answers for an agent, the system alone; or nothing, the action being a hook | what someone wrote (`Authored`): `UpdateMessage`, `DeleteMessage`, `ReclassifyMessage`, `ReclassifyNote`; `InvokeOperation`, `ShowCommand`, `ExecuteCommand`, `Purge`, `LeaveChannel`, `LeaveSession`; `CallTool` |
 | 4 | **Reach**: whether a thing can be reached from where one stands | reading it (1) followed by the flow (2), one question (`confidentiality::may_reach`, issue 322): the store's for what is classified - `Get*` or `ReadDeleted`, then `cleared_for` (`Stored::classification`); for a channel read from a place `view::channel_reading` over a document read in S - `GetChannel`, then for a user the clearance, for an agent the copy into its place; for an artifact the store's, the views cutting the versions by their own lists (issue 316) | no action of its own; answered "not found" |
 
 ## Which concept decides each action
@@ -48,20 +48,20 @@ is of configuration (issue 641); a kind's own verb by what it requires.
 | `LeaveChannel`, `LeaveSession` | always, asked in the context of the one who leaves; that they are the caller's own is the kernel's to ask before (issues 562, 590) | 3: leaving takes nothing from anyone |
 | `ReadAgentTools` | the principal reads the agent or the channel | 1, two objects |
 | the kernel's verb of an agent granted `Read` to the principal alone: `ApproveAgent` | as `UseSecret`: whoever answers for the agent - its owner, or whom its list lets read it - by their own right | 1 |
-| `ShowAgentCommand`, `ExecuteAgentCommand` | `owners_only`: `answers_for`; else the principal reads the channel | 3, built from 1 |
-| `ShowCommand`, `ExecuteCommand` | `owners_only`: the principal owns the channel; else reads it | 3, built from 1 |
+| `InvokeOperation` | the principal or the participant who invokes it itself reads the channel (`granting_as_caller`, issues 642, 645); whether it needs the agreement of whoever answers for the agent is its call's (`CallPolicy`) | 3, built from 1 |
+| `ShowCommand`, `ExecuteCommand` | the principal or the participant who runs it itself reads the channel (`granting_as_caller`) | 3, built from 1 |
 | `Create` of every kind | the new entity's owner is the one `owner_of_new` names (issue 641): the principal where it is a person, the system for a kind of configuration it makes; none else. The manager asks it ahead to give what it makes its owner (`EntityStore::owner_of_new`), refused `PermissionDenied` where it may make none | 1 |
 | `Update`, `Delete`, `ReadDeleted`, `Restore` of every kind; a kind's own verb entitled by `Ownership` - the kernel's `ReadContextAgent`, `ReadComponentsAgent`, `StopSession`, `ReclassifyChannel` and `ReclassifyMemory` (`RECLASSIFY`, the memory plugin's as well) - | the principal owns it; whether a new classification may be given is the flow's | 1 |
 | `ReclassifyMessage`, `ReclassifyNote` (`Authored`) | its author (the caller) or the channel's owner. Whether the new classification may be given there is the flow's | 1 or 3 |
 | `UpdateMessage`, `DeleteMessage` (`Authored`) | the author is the caller | 3: authorship, not ownership |
 | `Purge` of every kind | nobody but the system (issue 125) | 3 |
 | `List` of every kind | always; the storage narrows the list by the admission of `Get` - of `ReadDeleted` for what was deleted -, the store filters each item it hands out with that verb | 1 per item |
-| `CallTool` | always: a hook for another `AccessPolicy`; a call is decided by the tools offered and the rules of its place | 3, decided elsewhere |
+| `CallTool` | always: a hook for another `AccessPolicy`; a call is decided by the tools offered and the kernel's policy of calls - the rules of its places, its invoker's agreement, its tool's own flag, an approver to ask (`CallPolicy`, issue 645) | 3, decided elsewhere |
 
 Most variants are decided by the principal; the acts in a conversation by the principal or the
 caller - an agent acts as itself in the place it takes part in (issue 642) -, and what someone
 wrote (`Authored`) by the caller - an agent is judged as itself for what it said.
-`Enforcement::require` logs a refusal with the principal either way, and hands the operation's
+`Enforcement::require` logs a refusal with the principal either way, and hands the act's
 error what was refused (`Refused`, see [SECURITY.md](SECURITY.md)). The flow is not the
 `AccessPolicy`'s at all (issue 304, reversing 138).
 
@@ -103,11 +103,11 @@ SECURITY.md); "store" is the store layer, in the context the caller passes. Ever
 of what is classified - a channel, a workspace, a skill, an artifact - is followed by `cleared_for`
 in the same context (issue 322), named in the rows where it is the reason of a refusal.
 
-The column *Again* names where a question of the operation is asked once more on the way: *(pair)*
-asked by the operation itself before it acts (R2) and again by the store as it writes (R1);
-*(store)* asked by the store after it was asked before - by the operation itself, by a reach or by
+The column *Again* names where a question of the act is asked once more on the way: *(pair)*
+asked by the act itself before it acts (R2) and again by the store as it writes (R1);
+*(store)* asked by the store after it was asked before - by the act itself, by a reach or by
 the store; anything else in words, with how often and by whom - in another context or by another act
-too. An operation that asks once more as it writes again after `Outdated` - the store's or a
+too. An act that asks once more as it writes again after `Outdated` - the store's or a
 manager's - counts once: it is one write. A procedure deferred by another enumerates again, and asks
 again what it asks as it enumerates - whether its caller reaches the session it acts within
 (`InSession`) -: counted once, as without contention.
@@ -121,7 +121,7 @@ is refused. The rows below do not repeat it.
 
 ### Sessions
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
 | Find (`SessionRegister::find`, behind opening, stopping, deleting, moving, changing a session, attaching a workspace to it, taking someone in and letting them go, a channel's and a thread's lifecycle) | running: `GetSession` (U,1) by hand; stored: store `GetSession` | R1 | by the views, if the client navigated first (R5) | `NotFound` |
 | Make from a template (`procedure::session::Create::from_template`) | store `GetSessionTemplate`; `CreateSession` (U,1), before anything is found or made (issue 312); a chosen workspace: reached - `GetWorkspace` (U,1), `cleared_for` (U,2) -, `UpdateWorkspace` (U,1), scope; its participants resolved in its order - of a user store `GetUser`; store `GetUserProfile`; of an agent its personality found by its name: store `List(personality)`, then store `GetPersonality` of the one found; the template's workspace found or made (*Find or make* of a workspace); then *Create* without its own `CreateSession`; then each agent found or made (*Find or make an agent*) and taken into the session (*Take someone in*); then the users and agents join the channels that name them as founders (`participant::take_in`: an agent's `GetPersonality` (A,1), then `require_cleared` (U,2), nothing more - issue 420); then the workspace shared; then put into the project asked for (*Put into a project*); the session taken back in S if any of it fails | R2 + R1 | `CreateSession` (pair); `GetPersonality` once more where the agent is made (*Make an agent*); a chosen workspace's `GetWorkspace`, `cleared_for` four times (reached, the controller handed out, reached again as it is shared, store), `UpdateWorkspace` three times (attach, ahead as it is shared, store); as *Make an agent*, *Take someone in* and *Put into a project*; an agent's `GetPersonality` again as it joins as a founder | `NotFound`, `PermissionDenied`, `PersonalityOutOfScope`, `OfAnotherPersonality`, `InAnotherStorage`, `WorkspaceOutOfScope`, `ClassificationRefused`, `StorageNotCleared`, `NotCleared`, `OutOfScope`, `ProjectOutOfScope`; undone in S |
@@ -147,7 +147,7 @@ is refused. The rows below do not repeat it.
 
 ### Channels
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
 | Reach a channel to act in it (`SessionLoop::channel_for`, the REST server's way) | `channel_reading`: `GetChannel` (U,1), `cleared_for` (U,2) | reach | by the views if the client navigated | `ChannelNotFound` for absent, refused and not cleared alike |
 | Create (`procedure::channel::Create`) | *Find*, the session not started where it does not run (issue 659); `require_classifiable`; store `GetUserProfile`; members of the session (structural); the component bundles named: `List` + `GetComponentBundle` (U,1, issue 321), and what the channel would not take refused (issue 337), and `UseSecret` of what a component that reaches a remote side names (U,1, issue 310); `CreateChannel` (U,1), before the others (issue 312); `require_admitted` of the founders (A `GetPersonality`, scope, U cleared with the member's roles); `CreateChannel` (U,1) asked again by its lifecycle, then its group in S, its companion (issue 639); store `CreateChannel` (U,1), the channel empty; store `GetSession` + `UpdateSession`; where the session runs, components built in C (`List` + `GetComponentBundle`, `UseSecret`); then each founder joins (`participant::take_in`, issue 420): an agent's `GetPersonality` (A,1), then cleared again (U,2), stored in S - no `UpdateChannel`; one that cannot: the channel taken back in S | R2 + R1 | `CreateChannel` (pair); `List` + `GetComponentBundle` (U, then C where the session runs); `GetPersonality` as they join; the founders' clearance twice (admitted, then as they join) | `InvalidComponents`, `PermissionDenied`, `ClassificationRefused`, `NotCleared`, `OutOfScope`, `NameTaken` |
@@ -178,7 +178,7 @@ permission first, then the flow of what it carries.
 |---|---|---|
 | any event | its sender is E's caller by construction; a sender that takes no part has no rights | - |
 | any event, first | in a thread the channel has, and one not closed (structural, issue 557) | `Invalid`, `ThreadClosed` |
-| any event, then | from a sender the event is for (`ActorEvent::sent_by`, structural, issue 658): anyone; a person; an actor with turns of its own (`SentBy::Turns`, as `Actor::turns` tells, not its id) - the steps and the end of its turn, a command it begins or fails, what it was given (`MessageGiven`), a compaction; the approver; a thread's delegate; the channel's own word from no actor | `Invalid` |
+| any event, then | from a sender the event is for (`ActorEvent::sent_by`, structural, issue 658): anyone; a person; an actor with turns of its own (`SentBy::Turns`, as `Actor::turns` tells, not its id) - the steps and the end of its turn, what it was given (`MessageGiven`), a compaction; the approver; a thread's delegate; the channel's own word from no actor; a record of old (an agent's `CommandExecuted`, `CommandFailed`, issue 645) from nobody | `Invalid` |
 | a message, a turn's messages | per part - the message, each attachment and each tool result - `require_publish` (E,2) | `ClassificationRefused` |
 | a message, a turn's messages | what a result gave (`files`, issue 512) and `shown` (issue 282) lies in the channel's key space (`AttachmentManager::lies_in`, structural) and may flow into the channel as every part | `Invalid`, `ClassificationRefused` |
 | a message said (`CompleteMessageGenerated`, `IntermediateMessageGenerated`) | in a thread whose circle is closed, from one taking part there (structural, issue 602); whoever says it, if of no turn, and whom it mentions are drawn into a thread whose circle is open as it enters (`ChannelLoop::draw_in`), asking nothing of their own: its sender may write in the channel, and whom it draws in takes part in the channel, which is all a thread asks | `ClosedCircle` |
@@ -187,7 +187,7 @@ permission first, then the flow of what it carries.
 | `MessageRevoked` | there; `DeleteMessage` (E,3); changeable | as above |
 | `MessageReclassified` | there; `ReclassifyMessage` (E,1 or 3); `require_publish` of the new classification (E,2); changeable | as above |
 | `RetryRequested` | `RetryChannel` (E,1); a message, not taken back, or a turn that can be answered again (`retryable_turn`, issue 567), of an actor with turns of its own (`Actor::turns`) taking part in the thread it is made in, the message's or the turn's (issue 602) | `MessageNotFound`, `Forbidden`, `MessageUnchangeable`, `Invalid` |
-| `CommandRequested` | from a user (structural); the agent named takes part in the thread it is sent in (issue 602) and carries the command out (structural); `ShowAgentCommand`, `ExecuteAgentCommand` (E,3) with the agent's attributes and the channel's - asked again, with the issuer's rights as they are then, when the request is read back from the history for the agent (issue 516) | `Invalid`, `Forbidden` |
+| `CommandRequested` | from a user (structural); the agent named takes part in the thread it is sent in (issue 602) and carries the command out (structural); `InvokeOperation` (E,3) with the agent's attributes and the channel's - asked again, with the issuer's rights as they are then, when the request is read back from the history for the agent (issue 516) | `Invalid` |
 | `NudgeRequested` | form only: from a user, naming someone taking part in the thread it is sent in (issue 602) | `Invalid` |
 | `MessageGiven` | from an actor with turns of its own (`SentBy::Turns`, as `Actor::turns` tells); what it was given may flow into the channel (`require_publish`, E,2) | `Invalid`, `ClassificationRefused` |
 | `GivenToRead` (issue 557) | from the delegate of a thread opened, as the thread's delegation says: into it the open brief to its recipient, back where the thread was opened what came of the open brief, of the recipient to the giver; in the delegating chain's name; to whom runs in that thread; a text, without attachments, tool calls or results (structural); the flow of the message as for a message said (E,2) | `Invalid`, `ClassificationRefused` |
@@ -205,18 +205,17 @@ message can be changed, taken back, reclassified or answered again the channel d
 
 ### Tool calls, approvals, commands, secrets
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
-| Admit a tool call (`ToolExecutor::admit`) | offered; asked of the kernel (`WorkRuntime::admit_tool_call`, issue 516): `CallTool` (T,3), the place's rules; approval | R4 | not again as it runs: offered, an agent, the place's rules (`WorkRuntime::rule_denying`) | a forbidden result |
+| Admit a tool call (`ToolExecutor::admit`) | offered (for a call not the model's, per set with a destination `may_publish` of the channel into it, T,2, as `tool_sets` asks); asked of the kernel's policy of calls (`WorkRuntime::admit_tool_call`, issues 516, 645): for a call a person invoked, first whether it answers the request of theirs the door admitted (`ChannelLoop::take_invocation`), then - where the channel's approver decides by `Any` - their agreement (`ChannelLoop::may_approve`: `ApproveAgent` in their context as the channel admits them, E,1), their own question before anything is asked of the agent on their word; then `CallTool` (T,3), the place's rules; approval, where the channel has an approver (`CallPermit::Unapprovable` without one) | R4 | not again as it runs: offered, an agent, the place's rules (`WorkRuntime::rule_denying`) | a forbidden result; `denied` where nobody could approve it |
 | A tool's result (`ToolExecutor::admitted`) | `may_publish` of the result into the turn (T,2), asked of the kernel (`WorkRuntime::may_publish`) | R4: the agent's context is a destination of its own | the channel as the result enters it (R3) | the result withheld |
 | Tool sets offered (`ToolExecutor::tool_sets`) | per set with a destination `may_publish` of the channel into it (T,2), asked of the kernel (`WorkRuntime::may_publish`) | R5 | - | the set not offered |
-| Who may approve (`ApproverActor::approvers_of`) | per user `ApproveAgent` (their context as the channel knows it, `ChannelLoop::context_of`, 1) | R5 | - | left out; nobody, denied at once |
-| An approval by click (`ApproverActor::handle_answer`) | admitted by the channel by its form (*What enters a channel*); the request held, its agent's attributes read in S, then `ApproveAgent` of the sender in the context the channel admits them in (`ChannelLoop::context_of`, 1, issue 567) | R4 | `approvers_of` for the strategy (R5) | `EventRefused` to its sender: `Invalid` for a request not held or an agent not read, `Forbidden` |
-| An approval by a person's rule (`UserActor::answer_by_rule`) | `ApproveAgent` (U,1), then as a click | R5 | three times per answer: whether the rule answers, whether the approver counts it, whom to wait for | the rule does not answer |
-| A command of the session (`CommandExecutor::execute`) | `ShowCommand`, `ExecuteCommand` with the channel (U,3) | R4 | `/agent wakeup` asks `WakeChannel` itself, `/agent cancel` `CancelChannel`, `/participant add` the lookup of `SessionView::candidates` by the whole name (the session and the channel read, `UpdateSession` asked to decide whether to tell why one cannot be taken in, and that for each found if so), then what taking in asks; `/participant list` reads the channel through its view (`GetSession`, `GetChannel`, `cleared_for`); `/participant remove` reads the channel as `/participant list` does, then asks what removing asks; `/agent list` reads the session (`GetSession`) and lists its agents (`List`, `GetAgent` each); `/agent delete` reads them so, then asks what deleting asks; `/agent usage` reads the channel as `/participant list` does, and each agent's state through its view without asking more; `/agent create` the lookup of `Views::personality_named`, then what making an agent asks; `/channel list` reads the session (`GetSession`) and each of its channels (`GetChannel`, `cleared_for`), `/channel describe` the session and the channel named so; `/channel notes` reads the channel so, and its agents' notes through its view without asking more; `/channel rename`, `summary` and `briefing` ask what changing the channel asks; `/channel create` what creating a channel asks; `/channel delete` reads the channel named as `/channel describe` does, then asks what deleting asks; `/channel join` finds the running channel by its name without reading it, then asks what joining asks; `/channel leave` asks what leaving asks, and with an agent named first reads the channel as `/participant list` does; `/workspace run` asks what the workspace in a channel asks for a change (*In a channel* of the workspaces, `WriteWorkspace`), then its call what admitting a message of the issuer asks, its result's flow (`require_publish`) included (issue 587) | `Unknown`, `Forbidden` |
-| Commands shown (`CommandExecutor::visible`, `/help`, completion) | per command `ShowCommand` (U,3) | R5 | - | left out |
-| A command of an agent asked for (`UserActor::request_command`) | whom it names: the agents' commands as the issuer sees them (`ChannelLoop::commands_of`: `ShowAgentCommand`, U,3) | R5 | at the door (*What enters a channel*) | `Unknown`, `InvalidArguments` |
-| An agent carries a command out (`AgentBody::begin_command`) | nothing: admitted at the door (issue 516) | - | - | `CommandFailed` for one it does not carry out |
+| Who may approve (`ApproverActor::approvers_of`) | per user `ApproveAgent` (their context as the channel knows it, on the system's word: the approver asks it on its own, `ChannelLoop::may_approve`, 1) | R5 | - | left out; nobody, unapprovable at once (`ApprovalStatus::Unapprovable`) |
+| An approval by click (`ApproverActor::handle_answer`) | admitted by the channel by its form (*What enters a channel*); the request held, its agent's attributes read in S, then `ApproveAgent` of the sender in the context the channel admits them in (`ChannelLoop::require_approver`, `context_of`, 1, issue 567) | R4 | `approvers_of` for the strategy (R5) | `EventRefused` to its sender: `Invalid` for a request not held or an agent not read, `Forbidden` for a sender who may not approve (and, behind the channel's rule, one who is no person) |
+| An approval by a person's rule (`UserActor::answer_by_rule`) | `ApproveAgent` in the user's context as the channel knows it (`ChannelLoop::may_approve`, 1), then as a click | R5 | three times per answer: whether the rule answers, whether the approver counts it, whom to wait for | the rule does not answer; nor does it where another person invoked the call (`Asked::may_be_answered_by_a_rule_of`) |
+| A command of the session run (`CommandExecutor::execute`) | `ExecuteCommand` with the channel (U,3) | R4 | `/agent wakeup` asks `WakeChannel` itself, `/agent cancel` `CancelChannel`, `/participant add` the lookup of `SessionView::candidates` by the whole name (the session and the channel read, `UpdateSession` asked to decide whether to tell why one cannot be taken in, and that for each found if so), then what taking in asks; `/participant list` reads the channel through its view (`GetSession`, `GetChannel`, `cleared_for`); `/participant remove` reads the channel as `/participant list` does, then asks what removing asks; `/agent list` reads the session (`GetSession`) and lists its agents (`List`, `GetAgent` each); `/agent delete` reads them so, then asks what deleting asks; `/agent usage` reads the channel as `/participant list` does, and each agent's state through its view without asking more; `/agent create` the lookup of `Views::personality_named`, then what making an agent asks; `/channel list` reads the session (`GetSession`) and each of its channels (`GetChannel`, `cleared_for`), `/channel describe` the session and the channel named so; `/channel notes` reads the channel so, and its agents' notes through its view without asking more; `/channel rename`, `summary` and `briefing` ask what changing the channel asks; `/channel create` what creating a channel asks; `/channel delete` reads the channel named as `/channel describe` does, then asks what deleting asks; `/channel join` finds the running channel by its name without reading it, then asks what joining asks; `/channel leave` asks what leaving asks, and with an agent named first reads the channel as `/participant list` does; `/workspace run` asks what the workspace in a channel asks for a change (*In a channel* of the workspaces, `WriteWorkspace`), then its call what admitting a message of the issuer asks, its result's flow (`require_publish`) included (issue 587) | `Forbidden`; `InvalidArguments` for arguments its parameters do not read |
+| Commands shown (`CommandExecutor::visible`, `/help`, completion; `find`, the command a line begins with; `begins`, whether a line no agent carries out is the session's as its issuer sees it) | per command `ShowCommand` (U,3) | R5 | - | left out; a line begun by a hidden command answered as one no command begins (`UserActor::request_command`) |
+| An operation of an agent asked for (`UserActor::request_command`) | whom it names: the agents' operations the invoker may invoke (`ChannelLoop::commands_of`: `InvokeOperation`, U,3) | R5 | at the door (*What enters a channel*) | `Unknown`, `InvalidArguments` |
 | A secret (`SecretManager::resolve`; `require_usable` of a configuration that names it, of its vault alone: U as it is written, C or A as it is built, issue 310) | `UseSecret` of its vault (1), and of each fallback asked - T at a call, of the secrets the kernel binds to the work (`WorkRuntime::secrets`, issue 516), C as a component of the kernel is built, S for a storage | R4 | - | `SecretError::PermissionDenied`; `NotSentTo` where a vault of the way may not send it to the URL's origin |
 | An extension handed out (`WorkRuntime::reader`, `writer`: a skill's, an artifact's, the workspace's, where the stores keep the work's session and channel) | `GetSession` (T,1), as the work's session is reached; what the face asks it asks as it is used | reach | at each use | none handed out (`None`) |
 
@@ -225,7 +224,7 @@ message can be changed, taken back, reclassified or answered again the channel d
 An agent's views are built per piece of work, with the agent's place, and handed to it as readers
 (`SessionReader`, issue 516); all in **T**.
 
-| Operation | Questions in order | Rule | Refusal |
+| Act | Questions in order | Rule | Refusal |
 |---|---|---|---|
 | Its own session (`WorkRuntime::session`) | `GetSession` (T,1) - by the group of the session's participants | reach | `NotFound` |
 | A channel by name or id (`SessionReader::channel`, `channel_named`; `read_history`, `read_notes`) | `channel_reading`: `GetChannel` (T,1), `copyable_information` of the channel into the place (T,2) - as a whole or entry by entry; entry by entry what it answers (`Reading`) judges each message or note by its classification, a page of the history as a filter in the store (issue 421) | reach | `ChannelNotFound`, `NoChannelNamed` alike |
@@ -242,17 +241,17 @@ An agent's views are built per piece of work, with the agent's place, and handed
 
 ### Skills
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
 | A user lists or reads skills (`Views::entities`, `entity` of `SkillView`) | store `GetSkill` (V,1), `cleared_for` (V,2) | R1 + reach (store) | - | left out; `NotFound` |
-| An agent's catalogue, `list_skills`, `load_skill`, `/skills`, `/skill`, compaction (`SkillReader::usable_skills`, `usable_skill_named`) | store `GetSkill` of what is seen from the place (T,1), `cleared_for` (T,2); `UseSkill` (T,1); `may_publish` into the place (T,2) | reach (store) | - | left out; `NoSkillNamed` |
+| An agent's catalogue, `list_skills` and `load_skill` - a person's call of them by `/skills` and `/skill` too -, compaction (`SkillReader::usable_skills`, `usable_skill_named`) | store `GetSkill` of what is seen from the place (T,1), `cleared_for` (T,2); `UseSkill` (T,1); `may_publish` into the place (T,2) | reach (store) | - | left out; `NoSkillNamed` |
 | Create (`SkillManager::create`) | `require_classifiable`; `require_cleared_for` (U or T,2); `CreateSkill` (U or T,1), then in a session's scope the holder of the scope (`Lifecycle::require_creatable`, issue 458): store `GetSession` (U or T,1); store `CreateSkill` (1); the holder again in S, afterwards - gone, the skill purged | R4 (flow) + R2 + R1 | `CreateSkill` (pair) | `ClassificationRefused`, `NotCleared`, `PermissionDenied`, `NotFound`, `NameTaken` |
 | Change, reclassify (`SkillController::set_*`, issue 677) | handed out (`SkillManager::controller`): store `GetSkill` (U or T,1), `cleared_for` (U or T,2); begun as stored, read in S; for a classification `require_classifiable`, `require_cleared_for`; store `GetSkill`, `cleared_for` + `UpdateSkill` | reach (store) + R1 (+ flow) | `GetSkill`, `cleared_for` (hand-out, store) | `NotFound`, `Invalid`, `NameTaken`, `ClassificationRefused`, `NotCleared`, `PermissionDenied` |
 | Delete, restore, purge (`SkillManager`) | store only: `GetSkill` or `ReadDeleted`, `cleared_for`, then the verb; a deletion reads first; restore: its mark read in S, then the store, then the holder of its scope in S (issue 458) - gone, marked again as it was | R1 + reach (store) | `GetSkill`, `cleared_for` (store) for a deletion | `PermissionDenied`, `NotFound` |
 
 ### Workspaces
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
 | A user lists or reaches one (`Views::entities`, `entity` of `WorkspaceView`) | store `GetWorkspace` (V,1), `cleared_for` (V,2) | R1 + reach (store) | by `reached` for a file route | left out; `NotFound` |
 | A user works in it directly (`WorkspaceController::files`, the file routes) | the controller handed out: `GetWorkspace` (U,1), `cleared_for` (U,2) (issue 659); store `GetWorkspace` (U,1), `cleared_for` (U,2), else `NotFound`; for a change `WriteWorkspace` (U,1) | reach (store), then R4 | `GetWorkspace`, `cleared_for` (hand-out, store) | `NotFound`, `ReadOnly` |
@@ -268,7 +267,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
 
 ### Projects
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
 | List, reach (`Views::entities`, `entity` of `ProjectView`) | the shared ones asked for alone (`Filter::shared_projects`, `EntityView::listed`); store `GetProject` (V,1) - its owner, its members by their group, whom its list names, the participants of a session in it | R1 + reach (store) | - | left out; `NotFound` |
 | Its sessions (`ProjectView::sessions`) | store `GetSession` (V,1) per session that lies in it (`Filter::in_project`) | R1 | - | left out |
@@ -283,7 +282,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
 
 ### Artifacts
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
 | List, reach (`Views::entities`, `entity` of `ArtifactView`, `ArtifactChannelViews::artifacts`, `ArtifactProjectViews::artifacts` of the plugin `caelumora-artifacts`) | listing: the teams the viewer belongs to, found as the groups are listed (V,1), named besides them and their roles (`Views::subjects`); store `GetArtifact` (V,1), `cleared_for` (V,2); the versions cut: per version `GetArtifact` with the version's list (V,1) | R1 + reach (store) | - | left out; `NotFound` |
 | Where a version was published (`ArtifactView::publication`) | `Views::channel_of`: the session, then `channel_reading`; gone, as a live one would be reached | reach | - | not named |
@@ -295,16 +294,16 @@ An agent's views are built per piece of work, with the agent's place, and handed
 
 ### Sub-agents
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
 | Start (`SubAgentWriter::start`, the plugin `caelumora-subagents`, issue 558) | the work's channel reached as a frontend reaches it (`SessionLoop::channel_for`): `GetChannel` (T,1), `cleared_for` (T,2); the work no deeper a sub-agent than `plugins.subagents` allows (`max_depth`, structural, issue 597), and fewer sub-agents open in its tree than allowed (`max_open`, structural); the personality found from the channel's place as the kernel finds one by name (`Views::personality_named`: `GetPersonality`, V,1), limited at least as the work's context is (`SecurityContext::covers_limit`, structural, issue 597); the agent made (`AgentManager::create`): `CreateAgent` (T,1) for the work's owner, the channel's scope (`GetChannel`, T,1), `GetPersonality` (T,1); the thread opened with it as its founder (*Open a thread*: `OpenThreadChannel`, the founder the owner's own); no more sub-agents open in the work's tree, its own counted, than allowed (`max_open`, structural); the brief delegated (*Delegate into a thread*); a step that fails rolls back what was done, in the work's name | R2 + R1 | as each building block asks | `UnknownPersonality`, `ClearedWider`, `TooDeep`, `TooMany`, `Forbidden` - what the access policy refused, without the rule -, `Failed` - the channel not reached answered as not found, as `channel_for` answers it |
-| Start by command (`/subagent`, `SubagentCommand`, issue 596) | asked for at the channel's door (`CommandRequested`): `ExecuteAgentCommand` for the agent's owners alone (`answers_for`, E,3); the personality one the component lists (structural); then *Start* in the command turn's context (T: the owner's rights, the issuer as initiator), at the message the command gives the agent; one whose text cannot be given ended again (*End*, in the same context) | R3, then as *Start* | as *Start* | `Unknown` to whoever may not issue it; `InvalidArguments` - a personality not listed, no brief, what *Start* answers that the issuer can correct -, `PermissionDenied` - `Forbidden`, what the access policy refused, without the rule, and `TooDeep` (issue 596) -, `Failed` |
+| Start by a person's call (`/subagent`, the short form of `start_subagent`, issue 645) | asked for at the channel's door (`CommandRequested`): `InvokeOperation` (E,3); then made in a call turn of the agent as the person's call (`Invoker::Person`) and admitted as every call (*Admit a tool call*): the request admitted at the door, with the arguments read of their line, their agreement where they answer for the agent, else put to whoever does; the personality one the component lists (structural); then *Start* in the call turn's context (T: the owner's rights, the person as initiator), at the message carrying the call | R3, then as *Admit a tool call* and *Start* | as *Start* | `Unknown` to whoever may not invoke it; the call's result: `InvalidParameter` - a personality not listed (a person told those a line can give), no brief, what *Start* answers that can be corrected -, `PermissionDenied` - `Forbidden`, what the access policy refused, without the rule, and `TooDeep` -, `ExecutionFailed` |
 | Ask (`ask`) | the channel reached as above; the thread's delegation given by the work's agent (structural); delegated again (*Delegate into a thread*) | R1 | - | `NoSubAgent`, `Forbidden`, `Failed` |
 | End (`end`) | the channel reached as above; the thread's delegation given by the work's agent (structural); its thread closed with the sub-agent it owns, in the work's name (*Close a thread*, issue 598: by its opener, the sub-agent let go by its owner's own act, `DeleteAgent`, T,1) | R1 | the channel reached again by the closing | `NoSubAgent`, `Forbidden`, `Failed` |
 
 ### Attachments
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
 | Upload (`AttachmentManager::create`) | the channel as it stands, handed over by whoever reached it in the caller's name (the REST server: `SessionLoop::channel_for`, reach); the caller listed among its participants (structural); `require_classifiable`; `require_publish` into the channel (U,2); `require_storable` into the storage's destination (U,2); content kept | reach + R2 | the channel's door, for the message that claims it | `NotAParticipant`, `ClassificationRefused`, `StorageNotCleared` |
 | Download (`ChannelView::attachment_content`) | the message read as the viewer sees it in the history (V, reach); the attachment one it carries - or one a tool result of it gave or showed its model, which the viewer is shown only with the result (`Message::carried`, `Message::published`) -, which a channel read entry by entry releases by its own label (`ChannelView::attachment`, `may_read_entry`); content read asking nothing (`AttachmentManager::content_of`) | reach | - | `MessageNotFound` (`NoChannelNamed` entry by entry), `AttachmentError::NotFound` |
@@ -316,7 +315,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
 
 ### Groups
 
-| Operation | Questions in order | Rule | Again | Refusal |
+| Act | Questions in order | Rule | Again | Refusal |
 |---|---|---|---|---|
 | List, reach (`Views::entities`, `entity` of `GroupView`) | the teams the viewer owns or belongs to asked for alone (`Filter::teams_of`, issue 317), store `GetGroup` (V,1) | R1 | - | left out; `NotFound` |
 | Make a team (`GroupManager::create`) | store `CreateGroup` (U,1) | R1 | - | `PermissionDenied`, `NameTaken` |
@@ -329,7 +328,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
 
 ### Views, snapshots and events
 
-| Operation | Questions | Rule | Refusal |
+| Act | Questions | Rule | Refusal |
 |---|---|---|---|
 | Sessions (`Views::sessions`, `session`) | store `GetSession`; running, `GetSession` (V,1) | R1 + reach | left out; `NotFound` |
 | A deleted session or channel (`gone_session`, `gone_channel`) | read in S; `GetSession`; a channel as a live one is reached (`SessionView::readable`, the clearance included) | reach | `Never` |
@@ -340,12 +339,13 @@ An agent's views are built per piece of work, with the agent's place, and handed
 | A participant's tools, components, context, private notes (`tool_sets`, `components`, `context`; the notes plugin's `SessionAgentNotes::private_notes_of` through `require_read_context`, its documents then read in S, each note as `Reading` admits it) | `ReadAgentTools`, `ReadComponentsAgent`, `ReadContextAgent` (V,1), the context also only of a channel read whole | R4: reading them is the views' act | `Forbidden` |
 | What was deleted (`Views::deleted`, `deleted_sessions`, `SessionView::deleted_channels`) | store `ReadDeleted` per item; flags `Restore` - false for one whose purge is begun (issue 492) -, `Purge`; for a session's channels also `UpdateSession`, once, without which none may be restored - `Purge` is asked, and none is purged alone | R1 + R5 | - |
 | Who is given an agent's reasoning that is the owner's (`ChannelLoop::context_readers_of`, issues 628, 630) | per user taking part `ReadContextAgent` (their context as the channel knows it, `ChannelLoop::context_of`, 1), at the first message of a turn of the agent that carries such reasoning, kept for the turn | R5 | given the message as published |
+| Who is given a person's call whole (`Envelope::apart`, `Recorded::as_seen_by`) | none of its own: the person the agent's message says invoked it (`Invoker::Person`) - the library's word, as the call's visibility is; the call itself was admitted of them at the door and by the policy of calls (`InvokeOperation`, `CallPolicy`) -, live and from the history | - | given the message as published |
 | Whose reasoning that is the owner's a reader of the history is given (`ChannelView::contexts_read`; for an inbox that reads on from the history `ChannelLoop::contexts_read_by`, issue 630) | per agent that takes or took part `ReadContextAgent` - the viewer's context (V,1); for an inbox, per agent that sent something of what it reads on, the user's context as the channel knows it (1) -, at every read | R5 | given the entries as published |
 | An event reaching a subscriber (`EventBus::subscribe` in someone's name; the kernel's own, as the system, are not asked) | per event, of every such subscriber at once, `may_reach_each` - `may_reach` as the store asks it, by `check_each`, which reads a group once per question - for an event about a part, once for the whole and once for the part (issue 503): the read question - `GetChannel` for a channel's events, its members' and an agent's state in it; `GetAgent`, `GetUser`, `GetUserProfile`, `GetWorkspace`, `GetSkill`, `GetGroup`, `GetArtifact` by kind; `GetSession` for a session's; `HearDeleted` instead for a deletion -, and for what is classified `cleared_for` the classification it has, or had as it is reclassified (issues 312, 322) | R5 + reach | not delivered |
 
 ### Users
 
-| Operation | Questions | Rule | Refusal |
+| Act | Questions | Rule | Refusal |
 |---|---|---|---|
 | A profile read or changed, approval rules (`UserController`) | the controller handed out to whom may read the profile: `GetUserProfile` (U,1, `ControllerManager::user_controller`, issue 659); store `GetUserProfile`, `UpdateUserProfile` (U,1); the first change `CreateUserProfile` (U,1) | R1 | `NotFound`, `PermissionDenied` |
 | A channel marked read (`UserChannelStateController::mark_read`) | the controller handed out to the user alone (structural, issue 659); store `GetChannel` (U,1), the clearance included; the message from where the user's view begins - of a thread other than the line, said in it (issue 595) -, structural; the state is the user's own, stored without a question | R1 | `NotFound` for the channel and the message alike |
@@ -357,7 +357,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
 
 ### Decided to stay
 
-- **Pairs (rule 2).** An operation that does something before it stores asks its verb, and the
+- **Pairs (rule 2).** An act that does something before it stores asks its verb, and the
   store asks again - every row whose *Again* names a pair: creating, deleting a session, a channel
   or an agent, attaching a workspace, setting members, among them. No token tells the store it was
   asked already.
@@ -374,7 +374,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
   [65](../issues/65-generic-component-state.md)).
 - **The reach is one function for offering and acting.** `channel_reading` and
   `WorkspaceController::usable_in` are built from `may` and `may_*` and answer with an option: the
-  views turn `None` into "not there", an operation into "not found". It is neither enforcing nor
+  views turn `None` into "not there", an act into "not found". It is neither enforcing nor
   offering, but the one way to reach a thing, so that both see the same.
 - **A refusal that is no error.** The `ToolExecutor` asks `require` with a refusal of `()` and
   turns it into its own outcome, a forbidden result, so that the refusal is logged as every act's
@@ -419,7 +419,7 @@ An agent's views are built per piece of work, with the agent's place, and handed
 - **The store reaches what is classified, the clearance included.** Channels, workspaces, skills
   and artifacts answer their classification (`Stored::classification`), and the store asks
   `cleared_for` after every Read, the deleted alike. The views and the managers no longer ask it of
-  what they read through the store; an operation asks it twice where it reads before it stores,
+  what they read through the store; an act asks it twice where it reads before it stores,
   as it asks `Get*` twice.
 - **What the views read in the kernel's name stays theirs.** They read channels and artifacts in S
   and decide the reach themselves: a channel's depends on where the reader reads from - an agent

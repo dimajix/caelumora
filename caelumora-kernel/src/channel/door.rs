@@ -1,9 +1,13 @@
 //! The door of a running channel: whether what an actor sends may enter it, and as what (issues
 //! 304, 516, 567, 658) - the one way what an actor sends reaches a moderator (`Admitted`).
 
+use super::invocations::AdmittedInvocation;
 use super::thread::Thread;
 use super::ChannelLoop;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget};
+use caelumora_api::command::read_arguments;
+use caelumora_domain::actor::{
+    ActorEvent, ActorId, Envelope, EventContext, Rejection, RetryTarget,
+};
 use caelumora_domain::channel::{Channel, ChannelState, Circle};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::inquiry::Answer;
@@ -102,23 +106,25 @@ impl ChannelLoop {
     ///   approval (issue 567); a decision comes from an approver alone;
     /// - what an actor did not take (`EventRefused`, issue 567), from that actor in its own name,
     ///   to someone else in the channel;
-    /// - a command for an agent (issue 269) comes from a user, names an agent taking part in the
-    ///   thread it is sent in (issue 602) that carries it out, and is one the issuer may see and
-    ///   ask for (`admit_command`, issue 516); a nudge (issue 278) comes from a user and names
-    ///   someone else taking part in the thread it is sent in;
+    /// - an operation asked of an agent (issues 269, 645) comes from a user, names an agent taking
+    ///   part in the thread it is sent in (issue 602) that offers it, and is one the invoker may
+    ///   invoke (`InvokeOperation`, `admit_command`, issue 516); a nudge (issue 278) comes from a
+    ///   user and names someone else taking part in the thread it is sent in; what a command of the
+    ///   session said to everyone comes from the user who carried it out;
     /// - something given to read (issue 557) comes from the delegate of a thread opened and gives
     ///   what its delegation says - the open brief into the thread, what came of it back where the
     ///   thread was opened -, in the delegating chain's name, to whom runs there; a text alone, as
     ///   it is classified (`admit_given`);
     /// - what the channel records of a turn besides its messages - where a step of its plan began,
-    ///   a command or an activity it carried out, how it ended -, the start of an activity and the
-    ///   end of a step come from an actor that has turns of its own, in its own name (issue 284);
-    ///   so does a command begun or failed, in a turn or before one (issue 658), what an agent was
-    ///   given to read and a compaction of its context (issue 417), what it was given classified so
-    ///   that it may flow in;
+    ///   an activity it carried out, how it ended -, the start of an activity and the end of a step
+    ///   come from an actor that has turns of its own, in its own name (issue 284); so do what an
+    ///   agent was given to read and a compaction of its context (issue 417), what it was given
+    ///   classified so that it may flow in;
     /// - who joined or left, a thread opened, closed or delegated, what came of a routing - a chain
     ///   cut off, a responder undecided, one not drawn in, a request to respond - and a rejection
-    ///   are the channel's own word (`SentBy::Channel`, issues 408, 658), never an actor's;
+    ///   are the channel's own word (`SentBy::Channel`, issues 408, 658), never an actor's; what an
+    ///   agent told of a command it carried out, to its issuer or to everyone, is a record of old
+    ///   that nobody sends any more (`SentBy::Nobody`, issue 645);
     /// - last, once everything else is admitted, a message said or changed claims its attachments
     ///   (`AttachmentManager::claim`, issue 282): it carries what it carried before or what the
     ///   actor acting uploaded for the channel, never what lies elsewhere nor another's upload. A
@@ -270,8 +276,8 @@ impl ChannelLoop {
             // What an actor did not take it tells whom it was of, someone else in the channel.
             ActorEvent::EventRefused { to, .. } => given(*to != sender && self.runs(*to)),
             // Of an agent that takes part in the thread it is issued in (issue 602).
-            ActorEvent::CommandRequested { agent, command, .. } => {
-                self.admit_command(context, *agent, command).await?;
+            ActorEvent::CommandRequested { agent, command, args } => {
+                self.admit_command(context, &event.context, *agent, command, args).await?;
                 given(self.runs_in(*agent, thread))
             }
             // It asks nothing of the policy beyond what a message does - an `@`-mention asks the
@@ -300,36 +306,43 @@ impl ChannelLoop {
     }
 
     /// Nothing if `issuer` may ask the agent `agent` of this channel for its command `command`
-    /// (issue 516); why not otherwise. The agent takes part and carries the command out, and the
-    /// issuer may see it (`ShowAgentCommand`) and ask for it (`ExecuteAgentCommand`) - asked here,
-    /// at the door, with the attributes of the agent and of the channel, never by the agent. A
-    /// command the issuer may not see does not fit the channel as they see it; one they may see
-    /// but not ask for is forbidden.
+    /// (issue 516), by the request of `request`; why not otherwise. The agent takes part and
+    /// carries the command out, and the issuer may invoke it (`InvokeOperation`, issue 645) -
+    /// asked here, at the door, with the attributes of the agent and of the channel, never by the
+    /// agent. A command the issuer may not invoke does not fit the channel as they see it, as one
+    /// the agent does not carry out: what they may not invoke they are not offered either.
+    ///
+    /// Admitted, a person's request is kept with the arguments its parameters read of `line`, the
+    /// rest of their line (`AdmittedInvocations`), which the call the agent makes of it is checked
+    /// against (`take_invocation`, issue 645): who invoked a call, and with what, is not the agent
+    /// side's word. A line the parameters cannot read is kept as nothing: the agent answers it
+    /// without a call.
     pub(super) async fn admit_command(
         &self,
         issuer: &SecurityContext,
+        request: &EventContext,
         agent: ActorId,
         command: &str,
+        line: &str,
     ) -> Result<(), Rejection> {
-        let (commands, agent) = self.commands_held(agent).await.ok_or(Rejection::Invalid)?;
+        let (commands, attributes) = self.commands_held(agent).await.ok_or(Rejection::Invalid)?;
         let command =
-            commands.iter().find(|c| c.name.as_str() == command).ok_or(Rejection::Invalid)?;
+            commands.into_iter().find(|c| c.name.as_str() == command).ok_or(Rejection::Invalid)?;
         let channel = self.security_attributes();
-        let policy = self.policies.access_policy();
-        policy
-            .require(
-                issuer,
-                ActionType::ShowAgentCommand { command, agent: &agent, channel: &channel },
-                |_| Rejection::Invalid,
-            )
-            .await?;
-        policy
-            .require(
-                issuer,
-                ActionType::ExecuteAgentCommand { command, agent: &agent, channel: &channel },
-                |_| Rejection::Forbidden,
-            )
-            .await
+        let invoke = ActionType::InvokeOperation {
+            operation: &command,
+            agent: &attributes,
+            channel: &channel,
+        };
+        self.policies.access_policy().require(issuer, invoke, |_| Rejection::Invalid).await?;
+        if let (ActorId::User(by), Ok(arguments)) =
+            (request.sender_id, read_arguments(&command, line))
+        {
+            let request = request.event_id;
+            let admitted = AdmittedInvocation { request, by, agent, operation: command, arguments };
+            self.invocations.admit(admitted);
+        }
+        Ok(())
     }
 
     /// Nothing if `event`, sent in `context`, may give `recipient` `message` to read (issue 557);
@@ -443,7 +456,8 @@ impl ChannelLoop {
 /// The action `event` asks of the access policy in `channel`, as the channel admits it (issue 658):
 /// of a change of a message, or a request to answer it again, about `about`, the message - by its
 /// author, the sender its history names -; `None` for an event that asks none at the door. A
-/// command asked of an agent asks the actions of its command (`ChannelLoop::admit_command`).
+/// command asked of an agent asks whether its invoker may invoke it (`InvokeOperation`,
+/// `ChannelLoop::admit_command`).
 ///
 /// # Errors
 /// `Rejection::MessageNotFound` for a change of a message without the message: no action is
@@ -546,37 +560,11 @@ mod tests {
                 total_steps: 1,
                 description: "first".to_string(),
             },
-            ActorEvent::CommandExecuted {
-                command: "compact".to_string(),
-                args: String::new(),
-                output: "done".to_string(),
-                to: None,
-                turn_id: Some(turn_id),
-            },
             ActorEvent::PlanStepFinished {
                 turn_id,
                 step_index: 0,
                 total_steps: 1,
                 description: "first".to_string(),
-            },
-            // A command it was asked for, begun, and failed in its turn or before one (issue 658).
-            ActorEvent::CommandStarted {
-                command: "compact".to_string(),
-                args: String::new(),
-                to: her,
-                turn_id,
-            },
-            ActorEvent::CommandFailed {
-                command: "compact".to_string(),
-                reason: "it failed".to_string(),
-                to: her,
-                turn_id: Some(turn_id),
-            },
-            ActorEvent::CommandFailed {
-                command: "compact".to_string(),
-                reason: "no such command".to_string(),
-                to: her,
-                turn_id: None,
             },
             ActorEvent::ActivityStarted { turn_id, activity: activity.clone() },
             ActorEvent::ActivityFinished { turn_id, activity, output: "done".to_string() },
@@ -611,10 +599,47 @@ mod tests {
             turn_id: None,
         };
         assert_eq!(
-            channel.try_admit(&sent(her, of_the_session)).await,
+            channel.try_admit(&sent(her, of_the_session.clone())).await,
             Ok(()),
             "a command of the session is run by a user, in no turn"
         );
+        assert_eq!(
+            channel.try_admit(&sent(agent, of_the_session)).await,
+            Err(Rejection::Invalid),
+            "an agent runs no command of the session"
+        );
+        // What an agent once told of a command it carried out - to everyone in its turn, or to its
+        // issuer alone - is a record of old, read back from the history: nobody sends it any more
+        // (issue 645), neither an agent nor a person.
+        let of_old = [
+            ActorEvent::CommandExecuted {
+                command: "agent wakeup".to_string(),
+                args: String::new(),
+                output: "Woke.".to_string(),
+                to: Some(her),
+                turn_id: None,
+            },
+            ActorEvent::CommandExecuted {
+                command: "compact".to_string(),
+                args: String::new(),
+                output: "done".to_string(),
+                to: None,
+                turn_id: Some(turn_id),
+            },
+            ActorEvent::CommandFailed {
+                command: "compact".to_string(),
+                reason: "it failed".to_string(),
+                to: her,
+                turn_id: None,
+            },
+        ];
+        for event in of_old {
+            let kind = event.kind();
+            for sender in [agent, her] {
+                let refused = channel.try_admit(&sent(sender, event.clone())).await;
+                assert_eq!(refused, Err(Rejection::Invalid), "{kind} from {sender}");
+            }
+        }
     }
 
     /// A request to answer again names one with turns of its own (`Actor::turns`), whose turn

@@ -4,7 +4,6 @@
 pub(crate) mod agent;
 mod agent_control;
 mod body;
-mod commands;
 mod doing;
 pub(crate) mod external_agent;
 mod intake;

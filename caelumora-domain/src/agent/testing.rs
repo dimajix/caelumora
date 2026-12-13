@@ -1,9 +1,10 @@
-//! Personalities and states of an agent to write beside, and what the tests read of an agent's
-//! state past its API, for the tests of this crate and of others; agents stored with a
-//! personality of their own are `caelumora_store::testing::stored_agent`.
+//! Personalities and states of an agent to write beside, what it is asked (`asked_in`,
+//! `requested_operation`), and what the tests read of an agent's state past its API, for the
+//! tests of this crate and of others; agents stored with a personality of their own are
+//! `caelumora_store::testing::stored_agent`.
 
-use super::{AgentChannelState, AgentId, AgentThreadState, Personality, PersonalityId};
-use crate::actor::{ActorId, EventContext};
+use super::{AgentChannelState, AgentId, AgentThreadState, Personality, PersonalityId, ToAnswer};
+use crate::actor::{ActorEvent, ActorId, Envelope, EventContext, RequestReason};
 use crate::approval::Approval;
 use crate::channel::{ChannelId, ThreadId};
 use crate::context::ContextRef;
@@ -59,12 +60,27 @@ pub fn waiting_for_approval(
         let description = Some(format!("call {}", call.function_name));
         ToolCallState::pending(ToolCall { description, ..call }, Approval::default(), None)
     });
-    turn.kind = in_tools(calls.collect());
+    turn.course = in_tools(calls.collect());
     let waiting = AgentThreadState { turn: Some(turn), ..Default::default() };
     AgentChannelState {
         threads: BTreeMap::from([(ThreadId::line(channel_id), waiting)]),
         ..AgentChannelState::default()
     }
+}
+
+/// What one turn is asked in `thread`: a request to respond, for a mention.
+pub fn asked_in(thread: ThreadId) -> ToAnswer {
+    let context = EventContext { thread_id: thread, ..EventContext::default() };
+    let asked = ActorEvent::ResponseRequested { reason: RequestReason::Mentioned };
+    ToAnswer { request: Some(Envelope::new(context, asked)), retries: Vec::new() }
+}
+
+/// A person's request in `context` of the operation `note`, of the agent `agent`: what ends a
+/// batch an agent takes in (issue 645).
+pub fn requested_operation(context: EventContext, agent: ActorId) -> Envelope {
+    let requested =
+        ActorEvent::CommandRequested { command: "note".to_string(), args: String::new(), agent };
+    Envelope::new(context, requested)
 }
 
 /// What the tests read of an agent's state past its own API.

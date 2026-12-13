@@ -4,13 +4,15 @@
 //! along, and what it acts by in the turn's name.
 //!
 //! A [`Turn`] changes nothing of the turn: what a step changes of it - what it stages for a
-//! system service, what it gives the agent to read, what it puts aside for the answer - comes with
-//! its output (`ToolOutput`, `AgentCommandOutput`), which the agent takes over as the step
-//! succeeds - a call's where the model is given its result. What a step does in the world - a file
-//! written, an attachment copied - is its own, done through the writers the view hands out, and
-//! not undone (issue 20). What the view answers it reads from a copy of the turn made as the step
-//! started (`TurnSnapshot`), which holds none of the agent's state beyond - no transcript -: the
-//! step runs without the agent's state lent to it.
+//! system service, what it gives the agent to read, what it puts aside for the answer, and how it
+//! replaces the start of the turn's branch, for a compaction - comes with its output, as its
+//! `TurnChanges`, which the agent takes over as the step succeeds - a call's where the model is
+//! given its result (`TurnUnderWay::take_changes`). What a step does in the world - a file written,
+//! an attachment copied - is its own, done through the writers the view hands out, and not undone
+//! (issue 20). What the view answers it reads from a copy of the turn made as the step started
+//! (`TurnSnapshot`), which holds none of the agent's state beyond - no transcript -: the step runs
+//! without the agent's state lent to it, but for the branch of the transcript an activity works on,
+//! lent to its operation alone (`Turn::branch`, issue 645).
 
 use super::event_for;
 use super::snapshot::TurnSnapshot;
@@ -22,11 +24,11 @@ use caelumora_api::reader::ViewResult;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::AgentId;
+use caelumora_domain::agent::{AgentId, Branch};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::context::{ContextItem, KnowledgeSource};
-use caelumora_domain::course::{Course, ToolStep};
+use caelumora_domain::course::ToolStep;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::store::Stored;
@@ -45,13 +47,30 @@ pub struct Turn<'a> {
     /// is made: in whose name the view acts.
     work_runtime: Arc<dyn WorkRuntime>,
     runtime: &'a dyn ActorRuntime,
+    /// The branch of the agent's transcript the turn runs on, where the step that is given the view
+    /// works on it (`on_branch`, issue 645): compacting the agent's context.
+    branch: Option<&'a Branch<'a>>,
 }
 
 impl<'a> Turn<'a> {
     /// The view of the turn `snapshot` copied, acting through `runtime` in the name of its work.
     pub(crate) fn new(snapshot: Arc<TurnSnapshot>, runtime: &'a dyn ActorRuntime) -> Self {
         let work_runtime = runtime.work(&snapshot.turn.work);
-        Self { snapshot, work_runtime, runtime }
+        Self { snapshot, work_runtime, runtime, branch: None }
+    }
+
+    /// This view, given `branch`, the branch of the agent's transcript the turn runs on, for a
+    /// step that works on it (issue 645) - an activity's operation, or a call that declares it
+    /// rewrites the transcript (`TRANSCRIPT`); the snapshot holds none.
+    pub(crate) fn on_branch(self, branch: &'a Branch<'a>) -> Self {
+        Self { branch: Some(branch), ..self }
+    }
+
+    /// The branch of the agent's transcript the turn runs on (issue 645), where the step was given
+    /// it (`on_branch`): what compacting the agent's context works on. `None` for a step that is
+    /// not - a model's call reads no transcript.
+    pub fn branch(&self) -> Option<&Branch<'a>> {
+        self.branch
     }
 
     /// This view, its copy of the turn having seen what is classified as each of `seen`
@@ -103,7 +122,7 @@ impl<'a> Turn<'a> {
     /// How many steps the plan has once the current step is collected, `None` where the turn has
     /// none and none is proposed (issue 412): what `create_plan` checks the size of a plan by.
     pub fn planned_steps(&self) -> Option<usize> {
-        self.turn().course().and_then(Course::planned_steps)
+        self.turn().course.planned_steps()
     }
 
     /// The results of the calls the turn has made so far, in the order made (issue 616): those of
@@ -194,7 +213,7 @@ impl<'a> Turn<'a> {
     /// Whether what the turn says is internal: a step of the plan under way, not its final answer
     /// (`Course::internal`).
     pub(crate) fn internal(&self) -> bool {
-        self.turn().course().is_some_and(Course::internal)
+        self.turn().course.internal()
     }
 
     /// Whether the turn was given or read private knowledge of the agent - its private notes
@@ -276,9 +295,9 @@ mod tests {
         assert_eq!(turn.view().calling_message(), None, "outside a step of calls");
 
         let (first, second) = (MessageId::new(), MessageId::new());
-        turn.register_calls(first, vec![ready()]).expect("it answers");
+        turn.register_calls(first, vec![ready()]);
         assert_eq!(turn.view().calling_message(), Some(first));
-        turn.register_calls(second, vec![ready()]).expect("it answers");
+        turn.register_calls(second, vec![ready()]);
         assert_eq!(turn.view().calling_message(), Some(second), "each step's own");
     }
 
@@ -338,8 +357,7 @@ mod tests {
         let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
         turn.say(step("first step"), &mut Telling::default());
         let ended = ToolCallState::answered(call.clone(), result("current step"));
-        turn.register_calls(MessageId::new(), vec![ended, ToolCallState::approved(call.clone())])
-            .expect("it answers");
+        turn.register_calls(MessageId::new(), vec![ended, ToolCallState::approved(call.clone())]);
 
         let contents: Vec<_> = turn.view().tool_results().into_iter().map(|r| r.content).collect();
         assert_eq!(contents, ["first step", "current step"], "the turn's own, ended");

@@ -3,38 +3,41 @@
 use crate::channel::ChannelError;
 use crate::command::{command_error, named_one, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const NUDGE_COMMAND_NAME: &str = "participant nudge";
 
 /// `/participant nudge <participant>`: asks someone in the channel to respond to the conversation
 /// as it stands, without a message. `/nudge` for short.
 #[derive(Debug)]
-pub(super) struct NudgeCommand(CommandDescription);
+pub(super) struct NudgeCommand(OperationDescription);
 
 impl NudgeCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(NUDGE_COMMAND_NAME),
-            aliases: vec![CommandName::fixed("nudge")],
-            description: "Asks the participant named to respond to the conversation as it stands, \
+        Self(OperationDescription {
+            aliases: vec![OperationName::fixed("nudge")],
+            summary: Some(
+                "Asks the participant named to respond to the conversation as it stands, \
                           without a message."
-                .to_string(),
-            parameters: vec![
-                CommandParameter::required("participant").of_kind(ParameterKind::Participant)
-            ],
-            owners_only: false,
+                    .to_string(),
+            ),
+            parameters: Parameters::new([
+                Parameter::required("participant").of_kind(ParameterKind::Participant)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(NUDGE_COMMAND_NAME))
         })
     }
 }
 
-impl Command for NudgeCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for NudgeCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -47,14 +50,18 @@ impl ChannelCommand for NudgeCommand {
     /// history keeps nothing of it, and the others see the answer.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            participant: &'a str,
+        }
+        let Arguments { participant: wanted } = arguments(self.description(), args)?;
         let invalid = |reason: &str| CommandError::InvalidArguments {
             command: NUDGE_COMMAND_NAME.to_string(),
             reason: reason.to_string(),
         };
-        let wanted = args.trim();
         // Of those who take part in the thread it is issued in (issue 602), where it asks.
         let there: Vec<_> = context
             .channel

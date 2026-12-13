@@ -10,6 +10,7 @@ use caelumora_domain::inquiry::Asked;
 use caelumora_domain::question::{Choice, Question, Questions};
 use caelumora_domain::text::shortened;
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::ProcessStatus;
 use serde_json::Value;
 use uuid::Uuid;
@@ -78,10 +79,18 @@ fn lines_counted(count: usize) -> String {
     }
 }
 
+/// The operation a call of the tool `tool_name` is of, in its words, as a person names it and the
+/// tools are listed (issue 645): the name a model calls it by read into words as a tool named in
+/// code is (`OperationName::of_tool_name`) - the reverse of `OperationDescription::tool_name`,
+/// `load_skill` is `load skill`.
+pub(super) fn operation(tool_name: &str) -> String {
+    OperationName::of_tool_name(tool_name).as_str().to_string()
+}
+
 /// What whoever decides on `call` is told of it, whole: what its tool says it does, or else the
-/// tool and its arguments.
+/// operation and its arguments.
 pub(super) fn to_decide(call: &ToolCall) -> String {
-    let tool = &call.function_name;
+    let tool = operation(&call.function_name);
     match Called::of(call) {
         Called::Described(description) => description,
         Called::Bare => format!("call {tool}"),
@@ -90,7 +99,7 @@ pub(super) fn to_decide(call: &ToolCall) -> String {
     }
 }
 
-/// How the call of `result` ended, in words that follow the tool's name, and whether it failed -
+/// How the call of `result` ended, in words that follow its operation, and whether it failed -
 /// the call, or the process it ran: of a process (`process_state`), where it stands and how much it
 /// printed; else what it answered, shortened to its first line - or that it is not shown -, or why
 /// it did not.
@@ -111,7 +120,7 @@ pub(super) fn outcome(result: &ToolCallResult) -> (String, bool) {
     (answered(result), !result.status.is_ok())
 }
 
-/// What the call of `result` answered, in words that follow the tool's name: shortened to its first
+/// What the call of `result` answered, in words that follow its operation: shortened to its first
 /// line - or that it is not shown -, or why it did not answer.
 fn answered(result: &ToolCallResult) -> String {
     let not_shown = !result.visibility.result.is_channel() && result.content.is_empty();
@@ -199,9 +208,10 @@ pub(super) fn offered_words(offered: &Offered) -> String {
     }
 }
 
-/// The calls `matcher` is about, in words: of its tool, with what its arguments are compared by.
+/// The calls `matcher` is about, in words: of its tool - by the name the rule compares, which a
+/// person types into one, quoted as such -, with what its arguments are compared by.
 fn calls_alike(matcher: &ToolMatcher) -> String {
-    let tool = &matcher.tool;
+    let tool = format!("`{}`", matcher.tool);
     let arguments: Vec<String> = matcher
         .arguments
         .iter()

@@ -85,8 +85,8 @@ pub(super) struct Moving<I, E> {
     changed: bool,
 }
 
-/// Whether a move stores what changed: now, or held back - while a turn is prepared, or a command
-/// carried out (issue 269), whose end stores it.
+/// Whether a move stores what changed: now, or held back while a turn is prepared, whose end
+/// stores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Storing {
     /// What changed is stored with this move.
@@ -176,8 +176,8 @@ pub(super) enum Next {
 
 /// What the shell takes in for its machine.
 pub(super) enum Input {
-    /// A batch taken in between turns (`Intake::take_in`): the request to answer, the retries,
-    /// what settles a turn that waits, and the command that ended it.
+    /// What `take_in` took in between turns (`TakenIn`): what settles a turn that waits, taken
+    /// alone, or a batch.
     TakenIn(Box<TakenIn>),
     /// Whether what was said in the turn's thread while it worked was taken in, before its next
     /// model call (issue 431).
@@ -539,7 +539,7 @@ where
         let waiting = machine.waiting();
         let state = machine.state();
         let taken = self.body.intake.take_in(state, received, &mut self.rx, &waiting).await;
-        if let Some(settling) = &taken.settled {
+        if let TakenIn::Settled(settling) = &taken {
             if matches!(settling.event, ActorEvent::ParticipantLeft { .. }) {
                 self.body.intake.take_in_said(state, settling.clone()).await;
             }

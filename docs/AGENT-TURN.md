@@ -12,12 +12,11 @@ transition between them is drawn in [AGENT-STATES.md](AGENT-STATES.md).
 An agent run here moves as a state machine (`AgentMachine`, issue 667). Of its own it keeps what it
 works on (`Doing`): nothing, a turn - from its beginning to its end, or until it waits for a
 person -, with how far its step is (`TurnAt`: being prepared, a step running, the calls of its
-tool step that run, between its steps), or a command. Where the agent stands (`ActorState`) is
-derived from that and the agent's state, never kept (`Doing::standing`): `Sleeping` while it
-sleeps - kept in its state (`AgentChannelState::asleep`) -, whatever it works on; else the step of
-the turn it works on (`TurnState::standing`), `CarryingOutCommand` while it carries out a command
-(see [A command turn](#a-command-turn)), `WaitingForUser` while a turn of it waits, or `Idle`. Two
-states wait between turns, four belong to a turn.
+tool step that run, between its steps). Where the agent stands (`ActorState`) is derived from that
+and the agent's state, never kept (`Doing::standing`): `Sleeping` while it sleeps - kept in its
+state (`AgentChannelState::asleep`) -, whatever it works on; else the step of the turn it works on
+(`TurnState::standing`), `WaitingForUser` while a turn of it waits, or `Idle`. Two states wait
+between turns, four belong to a turn.
 
 The machine decides, a move at a time, and none of its moves awaits anything: a move changes the
 agent's state, gathers what it tells and does (`Moving`) and hands its shell what it leaves to do
@@ -28,20 +27,20 @@ the turn worked or what the inbox holds already, or waiting for what reaches the
 (`shell::run`) is generic over its machine (`Machine`) and the actor that runs its effects
 (`Effects`): it runs the effects a machine starts, several at once, each bringing back what it
 brings, broken off one by one; an agent's effects are its steps (`Step`: preparing a new turn, a
-model call, an activity, a tool's call, a command), each bringing its end (`StepEnd`). What takes
-long or reaches out the shell does, and gives back to the machine what it brought or what it took in
-(`Input`). Whoever reacts to what the agent tells so reads the state as the move left it. A step
-changes nothing of the turn: it reads the turn and brings what it produced. Nothing of the agent's
-state is lent to it: what it reads the move that starts it copies - a model call its request
+model call, an activity, a tool's call, making a person's call), each bringing its end (`StepEnd`).
+What takes long or reaches out the shell does, and gives back to the machine what it brought or what
+it took in (`Input`). Whoever reacts to what the agent tells so reads the state as the move left it.
+A step changes nothing of the turn: it reads the turn and brings what it produced. Nothing of the
+agent's state is lent to it: what it reads the move that starts it copies - a model call its request
 (`ModelRequest`) and the turn (`TurnSnapshot`), a tool's call the turn as it stood when the call
-started, without the transcript; preparing a turn, an activity and a command, which work on the
-whole branch, a copy of the agent's state. What could not be told costs the turn under way, which is
-given up; between turns it is logged only. An agent runs one step of its turn at a time, but the
-calls of a tool step at once where they do not conflict (below). A turn that fails while calls of
-it run - what a move told could not be told, a step failed - breaks the others off and is given up
-once the last has ended, so that no end of a call comes after the turn is gone; a call it started
-whose start could not be told never ran, and is answered as not executed. An external agent's
-machine (`ExternalMachine`) runs on the same shell (see
+started, without the transcript; preparing a turn, an activity and a call that writes the
+transcript, which work on the whole branch, a copy of the agent's state. What could not be told
+costs the turn under way, which is given up; between turns it is logged only. An agent runs one step
+of its turn at a time, but the calls of a tool step at once where they do not conflict (below). A
+turn that fails while calls of it run - what a move told could not be told, a step failed - breaks
+the others off and is given up once the last has ended, so that no end of a call comes after the
+turn is gone; a call it started whose start could not be told never ran, and is answered as not
+executed. An external agent's machine (`ExternalMachine`) runs on the same shell (see
 [CHANNELS.md](CHANNELS.md#external-agents)).
 
 **Signals.** What `Actor::stop` and `end` and the control methods of its turns (`Turns`) - `cancel`,
@@ -123,8 +122,8 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     of its activities is due, it carries that out instead, and is `Busy` while it runs - not at the
     limit, where the call would not be made. The call is counted, and stored so, before it is made;
     what the model answers is said, and stored, before it is told.
-*   **`Busy`** does something of the agent's own accord, besides answering - the counterpart of
-    `CarryingOutCommand`, which it does when asked: an *activity*, which a component provides
+*   **`Busy`** does something of the agent's own accord, besides answering - the counterpart of a
+    person's call, which it does when asked: an *activity*, which a component provides
     (`ActivityProvider`), such as compacting its context (see [Compaction](#compaction)). Before
     every call the actor asks its activities, in the order of its components, whether one is due,
     and carries out the first one due that it did not try since its last call - each at most once
@@ -134,9 +133,13 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     asks for the next one due - stored before `ActivityFinished` is sent, so that whoever reacts to
     it reads the context as the activity left it. A cancel ends it as it ends a call; a failure
     ends the turn. The actor knows no activity by name: what one does and when it is due is its
-    component's. An activity changes nothing itself (issue 667): it reads the branch it works on
-    (`Branch`) and the view of its turn, and brings what came of it and what replaces the start of
-    its branch (`ActivityOutput`), which the actor writes once it is done
+    component's, and an activity is itself an operation of its component (issue 645, a `Tool`),
+    which the agent invokes itself (`Invoker::Agent`), without arguments and past the tool
+    executor - nobody is asked, no call is recorded -, and whose failure is told by its reason
+    (`ActivityFailed`). It changes nothing itself (issue 667):
+    it reads the view of its turn and the branch it works on (`Turn::branch`), and brings what came
+    of it - the text of its value - and what replaces the start of its branch with its output
+    (`ToolOutput::replace`), which the actor takes over once it is done
     (`TurnUnderWay::take_activity_output`).
 *   **`ExecutingTools`** runs the calls that may run, several at once: what the model asks for in
     one answer may count on the order of their effects, so no call runs before an earlier one it
@@ -287,7 +290,7 @@ and by the calls of its step that succeeded (`Turn::planned_steps`) -, and the p
 The agent announces its state to the users as it changes (`StateChanged`), each state once, in its
 own context rather than a turn's: its state is the agent's, not part of an answer. The machine
 tells it with what a move tells, after what the move did - `ResponseStarted`, then `Planning`;
-`CommandStarted`, then `CarryingOutCommand`; `TurnFinished`, then `Idle` -, and so after what the
+`TurnFinished`, then `Idle` -, and so after what the
 move stored; held back, as the rest, while a turn is prepared, and not told while the end of the
 turn it works on is decided, which is no state of its own (issue 667): what it tells next is where
 it stands once the turn has ended. It announces it in the thread of the
@@ -314,19 +317,19 @@ of every thread, so these stay on `AgentChannelState`. `TurnUnderWay` calls thes
 around them.
 
 The working state of a turn is one value per thread, the `turn` of the agent's part of the thread
-(`AgentThreadState`, issue 602), `None` between turns - beside what its calls there used
-(`used`). What kind of turn it is says where it stands (`TurnKind`): a command, or an answer with
-its course and, once decided, how it ends (`Ending`: done, landing awake or asleep, cancelled, or
-asked for again - the first decision stands).
-The step of the machine it stands at is derived from that (`TurnState::standing`), not kept
-beside it: `Planning` and `ExecutingTools` by its loop's step, `WaitingForUser` by a tool
-step whose first call without a result waits for an approval or for answers - not one that runs -;
-its end is no step: once it is decided (`TurnState::ending`), it stands where it stood until it has
-ended. Where the agent stands outside a turn is its own as a whole, not a thread's: whether it
-sleeps (`AgentChannelState::asleep`). What reads them without a thread reads every thread's: the
-approvals and questions waiting, the work under way, what a state lets go of (`keep_window`). Its
-`Work` is what every piece of work of an agent has, a turn as much as an external agent's exchange
-with its remote agent (`caelumora_domain::work`):
+(`AgentThreadState`, issue 602), `None` between turns - beside what its calls there used (`used`).
+It keeps its course (`TurnState::course`) - the model's loop, a plan, or a person's call - and,
+once decided, how it ends (`TurnState::ending`: done, landing awake or asleep,
+cancelled, or asked for again - the first decision stands). The step of the machine it
+stands at is derived from that (`TurnState::standing`), not kept beside it: `Planning` and
+`ExecutingTools` by its loop's step, `WaitingForUser` by a tool step whose first call without a
+result waits for an approval or for answers - not one that runs -; its end is no step: once it is
+decided (`TurnState::ending`), it stands where it stood until it has ended. Where the agent stands
+outside a turn is its own as a whole, not a thread's: whether it sleeps
+(`AgentChannelState::asleep`). What reads them without a thread reads every thread's: the approvals
+and questions waiting, the work under way, what a state lets go of (`keep_window`). Its `Work` is
+what every piece of work of an agent has, a turn as much as an external agent's exchange with its
+remote agent (`caelumora_domain::work`):
 
 *   which turn it is (`TurnId`),
 *   the envelope it answers, why it was asked to (see [Why the agent was
@@ -340,7 +343,7 @@ with its remote agent (`caelumora_domain::work`):
 
 Whoever answers begins the work (`AgentBody::work_for`): the context of the request continued in
 the agent's name, its reason, the channel's classification and the session's time zone, as they
-are now - the same for a turn, a command turn and an external agent's exchange. It adds how its
+are now - the same for a turn, a call turn and an external agent's exchange. It adds how its
 model is given its context (`Work::given_as`) and hands the work to the state, which adds only what
 the state knows: the transcript the turn begins with (`AgentChannelState::begin_turn`).
 
@@ -354,20 +357,22 @@ and its session to navigate. A `Situation` is what every piece of work of an age
 external agent's work has one too. It holds none of the agent's state in its channel (issue 667):
 what reads that state is given it by the actor beside the situation - the `ContextProvider` the
 state, an activity the branch of the transcript it works on (`TurnUnderWay::branch`, a `Branch`) -,
-and a tool's call never reads the agent's transcript. The `TurnUnderWay` reads through it and passes
-none of it on: its own methods change something - stage, say, give, compact -, act in the channel,
-or read what only the turn holds (its id, how it ends). A tool's call is given the turn's view
-instead (a `Turn`, issue 667), of the turn as it stood when the call started, copied by the move
-that starts it (`TurnUnderWay::snapshot`): the situation, what the turn staged, its plan,
-the results of its calls so far, what the agent knew and was given - read, never changed; what a
-call changes of the turn comes with its output, which the machine takes over as the call's end
-comes back (`TurnUnderWay::take_call`, see
-[TOOLS.md](TOOLS.md#tools)). An activity is given the view and its branch, and brings what replaces
-the start of the branch, which the actor writes (`ActivityOutput`,
-`TurnUnderWay::take_activity_output`). A command is given the view and the branch as well, and
-brings what it answers, what it changes of the turn and what replaces the start of the branch, which
-the agent takes over as it succeeded (`AgentCommandOutput`, `TurnUnderWay::take_command_output`). No
-component is handed the `TurnUnderWay` itself (issue 667).
+and a tool's call reads the agent's transcript only where it declares it rewrites it (`TRANSCRIPT`),
+given its turn's branch as an activity is. The `TurnUnderWay` reads through it and passes none of it
+on: its own methods change something - stage, say, give, compact -, act in the channel, or read what
+only the turn holds (its id, how it ends). A tool's call is given the turn's view instead (a `Turn`,
+issue 667), of the turn as it stood when the call started, copied by the move that starts it
+(`TurnUnderWay::snapshot`): the situation, what the turn staged, its plan, the results of its calls
+so far, what the agent knew and was given - read, never changed; what a call changes of the turn
+comes with its output, which the machine takes over as the call's end comes back
+(`TurnUnderWay::take_call`, see [TOOLS.md](TOOLS.md#tools)). An activity's operation is given the
+view with its branch (`Turn::branch`), and brings what replaces the start of the branch with its
+output, which the actor takes over (`TurnUnderWay::take_activity_output`); so is a call that
+declares it writes the transcript (`turn://transcript`, `TRANSCRIPT`) - a person's `compact` -,
+whose replacement is taken over with what else it changes (`take_call`): where it cannot be, the
+call is recorded as failed, saying why, nothing of it taken over, and the turn goes on. Whatever
+brings a replacement, it is written by one path before the rest is taken over
+(`TurnUnderWay::take_changes`). No component is handed the `TurnUnderWay` itself (issue 667).
 
 **The turn's id** is given when it begins and stored with it, so that a turn resumed after a restart
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
@@ -395,7 +400,7 @@ read it, and asked for where it is used. All are reached through the work as the
 bound once from the actor's `ActorRuntime` (`ActorRuntime::work`, a `WorkRuntime`, issue 644),
 which the situation and the turn hold and which their components never see: they are given their
 methods (issue 370). What a turn changes of a system service - the agent's notes, its memory - it
-stages by the kind of the change (a `StagedChange`, with the output of a tool's call or a command,
+stages by the kind of the change (a `StagedChange`, with the output of a tool's call or an activity,
 `TurnChanges::stage`), kept with its working state, and the kernel hands it to the
 writer bound to commit that kind when the turn completes (`WorkRuntime::commit_staged`, issues 518,
 607): one way to stage for all of them.
@@ -438,8 +443,8 @@ if it is knowledge - of an entity, `KnowledgeSource::Entity { kind, id, place, d
 323) - and none for a summary (issue 389); into the history without a context, since the agent did
 not produce it. It is not published, the turn has seen it, and its digest is that of the message -
 framed as given to read ([what is given to read](#what-is-given-to-read)), but no other entry holds
-a message of its id. A tool's call or a command gives what it gives with its output, taken over as
-it ends (`ToolOutput::give`, `AgentCommandOutput::give`), but nothing may stand between the calls of
+a message of its id. A tool's call gives what it gives with its output, taken over as it ends
+(`ToolOutput::give`), but nothing may stand between the calls of
 a step and their results, which the models refuse: while the calls run, what is given is put aside
 with the step (`ToolStep::after_step`) and written right after the step's tool message, as the turn
 collects the step (`TurnUnderWay::collect_step`) - and so is a leave noted while the turn waits for
@@ -447,22 +452,32 @@ a person, and a change of a message of the whole channel (`AgentChannelState::re
 602). Knowledge that stands given already - the same, with the same text and classification, as the
 model is given it or put aside - is not given a second time: `TurnUnderWay::give` records it with
 the turn and answers that it gave nothing, as a prompt part that stands is not given again; a tool
-or a command that tells so asks before (`Turn::given_already`).
+that tells so asks before (`Turn::given_already`).
 
-### A command turn
+### A call turn
 
-A command turn carries out a command a user asked the agent for, rather than answering
-(`AgentChannelState::begin_command_turn`): no tools, the command kept with the turn, and what the
-component that carries it out changes comes with its output, as a tool's does, taken over as the
-command succeeded (`TurnUnderWay::take_command_output`). Taken over, it records the command carried
-out and by whom it was asked; not carried out, it is dropped without a trace. It announces no
-answer, is not the turn a cancel or a retry reaches, and is never stored under way. Admitted, it
-tells the issuer alone that it began. An awake agent stands at `CarryingOutCommand` meanwhile, which
-no cancel ends; a sleeping one carries the command out asleep and stays `Sleeping`. It is carried
-out where it came in what is taken in: the machine holds back what came before it, carries the
-command out as a step (`Step::Command`, `AgentBody::begin_command`, `end_command`), and then takes
-in what follows it with the rest of the batch (`Next::TakeIn`). See
-[COMMANDS.md](COMMANDS.md#commands-of-an-agent).
+A call turn carries out a person's call of one of the agent's operations - a tool a person may
+invoke (`Invokers`) - rather than answering (issue 645, `AgentChannelState::begin_call_turn`): its
+course is the call (`Course::Call`, `CallStep`): being made, its one tool step, and made, which
+ends it, without a model call, which no step of it can be taken for. Begun as
+every turn is (`ResponseStarted`), its first step makes the call of what the person's line asks for,
+marked as theirs (`Invoker::Person`), and admits it as every call is (`Step::Invoke`,
+`ToolExecutor::invoked`) - as the call turn is offered what the person may invoke there, which it
+keeps as a model's turn keeps its tools, so that the call finds the tool of the set it was offered
+in also as it runs (`StepEnd::Invoked`); the agent says it, its message carrying the call, and the
+step runs as a model's tool step does - waiting for an approval or for answers, classifying and
+withholding its result -, and the turn ends with it, taken over and stored as every turn; being
+made, and made, it stands at `ExecutingTools`, never at `Planning`. It answers nobody's request to
+respond, and a cancel ends it as any turn. A sleeping agent carries it out asleep and stays
+`Sleeping`, also after a restart, taking it up past a model's turn that waits for the agent to wake
+(`AgentChannelState::goes_on_in`). One still being made as it goes on - its first step cut off by a
+stop or a restart before it brought the call - is given up as it is found so
+(`Course::is_call_cut_off`): the call is not made again. It begins where the request came in what
+is taken in: the machine holds back what came before it, makes the call, and then takes in what
+follows it (`Next::TakeIn`) - what was held answered with what its branch was asked after it, the
+oldest first, and what came before it in its thread waiting with it while it waits for a person
+(`Batch`). A model is given what a call turn did in words, never as its own calls
+(`calls_in_words`). See [COMMANDS.md](COMMANDS.md#operations-of-an-agent).
 
 ### Storing and resuming
 
@@ -495,18 +510,20 @@ let go from a thread, or from its channel, while it did not run, and maybe taken
 the membership differs, or is none it knows - a part begun before it took a join in, or stored
 before this was kept -, it resumes nothing of before: it gives up the turn there, as it does when
 it leaves (`GivenUpReason::Left`), and its part there goes where its membership ended, as taking
-its leave in makes it go, or is kept for the new membership (`AgentChannelState::renew_membership`);
-it stays asleep if it slept. An external agent gives up every open task, the remote agent asked
-to cancel it. Where its participant takes part cannot be read, or nowhere, nothing is changed
-(`AgentMachine::start`).
+its leave in makes it go, or is kept for the new membership, what it was asked there before let go
+(`AgentChannelState::renew_memberships`); it stays asleep if it slept. An external agent gives up
+every open task, the remote agent asked to cancel it. Where its participant takes part cannot be
+read, or nowhere, nothing is changed (`AgentMachine::start`).
 
 What the agent took in is stored with where it stands in its channel's history (`heard`, issue
 223): taking in writes both into the state, so that every store after it - the machine's after
-every move, as each call of a tool step starts and ends among them, a command's, a turn's end -
+every move, as each call of a tool step starts and ends among them, a turn's end -
 stores them together. When the agent runs again, its inbox
 opens there: what was delivered to it and not stored - a message, a request, a change, a command, a
 decision - is read from the history again, and what was stored is not. Nothing is taken in twice,
-and nothing has to be idempotent for it (issue 385). The answers to questions are no part of the
+and nothing has to be idempotent for it (issue 385). What it took in and is yet to answer - what
+came before a person's request of an operation (`Batch`, issue 645) - is part of the state, stored
+with where it stands, and answered by the next run. The answers to questions are no part of the
 history: a turn resumed asks again, as it asks again for its approvals.
 
 An agent ends its task in one of two ways (see [CHANNELS.md](CHANNELS.md#ending-an-actor)):
@@ -597,10 +614,10 @@ thread's branch, though taken in after the channel announced the leave; a nudge,
 answer again and a command are of a thread the agent takes part in, which the channel asks as it
 admits them. A turn runs on the branch it was begun on (`TurnUnderWay::of`,
 `Situation::branch_thread_id`), and the machine keeps the thread of the turn it works on (`Doing`).
-Taking in goes by branch: a request to respond on another branch than the
-one to be answered ends the batch and waits, unheard, for a turn of its own; during a turn and as it
-ends, what happens on another branch is passed over (`Intake::take_in_during_turn`,
-`drop_answered`). With one thread, everything goes on its one branch.
+Taking in goes by branch: a request to respond or to answer again on another branch than the
+batch's ends the batch and waits, unheard, for a turn of its own; during a turn and as it ends,
+what happens on another branch is passed over (`Intake::take_in_during_turn`, `drop_answered`).
+With one thread, everything goes on its one branch.
 
 Neither ending a turn nor changing a message moves a head: each is an entry after what it is about.
 Nor does the end of what a compaction wrote, which is an entry of the transcript after it (see
@@ -709,6 +726,12 @@ digest, each tool whole with how its calls were treated: the same tools treated 
 another offer. The model gets the tools from the resolved context, as it gets the messages, so what
 it was offered and what is recorded as offered are the same.
 
+A person's call turn has no model to offer tools to: it is offered what the person may invoke there
+as their call is made (`StepEnd::Invoked`), and keeps that as a model's turn keeps its offer - a
+call of either finds its tool in the set that offered it, also after waiting for an approval. A
+frame records what its turn was offered: that of the agent's message carrying a person's call
+records the person's offer, no model's.
+
 ### Reasoning given back
 
 Which reasoning of earlier messages a model is given again is a property of the model, declared in
@@ -758,7 +781,8 @@ A person's calls, heard with their results (a command they ran, issue 587), are 
 words, marked as their message is: a model takes calls only from itself, and results only of its
 own calls. The `ContextResolver` writes each call - its tool, its arguments, what it answered -
 after what the person said with it, as the profile's variant words it (`kernel.calls_made`); the
-transcript keeps the calls as heard.
+transcript keeps the calls as heard. What the agent's own call turn carried out on a person's word
+is worded alike, as a system message, never as the agent's own calls (`kernel.calls_invoked`).
 
 A marker is a claim like any text: a participant can write another's into their own message, and
 models believe it. Nothing with consequences may rest on whom the model believes said something.
@@ -900,15 +924,17 @@ which reads the branch it is given (`Branch`) and changes nothing itself. When t
 where its context is cut and what is given again is its `compaction` component's; what stands in the
 place of the part cut off, its one `CompactionStrategy`'s (issue 413), so that the rules every
 compaction keeps cannot be exchanged with the strategy. The component is asked by two triggers with
-the same code: the agent itself before a model call, as an activity of the component (issues 284,
-464), and `/compact`, which the component carries out as a command. An agent whose personality does
+the same code: the agent itself before a model call, by an activity of the component that invokes
+its operation `compact` (issues 284, 464, 645), and `/compact`, a person's call of that operation
+in a call turn of the agent ([A call turn](#a-call-turn)). An agent whose personality does
 not list `compaction` does not compact at all. Before every call of a turn - the first of the next
 turn as well, with what was heard since - the activity is due once the context fills `threshold` of
 the model's context size, as soon as a call made on the branch measured it; a model that
 reports no context size gives nothing to measure against, which the component says once. The agent
 then compacts in the state `Busy` (see [In a turn](#in-a-turn)); the strategy's calls do not count
 against `MAX_MODEL_CALLS`. A compaction that fails gives the turn up: the call it was to make room
-for would not fit. `/compact` tells of itself as a command does.
+for would not fit - told by why it failed. `/compact` tells of itself as a person's call does: its
+result, and its failure, in the call's message.
 
 A compaction keeps `keep` of the model's context size as it stands, less than `threshold`, or it
 would free too little. It cuts only before a message, by the positions the resolver measured
@@ -1057,7 +1083,7 @@ it stood, as for a change.
 
 A `PromptProvider` is given a `Situation` (`TurnUnderWay::situation`), what every piece of work of
 an agent has, so the same providers serve an external agent as well. What only reads takes a
-`Situation`; a tool's call, an activity and a command read the turn's view and bring what they
+`Situation`; a tool's call and an activity read the turn's view and bring what they
 change with their output (issue 667).
 
 The agents bring four parts of their own, which a personality wires in as components. They go into

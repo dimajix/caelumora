@@ -14,11 +14,12 @@ mod listener;
 #[cfg(test)]
 pub(crate) use listener::{Listener, Told};
 
+use crate::channel::invocations::AdmittedInvocation;
 use crate::channel::thread::Thread;
 use crate::channel::ResolvedParticipant;
 use crate::channel::{ChannelLoop, Ending, ThreadSpec};
 use crate::command::help::HelpCommand;
-use crate::command::{agent, participant, ChannelCommand, CommandExecutor};
+use crate::command::{agent, participant, ChannelCommand, CommandExecutor, CommandProvider};
 use crate::compensation::Compensation;
 use crate::controller::SessionController;
 use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
@@ -34,10 +35,10 @@ use anyhow::{Error, Result};
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Turns};
-use caelumora_api::command::{CommandError, CommandProvider};
+use caelumora_api::command::CommandError;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::transport::{EventReceiver, EventSender};
-use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
+use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext, EventId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalStrategy, Approver};
 use caelumora_domain::chain::Position;
@@ -57,6 +58,7 @@ use caelumora_domain::history::{
 };
 use caelumora_domain::message::Message;
 use caelumora_domain::message::MessageId;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::SessionId;
@@ -70,6 +72,7 @@ use caelumora_store::testing::record_users;
 use caelumora_store::testing::stored_agent;
 use caelumora_store::{EntityStores, Persistence};
 use futures::future::BoxFuture;
+use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::future::Future;
@@ -210,7 +213,7 @@ pub(crate) fn builtin_commands(kernel: &Kernel) -> CommandExecutor {
     let builtin = |id: &str, commands: Vec<Arc<dyn ChannelCommand>>| ComponentImpl {
         id: id.to_string(),
         fail_policy: ComponentFailPolicy::FailOpen,
-        facet: Arc::new(commands) as Arc<dyn CommandProvider<dyn ChannelCommand>>,
+        facet: Arc::new(commands) as Arc<dyn CommandProvider>,
     };
     CommandExecutor::new(
         Arc::clone(kernel.access_policy()),
@@ -223,15 +226,16 @@ pub(crate) fn builtin_commands(kernel: &Kernel) -> CommandExecutor {
     .unwrap()
 }
 
-/// The channel of `alice` and `agent`, with its approver and the built-in commands
+/// The channel of `alice` and `agents`, with its approver and the built-in commands
 /// (`builtin_commands`), in `kernel`, built but not running.
 pub async fn channel_of_alice_and(
     kernel: Arc<Kernel>,
     alice: UserId,
-    agent: AgentId,
+    agents: &[AgentId],
 ) -> Arc<ChannelLoop> {
+    let participants = agents.iter().map(|agent| Participant::Agent(*agent));
     let mut channel = Channel {
-        participants: vec![Participant::User(alice), Participant::Agent(agent)],
+        participants: [Participant::User(alice)].into_iter().chain(participants).collect(),
         internal_actors: vec![InternalActor::Approver(Approver::new(ApprovalStrategy::Any))],
         security_attributes: SecurityAttributes::owned_by(ActorId::User(alice)),
         ..make_channel(SessionId::new(), "main")
@@ -324,6 +328,22 @@ impl ResolvedParticipant {
 /// alone, under names of their own - the channel's API is not widened by
 /// them.
 impl ChannelLoop {
+    /// Keeps that the person `by` was admitted to invoke `operation` of the agent `agent` with
+    /// `arguments` by the request `request` (issue 645), as its door keeps a request it admitted
+    /// (`AdmittedInvocations`): what the call an agent's work makes for that request is checked
+    /// against - for a test of a person's call without the request that leads to it.
+    pub fn admit_invocation(
+        &self,
+        request: EventId,
+        by: UserId,
+        agent: ActorId,
+        operation: OperationDescription,
+        arguments: Value,
+    ) {
+        let admitted = AdmittedInvocation { request, by, agent, operation, arguments };
+        self.invocations.admit(admitted);
+    }
+
     /// A thread at the line, delegated into as `delegation` says, whose delegate is forged
     /// (issue 557): an actor in its place that sends what `envelopes` makes for the thread as it
     /// is written (`Forger`) - what the channel admits of a delegate, tested without one. The

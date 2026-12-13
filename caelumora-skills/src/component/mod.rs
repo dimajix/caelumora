@@ -1,9 +1,9 @@
 //! The component kind `skills` (issues 22, 534): what an agent can look up - skills, instructions
 //! written down for it to follow - and how a skill reaches it; configured with where its catalogue
-//! goes and whether writing a skill is asked. It serves four facets: the catalogue, a prompt part
-//! (`prompt`); the tools that list, load, write and change skills (`tool`); the commands with which
-//! a participant gives the agent a skill (`command`); and the skills given again after a compaction
-//! (`knowledge`).
+//! goes and whether writing a skill is asked. It serves three facets: the catalogue, a prompt part
+//! (`prompt`); the tools that list, load, write and change skills (`tool`) - which a participant
+//! invokes too, giving the agent a skill (`/skill`, issue 645) -; and the skills given again after
+//! a compaction (`knowledge`).
 //!
 //! A skill never reaches the model through the system prompt or as a
 //! message of the channel: only through the agent's own transcript, so that
@@ -13,25 +13,21 @@
 //! compaction summarises is given again, as it is now - where it may still
 //! be loaded (`KnowledgeRestorer`, issue 323).
 
-mod command;
 mod knowledge;
 mod prompt;
 mod tool;
 
-pub use command::SKILL_COMMAND_NAME;
 pub use tool::{
     CREATE_SKILL_TOOL_NAME, LIST_SKILLS_TOOL_NAME, LOAD_SKILL_TOOL_NAME, SKILL_LIST_PRESENTATION,
-    SKILL_PRESENTATION, UPDATE_SKILL_TOOL_NAME,
+    SKILL_PRESENTATION, SKILL_SHORT_FORM, UPDATE_SKILL_TOOL_NAME,
 };
 
 use crate::extension::{SkillReader, SkillWriter};
 use crate::skill::Skill;
 use crate::NAMESPACE;
-use caelumora_agents::command::AgentCommand;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model, PromptPosition, PromptProvider};
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{ApprovalMode, ToolProvider};
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents, Params};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_compaction::KnowledgeRestorer;
@@ -55,8 +51,8 @@ struct SkillsParams {
 
 impl Params for SkillsParams {}
 
-/// A component of the kind `skills`: the catalogue of the skills its agent may load, the tools and
-/// commands on them, and the skills given again after a compaction.
+/// A component of the kind `skills`: the catalogue of the skills its agent may load, the tools on
+/// them, and the skills given again after a compaction.
 #[derive(Debug)]
 struct SkillsComponent {
     position: PromptPosition,
@@ -108,7 +104,6 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
                 .params::<SkillsParams>()
                 .provides::<dyn PromptProvider>()
                 .provides::<dyn ToolProvider>()
-                .provides::<dyn CommandProvider<dyn AgentCommand>>()
                 .provides::<dyn KnowledgeRestorer>()
                 .reads::<dyn SkillReader>()
                 .writes::<dyn SkillWriter>(),
@@ -122,9 +117,6 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
             facets.insert::<dyn PromptProvider>(Arc::<SkillsComponent>::clone(&component));
             facets
                 .insert::<dyn ToolProvider>(Arc::new(tool::tools(&component, requires_approval)?));
-            facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(command::commands(
-                &component,
-            )));
             facets.insert::<dyn KnowledgeRestorer>(component);
             Ok(facets)
         },

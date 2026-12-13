@@ -11,18 +11,18 @@ use super::WEB_FETCH_KIND;
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::{
-    arguments, described, page_of, page_parameters, KeepWholeAbove, TextPosition, Tool, ToolError,
+    described, page_of, page_parameters, Invocation, KeepWholeAbove, TextPosition, Tool, ToolError,
     ToolOutput, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::{CallPresentation, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::remote::redact_endpoint;
-use caelumora_domain::tool::{
-    ToolContent, ToolDescription, ToolParameters, ToolPresentation, ToolVisibility,
-};
+use caelumora_domain::tool::ToolContent;
+use caelumora_domain::value::operation_name::OperationName;
 use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -34,7 +34,7 @@ const FETCH_PAGE: &str = "fetch_page";
 /// A page fetched: its `url`, and of its result the `url` it was found at and its `title`, the
 /// `content` as text with the lines it covers - `start_line`, `start_offset`, `end_line`,
 /// `total_lines` - and where to read on (`next`).
-const WEB_PAGE_PRESENTATION: ToolPresentation = ToolPresentation::new("web_page");
+const WEB_PAGE_PRESENTATION: CallPresentation = CallPresentation::new("web_page");
 
 /// How many bytes of a page `fetch_page` gives at once, as `read_file` gives 64 KiB unless
 /// configured.
@@ -56,7 +56,7 @@ struct Fetch {
 /// The tool `fetch_page`.
 #[derive(Debug)]
 pub(super) struct FetchPageTool {
-    description: ToolDescription,
+    description: OperationDescription,
     client: Client,
     /// The texts its results give.
     prompts: PromptTexts,
@@ -76,18 +76,14 @@ impl FetchPageTool {
         client: Client,
         keep_whole_above: Option<KeepWholeAbove>,
     ) -> Result<Self, PromptError> {
-        let tool = ToolDescription {
-            name: FETCH_PAGE.to_string(),
-            description: String::new(),
-            parameters: ToolParameters::object(
-                [("url", ToolParameters::string())].into_iter().chain(page_parameters()),
-                ["url"],
+        let tool = OperationDescription {
+            summary: Some("Fetches a page of the web by its URL.".to_string()),
+            parameters: Parameters::new(
+                [Parameter::required("url")].into_iter().chain(page_parameters()),
             ),
             requires_approval,
-            visibility: ToolVisibility::SHOWN,
-            classification: None,
             presentation: WEB_PAGE_PRESENTATION,
-            accesses: Default::default(),
+            ..OperationDescription::new(OperationName::of_tool_name(FETCH_PAGE))
         };
         let description = described(&prompts, NAMESPACE, WEB_FETCH_KIND, tool, ())?;
         Ok(Self { description, client, prompts, keep_whole_above })
@@ -125,19 +121,21 @@ fn same_host(url: &str) -> Option<ToolMatcher> {
     })
 }
 
-#[async_trait]
-impl Tool for FetchPageTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for FetchPageTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for FetchPageTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        let Fetch { url, start_line, start_offset, line_count } = arguments(params)?;
+        let Fetch { url, start_line, start_offset, line_count } =
+            arguments(self.description(), invocation.arguments)?;
         let page = self.client.fetch(&url).await?;
         // What a page is classified, and so what is kept of it, as the executor keeps it.
         let classification = Classification::PUBLIC;
@@ -173,11 +171,11 @@ impl Tool for FetchPageTool {
     }
 
     /// The calls that fetch a page of the same host; as the parameters tell for any other.
-    fn matcher(&self, params: &Value) -> ToolMatcher {
-        let url = params.get("url").and_then(Value::as_str);
+    fn matcher(&self, arguments: &Value) -> ToolMatcher {
+        let url = arguments.get("url").and_then(Value::as_str);
         match url.and_then(same_host) {
             Some(matcher) => matcher,
-            None => ToolMatcher::proposed(&self.description, params),
+            None => ToolMatcher::proposed(&self.description, arguments),
         }
     }
 }
@@ -241,7 +239,7 @@ mod tests {
             detached_actor_runtime(AgentId::new()),
         )
         .unwrap();
-        tool.execute(&params, None, &turn.view()).await
+        tool.execute(&Invocation::by_model(&params), &turn.view()).await
     }
 
     /// What `tool` gives for each call of `fetch_page` with one of `calls`, each fetched, in a
@@ -260,7 +258,7 @@ mod tests {
         for params in calls {
             let mut state = AgentChannelState::default();
             let turn = turn(&session, helper, world.alice, &mut state);
-            let output = tool.execute(params, None, &turn.view()).await;
+            let output = tool.execute(&Invocation::by_model(params), &turn.view()).await;
             outputs.push(output.expect("fetched"));
         }
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();

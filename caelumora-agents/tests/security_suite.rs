@@ -20,7 +20,6 @@
 
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::components::channel_history::CHANNEL_HISTORY_KIND;
 use caelumora_agents::external::{
     ExternalAgent, ExternalAgentResult, ExternalEvent, ExternalStream, OutboundMessage,
@@ -28,40 +27,43 @@ use caelumora_agents::external::{
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing as agent_testing;
 use caelumora_agents::testing::{
-    about_agent_commands, calling, register_scripted, ONCE_MODEL_KIND,
+    about_invoking_operations, calling, register_scripted, ONCE_MODEL_KIND,
 };
 use caelumora_agents::tool::echo::ECHO_KIND;
 use caelumora_agents::tool::sleep::SLEEP_KIND;
-use caelumora_agents::tool::{FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
+use caelumora_agents::tool::{FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{Command, CommandError, CommandProvider, CommandResult};
+use caelumora_api::command::CommandError;
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
+use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
-use caelumora_domain::agent::Branch;
 use caelumora_domain::agent::{
     Agent, AgentChannelState, AgentId, HearsDuringTurn, HearsFrom, OthersWords, Personality,
     PersonalityKind,
 };
 use caelumora_domain::approval::{
-    Approval, ApprovalDecision, ApprovalRule, ApprovalRuleId, ApprovalStatus, ArgumentMatcher,
-    Reach, RuleDecision, ToolMatcher,
+    Approval, ApprovalDecision, ApprovalRule, ApprovalRuleId, ApprovalStatus, ApprovalStrategy,
+    ArgumentMatcher, Reach, RuleDecision, ToolMatcher,
 };
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, HistoryAccess};
-use caelumora_domain::command::{CommandDescription, CommandOutput};
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality, Visibility};
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::external_agent::{ConversationId, TaskId};
 use caelumora_domain::group::GroupId;
+use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
+use caelumora_domain::operation::{
+    CallVisibility, Invoker, OperationDescription, Parameter, Parameters, ValueSchema,
+};
 use caelumora_domain::query::Query;
-use caelumora_domain::question::{Addressee, GivenAnswers, Questions};
+use caelumora_domain::question::{Addressee, Questions};
 use caelumora_domain::remote::{RemoteAuthConfig, RemoteEndpoint};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
@@ -72,11 +74,11 @@ use caelumora_domain::snapshot::PersonalitySnapshot;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::template::{ScopeTemplate, SessionTemplateId, WorkspaceTemplate};
 use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::{Name, ScopedName};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceChoice;
@@ -87,8 +89,8 @@ use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
-    asked_for, attributes, denied, lines, not_found, permissions, quiet, shown, workspace, World,
-    STAFF,
+    approval_put, asked_for, attributes, call_answered, denied, lines, not_found, permissions,
+    quiet, shown, shown_where, workspace, World, STAFF,
 };
 use caelumora_kernel::view::{AgentView, ChannelView, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::WorkspaceSpec;
@@ -308,7 +310,7 @@ async fn who_sees_a_running_agents_reasoning_follows_its_personality_as_last_tak
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
-    use caelumora_domain::history::{HistoryEntry, Reader, Takes};
+    use caelumora_domain::history::{Reader, Takes};
     use caelumora_domain::message::MessageRole;
     let answer = Message {
         role: MessageRole::Assistant,
@@ -439,13 +441,13 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
 /// left out.
 #[tokio::test]
 async fn a_call_whose_arguments_are_the_owners_withholds_them_not_the_reasoning() {
-    let (streamed, called) = shown_of_a_call_of(ToolVisibility::CALL_ONLY).await;
+    let (streamed, called) = shown_of_a_call_of(CallVisibility::CALL_ONLY).await;
     assert_eq!(streamed.as_deref(), Some("weighing"), "bob is given the reasoning as it streams");
     assert_eq!(called.reasoning.as_deref(), Some("weighing"), "and with the answer");
     let arguments: Vec<&Value> = called.tool_calls.iter().map(|call| &call.arguments).collect();
     assert_eq!(arguments, [&Value::Null], "but not what the call was made with");
 
-    let (streamed, called) = shown_of_a_call_of(ToolVisibility::HIDDEN).await;
+    let (streamed, called) = shown_of_a_call_of(CallVisibility::HIDDEN).await;
     assert_eq!(streamed.as_deref(), Some("weighing"));
     assert_eq!(called.reasoning.as_deref(), Some("weighing"));
     assert!(called.tool_calls.is_empty(), "a call that is the owner's whole is left out");
@@ -454,7 +456,7 @@ async fn a_call_whose_arguments_are_the_owners_withholds_them_not_the_reasoning(
 /// What bob is shown of the answer of alice's agent `helper` that calls its
 /// tool `keep`, of `visibility`, with reasoning: the reasoning it streamed,
 /// and the answer as it is complete.
-async fn shown_of_a_call_of(visibility: ToolVisibility) -> (Option<String>, Message) {
+async fn shown_of_a_call_of(visibility: CallVisibility) -> (Option<String>, Message) {
     let (world, session, helper) = asked_to_keep(visibility, Visibility::Channel).await;
     let main = Arc::clone(&session.channels()[0]);
     let mut his = main.user_actor(world.bob).expect("he takes part").watch();
@@ -487,7 +489,7 @@ async fn shown_of_a_call_of(visibility: ToolVisibility) -> (Option<String>, Mess
 /// `helper`, whose model calls its tool `keep`, of `visibility`, once, with reasoning of
 /// `reasoning_visibility`: the world, the session and the agent.
 async fn asked_to_keep(
-    visibility: ToolVisibility,
+    visibility: CallVisibility,
     reasoning_visibility: Visibility,
 ) -> (World, Arc<SessionLoop>, AgentId) {
     let call = Message {
@@ -638,7 +640,7 @@ async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
 #[tokio::test]
 async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the_history_too() {
     use caelumora_domain::history::HistoryEntry;
-    let (world, session, helper) = asked_to_keep(ToolVisibility::HIDDEN, Visibility::Owner).await;
+    let (world, session, helper) = asked_to_keep(CallVisibility::HIDDEN, Visibility::Owner).await;
     let main = Arc::clone(&session.channels()[0]);
     let alice = main.user_actor(world.alice).expect("she takes part");
     let mut hers = alice.watch();
@@ -717,7 +719,7 @@ async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the
 /// read its context, bob may not - each asked as they read a page.
 #[tokio::test]
 async fn whose_context_a_reader_of_the_history_may_read_is_asked_at_the_read() {
-    let (world, session, _) = asked_to_keep(ToolVisibility::HIDDEN, Visibility::Owner).await;
+    let (world, session, _) = asked_to_keep(CallVisibility::HIDDEN, Visibility::Owner).await;
     let main = session.channels()[0].id();
     for (user, asked) in [
         (world.alice, "alice: ReadContextAgent(alice's) yes"),
@@ -756,14 +758,14 @@ async fn streamed_by(watch: &mut ChannelWatch, agent: AgentId) -> Vec<Message> {
 /// A tool of which its agent's owner alone sees what its visibility says.
 #[derive(Debug)]
 struct Keeping {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl Keeping {
     /// The tool, of `visibility`, in a set of its own.
-    fn tools(visibility: ToolVisibility) -> FixedTools {
-        let description = ToolDescription {
-            description: "keeps something".to_string(),
+    fn tools(visibility: CallVisibility) -> FixedTools {
+        let description = OperationDescription {
+            instructions: Some("keeps something".to_string()),
             visibility,
             ..make_tool_description("keep")
         };
@@ -771,17 +773,15 @@ impl Keeping {
     }
 }
 
-#[async_trait]
-impl Tool for Keeping {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Keeping {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
-    async fn execute(
-        &self,
-        _: &Value,
-        _: Option<&GivenAnswers>,
-        _: &Turn<'_>,
-    ) -> ToolResult<ToolOutput> {
+}
+
+#[async_trait]
+impl Tool for Keeping {
+    async fn execute(&self, _invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
     }
 }
@@ -1449,11 +1449,19 @@ async fn which_components_an_agent_was_built_from_is_read_by_its_owner_alone() {
 /// once it is asked, in a session alice shares with bob and he opened;
 /// with the session's main channel.
 async fn with_a_call_to_approve() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
+    with_a_call_to_approve_deciding_by(Some(ApprovalStrategy::Any)).await
+}
+
+/// `with_a_call_to_approve`, the channel's approver deciding by `strategy` - `None`: a channel
+/// without one.
+async fn with_a_call_to_approve_deciding_by(
+    strategy: Option<ApprovalStrategy>,
+) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
     let sleep = ComponentDescriptor {
         params: serde_json::json!({ "requires_approval": true }),
         ..ComponentDescriptor::new("sleep", SLEEP_KIND)
     };
-    with_a_call_of(calling("sleep", serde_json::json!({ "seconds": 0 })), sleep).await
+    with_a_call_of(calling("sleep", serde_json::json!({ "seconds": 0 })), sleep, strategy).await
 }
 
 /// `with_a_call_to_approve`, with an agent that calls `run` of `Commands`
@@ -1464,15 +1472,17 @@ async fn with_a_command_to_approve(
     with_a_call_of(
         calling("run", serde_json::json!({ "command": command })),
         ComponentDescriptor::new("commands", "commands"),
+        Some(ApprovalStrategy::Any),
     )
     .await
 }
 
 /// `with_a_call_to_approve`, with an agent that answers `call` with its tool
-/// `tool`.
+/// `tool`, the channel's approver deciding by `strategy` - `None`: a channel without one.
 async fn with_a_call_of(
     call: Message,
     tool: ComponentDescriptor,
+    strategy: Option<ApprovalStrategy>,
 ) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
         register_scripted(registry, ONCE_MODEL_KIND, vec![call])?;
@@ -1495,7 +1505,7 @@ async fn with_a_call_of(
     };
     world.kernel.entity_stores().personalities.update(&World::system(), &mut asking).await.unwrap();
     let helper = world.agent("helper", world.alice, &asking).await;
-    let session = world.shared_session(&[helper], &[]).await;
+    let session = world.shared_session_deciding_by(&[helper], strategy).await;
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     (world, session, main, helper)
@@ -1505,7 +1515,7 @@ async fn with_a_call_of(
 /// their name before it runs (issue 165), the question `sensitive` or not.
 #[derive(Debug)]
 struct Asking {
-    description: ToolDescription,
+    description: OperationDescription,
     ask: Addressee,
     sensitive: bool,
 }
@@ -1513,8 +1523,8 @@ struct Asking {
 impl Asking {
     /// The tool, in a set of its own.
     fn tools(ask: Addressee, sensitive: bool) -> FixedTools {
-        let description = ToolDescription {
-            description: "asks before it runs".to_string(),
+        let description = OperationDescription {
+            instructions: Some("asks before it runs".to_string()),
             ..make_tool_description("asking")
         };
         FixedTools::new(
@@ -1524,18 +1534,16 @@ impl Asking {
     }
 }
 
-#[async_trait]
-impl Tool for Asking {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Asking {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
-    async fn execute(
-        &self,
-        _: &Value,
-        answers: Option<&GivenAnswers>,
-        _: &Turn<'_>,
-    ) -> ToolResult<ToolOutput> {
-        Ok(serde_json::json!({ "answered": answers.is_some() }).into())
+}
+
+#[async_trait]
+impl Tool for Asking {
+    async fn execute(&self, invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
+        Ok(serde_json::json!({ "answered": invocation.answers.is_some() }).into())
     }
     fn questions(&self, _: &Value) -> ToolResult<Option<Questions>> {
         use caelumora_domain::question::{Question, Questions};
@@ -1840,6 +1848,13 @@ async fn ask_helper(world: &World, main: &ChannelLoop, user: UserId) -> Outcome 
                     (asked.approved, asked.decided_by) = (Some(false), decided.decisions);
                     break;
                 }
+                // Every approval asked here has someone who may decide it: nothing undecided is
+                // taken for one nobody could.
+                ActorEvent::InquiryDecided { status: ApprovalStatus::Unapprovable, .. }
+                    if from_approver =>
+                {
+                    panic!("nobody may approve: {:?}", envelope.context)
+                }
                 _ => {}
             }
         }
@@ -1853,18 +1868,16 @@ async fn ask_helper(world: &World, main: &ChannelLoop, user: UserId) -> Outcome 
 /// what its parameters say.
 #[derive(Debug)]
 struct Commands {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl Commands {
     /// The tool, in a set of its own.
     fn tools() -> FixedTools {
-        let description = ToolDescription {
-            description: "runs a command".to_string(),
-            parameters: ToolParameters::object(
-                [("command", ToolParameters::shell().described("The command line"))],
-                ["command"],
-            ),
+        let description = OperationDescription {
+            instructions: Some("runs a command".to_string()),
+            parameters: Parameters::new([Parameter::required("command")
+                .taking(ValueSchema::shell().described("The command line"))]),
             requires_approval: true,
             ..make_tool_description("run")
         };
@@ -1872,17 +1885,15 @@ impl Commands {
     }
 }
 
-#[async_trait]
-impl Tool for Commands {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Commands {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
-    async fn execute(
-        &self,
-        _: &Value,
-        _: Option<&GivenAnswers>,
-        _: &Turn<'_>,
-    ) -> ToolResult<ToolOutput> {
+}
+
+#[async_trait]
+impl Tool for Commands {
+    async fn execute(&self, _invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
         Ok(serde_json::json!({}).into())
     }
 }
@@ -1921,6 +1932,281 @@ fn sleeping(decision: RuleDecision, reach: Reach) -> ApprovalRule {
         None,
     )
     .unwrap()
+}
+
+/// The policy of calls (issue 645) decides a call of alice's agent a person invoked, before its
+/// tool is asked anything: alice, who answers for her agent, agrees by invoking it - it is admitted
+/// as agreed, she the one who approved it, also where a rule of a place asks -; bob, taking part
+/// but not answering for it, has it put to whoever does, though nothing else asks; the model's call
+/// is decided by the rules and its tool, as before. A rule of a place that denies it holds for
+/// every invoker, and one that asks asks bob explicitly. Who invoked a call is not the agent side's
+/// word: a call said to be a person's is admitted only for the request the channel's door admitted
+/// of them, which the work answers, with the arguments read of their line, once - else it is
+/// forbidden.
+#[tokio::test]
+async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent() {
+    use caelumora_api::runtime::CallPermit;
+    use caelumora_domain::actor::{EventContext, EventId};
+    use caelumora_domain::operation::Invoker;
+    use caelumora_domain::tool::ToolCall;
+    use caelumora_domain::value::operation_name::OperationName;
+    use caelumora_domain::work::Work;
+    use caelumora_kernel::testing::participant_runtime_in;
+    let call = |invoker| ToolCall {
+        invoker,
+        ..ToolCall::new(None, "sleep", serde_json::json!({ "seconds": 0 }))
+    };
+    let sleep = OperationDescription::new(OperationName::fixed("sleep"));
+    let (world, session, main, helper) = with_a_call_to_approve().await;
+    let runtime =
+        agent_testing::agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
+    // A work answering a request of a person's call, as a call turn does.
+    let request = EventId::new();
+    let asked = EventContext::new(session.id(), main.id(), ActorId::Agent(helper), "helper");
+    let asked = EventContext { correlation_id: request, ..asked };
+    let work = runtime.work(&Work::new(asked, None, main.classification(), Default::default()));
+    let (alice, bob) = (world.alice, world.bob);
+    let admitted = |invoker| {
+        if let Invoker::Person(by) = invoker {
+            main.admit_invocation(
+                request,
+                by,
+                ActorId::Agent(helper),
+                sleep.clone(),
+                serde_json::json!({ "seconds": 0 }),
+            );
+        }
+        let (work, sleep) = (Arc::clone(&work), sleep.clone());
+        async move { work.admit_tool_call(&call(invoker), &sleep).await }
+    };
+
+    let forged = work.admit_tool_call(&call(Invoker::Person(alice)), &sleep).await;
+    assert_eq!(forged, CallPermit::Forbidden, "no request of hers: not hers");
+    main.admit_invocation(
+        request,
+        alice,
+        ActorId::Agent(helper),
+        sleep.clone(),
+        serde_json::json!({ "seconds": 0 }),
+    );
+    let other = ToolCall {
+        invoker: Invoker::Person(alice),
+        ..ToolCall::new(None, "sleep", serde_json::json!({ "seconds": 5 }))
+    };
+    let changed = work.admit_tool_call(&other, &sleep).await;
+    assert_eq!(changed, CallPermit::Forbidden, "not what her line gives: not hers");
+    let agreed = admitted(Invoker::Person(alice)).await;
+    assert!(
+        matches!(
+            agreed,
+            CallPermit::Agreed(ApprovalDecision { by, by_rule: None, .. })
+                if by == ActorId::User(alice)
+        ),
+        "hers, as who answers for it: {agreed:?}"
+    );
+    let again = work.admit_tool_call(&call(Invoker::Person(alice)), &sleep).await;
+    assert_eq!(again, CallPermit::Forbidden, "her request answered once");
+    assert_eq!(
+        admitted(Invoker::Person(bob)).await,
+        CallPermit::Ask { explicit: false },
+        "his put to whoever answers for it"
+    );
+    assert_eq!(
+        admitted(Invoker::Model).await,
+        CallPermit::Unasked,
+        "the model's: its tool decides"
+    );
+    let asking = OperationDescription { requires_approval: true, ..sleep.clone() };
+    assert_eq!(
+        work.admit_tool_call(&call(Invoker::Model), &asking).await,
+        CallPermit::Ask { explicit: false },
+        "the model's, of a tool that requires approval: asked"
+    );
+
+    let hers = World::as_user(world.alice);
+    let rules = |decision| vec![sleeping(decision, Reach::Everywhere)];
+    session.controller().set_approval_rules(&hers, rules(RuleDecision::Ask)).await.unwrap();
+    assert!(matches!(admitted(Invoker::Person(alice)).await, CallPermit::Agreed(_)), "she agreed");
+    assert_eq!(admitted(Invoker::Person(bob)).await, CallPermit::Ask { explicit: true });
+    assert_eq!(admitted(Invoker::Model).await, CallPermit::Ask { explicit: true });
+
+    session.controller().set_approval_rules(&hers, rules(RuleDecision::Deny)).await.unwrap();
+    for invoker in [Invoker::Person(alice), Invoker::Person(bob), Invoker::Model] {
+        let denied = admitted(invoker).await;
+        assert!(matches!(denied, CallPermit::Denied(_)), "{invoker:?}: {denied:?}");
+    }
+    world.kernel.stop_session(&hers, session.id()).await.unwrap();
+}
+
+/// The policy of calls (issue 645) takes a person's invocation as their agreement only where one
+/// answer decides: where the channel's approver decides by `Majority` or `All`, alice's invocation
+/// does not decide it, though she is the only one who may approve - it is put to the approver,
+/// where she answers as everyone does; in a channel without one it decides it, as under `Any`. A
+/// call put to a person there - bob's, the model's whose tool requires approval - nobody could
+/// decide: it is refused at once rather than waiting for ever (issue 610), and the model's call of
+/// a tool that asks nobody runs - unless a rule of a place asks for it, when it is refused too.
+#[tokio::test]
+async fn a_persons_invocation_decides_only_where_one_answer_does() {
+    use caelumora_api::runtime::CallPermit;
+    use caelumora_domain::actor::{EventContext, EventId};
+    use caelumora_domain::operation::Invoker;
+    use caelumora_domain::tool::ToolCall;
+    use caelumora_domain::value::operation_name::OperationName;
+    use caelumora_domain::work::Work;
+    use caelumora_kernel::testing::participant_runtime_in;
+    let call = |invoker| ToolCall {
+        invoker,
+        ..ToolCall::new(None, "sleep", serde_json::json!({ "seconds": 0 }))
+    };
+    let sleep = OperationDescription::new(OperationName::fixed("sleep"));
+    let request = EventId::new();
+    for (strategy, decides) in [
+        (Some(ApprovalStrategy::Majority), false),
+        (Some(ApprovalStrategy::All), false),
+        (None, true),
+    ] {
+        let (world, session, main, helper) = with_a_call_to_approve_deciding_by(strategy).await;
+        let runtime =
+            agent_testing::agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
+        let asked = EventContext::new(session.id(), main.id(), ActorId::Agent(helper), "helper");
+        let asked = EventContext { correlation_id: request, ..asked };
+        let work = runtime.work(&Work::new(asked, None, main.classification(), Default::default()));
+        main.admit_invocation(
+            request,
+            world.alice,
+            ActorId::Agent(helper),
+            sleep.clone(),
+            serde_json::json!({ "seconds": 0 }),
+        );
+        let theirs = work.admit_tool_call(&call(Invoker::Person(world.alice)), &sleep).await;
+        assert_eq!(
+            matches!(theirs, CallPermit::Agreed(_)),
+            decides,
+            "{strategy:?}: her invocation decides it only where one answer does: {theirs:?}"
+        );
+        if strategy.is_none() {
+            main.admit_invocation(
+                request,
+                world.bob,
+                ActorId::Agent(helper),
+                sleep.clone(),
+                serde_json::json!({ "seconds": 0 }),
+            );
+            let his = work.admit_tool_call(&call(Invoker::Person(world.bob)), &sleep).await;
+            assert_eq!(his, CallPermit::Unapprovable, "his nobody could approve: refused");
+        }
+        let asking = OperationDescription { requires_approval: true, ..sleep.clone() };
+        let model = work.admit_tool_call(&call(Invoker::Model), &asking).await;
+        let put = match strategy {
+            Some(_) => CallPermit::Ask { explicit: false },
+            None => CallPermit::Unapprovable,
+        };
+        assert_eq!(model, put, "{strategy:?}: the model's, of a tool that requires approval");
+        let unasked = work.admit_tool_call(&call(Invoker::Model), &sleep).await;
+        assert_eq!(unasked, CallPermit::Unasked, "{strategy:?}: of a tool that asks nobody");
+        let hers = World::as_user(world.alice);
+        let asks = vec![sleeping(RuleDecision::Ask, Reach::Everywhere)];
+        session.controller().set_approval_rules(&hers, asks).await.unwrap();
+        let asked = work.admit_tool_call(&call(Invoker::Model), &sleep).await;
+        let put = match strategy {
+            Some(_) => CallPermit::Ask { explicit: true },
+            None => CallPermit::Unapprovable,
+        };
+        assert_eq!(asked, put, "{strategy:?}: of a tool that asks nobody, where a rule asks");
+        world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    }
+}
+
+/// In a channel without an approver nobody could decide a call put to a person (issue 610): the
+/// model's call of a tool that requires approval is denied at once, without anyone's decision and
+/// telling the model so, and its turn goes on - its model asked again, which here answers nothing
+/// more - instead of waiting for ever.
+#[tokio::test]
+async fn a_call_nobody_could_approve_is_denied_at_once_and_holds_nothing() {
+    use caelumora_domain::tool::ToolResultStatus;
+    use caelumora_kernel::channel::testing::settled;
+    let (world, session, main, helper) = with_a_call_to_approve_deciding_by(None).await;
+    main.user_actor(world.alice)
+        .unwrap()
+        .send_message(None, Some("@helper wait".to_string()), None, Vec::new())
+        .await
+        .expect("sent");
+    let result = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let results = main.history_entries().await.into_iter().filter_map(|entry| {
+                entry.said().and_then(|message| message.tool_results.first().cloned())
+            });
+            if let Some(result) = results.last() {
+                break result;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the call is answered");
+    let (status, decisions) = (result.status, result.decisions.len());
+    assert_eq!((status, decisions), (ToolResultStatus::Denied, 0), "denied, decided by nobody");
+    assert!(result.content.contains("No one here can approve"), "{}", result.content);
+    let agent = main.actor_of(ActorId::Agent(helper)).expect("it takes part");
+    settled(&agent, ActorState::Planning).await;
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// What a person's call asks in their own name - whether they answer for the agent - is asked
+/// before anything is asked of the agent on their word (SECURITY.md, *The order*, issue 645): bob,
+/// who does not, is answered no before the agent is asked whether it may call the tool; a call a
+/// rule of a place denies asks so too, and is denied all the same.
+#[tokio::test]
+async fn a_persons_call_asks_their_own_question_before_the_agents() {
+    use caelumora_api::runtime::CallPermit;
+    use caelumora_domain::actor::{EventContext, EventId};
+    use caelumora_domain::operation::Invoker;
+    use caelumora_domain::tool::ToolCall;
+    use caelumora_domain::value::operation_name::OperationName;
+    use caelumora_domain::work::Work;
+    use caelumora_kernel::testing::participant_runtime_in;
+    let (world, session, main, helper) = with_a_call_to_approve().await;
+    let runtime =
+        agent_testing::agent_runtime(participant_runtime_in(&main, ActorId::Agent(helper)));
+    let request = EventId::new();
+    // The work of a call turn answering his request: on his word.
+    let asked = EventContext::new(session.id(), main.id(), ActorId::User(world.bob), "bob");
+    let asked = EventContext { correlation_id: request, ..asked };
+    let work = runtime.work(&Work::new(asked, None, main.classification(), Default::default()));
+    let sleep = OperationDescription::new(OperationName::fixed("sleep"));
+    let his = ToolCall {
+        invoker: Invoker::Person(world.bob),
+        ..ToolCall::new(None, "sleep", serde_json::json!({ "seconds": 0 }))
+    };
+    let hers = World::as_user(world.alice);
+
+    for (rules, denied) in
+        [(Vec::new(), false), (vec![sleeping(RuleDecision::Deny, Reach::Everywhere)], true)]
+    {
+        session.controller().set_approval_rules(&hers, rules).await.unwrap();
+        main.admit_invocation(
+            request,
+            world.bob,
+            ActorId::Agent(helper),
+            sleep.clone(),
+            serde_json::json!({ "seconds": 0 }),
+        );
+        let (admitted, asked) = world.asked(work.admit_tool_call(&his, &sleep)).await;
+        if denied {
+            assert!(matches!(admitted, CallPermit::Denied(_)), "{admitted:?}");
+        } else {
+            assert_eq!(admitted, CallPermit::Ask { explicit: false });
+        }
+        assert_eq!(
+            asked.lines(),
+            lines(&[
+                "bob: ApproveAgent(alice's) no",
+                "alice as helper, asked by bob: CallTool yes",
+            ]),
+            "his own first"
+        );
+    }
+    world.kernel.stop_session(&hers, session.id()).await.unwrap();
 }
 
 /// A person's rule (issue 13) is their answer given in advance: it answers
@@ -2194,17 +2480,11 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
         .send_message(None, Some("@helper wait".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    let approval = time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
-                watch.recv().await.expect("the channel runs").event
-            {
-                break approval;
-            }
-        }
+    let approval = shown_where(&mut watch, "the call put up for approval", |event| match event {
+        ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } => Some(approval),
+        _ => None,
     })
-    .await
-    .expect("the call is put up for approval");
+    .await;
 
     let view = |user| {
         let world = &world;
@@ -2237,7 +2517,7 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
 
     let mut his = main.user_actor(world.bob).unwrap().watch();
     let (decided_by, asked) = world
-        .asked(async {
+        .recorded(async {
             main.user_actor(world.bob)
                 .unwrap()
                 .answer(approval.id, InquiryReply::Approval { approved: false })
@@ -2272,9 +2552,9 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
                         } if decided.id == approval.id => break decided.decisions,
                         ActorEvent::InquiryDecided {
                             verdict: decided,
-                            status: ApprovalStatus::Denied,
+                            status: ApprovalStatus::Denied | ApprovalStatus::Unapprovable,
                         } if decided.id == approval.id => {
-                            panic!("bob's answer counted")
+                            panic!("bob's answer counted, or nobody's could")
                         }
                         _ => {}
                     }
@@ -2302,10 +2582,12 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
         [
             // bob answers; the approver, which holds the request, refuses it (issue 567).
             "bob: ApproveAgent(alice's) no",
-            // alice answers, the approver counts it; whom to wait for: her alone.
+            // alice answers, the approver counts it.
             "alice: ApproveAgent(alice's) yes",
-            "alice: ApproveAgent(alice's) yes",
-            "bob: ApproveAgent(alice's) no",
+            // Whom to wait for - her alone - it asks on its own, on the system's word: not the
+            // answer's, which no action asks (SECURITY.md, *The security suite*).
+            "alice, asked by system: ApproveAgent(alice's) yes",
+            "bob, asked by system: ApproveAgent(alice's) no",
         ]
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -2315,14 +2597,14 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
 /// as an MCP server that names nothing (issue 180).
 #[derive(Debug)]
 struct Outward {
-    description: ToolDescription,
+    description: OperationDescription,
 }
 
 impl Outward {
     /// The tool, in a set of its own.
     fn tools() -> FixedTools {
-        let description = ToolDescription {
-            description: "sends out".to_string(),
+        let description = OperationDescription {
+            instructions: Some("sends out".to_string()),
             ..make_tool_description("send_out")
         };
         FixedTools {
@@ -2332,17 +2614,15 @@ impl Outward {
     }
 }
 
-#[async_trait]
-impl Tool for Outward {
-    fn description(&self) -> &ToolDescription {
+impl Operation for Outward {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
-    async fn execute(
-        &self,
-        _: &Value,
-        _: Option<&GivenAnswers>,
-        _: &Turn<'_>,
-    ) -> ToolResult<ToolOutput> {
+}
+
+#[async_trait]
+impl Tool for Outward {
+    async fn execute(&self, _invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
         panic!("a withheld tool is never run")
     }
 }
@@ -2986,7 +3266,7 @@ impl LanguageModelClient for Held {
         &self,
         _: ActorId,
         messages: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         self.given
             .lock()
@@ -4529,99 +4809,84 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
     }
 }
 
-// --- Commands an agent carries out itself (issue 269) ------------------------
+// --- Operations a person invokes of an agent (issues 269, 645) ---------------
 
-/// A command whose agent carries it out - `/mark`, for whoever may write in the channel, and
-/// `/seal`, for its owners alone -; it keeps the initiator of every turn it is carried out in, and
-/// reads its session there - so that the policy sees in whose name the kernel lets the turn act
-/// (issue 516).
+/// An operation of an agent anyone may invoke - `/mark` -, a tool that does nothing, of which
+/// nothing is shown to others (`CallVisibility::HIDDEN`): the whole call to its invoker alone.
 #[derive(Debug)]
-struct Commanded {
-    description: CommandDescription,
-    seen: Arc<Mutex<Vec<ActorId>>>,
+struct Marking {
+    description: OperationDescription,
 }
 
-impl Commanded {
-    /// The commands `/mark` and `/seal`, keeping the initiators in `seen`.
-    fn both(seen: &Arc<Mutex<Vec<ActorId>>>) -> Vec<Arc<dyn AgentCommand>> {
-        let command = |name: &str, owners_only| {
-            let description = CommandDescription {
-                name: CommandName::new(name).unwrap(),
-                aliases: Vec::new(),
-                description: String::new(),
-                parameters: Vec::new(),
-                owners_only,
-            };
-            Arc::new(Commanded { description, seen: Arc::clone(seen) }) as Arc<dyn AgentCommand>
+impl Marking {
+    /// The tools of `/mark`.
+    fn mark() -> FixedTools {
+        let description = OperationDescription {
+            visibility: CallVisibility::HIDDEN,
+            ..OperationDescription::new(OperationName::new("mark").unwrap())
         };
-        vec![command("mark", false), command("seal", true)]
+        FixedTools::new("marks".to_string(), vec![Arc::new(Marking { description })])
     }
 }
 
-impl Command for Commanded {
-    fn description(&self) -> &CommandDescription {
+impl Operation for Marking {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
 }
 
 #[async_trait]
-impl AgentCommand for Commanded {
-    async fn execute(
-        &self,
-        _args: &str,
-        turn: &Turn<'_>,
-        _branch: &Branch<'_>,
-    ) -> CommandResult<AgentCommandOutput> {
-        let _ = turn.situation().session().await;
-        self.seen.lock().unwrap().push(turn.situation().initiator());
-        Ok(CommandOutput::private(format!("{}: done", self.description.name)).into())
+impl Tool for Marking {
+    async fn execute(&self, _invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
+        Ok(Value::String(format!("{}: done", self.description.name)).into())
     }
 }
 
-/// A session of alice and bob with alice's `helper`, which carries out the
-/// commands of `Commanded`; what its turns ran in, and how bob's stream
-/// shows the answers to his commands.
-async fn with_a_commanded_agent(
-) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, Arc<Mutex<Vec<ActorId>>>, ChannelWatch) {
-    let seen = Arc::new(Mutex::new(Vec::new()));
+/// A session of alice and bob with alice's `helper`, which has the operation of `Marking`, and
+/// bob's watch of the channel.
+async fn with_an_agent_marking() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, ChannelWatch) {
+    with_an_agent_marking_deciding_by(Some(ApprovalStrategy::Any)).await
+}
+
+/// `with_an_agent_marking`, the channel's approver deciding by `strategy`.
+async fn with_an_agent_marking_deciding_by(
+    strategy: Option<ApprovalStrategy>,
+) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, ChannelWatch) {
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
-        let seen = Arc::clone(&seen);
         registry.register(
-            ComponentKind::new("commanded").provides::<dyn CommandProvider<dyn AgentCommand>>(),
+            ComponentKind::new("marking").provides::<dyn ToolProvider>(),
             move |_, _| {
                 let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(Commanded::both(
-                    &seen,
-                )));
+                facets.insert::<dyn ToolProvider>(Arc::new(Marking::mark()));
                 Ok(facets)
             },
         )?;
         Ok(())
     })
     .await;
-    let mut commanded = Personality {
+    let mut marking = Personality {
         components: ComponentConfig {
             component_nodes: vec![
                 ComponentDescriptor::new("model", "silent"),
-                ComponentDescriptor::new("commands", "commanded"),
+                ComponentDescriptor::new("marking", "marking"),
             ],
         },
-        ..world.personality("commanded", None, &[]).await
+        ..world.personality("marking", None, &[]).await
     };
     world
         .kernel
         .entity_stores()
         .personalities
-        .update(&World::system(), &mut commanded)
+        .update(&World::system(), &mut marking)
         .await
         .unwrap();
-    let helper = world.agent("helper", world.alice, &commanded).await;
-    let session = world.shared_session(&[helper], &[]).await;
+    let helper = world.agent("helper", world.alice, &marking).await;
+    let session = world.shared_session_deciding_by(&[helper], strategy).await;
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let his = main.user_actor(world.bob).expect("he takes part").watch();
-    (world, session, main, seen, his)
+    (world, session, main, his)
 }
 
 /// `/participant list` (issue 560) tells bob alice's agent with the name of its personality, public
@@ -4629,12 +4894,12 @@ async fn with_a_commanded_agent(
 /// personality.
 #[tokio::test]
 async fn a_bystander_lists_an_agent_with_its_personality_but_reads_nothing_of_it() {
-    let (world, session, main, _, _) = with_a_commanded_agent().await;
+    let (world, session, main, _) = with_an_agent_marking().await;
     let bob = main.user_actor(world.bob).unwrap();
 
     let (reply, asked) = world.asked(bob.execute_command(None, "participant list")).await;
     let listed = reply.expect("his to read").output.expect("answered to him");
-    assert!(listed.contains("- helper (@helper), agent of commanded"), "{listed}");
+    assert!(listed.contains("- helper (@helper), agent of marking"), "{listed}");
     assert_eq!(
         asked.permissions(),
         permissions(&["bob: ShowCommand(alice's) yes", "bob: ExecuteCommand(alice's) yes"]),
@@ -4649,11 +4914,11 @@ async fn a_bystander_lists_an_agent_with_its_personality_but_reads_nothing_of_it
 /// deletes it: it rests in the channel, no longer among those taking part, until it is restored.
 #[tokio::test]
 async fn an_agent_taking_part_is_listed_and_deleted_by_command_and_rests() {
-    let (world, session, main, _, _) = with_a_commanded_agent().await;
+    let (world, session, main, _) = with_an_agent_marking().await;
     let alice = main.user_actor(world.alice).unwrap();
 
     let listed = alice.execute_command(None, "agent list").await.unwrap().output.unwrap();
-    assert!(listed.contains("- helper (@helper), of commanded, in this channel"), "{listed}");
+    assert!(listed.contains("- helper (@helper), of marking, in this channel"), "{listed}");
     let reply = alice.execute_command(None, "agent delete helper").await.expect("hers to delete");
     assert_eq!(
         reply.output.as_deref(),
@@ -4668,7 +4933,7 @@ async fn an_agent_taking_part_is_listed_and_deleted_by_command_and_rests() {
 /// though it takes part, and `/agent delete` answers him as if there were no such agent.
 #[tokio::test]
 async fn an_agent_a_bystander_may_not_read_is_neither_listed_nor_deleted_by_him() {
-    let (world, session, main, _, _) = with_a_commanded_agent().await;
+    let (world, session, main, _) = with_an_agent_marking().await;
     let bob = main.user_actor(world.bob).unwrap();
 
     let (reply, asked) = world.asked(bob.execute_command(None, "agent list")).await;
@@ -4696,75 +4961,42 @@ async fn an_agent_a_bystander_may_not_read_is_neither_listed_nor_deleted_by_him(
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// A command of an agent (issue 269) is seen and asked for by whoever may
-/// write in the channel - bob, taking part -, unless it is for the agent's
-/// owners alone: `/seal` bob neither sees nor asks for, alice, the agent's
-/// owner, does. Bob's actor finds whom he names among the agents by what he
-/// sees, and asks nothing more; the channel asks, once, as it admits the
-/// request - in the context it builds for him, never the agent (issue 516).
+/// An agent's operation (issues 269, 645) is invoked by whoever takes part in the channel - bob -
+/// (`InvokeOperation`). Bob's actor finds whom he names among the agents by what he may invoke,
+/// and asks nothing more; the channel asks again, once, as it admits the request - in the context
+/// it builds for him, never the agent (issue 516). His call is the agent's to make, put to alice,
+/// who answers for it; once she approved, it is made in her name on his word (`CallTool`), and
+/// its result, which nobody else is shown, is his alone - on his page, not on hers.
 #[tokio::test]
-async fn a_bystander_asks_an_agent_for_its_command_but_not_for_one_of_its_owners() {
-    let (world, session, main, _, mut his) = with_a_commanded_agent().await;
+async fn a_bystander_asks_an_agent_for_its_operation() {
+    let (world, session, main, mut his) = with_an_agent_marking().await;
     let bob = main.user_actor(world.bob).unwrap();
+    let alice = main.user_actor(world.alice).unwrap();
+    let mut hers = alice.watch();
 
-    let ((sent, answer), asked) = world
+    let (answered, asked) = world
         .asked(async {
-            let sent = bob.execute_command(None, "mark @helper").await;
-            (sent, shown(&mut his, "CommandExecuted").await)
+            bob.execute_command(None, "mark @helper").await.expect("his to ask for");
+            let approval = approval_put(&mut hers).await;
+            let approved = InquiryReply::Approval { approved: true };
+            alice.answer(approval, approved).await.expect("hers to approve");
+            call_answered(&mut his).await
         })
         .await;
-    sent.expect("his to ask for");
-    assert!(
-        matches!(answer, ActorEvent::CommandExecuted { ref output, .. } if output == "mark: done"),
-        "{answer:?}"
-    );
     assert_eq!(
-        about_agent_commands(&asked),
-        [
-            "bob: ShowAgentCommand(alice's) yes",
-            "bob: ShowAgentCommand(alice's) no",
-            "bob: ShowAgentCommand(alice's) yes",
-            "bob: ExecuteAgentCommand(alice's) yes",
-        ],
-        "what he sees, then the door asking whether he may ask for it"
+        about_invoking_operations(&asked),
+        ["bob: InvokeOperation(alice's) yes", "bob: InvokeOperation(alice's) yes"],
+        "what he may invoke, then the door asking again as it admits his request"
     );
-
-    let refused = bob.execute_command(None, "seal @helper").await.expect_err("not his");
+    let checked = asked.lines();
     assert!(
-        matches!(
-            refused.downcast_ref::<CommandError>(),
-            Some(CommandError::Unknown(name)) if name == "seal"
-        ),
-        "unknown to him: {refused}"
+        checked.iter().any(|line| line == "alice as helper, asked by bob: CallTool yes"),
+        "made in her name, on his word: {asked:#?}"
     );
-    let mut hers = main.user_actor(world.alice).unwrap().watch();
-    main.user_actor(world.alice)
-        .unwrap()
-        .execute_command(None, "seal @helper")
-        .await
-        .expect("hers, as its owner");
-    assert!(matches!(
-        shown(&mut hers, "CommandExecuted").await,
-        ActorEvent::CommandExecuted { ref output, .. } if output == "seal: done"
-    ));
-    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
-}
+    assert_eq!(answered.invoker, Invoker::Person(world.bob), "his own: {answered:?}");
+    assert!(answered.content.starts_with("mark: done"), "the result reaches him: {answered:?}");
 
-/// What an agent answers to a command privately (issue 269) is recorded with its answer, to the
-/// issuer alone (issue 417): bob reads his `/mark` and what it answered on his page, alice - the
-/// agent's owner, taking part - finds nothing of it on hers.
-#[tokio::test]
-async fn a_private_answer_to_a_command_is_on_its_issuers_page_alone() {
-    use caelumora_domain::history::HistoryEntry;
-    let (world, session, main, _, mut his) = with_a_commanded_agent().await;
-    main.user_actor(world.bob)
-        .unwrap()
-        .execute_command(None, "mark @helper")
-        .await
-        .expect("his to ask for");
-    shown(&mut his, "CommandExecuted").await;
-
-    let answers = |user| {
+    let results = |user| {
         let (kernel, session, channel) = (&world.kernel, session.id(), main.id());
         async move {
             let view = kernel
@@ -4772,56 +5004,62 @@ async fn a_private_answer_to_a_command_is_on_its_issuers_page_alone() {
                 .channel(session, channel)
                 .await
                 .unwrap();
-            view.history_page(None, 50)
-                .await
-                .unwrap()
-                .entries()
-                .filter_map(|entry| match entry {
-                    HistoryEntry::CommandExecuted { output, .. } => Some(output.clone()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
+            let page = view.history_page(None, 50).await.unwrap();
+            let said: Vec<_> = page.entries().filter_map(HistoryEntry::said).collect();
+            said.iter().flat_map(|m| m.tool_results.clone()).collect::<Vec<_>>()
         }
     };
-    let recorded = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let seen = answers(world.bob).await;
-            if !seen.is_empty() {
-                break seen;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("recorded");
-    assert_eq!(recorded, ["mark: done"], "his, with what it answered");
-    assert!(answers(world.alice).await.is_empty(), "nothing of it on hers");
+    let on_his = results(world.bob).await;
+    let marked = |r: &ToolCallResult| r.content.starts_with("mark: done");
+    assert!(on_his.iter().any(marked), "on his page: {on_his:?}");
+    let on_hers = results(world.alice).await;
+    assert!(on_hers.is_empty(), "nothing of it on hers, though she approved: {on_hers:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// An agent carries a command out for its owner, on the word of whoever asked (issue 255): bob's
-/// `/mark` runs in a turn whose initiator is bob, and what it asks the kernel is asked with the
-/// agent as caller and alice as principal - the kernel builds that context, the agent names only
-/// bob (issue 516).
-#[tokio::test]
-async fn an_agents_command_runs_for_its_owner_on_the_word_of_whoever_asked() {
-    let (world, session, main, seen, mut his) = with_a_commanded_agent().await;
+/// alice's rule allowing every call (issue 645), added to her profile.
+async fn allowing_everything(world: &World) {
+    let alice = World::as_user(world.alice);
+    let hers =
+        world.kernel.controller_manager().user_controller(&alice, world.alice).await.unwrap();
+    let everything = ToolMatcher::everything();
+    let rule = ApprovalRule::new(everything, RuleDecision::Allow, Reach::Everywhere, None).unwrap();
+    hers.add_approval_rule(&alice, rule).await.expect("hers to set");
+}
 
-    let (_, asked) = world
-        .asked(async {
-            main.user_actor(world.bob)
-                .unwrap()
-                .execute_command(None, "mark @helper")
-                .await
-                .expect("his to ask for");
-            shown(&mut his, "CommandExecuted").await;
-        })
-        .await;
-    let asked = asked.lines();
-    assert_eq!(seen.lock().unwrap().pop(), Some(ActorId::User(world.bob)), "on his word");
-    assert!(
-        asked.iter().any(|line| line.starts_with("alice as helper, asked by bob: GetSession")),
-        "with her rights, as the agent, on his word: {asked:?}"
-    );
+/// No rule answers what another person chose to invoke (issue 645), whatever the operation: alice
+/// allows every call by a rule, yet bob's `/mark` waits for her click.
+#[tokio::test]
+async fn a_rule_does_not_answer_another_persons_invocation() {
+    let (world, session, main, mut his) = with_an_agent_marking().await;
+    allowing_everything(&world).await;
+    let alice = main.user_actor(world.alice).unwrap();
+    let mut hers = alice.watch();
+
+    main.user_actor(world.bob).unwrap().execute_command(None, "mark @helper").await.expect("his");
+    let approval = approval_put(&mut hers).await;
+    alice.answer(approval, InquiryReply::Approval { approved: true }).await.expect("her click");
+    let answered = call_answered(&mut his).await;
+    let by_rule: Vec<_> = answered.decisions.iter().map(|decision| decision.by_rule).collect();
+    assert_eq!(by_rule, [None], "approved by her click, not her rule: {answered:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// A person's rule answers their own invocation (issue 645) where it is put to them: where the
+/// channel's approver decides by `Majority` or `All`, alice's `/mark` is not agreed by invoking,
+/// and her rule allowing every call answers it as her click would.
+#[tokio::test]
+async fn a_persons_rule_answers_their_own_invocation_where_it_is_put() {
+    for strategy in [ApprovalStrategy::Majority, ApprovalStrategy::All] {
+        let (world, session, main, _) = with_an_agent_marking_deciding_by(Some(strategy)).await;
+        allowing_everything(&world).await;
+        let alice = main.user_actor(world.alice).unwrap();
+        let mut hers = alice.watch();
+
+        alice.execute_command(None, "mark @helper").await.expect("hers");
+        let answered = call_answered(&mut hers).await;
+        let by_rule: Vec<_> = answered.decisions.iter().map(|d| d.by_rule.is_some()).collect();
+        assert_eq!(by_rule, [true], "{strategy:?}: answered by her rule: {answered:?}");
+        world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    }
 }

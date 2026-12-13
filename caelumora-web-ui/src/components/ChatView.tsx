@@ -37,7 +37,7 @@ import type {
   ChannelResponse,
   ChannelThread,
   ChannelSnapshot,
-  CommandDescription,
+  OperationDescription,
   Compartment,
   Envelope,
   HistoryPage,
@@ -71,7 +71,7 @@ import type {Page} from '../page';
 import {ApiRequestError, reportError} from '../errors';
 import {cn} from '../classNames';
 import {ShownChannelContext, type ShownChannel} from '../shownChannel';
-import {formatArguments, formatTimestamp, formatTokens, formatTokensShort, isSaidInLine, isShownInLine, isShownInThread} from '../messages';
+import {formatArguments, formatTimestamp, formatTokens, formatTokensShort, isSaidInLine, isShownInLine, isShownInThread, operationOf} from '../messages';
 import {TokenGauge} from './TokenGauge';
 import {HoverCard} from './HoverCard';
 import {ActionMenu, type MenuAction} from './ActionMenu';
@@ -131,7 +131,6 @@ const ROW_MENU = 'text-gray-400 opacity-0 group-hover:opacity-100 focus:opacity-
 const WORKING: Partial<Record<ActorState, string>> = {
   Planning: 'Working: thinking',
   ExecutingTools: 'Working: running tools',
-  CarryingOutCommand: 'Working: carrying out a command',
   Busy: 'Working: on something of its own',
 };
 
@@ -146,8 +145,7 @@ const IN_TURN: ActorState[] = ['Planning', 'ExecutingTools', 'WaitingForUser', '
 function stateDot(participant: ChannelParticipant, activity?: string): {className: string; title: string} | null {
   if (participant.kind !== 'agent') return null;
   const working = participant.state === 'Busy' && activity ? `Working: ${activity}` : participant.state && WORKING[participant.state];
-  // A command pulses in orange (issue 299), an answer in green.
-  if (working) return {className: participant.state === 'CarryingOutCommand' ? 'bg-orange-500 animate-command' : 'bg-green-500 animate-working', title: working};
+  if (working) return {className: 'bg-green-500 animate-working', title: working};
   switch (participant.state) {
     case 'Idle': return {className: 'bg-green-500', title: 'Idle'};
     case 'WaitingForUser': return {className: 'bg-amber-500', title: 'Waiting for a person'};
@@ -316,7 +314,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
   // Whether the former participants of the channel are unfolded (issue 164).
   const [showFormer, setShowFormer] = useState(false);
   // The commands this user may run here, for `/` completion (issue 28).
-  const [commands, setCommands] = useState<CommandDescription[]>([]);
+  const [commands, setCommands] = useState<OperationDescription[]>([]);
   // Whether the dialog to add a participant is open (issue 46).
   const [isAddingParticipant, setIsAddingParticipant] = useState(false);
   // What is being reclassified (issue 133): the channel, or one message.
@@ -683,10 +681,6 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
         }
       } else if (actorEvent.TurnFinished || actorEvent.TurnGivenUp) {
         readUsage();
-      } else if (actorEvent.CommandExecuted) {
-        // A command turn ends without `TurnFinished`, and may have compacted the context (issue
-        // 405): what the agent uses is read again.
-        if (actorEvent.CommandExecuted.turn_id) readUsage();
       } else if (actorEvent.ActivityStarted) {
         // What an agent does of its own accord (issue 284): its dot says what.
         setActivities(prev => ({...prev, [answerer]: actorEvent.ActivityStarted!.activity}));
@@ -1034,7 +1028,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
             return (
               <div key={approval.id} className="bg-white dark:bg-gray-800 rounded-lg border border-yellow-200 dark:border-yellow-900/50 shadow-xs p-4">
                 <div className="flex items-center justify-between mb-2">
-                   <div className="text-xs font-mono font-bold text-gray-500">{approval.tool_call.function_name}</div>
+                   <div className="text-xs font-mono font-bold text-gray-500">{operationOf(approval.tool_call.function_name)}</div>
                    <div className="text-[11px] text-gray-400">ID: {approval.id}</div>
                 </div>
                 {requester && <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">On request of {requester}</p>}

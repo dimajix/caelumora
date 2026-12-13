@@ -4,8 +4,8 @@
 
 import {describe, expect, it} from 'vitest';
 import type {Message} from './types';
-import {isOwnersReasoningAlone, isSaidInLine, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
-import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, call, envelope, message, result} from './testing';
+import {isOwnersReasoningAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
+import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, call, envelope, message, participant, result} from './testing';
 
 describe('isShownInLine', () => {
   it('shows what happens in the line', () => {
@@ -104,5 +104,25 @@ describe('tool calls', () => {
     expect(withoutQuietCalls([failed])).toEqual([failed]);
     const saying: Message = {...quiet, content: 'looked it up'};
     expect(withoutQuietCalls([saying])).toEqual([{...saying, tool_calls: [], tool_results: []}]);
+  });
+});
+
+describe('operationOf', () => {
+  it('reads the name a model calls a tool by into the words of its operation', () => {
+    expect(operationOf('load_skill')).toBe('load skill');
+    expect(operationOf('tracker-api_issues_list')).toBe('tracker-api issues list');
+    expect(operationOf('echo')).toBe('echo');
+  });
+});
+
+describe('onWordOf', () => {
+  it('names the person on whose word a call is made, where another says it (issue 645)', () => {
+    const alice = {User: 'user-alice'};
+    const taking_part = [participant(alice, 'alice')];
+    const theirs = {...call('c1'), invoker: {person: 'user-alice'}};
+    expect(onWordOf(theirs, message('m1', AGENT), taking_part)).toBe('alice');
+    expect(onWordOf(call('c1'), message('m1', AGENT), taking_part)).toBeUndefined();
+    expect(onWordOf(theirs, message('m1', alice), taking_part)).toBeUndefined();
+    expect(onWordOf({...theirs, invoker: {person: 'user-gone'}}, message('m1', AGENT), taking_part)).toBeUndefined();
   });
 });

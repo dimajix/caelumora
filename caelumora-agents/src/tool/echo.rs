@@ -1,15 +1,17 @@
 //! The `echo` component: a tool that echoes its input, for testing.
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
-use crate::tool::{described, tool_text, FixedTools, Tool, ToolOutput, ToolProvider, ToolResult};
+use crate::tool::{
+    described, tool_text, FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult,
+};
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
+use caelumora_domain::operation::{Accesses, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{Accesses, ToolDescription, ToolParameters, ToolVisibility};
-use serde_json::Value;
+use caelumora_domain::value::operation_name::OperationName;
 use std::sync::Arc;
 
 pub const ECHO_KIND: &str = "echo";
@@ -19,22 +21,23 @@ pub const ECHO_TOOL_NAME: &str = "echo";
 /// The tool `echo`, which answers with its arguments.
 #[derive(Debug)]
 struct EchoTool {
-    description: ToolDescription,
+    description: OperationDescription,
+}
+
+impl Operation for EchoTool {
+    fn description(&self) -> &OperationDescription {
+        &self.description
+    }
 }
 
 #[async_trait]
 impl Tool for EchoTool {
-    fn description(&self) -> &ToolDescription {
-        &self.description
-    }
-
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
-        Ok(ToolOutput::of_turn(params.clone(), turn))
+        Ok(ToolOutput::of_turn(invocation.arguments.clone(), turn))
     }
 }
 
@@ -48,18 +51,11 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
             prompts,
             NAMESPACE,
             ECHO_KIND,
-            ToolDescription {
-                name: ECHO_TOOL_NAME.to_string(),
-                description: String::new(),
-                parameters: ToolParameters::object(
-                    vec![("message", ToolParameters::string())],
-                    vec!["message"],
-                ),
-                requires_approval: false,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
-                presentation: Default::default(),
+            OperationDescription {
+                summary: Some("Gives back the message it is given.".to_string()),
+                parameters: Parameters::new([Parameter::required("message")]),
                 accesses: Accesses::Declared(Vec::new()),
+                ..OperationDescription::new(OperationName::of_tool_name(ECHO_TOOL_NAME))
             },
             (),
         )?,

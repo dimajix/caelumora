@@ -96,7 +96,7 @@ async fn external_channel(
         register_no_secrets(registry)?;
         register_asked(registry)?;
         register_first_only(registry)?;
-        register_marking_command(registry)?;
+        register_marking(registry)?;
         Ok(())
     };
     // In whose name the remote agent is called, its policy sees (`called_as`).
@@ -701,38 +701,43 @@ async fn an_external_agent_tells_that_it_works_while_it_answers() {
     running.abort();
 }
 
+/// Issue 645: an external agent carries out no operation a person invokes - it has no turns of a
+/// call and no tools: a person's line naming it is refused, saying so.
 #[tokio::test]
-async fn an_external_agent_is_shown_carrying_out_a_command_as_an_agent_run_here_is() {
-    use crate::external::ExternalEvent;
-    let remote = Arc::new(ScriptedExternalAgent::answering(vec![vec![
-        Ok(ExternalEvent::Message("Hello, alice.".to_string())),
-        Ok(ExternalEvent::Completed),
-    ]]));
-    let mut components = external_components();
-    components.component_nodes.push(ComponentDescriptor::new("marking", "test_marking"));
-    let Stuck { channel, context, agent, mut events, running, .. } =
-        start(external_channel(remote, components, |_, _| None).await.expect("runs")).await;
-    answered(&mut events, agent).await;
+async fn an_external_agent_offers_a_person_no_operation() {
+    use caelumora_api::command::CommandError;
+    use caelumora_kernel::channel::testing::as_command_error;
+    let remote = Arc::new(ScriptedExternalAgent::answering(Vec::new()));
+    let Stuck { channel, context, running, .. } = with_an_external_agent(remote).await;
     let actor = channel.user_actor(alice_of(&context)).unwrap();
-    let mut watch = actor.watch();
-
-    actor.execute_command(None, "mark @hermes once").await.expect("sent to the agent");
-    let (started, states, answer) = command_events(&mut watch).await;
+    let refused = actor.execute_command(None, "mark @hermes once").await.expect_err("refused");
     assert!(
-        matches!(started.map(|e| e.event), Some(ActorEvent::CommandStarted { .. })),
-        "she is told it began"
+        matches!(
+            as_command_error(&refused),
+            CommandError::InvalidArguments { command, reason }
+                if command == "mark" && reason.contains("@hermes carries out no operation")
+        ),
+        "{refused}"
     );
-    assert_eq!(
-        states,
-        [ActorState::CarryingOutCommand],
-        "shown carrying it out once it began, as an agent run here is (issue 667)"
+    let refused = actor.execute_command(None, "mark once @hermes").await.expect_err("refused");
+    assert!(
+        matches!(as_command_error(&refused), CommandError::InvalidArguments { .. }),
+        "the words before its handle may be an operation: {refused}"
     );
-    assert!(matches!(answer.event, ActorEvent::CommandExecuted { .. }), "{:?}", answer.event);
-    assert_eq!(
-        told_states(&mut watch, agent, ActorState::Idle).await,
-        [ActorState::Idle],
-        "and idle again after"
-    );
+    for line in ["@hermes mark", "Mark @hermes"] {
+        let unknown = actor.execute_command(None, line).await.expect_err("refused");
+        assert!(
+            matches!(as_command_error(&unknown), CommandError::Unknown(_)),
+            "the words before its handle are no operation: {unknown}"
+        );
+    }
+    for line in ["mark once", "mark @all once", "mark @channel"] {
+        let unnamed = actor.execute_command(None, line).await.expect_err("refused");
+        assert!(
+            matches!(as_command_error(&unnamed), CommandError::Unknown(name) if name == "mark"),
+            "a line that names no one agent is unknown: {unnamed}"
+        );
+    }
     running.abort();
 }
 

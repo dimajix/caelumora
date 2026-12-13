@@ -21,8 +21,8 @@ use super::{Keyboard, PROMPT};
 use crate::activity::{next_place, Activity, Place, PlaceId};
 use crate::printed::{Printed, Said, Saying, Sender, Words};
 use crate::screen::words::{
-    attachment, error_word, how_to_answer, how_to_approve, missed, question_rows, requester_words,
-    to_decide, EXPLICIT,
+    attachment, error_word, how_to_answer, how_to_approve, missed, operation, question_rows,
+    requester_words, to_decide, EXPLICIT,
 };
 use crate::typeable::read_input;
 use crate::under_way::UnderWay;
@@ -258,10 +258,11 @@ pub(super) fn kept(printed: &Printed, elsewhere: Option<&Name>, voices: &mut Voi
         }
         // The status line shows it as long as the answer is under way.
         Printed::Answering { .. } => Vec::new(),
-        Printed::ToolCall { channel_id, sender, call } => {
+        Printed::ToolCall { channel_id, sender, on_word_of, call } => {
             let channel = elsewhere.cloned();
             let (name, voice) = (sender.name.clone(), voices.of(sender));
-            let call = ShownCall::new(*channel_id, channel, name, voice, (**call).clone());
+            let call = ShownCall::new(*channel_id, channel, name, voice, (**call).clone())
+                .on_word_of(on_word_of.clone());
             return Kept::Call(Box::new(call));
         }
         Printed::ToolResult { channel_id, result } => {
@@ -559,7 +560,6 @@ fn state_words(state: Option<ActorState>) -> &'static str {
         Some(ActorState::Planning) => "is thinking",
         Some(ActorState::ExecutingTools) => "is running tools",
         Some(ActorState::WaitingForUser) => "is waiting for you",
-        Some(ActorState::CarryingOutCommand) => "is carrying out a command",
         Some(ActorState::Sleeping) => "is asleep",
         Some(ActorState::Busy) => "is busy",
     }
@@ -667,7 +667,7 @@ fn questions_lines(
     put_to_user: bool,
     requester: Option<&str>,
 ) -> Vec<Line<'static>> {
-    let header = format!("Questions of {}:", asked.tool_call.function_name);
+    let header = format!("Questions of {}:", operation(&asked.tool_call.function_name));
     let mut lines = vec![Line::default(), Line::styled(header, Look::Request)];
     lines.extend(requester.map(|name| Line::styled(requester_words(name), Look::Secondary)));
     lines.extend(question_rows(asked).into_iter().map(Line::from));
@@ -783,6 +783,7 @@ mod tests {
         let printed = |call: &ToolCall| Printed::ToolCall {
             channel_id,
             sender: helper(),
+            on_word_of: None,
             call: Box::new(call.clone()),
         };
         let called = printed(&call);
@@ -827,10 +828,13 @@ mod tests {
             ["", "Approval requested: Run in the workspace:", "  ls -la", "On request of Alice."]
         );
         let me = ActorId::User(UserId::new());
-        let asked = make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let mut asked =
+            make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        asked.tool_call.function_name = "ask_user".to_string();
         let asked = Box::new(asked);
         let lines = texts(&styled(&Printed::Questions { asked, put_to_user: true, requester }));
-        assert_eq!(lines[..3], ["", "Questions of ask:", "On request of Alice."], "and questions");
+        let questions = ["", "Questions of ask user:", "On request of Alice."];
+        assert_eq!(lines[..3], questions, "and questions, of the operation in its words");
     }
 
     /// What an answer under way streamed is drawn by its agent, reasoning before words - told
@@ -899,6 +903,7 @@ mod tests {
         let called = |sender: &Sender| Printed::ToolCall {
             channel_id: ChannelId::new(),
             sender: sender.clone(),
+            on_word_of: None,
             call: Box::new(make_tool_call("terminal")),
         };
         let helper_said = drawn(&said(&helper()), voices);

@@ -7,8 +7,10 @@ use crate::confidentiality::{Classification, Visibility};
 use crate::content::ContentRef;
 use crate::digest::Digest;
 use crate::mention::MentionDirectory;
+use crate::operation::Invoker;
 use crate::query::FieldValue;
 use crate::tool::{ToolCall, ToolCallResult};
+use crate::user::UserId;
 use crate::work::TurnId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -230,20 +232,46 @@ impl Message {
     /// (`ToolCallResult::knowledge`, issue 538), which whoever may read what the agent saw reads.
     /// `None` if nothing is left to show.
     pub fn published(&self) -> Option<Message> {
+        self.published_but_to(None)
+    }
+
+    /// The person whose call it carries (issue 645): who invoked a call or result of it
+    /// (`Invoker::Person`) - a person's call turn carries the call of one person -; `None` for a
+    /// message of no person's call.
+    pub(crate) fn invoked_by(&self) -> Option<UserId> {
+        let calls = self.tool_calls.iter().map(|call| &call.invoker);
+        let results = self.tool_results.iter().map(|result| &result.invoker);
+        calls.chain(results).find_map(|invoker| match invoker {
+            Invoker::Person(person) => Some(*person),
+            Invoker::Model | Invoker::Agent => None,
+        })
+    }
+
+    /// The message as `invoker` is given it (issue 645): as published (`published`), but the
+    /// calls they invoked, and their results, whole - who asked for a call sees what it did, as
+    /// its owner's model does, though its visibility withholds it from everybody else. `None` if
+    /// nothing is left to show.
+    pub(crate) fn published_to_invoker(&self, invoker: UserId) -> Option<Message> {
+        self.published_but_to(Some(invoker))
+    }
+
+    /// `published`, keeping whole what `invoker` invoked, if one is given.
+    fn published_but_to(&self, invoker: Option<UserId>) -> Option<Message> {
+        let theirs = |of: &Invoker| invoker.is_some_and(|person| *of == Invoker::Person(person));
         let mut message = Message { context_transcript: None, context_frame: None, ..self.clone() };
         if !message.reasoning_visibility.is_channel() {
             message.reasoning = None;
         }
-        message.tool_calls.retain(|c| c.visibility.call.is_channel());
+        message.tool_calls.retain(|c| c.visibility.call.is_channel() || theirs(&c.invoker));
         for call in &mut message.tool_calls {
-            if !call.visibility.arguments.is_channel() {
+            if !call.visibility.arguments.is_channel() && !theirs(&call.invoker) {
                 call.withhold_arguments();
             }
         }
-        message.tool_results.retain(|r| r.visibility.call.is_channel());
+        message.tool_results.retain(|r| r.visibility.call.is_channel() || theirs(&r.invoker));
         for result in &mut message.tool_results {
             result.knowledge.clear();
-            if !result.visibility.result.is_channel() {
+            if !result.visibility.result.is_channel() && !theirs(&result.invoker) {
                 result.content.clear();
                 result.answers = None;
                 result.files.clear();
@@ -693,10 +721,10 @@ pub(crate) mod tests {
     use crate::confidentiality::Confidentiality;
     use crate::content::testing::make_content_ref;
     use crate::context::{KnowledgeRef, KnowledgeSource};
+    use crate::operation::CallVisibility;
     use crate::query::testing::meets_exactly_its_equals;
     use crate::session::SessionId;
     use crate::tool::testing::make_tool_call;
-    use crate::tool::ToolVisibility;
     use crate::user::UserId;
     use chrono::Duration;
     use serde_json::Value;
@@ -744,7 +772,7 @@ pub(crate) mod tests {
             (Message { reasoning_visibility: Visibility::Owner, ..text() }, "seen by fewer"),
             (Message { tool_calls: call(), ..text() }, "with a call"),
             (
-                Message { tool_results: vec![result("1", ToolVisibility::SHOWN)], ..text() },
+                Message { tool_results: vec![result("1", CallVisibility::SHOWN)], ..text() },
                 "with a result",
             ),
             (Message { attachments: attachment(), ..text() }, "with an attachment"),
@@ -802,7 +830,7 @@ pub(crate) mod tests {
         ]);
     }
 
-    fn call(id: &str, visibility: ToolVisibility) -> ToolCall {
+    fn call(id: &str, visibility: CallVisibility) -> ToolCall {
         ToolCall {
             id: Some(id.to_string()),
             arguments: serde_json::json!({"text": "secret"}),
@@ -812,7 +840,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn result(id: &str, visibility: ToolVisibility) -> ToolCallResult {
+    fn result(id: &str, visibility: CallVisibility) -> ToolCallResult {
         let started_at = Utc::now();
         ToolCallResult {
             id: Some(id.to_string()),
@@ -821,6 +849,7 @@ pub(crate) mod tests {
             status: Default::default(),
             visibility,
             presentation: Default::default(),
+            invoker: Default::default(),
             classification: Classification::CHANNEL_DEFAULT,
             started_at: Some(started_at),
             finished_at: Some(started_at + Duration::milliseconds(250)),
@@ -885,7 +914,7 @@ pub(crate) mod tests {
         let results = Message {
             role: MessageRole::Tool,
             content: None,
-            tool_results: vec![seen(ToolVisibility::SHOWN), seen(ToolVisibility::WITHOUT_RESULT)],
+            tool_results: vec![seen(CallVisibility::SHOWN), seen(CallVisibility::WITHOUT_RESULT)],
             ..make_message(id(2))
         };
         let published = results.published().expect("both calls are public");
@@ -919,7 +948,7 @@ pub(crate) mod tests {
             ..make_message(MessageId::new())
         };
         let answer = Message {
-            tool_calls: vec![call("1", ToolVisibility::SHOWN)],
+            tool_calls: vec![call("1", CallVisibility::SHOWN)],
             ..text(MessageRole::Assistant, Some("Let me check."))
         };
 
@@ -938,7 +967,7 @@ pub(crate) mod tests {
         );
 
         let tool = Message {
-            tool_results: vec![result("1", ToolVisibility::SHOWN)],
+            tool_results: vec![result("1", CallVisibility::SHOWN)],
             ..text(MessageRole::Tool, Some("done"))
         };
         let internal = Message { internal: true, ..text(MessageRole::Assistant, Some("step")) };
@@ -967,7 +996,7 @@ pub(crate) mod tests {
         assert!(empty.is_answer(), "with words or without");
 
         let calling = Message {
-            tool_calls: vec![call("1", ToolVisibility::SHOWN)],
+            tool_calls: vec![call("1", CallVisibility::SHOWN)],
             ..said(MessageRole::Assistant)
         };
         let step = Message { internal: true, ..said(MessageRole::Assistant) };
@@ -983,8 +1012,8 @@ pub(crate) mod tests {
         let made = Message {
             sender_id: ActorId::User(UserId::new()),
             content: None,
-            tool_calls: vec![call("1", ToolVisibility::SHOWN)],
-            tool_results: vec![result("1", ToolVisibility::SHOWN)],
+            tool_calls: vec![call("1", CallVisibility::SHOWN)],
+            tool_results: vec![result("1", CallVisibility::SHOWN)],
             ..make_message(MessageId::new())
         };
         assert!(!made.says_something(), "no words, no attachments");
@@ -1010,7 +1039,7 @@ pub(crate) mod tests {
         let message = Message {
             tool_results: vec![ToolCallResult {
                 classification: internal.clone(),
-                ..result("1", ToolVisibility::SHOWN)
+                ..result("1", CallVisibility::SHOWN)
             }],
             content: None,
             role: MessageRole::Tool,
@@ -1021,7 +1050,7 @@ pub(crate) mod tests {
         let apart = Message {
             tool_results: vec![ToolCallResult {
                 classification: classified(Confidentiality::Internal, &["hr"]),
-                ..result("1", ToolVisibility::SHOWN)
+                ..result("1", CallVisibility::SHOWN)
             }],
             content: None,
             role: MessageRole::Tool,
@@ -1043,9 +1072,9 @@ pub(crate) mod tests {
             classification: None,
             private: false,
         };
-        let shown = ToolCallResult { knowledge: vec![read], ..result("1", ToolVisibility::SHOWN) };
+        let shown = ToolCallResult { knowledge: vec![read], ..result("1", CallVisibility::SHOWN) };
         let message = Message {
-            tool_calls: vec![call("1", ToolVisibility::SHOWN)],
+            tool_calls: vec![call("1", CallVisibility::SHOWN)],
             tool_results: vec![shown],
             ..make_message(MessageId::new())
         };
@@ -1056,6 +1085,40 @@ pub(crate) mod tests {
         assert!(!message.tool_results[0].knowledge.is_empty(), "the message keeps it");
     }
 
+    /// Issue 645: the person who invoked a call is given it whole - its arguments and its result -
+    /// though its visibility withholds it from everybody else; a call of the model or of another
+    /// person they are given as everybody is.
+    #[test]
+    fn whoever_invoked_a_call_is_given_it_whole() {
+        let (alice, bob) = (UserId::new(), UserId::new());
+        let hers =
+            |id| ToolCall { invoker: Invoker::Person(alice), ..call(id, CallVisibility::HIDDEN) };
+        let message = Message {
+            content: None,
+            tool_calls: vec![hers("1"), call("2", CallVisibility::HIDDEN)],
+            tool_results: vec![ToolCallResult {
+                invoker: Invoker::Person(alice),
+                knowledge: vec![KnowledgeRef {
+                    channel: ChannelId::new(),
+                    session: SessionId::new(),
+                    source: KnowledgeSource::History { digest: None, from: None },
+                    classification: None,
+                    private: true,
+                }],
+                ..result("1", CallVisibility::HIDDEN)
+            }],
+            ..make_message(MessageId::new())
+        };
+        assert_eq!(message.invoked_by(), Some(alice));
+        assert!(message.published().is_none(), "nothing of it for everybody");
+        assert!(message.published_to_invoker(bob).is_none(), "nor for another person");
+        let given = message.published_to_invoker(alice).expect("hers to see");
+        assert_eq!(given.tool_calls, [message.tool_calls[0].clone()], "her call whole, alone");
+        let result = &given.tool_results[0];
+        assert_eq!(result.content, message.tool_results[0].content, "with its result");
+        assert!(result.knowledge.is_empty(), "but not what it read, as for everybody");
+    }
+
     #[test]
     fn a_message_is_published_without_what_only_its_owner_sees() {
         use crate::approval::ApprovalDecision;
@@ -1063,10 +1126,10 @@ pub(crate) mod tests {
         let message = Message {
             content: None,
             tool_calls: vec![
-                call("1", ToolVisibility::SHOWN),
-                call("2", ToolVisibility::CALL_ONLY),
-                call("3", ToolVisibility::HIDDEN),
-                call("4", ToolVisibility::WITHOUT_RESULT),
+                call("1", CallVisibility::SHOWN),
+                call("2", CallVisibility::CALL_ONLY),
+                call("3", CallVisibility::HIDDEN),
+                call("4", CallVisibility::WITHOUT_RESULT),
             ],
             ..make_message(MessageId::new())
         };
@@ -1117,10 +1180,10 @@ pub(crate) mod tests {
             role: MessageRole::Tool,
             content: None,
             tool_results: vec![
-                answered(result("1", ToolVisibility::SHOWN)),
-                answered(result("2", ToolVisibility::CALL_ONLY)),
-                answered(result("3", ToolVisibility::HIDDEN)),
-                answered(result("4", ToolVisibility::WITHOUT_RESULT)),
+                answered(result("1", CallVisibility::SHOWN)),
+                answered(result("2", CallVisibility::CALL_ONLY)),
+                answered(result("3", CallVisibility::HIDDEN)),
+                answered(result("4", CallVisibility::WITHOUT_RESULT)),
             ],
             ..make_message(MessageId::new())
         };
@@ -1143,16 +1206,16 @@ pub(crate) mod tests {
     #[test]
     fn only_calls_that_started_count_as_executed() {
         let calls = Message {
-            tool_calls: vec![call("1", ToolVisibility::SHOWN), call("2", ToolVisibility::SHOWN)],
+            tool_calls: vec![call("1", CallVisibility::SHOWN), call("2", CallVisibility::SHOWN)],
             ..make_message(MessageId::new())
         };
         let never_ran = ToolCallResult {
             started_at: None,
             finished_at: None,
-            ..result("2", ToolVisibility::SHOWN)
+            ..result("2", CallVisibility::SHOWN)
         };
         let results = Message {
-            tool_results: vec![result("1", ToolVisibility::SHOWN), never_ran],
+            tool_results: vec![result("1", CallVisibility::SHOWN), never_ran],
             ..make_message(MessageId::new())
         };
         let executed = executed_calls(&[&calls, &results]);
@@ -1168,7 +1231,7 @@ pub(crate) mod tests {
     fn a_message_with_nothing_left_to_show_is_not_published() {
         let hidden_only = Message {
             content: None,
-            tool_calls: vec![call("1", ToolVisibility::HIDDEN)],
+            tool_calls: vec![call("1", CallVisibility::HIDDEN)],
             ..make_message(MessageId::new())
         };
         assert!(hidden_only.published().is_none());
@@ -1183,7 +1246,7 @@ pub(crate) mod tests {
             "private reasoning alone is nothing to show"
         );
         let with_text = Message {
-            tool_calls: vec![call("1", ToolVisibility::HIDDEN)],
+            tool_calls: vec![call("1", CallVisibility::HIDDEN)],
             ..make_message(MessageId::new())
         };
         let published = with_text.published().expect("the text is left");
@@ -1200,7 +1263,7 @@ pub(crate) mod tests {
             content: None,
             reasoning: Some("the note says teal".to_string()),
             reasoning_visibility: Visibility::Owner,
-            tool_calls: vec![call("1", ToolVisibility::HIDDEN)],
+            tool_calls: vec![call("1", CallVisibility::HIDDEN)],
             ..make_message(MessageId::new())
         };
         let theirs = private_reasoning.published_with_reasoning().expect("its reasoning to show");
@@ -1274,9 +1337,9 @@ pub(crate) mod tests {
 
     #[test]
     fn labels_are_stored_only_where_they_are_not_public() {
-        let public = serde_json::to_value(call("1", ToolVisibility::SHOWN)).unwrap();
+        let public = serde_json::to_value(call("1", CallVisibility::SHOWN)).unwrap();
         assert!(public.get("visibility").is_none());
-        let hidden = serde_json::to_value(call("1", ToolVisibility::HIDDEN)).unwrap();
+        let hidden = serde_json::to_value(call("1", CallVisibility::HIDDEN)).unwrap();
         assert_eq!(
             hidden["visibility"],
             serde_json::json!({"call": "owner", "arguments": "owner", "result": "owner"})
@@ -1332,7 +1395,7 @@ pub(crate) mod tests {
     fn a_message_is_modified_and_taken_back_as_it_stands() {
         let turn = TurnId::new();
         let said = Message {
-            tool_calls: vec![call("1", ToolVisibility::SHOWN)],
+            tool_calls: vec![call("1", CallVisibility::SHOWN)],
             turn_id: Some(turn),
             ..make_message(id(1))
         };

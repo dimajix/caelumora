@@ -29,6 +29,11 @@ pub(crate) struct TurnSnapshot {
 }
 
 impl TurnSnapshot {
+    /// The thread of the turn.
+    pub(crate) fn thread(&self) -> ThreadId {
+        self.thread
+    }
+
     /// The turn as it is once it has seen what is classified as each of `seen` (`Work::see`): what
     /// a model call produces from what it is given along is classified so, before the turn itself
     /// sees it with the answer (issue 282).

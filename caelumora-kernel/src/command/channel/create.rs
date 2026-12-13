@@ -4,36 +4,40 @@ use crate::command::{command_error, ChannelCommand, CommandContext};
 use crate::procedure::channel::Create;
 use crate::session::ChannelSpec;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::approval::ApprovalStrategy;
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
 use caelumora_domain::template::InternalActorTemplate;
-use caelumora_domain::value::command_name::CommandName;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const CREATE_COMMAND_NAME: &str = "channel create";
 
 /// `/channel create <name>`: makes a channel in the session, with its issuer in it and an approver.
 #[derive(Debug)]
-pub(super) struct CreateCommand(CommandDescription);
+pub(super) struct CreateCommand(OperationDescription);
 
 impl CreateCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(CREATE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Makes a channel of the name given in this session, with you alone in it \
+        Self(OperationDescription {
+            summary: Some(
+                "Makes a channel of the name given in this session, with you alone in it \
                           and an approver."
-                .to_string(),
-            parameters: vec![CommandParameter::required("name")],
-            owners_only: false,
+                    .to_string(),
+            ),
+            parameters: Parameters::new([Parameter::required("name")]),
+            ..OperationDescription::new(OperationName::fixed(CREATE_COMMAND_NAME))
         })
     }
 }
 
-impl Command for CreateCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for CreateCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -42,20 +46,24 @@ impl Command for CreateCommand {
 impl ChannelCommand for CreateCommand {
     /// Runs `/channel create` with `args`, the name of the new channel: made as a channel that says
     /// nothing else (`ChannelSpec::new`) but its approver, deciding by `Any` as the web UI's dialog
-    /// asks for one - without it, a call needing approval would wait for ever (issue 610) -, with
-    /// the issuer alone in it (`procedure::channel::Create`, which asks `CreateChannel` and
+    /// asks for one - without it, a call needing approval would be denied at once (issue 610) -,
+    /// with the issuer alone in it (`procedure::channel::Create`, which asks `CreateChannel` and
     /// `UpdateSession`). Only the issuer is answered: the session tells everyone of the new
     /// channel.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            name: &'a str,
+        }
+        let Arguments { name } = arguments(self.description(), args)?;
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: CREATE_COMMAND_NAME.to_string(),
             reason,
         };
-        let name = args.trim();
         Name::new(name).map_err(|e| invalid(e.to_string()))?;
         let issuer = context.issuer.security_context();
         let approver = InternalActorTemplate::Approver { strategy: ApprovalStrategy::Any };

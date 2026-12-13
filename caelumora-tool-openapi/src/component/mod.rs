@@ -16,10 +16,10 @@ use caelumora_api::component::{
 use caelumora_api::error::describe_request_error;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::remote::RemoteEndpoint;
-use caelumora_domain::tool::ToolDescription;
-use document::Operation;
+use document::ApiOperation;
 use reqwest::Client as HttpClient;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -143,7 +143,7 @@ impl OpenApiServerParams {
 #[derive(Debug)]
 struct Discovered {
     /// Each operation chosen, with its description as it is offered.
-    operations: Vec<(Arc<Operation>, ToolDescription)>,
+    operations: Vec<(Arc<ApiOperation>, OperationDescription)>,
     /// What the document says of the server, if it does.
     described: Option<String>,
 }

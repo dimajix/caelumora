@@ -14,8 +14,8 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::Participant;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::command::CommandDescription;
 use caelumora_domain::mention::MentionDirectory;
+use caelumora_domain::operation::{told_apart, OperationDescription};
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::value::name::{named, Name};
@@ -342,24 +342,24 @@ impl ChannelLoop {
         self.actors.participants(&self.channel())
     }
 
-    /// The agents of the channel `text` names, as a user names one in a command (issue 277),
-    /// found as `named` finds participants: several if it is ambiguous, none if it names no
-    /// agent.
-    pub fn agents_named(&self, text: &str) -> Vec<ChannelParticipant> {
-        named(
-            self.participants().into_iter().filter(|m| m.id.as_agent_id().is_some()).collect(),
-            text,
-            |m| &m.name,
-        )
+    /// The agents of the channel that take part in `thread` (issue 602) and that `text` names, as
+    /// a user names one in a command (issue 277), found as `named` finds participants: several if
+    /// it is ambiguous, none if it names no agent there.
+    pub(crate) fn agents_named_in(&self, text: &str, thread: ThreadId) -> Vec<ChannelParticipant> {
+        let agents = self
+            .participants()
+            .into_iter()
+            .filter(|m| m.id.as_agent_id().is_some() && self.runs_in(m.id, thread))
+            .collect();
+        named(agents, text, |m| &m.name)
     }
 
-    /// The agents of the channel that carry out commands themselves (issue
-    /// 269), each with the commands `issuer` may see of it, by handle; an
-    /// agent with none is left out.
+    /// The agents of the channel, each with the operations `issuer` may invoke of it by a line
+    /// (`InvokeOperation`, issues 269, 645), by handle; an agent with none is left out.
     pub(crate) async fn agent_commands(
         &self,
         issuer: &SecurityContext,
-    ) -> Vec<(ChannelParticipant, Vec<CommandDescription>)> {
+    ) -> Vec<(ChannelParticipant, Vec<OperationDescription>)> {
         let mut found = Vec::new();
         for participant in self.participants().into_iter().filter(|m| m.id.as_agent_id().is_some())
         {
@@ -372,46 +372,48 @@ impl ChannelLoop {
         found
     }
 
-    /// The commands the agent `agent` carries out itself that `issuer` may see in this channel
-    /// (`ShowAgentCommand`, issue 516), by name: asked with the agent's attributes and the
+    /// The operations of the agent `agent` that `issuer` may invoke by a line in this channel
+    /// (`InvokeOperation`, issues 516, 645), by name: asked with the agent's attributes and the
     /// channel's, as a command is admitted at the door (`admit_command`). None if `agent` is no
     /// agent taking part.
     pub(crate) async fn commands_of(
         &self,
         agent: ActorId,
         issuer: &SecurityContext,
-    ) -> Vec<CommandDescription> {
+    ) -> Vec<OperationDescription> {
         let Some((commands, attributes)) = self.commands_held(agent).await else {
             return Vec::new();
         };
         let channel = self.security_attributes();
         let mut visible = Vec::new();
         for command in commands {
-            let show = ActionType::ShowAgentCommand {
-                command: &command,
+            let invoke = ActionType::InvokeOperation {
+                operation: &command,
                 agent: &attributes,
                 channel: &channel,
             };
-            if self.policies.access_policy().check(issuer, show).await {
+            if self.policies.access_policy().check(issuer, invoke).await {
                 visible.push(command);
             }
         }
         visible
     }
 
-    /// The commands the agent `agent` carries out in this channel, and its attributes, by which
-    /// who may see and ask for them is decided (`ShowAgentCommand`, `ExecuteAgentCommand`); `None`
-    /// if it is no agent taking part, or no longer exists.
+    /// The operations of the agent `agent` a person may invoke by a line in this channel, and its
+    /// attributes, by which who may invoke them is decided (`InvokeOperation`); `None` if it is no
+    /// agent taking part, or no longer exists. One a line could not tell from a command of the
+    /// session is left out (issues 37, 645): the session's would hide it.
     pub(super) async fn commands_held(
         &self,
         agent: ActorId,
-    ) -> Option<(Vec<CommandDescription>, SecurityAttributes)> {
+    ) -> Option<(Vec<OperationDescription>, SecurityAttributes)> {
         let actor = self.agent_actor(agent)?;
         let system = SecurityContext::system();
         let agent_id = agent.as_agent_id()?;
         let attributes = self.controllers.agent_controller(&system, agent_id).await.ok()?;
         let attributes = attributes.security_attributes();
-        Some((actor.commands(), attributes))
+        let session = self.runtime.command_executor().commands();
+        Some((told_apart(&session, actor.commands(), |command| command).kept, attributes))
     }
 
     /// `questions` of a call made in `context`, addressed to the users of the
@@ -484,8 +486,10 @@ mod tests {
     #[tokio::test]
     async fn an_agent_is_found_by_its_name_or_its_handle_however_it_is_written() {
         let (channel, _, _) = channel_with_sleepers(&["Sassy", "Dr. Who", "Dr-Who", "Zoë"]).await;
+        let line = ThreadId::line(channel.id());
         let named = |text: &str| {
-            channel.agents_named(text).into_iter().map(|m| m.name.to_string()).collect::<Vec<_>>()
+            let agents = channel.agents_named_in(text, line);
+            agents.into_iter().map(|m| m.name.to_string()).collect::<Vec<_>>()
         };
 
         for text in ["Sassy", "sassy", "SASSY", "@Sassy", "@sassy"] {
@@ -510,7 +514,7 @@ mod tests {
             [ActorId::User(alice), sleepers[0].id(), sleepers[1].id()].into();
 
         for text in ["@all, what do you think?", "@channel?"] {
-            let line = channel.taking_part_in(ThreadId::line(channel.id));
+            let line = channel.taking_part_in(ThreadId::line(channel.id()));
             let (named, addressed) = channel.mentions().resolve(text, &line);
             assert_eq!(addressed.into_iter().collect::<HashSet<_>>(), everyone, "{text}");
             assert!(named.is_empty(), "{text}: nobody by name");

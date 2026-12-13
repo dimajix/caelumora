@@ -9,22 +9,22 @@
 )]
 
 use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{
-    about_agent_commands, agent_runtime, calling, register_scripted, work_for,
-};
-use caelumora_api::command::CommandError;
-use caelumora_domain::actor::{ActorEvent, ActorId};
+use caelumora_agents::testing::{agent_runtime, calling, register_scripted, work_for};
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, Personality};
+use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
+use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::ledger::Change;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::removal::Removal;
+use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
-use caelumora_kernel::channel::testing::as_command_error;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::testing::{participant_runtime_in, shown, World};
+use caelumora_kernel::testing::{approval_put, call_answered, participant_runtime_in, World};
 use caelumora_memory::component::AGENT_MEMORY_KIND;
 use caelumora_memory::extension::MemoryWriter;
 use caelumora_memory::library::MemoryLibrary;
@@ -131,60 +131,95 @@ async fn what_an_agent_remembers_is_committed_in_its_owners_name_where_it_reads(
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// `/memory` (issue 574) shows an agent's memory to its owner alone: bob, who asked it to remember,
-/// neither sees nor asks for the command; alice does, and the agent answers her alone with what it
-/// recalls there, read in its name - with her rights - as its turns read it.
+/// `/memory` (issues 574, 645) is a person's operation, whose result its invoker alone sees, as
+/// what the agent saw: alice, who answers for her `helper`, has it run unasked, read in the agent's
+/// name - with her rights - as its turns read it; bob, who asked it to remember and does not answer
+/// for it, has his put to her, and is shown what it recalls once she approved it - she, live,
+/// nothing of it -, and nothing once she declined it.
 #[tokio::test]
-async fn an_agents_memory_is_shown_by_command_to_its_owner_alone() {
+async fn an_agents_memory_is_shown_to_whoever_invoked_it() {
     let world = world_remembering("bob likes tea").await;
     let (session, helper) = with_a_rememberer(&world).await;
     ask_to_remember(&world, &session, helper).await;
     let main = &session.channels()[0];
-
-    let bob = main.user_actor(world.bob).unwrap();
-    let (refused, asked) = world.asked(bob.execute_command(None, "memory @helper")).await;
-    let refused = refused.expect_err("not his");
-    assert!(
-        matches!(as_command_error(&refused), CommandError::Unknown(name) if name == "memory"),
-        "unknown to him: {refused}"
-    );
-    assert_eq!(
-        about_agent_commands(&asked),
-        ["bob: ShowAgentCommand(alice's) no"],
-        "never granted to him"
-    );
-
     let alice = main.user_actor(world.alice).unwrap();
-    let mut hers = alice.watch();
-    let (answer, asked) = world
+    let bob = main.user_actor(world.bob).unwrap();
+    let (mut hers, mut his) = (alice.watch(), bob.watch());
+    let recalled = "of its memory here:\n- #1 bob likes tea";
+
+    let (answered, asked) = world
         .asked(async {
-            alice.execute_command(None, "memory @helper").await.expect("hers, as its owner");
-            shown(&mut hers, "CommandExecuted").await
+            alice.execute_command(None, "memory @helper").await.expect("hers");
+            call_answered(&mut hers).await
         })
         .await;
+    assert!(answered.content.contains(recalled), "shown to her: {answered:?}");
     let asked = asked.lines();
-    assert!(
-        matches!(
-            answer,
-            ActorEvent::CommandExecuted { ref output, ref to, .. }
-                if output.ends_with("of its memory here:\n- #1 bob likes tea")
-                    && *to == Some(ActorId::User(world.alice))
-        ),
-        "carried out for her alone: {answer:?}"
-    );
-    assert_eq!(
-        asked,
-        [
-            "alice: ShowAgentCommand(alice's) yes",
-            "alice: ShowAgentCommand(alice's) yes",
-            "alice: ExecuteAgentCommand(alice's) yes",
-            // Read as its turns read it, in its name.
-            "alice as helper: GetSession(alice's) yes",
-            "alice as helper: GetMemory(alice's) yes",
-        ],
-        "asked of her, then read in its name"
-    );
+    for read in
+        ["alice as helper: GetSession(alice's) yes", "alice as helper: GetMemory(alice's) yes"]
+    {
+        assert!(asked.iter().any(|line| line == read), "read as its turns read it: {asked:?}");
+    }
+
+    bob.execute_command(None, "memory @helper").await.expect("his to ask for");
+    let approval = approval_put(&mut hers).await;
+    alice
+        .answer(approval, InquiryReply::Approval { approved: true })
+        .await
+        .expect("hers to approve");
+    let his_answered = call_answered(&mut his).await;
+    assert_eq!(his_answered.invoker, Invoker::Person(world.bob), "his own: {his_answered:?}");
+    assert!(his_answered.content.contains(recalled), "shown to him: {his_answered:?}");
+    // Live she was given nothing of his: what she was shown meanwhile has none of it whole.
+    time::sleep(Duration::from_millis(100)).await;
+    while let Some(envelope) = hers.try_recv().unwrap() {
+        let results = envelope.event.messages().into_iter().flat_map(|m| &m.tool_results);
+        for result in results.filter(|result| result.invoker == Invoker::Person(world.bob)) {
+            assert!(result.content.is_empty(), "nothing of his shown to her: {result:?}");
+        }
+    }
+
+    bob.execute_command(None, "memory @helper").await.expect("his to ask for again");
+    let approval = approval_put(&mut hers).await;
+    alice
+        .answer(approval, InquiryReply::Approval { approved: false })
+        .await
+        .expect("hers to decline");
+    let declined = call_answered(&mut his).await;
+    assert_eq!(declined.status, ToolResultStatus::Denied, "declined: {declined:?}");
+    assert!(!declined.content.contains(recalled), "nothing recalled: {declined:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// No rule answers what another person chose to invoke (issue 645): alice allows every call of
+/// her agent by a rule, yet bob's `/memory` waits for her click - else her rule would show him her
+/// agent's memory, decided by no one -, and runs approved by her, not by her rule.
+#[tokio::test]
+async fn a_rule_does_not_answer_another_persons_invocation() {
+    let world = world_remembering("bob likes tea").await;
+    let (session, helper) = with_a_rememberer(&world).await;
+    ask_to_remember(&world, &session, helper).await;
+    let alice = World::as_user(world.alice);
+    let hers =
+        world.kernel.controller_manager().user_controller(&alice, world.alice).await.unwrap();
+    let everything = ToolMatcher::everything();
+    let rule = ApprovalRule::new(everything, RuleDecision::Allow, Reach::Everywhere, None).unwrap();
+    hers.add_approval_rule(&alice, rule).await.expect("hers to set");
+    let main = &session.channels()[0];
+    let her_actor = main.user_actor(world.alice).unwrap();
+    let his_actor = main.user_actor(world.bob).unwrap();
+    let (mut her_watch, mut his_watch) = (her_actor.watch(), his_actor.watch());
+
+    his_actor.execute_command(None, "memory @helper").await.expect("his to ask for");
+    let approval = approval_put(&mut her_watch).await;
+    her_actor
+        .answer(approval, InquiryReply::Approval { approved: true })
+        .await
+        .expect("hers to approve: her rule did not");
+    let his_answered = call_answered(&mut his_watch).await;
+    let by_rule: Vec<_> = his_answered.decisions.iter().map(|decision| decision.by_rule).collect();
+    assert_eq!(by_rule, [None], "approved by her click: {his_answered:?}");
+    world.kernel.stop_session(&alice, session.id()).await.unwrap();
 }
 
 /// An agent's memory is its owner's, kept apart from the agent (issue 518): it goes with the agent

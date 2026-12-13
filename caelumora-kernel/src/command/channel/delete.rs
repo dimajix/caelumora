@@ -3,35 +3,38 @@
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use crate::procedure::channel::Delete;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const DELETE_COMMAND_NAME: &str = "channel delete";
 
 /// `/channel delete <channel>`: deletes a channel of the session.
 #[derive(Debug)]
-pub(super) struct DeleteCommand(CommandDescription);
+pub(super) struct DeleteCommand(OperationDescription);
 
 impl DeleteCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(DELETE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Deletes the channel of this session named, also this one; it can be restored."
                     .to_string(),
-            parameters: vec![CommandParameter::required("channel").of_kind(ParameterKind::Channel)],
-            owners_only: false,
+            ),
+            parameters: Parameters::new([
+                Parameter::required("channel").of_kind(ParameterKind::Channel)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(DELETE_COMMAND_NAME))
         })
     }
 }
 
-impl Command for DeleteCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for DeleteCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -46,14 +49,18 @@ impl ChannelCommand for DeleteCommand {
     /// everyone that the channel is gone.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            channel: &'a str,
+        }
+        let Arguments { channel: wanted } = arguments(self.description(), args)?;
         let invalid = |reason: String| CommandError::InvalidArguments {
             command: DELETE_COMMAND_NAME.to_string(),
             reason,
         };
-        let wanted = args.trim();
         let channel = context.channel_named(DELETE_COMMAND_NAME, wanted).await?;
         let (issuer, id) = (context.issuer.security_context(), channel.id());
         let deleted = context

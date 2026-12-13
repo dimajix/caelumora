@@ -8,15 +8,14 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use crate::command::AgentCommand;
+use crate::activity::{self, ActivityProvider};
 use crate::library::{register_components, AgentsLibrary};
 use crate::prompt::{NAMESPACE, PROMPTS};
 use crate::telling::Telling;
-use crate::tool::{Tool, ToolOutput, ToolProvider, ToolResult};
+use crate::tool::{Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::{TurnChanges, TurnUnderWay};
 use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::command::CommandResult;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
@@ -25,12 +24,12 @@ use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventCo
 use caelumora_domain::agent::{AgentChannelState, AgentId, BranchReplacement, Personality};
 use caelumora_domain::channel::testing::bare_channel;
 use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
-use caelumora_domain::command::CommandOutput;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId, MessageRole};
+use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptTexts, KERNEL, KERNEL_PROMPTS};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::scope::Scope;
@@ -38,7 +37,7 @@ use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::testing::make_tool_call;
-use caelumora_domain::tool::{ToolCall, ToolDescription};
+use caelumora_domain::tool::ToolCall;
 use caelumora_domain::turn::{GivenUpReason, StagedChange};
 use caelumora_domain::user::UserId;
 use caelumora_domain::work::Work;
@@ -101,7 +100,9 @@ pub fn turn<'a>(
 
 /// What `provider` offers in a turn that reaches no channel (issue 290) -
 /// for a provider whose offer does not depend on the place -, as the tools are described.
-pub async fn offered_anywhere(provider: &dyn ToolProvider) -> Result<Vec<ToolDescription>, String> {
+pub async fn offered_anywhere(
+    provider: &dyn ToolProvider,
+) -> Result<Vec<OperationDescription>, String> {
     let mut state = AgentChannelState::default();
     state.begin_turn(
         ThreadId::default(),
@@ -135,11 +136,11 @@ pub async fn executed_anywhere(
     let runtime = detached_actor_runtime(AgentId::new());
     let turn =
         TurnUnderWay::of(&mut state, ThreadId::default(), runtime).expect("a turn was begun");
-    tool_named(provider, name).execute(&params, None, &turn.view()).await
+    tool_named(provider, name).execute(&Invocation::by_model(&params), &turn.view()).await
 }
 
 /// The tools `provider` has now, as they are described: for a test of what a component gives.
-pub fn described_tools(provider: &dyn ToolProvider) -> Vec<ToolDescription> {
+pub fn described_tools(provider: &dyn ToolProvider) -> Vec<OperationDescription> {
     provider.tools().iter().map(|tool| tool.description().clone()).collect()
 }
 
@@ -152,7 +153,7 @@ pub fn tool_named(provider: &dyn ToolProvider, name: &str) -> Arc<dyn Tool> {
     provider
         .tools()
         .into_iter()
-        .find(|tool| tool.description().name == name)
+        .find(|tool| tool.description().is_tool_named(name))
         .unwrap_or_else(|| panic!("no tool '{name}'"))
 }
 
@@ -358,7 +359,7 @@ impl LanguageModelClient for Scripted {
         &self,
         _: ActorId,
         messages: &[Message],
-        _: &[ToolDescription],
+        _: &[OperationDescription],
     ) -> BoxStream<'static, ModelResult<MessageEvent>> {
         let Some(answer) = self.0.lock().unwrap().pop_front().map(|answer| answer(messages)) else {
             return stream::pending().boxed();
@@ -448,10 +449,10 @@ pub fn saying(text: &str) -> Message {
     }
 }
 
-/// What of `asked` - the questions a test recorded - is about the commands
-/// of agents (issue 269).
-pub fn about_agent_commands(asked: &Checks) -> Vec<String> {
-    asked.lines().into_iter().filter(|line| line.contains("AgentCommand")).collect()
+/// What of `asked` - the questions a test recorded - is about invoking agents' operations (issues
+/// 269, 645).
+pub fn about_invoking_operations(asked: &Checks) -> Vec<String> {
+    asked.lines().into_iter().filter(|line| line.contains("InvokeOperation")).collect()
 }
 
 /// That `asked` asked for an agent's call on the workspace: all of it in one context (issue 255) -
@@ -538,6 +539,15 @@ fn register_model(
     Ok(())
 }
 
+/// How tests invoke a tool themselves, past the `ToolExecutor`, which makes an invocation of a
+/// call it admitted.
+impl<'a> Invocation<'a> {
+    /// A call its model invoked with `arguments`, asking nothing.
+    pub fn by_model(arguments: &'a Value) -> Self {
+        Self { arguments, answers: None, invoker: Invoker::Model }
+    }
+}
+
 /// What tests of other crates do with a turn, under names of their own -
 /// the turn's API is not widened by them.
 impl TurnUnderWay<'_> {
@@ -547,10 +557,10 @@ impl TurnUnderWay<'_> {
         self.push_message(message)
     }
 
-    /// Carries out a call of `tool` with `params` and `answers` in the turn as its `ToolExecutor`
-    /// does once the call may run: on the turn's view, what it changes of the turn taken over where
-    /// it succeeds (`TurnUnderWay::take_changes`, issue 667) - for a test of what a tool does in a
-    /// turn, past the executor's checks.
+    /// Carries out a call of `tool` its model invoked with `params` and `answers` in the turn as
+    /// its `ToolExecutor` does once the call may run: on the turn's view, what it changes of the
+    /// turn taken over where it succeeds (`TurnUnderWay::take_changes`, issue 667) - for a test of
+    /// what a tool does in a turn, past the executor's checks.
     ///
     /// # Errors
     /// What the tool fails with.
@@ -560,25 +570,38 @@ impl TurnUnderWay<'_> {
         params: &Value,
         answers: Option<&GivenAnswers>,
     ) -> ToolResult<ToolOutput> {
-        let output = tool.execute(params, answers, &self.view()).await?;
-        self.take_changes(output.changes.clone());
+        self.invoke(tool, &Invocation { answers, ..Invocation::by_model(params) }).await
+    }
+
+    /// Carries out `invocation` of `tool` in the turn as `call` does - invoked by whom it says, a
+    /// person's call too (issue 645).
+    ///
+    /// # Errors
+    /// What the tool fails with.
+    pub async fn invoke(
+        &mut self,
+        tool: &dyn Tool,
+        invocation: &Invocation<'_>,
+    ) -> ToolResult<ToolOutput> {
+        let output = tool.execute(invocation, &self.view()).await?;
+        self.take_changes(output.changes.clone())
+            .map_err(|e| ToolError::ExecutionFailed(format!("{e:#}")))?;
         Ok(output)
     }
 
-    /// Carries out `command` with `args` in the turn, as the agent's body does once its channel
-    /// admitted it: on the turn's view and branch, what it brings taken over where it succeeds
-    /// (`TurnUnderWay::take_command_output`, issue 667) - for a test of what a command does in a
-    /// turn.
+    /// Carries out `activity` in the turn as the agent's actor does once it is due: its operation
+    /// invoked by the agent on the turn's view and branch (`activity::carry_out`), what it brought
+    /// taken over (`TurnUnderWay::take_activity_output`, issue 645) - for a test of what an
+    /// activity does in a turn. What came of it, in words for the channel.
     ///
     /// # Errors
-    /// What the command fails with, or taking over what it brought.
-    pub async fn carry_out(
+    /// What its operation fails with, or taking over what it brought.
+    pub async fn carry_out_activity(
         &mut self,
-        command: &dyn AgentCommand,
-        args: &str,
-    ) -> CommandResult<CommandOutput> {
-        let done = command.execute(args, &self.view(), &self.branch()).await?;
-        self.take_command_output(command.description().name.as_ref(), done)
+        activity: &dyn ActivityProvider,
+    ) -> ToolResult<String> {
+        let done = activity::carry_out(activity, self).await?;
+        self.take_activity_output(activity.activity(), done)
     }
 
     /// Records `change` as staged in the turn, as the output of a step that succeeded stages it
@@ -589,7 +612,7 @@ impl TurnUnderWay<'_> {
     pub fn record_staged<C: StagedChange>(&mut self, change: &C) -> serde_json::Result<()> {
         let mut changes = TurnChanges::default();
         changes.stage(change)?;
-        self.take_changes(changes);
+        self.take_changes(changes).expect("nothing to replace");
         Ok(())
     }
 
@@ -604,13 +627,15 @@ impl TurnUnderWay<'_> {
         self.set_context(parts, knowledge);
     }
 
-    /// Writes `replacement` as the actor writes what an activity or a command replaces
-    /// (`TurnUnderWay::compact`).
+    /// Writes `replacement` as the actor writes what a step replaces of the turn's branch: by the
+    /// one path every step's changes take (`TurnUnderWay::take_changes`, issue 645).
     ///
     /// # Errors
-    /// As `TurnUnderWay::compact`.
+    /// As `TurnUnderWay::take_changes`: if `replacement` cannot be written.
     pub fn record_compacted(&mut self, replacement: BranchReplacement) -> Result<()> {
-        self.compact(replacement)
+        let mut changes = TurnChanges::default();
+        changes.replace(replacement);
+        self.take_changes(changes)
     }
 
     /// Takes the turn over as its actor does once it completes (`TurnUnderWay::commit`), its last

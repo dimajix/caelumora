@@ -301,7 +301,7 @@ plugin or a library depends on:
     `ApprovalMode`, and the `Turn` a call reads its turn through;
     for an external agent `ExternalAgent`, `OutboundMessage` and `Said`, `ExternalEvent`,
     `ExternalStream`, `ExternalAgentError` and `ExternalAgentResult`; for a user command of a
-    session, which only a plugin brings, `CommandProvider<dyn ChannelCommand>`, the
+    session, which only a plugin brings, `CommandProvider` and `ChannelCommand`, the
     `CommandContext` it runs in - the channel a command's argument names, or its own
     (`channel_view_or_named`) - and `command_error`, by which what failed is told its issuer.
 *   **If it talks to a remote system:** its errors described as the kernel's are -
@@ -313,7 +313,7 @@ plugin or a library depends on:
     hold (issue 310) - where that is not the endpoint's, as an A2A agent's card may name another,
     for that URL -; and its parameters name the endpoint they reach (`Params::endpoints`), so that
     the credential is asked where its configuration is written and built.
-*   **The domain's types** of what it handles: `ToolDescription`, `RemoteEndpoint`,
+*   **The domain's types** of what it handles: `OperationDescription`, `RemoteEndpoint`,
     `Classification`, ...
 
 What a plugin needs beyond that is made visible when a plugin needs it, as part of the kernel's API,
@@ -336,14 +336,14 @@ facet in turn that other libraries serve - `caelumora-compaction` the `Knowledge
 `skills` and `workspace` components serve (issues 464, 538) -: they depend on it and answer in its
 error type, `CompactionError`, as they answer the agents in theirs; what is shown of it, the
 defining library decides where it answers the agents - the `compaction` component carries its text
-into its `ActivityError` and `CommandError`.
+into the `ToolError` of its operation `compact`, whether the agent or a person invokes it.
 
 So the trait names its error type, and the plugin translates its own error into it where it
 answers - deciding there what may be shown, what is a refusal and what is a failure:
 
-*   a tool answers `ToolError`, an agent's command `CommandError`, a knowledge restorer
-    `CompactionError`, an external agent `ExternalAgentError`, an agent's activity
-    `ActivityError`;
+*   a tool answers `ToolError` - an agent's activity too, which carries out a tool -, an agent's
+    command `CommandError`, a knowledge restorer `CompactionError`, an external agent
+    `ExternalAgentError`;
 *   a prompt provider and a context provider answer `prompt::ContextError`, a message processor
     `message::ProcessingError` - each with `Failed`, a failure in words that may be shown, and the
     view's and the store's errors, judged as those are;
@@ -353,8 +353,8 @@ answers - deciding there what may be shown, what is a refusal and what is a fail
 *   a responder policy answers `moderator::Undecided` when it could not choose, in words for the
     log alone, without anything that was said.
 
-The skills' component turns a `SkillError` into a `ToolError` for its tools, into a `CommandError`
-for its commands, into a `CompactionError` when the context is compacted and into a `ContextError`
+The skills' component turns a `SkillError` into a `ToolError` for its tools, into a
+`CompactionError` when the context is compacted and into a `ContextError`
 for its catalogue. The compiler asks for the translation, which a `?` into an `anyhow` would let be
 forgotten.
 

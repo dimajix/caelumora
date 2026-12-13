@@ -7,7 +7,7 @@
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
 use crate::tool::{
-    arguments, described, tool_text, FixedTools, Tool, ToolError, ToolOutput, ToolProvider,
+    described, tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
 };
 use crate::turn::Turn;
@@ -15,11 +15,13 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, Parameters, ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::question::GivenAnswers;
-use caelumora_domain::tool::{ToolDescription, ToolParameters, ToolVisibility};
+use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
-use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time;
@@ -63,7 +65,7 @@ impl Params for SleepParams {
 /// The tool `sleep`, which waits.
 #[derive(Debug)]
 struct SleepTool {
-    description: ToolDescription,
+    description: OperationDescription,
     /// How long a call without `seconds` waits.
     seconds: f64,
 }
@@ -86,18 +88,15 @@ fn tools(
             prompts,
             NAMESPACE,
             SLEEP_KIND,
-            ToolDescription {
-                name: SLEEP_TOOL_NAME.to_string(),
-                description: String::new(),
-                parameters: ToolParameters::object(
-                    vec![("seconds", ToolParameters::number())],
-                    Vec::<&str>::new(),
-                ),
+            OperationDescription {
+                parameters: Parameters::new([
+                    Parameter::optional("seconds").taking(ValueSchema::number())
+                ]),
+                summary: Some("Waits a few seconds before the agent goes on.".to_string()),
                 requires_approval,
-                visibility: ToolVisibility::SHOWN,
-                classification: None,
-                presentation: Default::default(),
-                accesses: Default::default(),
+                // A pause in the model's own turn.
+                invokers: Invokers::Model,
+                ..OperationDescription::new(OperationName::of_tool_name(SLEEP_TOOL_NAME))
             },
             &values,
         )?,
@@ -116,16 +115,17 @@ fn duration(seconds: f64) -> Option<Duration> {
         .then(|| Duration::from_secs_f64(seconds))
 }
 
-#[async_trait]
-impl Tool for SleepTool {
-    fn description(&self) -> &ToolDescription {
+impl Operation for SleepTool {
+    fn description(&self) -> &OperationDescription {
         &self.description
     }
+}
 
+#[async_trait]
+impl Tool for SleepTool {
     async fn execute(
         &self,
-        params: &Value,
-        _answers: Option<&GivenAnswers>,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         #[derive(Deserialize)]
@@ -133,7 +133,7 @@ impl Tool for SleepTool {
             #[serde(default)]
             seconds: Option<f64>,
         }
-        let Asked { seconds } = arguments(params)?;
+        let Asked { seconds } = arguments(self.description(), invocation.arguments)?;
         let seconds = seconds.unwrap_or(self.seconds);
         let wait = duration(seconds).ok_or_else(|| {
             ToolError::InvalidParameter(format!("'seconds' must be between 0 and {MAX_SECONDS}"))
@@ -165,6 +165,7 @@ mod tests {
     use crate::testing;
     use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use serde_json::Value;
     use std::time::Instant;
 
     #[tokio::test]
@@ -175,15 +176,20 @@ mod tests {
         let turn = TurnUnderWay::begun(AgentId::default(), &mut state);
 
         let started = Instant::now();
-        let slept = tool.execute(&Value::Null, None, &turn.view()).await.unwrap();
+        let slept = tool.execute(&Invocation::by_model(&Value::Null), &turn.view()).await.unwrap();
         assert!(started.elapsed() >= Duration::from_millis(50), "the component's default");
         assert_eq!(slept.value["seconds"], 0.05);
 
-        let told =
-            tool.execute(&serde_json::json!({ "seconds": 0 }), None, &turn.view()).await.unwrap();
+        let told = tool
+            .execute(&Invocation::by_model(&serde_json::json!({ "seconds": 0 })), &turn.view())
+            .await
+            .unwrap();
         assert_eq!(told.value["seconds"], 0.0, "the call's");
         let too_long = tool
-            .execute(&serde_json::json!({ "seconds": MAX_SECONDS + 1.0 }), None, &turn.view())
+            .execute(
+                &Invocation::by_model(&serde_json::json!({ "seconds": MAX_SECONDS + 1.0 })),
+                &turn.view(),
+            )
             .await;
         assert!(matches!(too_long, Err(ToolError::InvalidParameter(_))));
     }

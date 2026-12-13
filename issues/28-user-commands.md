@@ -178,3 +178,22 @@ should contain.
   shared agent ([14](14-approval-privilege.md)), and whether a command visible but not runnable, or
   the reverse, is useful - for the first real policy ([23](23-acls-in-security-attributes.md),
   [24](24-opa-security-manager.md)).
+- **2026-12-12** — Changed by [645](645-tools-and-commands-are-described-twice.md), decided with the
+  maintainer: a command's line is parsed by its declared parameters into the argument object a
+  tool's call gives, by one parser for every command, rather than handed to the command as the raw
+  remainder; what the arguments name - whom, which channel - is still resolved by the command. And
+  commands and tools become the two surfaces of one operation, which a model may invoke too, its
+  call going through the approvals as every call does - the concern "commands are for users" was
+  raised for.
+- **2026-12-13** — Changed by [645](645-tools-and-commands-are-described-twice.md), step 2: an
+  agent's commands are no longer a kind of their own. What a person invokes of an agent - `/skill`,
+  `/skills`, `/subagent`, `/compact`, `/memory`, `/private-notes` - is one of its tools that persons
+  may invoke, by its name and its short forms, carried out as the person's call of it in a call
+  turn: admitted, approved, run, classified and withheld as a model's call is, the person who
+  answers for the agent agreeing by invoking it, anyone else's call put to them. Its answer is the
+  call's result, which its invoker sees whole; what an agent carried out as a command before stays
+  in the histories as a record of old. An external agent carries out none.
+- **2026-12-13** — Correction to the entry before: the person who answers for the agent agrees by
+  invoking an operation where the channel's approvals decide by `Any`, or where it has no
+  approver; under `Majority` or `All` their call is put to the approver too (APPROVALS, "The policy
+  of calls").

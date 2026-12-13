@@ -2,33 +2,36 @@
 
 use crate::command::{command_error, ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandError, CommandResult};
-use caelumora_domain::command::{CommandDescription, CommandOutput, CommandParameter};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::command::{CommandError, CommandResult};
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::value::text::Summary;
+use serde::Deserialize;
+use serde_json::Value;
 
 const SUMMARY_COMMAND_NAME: &str = "channel summary";
 
 /// `/channel summary [text]`: says in a line what the channel the command is issued in is for.
 #[derive(Debug)]
-pub(super) struct SummaryCommand(CommandDescription);
+pub(super) struct SummaryCommand(OperationDescription);
 
 impl SummaryCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(SUMMARY_COMMAND_NAME),
-            aliases: Vec::new(),
-            description: "Says in a line what this channel is for; without a text, removes it."
-                .to_string(),
-            parameters: vec![CommandParameter::optional("text")],
-            owners_only: false,
+        Self(OperationDescription {
+            summary: Some(
+                "Says in a line what this channel is for; without a text, removes it.".to_string(),
+            ),
+            parameters: Parameters::new([Parameter::optional("text")]),
+            ..OperationDescription::new(OperationName::fixed(SUMMARY_COMMAND_NAME))
         })
     }
 }
 
-impl Command for SummaryCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for SummaryCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -41,10 +44,15 @@ impl ChannelCommand for SummaryCommand {
     /// answered.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let summary = Some(args.trim()).filter(|text| !text.is_empty());
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            #[serde(borrow)]
+            text: Option<&'a str>,
+        }
+        let Arguments { text: summary } = arguments(self.description(), args)?;
         if let Some(text) = summary {
             Summary::new(text).map_err(|e| CommandError::InvalidArguments {
                 command: SUMMARY_COMMAND_NAME.to_string(),

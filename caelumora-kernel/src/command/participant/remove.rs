@@ -5,37 +5,38 @@ use crate::command::{
 };
 use crate::procedure::participant::LetGo;
 use async_trait::async_trait;
-use caelumora_api::command::{Command, CommandResult};
-use caelumora_domain::command::{
-    CommandDescription, CommandOutput, CommandParameter, ParameterKind,
-};
-use caelumora_domain::value::command_name::CommandName;
+use caelumora_api::command::CommandResult;
+use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::command::CommandOutput;
+use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::value::operation_name::OperationName;
+use serde::Deserialize;
+use serde_json::Value;
 
 const REMOVE_COMMAND_NAME: &str = "participant remove";
 
 /// `/participant remove <participant>`: takes someone out of the channel.
 #[derive(Debug)]
-pub(super) struct RemoveCommand(CommandDescription);
+pub(super) struct RemoveCommand(OperationDescription);
 
 impl RemoveCommand {
     /// The command, as `/help` tells it.
     pub(super) fn new() -> Self {
-        Self(CommandDescription {
-            name: CommandName::fixed(REMOVE_COMMAND_NAME),
-            aliases: Vec::new(),
-            description:
+        Self(OperationDescription {
+            summary: Some(
                 "Removes the participant named from this channel; they stay in the session."
                     .to_string(),
-            parameters: vec![
-                CommandParameter::required("participant").of_kind(ParameterKind::Participant)
-            ],
-            owners_only: false,
+            ),
+            parameters: Parameters::new([
+                Parameter::required("participant").of_kind(ParameterKind::Participant)
+            ]),
+            ..OperationDescription::new(OperationName::fixed(REMOVE_COMMAND_NAME))
         })
     }
 }
 
-impl Command for RemoveCommand {
-    fn description(&self) -> &CommandDescription {
+impl Operation for RemoveCommand {
+    fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
@@ -50,10 +51,14 @@ impl ChannelCommand for RemoveCommand {
     /// the issuer is answered: the channel tells everyone that someone left.
     async fn execute(
         &self,
-        args: &str,
+        args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
-        let wanted = args.trim();
+        #[derive(Deserialize)]
+        struct Arguments<'a> {
+            participant: &'a str,
+        }
+        let Arguments { participant: wanted } = arguments(self.description(), args)?;
         let participants = named_participants(taking_part(REMOVE_COMMAND_NAME, context).await?);
         let (name, participant) = named_one(
             REMOVE_COMMAND_NAME,

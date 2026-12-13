@@ -101,12 +101,15 @@ mod tests {
     use crate::turn::TurnUnderWay;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::tool::testing::make_tool_description;
-    use caelumora_domain::tool::ToolDescription;
     use caelumora_domain::work::Work;
 
-    fn tool(name: &str) -> ToolDescription {
-        ToolDescription { description: "does something".to_string(), ..make_tool_description(name) }
+    fn tool(name: &str) -> OperationDescription {
+        OperationDescription {
+            instructions: Some("does something".to_string()),
+            ..make_tool_description(name)
+        }
     }
 
     /// What the provider says in a turn begun with `sets`.

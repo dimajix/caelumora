@@ -3,7 +3,7 @@
 //! knew when it was last read, which both ways of drawing complete what is typed from.
 //!
 //! After `/` a command is completed by its name or a short form, word by word as its group and it
-//! are named (`CommandName::is_begun_by`); after the name of an agent's command, the handle of an
+//! are named (`OperationName::is_begun_by`); after the name of an agent's command, the handle of an
 //! agent that carries it out; after a command's name - and an agent's handle -, its first parameter
 //! by its kind (`ParameterKind`), the rest of the line being that argument, until the keyword of a
 //! later parameter is typed. Anywhere else after `@`, the handle of a participant of the channel,
@@ -13,10 +13,9 @@
 //! `/workspace run` in the terminal (issue 587, `read_input`): its shell command is completed by
 //! nothing.
 
-use caelumora_domain::command::{
-    addressed, parse_input, CommandDescription, ParameterKind, UserInput,
-};
+use caelumora_domain::command::{addressed, parse_input, UserInput};
 use caelumora_domain::mention::{handle_of, handle_typed_at, GROUP_HANDLES};
+use caelumora_domain::operation::{OperationDescription, ParameterKind};
 use caelumora_kernel::command::RUN_COMMAND_NAME;
 use std::collections::{BTreeSet, HashMap};
 
@@ -24,10 +23,10 @@ use std::collections::{BTreeSet, HashMap};
 #[derive(Debug, Default)]
 pub(crate) struct Typeable {
     /// The commands the terminal and the channel talked in carry out that the user may see.
-    commands: Vec<CommandDescription>,
+    commands: Vec<OperationDescription>,
     /// The commands the agents of the channel talked in carry out that the user may see, each with
     /// the handles of the agents that do, as typed (`agents_commands`).
-    agent_commands: Vec<(CommandDescription, Vec<String>)>,
+    agent_commands: Vec<(OperationDescription, Vec<String>)>,
     /// What a parameter of each kind may be given, as it is typed - a handle with its `@`.
     named: HashMap<ParameterKind, Vec<String>>,
 }
@@ -44,13 +43,19 @@ pub(crate) struct Completion {
 
 impl Typeable {
     /// Adds `commands` of the terminal or the channel, which the user may see.
-    pub(crate) fn add_commands(&mut self, commands: impl IntoIterator<Item = CommandDescription>) {
+    pub(crate) fn add_commands(
+        &mut self,
+        commands: impl IntoIterator<Item = OperationDescription>,
+    ) {
         self.commands.extend(commands);
     }
 
     /// Adds the commands the agents of the channel carry out, each with the handles of the agents
     /// that do, as typed (`command::agents_commands`).
-    pub(crate) fn add_agents_commands(&mut self, commands: Vec<(CommandDescription, Vec<String>)>) {
+    pub(crate) fn add_agents_commands(
+        &mut self,
+        commands: Vec<(OperationDescription, Vec<String>)>,
+    ) {
         self.agent_commands.extend(commands);
     }
 
@@ -87,12 +92,12 @@ impl Typeable {
                 // The name is typed whole, but not yet ended.
                 continue;
             }
-            let args_at =
+            let line_at =
                 if rest.is_empty() { end } else { offset + typed.trim_end().len() - rest.len() };
-            let args = &typed[args_at - offset..];
+            let line = &typed[line_at - offset..];
             return match handles {
-                Some(handles) => self.complete_addressed(command, handles, args, args_at),
-                None => self.complete_parameter(command, args, args_at),
+                Some(handles) => self.complete_addressed(command, handles, line, line_at),
+                None => self.complete_parameter(command, line, line_at),
             };
         }
         let leading = typed.len() - typed.trim_start().len();
@@ -107,7 +112,9 @@ impl Typeable {
 
     /// The commands of the terminal and the channel without agents, then those of the agents, each
     /// with the handles of the agents that carry it out.
-    fn with_their_agents(&self) -> impl Iterator<Item = (&CommandDescription, Option<&[String]>)> {
+    fn with_their_agents(
+        &self,
+    ) -> impl Iterator<Item = (&OperationDescription, Option<&[String]>)> {
         let own = self.commands.iter().map(|command| (command, None));
         let agents = self
             .agent_commands
@@ -116,45 +123,45 @@ impl Typeable {
         own.chain(agents)
     }
 
-    /// What completes `args`, at `args_at`, of the agent's command `command`, carried out by the
+    /// What completes `line`, at `line_at`, of the agent's command `command`, carried out by the
     /// agents of `handles`: while the first word is typed, the handle of one of them or a group
     /// handle; after it, the command's first parameter.
     fn complete_addressed(
         &self,
-        command: &CommandDescription,
+        command: &OperationDescription,
         handles: &[String],
-        args: &str,
-        args_at: usize,
+        line: &str,
+        line_at: usize,
     ) -> Completion {
-        match addressed(args) {
+        match addressed(line) {
             (whom, None) => {
                 let offered: Vec<String> = handles.iter().cloned().chain(group_handles()).collect();
-                Completion { start: args_at, candidates: beginning(&offered, whom) }
+                Completion { start: line_at, candidates: beginning(&offered, whom) }
             }
             (_, Some(rest)) => {
-                self.complete_parameter(command, rest, args_at + args.len() - rest.len())
+                self.complete_parameter(command, rest, line_at + line.len() - rest.len())
             }
         }
     }
 
-    /// What completes `args`, at `args_at`, as the first parameter of `command`: what its kind may
+    /// What completes `line`, at `line_at`, as the first parameter of `command`: what its kind may
     /// be given; nothing once the keyword of a later parameter is typed, or for text.
     fn complete_parameter(
         &self,
-        command: &CommandDescription,
-        args: &str,
-        args_at: usize,
+        command: &OperationDescription,
+        line: &str,
+        line_at: usize,
     ) -> Completion {
-        let Some(first) = command.parameters.first() else { return Completion::default() };
+        let Some(first) = command.parameters.iter().next() else { return Completion::default() };
         let later = command.parameters.iter().skip(1).filter_map(|p| p.keyword.as_deref());
-        if later.into_iter().any(|keyword| args.split_whitespace().any(|word| word == keyword)) {
+        if later.into_iter().any(|keyword| line.split_whitespace().any(|word| word == keyword)) {
             return Completion::default();
         }
         let offered = match first.kind {
             ParameterKind::Command => self.topics(),
             kind => self.named.get(&kind).cloned().unwrap_or_default(),
         };
-        Completion { start: args_at, candidates: beginning(&offered, args) }
+        Completion { start: line_at, candidates: beginning(&offered, line) }
     }
 
     /// What `/help` may be asked about: every command's name and short forms, and the groups they
@@ -224,27 +231,25 @@ fn beginning(offered: &[String], typed: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_domain::command::CommandParameter;
-    use caelumora_domain::value::command_name::CommandName;
+    use caelumora_domain::operation::{Parameter, Parameters};
+    use caelumora_domain::value::operation_name::OperationName;
 
     /// The command `name`, also called `aliases`, taking `parameters`.
     fn command(
         name: &'static str,
         aliases: &[&'static str],
-        parameters: Vec<CommandParameter>,
-    ) -> CommandDescription {
-        CommandDescription {
-            name: CommandName::fixed(name),
-            aliases: aliases.iter().map(|alias| CommandName::fixed(alias)).collect(),
-            description: String::new(),
+        parameters: Parameters,
+    ) -> OperationDescription {
+        OperationDescription {
+            aliases: aliases.iter().map(|alias| OperationName::fixed(alias)).collect(),
             parameters,
-            owners_only: false,
+            ..OperationDescription::new(OperationName::fixed(name))
         }
     }
 
     /// The parameter `name` of `kind`, required.
-    fn taking(name: &str, kind: ParameterKind) -> Vec<CommandParameter> {
-        vec![CommandParameter::required(name).of_kind(kind)]
+    fn taking(name: &str, kind: ParameterKind) -> Parameters {
+        Parameters::new([Parameter::required(name).of_kind(kind)])
     }
 
     /// Names, as given.
@@ -256,26 +261,28 @@ mod tests {
     /// compacts, in a session with an agent Old besides, taking part in the channels `main`,
     /// `Mailroom`, `Mädchen` and `dev` of those of the session, beside which lies `side`.
     fn typeable() -> Typeable {
-        let personality =
-            CommandParameter::required("personality").of_kind(ParameterKind::Personality);
+        let personality = Parameter::required("personality").of_kind(ParameterKind::Personality);
         let mut typeable = Typeable::default();
         typeable.add_commands([
             command("channel switch", &["switch"], taking("channel", ParameterKind::JoinedChannel)),
             command("channel join", &[], taking("channel", ParameterKind::Channel)),
-            command("channel list", &[], Vec::new()),
+            command("channel list", &[], Parameters::default()),
             command(
                 "agent create",
                 &[],
-                vec![personality, CommandParameter::optional("name").introduced_by("as")],
+                Parameters::new([personality, Parameter::optional("name").introduced_by("as")]),
             ),
             command("agent wakeup", &[], taking("agent", ParameterKind::Agent)),
             command("agent delete", &[], taking("agent", ParameterKind::SessionAgent)),
             command("participant remove", &[], taking("participant", ParameterKind::Participant)),
             command("session resume", &[], taking("id", ParameterKind::Session)),
             command("session new", &[], taking("template", ParameterKind::Template)),
-            command("help", &[], taking("group or command", ParameterKind::Command)),
+            command("help", &[], taking("topic", ParameterKind::Command)),
         ]);
-        typeable.add_agents_commands(vec![(command("compact", &[], Vec::new()), names(&["@bob"]))]);
+        typeable.add_agents_commands(vec![(
+            command("compact", &[], Parameters::default()),
+            names(&["@bob"]),
+        )]);
         typeable.add_named(ParameterKind::Participant, names(&["@alice", "@zoe", "@bob", "@rex"]));
         typeable.add_named(ParameterKind::Agent, names(&["@bob", "@rex"]));
         typeable.add_named(ParameterKind::SessionAgent, names(&["@bob", "@rex", "@old"]));

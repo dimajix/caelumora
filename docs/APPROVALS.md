@@ -1,9 +1,10 @@
 # Approvals and Questions
 
-A tool call may wait for a person: for their approval before it runs, or for their answers to
-questions its tool asks. Either way the agent's turn waits, nothing blocks, and what it waits for is
-recorded with the turn. This document describes both. How tool calls are run is in
-[TOOLS.md](TOOLS.md).
+A call of a tool - made by an agent's model, or on a person's word as their command
+([COMMANDS.md](COMMANDS.md#operations-of-an-agent)) - may wait for a person: for their approval
+before it runs, or for their answers to questions its tool asks. Either way the agent's turn waits,
+nothing blocks, and what it waits for is recorded with the turn. This document describes both. How
+tool calls are run is in [TOOLS.md](TOOLS.md).
 
 Both are one concept, an *inquiry* (`Inquiry`, issue 648): a call that waits for people, put to them
 (`InquiryPut`) and answered by them (`InquiryAnswered`), under one id from the agent's request to
@@ -33,7 +34,10 @@ waits, setting it aside, and answers in its other threads meanwhile (issue 602, 
     arguments whole and what its tool says it does (`ToolCall::description`, see
     [TOOLS.md](TOOLS.md)). The moderator routes it to the channel's `ApproverActor` only, which
     passes it on to the users - to everybody, so that all see what the agent waits for; only who
-    may approve is asked. An inquiry nobody taking part may approve is denied at once.
+    may approve is asked. An inquiry nobody taking part may approve is decided at once as
+    `Unapprovable`, by nobody, and the model is told that nobody here can approve it, as for a
+    call in a channel without an approver, which is never put, but refused as it is admitted (see
+    [The policy of calls](#the-policy-of-calls)).
 3.  **Answers.** A user approves or denies through their `UserActor` (`UserActor::answer`, as they
     answer questions), naming the inquiry alone (`InquiryAnswered`, issue 567), in the thread the
     inquiry was put in (issue 602), whose context it is of, which their actor keeps with the inquiry
@@ -62,17 +66,17 @@ whose it is: a person's answer their own part alone (`Answer::Approval::decision
 then, the rule of theirs that answered if one did, and when (`ApprovalDecision`) -, set by their
 actor; the channel lets in no answer of a person that says anything else. The approver keeps each
 part with the answer, and its decision says whose answers made it: every counted answer that agrees
-with it - the first who approved under `Any`, the majority under `Majority`, all who approved
-under `All` or the first who denied -, in the order they were given; none where it timed out or
-nobody may approve. The agent keeps that with the call from the decision on, whatever the call
+with it - the first who approved under `Any`, the majority under `Majority`, all who approved under
+`All` or the first who denied -, in the order they were given; none where it timed out or nobody may
+approve (`Unapprovable`). The agent keeps that with the call from the decision on, whatever the call
 waits for next, and takes it into the call's result as it ends (`ToolCallResult::decisions`): so the
 tool message in the transcript and the channel's history says by whom the call was approved or
 denied - whether it was, its status says. It is published with the call even where its result is
-withheld, since every user was told the decision, and never given to the model. The chat shows it
-at the call ("Approved by …", "Denied by …"). The act itself, for an audit across channels, is
-[140](../issues/140-audit-log.md)'s. Approvals are no items of the history (issue 417): the
-history records the inquiries, decisions and withdrawals only to deliver them again to an actor
-whose inbox fell behind (issue 223), and no page shows them.
+withheld, since every user was told the decision, and never given to the model. The chat shows it at
+the call ("Approved by …", "Denied by …"). The act itself, for an audit across channels, is
+[140](../issues/140-audit-log.md)'s. Approvals are no items of the history (issue 417): the history
+records the inquiries, decisions and withdrawals only to deliver them again to an actor whose inbox
+fell behind (issue 223), and no page shows them.
 
 A turn that ends while it waits - cancelled, given up - withdraws its inquiries
 (`InquiryWithdrawn`). The approver takes a withdrawal only from the agent that asked, forgets the
@@ -136,8 +140,8 @@ Beside what a tool says of itself, the places an agent works in restrict its cal
 (their `approval_rules`, set by whoever may change them). A rule (`ApprovalRule`) names the tool as
 the model calls it, `*` for every tool, and optionally per argument how its value is compared
 (`ArgumentMatcher`): a regular expression its whole value must match, for a bash command line the
-words its commands begin with ([Rules on commands](#rules-on-commands)), or the whole value as it
-is, bounded in length; it may expire. It decides one of two things:
+words its commands begin with ([Rules on command lines](#rules-on-command-lines)), or the whole
+value as it is, bounded in length; it may expire. It decides one of two things:
 
 *   **`deny`** - the call never runs. It is answered `forbidden` before anyone is asked, and again
     if the rule was set while the call waited for its approval.
@@ -150,6 +154,40 @@ before `ask` (`ApprovalRule::decide`). The `ToolExecutor` reads them as they sta
 the approver is not involved. Patterns are matched without backtracking and bounded in size; a rule
 whose pattern cannot be matched restricts and never allows. A pattern is reliable for arguments
 with a structure of their own, not for one that is a language, such as a shell command.
+
+### The policy of calls
+
+What the kernel decides of a call an agent's work makes is one policy (issue 645, `CallPolicy` in
+the kernel): whether the access policy lets it be called (`CallTool`), what the rules of the places
+decide of it, whether its invoker agreed, and else whether a person is asked - by a rule, its
+invoker or its tool's own flag - and anyone could decide it; a call refused by the first two is
+refused whoever agreed. Who invoked a call the call says (`ToolCall::invoker`): the agent's
+model, or a person - which the kernel does not take the agent side's word for: a call said to be a
+person's answers the request of theirs the channel's door admitted, of its operation and with the
+arguments the operation's parameters read of their line (`ChannelLoop::take_invocation`), once, or
+is forbidden; which request a work answers is the agent side's word. That is asked first, then
+their agreement, their own question, before anything is asked of the agent on their word
+(SECURITY.md, *The order*); then the access policy and the rules.
+
+*   **A place's `deny`** holds for every invoker.
+*   **A person who answers for the agent** - who may approve its calls, `ApproveAgent`, asked as
+    the channel admits what they send - agrees by invoking, where the channel's approver decides by
+    `Any`, and in a channel without an approver: the call runs without asking anyone, also where
+    its tool or a rule of a place would ask, and its record names them as who approved it. Where it
+    decides by `Majority` or `All` - also where they are the only one who may approve -, the call
+    is put to it as any other person's is, and they answer it there as everyone does.
+*   **Any other person's** invocation is put to whoever answers for the agent, as a call whose tool
+    requires approval is - explicitly where a rule of a place asks: otherwise they would have the
+    agent act with its owner's rights, asked of no one.
+*   **The model's call** is decided by the rules of the places and its tool's own flag.
+*   **Nobody to ask.** A call that would be put to a person - another person's invocation, a call
+    a rule of a place asks for, the model's call whose tool requires approval - is refused at once
+    in a channel without an approver (`CallPermit::Unapprovable`): nobody could decide it, and its
+    agent's thread would wait for it for ever (issue 610). It ends `denied`, without anyone's
+    decision, and the model is told that nobody here can approve it. A channel's approver is
+    configured as the channel is made (issue 420), so whether it has one never changes while a
+    call waits. The tool's flag is the agent side's word, as it is for a call it puts: telling
+    the kernel that a call needs no approval gains it nothing it could not do by not asking.
 
 ### Rules of a person
 
@@ -166,6 +204,10 @@ the record. The `ApprovalStrategy` decides between people with opposite rules as
 clicked.
 
 *   **Explicit asks** are answered by no rule.
+*   **Another person's invocation** is answered by no rule either: a person's rules answer the
+    model's calls and what they invoke themselves, never what someone else chose to invoke - else
+    an `allow` of everything would hand anyone in the channel what the agent may read, the memory
+    of its owner say, decided by nobody.
 *   **Answers come at once.** Under `Any`, a person's `allow` decides before anyone read the
     ask: a rule weighs as much as the button.
 *   **The brave mode** is a rule like any other: every tool, allowed in one session, for a while.
@@ -173,15 +215,19 @@ clicked.
     the call's tool suggests - by default derived from its parameters (`ToolMatcher::proposed`):
     every argument exactly, a command line of one command by its first two words, as far as they
     do not expand. Exactly is an escaped pattern, which the person can widen, or for a value too
-    long for one the value as it is. A rule that could not be kept is not offered. The person
-    answers the call first; the rule is added after. The terminal offers the matcher as it is
+    long for one the value as it is. A rule that could not be kept is not offered, nor one for a
+    person's invocation: the card is the same for every approver, and only the invoker's own rule
+    could answer it - a rare case, not offered. The person answers the call first; the rule is
+    added after. A rule names its tool as the model calls it (`ToolMatcher::tool`,
+    `load_skill`), the name it compares, where the card names the call by its operation's words;
+    the web UI and the terminal show it as such, quoted. The terminal offers the matcher as it is
     suggested, in the call's channel or its session, without an end and only to approve (issue
     [571](../issues/571-approvals-and-questions-in-the-terminal.md)): what more there is, the web
     UI offers.
 *   Rules are changed through the user's controller, which stores them first, announces the profile
     and drops those expired. A rule is bound to no agent: whether the person may approve bounds it.
 
-### Rules on commands
+### Rules on command lines
 
 An argument that is a bash command line - `command` of `run_command` - is compared by what it runs
 rather than by a pattern: the rule names the words its commands begin with
@@ -221,37 +267,42 @@ it also in someone else's channel. No agent is the system's (issue
 
 *   An answer enters the channel from its user, with their own part alone; the approver counts it
     only if the inquiry is one it holds and the user may approve the calls of the agent that asked,
-    asked in the context the channel admits what they send in (`ChannelLoop::context_of`). Any
-    other answer it refuses and tells its sender (`EventRefused`, as an actor tells whom an event
-    went to that it does not take): `Invalid` for an inquiry it does not hold - never asked, decided
-    or withdrawn - or of an agent it cannot read, `Forbidden` for one who may not approve. A
-    decision - granted, denied, timed out - enters the channel only from an approver.
+    asked in the context the channel admits what they send in (`ChannelLoop::require_approver`).
+    Any other answer it refuses and tells its sender (`EventRefused`, as an actor tells whom an
+    event went to that it does not take): `Invalid` for an inquiry it does not hold - never asked,
+    decided or withdrawn - or of an agent it cannot read, `Forbidden` for one who may not approve,
+    and, behind the channel's rule that an answer enters it only from a user, for one who is no
+    person. A decision - granted, denied, timed out, unapprovable - enters the channel only from
+    an approver.
 *   The strategies count only those taking part who may approve, now. An answer of someone who left
     or may no longer approve does not count, either way. With nobody left who may approve, the
-    approval is denied.
+    approval is `Unapprovable`, as one whose agent left before anyone decided.
 *   The views offer it with `ParticipantView::may_approve`, which the web UI shows the buttons by.
 
 ### Checked before anyone is asked
 
 Before a call is registered, the `ToolExecutor` decides how it is admitted (`ToolExecutor::admit`):
 answered at once, put to a user, or run as it is. The actor only records what the executor decided.
-What of it is the kernel's - the policy and the rules of the places - the executor asks of the
-kernel (`WorkRuntime::admit_tool_call`, issue 516), and decides the rest itself.
+What of it is the kernel's - its [policy of calls](#the-policy-of-calls), whether a user is asked
+included - the executor asks of the kernel (`WorkRuntime::admit_tool_call`, issue 516), and decides
+the rest itself.
 
 *   **Policy.** A call the `AccessPolicy` does not permit is refused before any approval is
     requested, so users are not asked about calls that would be refused anyway. It is the one place
     the policy is asked about the call.
 *   **Validity.** A call that cannot run - arguments its tool rejects, a tool that does not exist -
     is answered at once instead of being put up for approval.
+*   **Nobody to ask.** A call that would be put to a user in a channel without an approver is
+    denied at once (see [The policy of calls](#the-policy-of-calls)).
 
 ## Questions
 
-A tool may ask a person before its call runs (`Tool::questions`), and the answers are handed
-to its `execute`. They are no messages, and the model learns of them only what the tool puts into
-its result. The turn waits for them as for an approval. The built-in `ask_user` is the simplest such
-tool: the model writes the questions and names whom to ask by their handles, and the result is the
-answers. Its calls are presented as `questions`: frontends show the questions and, once answered,
-the record of the answers, nothing raw.
+A tool may ask a person before its call runs (`Tool::questions`), and the answers are handed to its
+`execute`, with the call's arguments (`Invocation`). They are no messages, and the model learns of
+them only what the tool puts into its result. The turn waits for them as for an approval. The
+built-in `ask_user` is the simplest such tool: the model writes the questions and names whom to ask
+by their handles, and the result is the answers. Its calls are presented as `questions`: frontends
+show the questions and, once answered, the record of the answers, nothing raw.
 
 1.  **Admission.** The executor asks the tool for the call's questions after `describe`, checks them
     (`Questions::check`) and puts them to the users of the channel: by handle, the agent's owner

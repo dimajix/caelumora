@@ -10,12 +10,13 @@ use crate::prompt::NAMESPACE;
 use anyhow::Result;
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::context::PromptAt;
-use caelumora_domain::course::{Course, CourseEvent, Ending};
+use caelumora_domain::course::CourseEvent;
 use caelumora_domain::digest::{prompt, Digest};
 use caelumora_domain::message::MessageRole;
 use caelumora_domain::plan::{Plan, PlanProgress, PlanStep};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::tool::ToolCallState;
+use caelumora_domain::turn::Ending;
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -23,14 +24,14 @@ use std::collections::HashSet;
 impl TurnUnderWay<'_> {
     /// The plan in play and where it stands, if any.
     pub(crate) fn plan(&self) -> Option<(&Plan, PlanProgress)> {
-        self.current().course()?.plan()
+        self.course().plan()
     }
 
     /// Whether what the model produces now is internal (`Course::internal`): a step of a plan
     /// under way, not the final answer after the last one - kept in the transcript, not in the
     /// history, and published as intermediate.
     pub(crate) fn internal(&self) -> bool {
-        self.current().course().is_some_and(Course::internal)
+        self.course().internal()
     }
 
     /// The model answered without calling a tool: the course goes on as it says
@@ -39,11 +40,10 @@ impl TurnUnderWay<'_> {
     /// and the turn follows it (`follow`). Returns the events to announce, in order.
     ///
     /// # Errors
-    /// If the turn carries out a command, which runs no course, or the instruction for the plan
-    /// cannot be worded: nothing changes then.
+    /// If the instruction for the plan cannot be worded: nothing changes then.
     pub(crate) fn answered(&mut self) -> Result<Vec<ActorEvent>> {
         let texts = self.situation().texts();
-        let course = self.course_mut()?;
+        let course = self.course_mut();
         let went = course.answered(|plan, at| plan_instruction(&texts, plan, at))?;
         Ok(self.follow(went))
     }
@@ -57,7 +57,7 @@ impl TurnUnderWay<'_> {
     /// As `answered`.
     pub(crate) fn collected(&mut self, calls: &[ToolCallState]) -> Result<Vec<ActorEvent>> {
         let texts = self.situation().texts();
-        let course = self.course_mut()?;
+        let course = self.course_mut();
         let went = course.collected(calls, |plan, at| plan_instruction(&texts, plan, at))?;
         Ok(self.follow(went))
     }

@@ -84,7 +84,7 @@ export type ParticipantKind = 'user' | 'agent';
 export type PersonalityKind = 'internal' | 'external';
 
 /** Where an agent stands (issue 243), as `StateChanged` and a participant's `state` name it. */
-export type ActorState = 'Idle' | 'Sleeping' | 'Planning' | 'ExecutingTools' | 'WaitingForUser' | 'CarryingOutCommand' | 'Busy';
+export type ActorState = 'Idle' | 'Sleeping' | 'Planning' | 'ExecutingTools' | 'WaitingForUser' | 'Busy';
 
 /** A participant of a channel. */
 /**
@@ -148,7 +148,7 @@ export interface ChannelParticipant {
    * written `/name @handle …`; absent if none, and in a channel that does
    * not run.
    */
-  commands?: CommandDescription[];
+  commands?: OperationDescription[];
   /** The threads of the channel it takes part in (issue 602); absent for a former participant. */
   threads?: string[];
   /**
@@ -315,28 +315,36 @@ export interface Unread {
 export type Visibility = 'channel' | 'owner';
 
 /**
- * Who sees a tool call (issues 54, 133, 281): the call itself, its arguments
- * and its result. Absent means all `channel`.
+ * Who sees the calls of an operation (issues 54, 133, 281): the call itself, its arguments and its
+ * result. Absent means all `channel`.
  */
-export interface ToolVisibility {
+export interface CallVisibility {
   call: Visibility;
   arguments: Visibility;
   result: Visibility;
 }
 
 /**
- * How a tool's calls and their results are shown (issue 165), declared by the tool and stamped on
- * each call; absent means `default`. Display only.
+ * How the calls of an operation and their results are shown (issue 165), declared by its
+ * description and stamped on each call; absent means `default`. Display only.
  */
-export type ToolPresentation = 'default' | 'shell' | 'plan' | 'file_read' | 'file_write' | 'file_edit' | 'file_list' | 'file_search' | 'file_move' | 'questions' | 'file_publish' | 'artifact_publish' | 'skill' | 'skill_list' | 'note' | 'note_list' | 'image' | 'web_page' | 'web_results' | 'quiet';
+export type CallPresentation = 'default' | 'shell' | 'plan' | 'file_read' | 'file_write' | 'file_edit' | 'file_list' | 'file_search' | 'file_move' | 'questions' | 'file_publish' | 'artifact_publish' | 'skill' | 'skill_list' | 'note' | 'note_list' | 'image' | 'web_page' | 'web_results' | 'quiet';
+
+/**
+ * Who invoked a call (issue 645): its agent's model - absent -, a person by a command, or the
+ * agent of its own accord.
+ */
+export type Invoker = 'model' | 'agent' | {person: string};
 
 export interface ToolCall {
   id?: string;
   function_name: string;
+  /** Absent: the model's. A person's call is shown on their word. */
+  invoker?: Invoker;
   /** `null` where the call was published without its arguments. */
   arguments: unknown;
-  visibility?: ToolVisibility;
-  presentation?: ToolPresentation;
+  visibility?: CallVisibility;
+  presentation?: CallPresentation;
   /**
    * What its tool says the call does, for a person (issue 586); left out where the tool says
    * nothing beyond its arguments, or they are withheld.
@@ -355,9 +363,9 @@ export interface ToolResult {
   content: string;
   status?: ToolResultStatus;
   /** Empty `content` where the call was published without its result. */
-  visibility?: ToolVisibility;
+  visibility?: CallVisibility;
   /** How the result is presented: its call's (issue 586); absent means `default`. */
-  presentation?: ToolPresentation;
+  presentation?: CallPresentation;
   /** How sensitive `content` is and for whom (issue 133). */
   classification: Classification;
   /** When the tool started and finished running; absent for a call that did not run. */
@@ -827,10 +835,9 @@ export interface Message {
   // UI only: the answer to a user command. `command` is its name;
   // `private` if only the issuer sees it. One an agent carried out (issue
   // 269) also names the `agent`, its `args` and, from the history, the
-  // `issuer`; `failed` if the agent did not carry it out, `underWay` while
-  // it carries it out (issue 299). Part of the history, with what it
-  // answered, for whom it was answered (issue 417).
-  commandOutput?: {command: string; private: boolean; args?: string; agent?: string; issuer?: string; failed?: boolean; underWay?: boolean};
+  // `issuer`; `failed` if the agent did not carry it out. Part of the
+  // history, with what it answered, for whom it was answered (issue 417).
+  commandOutput?: {command: string; private: boolean; args?: string; agent?: string; issuer?: string; failed?: boolean};
   // UI only: something an agent did of its own accord (issue 284) - its
   // words, as "compacting its context" -, `underWay` until it ended. One
   // ended is part of the history, with what came of it as the content.
@@ -963,19 +970,15 @@ export interface ActorEvent {
   TurnGivenUp?: { turn_id: string; reason: GivenUpReason };
   /**
    * A command was carried out (issues 28, 269): by the session, sent by the
-   * user who ran it when its answer concerns the whole channel; or by an
-   * agent, the sender, in its turn `turn_id`, for the issuer alone (`to`) or
-   * for everybody.
+   * user who ran it when its answer concerns the whole channel; or - a record
+   * of old, read back from the history (issue 645) - by an agent, the sender,
+   * in its turn `turn_id`, for the issuer alone (`to`) or for everybody.
    */
   CommandExecuted?: { command: string; args: string; output: string; to: ActorId | null; turn_id: string | null };
   /**
-   * The agent began to carry out a command (issue 299), in its turn
-   * `turn_id`, whose answer ends it; told to the issuer alone.
-   */
-  CommandStarted?: { command: string; args: string; to: ActorId; turn_id: string };
-  /**
    * The agent did not carry out the command (issue 269); shown to the issuer
-   * alone. `turn_id` is the turn it had begun in, if it said so.
+   * alone. `turn_id` is the turn it had begun in, if it said so. A record of
+   * old, read back from the history (issue 645).
    */
   CommandFailed?: { command: string; reason: string; to: ActorId; turn_id: string | null };
   ActivityStarted?: { turn_id: string; activity: string };
@@ -1087,17 +1090,20 @@ export type RetryTarget = { message: string } | { turn: string };
 export type RetryRefused = 'not_its_answer' | 'not_last' | 'calls_ran' | 'asked_again' | 'elsewhere' | 'ended';
 
 /**
- * A parameter of a command (issue 583): what it is called, whether it must be given, the word that
- * introduces it, if one does, and what it takes (issue 579), text where absent.
+ * A parameter of an operation - a command's, a tool's (issues 583, 645): what it is called, whether
+ * it must be given, the word that introduces it in a line, if one does, what it takes (issue 579),
+ * text where absent, and what its value is, as a model is told it.
  */
-export interface CommandParameter {
+export interface Parameter {
   name: string;
   required: boolean;
   keyword?: string;
   kind?: ParameterKind;
+  /** Its value's type and description (`ValueSchema`). */
+  value: unknown;
 }
 
-/** What a parameter of a command takes (issue 579): what a frontend may complete it from. */
+/** What a parameter takes (issue 579): what a frontend may complete it from. */
 export type ParameterKind =
   | 'text'
   | 'participant'
@@ -1110,17 +1116,31 @@ export type ParameterKind =
   | 'session'
   | 'template';
 
-/** A user command, as `/help` and completion show it (issue 28). */
-export interface CommandDescription {
-  /** Its words, from its group to itself (issue 560). */
+/**
+ * An operation as it is offered (issue 645): to a person as a command - by its name and its short
+ * forms, as `/help` and completion show it (issue 28) -, to a model as a tool.
+ */
+export interface OperationDescription {
+  /** Its words, from its group to itself (issue 560); a model is offered them joined by `_`. */
   name: string;
-  /** The other names it is found by, its short forms (issue 560). */
+  /** The other names a line finds it by, its short forms (issue 560). */
   aliases?: string[];
-  description: string;
-  /** What it takes, in the order it takes them (issue 583). */
-  parameters?: CommandParameter[];
-  /** Of an agent's command (issue 269): whether it is for the agent's owners alone. */
-  owners_only?: boolean;
+  /** What it does in one sentence, for a person; absent where none is written - a remote tool's. */
+  summary?: string;
+  /** What a model is told of it; absent for a command no model is offered. */
+  instructions?: string;
+  /** What it takes, in the order it takes them (issues 583, 645). */
+  parameters?: Parameter[];
+  /** Whether a call of it needs a person's approval. */
+  requires_approval?: boolean;
+  /** Absent: its calls are shown to the channel. */
+  visibility?: CallVisibility;
+  /** How its results are classified where they do not say; absent: as the channel. */
+  classification?: Classification;
+  /** How its calls are shown; absent: `default`. */
+  presentation?: CallPresentation;
+  /** Who may invoke it (issue 645); absent: anyone. */
+  invokers?: 'model' | 'person';
 }
 
 /**
@@ -1317,8 +1337,11 @@ export interface Candidate {
   refusal?: CandidateRefusal;
 }
 
-/** How the approver decided an approval. */
-export type ApprovalStatus = 'Approved' | 'Denied' | 'Timeout';
+/**
+ * How the approver decided an approval; `Unapprovable` where nobody taking part may approve the
+ * agent's calls.
+ */
+export type ApprovalStatus = 'Approved' | 'Denied' | 'Timeout' | 'Unapprovable';
 
 /** An answer offered to a question (issue 165). */
 export interface Choice {
@@ -1635,29 +1658,11 @@ export interface ToolSet {
   /** The component the tools come from; empty in a record made before tool sets. */
   name: string;
   description: string;
-  tools: ToolDescription[];
+  tools: OperationDescription[];
   /** Why the source gives no tools now; absent if it does. */
   unavailable?: string;
   /** Where the arguments of its calls go (issue 180); absent if they stay in the system. */
   destination?: Classification;
-}
-
-/**
- * A tool of an agent (issues 137, 194): what its model is told of it - name, description,
- * parameters - and what only the kernel acts on.
- */
-export interface ToolDescription {
-  name: string;
-  description: string;
-  /** Its parameters, as the model is told of them (`ToolParameters`). */
-  parameters: unknown;
-  requires_approval: boolean;
-  /** Absent: its calls are shown to the channel. */
-  visibility?: ToolVisibility;
-  /** How its results are classified where they do not say; absent: as the channel. */
-  classification?: Classification;
-  /** How its calls are shown; absent: `default`. */
-  presentation?: ToolPresentation;
 }
 
 /**

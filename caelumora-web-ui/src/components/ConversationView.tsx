@@ -98,14 +98,6 @@ function commandHeading(output: NonNullable<Message['commandOutput']>, sender: s
   const name = <span className="font-mono normal-case">/{output.command}{output.args ? ` ${output.args}` : ''}</span>;
   const yours = output.private ? ' · only visible to you' : '';
   if (output.failed) return <span>{output.agent} did not carry out {name}{yours}</span>;
-  if (output.underWay) {
-    return (
-      <span className="inline-flex items-center gap-1.5">
-        {output.agent} is carrying out {name}
-        <span className="w-1.5 h-1.5 bg-orange-500 rounded-full animate-command" />
-      </span>
-    );
-  }
   if (output.agent) return <span>{output.agent} carried out {name}{output.issuer ? ` for ${output.issuer}` : ''}{yours}</span>;
   return output.private
     ? <span>{name} · only visible to you</span>

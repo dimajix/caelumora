@@ -22,6 +22,7 @@ mod acting;
 mod actor;
 mod agent;
 mod builder;
+mod call_policy;
 mod channel;
 mod directories;
 mod extension;
@@ -39,7 +40,7 @@ use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::channel::Participation;
-use crate::command::{ChannelCommand, CommandExecutor};
+use crate::command::{CommandExecutor, CommandProvider};
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
 use crate::controller::ControllerManager;
@@ -55,7 +56,6 @@ use crate::view::{Viewer, Views};
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::WorkspaceManager;
 use anyhow::Result;
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::Services;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::ChannelId;
@@ -170,7 +170,7 @@ impl Kernel {
                 .component_builder
                 .build(config, CommandExecutor::COMPONENT_FACETS, &context)
                 .await?;
-            providers.extend(container.get_all::<dyn CommandProvider<dyn ChannelCommand>>()?);
+            providers.extend(container.get_all::<dyn CommandProvider>()?);
         }
         Ok(CommandExecutor::new(Arc::clone(self.access_policy()), providers)?)
     }

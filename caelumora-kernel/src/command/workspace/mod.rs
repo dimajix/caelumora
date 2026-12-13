@@ -8,9 +8,8 @@ mod run;
 
 pub use run::RUN_COMMAND_NAME;
 
-use crate::command::ChannelCommand;
+use crate::command::{ChannelCommand, CommandProvider};
 use crate::component::ComponentRegistry;
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use std::sync::Arc;
@@ -29,10 +28,10 @@ fn commands() -> Vec<Arc<dyn ChannelCommand>> {
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
-        ComponentKind::new(SHELL_KIND).provides::<dyn CommandProvider<dyn ChannelCommand>>(),
+        ComponentKind::new(SHELL_KIND).provides::<dyn CommandProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(commands()));
+            facets.insert::<dyn CommandProvider>(Arc::new(commands()));
             Ok(facets)
         },
     )
