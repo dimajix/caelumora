@@ -2428,10 +2428,12 @@ mod tests {
             let mut moves = kinds(&machine.take(Input::TakenIn(taken)));
             assert!(!moves.contains(&"prepare".to_string()), "{with_a_call}: {moves:?}");
             assert!(!moves.contains(&"make the call".to_string()), "{with_a_call}: {moves:?}");
+            let given_up = moves.iter().any(|kind| kind.contains("TurnGivenUp"));
+            assert_eq!(given_up, with_a_call, "the call given up in the same move: {moves:?}");
             moves.extend(until_it_ends(&mut machine));
             assert!(moves.contains(&"store".to_string()), "{with_a_call}: {moves:?}");
-            let given_up = moves.iter().any(|kind| kind.contains("TurnGivenUp"));
-            assert_eq!(given_up, with_a_call, "the call given up as it stops: {moves:?}");
+            let given_up = moves.iter().filter(|kind| kind.contains("TurnGivenUp")).count();
+            assert_eq!(given_up, usize::from(with_a_call), "and once: {moves:?}");
             drop(machine);
 
             let mut state = stored(&state);
@@ -2487,6 +2489,8 @@ mod tests {
             .events()
             .any(|event| matches!(event, ActorEvent::StateChanged(ActorState::ExecutingTools)));
         assert!(!under_way, "nothing told of a call never made: {:?}", kinds(&moved));
+        assert!(!kinds(&moved).contains(&"make the call".to_string()), "{:?}", kinds(&moved));
+        assert!(machine.state().turn(line).is_none(), "the call's turn gone in the same move");
         let rest = moved_until_it_ends(&mut machine);
         assert!(rest.iter().all(|moved| given_up(moved).is_empty()), "given up once");
         assert!(!rest.iter().flat_map(kinds).any(|kind| kind == "make the call"));

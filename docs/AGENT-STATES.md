@@ -281,7 +281,7 @@ stateDiagram-v2
     Cancelled --> TakenOver: T22
     Retried --> GivenUp: T21
     Undecided --> GivenUp: T19 T20 T24 T35 T40 untold
-    Undecided --> GivenUp: T1 T3 left
+    Undecided --> GivenUp: T1 T3 T46 left
     DoneAwake --> GivenUp: lowered, failed, left
     DoneAsleep --> GivenUp: lowered, failed, left
     Cancelled --> GivenUp: lowered, failed, left

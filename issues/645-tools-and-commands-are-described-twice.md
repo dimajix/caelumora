@@ -1162,3 +1162,9 @@ sends a command today, so nothing differs yet.
   tasks (`ChannelLoop::end_actors`, issue 187). The leave's test bounds its moves with the stop's
   (`moved_until_it_ends`) and checks the turn given up in the taking move; a request of someone
   who is no person is made by the helper of alice's. No stored data breaks.
+- **2026-12-13** — What the review of the last entry found. The tests hold the rule for both
+  arms in the taking move: on a stop the call turn is given up in it, and once; on a leave no
+  call is made in it and no turn of the call is left after it. AGENT-STATES' diagram of a turn
+  names `T46` among the ways a turn is given up as its agent leaves. The entries the last one
+  corrects are those of the review of questions 48 and 49 and of its review, not the two just
+  before it. No behaviour change; no stored data breaks.
