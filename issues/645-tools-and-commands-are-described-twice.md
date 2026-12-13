@@ -969,3 +969,13 @@ sends a command today, so nothing differs yet.
   agent did not run, and what it held as it leaves its channel, are let go. Stored data: none
   breaks - a state without `batch` reads as holding nothing, and one holding nothing is written
   without it.
+- **2026-12-13** — The maintainer decided the questions collected for the end review
+  (`work/2026-12-13-645-questions.md`, its last section). Made on this branch before it is merged,
+  each a step of its own: the presentation types move to `operation`; `CommandProvider` and
+  `CommandSet` lose their type parameter and move into the kernel, `ChannelCommand` their one
+  kind; `TurnKind` is dissolved, breaking stored agent states with a turn; collisions inside an
+  agent are warned of once; calls are shown by their operation's words; a call nobody can approve
+  is refused; and the follow-ups 40, 41 and 43 of the stored batch. Kept as they are, among
+  others: anyone in the channel may ask for `/memory` and `/private-notes`, an answerer approving;
+  external agents carry out no operation a person invokes; the persons' operations do not discover
+  remote tools; step 3 follows 652, on a branch of its own.
