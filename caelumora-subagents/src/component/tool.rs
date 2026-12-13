@@ -155,6 +155,19 @@ impl StartSubagentTool {
         let started = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "started", ())?;
         Ok(Self { description, personalities, started })
     }
+
+    /// Its personalities as `invoker` is told them, when they named none of them: a person those
+    /// their line can give (`Parameters::line_gives`) - so that one whose name holds a space is
+    /// started by a model alone -, a model all of them.
+    fn listed(&self, invoker: Invoker) -> String {
+        let parameters = &self.description.parameters;
+        let given = |name: &&Name| match invoker {
+            Invoker::Person(_) => parameters.line_gives("personality", name.as_str()),
+            Invoker::Model | Invoker::Agent => true,
+        };
+        let names: Vec<&str> = self.personalities.iter().filter(given).map(Name::as_str).collect();
+        format!("the personalities to start a sub-agent of: {}", names.join(", "))
+    }
 }
 
 impl Operation for StartSubagentTool {
@@ -179,7 +192,7 @@ impl Tool for StartSubagentTool {
             operation::arguments(self.description(), invocation.arguments)?;
         let known = Name::new(&personality).is_ok_and(|named| self.personalities.contains(&named));
         if !known {
-            let allowed = listed(&self.personalities, invocation.invoker);
+            let allowed = self.listed(invocation.invoker);
             return Err(ToolError::InvalidParameter(format!(
                 "'{personality}' is none of {allowed}"
             )));
@@ -192,18 +205,6 @@ impl Tool for StartSubagentTool {
         let thread = writer(turn).await?.start(&personality, origin, brief).await?;
         Ok(json!({ "thread": thread, "started": self.started }).into())
     }
-}
-
-/// `personalities` as `invoker` is told them, when they named none of them: a person those their
-/// line can give - as its first word (`Parameters::read_line`), so that one whose name holds a
-/// space is started by a model alone -, a model all of them.
-fn listed(personalities: &[Name], invoker: Invoker) -> String {
-    let typeable = |p: &&Name| !p.as_str().contains(char::is_whitespace);
-    let names: Vec<&str> = match invoker {
-        Invoker::Person(_) => personalities.iter().filter(typeable).map(Name::as_str).collect(),
-        Invoker::Model | Invoker::Agent => personalities.iter().map(Name::as_str).collect(),
-    };
-    format!("the personalities to start a sub-agent of: {}", names.join(", "))
 }
 
 /// The tool `ask_subagent`.
@@ -331,5 +332,26 @@ impl ToolProvider for SubagentsComponent {
             return Err("no sub-agent can be started here".to_string());
         }
         Ok(self.tools())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PROMPTS;
+    use caelumora_agents::testing::prompts_with;
+    use caelumora_domain::user::UserId;
+
+    /// Issue 645: a model is told every personality it may start a sub-agent of, a person only
+    /// those their line can give - not one whose name holds a space (step 1 of the issue).
+    #[test]
+    fn a_model_is_told_every_personality_and_a_person_those_a_line_gives() {
+        let names = ["researcher", "research assistant"].map(|name| Name::new(name).unwrap());
+        let tool = StartSubagentTool::new(&prompts_with(NAMESPACE, PROMPTS), names.to_vec(), false)
+            .expect("its texts are there");
+        let model = tool.listed(Invoker::Model);
+        assert!(model.ends_with("researcher, research assistant"), "{model}");
+        let person = tool.listed(Invoker::Person(UserId::new()));
+        assert!(person.ends_with(": researcher"), "{person}");
     }
 }

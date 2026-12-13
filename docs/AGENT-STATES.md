@@ -156,7 +156,7 @@ while the run is to end.
     `ExecutingTools` (`T36` to `T38`); `Idle`, `Sleeping` or `CarryingOutCommand` with a turn
     worked on - no path to it is known - work on nothing. `Busy` does not occur here: it holds only
     while an activity runs, a step awaited (3). Asleep, only a person's call stands here: no other
-turn is taken up (5).
+    turn is taken up (5).
 
 | T | Trigger | Change | Tells | Effects |
 |---|---|---|---|---|
@@ -186,6 +186,7 @@ stateDiagram-v2
     direction TB
     [*] --> Preparing: T11
     [*] --> Making: T43
+    [*] --> Making: T1 T5
     [*] --> Planning: T1 T5
     [*] --> Tools: T1 T5
     [*] --> Decided: T1 T5
@@ -211,7 +212,7 @@ stateDiagram-v2
     Making --> Tools: T44 call made
     Making --> Ended: T45 cut off
     Tools --> Planning: T37 step collected
-    Tools --> Decided: T37 turn-end tool
+    Tools --> Decided: T37 turn-end tool, call made
     Tools --> Waits: T17 T38
     Calling --> Calling: T39 a call ended
     Calling --> Calling: T41 failed, others broken off
@@ -303,6 +304,7 @@ staged. A stop decides nothing: the turn stays where it stands, stored, and resu
 stateDiagram-v2
     direction TB
     [*] --> Loop
+    [*] --> Call: T43
     state "Plan Step(n)" as Step
     state "Plan Finalizing" as Finalizing
     Loop --> Done: C1 answer without calls
@@ -317,11 +319,12 @@ stateDiagram-v2
     Loop --> Done: C6 turn-end tool
     Step --> Done: C6 turn-end tool
     Finalizing --> Done: C6 turn-end tool
+    Call --> Done: C7 call made
     Done --> [*]
 ```
 
-Every state of the course runs a loop of its own (`Loop`), which stands at the step that comes
-next:
+Every state of the course but a person's call runs a loop of its own (`Loop`), which stands at the
+step that comes next:
 
 ```mermaid
 stateDiagram-v2
@@ -339,6 +342,12 @@ stateDiagram-v2
 | C4 | `T37`, `Steering::Plan` at `Step(n)` | steps appended, summary replaced; the step under way goes on | none |
 | C5 | `T37`, `Steering::Plan` while finalizing | steps appended; `Step` at the first new one - `Finalizing` again if none was added, the finalize instruction placed again -, a new inner loop | `PlanStepStarted`, none if no step was added |
 | C6 | `T37`, a call's `Steering::End{then}` - the last that asks | `Ending::Done{then}` | none |
+| C7 | `T37` in a person's call (`Course::Call`) | `CallStep::Made`, `Ending::Done` - no loop, no plan: its one call made, the turn ends | none |
+
+A person's call runs no loop: it stands at the step that makes the call (`CallStep::Making`), then
+at its tool step (`Tools`, `T44`), and once that is collected it is made (`Made`) and its turn ends;
+no model step is ever taken for it. A call turn found at `Making` as it resumes was cut off before
+its call was made, and is given up (`T45`).
 
 A new inner loop begins its count of model calls anew: each step of a plan, and its final answer,
 may call the model `MAX_MODEL_CALLS` times. What the turn says while at `Step(n)` is internal. These

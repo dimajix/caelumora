@@ -499,25 +499,25 @@ impl TakenIn {
 
 /// The rests of batches taken in that a command or a person's call ended (issues 269, 645) - the
 /// request to respond and the requests to answer again that came before it -, each taken in with
-/// what follows once the command is carried out (`TakenIn::then`), before anything else: for every
-/// agent's machine. Where a person's call waits for a person in the thread of a rest, the rest
-/// waits with it, as everything there does (`Intake::take_in`), and what comes meanwhile is taken
-/// in apart - a command in it holding its own rest beside, in order, so that nothing taken from
-/// the inbox is lost. A rest whose request is in another thread than that of what follows it is
-/// taken in apart too: one turn answers one request.
+/// what follows once the command is carried out (`TakenIn::then`): for every agent's machine. What
+/// is held is taken in oldest first and before anything newer, so that nothing taken from the
+/// inbox is lost or overtaken. Where a person's call waits for a person in the thread of a rest,
+/// the rest waits with it, as everything there does (`Intake::take_in`), and what comes meanwhile
+/// is taken in past it. A rest whose request is in another thread than that of what follows it is
+/// taken in alone, what follows held behind it: one turn answers one request.
 #[derive(Default)]
 pub(super) struct Batch(Vec<TakenIn>);
 
-/// What to handle of a batch taken in (`Batch::take`).
+/// What to handle of what is held and of a batch taken in (`Batch::take`).
 pub(super) enum Taking {
-    /// The whole batch, after the rests held before it.
+    /// The oldest of it that may be taken in now, with what follows it as far as one turn answers.
     Whole(Box<TakenIn>),
     /// The command that ended it, the rest held once more.
     Command(Box<Envelope>),
 }
 
 impl Batch {
-    /// Whether a rest is held, to be taken in before anything else.
+    /// Whether a rest is held, to be taken in before anything newer.
     pub(super) fn is_held(&self) -> bool {
         !self.0.is_empty()
     }
@@ -528,31 +528,35 @@ impl Batch {
         self.0.iter().any(|held| !held.waits(waiting))
     }
 
-    /// What to handle of `taken`, after the rests held that may be taken in now (`is_ready`), in
-    /// their order: the command that ends it, the rest held once more, or the whole batch. Those
-    /// that wait in a thread of `waiting` stay held, as does one whose request to respond is in
-    /// another thread than the request of what follows it: one turn answers one request
-    /// (`TakenIn::then`), and it is taken in next, apart.
+    /// What to handle now of what is held and of `taken` after it: the oldest of it that may be
+    /// taken in - none of it in a thread of `waiting` -, with what follows it as long as one turn
+    /// answers both (`TakenIn::answers_apart_from`) and no command ends it. That is its command,
+    /// its rest held once more in its place, or the whole of it. The rest stays held, in order.
     pub(super) fn take(&mut self, taken: TakenIn, waiting: &BTreeSet<ThreadId>) -> Taking {
-        let (ready, waits): (Vec<_>, Vec<_>) =
-            mem::take(&mut self.0).into_iter().partition(|held| !held.waits(waiting));
-        let mut taken = taken;
-        let mut apart = Vec::new();
-        for held in ready.into_iter().rev() {
-            if held.answers_apart_from(&taken) {
-                apart.push(held);
+        let mut held = mem::take(&mut self.0);
+        let at = held.iter().position(|rest| !rest.waits(waiting)).unwrap_or(held.len());
+        let mut after: Vec<_> =
+            held.split_off(at).into_iter().map(|rest| (rest.waits(waiting), rest)).collect();
+        after.push((false, taken));
+        let (_, mut whole) = after.remove(0);
+        let mut behind = false;
+        for (waits, next) in after {
+            if !waits && !behind && whole.command.is_none() && !whole.answers_apart_from(&next) {
+                whole = whole.then(next);
             } else {
-                taken = held.then(taken);
+                behind |= !waits;
+                held.push(next);
             }
         }
-        self.0 = apart.into_iter().rev().chain(waits).collect();
-        match taken.command.take() {
+        let taking = match whole.command.take() {
             Some(command) => {
-                self.0.push(taken);
+                held.insert(at, whole);
                 Taking::Command(Box::new(command))
             }
-            None => Taking::Whole(Box::new(taken)),
-        }
+            None => Taking::Whole(Box::new(whole)),
+        };
+        self.0 = held;
+        taking
     }
 }
 
@@ -1501,7 +1505,7 @@ mod tests {
     }
 
     /// A rest whose request is in another thread than the request of the batch taken in after it
-    /// is not folded into it - one turn would answer one of them -, but taken in next, apart.
+    /// is not folded into it - one turn would answer one of them -, but taken in alone, first.
     #[test]
     fn a_rest_is_not_folded_into_a_request_of_another_thread() {
         let mut batch = Batch::default();
@@ -1526,10 +1530,54 @@ mod tests {
         let next = TakenIn { request: asked(elsewhere), ..TakenIn::default() };
         let thread_of = |taken: &TakenIn| taken.request.as_ref().map(|r| r.context.thread_id);
         let Taking::Whole(first) = batch.take(next, &none) else { panic!("no command") };
-        assert_eq!(thread_of(&first), Some(elsewhere), "the batch, alone");
-        assert!(batch.is_ready(&none), "the rest held apart");
+        assert_eq!(thread_of(&first), Some(there), "the older rest, alone");
+        assert!(batch.is_ready(&none), "the batch held behind it");
         let Taking::Whole(rest) = batch.take(TakenIn::default(), &none) else { panic!("none") };
-        assert_eq!(thread_of(&rest), Some(there), "taken in next, its request answered");
+        assert_eq!(thread_of(&rest), Some(elsewhere), "taken in next, its request answered");
         assert!(!batch.is_held());
+    }
+
+    /// Rests of several threads, each held by a command that followed its request, are answered in
+    /// the order their requests came - the oldest first, never overtaken by what comes after it -,
+    /// every command carried out before what followed it.
+    #[test]
+    fn rests_of_several_threads_are_answered_oldest_first() {
+        let mut batch = Batch::default();
+        let threads = [ThreadId::new(), ThreadId::new(), ThreadId::new()];
+        let in_thread = |thread: ThreadId, event: ActorEvent| {
+            Envelope::new(EventContext { thread_id: thread, ..EventContext::default() }, event)
+        };
+        let ended = |thread: ThreadId| TakenIn {
+            request: Some(in_thread(
+                thread,
+                ActorEvent::ResponseRequested { reason: RequestReason::default() },
+            )),
+            command: Some(in_thread(
+                thread,
+                ActorEvent::CommandRequested {
+                    command: "note".to_string(),
+                    args: String::new(),
+                    agent: ActorId::None,
+                },
+            )),
+            ..TakenIn::default()
+        };
+        let none = BTreeSet::new();
+        let thread_of = |taken: &TakenIn| taken.request.as_ref().map(|r| r.context.thread_id);
+        let mut answered = Vec::new();
+        let mut commands = 0;
+        let mut batches = threads.iter().map(|&thread| ended(thread));
+        loop {
+            let taken = batches.next();
+            let Some(taken) = taken.or_else(|| batch.is_held().then(TakenIn::default)) else {
+                break;
+            };
+            match batch.take(taken, &none) {
+                Taking::Command(_) => commands += 1,
+                Taking::Whole(whole) => answered.extend(thread_of(&whole)),
+            }
+        }
+        assert_eq!(answered, threads, "the oldest first");
+        assert_eq!(commands, 3, "every command carried out");
     }
 }

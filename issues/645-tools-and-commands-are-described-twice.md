@@ -608,3 +608,24 @@ sends a command today, so nothing differs yet.
   as a model's call is, no longer against what the providers offer then; and a person's call turn
   stored on this branch before that commit has no offer - resumed, its call is answered as one of
   an unknown tool. Behaviour changes: as above. No stored data breaks.
+- **2026-12-13** — What the review of "a person's call is a course of its own" and of the fix of
+  5b, first part, found. What is held of batches a command or a person's call ended is taken in
+  oldest first and before anything newer (`Batch::take`): a rest whose request is in another
+  thread than what follows it is taken in alone and what follows held behind it - before, the
+  newest went first, rests held apart were answered in reverse order and could wait as long as
+  every move found a request of another thread. `told_apart` reports what it leaves out instead of
+  logging it; the kernel warns once, as it builds an agent's actor, of a command of the agent that
+  a command of the session hides, naming both - before, that was only a debug line at every
+  listing. `Parameters::line_gives` says whether a line can give a value as a parameter, the rule
+  of `read_line`, by which `start_subagent` tells a person the personalities they can name. The
+  course's steps are visible only within the course, and `CallStep` has no default. `Course::adopt`
+  keeps an arm for a person's call that is never reached - its course adopts no plan, and the
+  match must name it. Tests: several rests of several threads answered oldest first, the
+  personalities a model and a person are told, the name a skill is given in, a line's values. The
+  remaining waits for an approval use the shared helpers. AGENT-STATES draws a person's call in
+  its course and as it is taken up again. Corrections to the entry of "a person's call is a course
+  of its own": that the replay admits only the requests asked of the agent it is read for changed
+  no behaviour - the request of another agent was never admitted before either; and the state of
+  an agent also no longer loads where it holds a call turn whose call step was collected but whose
+  end was not yet carried out (stored as `call_model` too). Behaviour changes: as above. Stored data
+  that breaks: none beyond what that entry and this correction name.

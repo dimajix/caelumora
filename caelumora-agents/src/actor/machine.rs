@@ -317,7 +317,8 @@ impl<'a> AgentMachine<'a> {
     /// recorded as failed, saying why, never as what it would have done; the turn goes on.
     ///
     /// # Errors
-    /// If the turn is not under way.
+    /// If the turn is not under way, or a call whose changes cannot be taken over has no place in
+    /// its tool step - the turn fails then, and what came after it is not recorded.
     fn take_over_calls(&mut self, taken: Vec<(usize, Brought)>) -> Result<()> {
         if taken.is_empty() {
             return Ok(());
@@ -1113,7 +1114,8 @@ impl<'a> AgentMachine<'a> {
 /// since its last call (issue 464), by its place among them.
 ///
 /// # Errors
-/// If the turn carries out a command: it runs no loop (`TurnUnderWay::running_loop`).
+/// If the turn carries out a command or a person's call: it runs no loop
+/// (`TurnUnderWay::running_loop`).
 fn due_activity(
     activities: &[ComponentImpl<dyn ActivityProvider>],
     turn: &TurnUnderWay<'_>,

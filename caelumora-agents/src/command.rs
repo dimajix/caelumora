@@ -13,9 +13,9 @@ use caelumora_domain::context::KnowledgeRef;
 use caelumora_domain::message::Message;
 use serde_json::Value;
 
-/// A command an agent carries out itself (issues 269, 583) - `/memory` -, of agents run
-/// here and elsewhere alike: given the view of the turn the agent carries it out in, as a tool's
-/// call is given the view of its turn, and the branch of the agent's transcript the turn runs on.
+/// A command an agent carries out itself (issues 269, 583) - `/memory` -, of agents run here and
+/// elsewhere alike: given the view of the turn the agent carries it out in, as a tool's call is
+/// given the view of its turn, and the branch of the agent's transcript the turn runs on.
 /// What it changes it brings with its output (issue 667), which the agent takes over when it
 /// succeeded and drops when it did not. Whom it was asked by is the turn's initiator. Its
 /// components contribute it through `CommandProvider<dyn AgentCommand>`.

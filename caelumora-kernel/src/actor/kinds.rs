@@ -14,9 +14,11 @@ use caelumora_api::actor::{Actor, AgentFactory, Threads};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::PersonalityKind;
+use caelumora_domain::operation::told_apart;
 use caelumora_domain::type_map::TypeKey;
 use std::fmt;
 use std::sync::Arc;
+use tracing::warn;
 
 /// A registered kind of agent.
 struct Registration {
@@ -85,7 +87,8 @@ impl AgentKinds {
     /// `ChannelError::UnknownAgentKind` for a kind the program runs no agent
     /// of; an error if the agent's state cannot be loaded; whatever building the actor reports.
     /// A command of it that a line could not tell from one of the session refuses nothing: the
-    /// session's hides it, and the channel does not offer it (`ChannelLoop::commands_held`).
+    /// session's hides it, and the channel does not offer it (`ChannelLoop::commands_held`) -
+    /// warned of here, once for the actor (`told_apart`).
     pub(crate) async fn build(
         &self,
         agent: Arc<AgentController>,
@@ -99,8 +102,18 @@ impl AgentKinds {
             }
             .into());
         };
+        let session = runtime.command_executor().commands();
         let agent_runtime = AgentRuntime::new(runtime, agent, personality);
-        (registration.factory)(Arc::new(agent_runtime)).await
+        let actor = (registration.factory)(Arc::new(agent_runtime)).await?;
+        for (command, hiding) in told_apart(&session, actor.commands(), |c| c).left_out {
+            warn!(
+                "Command /{command} of agent '{}' ({}) cannot be told apart from command /{hiding} \
+                 of the session, which hides it: it is not offered in the channel",
+                actor.name(),
+                actor.id(),
+            );
+        }
+        Ok(actor)
     }
 }
 

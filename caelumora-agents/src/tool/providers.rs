@@ -75,7 +75,7 @@ impl ToolProviders {
                 }
             }
         }
-        told_apart(&[], persons, |operation| operation)
+        told_apart(&[], persons, |operation| operation).kept
     }
 
     /// Which provider has which name of an operation as its providers' tools are now (issue 645):

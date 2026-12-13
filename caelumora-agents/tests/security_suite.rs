@@ -91,8 +91,8 @@ use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
-    asked_for, attributes, denied, lines, not_found, permissions, quiet, shown, workspace, World,
-    STAFF,
+    asked_for, attributes, denied, lines, not_found, permissions, quiet, shown, shown_where,
+    workspace, World, STAFF,
 };
 use caelumora_kernel::view::{AgentView, ChannelView, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::WorkspaceSpec;
@@ -2415,17 +2415,11 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
         .send_message(None, Some("@helper wait".to_string()), None, Vec::new())
         .await
         .expect("sent");
-    let approval = time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
-                watch.recv().await.expect("the channel runs").event
-            {
-                break approval;
-            }
-        }
+    let approval = shown_where(&mut watch, "the call put up for approval", |event| match event {
+        ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } => Some(approval),
+        _ => None,
     })
-    .await
-    .expect("the call is put up for approval");
+    .await;
 
     let view = |user| {
         let world = &world;

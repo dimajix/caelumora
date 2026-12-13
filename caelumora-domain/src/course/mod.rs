@@ -215,7 +215,7 @@ impl Course {
     }
 
     /// Where its turn stands: the step of its loop, or of its call.
-    pub fn standing(&self) -> ActorState {
+    fn standing(&self) -> ActorState {
         match self {
             Course::Loop(inner) | Course::Plan { inner, .. } => inner.standing(),
             Course::Call { step } => step.standing(),

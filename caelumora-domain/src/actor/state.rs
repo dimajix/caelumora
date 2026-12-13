@@ -20,11 +20,10 @@ pub enum ActorState {
     Sleeping,
     /// Waiting for a person: an approval of a tool call (issue 165).
     WaitingForUser,
-    /// Carrying out a command an awake agent was asked for (issues 269,
-    /// 299) - `/memory`, say. Between the
-    /// turns of its answers, as `Idle` is: a command turn is no answer, and
-    /// a request to respond waits until it is done; nor can a cancel end it.
-    /// A sleeping agent carries a command out asleep, and stays `Sleeping`.
+    /// Carrying out a command an awake agent was asked for (issues 269, 299) - `/memory`, say.
+    /// Between the turns of its answers, as `Idle` is: a command turn is no answer, and a request
+    /// to respond waits until it is done; nor can a cancel end it. A sleeping agent carries a
+    /// command out asleep, and stays `Sleeping`.
     CarryingOutCommand,
     /// Doing something of its own accord within its turn, besides answering
     /// (issue 284) - compacting its context; what it does when a person

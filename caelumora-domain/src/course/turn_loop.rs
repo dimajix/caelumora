@@ -70,7 +70,7 @@ impl Loop {
 
     /// Stands in a tool step of `calls`, the calls of the model's last answer, which the message
     /// `message` carries; without calls it stands where it stood.
-    pub fn enter_tools(&mut self, message: MessageId, calls: Vec<ToolCallState>) {
+    pub(super) fn enter_tools(&mut self, message: MessageId, calls: Vec<ToolCallState>) {
         if !calls.is_empty() {
             self.step = LoopStep::Tools(ToolStep::new(message, calls));
         }
@@ -79,7 +79,7 @@ impl Loop {
     /// Takes its tool step out once every call has its result (`ToolStep::finished`), the loop
     /// asking the model next; `None`, and nothing changed, while a call has none yet, and in
     /// another step.
-    pub fn take_tools(&mut self) -> Option<ToolStep> {
+    pub(super) fn take_tools(&mut self) -> Option<ToolStep> {
         if !self.tool_step()?.finished() {
             return None;
         }
@@ -106,7 +106,7 @@ impl Loop {
     }
 
     /// Where its turn stands: planning before its model is asked, else in its tool step.
-    pub fn standing(&self) -> ActorState {
+    pub(super) fn standing(&self) -> ActorState {
         match &self.step {
             LoopStep::CallModel => ActorState::Planning,
             LoopStep::Tools(step) => step.standing(),

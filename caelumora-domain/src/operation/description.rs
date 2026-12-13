@@ -8,7 +8,6 @@ use crate::tool::{Accesses, ToolPresentation, ToolVisibility};
 use crate::value::operation_name::OperationName;
 use serde::{Deserialize, Serialize};
 use std::iter;
-use tracing::debug;
 
 /// An operation as it is offered (issue 645): to a model as a tool - by `tool_name`, told
 /// `told_a_model` -, to a person as a command - by its name and its short forms, told its `summary`
@@ -171,26 +170,32 @@ impl OperationDescription {
 /// of `taken` and from each of them kept before: where operations collide that come from sides
 /// which cannot see one another - an agent's tools beside each other or beside its commands, an
 /// agent's commands beside the session's (issues 37, 645) -, the one there first stands, and the
-/// other is left out, logged, rather than refused as a mistake of one configuration is
-/// (`CommandSet`). `described` gives what each is described by.
+/// other is left out, rather than refused as a mistake of one configuration is (`CommandSet`).
+/// What is left out is reported, for the caller to tell of where it is told once. `described`
+/// gives what each is described by.
 pub fn told_apart<T>(
     taken: &[OperationDescription],
     operations: impl IntoIterator<Item = T>,
     described: impl Fn(&T) -> &OperationDescription,
-) -> Vec<T> {
-    let mut kept: Vec<T> = Vec::new();
+) -> ToldApart<T> {
+    let mut told = ToldApart { kept: Vec::new(), left_out: Vec::new() };
     for operation in operations {
         let candidate = described(&operation);
-        let before = taken.iter().chain(kept.iter().map(&described));
+        let before = taken.iter().chain(told.kept.iter().map(&described));
         match before.into_iter().find(|before| before.collides_with(candidate)) {
-            Some(before) => debug!(
-                "Operation /{} is left out: a line could not tell it from /{}",
-                candidate.name, before.name
-            ),
-            None => kept.push(operation),
+            Some(before) => told.left_out.push((candidate.name.clone(), before.name.clone())),
+            None => told.kept.push(operation),
         }
     }
-    kept
+    told
+}
+
+/// Operations told apart (`told_apart`): those `kept`, in their order, and those `left_out`, each
+/// by its name beside the name of the one there first that a line could not tell it from.
+#[derive(Debug)]
+pub struct ToldApart<T> {
+    pub kept: Vec<T>,
+    pub left_out: Vec<(OperationName, OperationName)>,
 }
 
 #[cfg(test)]
@@ -206,15 +211,19 @@ mod tests {
     }
 
     /// Issues 37, 645: of operations that collide, the one there first stands - one taken, or one
-    /// kept before -, the other left out; operations told apart all stand, in their order.
+    /// kept before -, the other left out and reported; operations told apart all stand, in their
+    /// order.
     #[test]
     fn of_operations_that_collide_the_first_stands() {
         let taken = [named("help", &[])];
         let operations = [named("helper", &[]), named("list", &["ls"]), named("list skills", &[])];
-        let kept = told_apart(&taken, operations, |o| o);
-        let names: Vec<_> = kept.iter().map(|o| o.name.as_str()).collect();
+        let told = told_apart(&taken, operations, |o| o);
+        let names: Vec<_> = told.kept.iter().map(|o| o.name.as_str()).collect();
         assert_eq!(names, ["helper", "list"]);
-        assert_eq!(told_apart(&[], [named("help", &[])], |o| o).len(), 1);
+        let left_out: Vec<_> =
+            told.left_out.iter().map(|(o, b)| (o.as_str(), b.as_str())).collect();
+        assert_eq!(left_out, [("list skills", "list")], "each beside the one it collides with");
+        assert_eq!(told_apart(&[], [named("help", &[])], |o| o).kept.len(), 1);
     }
 
     /// Issue 645: a model is offered an operation by its words joined by `_`.

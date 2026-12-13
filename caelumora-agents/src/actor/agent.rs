@@ -304,7 +304,7 @@ impl Actor for AgentActor {
     /// line could not tell from one of its commands.
     fn commands(&self) -> Vec<OperationDescription> {
         let mut commands = self.body.commands();
-        let operations = told_apart(&commands, self.tool_executor.for_persons(), |o| o);
+        let operations = told_apart(&commands, self.tool_executor.for_persons(), |o| o).kept;
         commands.extend(operations);
         commands
     }

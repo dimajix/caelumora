@@ -255,8 +255,8 @@ impl<'a> ExternalMachine<'a> {
     /// what others said was taken in already, stored with this move. A command in it is carried
     /// out where it came (issue 269), what came before it held back and taken in with what follows
     /// it (`Batch`). A request to answer again is refused (issue 234): the remote agent keeps what
-    /// it was given, and nothing here can take its answer back from it. One answer to all that was
-    /// queued, to the last request.
+    /// it was given, and nothing here can take its answer back from it. One answer to what was
+    /// queued that one turn answers, to its last request - the oldest first (`Batch::take`).
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
         self.moving.change();
         let waiting = self.waiting();

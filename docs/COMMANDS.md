@@ -307,8 +307,9 @@ recorded as the agent's message carrying the call and its result.
     Which commands an agent carries out follows from its personality alone: two of its commands
     that a line could not tell apart keep the agent from starting (`CommandSet`). Of the
     operations of its tools a person may invoke, one that a line could not tell from its commands
-    or from one before it is left out, logged, as is any that a line could not tell from a command
-    of the session (`told_apart`, issues 37, 645).
+    or from one before it is left out, as is any that a line could not tell from a command of the
+    session (`told_apart`, issues 37, 645) - of which the kernel warns once, as it builds the
+    agent's actor.
 *   **Always addressed.** A command of an agent names its agent - `/memory @bob`; `@all`, or
     `@channel`, as for a mention, names every agent that carries it out and takes part in the
     thread the command is issued in (issue 602), as a handle names only such an agent. Without a

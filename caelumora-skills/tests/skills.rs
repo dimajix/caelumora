@@ -875,8 +875,8 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
         "{given:?}"
     );
     assert_eq!(
-        (given.sender_id, given.role),
-        (ActorId::User(world.bob), MessageRole::System),
+        (given.sender_id, given.sender_name.as_str(), given.role),
+        (ActorId::User(world.bob), "bob", MessageRole::System),
         "in his name, as what is given to read (issue 539)"
     );
     let stored = world.store.state_store().get::<ChannelState>(main.id()).await.unwrap().unwrap();

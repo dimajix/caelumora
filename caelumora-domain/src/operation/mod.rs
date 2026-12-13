@@ -15,7 +15,7 @@ mod description;
 mod invoker;
 mod value;
 
-pub use description::{told_apart, OperationDescription};
+pub use description::{told_apart, OperationDescription, ToldApart};
 pub use invoker::{Invoker, Invokers};
 pub use value::{ArgumentLanguage, ValueSchema};
 
@@ -158,6 +158,20 @@ impl Parameters {
         match rest.is_empty() {
             true => Ok(Value::Object(arguments)),
             false => Err(missing()),
+        }
+    }
+
+    /// Whether a line can give `value` as the parameter `name` (`read_line`): one followed by a
+    /// parameter that no keyword introduces takes one word, so no value holding whitespace; any
+    /// other takes what comes up to the next keyword or the end of the line. Not, for a parameter
+    /// it does not have.
+    pub fn line_gives(&self, name: &str, value: &str) -> bool {
+        let Some(at) = self.0.iter().position(|parameter| parameter.name == name) else {
+            return false;
+        };
+        match self.0.get(at + 1) {
+            Some(Parameter { keyword: None, .. }) => !value.contains(char::is_whitespace),
+            _ => true,
         }
     }
 }
@@ -421,6 +435,23 @@ mod tests {
         let wakeup = Parameters::new([Parameter::optional("agent")]);
         assert_eq!(wakeup.read_line(" ").unwrap(), json!({}), "not given, left out");
         assert_eq!(wakeup.read_line("@bob").unwrap(), json!({ "agent": "@bob" }));
+    }
+
+    /// Issue 645: a line gives a value holding whitespace only to a parameter that takes more than
+    /// one word - the last, or one a keyword's follows -, as `read_line` reads it.
+    #[test]
+    fn a_line_gives_a_value_of_several_words_only_where_it_takes_them() {
+        let subagent =
+            Parameters::new([Parameter::required("personality"), Parameter::required("brief")]);
+        assert!(subagent.line_gives("personality", "researcher"));
+        assert!(!subagent.line_gives("personality", "research assistant"), "one word");
+        assert!(subagent.line_gives("brief", "find it"), "the last, the rest");
+        assert!(!subagent.line_gives("goal", "find"), "no such parameter");
+        let create = Parameters::new([
+            Parameter::required("personality"),
+            Parameter::optional("name").introduced_by("as"),
+        ]);
+        assert!(create.line_gives("personality", "Team Lead"), "up to the keyword");
     }
 
     /// A parameter a keyword introduces is given after the keyword, and the one before it takes

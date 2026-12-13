@@ -36,6 +36,7 @@ use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
 use caelumora_kernel::session::testing::{create, spec};
 use caelumora_kernel::session::SessionLoop;
+use caelumora_kernel::testing::approval_put;
 use caelumora_security::AllowAllPolicy;
 use futures::stream;
 use futures::stream::BoxStream;
@@ -3280,18 +3281,7 @@ async fn approving(strategy: ApprovalStrategy, with_bob: bool) -> Approving {
     let hers = channel.user_actor(alice).expect("alice takes part");
     let mut shown = hers.watch();
     hers.send_message(None, Some("hello".to_string()), None, Vec::new()).await.unwrap();
-    let approval = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let envelope = shown.recv().await.expect("followed");
-            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
-                envelope.event
-            {
-                break approval.id;
-            }
-        }
-    })
-    .await
-    .expect("the call waits for alice");
+    let approval = approval_put(&mut shown).await;
     assert!(waiting(&hers, 1).await, "and she is told");
     Approving { session, channel, context, alice, bob: bob.id, approval }
 }

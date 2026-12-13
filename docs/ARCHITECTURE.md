@@ -372,8 +372,7 @@ Components are wired by type, much like Spring beans: a component asks for the f
 the container builds whatever provides them. User commands such as `/help` are components as well,
 built once per session; a command that acts on an agent - `/memory` - is a component of its
 personality, which the user's actor sends to the agent and the agent carries out in a turn of its
-own, as it carries out a person's call of one of its operations - `/compact` - in a call turn
-(issue 645).
+own, as it carries out a person's call of one of its operations - `/compact` - in a call turn.
 
 Details: [COMPONENTS.md](COMPONENTS.md), [TOOLS.md](TOOLS.md), [APPROVALS.md](APPROVALS.md),
 [COMMANDS.md](COMMANDS.md).

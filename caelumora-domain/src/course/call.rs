@@ -11,11 +11,10 @@ use std::mem;
 /// Where a person's call stands: the step that makes it, its tool step, or made - its turn ends
 /// then. Stored with the turn: a call found being made as its turn resumes was cut off - by a stop,
 /// or a restart - before it was made.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CallStep {
     /// The call is being made: admitted, and entered as the tool step once it is.
-    #[default]
     Making,
     /// The call made: its tool step, to run, waiting for a person, or with its result.
     Tools(ToolStep),
@@ -26,7 +25,7 @@ pub enum CallStep {
 impl CallStep {
     /// Stands in a tool step of `calls`, which the message `message` carries, once the call is
     /// being made; without calls, or in another step, it stands where it stood.
-    pub fn enter_tools(&mut self, message: MessageId, calls: Vec<ToolCallState>) {
+    pub(super) fn enter_tools(&mut self, message: MessageId, calls: Vec<ToolCallState>) {
         if matches!(self, CallStep::Making) && !calls.is_empty() {
             *self = CallStep::Tools(ToolStep::new(message, calls));
         }
@@ -34,7 +33,7 @@ impl CallStep {
 
     /// Takes its tool step out once every call has its result, the call made then; `None`, and
     /// nothing changed, while a call has none yet, and in another step.
-    pub fn take_tools(&mut self) -> Option<ToolStep> {
+    pub(super) fn take_tools(&mut self) -> Option<ToolStep> {
         if !self.tool_step()?.finished() {
             return None;
         }
@@ -45,7 +44,7 @@ impl CallStep {
     }
 
     /// The tool step it stands in, if it does.
-    pub fn tool_step(&self) -> Option<&ToolStep> {
+    pub(super) fn tool_step(&self) -> Option<&ToolStep> {
         match self {
             CallStep::Tools(step) => Some(step),
             CallStep::Making | CallStep::Made => None,
@@ -53,7 +52,7 @@ impl CallStep {
     }
 
     /// The tool step it stands in, if it does, to move its call on.
-    pub fn tool_step_mut(&mut self) -> Option<&mut ToolStep> {
+    pub(super) fn tool_step_mut(&mut self) -> Option<&mut ToolStep> {
         match self {
             CallStep::Tools(step) => Some(step),
             CallStep::Making | CallStep::Made => None,
@@ -61,7 +60,7 @@ impl CallStep {
     }
 
     /// Where its turn stands: a call asks no model - being made, or made, it executes.
-    pub fn standing(&self) -> ActorState {
+    pub(super) fn standing(&self) -> ActorState {
         match self {
             CallStep::Tools(step) => step.standing(),
             CallStep::Making | CallStep::Made => ActorState::ExecutingTools,
@@ -76,7 +75,7 @@ mod tests {
 
     #[test]
     fn a_call_is_made_by_its_one_tool_step_and_is_made_once_it_is_taken_out() {
-        let mut step = CallStep::default();
+        let mut step = CallStep::Making;
         step.enter_tools(MessageId::new(), Vec::new());
         assert!(matches!(step, CallStep::Making), "no calls, no step");
         assert_eq!(step.standing(), ActorState::ExecutingTools, "being made, it asks no model");
@@ -86,11 +85,11 @@ mod tests {
         assert!(step.take_tools().is_none(), "the call has no result yet");
         assert!(step.tool_step().is_some(), "and the step stays");
 
-        let mut step = CallStep::default();
+        let mut step = CallStep::Making;
         step.enter_tools(MessageId::new(), vec![make_waiting_call("ask")]);
         assert_eq!(step.standing(), ActorState::WaitingForUser);
 
-        let mut step = CallStep::default();
+        let mut step = CallStep::Making;
         step.enter_tools(MessageId::new(), vec![make_finished_call("ran")]);
         assert!(step.take_tools().is_some(), "the call has its result");
         assert!(matches!(step, CallStep::Made));

@@ -413,7 +413,7 @@ impl ChannelLoop {
         let attributes = self.controllers.agent_controller(&system, agent_id).await.ok()?;
         let attributes = attributes.security_attributes();
         let session = self.runtime.command_executor().commands();
-        Some((told_apart(&session, actor.commands(), |command| command), attributes))
+        Some((told_apart(&session, actor.commands(), |command| command).kept, attributes))
     }
 
     /// `questions` of a call made in `context`, addressed to the users of the

@@ -392,7 +392,7 @@ impl ToolStep {
     }
 
     /// Where its turn stands while it is the step: waiting for a person (`waits`), or executing.
-    pub fn standing(&self) -> ActorState {
+    pub(super) fn standing(&self) -> ActorState {
         if self.waits() {
             ActorState::WaitingForUser
         } else {
