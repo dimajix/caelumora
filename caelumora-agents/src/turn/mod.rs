@@ -62,9 +62,10 @@ use caelumora_domain::agent::{AgentChannelState, AgentId, Branch, BranchReplacem
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::KnowledgeRef;
-use caelumora_domain::course::{Course, Ending, Loop};
+use caelumora_domain::course::{Course, Loop};
 use caelumora_domain::message::Message;
 use caelumora_domain::tool::ToolCallResult;
+use caelumora_domain::turn::Ending;
 use caelumora_domain::turn::TurnState;
 use caelumora_domain::work::TurnId;
 #[cfg(test)]
@@ -257,12 +258,12 @@ impl<'a> TurnUnderWay<'a> {
 
     /// How the turn works towards its answer (`Course`, issue 668).
     pub(crate) fn course(&self) -> &Course {
-        self.current().course()
+        &self.current().course
     }
 
     /// How the turn works towards its answer, to move it on.
     pub(crate) fn course_mut(&mut self) -> &mut Course {
-        self.current_mut().course_mut()
+        &mut self.current_mut().course
     }
 
     /// The loop of the turn's course that runs now (`Course::running_loop`): the turn's, or that
@@ -366,7 +367,7 @@ impl<'a> TurnUnderWay<'a> {
 
     /// How the turn ends, once that is decided.
     pub(crate) fn ending(&self) -> Option<Ending> {
-        self.current().ending()
+        self.current().ending
     }
 
     /// The context the turn publishes in: the one it began with.

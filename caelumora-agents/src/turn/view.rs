@@ -122,7 +122,7 @@ impl<'a> Turn<'a> {
     /// How many steps the plan has once the current step is collected, `None` where the turn has
     /// none and none is proposed (issue 412): what `create_plan` checks the size of a plan by.
     pub fn planned_steps(&self) -> Option<usize> {
-        self.turn().course().planned_steps()
+        self.turn().course.planned_steps()
     }
 
     /// The results of the calls the turn has made so far, in the order made (issue 616): those of
@@ -213,7 +213,7 @@ impl<'a> Turn<'a> {
     /// Whether what the turn says is internal: a step of the plan under way, not its final answer
     /// (`Course::internal`).
     pub(crate) fn internal(&self) -> bool {
-        self.turn().course().internal()
+        self.turn().course.internal()
     }
 
     /// Whether the turn was given or read private knowledge of the agent - its private notes

@@ -1006,3 +1006,16 @@ sends a command today, so nothing differs yet.
   operation where they spoke of a tool's; TOOLS heads its section "Call visibility". No behaviour
   change. No stored data breaks: the stored and sent shapes are the fields that hold them
   (`visibility`, `presentation`), never the types' names.
+- **2026-12-13** — `TurnKind` dissolved (question 28): its one kind left, `Answer { course,
+  ending }`, was kept only as the stored shape. A turn holds its course and its ending itself
+  (`TurnState::course`, `TurnState::ending`, both fields; the first decision of the ending stands
+  by `end_as`), and `Course::standing` says where it stands. The getters the enum needed,
+  `TurnState::course`, `course_mut` and `ending`, went with it; `course::testing::in_tools` gives
+  a `Course`. `Ending`, which nothing of the course holds any more, moved beside the turn that
+  decides it (`turn::Ending`); a test of `turn` holds that a decided end is no step, for every
+  ending, and that the first decision stands. AGENT-STATES and AGENT-TURN name the fields. No
+  behaviour change. Stored data that breaks: every stored agent channel state
+  (`AgentChannelState`, the document of every state store) with a turn under way in one of its
+  threads (`threads.<thread>.turn`) - its turn holds `kind: {kind: "answer", course, ending}`
+  where `course` and `ending` are now read, and no longer loads; states without a turn load as
+  they did.

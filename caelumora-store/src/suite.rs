@@ -31,7 +31,7 @@ use caelumora_domain::component::{
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::PromptAt;
 use caelumora_domain::course::testing::in_tools;
-use caelumora_domain::course::TurnKind;
+use caelumora_domain::course::Course;
 use caelumora_domain::define_id;
 use caelumora_domain::digest;
 use caelumora_domain::digest::Digest;
@@ -1457,17 +1457,17 @@ async fn work_under_way_is_indexed(store: &dyn StateStore) {
     };
     assert!(listed().await.is_empty(), "nothing stored, nothing under way");
 
-    let in_turn = |kind: TurnKind| {
+    let in_turn = |course: Course| {
         let mut state = AgentChannelState::default();
         state.thread_mut(ThreadId::default()).turn =
-            Some(TurnState { kind, ..TurnState::default() });
+            Some(TurnState { course, ..TurnState::default() });
         state
     };
     let waiting =
         || in_tools(vec![ToolCallState::pending(make_tool_call("ask"), Approval::default(), None)]);
     // Cut off while a call runs: under way, not waiting (issue 20).
     let running = make_running_call("run");
-    let mut planning = in_turn(TurnKind::default());
+    let mut planning = in_turn(Course::default());
     store.put((agent, channel), &mut planning).await.expect("put");
     store.put((other_agent, channel), &mut planning).await.expect("put");
     store.put((agent, other_channel), &mut in_turn(in_tools(vec![running]))).await.expect("put");

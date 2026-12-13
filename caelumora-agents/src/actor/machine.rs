@@ -44,12 +44,13 @@ use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, PromptPart};
-use caelumora_domain::course::{Course, Ending, Landing, ToolStep, MAX_MODEL_CALLS};
+use caelumora_domain::course::{Landing, ToolStep, MAX_MODEL_CALLS};
 use caelumora_domain::inquiry::Answer;
 use caelumora_domain::message::{Message, MessageRole};
 use caelumora_domain::question::{GivenAnswers, QuestionError};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallState, ToolSet};
 use caelumora_domain::transcript::TranscriptEntry;
+use caelumora_domain::turn::Ending;
 use caelumora_domain::turn::{GivenUpReason, TurnState};
 use caelumora_domain::user::UserId;
 use caelumora_domain::work::TurnId;
@@ -217,7 +218,7 @@ impl<'a> AgentMachine<'a> {
             .state
             .threads
             .iter()
-            .filter(|(_, part)| part.turn.as_ref().is_some_and(|turn| turn.ending().is_none()))
+            .filter(|(_, part)| part.turn.as_ref().is_some_and(|turn| turn.ending.is_none()))
             .map(|(thread, _)| *thread)
             .collect();
         for thread in resumed {
@@ -401,7 +402,7 @@ impl<'a> AgentMachine<'a> {
 
     /// How the turn it works on ends, if that is decided.
     fn ending(&self) -> Option<Ending> {
-        self.under_way().and_then(TurnState::ending)
+        self.under_way().and_then(|turn| turn.ending)
     }
 
     /// The threads of its turns under way: the one it works on, then those that wait.
@@ -495,7 +496,7 @@ impl<'a> AgentMachine<'a> {
                 && state.thread(**thread).is_some_and(|part| part.has_work_under_way())
         };
         let decided = |thread: &&ThreadId| {
-            state.turn(**thread).and_then(TurnState::ending).is_some_and(Ending::is_cut_short)
+            state.turn(**thread).and_then(|turn| turn.ending).is_some_and(Ending::is_cut_short)
         };
         let asked = waiting.iter().find(decided).copied();
         let going_on = || waiting.iter().find(goes_on).copied();
@@ -1218,7 +1219,7 @@ impl Machine for AgentMachine<'_> {
         }
         // A person's call whose call was never made - its first step cut off by a stop or a
         // restart - is given up: nothing stands there to run, and the call is not made again.
-        if self.under_way().map(TurnState::course).is_some_and(Course::is_call_cut_off) {
+        if self.under_way().is_some_and(|turn| turn.course.is_call_cut_off()) {
             info!(
                 "Agent {} {} gives up its turn: the person's call was cut off before it was made",
                 self.body.id(),
@@ -1399,7 +1400,7 @@ mod tests {
     use caelumora_domain::approval::Approval;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::course::testing::{in_tools, proposing};
-    use caelumora_domain::course::TurnKind;
+    use caelumora_domain::course::Course;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::operation::{Access, Accesses};
@@ -1421,7 +1422,7 @@ mod tests {
             ActorState::Planning => {}
             ActorState::WaitingForUser => {
                 let asks = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
-                state.turn_mut(line).expect("begun").kind = in_tools(vec![asks]);
+                state.turn_mut(line).expect("begun").course = in_tools(vec![asks]);
             }
             step => panic!("no turn made to stand at {step:?}"),
         }
@@ -1514,7 +1515,7 @@ mod tests {
         assert_eq!(label(&mut machine), internal, "seen with the answer");
         let done = Some(Ending::Done { then: Landing::Awake });
         assert_eq!(
-            machine.under_way().and_then(TurnState::ending),
+            machine.under_way().and_then(|turn| turn.ending),
             done,
             "an answer without calls ends it"
         );
@@ -1577,10 +1578,10 @@ mod tests {
         let moved = machine.step_ended(StepId::Turn, silent());
         assert_eq!(kinds(&moved), ["store", "tell []"]);
         let done = Some(Ending::Done { then: Landing::Awake });
-        assert_eq!(machine.under_way().and_then(TurnState::ending), done, "not another call");
+        assert_eq!(machine.under_way().and_then(|turn| turn.ending), done, "not another call");
 
         let (body, mut state) = under_way(ActorState::Planning);
-        let course = state.turn_mut(ThreadId::default()).map(TurnState::course_mut);
+        let course = state.turn_mut(ThreadId::default()).map(|turn| &mut turn.course);
         let words = |_: &Plan, _: PlanProgress| Ok(String::new());
         let adopted = course.expect("a turn").collected(&[proposing(&["first", "second"])], words);
         adopted.expect("worded");
@@ -1589,8 +1590,8 @@ mod tests {
         machine.start(&[]);
         machine.step_ended(StepId::Turn, silent());
         let turn = machine.under_way().expect("it goes on");
-        assert!(turn.ending().is_none(), "the turn goes on");
-        let at = turn.course().plan().map(|(_, at)| at);
+        assert!(turn.ending.is_none(), "the turn goes on");
+        let at = turn.course.plan().map(|(_, at)| at);
         assert_eq!(at, Some(PlanProgress::Step(1)), "with the plan's next step");
     }
 
@@ -1988,7 +1989,7 @@ mod tests {
             "the model call is broken off"
         );
         assert_eq!(kinds(&moved), ["store", "tell []"], "its end decided and stored at once");
-        assert_eq!(machine.under_way().and_then(TurnState::ending), Some(Ending::Cancelled));
+        assert_eq!(machine.under_way().and_then(|turn| turn.ending), Some(Ending::Cancelled));
         assert_eq!(machine.standing(), ActorState::Planning, "not told: no step (issue 667)");
         let moved = machine.step_ended(StepId::Turn, StepEnd::Interrupted);
         assert_eq!(kinds(&moved), ["store", "tell []"]);
@@ -2021,7 +2022,7 @@ mod tests {
         machine.start(&[]);
         machine.advance();
         signalled(&mut machine, &control, Signal::Retry(turn));
-        assert_eq!(machine.under_way().and_then(TurnState::ending), Some(Ending::Retried));
+        assert_eq!(machine.under_way().and_then(|turn| turn.ending), Some(Ending::Retried));
         let moved = machine.advance();
         let given_up = ["store", "tell [\"TurnGivenUp\", \"StateChanged\"]"];
         assert_eq!(kinds(&moved), given_up, "given up (issue 235)");
@@ -2128,7 +2129,7 @@ mod tests {
             began,
             "its end decided: not told"
         );
-        assert_eq!(machine.under_way().and_then(TurnState::ending), Some(Ending::Cancelled));
+        assert_eq!(machine.under_way().and_then(|turn| turn.ending), Some(Ending::Cancelled));
         let ended = ["commit", "store", "tell [\"TurnFinished\", \"StateChanged\"]"];
         assert_eq!(kinds(&machine.advance()), ended, "taken over: idle, as published in between");
     }
@@ -2357,7 +2358,7 @@ mod tests {
         let decided = signalled(&mut machine, &control, Signal::Cancel(None));
         assert_eq!(kinds(&decided), ["store", "tell []"], "its end decided and stored");
         assert_eq!(kinds(&machine.advance()), ["store", "tell []"], "taken up, nothing told");
-        assert_eq!(machine.under_way().and_then(TurnState::ending), Some(Ending::Cancelled));
+        assert_eq!(machine.under_way().and_then(|turn| turn.ending), Some(Ending::Cancelled));
         let moved = machine.advance();
         let told = kinds(&moved).pop().unwrap();
         assert!(told.ends_with("\"TurnFinished\", \"StateChanged\"]"), "ended next: {told}");
@@ -2437,9 +2438,8 @@ mod tests {
     fn a_persons_call_cut_off_before_it_was_made_is_given_up_as_it_resumes() {
         for asleep in [false, true] {
             let (body, mut state) = under_way(ActorState::Planning);
-            let course = Course::call();
             let turn = state.turn_mut(ThreadId::default()).expect("begun");
-            turn.kind = TurnKind::Answer { course, ending: None };
+            turn.course = Course::call();
             assert_eq!(turn.standing(), ActorState::ExecutingTools, "it is being made");
             state.asleep = asleep;
             let control = control_of(&state);
@@ -2466,16 +2466,16 @@ mod tests {
         let call = |made: ToolCallState| {
             let mut course = Course::call();
             course.enter_tools(MessageId::new(), vec![made]);
-            TurnKind::Answer { course, ending: None }
+            course
         };
-        state.turn_mut(models).unwrap().kind = in_tools(vec![make_ready_call("run")]);
-        state.turn_mut(persons).unwrap().kind = call(make_waiting_call("ask"));
+        state.turn_mut(models).unwrap().course = in_tools(vec![make_ready_call("run")]);
+        state.turn_mut(persons).unwrap().course = call(make_waiting_call("ask"));
         state.asleep = true;
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);
         assert_eq!(kinds(&machine.advance()), ["tell []", "wait"], "the call waits, asleep");
-        machine.state().turn_mut(persons).unwrap().kind = call(make_ready_call("ask"));
+        machine.state().turn_mut(persons).unwrap().course = call(make_ready_call("ask"));
         machine.advance();
         let taken = machine.under_way().map(|turn| turn.work.turn_id);
         assert_eq!(taken, control.turn_under_way(persons), "the person's call is taken up");

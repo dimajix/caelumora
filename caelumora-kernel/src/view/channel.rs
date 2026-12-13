@@ -1936,7 +1936,7 @@ mod tests {
         let asking =
             turn.tool_step().map(|step| step.calls()[0].clone()).expect("in its tool step");
         let waiting = asking.approval_id();
-        turn.kind = in_tools(vec![asking, ToolCallState::approved(make_tool_call("echo"))]);
+        turn.course = in_tools(vec![asking, ToolCallState::approved(make_tool_call("echo"))]);
         kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
 
         let main = kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();

@@ -3451,7 +3451,7 @@ mod tests {
     #[tokio::test]
     async fn a_restart_starts_again_the_sessions_with_work_under_way_and_no_other() {
         use caelumora_domain::course::testing::in_tools;
-        use caelumora_domain::course::TurnKind;
+        use caelumora_domain::course::Course;
         use caelumora_domain::tool::testing::make_tool_call;
         use caelumora_domain::tool::ToolCallState;
         let kernel = test_kernel();
@@ -3464,13 +3464,13 @@ mod tests {
         }
         let [interrupted, waiting, idle, deleted] =
             sessions.map(|session| (session.id, session.channels[0]));
-        let in_turn = |kind| {
+        let in_turn = |course| {
             let mut state = AgentChannelState::default();
-            let turn = TurnState { kind, ..TurnState::default() };
+            let turn = TurnState { course, ..TurnState::default() };
             state.thread_mut(ThreadId::default()).turn = Some(turn);
             state
         };
-        let planning = TurnKind::default;
+        let planning = Course::default;
         let call = || ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
         let waiting_for_a_person = || in_tools(vec![call()]);
         let executing_tools = || in_tools(vec![ToolCallState::approved(make_tool_call("run"))]);

@@ -60,7 +60,7 @@ pub fn waiting_for_approval(
         let description = Some(format!("call {}", call.function_name));
         ToolCallState::pending(ToolCall { description, ..call }, Approval::default(), None)
     });
-    turn.kind = in_tools(calls.collect());
+    turn.course = in_tools(calls.collect());
     let waiting = AgentThreadState { turn: Some(turn), ..Default::default() };
     AgentChannelState {
         threads: BTreeMap::from([(ThreadId::line(channel_id), waiting)]),

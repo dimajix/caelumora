@@ -11,7 +11,7 @@ use crate::content::ContentId;
 use crate::context::{
     ContextRef, ContextResolver, FrameRef, KnowledgeRef, KnowledgeSource, PromptAt, PromptRef,
 };
-use crate::course::{AfterStep, Course, ToolStep, TurnKind, UnrunResults};
+use crate::course::{AfterStep, Course, ToolStep, UnrunResults};
 use crate::digest;
 use crate::digest::Digest;
 use crate::external_agent::RemoteState;
@@ -833,7 +833,7 @@ impl AgentChannelState {
     pub fn begin_call_turn(&mut self, thread: ThreadId, work: Work) -> TurnId {
         let turn_id = self.begin_turn(thread, work);
         if let Some(turn) = self.turn_mut(thread) {
-            turn.kind = TurnKind::Answer { course: Course::call(), ending: None };
+            turn.course = Course::call();
         }
         turn_id
     }
@@ -1062,7 +1062,7 @@ mod tests {
             || Work::new(EventContext::default(), None, Classification::PUBLIC, Default::default());
         state.begin_turn(there, work());
         let waits = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
-        state.turn_mut(there).unwrap().kind = in_tools(vec![waits]);
+        state.turn_mut(there).unwrap().course = in_tools(vec![waits]);
         assert_eq!(state.resumes_in(), None, "a turn that waits for a person waits");
         let line = ThreadId::default();
         state.begin_turn(line, work());
@@ -1111,7 +1111,7 @@ mod tests {
         for (index, result) in results.iter().enumerate() {
             step_slot(state).record(index, result.clone());
         }
-        let course = turn_slot(state).as_mut().map(TurnState::course_mut).expect("a turn");
+        let course = turn_slot(state).as_mut().map(|turn| &mut turn.course).expect("a turn");
         let step = course.take_tools().expect("every call has its result");
         let (_, after_step) = step.into_parts();
         after_step
@@ -1137,7 +1137,7 @@ mod tests {
         state.join_thread(there, None, None);
         state.perceive(there, vec![heard]);
         let call = ToolCallState::approved(make_tool_call("write_note"));
-        let turn = TurnState { kind: in_tools(vec![call]), ..TurnState::default() };
+        let turn = TurnState { course: in_tools(vec![call]), ..TurnState::default() };
         state.thread_mut(there).turn = Some(turn);
 
         let revoked = TranscriptEntry::Revoked { message: id(1), at: Utc::now() };
@@ -1153,7 +1153,7 @@ mod tests {
     fn every_thread_is_made_fit_to_run_from() {
         let executing = || {
             let call = ToolCallState::approved(make_tool_call("write_note"));
-            let turn = TurnState { kind: in_tools(vec![call]), ..TurnState::default() };
+            let turn = TurnState { course: in_tools(vec![call]), ..TurnState::default() };
             AgentThreadState { turn: Some(turn), ..Default::default() }
         };
         let mut state = AgentChannelState::default();
@@ -1234,7 +1234,7 @@ mod tests {
         hold_asked_in(&mut asked, ThreadId::default());
         assert!(asked.has_work_under_way(), "a request to answer");
         let asking = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
-        let waiting = TurnState { kind: in_tools(vec![asking]), ..TurnState::default() };
+        let waiting = TurnState { course: in_tools(vec![asking]), ..TurnState::default() };
         asked.thread_mut(ThreadId::default()).turn = Some(waiting);
         assert!(!asked.has_work_under_way(), "one that waits with a turn that waits for a person");
 
@@ -1262,7 +1262,7 @@ mod tests {
 
         let thread = ThreadId::default();
         let asking = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
-        let turn = TurnState { kind: in_tools(vec![asking]), ..TurnState::default() };
+        let turn = TurnState { course: in_tools(vec![asking]), ..TurnState::default() };
         let mut waiting = in_thread(thread, Some(turn));
         waiting.said(thread, Message::new(Classification::CHANNEL_DEFAULT));
         let json = serde_json::to_string(&waiting).unwrap();
@@ -1385,7 +1385,7 @@ mod tests {
             },
         );
         let approved = calls.iter().cloned().map(ToolCallState::approved).collect();
-        turn_slot(state).as_mut().unwrap().kind = in_tools(approved);
+        turn_slot(state).as_mut().unwrap().course = in_tools(approved);
         calls
     }
 
@@ -2601,7 +2601,7 @@ mod tests {
         state.asleep = true;
         let asking = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
         *turn_slot(&mut state) =
-            Some(TurnState { kind: in_tools(vec![asking]), ..TurnState::default() });
+            Some(TurnState { course: in_tools(vec![asking]), ..TurnState::default() });
         let measures = CallMeasures { prompt_tokens: Some(5), ..CallMeasures::default() };
         state.thread_mut(ThreadId::default()).used = TokenUsage::counted(None, &measures);
         state.last_message = Some(id(2));
@@ -2718,7 +2718,7 @@ mod tests {
         let agent = ActorId::Agent(AgentId::new());
         // Its turn waiting in `thread`, as a turn begun there knows its thread.
         let waiting = |name: &str, thread: ThreadId| {
-            let mut turn = TurnState { kind: in_tools(vec![call(name)]), ..TurnState::default() };
+            let mut turn = TurnState { course: in_tools(vec![call(name)]), ..TurnState::default() };
             turn.work.event_context.sender_id = agent;
             turn.work.event_context.thread_id = thread;
             turn
@@ -2748,7 +2748,7 @@ mod tests {
             sensitive: false,
         };
         let asking = TurnState {
-            kind: in_tools(vec![ToolCallState::asking(make_tool_call("ask"), questions)]),
+            course: in_tools(vec![ToolCallState::asking(make_tool_call("ask"), questions)]),
             ..waiting("third", third)
         };
         state.thread_mut(third).turn = Some(asking);
@@ -2768,7 +2768,7 @@ mod tests {
     fn what_its_turns_wait_for_is_put_on_the_request_of_their_initiator() {
         let call = ToolCallState::pending(make_tool_call("first"), Approval::default(), None);
         let alice = ActorId::User(UserId::new());
-        let mut turn = TurnState { kind: in_tools(vec![call]), ..TurnState::default() };
+        let mut turn = TurnState { course: in_tools(vec![call]), ..TurnState::default() };
         turn.work.event_context.sender_id = ActorId::Agent(AgentId::new());
         turn.work.event_context.initiator_id = alice;
         let mut state = in_thread(ThreadId::default(), None);

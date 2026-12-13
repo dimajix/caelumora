@@ -8,7 +8,7 @@ use super::doing::Doing;
 use caelumora_domain::actor::ActorState;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::course::Ending;
+use caelumora_domain::turn::Ending;
 use caelumora_domain::turn::TurnState;
 use caelumora_domain::work::TurnId;
 use std::collections::BTreeMap;
@@ -89,7 +89,7 @@ impl Published {
                 let mut calls = calls_to_interrupt(turn);
                 calls.retain(|call| !ended.contains(call));
                 let published =
-                    PublishedTurn { turn: turn.work.turn_id, ending: turn.ending(), calls };
+                    PublishedTurn { turn: turn.work.turn_id, ending: turn.ending, calls };
                 Some((thread, published))
             })
             .collect();

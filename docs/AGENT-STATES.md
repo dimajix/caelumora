@@ -37,9 +37,9 @@ machine in memory, some stored with the agent's state in its channel, and some d
 | `asleep` | stored, `AgentChannelState` | `bool` | the agent sleeps |
 | `heard` | stored, `AgentChannelState` | position | where the agent stands in its channel's history |
 | `batch` | stored, `AgentChannelState` | what batches asked, each of one branch, in the order it came, or none | what came before a person's call, answered once it may be - the oldest first, each branch once (`Batch`) |
-| `TurnKind` | stored, per thread | `Answer{course, ending}` | the turn under way in a thread, if any |
-| `Ending` | stored, in `TurnKind::Answer` | none, `Done{Awake, Asleep}`, `Cancelled`, `Retried` | how the turn ends, once decided |
-| `Course` | stored, in `TurnKind::Answer` | `Loop(Loop)`, `Plan{plan, at, inner}`, `Call{step}` | how the turn works towards its answer, or carries out a person's call |
+| `TurnState` | stored, per thread | `course`, `ending` (and its work) | the turn under way in a thread, if any |
+| `Ending` | stored, in `TurnState` | none, `Done{Awake, Asleep}`, `Cancelled`, `Retried` | how the turn ends, once decided |
+| `Course` | stored, in `TurnState` | `Loop(Loop)`, `Plan{plan, at, inner}`, `Call{step}` | how the turn works towards its answer, or carries out a person's call |
 | `PlanProgress` | stored, in `Course::Plan` | `Step(n)`, `Finalizing` | where the plan stands |
 | `Loop` | stored, in `Course` | `model_calls`, `activities_tried`, `step` | the loop that runs now |
 | `LoopStep` | stored, in `Loop` | `CallModel`, `Tools(ToolStep)` | the step that comes next |
@@ -50,7 +50,7 @@ machine in memory, some stored with the agent's state in its channel, and some d
 
 `ActorState` is derived in this order: `Sleeping` if `asleep`, whatever the agent works on; else,
 working on a turn, `Busy` while an activity of it runs (`TurnAt::CarryingOut`), else the step of
-that turn (`TurnKind::standing`: `Planning` for `CallModel`, `WaitingForUser` for a tool step that
+that turn (`TurnState::standing`: `Planning` for `CallModel`, `WaitingForUser` for a tool step that
 waits, else `ExecutingTools` - a person's call, which asks no model, also while it is being made
 and once it is made); `WaitingForUser` while a turn of it waits; else `Idle`.
 
@@ -283,7 +283,7 @@ stateDiagram-v2
     GivenUp --> [*]
 ```
 
-An ending, once decided, is kept with the turn (`TurnKind::Answer::ending`) and stands: a later
+An ending, once decided, is kept with the turn (`TurnState::ending`) and stands: a later
 decision does not replace it (`TurnState::end_as`). It is stored, so that a turn cut off between
 the decision and its end is ended as it resumes. Giving up records its reason (`GivenUpReason`):
 `Failed`, `Lowered`, `CallLimit`, `Retried` or `Left` - `Lowered` instead of any other once the

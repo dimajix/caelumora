@@ -318,9 +318,9 @@ around them.
 
 The working state of a turn is one value per thread, the `turn` of the agent's part of the thread
 (`AgentThreadState`, issue 602), `None` between turns - beside what its calls there used (`used`).
-What kind of turn it is says where it stands (`TurnKind`): an answer with its course - the model's
-loop, a plan, or a person's call - and, once decided, how it ends (`Ending`: done, landing awake or
-asleep, cancelled, or asked for again - the first decision stands). The step of the machine it
+It keeps its course (`TurnState::course`) - the model's loop, a plan, or a person's call - and,
+once decided, how it ends (`TurnState::ending`: done, landing awake or asleep,
+cancelled, or asked for again - the first decision stands). The step of the machine it
 stands at is derived from that (`TurnState::standing`), not kept beside it: `Planning` and
 `ExecutingTools` by its loop's step, `WaitingForUser` by a tool step whose first call without a
 result waits for an approval or for answers - not one that runs -; its end is no step: once it is

@@ -64,7 +64,7 @@ impl AgentThreadState {
     /// is decided, to be ended, or one stored at a step it resumes from - not one waiting for a
     /// person, whose answer starts the channel anyway.
     pub fn has_work_under_way(&self) -> bool {
-        let goes_on = |turn: &TurnState| turn.ending().is_some() || turn.standing().answers();
+        let goes_on = |turn: &TurnState| turn.ending.is_some() || turn.standing().answers();
         self.turn.as_ref().is_some_and(goes_on)
     }
 }
@@ -75,19 +75,20 @@ mod tests {
     use crate::actor::ActorState;
     use crate::approval::Approval;
     use crate::course::testing::in_tools;
-    use crate::course::{Course, Ending, Landing, TurnKind};
+    use crate::course::{Course, Landing};
     use crate::tool::testing::{
         make_finished_call, make_ready_call, make_running_call, make_tool_call, make_waiting_call,
     };
     use crate::tool::{ToolCallState, ToolCallStatus};
+    use crate::turn::Ending;
     use chrono::Utc;
 
     /// Issues 20, 75: each turn answers the calls left open by what `unrun` makes of it - how each
     /// call is answered is the step's (`ToolStep::resume`) -, at whatever step it stood.
     #[test]
     fn a_resumed_turn_answers_the_calls_left_open_at_whatever_step_it_stood() {
-        let in_turn = |kind: TurnKind| AgentThreadState {
-            turn: Some(TurnState { kind, ..Default::default() }),
+        let in_turn = |course: Course| AgentThreadState {
+            turn: Some(TurnState { course, ..Default::default() }),
             ..Default::default()
         };
         let calls = |state: &AgentThreadState| {
@@ -128,14 +129,14 @@ mod tests {
         let mut cancelling = in_turn(in_tools(vec![make_ready_call("ready")]));
         cancelling.turn.as_mut().unwrap().end_as(Ending::Cancelled);
         assert_eq!(cancelling.prepare_resume(unrun), 1, "as in the tool step");
-        let ending = cancelling.turn.as_ref().and_then(TurnState::ending);
+        let ending = cancelling.turn.as_ref().and_then(|turn| turn.ending);
         assert_eq!(ending, Some(Ending::Cancelled), "to be ended as it resumes");
     }
 
     #[test]
     fn work_under_way_is_what_goes_on_by_itself_when_the_channel_runs_again() {
-        let in_turn = |kind: TurnKind| AgentThreadState {
-            turn: Some(TurnState { kind, ..TurnState::default() }),
+        let in_turn = |course: Course| AgentThreadState {
+            turn: Some(TurnState { course, ..TurnState::default() }),
             ..Default::default()
         };
         let ready = || ToolCallState::approved(make_tool_call("run"));
@@ -144,15 +145,15 @@ mod tests {
             status: ToolCallStatus::Running { started_at: Utc::now(), answers: None },
             ..ready()
         };
-        let ending = |ending| TurnKind::Answer { course: Course::default(), ending: Some(ending) };
-        for going_on in [
-            TurnKind::default(),
-            in_tools(vec![ready()]),
-            in_tools(vec![running(), asking()]),
-            ending(Ending::Done { then: Landing::Awake }),
-            ending(Ending::Cancelled),
-        ] {
+        for going_on in
+            [Course::default(), in_tools(vec![ready()]), in_tools(vec![running(), asking()])]
+        {
             assert!(in_turn(going_on.clone()).has_work_under_way(), "{going_on:?}");
+        }
+        for ending in [Ending::Done { then: Landing::Awake }, Ending::Cancelled] {
+            let mut ended = in_turn(Course::default());
+            ended.turn.as_mut().unwrap().end_as(ending);
+            assert!(ended.has_work_under_way(), "{ending:?}");
         }
         assert!(!in_turn(in_tools(vec![asking()])).has_work_under_way(), "it waits for a person");
         let mut cancelled = in_turn(in_tools(vec![asking()]));
