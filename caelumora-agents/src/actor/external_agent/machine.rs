@@ -27,7 +27,7 @@ use caelumora_api::actor::Answering;
 use caelumora_api::logging::agent_span;
 use caelumora_api::runtime::WorkRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorState, Envelope};
-use caelumora_domain::agent::{AgentChannelState, RetryRefused, Taking, ToAnswer};
+use caelumora_domain::agent::{AgentChannelState, BatchTaken, RetryRefused, ToAnswer};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
@@ -241,28 +241,19 @@ impl<'a> ExternalMachine<'a> {
 
     /// Takes in a batch taken in between requests (`Intake::take_in`, issues 196, 206, 222):
     /// what others said was taken in already, stored with this move. It does not hear a person's
-    /// request of an operation (`event_filter`); one that reaches it anyway is dropped, logged -
-    /// an external agent carries out no operation a person invokes (issue 645). A request to
-    /// answer again is refused (issue 234): the remote agent keeps what it was given, and nothing
-    /// here can take its answer back from it. One answer to what was queued that one turn
-    /// answers, to its last request - the oldest first (`Batch::take`). Nothing of it waits for a
-    /// person, so nothing it takes in settles a turn.
+    /// request of an operation (`event_filter`) - an external agent carries out no operation a
+    /// person invokes (issue 645) -, so no batch ends before its end, and nothing is held for a
+    /// turn of its own (`Batch`). A request to answer again is refused (issue 234): the remote
+    /// agent keeps what it was given, and nothing here can take its answer back from it. One
+    /// answer to what was queued, to its last request. Nothing of it waits for a person, so
+    /// nothing it takes in settles a turn.
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
         self.moving.change();
-        let TakenIn::Batch(taken) = taken else { return self.moved(Next::Advance) };
-        let waiting = self.waiting();
-        let taken = match self.state.batch.take(taken, &waiting) {
-            Taking::Command(command) => {
-                debug!(
-                    "External agent {} carries out no person's call; dropped: {}",
-                    self.body.id(),
-                    command.describe()
-                );
-                return self.moved(Next::TakeIn);
-            }
-            Taking::Whole(asked) => *asked,
+        let TakenIn::Batch(BatchTaken { asked, command }) = taken else {
+            return self.moved(Next::Advance);
         };
-        let ToAnswer { request, retries } = taken;
+        debug_assert!(command.is_none(), "a person's request never reaches it (`event_filter`)");
+        let ToAnswer { request, retries } = asked;
         self.body.refuse_retries(retries, RetryRefused::Elsewhere, &mut self.moving.telling);
         match request {
             Some(request) => self.begin_answer(&request),
@@ -812,20 +803,17 @@ impl Machine for ExternalMachine<'_> {
     type Effect = Effect;
     type Brought = Brought;
 
-    /// One move from where it stands, between requests: what the batches taken in hold taken in
-    /// first; what its open tasks brought while it answered taken; told to leave, every open
-    /// task given up (`give_up_open_tasks`) and the run ended - once the remote agent was asked to
-    /// cancel them -, told to stop, the run ended with them kept, to be followed again when the
-    /// channel runs again (issue 377); else the open tasks a cancel asked to end ended
-    /// (`cancel_asked_tasks`), those due followed again (`follow_open_tasks`), and it waits - for
-    /// what reaches it, what its open tasks bring, and the next of them due again.
+    /// One move from where it stands, between requests - it holds nothing of a batch, which no
+    /// person's request ends (`taken_in`): what its open tasks brought while it answered taken;
+    /// told to leave, every open task given up (`give_up_open_tasks`) and the run ended - once the
+    /// remote agent was asked to cancel them -, told to stop, the run ended with them kept, to be
+    /// followed again when the channel runs again (issue 377); else the open tasks a cancel asked
+    /// to end ended (`cancel_asked_tasks`), those due followed again (`follow_open_tasks`), and it
+    /// waits - for what reaches it, what its open tasks bring, and the next of them due again.
     fn advance(&mut self) -> Moved {
-        // What runs is awaited first: the rest of a batch is taken in once nothing runs.
+        // What runs is awaited first.
         if !matches!(self.doing, Doing::Nothing) {
             return self.moved(Next::Await);
-        }
-        if self.state.batch.is_ready(&self.waiting()) {
-            return self.moved(Next::TakeIn);
         }
         for (task, brought) in self.open.take_held() {
             self.followed(task, brought);

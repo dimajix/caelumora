@@ -1105,3 +1105,16 @@ sends a command today, so nothing differs yet.
   user declined it. No stored data breaks: entries of old stay `Denied` and read as they did; new
   ones carry `Unapprovable` (the web UI's `ApprovalStatus` knows it; no frontend reads the status
   otherwise).
+- **2026-12-13** — Questions 48 and 49, as the maintainer decided them. A batch taken in after a
+  stop or a leave landed - between the shell's receiving it and its taking the signal - is handed
+  out to nothing (`AgentMachine::taken_in` asking `Life`, as `advance` does): what it asked is
+  held (`Batch::hold`, which `take` now builds on), stored for the next run to answer once, or let
+  go as the agent leaves. A person's request in it is not dropped silently: it begins its call
+  turn, whose call is not made (`begin_call`), and the turn is given up as a call cut off before
+  it was made - with every turn as the agent leaves, as the next run begins after a stop - which
+  tells the person why, the way a stop a moment later already did. The external agent, which no
+  person's request reaches (`event_filter`), holds nothing of a batch: its `Batch::is_ready` in
+  `advance` and its arm for a person's request went. Trace tests through the machine: stopped
+  with and without a call, the next run gives the call up first and answers the rest once;
+  leaving, both let go and the person told. Behaviour change: in that moment no turn is begun
+  and no call made as the run ends. No stored data breaks.

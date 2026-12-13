@@ -134,7 +134,8 @@ takes in what it received with everything behind it, or what the inbox holds alr
 [Signals](#signals). `T3` and `T4` are taken once no step runs: a model call, an activity or the
 calls of a tool step are broken off first, and the move after the end of the last leaves; a
 preparing step runs to its end. A rest of a batch held as a stop ends the run is stored with the
-state and answered by the next run (`Batch`); leaving, the agent lets go of it (`T3`).
+state and answered by the next run (`Batch`); leaving, the agent lets go of it (`T3`). So is a
+batch taken in as the run ends, the signal landing after the shell received it (`T46`).
 
 `advance` decides by priority, the first that applies:
 
@@ -164,9 +165,10 @@ state and answered by the next run (`Batch`); leaving, the agent lets go of it (
 | T5 | `advance`, nothing worked on | `Doing::Turn(Between)` for a waiting turn whose end a cancel or retry decided, asleep or not; else one that goes on by itself - awake, any; asleep, a person's call (`goes_on_in`) | `StateChanged`, unless the turn's end is decided | store; `Advance` |
 | T6 | `advance`, nothing worked on, none to take up | none | `StateChanged` if changed | `Wait{until: None}` |
 | T7 | `take(TakenIn)` with what settles a waiting turn | approval decided, questions answered or declined, or someone left (`settle_waiting`, see [Level 5](#level-5-the-calls-of-a-tool-step)) | `InquiryPut`, `InquiryClosed`, withdrawals | store; `Advance` |
-| T43 | `take(TakenIn)` with a person's request of one of the agent's operations | call turn begun (`begin_call_turn`) at `CallStep::Making`, in the request's thread; `Doing::Turn(Between)`; the rest of the batch held | `ResponseStarted` | store; start `Step::Invoke`; `Await` |
-| T11 | `take(TakenIn)` with a request, or a retry accepted | other retries refused; one judged (`retry`): accepted takes back the answer; turn begun (`begin_turn`), `asleep = false`; `Doing::Turn(Preparing)` | `RetryRefused`, `RetryAccepted`, `MessageRevoked`, `ResponseStarted` - all of it held back with the preparing, told by `T18` or `T19` | store held; start `Step::Prepare`; `Await` |
-| T12 | `take(TakenIn)`, no request - one is dropped while asleep - and no retry accepted | the retries refused, the one judged included | `RetryRefused` | store; `Advance` |
+| T43 | `take(TakenIn)`, `Life::Running`, with a person's request of one of the agent's operations | call turn begun (`begin_call_turn`) at `CallStep::Making`, in the request's thread; `Doing::Turn(Between)`; the rest of the batch held | `ResponseStarted` | store; start `Step::Invoke`; `Await` |
+| T46 | `take(TakenIn)` with a batch, `Life` not `Running` | what it asked held in `batch` (`Batch::hold`); a person's request in it begins its call turn at `CallStep::Making`, its call not made - given up with every turn by `T3`, as cut off by `T45` in the next run after `T4` | `ResponseStarted` for a call turn begun | store; `Advance` |
+| T11 | `take(TakenIn)`, `Life::Running`, with a request, or a retry accepted | other retries refused; one judged (`retry`): accepted takes back the answer; turn begun (`begin_turn`), `asleep = false`; `Doing::Turn(Preparing)` | `RetryRefused`, `RetryAccepted`, `MessageRevoked`, `ResponseStarted` - all of it held back with the preparing, told by `T18` or `T19` | store held; start `Step::Prepare`; `Await` |
+| T12 | `take(TakenIn)`, `Life::Running`, no request - one is dropped while asleep - and no retry accepted | the retries refused, the one judged included | `RetryRefused` | store; `Advance` |
 | T13 | `take(Closed)` | `ended` | none | store; `Exit` |
 | T14 | `take(Due)` | none - the agent's machine never waits until a time | none | `Advance` |
 | T15 | a signal while waiting | none in the wait itself; the signal is taken as the next move begins | none | `Advance` |
