@@ -8,12 +8,13 @@ person, is in [APPROVALS.md](APPROVALS.md); how components are built in
 [COMPONENTS.md](COMPONENTS.md); how far a tool call may travel in
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md).
 
-Every tool is an object of its own, a `Tool` (issue 584): an operation a model invokes, which holds
-its description (`Operation`, see [below](#one-description-of-an-operation)), carries out a call
-(`execute`) - given what it is invoked with (`Invocation`): its arguments, which every operation
-reads as the struct that names its parameters (`caelumora_api::operation::arguments`), the answers
-to its questions, and who invoked it (`Invoker`: on a call, `ToolCall::invoker`, its model unless
-named; the agent itself where an activity carries the tool out - compacting its context,
+Every tool is an object of its own, a `Tool` (issue 584): an operation of an agent, invoked by its
+model - or by a person, as a command ([COMMANDS.md](COMMANDS.md#operations-of-an-agent)) -, which
+holds its description (`Operation`, see [below](#one-description-of-an-operation)), carries out a
+call (`execute`) - given what it is invoked with (`Invocation`): its arguments, which every
+operation reads as the struct that names its parameters (`caelumora_api::operation::arguments`), the
+answers to its questions, and who invoked it (`Invoker`: on a call, `ToolCall::invoker`, its model
+unless named; the agent itself where an activity carries the tool out - compacting its context,
 [AGENT-TURN.md](AGENT-TURN.md#in-a-turn) -, of which no call is recorded) -, and says what a call
 does in words for a person (`describe`), which calls are like a given one (`matcher`, for a rule
 derived from it), what a call asks a person before it runs (`questions`), and what a call reads and
@@ -28,8 +29,8 @@ and decides what is offered when discovering fails ([MCP servers](#mcp-servers))
 depends on its tools holds each with what it is offered by, never choosing among them by their
 names. A parameter written in a language - a bash command line, `ValueSchema::shell` - says so; the
 model is not told of it, but the default `matcher` derives from it a rule on the words a command
-begins with ([APPROVALS.md](APPROVALS.md#rules-on-commands)). A tool that knows more of what makes
-two calls alike says better than the default.
+begins with ([APPROVALS.md](APPROVALS.md#rules-on-command-lines)). A tool that knows more of what
+makes two calls alike says better than the default.
 
 **A call reads its turn, and changes nothing of it** (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it
@@ -101,7 +102,7 @@ person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by a
     a person's line by the same description (below, and
     [COMMANDS.md](COMMANDS.md#commands-are-components)).
 *   **How its calls are treated**: whether they need approval, who sees them, how their results are
-    classified and shown, what they read and write, and who may invoke it (`Invokers`).
+    classified and shown, and what they read and write.
 
 What a tool, its parameters and its tool set say to the model are texts of the prompt catalogue
 (issue 57, see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), kept apart from the tool's
@@ -155,7 +156,9 @@ answered as unknown (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md#what-leaves-thr
 ## Tool visibility
 
 Every tool declares a `ToolVisibility`: whether the call is published to the channel, and whether
-its arguments and result are, or only the agent's owner sees them.
+its arguments and result are, or only the agent's owner sees them. A person who invoked the call
+sees it whole besides, live and in the history, whatever it withholds from the others
+([COMMANDS.md](COMMANDS.md#operations-of-an-agent)).
 
 *   `SHOWN`, the default: others see the call in full.
 *   `WITHOUT_RESULT`: others see that the tool was called and with what, but not what it returned.

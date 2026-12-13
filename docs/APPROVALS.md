@@ -1,9 +1,10 @@
 # Approvals and Questions
 
-A tool call may wait for a person: for their approval before it runs, or for their answers to
-questions its tool asks. Either way the agent's turn waits, nothing blocks, and what it waits for is
-recorded with the turn. This document describes both. How tool calls are run is in
-[TOOLS.md](TOOLS.md).
+A call of a tool - made by an agent's model, or on a person's word as their command
+([COMMANDS.md](COMMANDS.md#operations-of-an-agent)) - may wait for a person: for their approval
+before it runs, or for their answers to questions its tool asks. Either way the agent's turn waits,
+nothing blocks, and what it waits for is recorded with the turn. This document describes both. How
+tool calls are run is in [TOOLS.md](TOOLS.md).
 
 Both are one concept, an *inquiry* (`Inquiry`, issue 648): a call that waits for people, put to them
 (`InquiryPut`) and answered by them (`InquiryAnswered`), under one id from the agent's request to
@@ -136,8 +137,8 @@ Beside what a tool says of itself, the places an agent works in restrict its cal
 (their `approval_rules`, set by whoever may change them). A rule (`ApprovalRule`) names the tool as
 the model calls it, `*` for every tool, and optionally per argument how its value is compared
 (`ArgumentMatcher`): a regular expression its whole value must match, for a bash command line the
-words its commands begin with ([Rules on commands](#rules-on-commands)), or the whole value as it
-is, bounded in length; it may expire. It decides one of two things:
+words its commands begin with ([Rules on command lines](#rules-on-command-lines)), or the whole
+value as it is, bounded in length; it may expire. It decides one of two things:
 
 *   **`deny`** - the call never runs. It is answered `forbidden` before anyone is asked, and again
     if the rule was set while the call waited for its approval.
@@ -213,7 +214,7 @@ clicked.
 *   Rules are changed through the user's controller, which stores them first, announces the profile
     and drops those expired. A rule is bound to no agent: whether the person may approve bounds it.
 
-### Rules on commands
+### Rules on command lines
 
 An argument that is a bash command line - `command` of `run_command` - is compared by what it runs
 rather than by a pattern: the rule names the words its commands begin with

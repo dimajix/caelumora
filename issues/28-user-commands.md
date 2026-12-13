@@ -185,3 +185,11 @@ should contain.
   commands and tools become the two surfaces of one operation, which a model may invoke too, its
   call going through the approvals as every call does - the concern "commands are for users" was
   raised for.
+- **2026-12-13** — Changed by [645](645-tools-and-commands-are-described-twice.md), step 2: an
+  agent's commands are no longer a kind of their own. What a person invokes of an agent - `/skill`,
+  `/skills`, `/subagent`, `/compact`, `/memory`, `/private-notes` - is one of its tools that persons
+  may invoke, by its name and its short forms, carried out as the person's call of it in a call
+  turn: admitted, approved, run, classified and withheld as a model's call is, the person who
+  answers for the agent agreeing by invoking it, anyone else's call put to them. Its answer is the
+  call's result, which its invoker sees whole; what an agent carried out as a command before stays
+  in the histories as a record of old. An external agent carries out none.

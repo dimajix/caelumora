@@ -860,3 +860,17 @@ sends a command today, so nothing differs yet.
   (`InvalidArguments`), where it was answered as an unknown command; a line that names no agent,
   or one that carries the command out, is answered as before. Behaviour change: that refusal. No
   stored data breaks.
+- **2026-12-13** — Step 2 done. COMMANDS, TOOLS and APPROVALS describe one model of operations:
+  a command is how a person invokes an operation, a tool how a model is offered one, each pointing
+  to the others for what they hold - the description and the calls (TOOLS), the operations of an
+  agent a person invokes (COMMANDS), the approval of a call whoever invoked it (APPROVALS) -; a
+  tool is no longer "an operation a model invokes", the invoker of a call sees it whole whatever
+  its visibility withholds, the session's `CommandSet` is no longer said to hold an agent's
+  operations, and APPROVALS' rules on bash command lines are named so ("Rules on command lines"),
+  apart from the commands a person types. Commit 6 of the plan, an external agent carrying out a
+  person's call, was decided as option c: it carries out none - it has no turns of a call and no
+  tools here -, and a line naming it is refused saying so; cutting the call turn's steps out of the
+  `AgentMachine` into a part both machines hold waits until an external personality needs a
+  person's operation. Step 3 waits for
+  [652](652-a-person-is-told-by-the-chat-role.md), which is open. No behaviour change; no stored
+  data breaks.

@@ -1,10 +1,12 @@
 # Commands
 
-People address the system through user commands, as agents act through tools: a command is
-contributed by a component and run by an executor that receives the ready providers and checks
-permissions. This document describes user commands, the operations of an agent a person invokes,
-and the commands that come with Caelumora. How components are built is in
-[COMPONENTS.md](COMPONENTS.md).
+A command is how a person invokes an operation, as a tool is how a model is offered one: the two
+surfaces of one concept, described once ([TOOLS.md](TOOLS.md#one-description-of-an-operation)). A
+command is contributed by a component and run by an executor that receives the ready providers and
+checks permissions. This document describes the commands of the session, the operations of an agent
+a person invokes, and the commands that come with Caelumora. How components are built is in
+[COMPONENTS.md](COMPONENTS.md); how a call of an operation is approved, in
+[APPROVALS.md](APPROVALS.md).
 
 ## User commands
 
@@ -15,14 +17,13 @@ keeps a channel-wide answer, and what one sends in the issuer's name as theirs -
 `/workspace run` ([below](#a-command-run-in-the-workspace)); what an agent carried out on someone's
 word it keeps too (see [Operations of an agent](#operations-of-an-agent)).
 
-Commands are for people; agents act through tools. A command is always issued on behalf of a
-particular person, by that person's actor (`UserActor::execute_command`), as messages and approvals
-are; only `UserActor` issues commands - but for those the terminal carries out itself, which act on
-the terminal alone or through the same actor ([below](#commands-of-the-terminal)). What a command
-does to the channel goes through the channel's
-own, permission-checked methods; what it sends in the issuer's name, their actor sends, since an
-actor sends only in its own name; an operation of an agent is asked of the agent, which makes a
-call of it.
+Commands are for people; a model invokes operations as tools. A command is always issued on behalf
+of a particular person, by that person's actor (`UserActor::execute_command`), as messages and
+approvals are; only `UserActor` issues commands - but for those the terminal carries out itself,
+which act on the terminal alone or through the same actor ([below](#commands-of-the-terminal)). What
+a command does to the channel goes through the channel's own, permission-checked methods; what it
+sends in the issuer's name, their actor sends, since an actor sends only in its own name; an
+operation of an agent is asked of the agent, which makes a call of it.
 
 ### Recognised by the frontend
 
@@ -145,7 +146,8 @@ session's channels - the counterpart of an agent's `ToolExecutor`, which likewis
 providers and is no component. Two commands a line could not tell apart keep the session from
 starting. What the executor finds its commands in is a `CommandSet`, generic over the kind of
 command and holding the commands themselves: finding the command a line begins and refusing two that
-collide are the same whoever runs the commands, and an agent's actor keeps its commands in one too.
+collide are the same whoever runs the commands, the terminal's too. An agent's operations are its
+tools, told apart for a line by the same rule (`told_apart`, [below](#operations-of-an-agent)).
 What a command is given to run with - the session, or an agent's turn - and who asks whether it may
 be seen and run are its kind's: the channel's commands the executor itself (`ShowCommand`,
 `ExecuteCommand`), an agent's the channel's door as it admits the request (`InvokeOperation`,
@@ -164,8 +166,9 @@ where it stands as a word between two others, and the parameter before it takes 
 the keyword's last such place, so that a name may hold the keyword; another followed by a parameter
 takes one word; the last takes the rest of the line. A value is typed as its parameter takes it -
 a text as it is written, a number or a boolean read as one -, and a parameter not given is left
-out. Whoever runs a command - the executor once it may be run, an agent's actor before it begins
-and again as it carries it out, the terminal - reads its arguments so (`read_arguments`), and
+out. Whoever runs a command - the executor once it may be run, the channel's door as it admits a
+request of an agent's operation and the agent as it makes the call, the terminal - reads its
+arguments so (`read_arguments`), and
 refuses a line that gives arguments to a command without parameters, leaves out one that is
 required, gives a value its parameter does not take, or would give a list or an object, which a
 line does not write (`LineError`), so that no command splits its line or checks it itself; the
