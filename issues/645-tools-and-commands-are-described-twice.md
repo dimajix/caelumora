@@ -1019,3 +1019,14 @@ sends a command today, so nothing differs yet.
   threads (`threads.<thread>.turn`) - its turn holds `kind: {kind: "answer", course, ending}`
   where `course` and `ending` are now read, and no longer loads; states without a turn load as
   they did.
+- **2026-12-13** — Question 17 (collisions inside an agent warned once as it is built) was made
+  already with the removal of the agents' commands, as the entry of that commit says: the agent
+  warns once, as `AgentActor` is built, of each operation a person's line could not tell from one
+  before it (`ToolProviders::for_persons`, `ToldApart::left_out`), for the tools it has then; one
+  a remote side discovers later is left out unlogged, as COMMANDS says. What the warning is given
+  of is now held by a test of `for_persons`: an operation a line cannot tell from one before it,
+  of its own provider or of another, is left out and reported beside the one that hides it, one
+  only the model may invoke neither kept nor left out. COMMANDS says that the kernel's warning of
+  an operation a session command hides has the same limit, for the tools the agent has as it is
+  built. Whether a remote side's collisions are to be warned of as they are discovered is put to
+  the maintainer (question 45). No behaviour change; no stored data breaks.

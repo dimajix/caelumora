@@ -306,14 +306,14 @@ the call and its result.
     (`told_apart`, issues 37, 645), and of that the agent warns once, as it is built, for the
     tools it has then; one a remote side discovers later is left out unlogged. One that a line
     could not tell from a command of the session is left out too, and of that the kernel warns
-    once, as it builds the agent's actor. An external agent carries out no operation a person
-    invokes - it has no turns of a call and no tools here. Of a line no agent here carries out
-    for the person, one that could be an agent's operation and names one carrying out none they
-    may invoke is refused, saying so; one that names none or several, or that is begun by a
-    command of the session or one of its groups as the person sees them, is unknown - begun by a
-    command they may not see, it is answered as one no command begins. Whom such a line names is
-    the word after the operation, taken to be the words before its first handle where these may
-    form an operation's name.
+    once, as it builds the agent's actor, for the tools it has then. An external agent carries out
+    no operation a person invokes - it has no turns of a call and no tools here. Of a line no agent
+    here carries out for the person, one that could be an agent's operation and names one carrying
+    out none they may invoke is refused, saying so; one that names none or several, or that is begun
+    by a command of the session or one of its groups as the person sees them, is unknown - begun by
+    a command they may not see, it is answered as one no command begins. Whom such a line names is
+    the word after the operation, taken to be the words before its first handle where these may form
+    an operation's name.
 *   **Always addressed.** A command of an agent names its agent - `/memory @bob`; `@all`, or
     `@channel`, as for a mention, names every agent that carries it out and takes part in the
     thread the command is issued in (issue 602), as a handle names only such an agent. Without a

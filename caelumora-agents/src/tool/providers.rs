@@ -223,6 +223,15 @@ mod tests {
         }
     }
 
+    /// The component `id`, whose tools are `tools`.
+    fn provider(id: &str, tools: Vec<Arc<dyn Tool>>) -> ComponentImpl<dyn ToolProvider> {
+        ComponentImpl {
+            id: id.to_string(),
+            fail_policy: Default::default(),
+            facet: Arc::new(FixedTools::new(id.to_string(), tools)),
+        }
+    }
+
     fn agent_state() -> AgentChannelState {
         let mut state = AgentChannelState::default();
         state.thread_mut(ThreadId::default()).turn =
@@ -370,11 +379,6 @@ mod tests {
             invoked_by("models", Invokers::Model),
             invoked_by("persons", Invokers::Person),
         ];
-        let provider = |id: &str, tools| ComponentImpl {
-            id: id.to_string(),
-            fail_policy: Default::default(),
-            facet: Arc::new(FixedTools::new(id.to_string(), tools)) as Arc<dyn ToolProvider>,
-        };
         let compacting = vec![invoked_by("compact", Invokers::Person)];
         let providers =
             ToolProviders::new(vec![provider("tools", tools), provider("persons", compacting)])
@@ -395,6 +399,32 @@ mod tests {
             providers.find("tools", "persons").is_some(),
             "found all the same: offering is not permitting"
         );
+    }
+
+    /// Issue 645: of the agent's operations a person may invoke, one a line could not tell from
+    /// one before it - of its own provider or of another - is left out, and reported beside the
+    /// one that hides it, for the agent to warn of once as it is built; one only the model may
+    /// invoke is neither kept nor left out.
+    #[test]
+    fn an_operation_a_line_cannot_tell_from_one_before_it_is_left_out_and_reported() {
+        let invoked_by = |name: &str, invokers| -> Arc<dyn Tool> {
+            Arc::new(Answering(OperationDescription { invokers, ..described(name) }))
+        };
+        let skills = vec![
+            invoked_by("list", Invokers::Anyone),
+            invoked_by("list_skills", Invokers::Person),
+            invoked_by("list_files", Invokers::Model),
+        ];
+        let notes = vec![invoked_by("list_notes", Invokers::Anyone)];
+        let providers =
+            ToolProviders::new(vec![provider("skills", skills), provider("notes", notes)]).unwrap();
+
+        let told = providers.for_persons();
+        let kept: Vec<&str> = told.kept.iter().map(|operation| operation.name.as_str()).collect();
+        assert_eq!(kept, ["list"]);
+        let left_out: Vec<(&str, &str)> =
+            told.left_out.iter().map(|l| (l.name.as_str(), l.hidden_by.as_str())).collect();
+        assert_eq!(left_out, [("list skills", "list"), ("list notes", "list")]);
     }
 
     /// A provider whose tools are named as it is told, and may change.
