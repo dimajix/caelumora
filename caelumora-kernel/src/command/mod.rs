@@ -533,8 +533,10 @@ mod tests {
     #[tokio::test]
     async fn a_line_begun_by_a_command_its_issuer_may_not_see_is_not_the_sessions() {
         let hiding = Policy(|action| {
-            !matches!(action, ActionType::ShowCommand { command, .. }
-                if command.name.as_str() == "admin secret")
+            !matches!(
+                action,
+                ActionType::ShowCommand { command, .. } if command.name.as_str() == "admin secret"
+            )
         });
         let executor = CommandExecutor::new(
             Arc::new(hiding),

@@ -914,3 +914,16 @@ sends a command today, so nothing differs yet.
   well) and of `caelumora-domain`'s `command` corrected; `ChannelLoop::agents_named` private.
   Behaviour changes: a line begun by a hidden command is answered as a missing one; a handle
   naming several agents by their handles names none. No stored data breaks.
+- **2026-12-13** — What the review of the last entry found. A line's handle is now found among
+  the agents that carry its operation out (`request_command`, by `named` among them), as COMMANDS
+  and its doc said: of Dr. Who and Dr-Who, whose handle `@dr-who` is, `/mark @dr-who` names Dr.
+  Who where Dr. Who alone carries `mark` out - the last entry had it refused as naming several -,
+  and is refused as naming several only where both do. Correction to the last entry: a handle
+  naming several agents names none in what `carried_out_by_none` answers (unknown), while
+  `request_command` refuses it, naming them. `ChannelLoop::agents_named` folded into
+  `agents_named_in`; the handle kept with its `@` in `carried_out_by_none`. A test in the channel
+  of two agents sharing a handle, both and one of them carrying the operation out; a hidden
+  command by its short form (`wakeup @sassy`) answered as a missing one. COMMANDS (a handle naming
+  several), PERMISSION-CHECKS (`begins` asks `ShowCommand`). Behaviour change: a handle that names
+  several agents in the channel names the one of them that carries the operation out. No stored
+  data breaks.

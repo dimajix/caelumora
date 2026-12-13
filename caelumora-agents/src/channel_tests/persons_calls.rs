@@ -225,6 +225,70 @@ async fn a_line_naming_an_agent_that_carries_out_nothing_for_its_issuer_is_refus
     running.abort();
 }
 
+/// Issue 645: a line's handle names among the agents that carry its operation out. Of Dr. Who and
+/// Dr-Who, whose handle `@dr-who` is, it names Dr. Who where Dr. Who alone carries `mark` out;
+/// where both do, it names several, and the line is refused saying so.
+#[tokio::test]
+async fn a_handle_names_among_the_agents_that_carry_the_operation_out() {
+    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_security::Policies;
+    use caelumora_store::testing::stored_agent;
+    use caelumora_store::EntityStores;
+    let marking = |name: &str, marks: bool| Personality {
+        components: ComponentConfig {
+            component_nodes: [ComponentDescriptor::new("marking", "test_marking")]
+                .into_iter()
+                .filter(|_| marks)
+                .collect(),
+        },
+        ..make_personality(name)
+    };
+    let running = |others_mark: bool| async move {
+        let store = Persistence::in_memory();
+        let (context, dr_who, alice) =
+            alice_and_an_agent(&store, "Dr. Who", marking("one", true)).await;
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let other = marking("other", others_mark);
+        let dr_dash_who = stored_agent(&stores, "Dr-Who", other, context.initiator_id).await.id;
+        let kernel = agent_kernel(store, Arc::new(AllowAllPolicy::new()), Arc::new(NeverAnswers));
+        let channel = channel_of_alice_and_agents(kernel, alice, &[dr_who, dr_dash_who]).await;
+        let running = tokio::spawn({
+            let channel = Arc::clone(&channel);
+            async move { channel.run().await }
+        });
+        (channel, alice, dr_who, running)
+    };
+
+    let (channel, alice, dr_who, task) = running(false).await;
+    let mut events = channel.observe();
+    let actor = channel.user_actor(alice).unwrap();
+    let asked = actor.execute_command(None, "mark @dr-who").await.expect("Dr. Who carries it");
+    assert!(asked.span_id.is_some(), "{asked:?}");
+    let requested = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let envelope = events.recv().await.expect("the channel is running");
+            if let ActorEvent::CommandRequested { agent, .. } = envelope.event {
+                break agent;
+            }
+        }
+    });
+    let agent = requested.await.expect("a request is sent");
+    assert_eq!(agent, ActorId::Agent(dr_who), "the one of the two that carries it out");
+    task.abort();
+
+    let (channel, alice, _, task) = running(true).await;
+    let actor = channel.user_actor(alice).unwrap();
+    let several = actor.execute_command(None, "mark @dr-who").await.expect_err("both carry it");
+    assert!(
+        matches!(
+            as_command_error(&several),
+            CommandError::InvalidArguments { reason, .. } if reason.contains("names several agents")
+        ),
+        "{several}"
+    );
+    task.abort();
+}
+
 #[tokio::test]
 async fn a_command_of_an_agent_names_its_agent() {
     let Stuck { channel, context, running, .. } = with_a_marking_agent(false).await;

@@ -308,14 +308,15 @@ the call and its result.
     once, as it builds the agent's actor. An external agent carries out no operation a person
     invokes - it has no turns of a call and no tools here. A line that could be an agent's
     operation and names one carrying out none the person may invoke is refused, saying so; one
-    that names none, or that is begun by a command of the session or one of its groups as the
-    person sees them, is unknown - begun by a command they may not see, it is answered as one no
-    command begins. Whom such a line names is the word after the operation, taken to be the words
-    before its first handle where these may form an operation's name.
+    that names none or several, or that is begun by a command of the session or one of its
+    groups as the person sees them, is unknown - begun by a command they may not see, it is
+    answered as one no command begins. Whom such a line names is the word after the operation,
+    taken to be the words before its first handle where these may form an operation's name.
 *   **Always addressed.** A command of an agent names its agent - `/memory @bob`; `@all`, or
     `@channel`, as for a mention, names every agent that carries it out and takes part in the
     thread the command is issued in (issue 602), as a handle names only such an agent. Without a
-    handle, or with one that names no such agent, it is refused with the handles to choose from.
+    handle, or with one that names no such agent, it is refused with the handles to choose from;
+    with one that names several such agents, it is refused naming them.
 *   **Invoked.** `InvokeOperation` carries the operation and the attributes of the agent and of the
     channel, asked in the issuer's context as they are offered the operation and again as the
     channel admits the request. Under the ownership policy it is granted to whoever takes part in

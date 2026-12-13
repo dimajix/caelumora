@@ -227,7 +227,9 @@ async fn a_line_is_refused_as_an_agents_only_where_it_could_be_one_of_its_operat
     let (channel, alice, _) = channel_with_sleepers_under(&names, Arc::new(hide_agents)).await;
     let actor = channel.user_actor(alice).unwrap();
     let mut refusals = Vec::new();
-    for line in ["agent wakeup @sassy", "agentx wakeup @sassy", "mark once @sassy"] {
+    let lines =
+        ["agent wakeup @sassy", "wakeup @sassy", "agentx wakeup @sassy", "mark once @sassy"];
+    for line in lines {
         let error = actor.execute_command(None, line).await.expect_err(line);
         match as_command_error(&error) {
             CommandError::InvalidArguments { reason, .. } => refusals.push(reason.clone()),
@@ -235,7 +237,7 @@ async fn a_line_is_refused_as_an_agents_only_where_it_could_be_one_of_its_operat
         }
     }
     let reason = "@sassy carries out no operation you may invoke here";
-    assert_eq!(refusals, [reason; 3], "a hidden command is answered as a missing one");
+    assert_eq!(refusals, [reason; 4], "a hidden command is answered as a missing one");
     for line in ["participant lsit @sassy", "mark @dr-who", "@sassy mark", "Mark @sassy"] {
         let error = actor.execute_command(None, line).await.expect_err(line);
         assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{line}: {error}");

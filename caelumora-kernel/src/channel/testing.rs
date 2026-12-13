@@ -233,8 +233,18 @@ pub async fn channel_of_alice_and(
     alice: UserId,
     agent: AgentId,
 ) -> Arc<ChannelLoop> {
+    channel_of_alice_and_agents(kernel, alice, &[agent]).await
+}
+
+/// `channel_of_alice_and`, of `agents`.
+pub async fn channel_of_alice_and_agents(
+    kernel: Arc<Kernel>,
+    alice: UserId,
+    agents: &[AgentId],
+) -> Arc<ChannelLoop> {
+    let participants = agents.iter().map(|agent| Participant::Agent(*agent));
     let mut channel = Channel {
-        participants: vec![Participant::User(alice), Participant::Agent(agent)],
+        participants: [Participant::User(alice)].into_iter().chain(participants).collect(),
         internal_actors: vec![InternalActor::Approver(Approver::new(ApprovalStrategy::Any))],
         security_attributes: SecurityAttributes::owned_by(ActorId::User(alice)),
         ..make_channel(SessionId::new(), "main")

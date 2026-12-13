@@ -31,7 +31,7 @@ use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
-use caelumora_domain::value::name::Name;
+use caelumora_domain::value::name::{named, Name};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
 use caelumora_security::{ActionType, SecurityContext, Verb};
@@ -736,13 +736,13 @@ impl UserActor {
             .iter()
             .position(|word| word.starts_with('@'))
             .filter(|&at| at > 0 && OperationName::new(words[..at].join(" ")).is_ok())
-            .and_then(|at| words[at].strip_prefix('@'));
+            .map(|at| words[at]);
         let Some(handle) = handle.filter(|handle| !is_group_handle(&handle_of(handle))) else {
             return CommandError::Unknown(command);
         };
-        match channel.agents_named_in(&format!("@{handle}"), thread).as_slice() {
+        match channel.agents_named_in(handle, thread).as_slice() {
             [one] if channel.commands_of(one.id, &self.security_context()).await.is_empty() => {
-                let reason = format!("@{handle} carries out no operation you may invoke here");
+                let reason = format!("{handle} carries out no operation you may invoke here");
                 CommandError::InvalidArguments { command, reason }
             }
             _ => CommandError::Unknown(command),
@@ -793,11 +793,12 @@ impl UserActor {
         };
         let invalid =
             |reason: String| CommandError::InvalidArguments { command: name.to_string(), reason };
+        let carrying: Vec<_> = understanding.iter().map(|(agent, ..)| agent).collect();
         let mut targets = Vec::new();
         for (agent, name, whom, rest) in &understanding {
             let addressed = match whom.strip_prefix('@') {
                 Some(group) if is_group_handle(&handle_of(group)) => true,
-                Some(_) => match channel.agents_named_in(whom, thread).as_slice() {
+                Some(_) => match named(carrying.clone(), whom, |m| &m.name).as_slice() {
                     [one] => one.id == agent.id,
                     [] => false,
                     several => {

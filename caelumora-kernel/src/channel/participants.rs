@@ -342,23 +342,16 @@ impl ChannelLoop {
         self.actors.participants(&self.channel())
     }
 
-    /// The agents of the channel `text` names, as a user names one in a command (issue 277),
-    /// found as `named` finds participants: several if it is ambiguous, none if it names no
-    /// agent.
-    fn agents_named(&self, text: &str) -> Vec<ChannelParticipant> {
-        named(
-            self.participants().into_iter().filter(|m| m.id.as_agent_id().is_some()).collect(),
-            text,
-            |m| &m.name,
-        )
-    }
-
-    /// The agents `text` names (`agents_named`) that take part in `thread` (issue 602): whom a
-    /// person's line names there.
+    /// The agents of the channel that take part in `thread` (issue 602) and that `text` names, as
+    /// a user names one in a command (issue 277), found as `named` finds participants: several if
+    /// it is ambiguous, none if it names no agent there.
     pub(crate) fn agents_named_in(&self, text: &str, thread: ThreadId) -> Vec<ChannelParticipant> {
-        let mut named = self.agents_named(text);
-        named.retain(|agent| self.runs_in(agent.id, thread));
-        named
+        let agents = self
+            .participants()
+            .into_iter()
+            .filter(|m| m.id.as_agent_id().is_some() && self.runs_in(m.id, thread))
+            .collect();
+        named(agents, text, |m| &m.name)
     }
 
     /// The agents of the channel, each with the operations `issuer` may invoke of it by a line
@@ -493,8 +486,10 @@ mod tests {
     #[tokio::test]
     async fn an_agent_is_found_by_its_name_or_its_handle_however_it_is_written() {
         let (channel, _, _) = channel_with_sleepers(&["Sassy", "Dr. Who", "Dr-Who", "Zoë"]).await;
+        let line = ThreadId::line(channel.id);
         let named = |text: &str| {
-            channel.agents_named(text).into_iter().map(|m| m.name.to_string()).collect::<Vec<_>>()
+            let agents = channel.agents_named_in(text, line);
+            agents.into_iter().map(|m| m.name.to_string()).collect::<Vec<_>>()
         };
 
         for text in ["Sassy", "sassy", "SASSY", "@Sassy", "@sassy"] {
