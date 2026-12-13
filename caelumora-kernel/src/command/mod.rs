@@ -66,8 +66,8 @@ pub struct CommandReply {
     /// does not route an envelope back to its sender.
     pub visibility: CommandVisibility,
     /// For a command sent to agents (issue 269), the span of the requests:
-    /// their answers come later, as `CommandExecuted` or `CommandFailed`
-    /// on the issuer's stream, in this span.
+    /// what each agent does of it comes later, as its call and the call's
+    /// result (issue 645), in this span.
     pub span_id: Option<SpanId>,
 }
 

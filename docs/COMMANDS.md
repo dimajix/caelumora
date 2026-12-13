@@ -304,7 +304,8 @@ the call and its result.
     tools it has then; one a remote side discovers later is left out unlogged. One that a line
     could not tell from a command of the session is left out too, and of that the kernel warns
     once, as it builds the agent's actor. An external agent carries out no operation a person
-    invokes: a line naming one is answered as naming none of its commands.
+    invokes - it has no turns of a call and no tools here: a line that names an agent carrying out
+    none the person may invoke is refused, saying so; one that names none is unknown.
 *   **Always addressed.** A command of an agent names its agent - `/memory @bob`; `@all`, or
     `@channel`, as for a mention, names every agent that carries it out and takes part in the
     thread the command is issued in (issue 602), as a handle names only such an agent. Without a

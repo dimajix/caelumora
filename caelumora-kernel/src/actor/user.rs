@@ -708,6 +708,35 @@ impl UserActor {
         })
     }
 
+    /// What a line that no agent of `channel` in `thread` carries out is refused with: where it
+    /// names one agent there that carries out no operation this user may invoke - an external
+    /// agent carries out none (issue 645) -, that it does not; otherwise the command is unknown,
+    /// as one that is hidden is.
+    async fn carried_out_by_none(
+        &self,
+        channel: &ChannelLoop,
+        thread: ThreadId,
+        line: &str,
+    ) -> CommandError {
+        let command = first_word(line).to_string();
+        let handle = line.split_whitespace().skip(1).find_map(|word| word.strip_prefix('@'));
+        let Some(handle) = handle.filter(|handle| !is_group_handle(&handle_of(handle))) else {
+            return CommandError::Unknown(command);
+        };
+        let named: Vec<_> = channel
+            .agents_named(handle)
+            .into_iter()
+            .filter(|named| channel.runs_in(named.id, thread))
+            .collect();
+        match named.as_slice() {
+            [one] if channel.commands_of(one.id, &self.security_context()).await.is_empty() => {
+                let reason = format!("@{handle} carries out no operation you may invoke here");
+                CommandError::InvalidArguments { command, reason }
+            }
+            _ => CommandError::Unknown(command),
+        }
+    }
+
     /// Asks agents of `channel` to carry out the command `line` begins with, in `thread` (issues
     /// 269, 602), by its name or an alias, as each agent's commands split the line (issue 560).
     /// What follows the command begins with whom: `@handle` names one agent, `@all` - or another
@@ -721,7 +750,8 @@ impl UserActor {
     /// sleeping agent carries a command out asleep.
     ///
     /// # Errors
-    /// `CommandError::Unknown` if no agent here carries it out as this user sees it;
+    /// `CommandError::Unknown` if no agent here carries it out as this user sees it, or
+    /// `InvalidArguments` where the line names one that carries out none (`carried_out_by_none`);
     /// `InvalidArguments` if the line names no agent that does; an error if a request cannot be
     /// sent.
     async fn request_command(
@@ -747,7 +777,7 @@ impl UserActor {
             })
             .collect();
         let Some((_, name, whom, _)) = understanding.first() else {
-            return Err(CommandError::Unknown(first_word(line).to_string()).into());
+            return Err(self.carried_out_by_none(channel, thread, line).await.into());
         };
         let invalid =
             |reason: String| CommandError::InvalidArguments { command: name.to_string(), reason };

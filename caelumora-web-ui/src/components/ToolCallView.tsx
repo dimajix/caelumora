@@ -1090,7 +1090,10 @@ interface ToolCallViewProps {
   turnId?: string;
   /** Its caller was removed from the channel before it ended. */
   abandoned?: boolean;
-  /** The name of the person on whose word its agent made it (issue 645), for a person's call. */
+  /**
+   * The name of the person on whose word its agent made it (issue 645), for a call another person
+   * made, where they still take part.
+   */
   onWordOf?: string;
   /** Interrupts the call alone while it runs, for who may (issue 276); the turn goes on. */
   onInterrupt?: () => void;

@@ -1636,6 +1636,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_record_of_old_is_read_back_by_whom_it_was_for_and_not_by_its_sender() {
+        use caelumora_domain::agent::testing::make_personality;
+        use caelumora_domain::channel::Participant;
+        use caelumora_security::{OwnershipPolicy, Policies};
+        use caelumora_store::testing::{record_users, stored_agent};
+        use caelumora_store::{EntityStores, Persistence};
+        let store = Persistence::in_memory();
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let alice = make_user("alice");
+        let mut participants = record_users(&stores, &[&alice]).await;
+        let her = ActorId::User(alice.id);
+        let agent = stored_agent(&stores, "helper", make_personality("plain"), her).await.id;
+        participants.push(Participant::Agent(agent));
+        let channel = channel_of(store, participants, Arc::new(OwnershipPolicy::new())).await;
+        let its = ActorId::Agent(agent);
+        // What an agent once told her of a command it carried out in its turn (issue 645): nobody
+        // sends it any more, so it is only read back from the history.
+        let told = ActorEvent::CommandExecuted {
+            command: "compact".to_string(),
+            args: String::new(),
+            output: "done".to_string(),
+            to: Some(her),
+            turn_id: Some(TurnId::new()),
+        };
+        assert_eq!(told.sent_by(), SentBy::Nobody);
+        let from_it =
+            Envelope::new(EventContext { sender_id: its, ..channel.event_context() }, told);
+        channel.let_in(from_it, &none_running(&channel)).await;
+
+        let told_of = |delivered: Vec<Envelope>| {
+            delivered
+                .iter()
+                .filter(|envelope| matches!(envelope.event, ActorEvent::CommandExecuted { .. }))
+                .count()
+        };
+        let (delivered, _) =
+            channel.recorded_for(her, Takes::Channel, Position::START).await.unwrap();
+        assert_eq!(told_of(delivered), 1, "she whom it was for reads it back");
+        let (delivered, _) =
+            channel.recorded_for(its, Takes::Threads, Position::START).await.unwrap();
+        assert_eq!(told_of(delivered), 0, "its sender is not given it back");
+    }
+
+    #[tokio::test]
     async fn an_actor_cannot_speak_in_the_name_of_another() {
         let alice = make_user("alice");
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;

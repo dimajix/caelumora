@@ -20,7 +20,7 @@ export function onWordOf(call: ToolCall, message: Message, participants: Channel
   const invoker = call.invoker;
   if (typeof invoker !== 'object') return undefined;
   const person: ActorId = {User: invoker.person};
-  if (message.sender_id !== undefined && sameActor(message.sender_id, person)) return undefined;
+  if (isOwn(message, person)) return undefined;
   return participants.find(p => sameActor(p.id, person))?.name;
 }
 

@@ -211,7 +211,7 @@ it (issue 337):
 | Owner | Asks for | Declared as |
 |---|---|---|
 | agent | `ContextProvider`, `LanguageModelClient`, `ModelProfileProvider`, `PerceiveInProcessor`, `EmitOutProcessor`, `ToolProvider`, `ActivityProvider` | `AgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
-| external agent | `ExternalAgent`, `ModelProfileProvider`, `PerceiveInProcessor`, `ContextProvider` | `ExternalAgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
+| external agent | `ExternalAgent`, `ModelProfileProvider`, `PerceiveInProcessor`, `ContextProvider` - no `ToolProvider`: it carries out no operation a person invokes | `ExternalAgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
 | channel | `Moderator` | `ChannelLoop::COMPONENT_FACETS` |
 | session | `CommandProvider<dyn ChannelCommand>` | `CommandExecutor::COMPONENT_FACETS`, built with the global commands (`Kernel::new_command_executor`) |
 

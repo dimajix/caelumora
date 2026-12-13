@@ -121,9 +121,9 @@ pub struct TurnState {
     /// may leave nothing of it in the transcript the agent holds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answer: Vec<Message>,
-    /// What kind of turn it is - an answer with its course and its ending once decided, or a
-    /// command (issues 269, 668) -, which says where it stands (`TurnState::standing`) and where
-    /// its agent resumes it (issues 75, 85, 602).
+    /// The answer's course and its ending once decided (issues 269, 668), kept as the shape it is
+    /// stored in (`TurnKind`): it says where the turn stands (`TurnState::standing`) and where its
+    /// agent resumes it (issues 75, 85, 602).
     pub kind: TurnKind,
     /// What the turn put aside for its answer (issue 282): copies of
     /// attachments, waiting for that message as an upload waits - in

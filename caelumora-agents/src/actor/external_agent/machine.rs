@@ -9,6 +9,10 @@
 //! an open task again, cancelling one - and what an effect brings comes
 //! back a move each. Where the agent stands is derived from what it works on (`Doing::standing`),
 //! never kept, and told as it changes.
+//!
+//! It carries out no operation a person invokes (issue 645): its answer is an exchange with its
+//! remote agent, not a turn of a model's or of a call, and its tools are its remote side's, none
+//! of them run here. A person's line naming it is refused where the line is read.
 
 use super::super::agent_control::{AgentControl, Life, Published, Signal};
 use super::super::body::{AgentBody, Told};

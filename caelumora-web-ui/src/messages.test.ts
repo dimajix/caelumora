@@ -112,10 +112,9 @@ describe('onWordOf', () => {
     const alice = {User: 'user-alice'};
     const taking_part = [participant(alice, 'alice')];
     const theirs = {...call('c1'), invoker: {person: 'user-alice'}};
-    const said = (sender: typeof AGENT) => ({...message('m1'), sender_id: sender});
-    expect(onWordOf(theirs, said(AGENT), taking_part)).toBe('alice');
-    expect(onWordOf(call('c1'), said(AGENT), taking_part)).toBeUndefined();
-    expect(onWordOf(theirs, said(alice), taking_part)).toBeUndefined();
-    expect(onWordOf({...theirs, invoker: {person: 'user-gone'}}, said(AGENT), taking_part)).toBeUndefined();
+    expect(onWordOf(theirs, message('m1', AGENT), taking_part)).toBe('alice');
+    expect(onWordOf(call('c1'), message('m1', AGENT), taking_part)).toBeUndefined();
+    expect(onWordOf(theirs, message('m1', alice), taking_part)).toBeUndefined();
+    expect(onWordOf({...theirs, invoker: {person: 'user-gone'}}, message('m1', AGENT), taking_part)).toBeUndefined();
   });
 });

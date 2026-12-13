@@ -38,7 +38,8 @@ pub(crate) enum Printed {
         /// Who calls it.
         sender: Sender,
         /// The person on whose word it is called, by name: the call is theirs, made by its agent
-        /// (`ToolCall::invoker`, issue 645). `None` for the agent's own call.
+        /// (`ToolCall::invoker`, issue 645). `None` for the agent's own call, for a person's call
+        /// of their own, and for a person who takes part no longer.
         on_word_of: Option<String>,
         /// The call.
         call: Box<ToolCall>,

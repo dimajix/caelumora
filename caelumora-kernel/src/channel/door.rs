@@ -599,9 +599,14 @@ mod tests {
             turn_id: None,
         };
         assert_eq!(
-            channel.try_admit(&sent(her, of_the_session)).await,
+            channel.try_admit(&sent(her, of_the_session.clone())).await,
             Ok(()),
             "a command of the session is run by a user, in no turn"
+        );
+        assert_eq!(
+            channel.try_admit(&sent(agent, of_the_session)).await,
+            Err(Rejection::Invalid),
+            "an agent runs no command of the session"
         );
         // What an agent once told of a command it carried out - to everyone in its turn, or to its
         // issuer alone - is a record of old, read back from the history: nobody sends it any more

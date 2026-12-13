@@ -667,11 +667,11 @@ what it needs to build what it sends, or to address it. It rejects first whateve
 does not have (issue 557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`), then
 what comes from a sender the event is not for: who may send an event is the event's
 (`ActorEvent::sent_by`, issue 658) - anyone, a person, an actor with turns of its own - an
-agent's, as the actor tells (`Actor::turns`), not its id -, the approver, a thread's delegate, or no
-actor, for the channel's own word. The channel asks, in the sender's name, then whether the
-sender may act so - the action an event asks of the access policy is one table (`action`), but for a
-command asked of an agent, which asks the actions of the command it names (`admit_command`) -, then
-whether what it carries may flow in:
+agent's, as the actor tells (`Actor::turns`), not its id -, the approver, a thread's delegate, no
+actor, for the channel's own word, or nobody at all, for a record of old. The channel asks, in the
+sender's name, then whether the sender may act so - the action an event asks of the access policy is
+one table (`action`), but for a command asked of an agent, which asks the actions of the command it
+names (`admit_command`) -, then whether what it carries may flow in:
 
 | What enters | What the channel asks |
 |---|---|
@@ -1498,7 +1498,8 @@ An **actor** is anything that sends and receives events in a channel.
 
 ### External agents
 
-An external agent has no turn and no tools here. It hears what others say and takes it in as an
+An external agent has no turn and no tools here, so it carries out no operation a person invokes
+(issue 645): a line naming it is refused, saying so. It hears what others say and takes it in as an
 agent does: what it hears through its perceive processors into its transcript. When it is asked to
 respond - once for all it took in together, in the context of the last request - it gives its
 remote agent:

@@ -844,3 +844,19 @@ sends a command today, so nothing differs yet.
   batch of a leave held no join and is dropped, correcting the entry before: what holds that case
   is the batch's rule that a leave drops what was asked in its thread, held by the test of the
   agent's own leave. No behaviour change; no stored data breaks.
+- **2026-12-13** — What the review of the agent's commands going found, and an external agent's
+  refusal (decided as option c of commit 6). The door now holds that an agent is refused the
+  record of a command of the session, the one shape whose rule changed - the entry before claimed
+  it for the shape to one person alone only -, and a test of the channel's replay holds what
+  `SentBy::Nobody` is for: a record of old is read back by whom it was for and not by its sender.
+  Doc comments reworded: the turn's kind as the shape it is stored in, who a call is shown on the
+  word of (terminal, web UI), when a move holds its storing back, and what comes of a command sent
+  to agents; CHANNELS names nobody among the senders, AGENT-STATES drops "answering" of the turns a
+  signal reaches; the web UI asks `isOwn` and the shared fixture. An external agent carries out no
+  operation a person invokes: it has no turns of a call and no tools here, and cutting the call
+  turn's steps out of the `AgentMachine` into a part both machines hold, to give it some, waits
+  until an external personality needs a person's operation. A line that names an agent carrying
+  out none the person may invoke - an external agent always - is refused saying so
+  (`InvalidArguments`), where it was answered as an unknown command; a line that names no agent,
+  or one that carries the command out, is answered as before. Behaviour change: that refusal. No
+  stored data breaks.

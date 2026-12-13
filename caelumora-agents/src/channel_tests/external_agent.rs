@@ -701,8 +701,8 @@ async fn an_external_agent_tells_that_it_works_while_it_answers() {
     running.abort();
 }
 
-/// Issue 645: an external agent carries out no operation a person invokes: a person's line naming
-/// one of it is refused as naming none of its commands.
+/// Issue 645: an external agent carries out no operation a person invokes - it has no turns of a
+/// call and no tools: a person's line naming it is refused, saying so.
 #[tokio::test]
 async fn an_external_agent_offers_a_person_no_operation() {
     use caelumora_api::command::CommandError;
@@ -712,8 +712,17 @@ async fn an_external_agent_offers_a_person_no_operation() {
     let actor = channel.user_actor(alice_of(&context)).unwrap();
     let refused = actor.execute_command(None, "mark @hermes once").await.expect_err("refused");
     assert!(
-        matches!(as_command_error(&refused), CommandError::Unknown(name) if name == "mark"),
+        matches!(
+            as_command_error(&refused),
+            CommandError::InvalidArguments { command, reason }
+                if command == "mark" && reason.contains("@hermes carries out no operation")
+        ),
         "{refused}"
+    );
+    let unnamed = actor.execute_command(None, "mark once").await.expect_err("refused");
+    assert!(
+        matches!(as_command_error(&unnamed), CommandError::Unknown(name) if name == "mark"),
+        "a line that names no agent is unknown: {unnamed}"
     );
     running.abort();
 }

@@ -404,8 +404,8 @@ what it breaks off ends with `StepEnd::Interrupted` or, for a call, with an inte
 
 | Signal | Reaches (`AgentControl::signal`) | Change | Breaks off |
 |---|---|---|---|
-| `Cancel(thread)` | an answering turn under way there, its end not decided | `Ending::Cancelled` for each such turn, worked on or waiting | the step of the turn worked on, or its calls, if it runs (`TurnEnded`) |
-| `Retry(turn)` | that answering turn under way, its answer not done | `Ending::Retried` | as `Cancel` |
+| `Cancel(thread)` | a turn under way there, its end not decided | `Ending::Cancelled` for each such turn, worked on or waiting | the step of the turn worked on, or its calls, if it runs (`TurnEnded`) |
+| `Retry(turn)` | that turn under way, its answer not done | `Ending::Retried` | as `Cancel` |
 | `InterruptCall{turn, call, by}` | a call that runs or is still to run, its turn's end not decided, not interrupted already | still to run: answered as not executed (`K9`) | running in the turn worked on: that call (`ByUser`) |
 | `Stop` | always | `Life` at least `Stopping` - leaving stays leaving | every step running (`Stopped`) |
 | `End` | always | `Life::Leaving` | every step running (`TurnEnded`) |

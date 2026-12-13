@@ -85,8 +85,8 @@ pub(super) struct Moving<I, E> {
     changed: bool,
 }
 
-/// Whether a move stores what changed: now, or held back - while a turn is prepared, or a command
-/// carried out (issue 269), whose end stores it.
+/// Whether a move stores what changed: now, or held back while a turn is prepared, whose end
+/// stores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Storing {
     /// What changed is stored with this move.
