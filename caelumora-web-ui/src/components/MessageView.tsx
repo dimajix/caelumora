@@ -14,6 +14,7 @@ import {UsageStats} from './UsageStats';
 import {ToolCallView} from './ToolCallView';
 import {AttachmentList} from './AttachmentList';
 import {useShownChannel} from '../shownChannel';
+import {sameActor} from '../actor';
 import {Timestamp} from './Timestamp';
 
 /**
@@ -141,6 +142,16 @@ interface MessageViewProps {
   inTurn?: {first: boolean; last: boolean};
 }
 
+/**
+ * The name of the person on whose word `call` was made (issue 645), as they take part in the
+ * channel - none for the model's own call, and for one who no longer takes part.
+ */
+function invokerName(call: ToolCall, participants: ChannelParticipant[]): string | undefined {
+  const invoker = call.invoker;
+  if (typeof invoker !== 'object') return undefined;
+  return participants.find(p => sameActor(p.id, {User: invoker.person}))?.name;
+}
+
 export const MessageView: React.FC<MessageViewProps> = ({message: msg, me, participants, badges, actions, className, onInterruptCall, inTurn}) => {
   const {attachments} = useShownChannel();
   const own = isOwn(msg, me);
@@ -182,6 +193,7 @@ export const MessageView: React.FC<MessageViewProps> = ({message: msg, me, parti
         <div className="mt-2 space-y-2">
           {msg.tool_calls.map((call, cidx) => (
             <ToolCallView key={cidx} call={call} result={msg.tool_results?.find(r => r.id === call.id)} messageId={msg.id} turnId={msg.turn_id} abandoned={msg.abandoned}
+              onWordOf={invokerName(call, participants)}
               onInterrupt={onInterruptCall && call.id ? () => onInterruptCall(call) : undefined} />
           ))}
         </div>

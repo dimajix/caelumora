@@ -143,13 +143,13 @@ Messages can arrive twice, in the snapshot and as an event; they are dropped by 
 dropped by the position of its entry in the channel's history: an event carries it as `position`,
 the item it is read as later as `seq` (issue 417).
 
-What the user was shown is what the channel's history recorded for them, so a reload shows the
-same: a turn given up, the answer of a command - the channel's and an agent's, a private one to its
-issuer -, a command not carried out, a chain cut off, that it could not be decided who responds,
-whom a mention of theirs could not bring into its thread (issue 602), a nudge, something not let
-into the channel or not taken by an actor, a retry refused (issue 417). A message of theirs that
-was not let in is marked live; after a reload, the notice of its rejection stands in its place,
-since the message entered nothing.
+What the user was shown is what the channel's history recorded for them, so a reload shows the same:
+a turn given up, the answer of a command - the channel's, and an agent's of old, a private one to
+its issuer -, a command an agent did not carry out, a chain cut off, that it could not be decided
+who responds, whom a mention of theirs could not bring into its thread (issue 602), a nudge,
+something not let into the channel or not taken by an actor, a retry refused (issue 417). A message
+of theirs that was not let in is marked live; after a reload, the notice of its rejection stands in
+its place, since the message entered nothing.
 
 ## What it shows
 
@@ -279,10 +279,10 @@ it went.
 
 The skills the user may read and is cleared for are listed below the projects. A skill opens on a
 page of its own, its text shown as Markdown; its owner renames, describes, reclassifies, deletes it
-and edits its text in place. In the chat, `/skill` is shown as every command of an agent, and the
-skill's text stands in the agent's history panel as what the issuer gave it. An agent's calls of the
-skill tools are shown by their presentations: the skill by its name, linked to its page - never the
-text a skill loaded gave the agent.
+and edits its text in place. In the chat, `/skill` is shown as every person's call of an agent's
+operation, and the skill's text stands in the agent's history panel as what the issuer gave it. An
+agent's calls of the skill tools are shown by their presentations: the skill by its name, linked to
+its page - never the text a skill loaded gave the agent.
 
 ### Artifacts
 
@@ -383,8 +383,9 @@ A channel that does not run, its components unreadable, says so and why above th
     and once the message is complete, live and from the history alike (issue 630, see
     [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
 *   **What ends without an answer.** A turn given up is shown with why: a failure as an alert naming
-    what failed, any other reason as a notice. A command an agent carries out is shown to the issuer
-    as the agent's notice from when it begins, replaced by its answer or failure. What an agent does
+    what failed, any other reason as a notice. A person's call of an agent's operation is shown as
+    every call, its tool's name followed by "on alice's word" (`ToolCall.invoker`); what an agent
+    carried out as a command before stays in the history as its notice. What an agent does
     of its own accord - compacting its context - is shown to everybody as its notice from when it
     begins (`ActivityStarted`), replaced by what came of it (`ActivityFinished`), which the history
     keeps; one whose turn ended without it is gone. While it does, its dot says what. What an agent
@@ -565,12 +566,12 @@ without a known size, the tokens alone. Its hover card keeps two things apart: t
 usage of all of the agent's calls in the channel as totals - which grow much faster than the
 context, since every call is given the whole context again. Above the list, "Total tokens" adds up
 the usage of the agents shown. An agent's numbers are updated by each of its calls and fetched again
-alone (`…/participants/{aid}/usage`), without the rest of the participant, when its turn ends, it
-carried out a command - `/compact` ends without the end of a turn - or it compacted its context,
+alone (`…/participants/{aid}/usage`), without the rest of the participant, when its turn ends - a
+person's `/compact` too - or it compacted its context,
 which also counts calls whose messages were not published. An external agent reports none.
 
 Each agent has a dot for where it stands, starting from the snapshot and following its state
-changes: idle, working, carrying out a command, busy with something of its own - what, as its
+changes: idle, working, busy with something of its own - what, as its
 activity says -, waiting for an approval, sleeping, or nothing running. Users and approvers have
 none.
 

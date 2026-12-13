@@ -84,7 +84,7 @@ export type ParticipantKind = 'user' | 'agent';
 export type PersonalityKind = 'internal' | 'external';
 
 /** Where an agent stands (issue 243), as `StateChanged` and a participant's `state` name it. */
-export type ActorState = 'Idle' | 'Sleeping' | 'Planning' | 'ExecutingTools' | 'WaitingForUser' | 'CarryingOutCommand' | 'Busy';
+export type ActorState = 'Idle' | 'Sleeping' | 'Planning' | 'ExecutingTools' | 'WaitingForUser' | 'Busy';
 
 /** A participant of a channel. */
 /**
@@ -330,9 +330,17 @@ export interface ToolVisibility {
  */
 export type ToolPresentation = 'default' | 'shell' | 'plan' | 'file_read' | 'file_write' | 'file_edit' | 'file_list' | 'file_search' | 'file_move' | 'questions' | 'file_publish' | 'artifact_publish' | 'skill' | 'skill_list' | 'note' | 'note_list' | 'image' | 'web_page' | 'web_results' | 'quiet';
 
+/**
+ * Who invoked a call (issue 645): its agent's model - absent -, a person by a command, or the
+ * agent of its own accord.
+ */
+export type Invoker = 'model' | 'agent' | {person: string};
+
 export interface ToolCall {
   id?: string;
   function_name: string;
+  /** Absent: the model's. A person's call is shown on their word. */
+  invoker?: Invoker;
   /** `null` where the call was published without its arguments. */
   arguments: unknown;
   visibility?: ToolVisibility;
@@ -827,10 +835,9 @@ export interface Message {
   // UI only: the answer to a user command. `command` is its name;
   // `private` if only the issuer sees it. One an agent carried out (issue
   // 269) also names the `agent`, its `args` and, from the history, the
-  // `issuer`; `failed` if the agent did not carry it out, `underWay` while
-  // it carries it out (issue 299). Part of the history, with what it
-  // answered, for whom it was answered (issue 417).
-  commandOutput?: {command: string; private: boolean; args?: string; agent?: string; issuer?: string; failed?: boolean; underWay?: boolean};
+  // `issuer`; `failed` if the agent did not carry it out. Part of the
+  // history, with what it answered, for whom it was answered (issue 417).
+  commandOutput?: {command: string; private: boolean; args?: string; agent?: string; issuer?: string; failed?: boolean};
   // UI only: something an agent did of its own accord (issue 284) - its
   // words, as "compacting its context" -, `underWay` until it ended. One
   // ended is part of the history, with what came of it as the content.
@@ -963,19 +970,15 @@ export interface ActorEvent {
   TurnGivenUp?: { turn_id: string; reason: GivenUpReason };
   /**
    * A command was carried out (issues 28, 269): by the session, sent by the
-   * user who ran it when its answer concerns the whole channel; or by an
-   * agent, the sender, in its turn `turn_id`, for the issuer alone (`to`) or
-   * for everybody.
+   * user who ran it when its answer concerns the whole channel; or - a record
+   * of old, read back from the history (issue 645) - by an agent, the sender,
+   * in its turn `turn_id`, for the issuer alone (`to`) or for everybody.
    */
   CommandExecuted?: { command: string; args: string; output: string; to: ActorId | null; turn_id: string | null };
   /**
-   * The agent began to carry out a command (issue 299), in its turn
-   * `turn_id`, whose answer ends it; told to the issuer alone.
-   */
-  CommandStarted?: { command: string; args: string; to: ActorId; turn_id: string };
-  /**
    * The agent did not carry out the command (issue 269); shown to the issuer
-   * alone. `turn_id` is the turn it had begun in, if it said so.
+   * alone. `turn_id` is the turn it had begun in, if it said so. A record of
+   * old, read back from the history (issue 645).
    */
   CommandFailed?: { command: string; reason: string; to: ActorId; turn_id: string | null };
   ActivityStarted?: { turn_id: string; activity: string };
@@ -1136,8 +1139,6 @@ export interface OperationDescription {
   classification?: Classification;
   /** How its calls are shown; absent: `default`. */
   presentation?: ToolPresentation;
-  /** Of an agent's command (issue 269): whether it is for the agent's owners alone. */
-  owners_only?: boolean;
   /** Who may invoke it (issue 645); absent: anyone. */
   invokers?: 'model' | 'person';
 }

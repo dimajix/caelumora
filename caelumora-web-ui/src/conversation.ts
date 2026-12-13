@@ -324,13 +324,6 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
       ? without(prev, underWay)
       : prev.some(m => m.id === underWay) ? changed(prev, underWay, () => notice) : [...prev, notice]);
   }
-  if (event.CommandStarted) {
-    // An agent began a command of yours (issue 299): its notice shows it under way until the
-    // answer, kept by the same turn, replaces it.
-    const {command, args, turn_id} = event.CommandStarted;
-    const begun = commandNotice(turn_id, command, args, sender, envelope.context.sender_name, undefined, at);
-    return chat(prev => once(prev, {...begun, commandOutput: {...begun.commandOutput!, underWay: true}}));
-  }
   if (event.CommandFailed) {
     // An agent did not carry out a command (issue 269): for the issuer alone, part of the
     // history (issue 417). In the place of its start, if it began.

@@ -767,3 +767,11 @@ sends a command today, so nothing differs yet.
   `CarryingOutCommand`; an operation a line cannot tell from another of the agent's is warned of
   once at its build. Stored data: an agent's old `CommandExecuted` and `CommandFailed` entries stay
   readable; a command turn was never stored under way, so no stored state breaks.
+- **2026-12-13** — Step 2, commit 5b, the web UI's part: it no longer knows `CommandStarted` nor
+  the state `CarryingOutCommand` - with its orange dot and the notice of a command under way -, nor
+  `owners_only` of an operation, and reads the usage of an agent again at a turn's end alone, which
+  a person's `/compact` ends as well. A call carries who invoked it (`ToolCall.invoker`), and a
+  person's call is shown on their word: its tool's name followed by "on alice's word", named as
+  they take part in the channel. An agent's `CommandExecuted` and `CommandFailed` of old are still
+  shown from the history, as notices. Checked: `tsc -b`, `eslint`, `vitest` (46 tests); not in a
+  browser. No stored data breaks.

@@ -1090,11 +1090,13 @@ interface ToolCallViewProps {
   turnId?: string;
   /** Its caller was removed from the channel before it ended. */
   abandoned?: boolean;
+  /** The name of the person on whose word its agent made it (issue 645), for a person's call. */
+  onWordOf?: string;
   /** Interrupts the call alone while it runs, for who may (issue 276); the turn goes on. */
   onInterrupt?: () => void;
 }
 
-export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, messageId, turnId, abandoned, onInterrupt}) => {
+export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, messageId, turnId, abandoned, onWordOf, onInterrupt}) => {
   const {attachments, digestsByTurn} = useShownChannel();
   const attachedInTurn = turnId ? digestsByTurn?.get(turnId) : undefined;
   const Content = PRESENTATIONS[presentationOf(call, result)] ?? DefaultToolCallContent;
@@ -1109,6 +1111,7 @@ export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, message
         <div className="flex items-center gap-2 text-xs font-mono">
           <Wrench size={12} className="text-blue-500" />
           <span>{call.function_name}</span>
+          {onWordOf && <span className="font-sans text-[11px] opacity-60">on {onWordOf}'s word</span>}
           {visibilityLabel(call.visibility) && (
             <span className="flex items-center gap-1 font-sans text-[11px] opacity-60" title="Who sees this call">
               <EyeOff size={11} />

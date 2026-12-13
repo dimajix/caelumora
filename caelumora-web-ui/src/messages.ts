@@ -278,21 +278,20 @@ export function entryId(position: number | undefined): string | undefined {
 }
 
 /**
- * The notice of a command an agent carried out (issue 269), as the chat
- * shows it - live and from the history alike, named for the turn it was
- * carried out in so that it is shown once: which command, by which agent,
- * when, on whose word where that is known, and what it answered, to whom
- * it was answered (issue 417).
+ * The notice of a command an agent carried out (issue 269) - a record of old, read back from the
+ * history: an agent carries out what a person asks of it as a call now (issue 645) -, named for
+ * the turn it was carried out in so that it is shown once: which command, by which agent, when, on
+ * whose word where that is known, and what it answered, to whom it was answered (issue 417).
  */
-export function commandNotice(turnId: string, command: string, args: string, agent: ActorId, agentName: string | undefined, issuer: string | undefined, at: string, answer?: {output: string; private: boolean}): Message {
+export function commandNotice(turnId: string, command: string, args: string, agent: ActorId, agentName: string | undefined, issuer: string | undefined, at: string, answer: {output: string; private: boolean}): Message {
   return {
     id: `command:${turnId}`,
     role: 'System',
-    content: answer?.output ?? null,
+    content: answer.output,
     sender_id: agent,
     sender_name: agentName,
     turn_id: turnId,
-    commandOutput: {command, args, private: answer?.private ?? false, agent: agentName ?? 'An agent', issuer},
+    commandOutput: {command, args, private: answer.private, agent: agentName ?? 'An agent', issuer},
     timestamp: at,
   };
 }
