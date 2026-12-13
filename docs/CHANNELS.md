@@ -141,7 +141,8 @@ that an actor cannot forget one:
 
 *   **`stop`** - the channel stops, because its session is stopped or the process shuts down. The
     actor keeps what it is in the middle of, to be resumed when the channel runs again: an agent
-    stores its turn at the step it stands at, an external agent keeps its remote tasks.
+    stores its turn at the step it stands at and what it is yet to answer (`Batch`, issue 645), an
+    external agent keeps its remote tasks.
 *   **`end`** - the actor ends for good, because it left the channel: removed from it, or the
     channel or its session deleted. An agent gives its turn up and says so, an external agent
     cancels its remote tasks.
@@ -177,13 +178,13 @@ leaves between SIGTERM and SIGKILL; what is still under way then ends with Caelu
 What a shutdown or a crash interrupted goes on by itself when the server starts again (issue
 [388](../issues/388-resume-interrupted-work-after-a-restart.md)). Once it is seeded, the server has
 `procedure::session::resume_interrupted` start every session in which an agent's stored state has
-work under way: a turn stored at a step it goes on from, or a remote task the remote agent works
-on. The state store keeps an index of them (see [STORAGE.md](STORAGE.md#work-under-way)), so
-nothing else is loaded. Nobody asked for these sessions, so the kernel opens them in its own name;
-what the agents then do is done in their own names, as at every start. They are started one after
-another, beside the first requests, and not bounded otherwise: what they resume is the work that ran
-when the server stopped, no more (issue
-[436](../issues/436-work-resumed-after-a-restart-is-not-bounded.md)).
+work under way: a turn stored at a step it goes on from, what it took in and is yet to answer where
+no turn waits (`Batch`, issue 645), or a remote task the remote agent works on. The state store
+keeps an index of them (see [STORAGE.md](STORAGE.md#work-under-way)), so nothing else is loaded.
+Nobody asked for these sessions, so the kernel opens them in its own name; what the agents then do
+is done in their own names, as at every start. They are started one after another, beside the first
+requests, and not bounded otherwise: what they resume is the work that ran when the server stopped,
+no more (issue [436](../issues/436-work-resumed-after-a-restart-is-not-bounded.md)).
 
 Not started is a session whose agents only wait for a person - an approval, a question, a remote
 task that asked back -, since the person's answer starts it; nor one deleted. A message delivered to

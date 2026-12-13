@@ -510,10 +510,10 @@ let go from a thread, or from its channel, while it did not run, and maybe taken
 the membership differs, or is none it knows - a part begun before it took a join in, or stored
 before this was kept -, it resumes nothing of before: it gives up the turn there, as it does when
 it leaves (`GivenUpReason::Left`), and its part there goes where its membership ended, as taking
-its leave in makes it go, or is kept for the new membership (`AgentChannelState::renew_membership`);
-it stays asleep if it slept. An external agent gives up every open task, the remote agent asked
-to cancel it. Where its participant takes part cannot be read, or nowhere, nothing is changed
-(`AgentMachine::start`).
+its leave in makes it go, or is kept for the new membership, what it was asked there before let go
+(`AgentChannelState::renew_memberships`); it stays asleep if it slept. An external agent gives up
+every open task, the remote agent asked to cancel it. Where its participant takes part cannot be
+read, or nowhere, nothing is changed (`AgentMachine::start`).
 
 What the agent took in is stored with where it stands in its channel's history (`heard`, issue
 223): taking in writes both into the state, so that every store after it - the machine's after
@@ -521,7 +521,9 @@ every move, as each call of a tool step starts and ends among them, a turn's end
 stores them together. When the agent runs again, its inbox
 opens there: what was delivered to it and not stored - a message, a request, a change, a command, a
 decision - is read from the history again, and what was stored is not. Nothing is taken in twice,
-and nothing has to be idempotent for it (issue 385). The answers to questions are no part of the
+and nothing has to be idempotent for it (issue 385). What it took in and is yet to answer - what
+came before a person's request of an operation (`Batch`, issue 645) - is part of the state, stored
+with where it stands, and answered by the next run. The answers to questions are no part of the
 history: a turn resumed asks again, as it asks again for its approvals.
 
 An agent ends its task in one of two ways (see [CHANNELS.md](CHANNELS.md#ending-an-actor)):

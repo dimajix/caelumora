@@ -6,7 +6,7 @@
 use crate::telling::Telling;
 use crate::turn::TurnChanges;
 use caelumora_domain::actor::{ActorState, Envelope};
-use caelumora_domain::agent::{AgentChannelState, AgentThreadState};
+use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::turn::TurnState;
@@ -274,11 +274,11 @@ impl Doing {
     /// turn under way but the one it works on - one that waits for a person, and one that goes on
     /// by itself and is not taken up yet.
     pub(super) fn waiting(&self, state: &AgentChannelState) -> BTreeSet<ThreadId> {
-        let waits = |(thread, part): (&ThreadId, &AgentThreadState)| {
-            let waits = Some(*thread) != self.thread() && part.turn.is_some();
-            waits.then_some(*thread)
-        };
-        state.threads.iter().filter_map(waits).collect()
+        let mut waiting = state.threads_with_a_turn();
+        if let Some(thread) = self.thread() {
+            waiting.remove(&thread);
+        }
+        waiting
     }
 }
 

@@ -27,7 +27,7 @@ use caelumora_api::actor::Answering;
 use caelumora_api::logging::agent_span;
 use caelumora_api::runtime::WorkRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorState, Envelope};
-use caelumora_domain::agent::{AgentChannelState, Batch, RetryRefused, Taking, ToAnswer};
+use caelumora_domain::agent::{AgentChannelState, RetryRefused, Taking, ToAnswer};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
@@ -141,8 +141,6 @@ pub(super) struct ExternalMachine<'a> {
     pending: Vec<(String, PromptPart)>,
     /// Where it last told it stands.
     told: Told,
-    /// What the batches taken in asked that is yet to be answered, as `Batch` rules.
-    batch: Batch,
     /// What the move under way gathers.
     moving: Moving<EffectId, Effect>,
     /// The effects the last move started - none of which starts if what it told could not be
@@ -177,7 +175,6 @@ impl<'a> ExternalMachine<'a> {
             open: OpenTasks::default(),
             pending: Vec::new(),
             told: Told::default(),
-            batch: Batch::default(),
             moving: Moving::default(),
             started: Vec::new(),
             cancelling: HashSet::new(),
@@ -193,11 +190,12 @@ impl<'a> ExternalMachine<'a> {
 
     /// The first move, as the run starts: where its membership ended or changed since what it
     /// stored began - `stale`, its one thread (`AgentBody::stale_threads`, issue 659) -, its parts
-    /// are renewed (`AgentBody::renew`) and every open task is given up (`give_up_open_tasks`).
+    /// are renewed (`AgentChannelState::renew_memberships`) and every open task is given up
+    /// (`give_up_open_tasks`).
     /// Whoever watches learns where it starts: its first move tells it, after what it gave up.
     pub(super) fn start(&mut self, stale: &[(ThreadId, Option<Position>)]) -> Moved {
         if !stale.is_empty() {
-            self.body.renew(self.state, stale);
+            self.state.renew_memberships(stale);
             self.give_up_open_tasks();
             self.moving.change();
         }
@@ -253,7 +251,7 @@ impl<'a> ExternalMachine<'a> {
         self.moving.change();
         let TakenIn::Batch(taken) = taken else { return self.moved(Next::Advance) };
         let waiting = self.waiting();
-        let taken = match self.batch.take(taken, &waiting) {
+        let taken = match self.state.batch.take(taken, &waiting) {
             Taking::Command(command) => {
                 debug!(
                     "External agent {} carries out no person's call; dropped: {}",
@@ -826,7 +824,7 @@ impl Machine for ExternalMachine<'_> {
         if !matches!(self.doing, Doing::Nothing) {
             return self.moved(Next::Await);
         }
-        if !self.batch.is_empty() {
+        if self.state.batch.is_ready(&self.waiting()) {
             return self.moved(Next::TakeIn);
         }
         for (task, brought) in self.open.take_held() {

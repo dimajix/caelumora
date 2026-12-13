@@ -1,8 +1,10 @@
 //! What an agent was asked and is yet to answer (`Batch`, issues 269, 645): what the batches it
-//! took in asked before a person's request of an operation ended them.
+//! took in asked before a person's request of an operation ended them, kept with its state so that
+//! a run that ends does not lose it.
 
 use crate::actor::{ActorEvent, Envelope};
 use crate::channel::ThreadId;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::mem;
 
@@ -20,9 +22,11 @@ pub struct BatchTaken {
 /// What one turn is asked to answer (issues 234, 269): the last request to respond and the
 /// requests to answer again in the order they came, all of one branch. Nothing, if nothing was
 /// asked (`Default`).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ToAnswer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<Envelope>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retries: Vec<Envelope>,
 }
 
@@ -68,15 +72,18 @@ impl ToAnswer {
 ///   branch was asked stays held, in order, for a turn of its own.
 /// - What was asked in the thread of a turn that waits for a person - a person's call - waits with
 ///   it (issue 645), and what comes meanwhile is answered past it.
-/// - What was asked in a thread the agent left is no longer answered (issue 602) - also what was
-///   asked there in the batch it left in after it joined again, which takes the leave for the
-///   whole batch: rare, the join having to follow the leave as the agent reads it.
-/// - Nothing else held is lost or handed out twice while the agent runs, and nothing empty is held.
-///
-/// What is held lives as long as the machine that holds it: a run that ends - stopped, or told to
-/// leave - while a rest is held or waits ends without answering it, and where the agent stands in
-/// its history is past it already.
-#[derive(Default)]
+/// - What was asked in a thread the agent left is no longer answered (issue 602): what is held is
+///   let go as the leave is taken in (`let_go`), and what was asked there in the batch it left in
+///   is not held - also where it joined again after it left, which takes the leave for the whole
+///   batch: rare, the join having to follow the leave as the agent reads it.
+/// - Nothing else held is lost or handed out twice, also across the runs of the agent: it is part
+///   of the agent's state in its channel (`AgentChannelState::batch`), stored with where the agent
+///   stands in its channel's history (`AgentChannelState::heard`), which is past what it holds. A
+///   run that ends - stopped while a turn is worked on, or while a rest waits with a person's
+///   call - leaves it stored, and the next run hands out what this one would have, once. Nothing
+///   empty is held.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Batch(Vec<ToAnswer>);
 
 /// What to handle of what is held and of a batch taken in (`Batch::take`).
@@ -99,17 +106,22 @@ impl Batch {
         self.0.iter().any(|held| !held.waits(waiting))
     }
 
+    /// Lets go of what was asked in `thread`, which the agent was let go from (issue 602): it no
+    /// longer answers it. Asked of the agent's state as it takes in the leave.
+    pub(crate) fn let_go(&mut self, thread: ThreadId) {
+        self.0.retain(|held| held.thread() != Some(thread));
+    }
+
     /// What to handle now of what is held and of `taken` after it, by the rules of `Batch`: the
-    /// command that ended `taken`, what it asked held; else what the oldest branch held that may
-    /// be answered - not asked in a thread of `waiting` - was asked, the rest held in order; else
-    /// nothing.
+    /// command that ended `taken`, what it asked held - unless asked in a thread it left -; else
+    /// what the oldest branch held that may be answered - not asked in a thread of `waiting` - was
+    /// asked, the rest held in order; else nothing.
     pub fn take(&mut self, taken: BatchTaken, waiting: &BTreeSet<ThreadId>) -> Taking {
         let BatchTaken { asked, command, left } = taken;
-        if !asked.is_empty() {
+        let left_there = asked.thread().is_some_and(|thread| left.contains(&thread));
+        if !asked.is_empty() && !left_there {
             self.0.push(asked);
         }
-        // Let go from a thread, it no longer answers what it was asked there (issue 602).
-        self.0.retain(|held| !held.thread().is_some_and(|thread| left.contains(&thread)));
         if let Some(command) = command {
             return Taking::Command(Box::new(command));
         }
@@ -211,8 +223,16 @@ mod tests {
             taken
         }
 
+        /// What the agent's state does with what was held in the thread `name` as it takes in
+        /// that it left it (`AgentChannelState::leave_thread`).
+        fn let_go(&mut self, name: char) {
+            let thread = self.thread(name);
+            self.batch.let_go(thread);
+        }
+
         /// What the machine is handed as it takes in a batch in which it left the thread `name`.
         fn leaves(&mut self, name: char, waiting: &str) -> String {
+            self.let_go(name);
             let left = BTreeSet::from([self.thread(name)]);
             let taken = BatchTaken { left, ..BatchTaken::default() };
             self.take(taken, waiting)
@@ -434,6 +454,7 @@ mod tests {
         let mut trace = Trace::new();
         assert_eq!(trace.takes(Some("t1"), Some("t2"), ""), "carries out t2");
         let mut taken = trace.taken(Some("a1"), &[], Some("a2"));
+        trace.let_go('t');
         taken.left.insert(trace.thread('t'));
         assert_eq!(trace.take(taken, ""), "carries out a2");
         assert_eq!(trace.next(""), "answers a1", "nothing of t");

@@ -280,23 +280,6 @@ impl AgentBody {
         stale
     }
 
-    /// Renews its parts of the `stale` threads in `state` (issue 659), what was under way there
-    /// given up before, as taking in the leave or the join it missed would have: a thread it was
-    /// let go from it leaves (`AgentChannelState::leave_thread`); in another membership its part
-    /// keeps its branch and belongs to the new one (`AgentChannelState::join_thread`).
-    pub(super) fn renew(
-        &self,
-        state: &mut AgentChannelState,
-        stale: &[(ThreadId, Option<Position>)],
-    ) {
-        for (thread, now) in stale.iter().copied() {
-            match now {
-                Some(now) => state.join_thread(thread, None, Some(now)),
-                None => state.leave_thread(thread),
-            }
-        }
-    }
-
     /// Stores its `state` in the channel - whether it sleeps too, its own as a whole (issue 602);
     /// where a turn stands it keeps itself (`TurnState::standing`). A failure is logged: the actor
     /// carries on with the state in memory.

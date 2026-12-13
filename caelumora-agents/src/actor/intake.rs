@@ -165,9 +165,10 @@ impl Intake {
     /// leave - ends the batch: taken alone if it comes first, returned, and stopped at otherwise,
     /// so that it is taken in the order it came (`settles`). Its own leave of a thread is returned
     /// with the batch (`Threads::leaves`, issue 602): let go from the thread, it no longer answers
-    /// what it was asked there (`Batch::take`). Where the agent stands in its channel's history is
-    /// written into `state` with what it took in (issue 223), so that every store that follows
-    /// stores both; when that happens is the actor's.
+    /// what it was asked there - in the batch (`Batch::take`), or held from one before
+    /// (`AgentChannelState::leave_thread`, as it takes the leave in). Where the agent stands in its
+    /// channel's history is written into `state` with what it took in (issue 223), so that every
+    /// store that follows stores both; when that happens is the actor's.
     pub(super) async fn take_in(
         &self,
         state: &mut AgentChannelState,
@@ -541,7 +542,7 @@ mod tests {
     use caelumora_api::runtime::ActorRuntime;
     use caelumora_api::transport::EventReceiver;
     use caelumora_domain::actor::{ActorId, EventContext, RequestReason, RetryTarget};
-    use caelumora_domain::agent::testing::requested_operation;
+    use caelumora_domain::agent::testing::{asked_in, requested_operation};
     use caelumora_domain::agent::{Batch, HearsDuringTurn, OthersWords, Taking};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::ThreadId;
@@ -920,7 +921,8 @@ mod tests {
     /// Issue 602: the agent's own leave of a thread keeps its place among what reaches it - during
     /// a turn in another thread it waits after what came before it of the thread, which then goes
     /// on that thread's branch, not the turn's -, and taken in with a request of the thread, it
-    /// drops the request (`Batch::take`): let go from the thread, the agent no longer answers
+    /// drops the request (`Batch::take`) and what it held there
+    /// (`AgentChannelState::leave_thread`): let go from the thread, the agent no longer answers
     /// there.
     #[tokio::test]
     async fn its_leave_of_a_thread_keeps_its_place_and_drops_what_it_was_asked_there() {
@@ -965,34 +967,21 @@ mod tests {
         assert!(!state.threads_held().contains(&there), "the thread left after it");
 
         intake.take_in_said(&mut state, in_there(its_join())).await;
+        // Held there, from a batch a person's request ended (issue 645).
+        let command = Some(requested_operation(in_there(its_join()).context, ActorId::None));
+        let held = BatchTaken { asked: asked_in(there), command, ..BatchTaken::default() };
+        assert!(matches!(state.batch.take(held, &BTreeSet::new()), Taking::Command(_)));
         tx.try_send(in_there(its_leave())).expect("room");
         let asked = in_there(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned });
         let taken = intake.take_in(&mut state, asked, &mut rx, &BTreeSet::new()).await.batch();
         assert!(taken.left.contains(&there), "the thread it left comes with the batch");
-        // Held there before it left, from a batch a command ended.
-        let mut batch = Batch::default();
-        let commanded = ActorEvent::CommandRequested {
-            command: "note".to_string(),
-            args: String::new(),
-            agent: ActorId::None,
-        };
-        let held = BatchTaken {
-            asked: ToAnswer {
-                request: Some(in_there(ActorEvent::ResponseRequested {
-                    reason: RequestReason::Mentioned,
-                })),
-                retries: Vec::new(),
-            },
-            command: Some(in_there(commanded)),
-            left: BTreeSet::new(),
-        };
-        assert!(matches!(batch.take(held, &BTreeSet::new()), Taking::Command(_)), "carried out");
-        let handed = batch.take(taken, &BTreeSet::new());
+        assert!(state.batch.is_empty(), "what it held there let go as it took its leave in");
+        let handed = state.batch.take(taken, &BTreeSet::new());
         assert!(
             matches!(handed, Taking::Whole(asked) if asked.is_empty()),
             "let go from the thread, it answers nothing there"
         );
-        assert!(batch.is_empty(), "nor what it held of it");
+        assert!(state.batch.is_empty(), "nor holds it");
     }
 
     /// A turn begun for `initiator` in a channel classified as the default, in `state`, in

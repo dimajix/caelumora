@@ -2,7 +2,7 @@
 //! each thread - and the changes by which a store records it (`AgentChannelStateChange`).
 
 use super::known::alike;
-use super::{AgentId, AgentThreadState, AttachmentIndex, Branch, BranchReplacement, Known};
+use super::{AgentId, AgentThreadState, AttachmentIndex, Batch, Branch, BranchReplacement, Known};
 use crate::actor::{ActorEvent, ActorId};
 use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId, ThreadOrigin};
@@ -51,6 +51,11 @@ pub struct AgentChannelState {
     /// (`TurnState::standing`).
     #[serde(default, skip_serializing_if = "Not::not")]
     pub asleep: bool,
+    /// What it was asked and is yet to answer (`Batch`, issues 269, 645): held where a person's
+    /// request ended a batch it took in, past which `heard` stands - stored with it, so that the
+    /// next run answers it.
+    #[serde(default, skip_serializing_if = "Batch::is_empty")]
+    pub batch: Batch,
     /// What the agent's model is given of the conversation: its own
     /// messages in full, internal steps included, and what others said
     /// (issue 50). Of an external agent, what the remote agent was given,
@@ -173,10 +178,30 @@ impl AgentChannelState {
         held.filter(|(thread, now)| now.is_none() || membership(*thread) != *now).collect()
     }
 
-    /// Takes in that it was let go from `thread` (issue 602): its part and its branch there go -
-    /// what it held stays in its store, what its calls there used with it.
+    /// Renews its parts of the `stale` threads (`stale_threads`, issue 659), whose membership
+    /// ended or changed since what it stored there began, as taking in the leave or the join it
+    /// missed would have: a thread it was let go from it leaves (`leave_thread`); in another
+    /// membership its part keeps its branch and belongs to the new one (`join_thread`), and what it
+    /// was asked there before is let go (`Batch::let_go`, issue 645). What was under way there is
+    /// given up before.
+    pub fn renew_memberships(&mut self, stale: &[(ThreadId, Option<Position>)]) {
+        for (thread, now) in stale.iter().copied() {
+            match now {
+                Some(now) => {
+                    self.batch.let_go(thread);
+                    self.join_thread(thread, None, Some(now));
+                }
+                None => self.leave_thread(thread),
+            }
+        }
+    }
+
+    /// Takes in that it was let go from `thread` (issue 602): its part and its branch there go,
+    /// and what it was asked there and is yet to answer (`Batch::let_go`) - what it held stays in
+    /// its store, what its calls there used with it.
     pub fn leave_thread(&mut self, thread: ThreadId) {
         self.threads.remove(&thread);
+        self.batch.let_go(thread);
         self.transcript.start_anew(thread);
     }
 
@@ -213,6 +238,13 @@ impl AgentChannelState {
     /// The turns under way in all its threads.
     pub fn turns(&self) -> impl Iterator<Item = &TurnState> {
         self.threads.values().filter_map(|part| part.turn.as_ref())
+    }
+
+    /// The threads it has a turn under way in.
+    pub fn threads_with_a_turn(&self) -> BTreeSet<ThreadId> {
+        let with_a_turn =
+            |(thread, part): (&ThreadId, &AgentThreadState)| part.turn.is_some().then_some(*thread);
+        self.threads.iter().filter_map(with_a_turn).collect()
     }
 
     /// The thread of the turn the agent goes on with as it resumes (issue 75): the first stored
@@ -903,6 +935,8 @@ pub enum AgentChannelStateChange {
     Threads(BTreeMap<ThreadId, AgentThreadState>),
     /// Whether the agent sleeps in its channel, whole (issue 602).
     Asleep(bool),
+    /// What it was asked and is yet to answer, whole: bounded by its threads (issue 645).
+    Batch(Batch),
     /// What an external agent keeps of the remote side, whole: small, and
     /// bounded by its open tasks.
     Remote(RemoteState),
@@ -923,6 +957,7 @@ impl Journaled for AgentChannelState {
         let mut changes = vec![
             AgentChannelStateChange::Threads(self.threads.clone()),
             AgentChannelStateChange::Asleep(self.asleep),
+            AgentChannelStateChange::Batch(self.batch.clone()),
             AgentChannelStateChange::Remote(self.remote.clone()),
             AgentChannelStateChange::LastMessage(self.last_message),
             AgentChannelStateChange::Heard(self.heard.clone()),
@@ -943,6 +978,7 @@ impl Journaled for AgentChannelState {
         match change {
             AgentChannelStateChange::Threads(threads) => self.threads = threads,
             AgentChannelStateChange::Asleep(asleep) => self.asleep = asleep,
+            AgentChannelStateChange::Batch(batch) => self.batch = batch,
             AgentChannelStateChange::Remote(remote) => self.remote = remote,
             AgentChannelStateChange::LastMessage(message) => self.last_message = message,
             AgentChannelStateChange::Heard(heard) => self.heard = heard,
@@ -978,9 +1014,12 @@ impl State for AgentChannelState {
 
     /// Whether the agent has work under way that goes on by itself once its channel runs again
     /// (issue 388): a turn in one of its threads stored at a step it resumes from
-    /// (`AgentThreadState::has_work_under_way`), or a remote task the remote agent works on.
+    /// (`AgentThreadState::has_work_under_way`), what it was asked and is yet to answer in a thread
+    /// without a turn (`Batch`, issue 645) - in one with a turn, it waits for that turn -, or a
+    /// remote task the remote agent works on.
     fn has_work_under_way(&self) -> bool {
         self.threads.values().any(AgentThreadState::has_work_under_way)
+            || self.batch.is_ready(&self.threads_with_a_turn())
             || self.remote.has_work_under_way()
     }
 }
@@ -989,7 +1028,9 @@ impl State for AgentChannelState {
 mod tests {
     use super::*;
     use crate::actor::{ActorState, EventContext};
+    use crate::agent::testing::{asked_in, requested_operation};
     use crate::agent::AgentId;
+    use crate::agent::{BatchTaken, Taking};
     use crate::approval::Approval;
     use crate::confidentiality::Confidentiality;
     use crate::context::{ContextResolver, KnowledgeSource};
@@ -1134,9 +1175,19 @@ mod tests {
         }
     }
 
+    /// Holds in `state` a request to respond in `thread`, as a person's request of an operation
+    /// that ended its batch leaves it (issue 645).
+    fn hold_asked_in(state: &mut AgentChannelState, thread: ThreadId) {
+        let command = Some(requested_operation(EventContext::default(), ActorId::None));
+        let taken = BatchTaken { asked: asked_in(thread), command, ..BatchTaken::default() };
+        let taking = state.batch.take(taken, &BTreeSet::new());
+        assert!(matches!(taking, Taking::Command(_)), "the request handed out at once");
+    }
+
     /// Issue 602: a thread the agent is taken into begins forked as its branch of the thread it
     /// hangs at stood at its message, or empty without a branch there, and one it holds already is
-    /// not forked again; a thread it is let go from goes, its part and its branch.
+    /// not forked again; a thread it is let go from goes, its part and its branch, and what it was
+    /// asked there and is yet to answer (issue 645).
     #[test]
     fn it_joins_and_leaves_threads() {
         let line = ThreadId::default();
@@ -1144,6 +1195,8 @@ mod tests {
         let mut state = in_thread(left, None);
         state.transcript.push(line, make_message(id(1)));
         state.transcript.push(left, make_message(id(2)));
+        hold_asked_in(&mut state, left);
+        hold_asked_in(&mut state, line);
         let at_the_line = Some(ThreadOrigin { thread: line, message: id(1) });
         state.join_thread(side, at_the_line, None);
         state.join_thread(fresh, None, None);
@@ -1153,6 +1206,11 @@ mod tests {
         assert!(state.thread(left).is_none(), "its part of the thread it left gone");
         assert_eq!(state.transcript.digest(left), None, "and its branch");
         assert_eq!(state.threads_held(), BTreeSet::from([line, side]), "what it holds");
+        let Taking::Whole(asked) = state.batch.take(BatchTaken::default(), &BTreeSet::new()) else {
+            panic!("nothing ended it");
+        };
+        assert_eq!(asked.thread(), Some(line), "what it was asked there gone, not elsewhere");
+        assert!(state.batch.is_empty());
 
         state.transcript.push(side, make_message(id(3)));
         let before = state.transcript.digest(side);
@@ -1161,7 +1219,7 @@ mod tests {
     }
 
     #[test]
-    fn work_under_way_is_a_turn_of_any_thread_or_a_remote_task() {
+    fn work_under_way_is_a_turn_of_any_thread_what_is_yet_to_answer_or_a_remote_task() {
         use crate::external_agent::{OpenTask, OpenTaskState, TaskId};
         assert!(!AgentChannelState::default().has_work_under_way(), "idle");
         let mut state = in_thread(ThreadId::default(), None);
@@ -1170,6 +1228,15 @@ mod tests {
             AgentThreadState { turn: Some(TurnState::default()), ..Default::default() },
         );
         assert!(state.has_work_under_way(), "a turn in another thread goes on");
+
+        // What it was asked and is yet to answer (issue 645), unless it waits for a turn there.
+        let mut asked = AgentChannelState::default();
+        hold_asked_in(&mut asked, ThreadId::default());
+        assert!(asked.has_work_under_way(), "a request to answer");
+        let asking = ToolCallState::pending(make_tool_call("ask"), Approval::default(), None);
+        let waiting = TurnState { kind: in_tools(vec![asking]), ..TurnState::default() };
+        asked.thread_mut(ThreadId::default()).turn = Some(waiting);
+        assert!(!asked.has_work_under_way(), "one that waits with a turn that waits for a person");
 
         let open = |state: OpenTaskState| {
             let mut external = AgentChannelState::default();
@@ -2540,6 +2607,8 @@ mod tests {
         state.last_message = Some(id(2));
         state.heard.took(Position::new(4));
         state.heard.took_ahead(Position::new(7));
+        // Asked before a person's request ended the batch (issue 645): held past where it stands.
+        hold_asked_in(&mut state, ThreadId::default());
 
         let changes = state.changes();
         let parts: Vec<&str> = changes
@@ -2547,13 +2616,14 @@ mod tests {
             .map(|c| match c {
                 AgentChannelStateChange::Threads(_) => "threads",
                 AgentChannelStateChange::Asleep(_) => "asleep",
+                AgentChannelStateChange::Batch(_) => "batch",
                 AgentChannelStateChange::Remote(_) => "remote",
                 AgentChannelStateChange::LastMessage(_) => "last_message",
                 AgentChannelStateChange::Heard(_) => "heard",
                 AgentChannelStateChange::Attachments(_) => "attachments",
             })
             .collect();
-        assert_eq!(parts, ["threads", "asleep", "remote", "last_message", "heard", "attachments"], "the small parts whole, then what was added; the transcript, the prompt parts and the tool sets are the store's to write");
+        assert_eq!(parts, ["threads", "asleep", "batch", "remote", "last_message", "heard", "attachments"], "the small parts whole, then what was added; the transcript, the prompt parts and the tool sets are the store's to write");
         replayed(&state, &mut copy);
         assert!(
             !copy.attachments.is_empty(),
@@ -2570,6 +2640,9 @@ mod tests {
             "where its turn stands in the thread"
         );
         assert!(copy.asleep, "and whether it sleeps, its own as a whole");
+        let held = serde_json::to_value(&copy.batch).unwrap().to_string();
+        assert!(held.contains("ResponseRequested"), "and what it is yet to answer: {held}");
+        assert!(!held.contains("CommandRequested"), "never a command: {held}");
         assert_eq!(
             (copy.last_message, &copy.heard),
             (Some(id(2)), &state.heard),
@@ -2579,7 +2652,7 @@ mod tests {
         state.mark_stored();
         *turn_slot(&mut state) = None;
         state.heard.took(Position::new(5));
-        assert_eq!(state.changes().len(), 5, "between turns a step is the small parts alone");
+        assert_eq!(state.changes().len(), 6, "between turns a step is the small parts alone");
         replayed(&state, &mut copy);
         assert!(copy.turn(ThreadId::default()).is_none());
     }
@@ -2851,12 +2924,12 @@ mod tests {
             unsaid: Some("so far".to_string()),
             work: None,
         });
-        assert_eq!(state.changes().len(), 5, "the small parts; the transcript is the store's");
+        assert_eq!(state.changes().len(), 6, "the small parts; the transcript is the store's");
         replayed(&state, &mut copy);
 
         state.mark_stored();
         state.remote.open_tasks.clear();
-        assert_eq!(state.changes().len(), 5, "the small parts alone");
+        assert_eq!(state.changes().len(), 6, "the small parts alone");
         replayed(&state, &mut copy);
         assert!(copy.remote.open_tasks.is_empty());
     }

@@ -528,7 +528,8 @@ The `StateStore` (in `caelumora-store`) stores the runtime state of channels and
     [Prompt texts and tool sets](#prompt-texts-and-tool-sets)). It keeps no history of its own:
     what it was offered and said is its channel's history, as it saw it (issue 417) - and where it
     stands in it (`heard`, issue 223), written as it takes in and so stored with what it took in:
-    what its inbox opens at when it runs again.
+    what its inbox opens at when it runs again; with it what it took in and is yet to answer
+    (`batch`, issue 645), which its next run answers.
     An external agent keeps instead what it keeps of the remote side: the remote conversation and
     the tasks not yet ended.
 *   **`UserChannelState`**: a user in one channel - up to where they read each of its threads (see
@@ -597,12 +598,12 @@ against an update of the entity.
 *   A small part - an agent's part of each thread, with its turn under way at its step and the
     tokens its calls used there, whether it sleeps, an external agent's open tasks and the
     classifications it was given, where an agent stands in its channel's history and the last
-    message it took in - is
-    recorded whole: it is changed in place and bounded by a turn per thread, one exchange, or the
-    labels in use. What would be summed over a whole chain is kept as such a part instead, so that
-    a chain is never read whole for it. Every part a state stores is among its changes: one left
-    out is stored only with the next snapshot, and a state loaded again stands where that left it
-    (issue 440).
+    message it took in, what it took in and is yet to answer - is
+    recorded whole: it is changed in place and bounded by a turn per thread, one exchange, the
+    labels in use, or a batch per thread. What would be summed over a whole chain is kept as such
+    a part instead, so that a chain is never read whole for it. Every part a state stores is among
+    its changes: one left out is stored only with the next snapshot, and a state loaded again
+    stands where that left it (issue 440).
 
 Replaying is idempotent, and nothing replayed is a change to store again. Every reference between
 parts is a digest or an id, resolved when read and never while replaying, so the order across parts

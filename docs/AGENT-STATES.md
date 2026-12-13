@@ -31,12 +31,12 @@ machine in memory, some stored with the agent's state in its channel, and some d
 | `ended` | machine | `bool` | the run ends with the move that sets it (`Next::Exit`) |
 | `Doing` | machine | `Nothing`, `Turn(thread, TurnAt)` | what the agent works on |
 | `TurnAt` | machine, in `Doing::Turn` | `Preparing`, `Stepping`, `CarryingOut`, `Calling{running, failed, ended}`, `Between` | how far the step of the turn worked on is |
-| `Batch` | machine | what batches asked, each of one branch, in the order it came, or none | what came before a person's call, answered once it may be - the oldest first, each branch once (`Batch`) |
 | `given_up_for` | machine | turn by thread | the turn given up for a retry, until a turn begins there |
 | `started` | machine | step ids | the steps the last move started - for `untold` |
 | `Told` | machine | `ActorState` or none | where the agent last told it stands |
 | `asleep` | stored, `AgentChannelState` | `bool` | the agent sleeps |
 | `heard` | stored, `AgentChannelState` | position | where the agent stands in its channel's history |
+| `batch` | stored, `AgentChannelState` | what batches asked, each of one branch, in the order it came, or none | what came before a person's call, answered once it may be - the oldest first, each branch once (`Batch`) |
 | `TurnKind` | stored, per thread | `Answer{course, ending}` | the turn under way in a thread, if any |
 | `Ending` | stored, in `TurnKind::Answer` | none, `Done{Awake, Asleep}`, `Cancelled`, `Retried` | how the turn ends, once decided |
 | `Course` | stored, in `TurnKind::Answer` | `Loop(Loop)`, `Plan{plan, at, inner}`, `Call{step}` | how the turn works towards its answer, or carries out a person's call |
@@ -134,8 +134,8 @@ takes in what it received with everything behind it, or what the inbox holds alr
 [Signals](#signals). `T3` and `T4` are taken once no step runs and, between turns, no rest of a
 batch is held that may be answered: a model call, an activity or the calls of a tool step are broken
 off first, and the move after the end of the last leaves; a preparing step runs to its end. A rest
-held while a turn is worked on, or one that waits with a person's call, ends with the run unanswered
-(`Batch`).
+held while a turn is worked on, or one that waits with a person's call, is stored with the state
+and answered by the next run (`Batch`); leaving, the agent lets go of it (`T3`).
 
 `advance` decides by priority, the first that applies:
 
@@ -156,9 +156,9 @@ held while a turn is worked on, or one that waits with a person's call, ends wit
 
 | T | Trigger | Change | Tells | Effects |
 |---|---|---|---|---|
-| T1 | `start` | each stale thread (`AgentBody::stale_threads`): turn given up as `Left`, part renewed (`AgentBody::renew`); `Doing` is the turn that goes on by itself, if awake (`Doing::resuming`) | `TurnGivenUp`, withdrawals of the stale turns; `InquiryPut` again for every turn not decided; `StateChanged` where it starts, unless the end of the turn it goes on with is decided | store if stale; `Advance`. Before: `prepare_resume` has answered calls `Running` as interrupted, `Ready` as not executed |
+| T1 | `start` | each stale thread (`AgentBody::stale_threads`): turn given up as `Left`, part renewed and what was asked there let go (`AgentChannelState::renew_memberships`); `Doing` is the turn that goes on by itself, if awake (`Doing::resuming`) | `TurnGivenUp`, withdrawals of the stale turns; `InquiryPut` again for every turn not decided; `StateChanged` where it starts, unless the end of the turn it goes on with is decided | store if stale; `Advance`. Before: `prepare_resume` has answered calls `Running` as interrupted, `Ready` as not executed |
 | T2 | `advance` between turns, a rest held that may be answered | none | none | `TakeIn` |
-| T3 | `advance`, `Life::Leaving` | every turn given up as `Left`; `asleep = false`; `ended` | `TurnGivenUp`, withdrawals, per turn | store; `Exit` |
+| T3 | `advance`, `Life::Leaving` | every turn given up as `Left`; `asleep = false`; nothing held in `batch`; `ended` | `TurnGivenUp`, withdrawals, per turn | store; `Exit` |
 | T4 | `advance`, `Life::Stopping` | `ended`; every turn stays where it stands | none | store; `Exit` |
 | T5 | `advance`, nothing worked on | `Doing::Turn(Between)` for a waiting turn whose end a cancel or retry decided, asleep or not; else one that goes on by itself - awake, any; asleep, a person's call (`goes_on_in`) | `StateChanged`, unless the turn's end is decided | store; `Advance` |
 | T6 | `advance`, nothing worked on, none to take up | none | `StateChanged` if changed | `Wait{until: None}` |

@@ -946,3 +946,26 @@ sends a command today, so nothing differs yet.
   one that does not exist. PERMISSION-CHECKS files `find` with the filters, which leave out what
   may not be seen. Behaviour change: `/help` with a topic it does not know names the topic. No
   stored data breaks.
+- **2026-12-13** — What the batches an agent took in asked before a person's request ended them is
+  no longer lost when its run ends (questions 21 and 27 of `work/2026-12-13-645-questions.md`):
+  where the agent stands in its channel's history (`heard`) was stored past it, while the `Batch`
+  lived in the machine alone. First, without behaviour change, the `Batch` - with `ToAnswer`,
+  `BatchTaken` and `Taking`, and the traces that test it - moved to `caelumora-domain`
+  (`agent::batch`), since the state that keeps it is the domain's. Then it became part of
+  `AgentChannelState` (`batch`), journaled whole (`AgentChannelStateChange::Batch`), so that every
+  put stores it with `heard`; both machines work on the state's. What was held in a thread the
+  agent is let go from is let go by the state as it takes the leave in (`leave_thread`,
+  `Batch::let_go`), no longer by `Batch::take`, which only leaves out what the batch of the leave
+  asked there; as the next run starts for a thread it was let go from, or taken into again, while
+  it did not run (`AgentChannelState::renew_memberships`, which took `AgentBody::renew`'s place);
+  and as it leaves its channel. What is held in a thread without a turn counts as work under way,
+  so that a restart resumes it; what waits with a turn does not. `AgentChannelState` names the
+  threads it has a turn in (`threads_with_a_turn`), which `Doing::waiting` reads as well; the
+  external agent's machine asks `is_ready` as the agent's does. Traces in the machine's tests:
+  stopped while a person's call is made, the next run built from the stored state answers what
+  came before it once, nothing new reaching it; what waits with a turn waits on across a stop; let
+  go meanwhile, it goes as the run starts; leaving, nothing is stored held. Behaviour changes: a
+  stop no longer loses what was held; what was held in a thread let go from, or renewed, while the
+  agent did not run, and what it held as it leaves its channel, are let go. Stored data: none
+  breaks - a state without `batch` reads as holding nothing, and one holding nothing is written
+  without it.
