@@ -16,7 +16,7 @@
 
 use super::super::agent_control::{AgentControl, Life, Published, Signal};
 use super::super::body::{AgentBody, Told};
-use super::super::intake::{Batch, TakenIn, Taking, ToAnswer};
+use super::super::intake::TakenIn;
 use super::super::shell::{self, Input, Machine, Moving, Next, Storing};
 use super::exchange::{answered, record, Answer, Asked, Asking, Ending, Exchange, Step, Taken};
 use super::open_tasks::OpenTasks;
@@ -27,7 +27,7 @@ use caelumora_api::actor::Answering;
 use caelumora_api::logging::agent_span;
 use caelumora_api::runtime::WorkRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorState, Envelope};
-use caelumora_domain::agent::{AgentChannelState, RetryRefused};
+use caelumora_domain::agent::{AgentChannelState, Batch, RetryRefused, Taking, ToAnswer};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
@@ -826,7 +826,7 @@ impl Machine for ExternalMachine<'_> {
         if !matches!(self.doing, Doing::Nothing) {
             return self.moved(Next::Await);
         }
-        if self.batch.is_held() {
+        if !self.batch.is_empty() {
             return self.moved(Next::TakeIn);
         }
         for (task, brought) in self.open.take_held() {
@@ -1021,9 +1021,9 @@ fn published(doing: &Doing, state: &AgentChannelState, thread: ThreadId) -> Publ
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actor::intake::BatchTaken;
     use anyhow::anyhow;
     use caelumora_domain::actor::RequestReason;
+    use caelumora_domain::agent::BatchTaken;
     use caelumora_domain::external_agent::OpenTaskState;
 
     /// Begins the task `id` in `thread` of `state`, working as a turn of its own; its turn.

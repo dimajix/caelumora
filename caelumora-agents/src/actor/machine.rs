@@ -24,7 +24,7 @@
 use super::agent_control::{AgentControl, Life, Published, Signal};
 use super::body::{retry_target, AgentBody, Told};
 use super::doing::{Brought, CallEnd, Doing};
-use super::intake::{Batch, TakenIn, Taking, ToAnswer};
+use super::intake::TakenIn;
 use super::shell::{self, Input, Machine, Moving, Next, Storing};
 use crate::activity::{ActivityFailed, ActivityProvider};
 use crate::error::failure_message;
@@ -38,7 +38,7 @@ use caelumora_api::actor::Answering;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::logging::{agent_span, envelope_span};
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, RetryTarget};
-use caelumora_domain::agent::{AgentChannelState, RetryRefused};
+use caelumora_domain::agent::{AgentChannelState, Batch, RetryRefused, Taking, ToAnswer};
 use caelumora_domain::approval::{ApprovalStatus, ApprovalVerdict};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
@@ -1393,10 +1393,10 @@ impl Machine for AgentMachine<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actor::intake::BatchTaken;
     use anyhow::anyhow;
     use caelumora_domain::actor::{EventContext, RequestReason};
     use caelumora_domain::agent::AgentChannelState;
+    use caelumora_domain::agent::BatchTaken;
     use caelumora_domain::approval::Approval;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::course::testing::{in_tools, proposing};

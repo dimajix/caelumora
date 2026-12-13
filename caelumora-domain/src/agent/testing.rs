@@ -1,9 +1,10 @@
-//! Personalities and states of an agent to write beside, and what the tests read of an agent's
-//! state past its API, for the tests of this crate and of others; agents stored with a
-//! personality of their own are `caelumora_store::testing::stored_agent`.
+//! Personalities and states of an agent to write beside, what ends a batch it takes in
+//! (`requested_operation`), and what the tests read of an agent's state past its API, for the
+//! tests of this crate and of others; agents stored with a personality of their own are
+//! `caelumora_store::testing::stored_agent`.
 
 use super::{AgentChannelState, AgentId, AgentThreadState, Personality, PersonalityId};
-use crate::actor::{ActorId, EventContext};
+use crate::actor::{ActorEvent, ActorId, Envelope, EventContext};
 use crate::approval::Approval;
 use crate::channel::{ChannelId, ThreadId};
 use crate::context::ContextRef;
@@ -65,6 +66,14 @@ pub fn waiting_for_approval(
         threads: BTreeMap::from([(ThreadId::line(channel_id), waiting)]),
         ..AgentChannelState::default()
     }
+}
+
+/// A person's request in `context` of the operation `note`, of the agent `agent`: what ends a
+/// batch an agent takes in (issue 645).
+pub fn requested_operation(context: EventContext, agent: ActorId) -> Envelope {
+    let requested =
+        ActorEvent::CommandRequested { command: "note".to_string(), args: String::new(), agent };
+    Envelope::new(context, requested)
 }
 
 /// What the tests read of an agent's state past its own API.

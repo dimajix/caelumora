@@ -9,6 +9,8 @@
 //!   there (`AgentThreadState`, issue 602) -, and the numbers its transcript
 //!   gives attachments (`AttachmentIndex`, issue 282). What it remembers
 //!   across its channels is the memory plugin's (issue 518).
+//! - A `Batch` (`batch`) is what it was asked there and is yet to answer,
+//!   held where a person's request ended what it took in (issues 269, 645).
 //! - A `Branch` (`branch`) is a branch of its transcript as a piece of its work
 //!   reads it, what an activity works on, and a `BranchReplacement` what
 //!   replaces its start when it is compacted (issue 667).
@@ -17,6 +19,7 @@
 //!   541), for a step of a turn that reads no transcript (issue 667).
 
 mod attachments;
+mod batch;
 mod branch;
 mod channel_state;
 mod known;
@@ -26,6 +29,7 @@ pub mod testing;
 mod thread_state;
 
 pub use attachments::AttachmentIndex;
+pub use batch::{Batch, BatchTaken, Taking, ToAnswer};
 pub use branch::{Branch, BranchReplacement};
 pub use channel_state::{AgentChannelState, AgentChannelStateChange, RetryRefused};
 pub use known::Known;
