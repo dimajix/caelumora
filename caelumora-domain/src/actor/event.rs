@@ -573,6 +573,37 @@ impl ActorEvent {
         }
     }
 
+    /// What the person whose call it carries is given of the event apart from everybody (issue
+    /// 645): of a message carrying their call (`Message::invoked_by`) - complete, or among the
+    /// answer of a turn that finished -, the message with their call whole
+    /// (`Message::published_to_invoker`); `None` for anything else, of which they are given what
+    /// everybody is (`published`).
+    pub fn for_invoker(&self) -> Option<ActorEvent> {
+        let theirs = |message: &Message, wrap: fn(Message) -> ActorEvent| {
+            message.published_to_invoker(message.invoked_by()?).map(wrap)
+        };
+        match self {
+            ActorEvent::CompleteMessageGenerated(m) => {
+                theirs(m, ActorEvent::CompleteMessageGenerated)
+            }
+            ActorEvent::IntermediateMessageGenerated(m) => {
+                theirs(m, ActorEvent::IntermediateMessageGenerated)
+            }
+            ActorEvent::TurnFinished { turn_id, messages, deferred } => {
+                let invoker = messages.iter().find_map(Message::invoked_by)?;
+                Some(ActorEvent::TurnFinished {
+                    turn_id: *turn_id,
+                    messages: messages
+                        .iter()
+                        .filter_map(|message| message.published_to_invoker(invoker))
+                        .collect(),
+                    deferred: *deferred,
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// The event as it leaves its sender for the channel (issues 54, 133): the messages it carries
     /// without what only their owner sees (`Message::published`). `None` if it carried a single
     /// message of which nothing is left to show. Asks are left as they are: the approvers see the

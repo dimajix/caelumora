@@ -4,14 +4,13 @@
 use crate::access::check_one_by_one;
 use crate::{
     AccessPolicy, ActionType, Admission, Entitlement, Grantee, Memberships, NoMemberships,
-    SecurityContext, Verb, APPROVE, RECLASSIFY,
+    SecurityContext, Verb, RECLASSIFY,
 };
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::Agent;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::security::{Grant, SecurityAttributes};
-use caelumora_domain::store::{EntityKind, Stored};
+use caelumora_domain::store::EntityKind;
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -89,18 +88,9 @@ impl OwnershipPolicy {
         Self { memberships }
     }
 
-    /// Whether the context answers for the agent with `agent` attributes - runs the commands that
-    /// are its owners' (issue 269): who may approve its calls (`APPROVE`, issue 14), its owner or
-    /// whom its access list lets read it, by their own right, also in someone else's channel.
-    async fn answers_for(&self, agent: &SecurityAttributes, context: &SecurityContext) -> bool {
-        self.admission_for(context, Agent::KIND, Verb::Custom(&APPROVE))
-            .admits(agent, self.memberships.as_ref())
-            .await
-    }
-
     /// Whether the principal, or the caller itself, may read an entity with `attributes`
-    /// (`granting_as_caller`): who may invoke what is not for the owners alone - an agent's
-    /// operation, a command of the session -, as who reads the channel (issues 304, 645).
+    /// (`granting_as_caller`): who may invoke an agent's operation or a command of the session, as
+    /// who reads the channel (issues 304, 645).
     async fn reads_as_caller(
         &self,
         attributes: &SecurityAttributes,
@@ -233,25 +223,16 @@ impl AccessPolicy for OwnershipPolicy {
             }
             // An agent's operation is invoked by whoever takes part in the channel - who reads
             // it -, its principal or the participant who acts itself (issue 645, 642's rule), as
-            // what is read is; unless it is for the agent's owners alone, as approving its calls
-            // is (issue 269).
-            ActionType::InvokeOperation { operation, agent, channel } => {
-                if operation.owners_only {
-                    self.answers_for(agent, context).await
-                } else {
-                    self.reads_as_caller(channel, context).await
-                }
+            // what is read is; whether it needs the agreement of whoever answers for the agent is
+            // its call's question (`CallTool`).
+            ActionType::InvokeOperation { channel, .. } => {
+                self.reads_as_caller(channel, context).await
             }
             // A command of the session alike (issues 304, 645): who reads the channel, as an
-            // agent's operation is invoked, or for the owners alone, whoever may change the
-            // channel.
-            ActionType::ShowCommand { command, channel }
-            | ActionType::ExecuteCommand { command, channel } => {
-                if command.owners_only {
-                    self.owns(channel, context).await
-                } else {
-                    self.reads_as_caller(channel, context).await
-                }
+            // agent's operation is invoked.
+            ActionType::ShowCommand { channel, .. }
+            | ActionType::ExecuteCommand { channel, .. } => {
+                self.reads_as_caller(channel, context).await
             }
             // What someone wrote is its author's: who said it, not whom they acted for. Its
             // classification is the holder's owner's besides, as what is in the holder is.
@@ -354,7 +335,8 @@ mod tests {
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Subject;
     use caelumora_domain::session::{Session, SessionId};
-    use caelumora_domain::store::{EntityKind, Stored};
+    use caelumora_domain::store::EntityKind;
+    use caelumora_domain::store::Stored;
     use caelumora_domain::template::SessionTemplate;
     use caelumora_domain::value::name::ScopedName;
     use caelumora_domain::value::operation_name::OperationName;
@@ -521,46 +503,27 @@ mod tests {
         assert!(allows(alice, approve(&hers)).await, "the agent's owner approves its calls");
         assert!(allows(bob, approve(&hers)).await, "and so do its readers");
         assert!(!allows(carol, approve(&hers)).await, "nobody else");
-        let command = |owners_only| OperationDescription {
-            owners_only,
-            ..OperationDescription::new(OperationName::fixed("x"))
-        };
-        let (for_everyone, owners) = (command(false), command(true));
+        let operation = OperationDescription::new(OperationName::fixed("x"));
         let invoke =
             |operation, agent, channel| ActionType::InvokeOperation { operation, agent, channel };
         assert!(
-            allows(carol, invoke(&for_everyone, &hers, &theirs)).await,
-            "an operation for everyone: whoever takes part in the channel"
+            allows(carol, invoke(&operation, &hers, &theirs)).await,
+            "an agent's operation: whoever takes part in the channel"
         );
         assert!(
-            !allows(bob, invoke(&for_everyone, &hers, &theirs)).await,
+            !allows(bob, invoke(&operation, &hers, &theirs)).await,
             "not the agent's reader outside the channel"
         );
-        assert!(
-            allows(alice, invoke(&owners, &hers, &theirs)).await,
-            "an operation for the owners: the agent's owner"
-        );
-        assert!(allows(bob, invoke(&owners, &hers, &theirs)).await, "and its readers");
-        assert!(!allows(carol, invoke(&owners, &hers, &theirs)).await, "not whose channel it is");
         // A command of the session is decided alike (issue 304), by the
         // channel alone.
         let run = |command, channel| ActionType::ExecuteCommand { command, channel };
         let show = |command, channel| ActionType::ShowCommand { command, channel };
         assert!(
-            allows(carol, run(&for_everyone, &theirs)).await
-                && allows(carol, show(&for_everyone, &theirs)).await,
-            "a command for everyone: whoever reads the channel"
+            allows(carol, run(&operation, &theirs)).await
+                && allows(carol, show(&operation, &theirs)).await,
+            "a command: whoever reads the channel"
         );
-        assert!(!allows(bob, run(&for_everyone, &theirs)).await, "nobody else");
-        assert!(
-            allows(carol, run(&owners, &theirs)).await,
-            "a command for the owners: whose channel it is"
-        );
-        assert!(
-            !allows(alice, run(&owners, &theirs)).await
-                && !allows(alice, show(&owners, &theirs)).await,
-            "not who reads it without owning it"
-        );
+        assert!(!allows(bob, run(&operation, &theirs)).await, "nobody else");
         assert!(!allows(bob, ActionType::update(Session::KIND, &hers)).await);
         assert!(!allows(bob, ActionType::delete(Session::KIND, &hers)).await);
         // A plugin's verb that requires reading - using a skill, issue 22 -

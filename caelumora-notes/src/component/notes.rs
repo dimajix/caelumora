@@ -101,7 +101,7 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
 
 /// What the calls of its tools touch (issue 667): the notes, of either kind - read by the one
 /// tool, written by the others -, named as one, so that a read waits for a note written before it.
-const NOTES: &str = "notes://**";
+pub(super) const NOTES: &str = "notes://**";
 
 /// The tools that write, update, revoke and reclassify the agent's notes of `kind`, named `write`,
 /// `update`, `revoke` and `reclassify`, their texts those of the component kind `component` in

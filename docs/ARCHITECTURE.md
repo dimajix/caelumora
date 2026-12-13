@@ -370,9 +370,9 @@ where - it asks of the kernel (`WorkRuntime::admit_tool_call`, `may_publish`, is
 
 Components are wired by type, much like Spring beans: a component asks for the facets it needs, and
 the container builds whatever provides them. User commands such as `/help` are components as well,
-built once per session; a command that acts on an agent - `/memory` - is a component of its
-personality, which the user's actor sends to the agent and the agent carries out in a turn of its
-own, as it carries out a person's call of one of its operations - `/compact` - in a call turn.
+built once per session; an operation of an agent a person invokes - `/memory`, `/compact` - is a
+component of its personality, which the user's actor asks the agent for and the agent carries out
+as the person's call of it, in a call turn of its own.
 
 Details: [COMPONENTS.md](COMPONENTS.md), [TOOLS.md](TOOLS.md), [APPROVALS.md](APPROVALS.md),
 [COMMANDS.md](COMMANDS.md).

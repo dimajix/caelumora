@@ -746,8 +746,8 @@ mod tests {
     /// item as it is kept, decides as `Recorded::seen_by` does - for every
     /// reader, sender, audience, kind of entry and position, in a
     /// participant's ranges or out of them; a reader of an agent's context
-    /// among them, and a message of nothing but its owner's reasoning
-    /// (issue 630).
+    /// among them, a message of nothing but its owner's reasoning
+    /// (issue 630), and one of nothing but a call a person invoked (issue 645).
     #[test]
     fn what_a_reader_is_given_is_the_same_as_a_filter() {
         use caelumora_domain::actor::EventContext;
@@ -755,9 +755,13 @@ mod tests {
         use caelumora_domain::approval::ApproverId;
         use caelumora_domain::confidentiality::Visibility;
         use caelumora_domain::history::Recipients;
+        use caelumora_domain::operation::Invoker;
+        use caelumora_domain::tool::testing::make_tool_call;
+        use caelumora_domain::tool::{ToolCall, ToolVisibility};
         use std::collections::BTreeSet;
         let alice = ActorId::User(UserId::new());
-        let bob = ActorId::User(UserId::new());
+        let bob_id = UserId::new();
+        let bob = ActorId::User(bob_id);
         let agent_id = AgentId::new();
         let agent = ActorId::Agent(agent_id);
         let approver = ActorId::Approver(ApproverId::new());
@@ -783,6 +787,18 @@ mod tests {
             },
             // Of the whole channel, wherever its context is (issue 557).
             HistoryEntry::Revoked { message: id(1), at: Utc::now() },
+            // A call bob invoked, which nobody but him is given (issue 645).
+            HistoryEntry::Said {
+                message: Message {
+                    content: None,
+                    tool_calls: vec![ToolCall {
+                        visibility: ToolVisibility::HIDDEN,
+                        invoker: Invoker::Person(bob_id),
+                        ..make_tool_call("recall")
+                    }],
+                    ..make_message(id(4))
+                },
+            },
         ];
         let audiences = [
             Recipients::NOBODY,

@@ -9,6 +9,7 @@ use crate::channel::{ChannelId, ThreadId};
 use crate::history::{HistoryEntry, Recipients};
 use crate::inquiry::Answer;
 use crate::session::SessionId;
+use crate::user::UserId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -467,6 +468,23 @@ impl Envelope {
     pub fn for_context_readers(&self) -> Option<Envelope> {
         let event = self.event.for_context_readers()?;
         Some(Envelope { event, ..self.clone() })
+    }
+
+    /// What some readers are given of the envelope apart from everybody, in place of what is
+    /// published: the person whose call it carries their call whole (`ActorEvent::for_invoker`,
+    /// issue 645), else whoever may read its sender's context its reasoning
+    /// (`for_context_readers`); `None` where everybody is given the same. Who they are,
+    /// `invoked_by` tells, else whose context it is.
+    pub fn apart(&self) -> Option<Envelope> {
+        match self.event.for_invoker() {
+            Some(event) => Some(Envelope { event, ..self.clone() }),
+            None => self.for_context_readers(),
+        }
+    }
+
+    /// The person whose call it carries in a message (`Message::invoked_by`, issue 645).
+    pub fn invoked_by(&self) -> Option<UserId> {
+        self.event.messages().iter().find_map(|message| message.invoked_by())
     }
 
     /// Whether it was sent in the authority of `initiator` - of the chain they began

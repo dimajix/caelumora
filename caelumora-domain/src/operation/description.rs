@@ -56,11 +56,6 @@ pub struct OperationDescription {
     /// (`Tool::accesses`): nothing known by default, so that a call conflicts with every other.
     #[serde(default, skip_serializing_if = "Accesses::is_unknown")]
     pub accesses: Accesses,
-    /// Of a command an agent carries out itself (issue 269): whether it is for whoever answers for
-    /// the agent alone - as approving its calls is - rather than for everyone who may write in the
-    /// channel. `false` unless named; meaningless for a command the session runs.
-    #[serde(default)]
-    pub owners_only: bool,
     /// Who may invoke it (`Invokers`): anyone unless named - the model alone, a person alone.
     #[serde(default, skip_serializing_if = "Invokers::is_anyone")]
     pub invokers: Invokers,
@@ -83,7 +78,6 @@ impl OperationDescription {
             classification: None,
             presentation: ToolPresentation::DEFAULT,
             accesses: Accesses::Unknown,
-            owners_only: false,
             invokers: Invokers::Anyone,
         }
     }

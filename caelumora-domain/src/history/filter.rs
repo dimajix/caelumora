@@ -13,6 +13,7 @@ use crate::channel::ThreadId;
 use crate::confidentiality::{Classification, Compartments, Confidentiality, Reading};
 use crate::message::MessageRole;
 use crate::query::{Field, Filter};
+use crate::user::UserId;
 use serde::{Deserialize, Serialize};
 use std::ops::Not;
 
@@ -59,6 +60,8 @@ pub enum HistoryField {
     /// Whether anything of it is for whoever may read its sender's context
     /// (`HistoryEntry::is_published_with_reasoning`, issue 630).
     PublishedWithReasoning,
+    /// The person whose call it carries (`HistoryEntry::invoked_by`, issue 645).
+    InvokedBy,
     /// The thread it happened in (`Recorded::thread`, issue 557); absent for what happened in the
     /// whole channel.
     Thread,
@@ -89,6 +92,7 @@ impl Field for HistoryField {
             HistoryField::Position => &["seq"],
             HistoryField::Published => &["published"],
             HistoryField::PublishedWithReasoning => &["published_with_reasoning"],
+            HistoryField::InvokedBy => &["invoked_by"],
             HistoryField::Thread => &["thread"],
         }
     }
@@ -253,12 +257,18 @@ impl Filter<HistoryField> {
                 // Of an agent whose context the reader may read, what is published with its
                 // reasoning that is the owner's.
                 let of_contexts = contexts.iter().map(|agent| ActorId::Agent(*agent));
+                // Of a call the reader invoked, the message carrying it (issue 645).
+                let invoked = match actor {
+                    ActorId::User(person) => Filter::eq(HistoryField::InvokedBy, *person),
+                    _ => Filter::nothing(),
+                };
                 let shown = Filter::any_of([
                     published,
                     Filter::all_of([
                         Filter::is_in(HistoryField::Origin, of_contexts),
                         Filter::eq(HistoryField::PublishedWithReasoning, true),
                     ]),
+                    invoked,
                 ]);
                 Some(Filter::Or(vec![
                     Filter::eq(HistoryField::Origin, *actor),
@@ -291,15 +301,18 @@ impl Filter<HistoryField> {
 
 /// An item as it is kept to be judged (issue 451): the item as it is recorded, with its position,
 /// whether it is published - to everybody, and to whoever may read its sender's context (issue
-/// 630) - and the thread it happened in (issue 557) - derived as it is made, as the item is from
-/// the chain -, so that a filter of a page names them (`HistoryField`). What a database keeps of an
-/// item, and what a store in memory judges a filter on.
+/// 630) -, the person whose call it carries (issue 645) and the thread it happened in (issue
+/// 557), derived as it is made, as the item is from the chain, so that a filter of a page names
+/// them (`HistoryField`). What a database keeps of an item, and what a store in memory judges a
+/// filter on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeptItem {
     pub seq: Position,
     pub published: bool,
     #[serde(default, skip_serializing_if = "Not::not")]
     pub published_with_reasoning: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invoked_by: Option<UserId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<ThreadId>,
     #[serde(flatten)]
@@ -313,6 +326,7 @@ impl KeptItem {
             seq,
             published: item.entry.is_published(),
             published_with_reasoning: item.entry.is_published_with_reasoning(),
+            invoked_by: item.entry.invoked_by(),
             thread: item.thread(),
             item,
         }

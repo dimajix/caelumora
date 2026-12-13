@@ -91,8 +91,7 @@ pub enum ActionType<'a> {
         command: &'a OperationDescription,
         channel: &'a SecurityAttributes,
     },
-    /// Running the session's command `command` in the channel, alike. Whom
-    /// the command is for is the command's own word (`OperationDescription::owners_only`).
+    /// Running the session's command `command` in the channel, alike.
     ExecuteCommand {
         command: &'a OperationDescription,
         channel: &'a SecurityAttributes,
@@ -100,8 +99,9 @@ pub enum ActionType<'a> {
     /// Invoking the agent's operation `operation` (issues 269, 645) - asking the agent for it at
     /// the channel's door, and seeing that it may be asked for: in `/help`, in completion, in the
     /// participant's snapshot. Asked in the context of who invokes it, carrying the agent's
-    /// attributes and those of the channel it is invoked in. Whom the operation is for is its own
-    /// word (`OperationDescription::owners_only`).
+    /// attributes and those of the channel it is invoked in. Whether one who does not answer for
+    /// the agent needs the agreement of one who does is the call's question (`CallTool`, the
+    /// kernel's `CallPolicy`), not this one's.
     InvokeOperation {
         operation: &'a OperationDescription,
         agent: &'a SecurityAttributes,

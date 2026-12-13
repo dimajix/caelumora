@@ -7,8 +7,10 @@ use crate::confidentiality::{Classification, Visibility};
 use crate::content::ContentRef;
 use crate::digest::Digest;
 use crate::mention::MentionDirectory;
+use crate::operation::Invoker;
 use crate::query::FieldValue;
 use crate::tool::{ToolCall, ToolCallResult};
+use crate::user::UserId;
 use crate::work::TurnId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -230,20 +232,46 @@ impl Message {
     /// (`ToolCallResult::knowledge`, issue 538), which whoever may read what the agent saw reads.
     /// `None` if nothing is left to show.
     pub fn published(&self) -> Option<Message> {
+        self.published_but_to(None)
+    }
+
+    /// The person whose call it carries (issue 645): who invoked a call or result of it
+    /// (`Invoker::Person`) - a person's call turn carries the call of one person -; `None` for a
+    /// message of no person's call.
+    pub fn invoked_by(&self) -> Option<UserId> {
+        let calls = self.tool_calls.iter().map(|call| &call.invoker);
+        let results = self.tool_results.iter().map(|result| &result.invoker);
+        calls.chain(results).find_map(|invoker| match invoker {
+            Invoker::Person(person) => Some(*person),
+            Invoker::Model | Invoker::Agent => None,
+        })
+    }
+
+    /// The message as `invoker` is given it (issue 645): as published (`published`), but the
+    /// calls they invoked, and their results, whole - who asked for a call sees what it did, as
+    /// its owner's model does, though its visibility withholds it from everybody else. `None` if
+    /// nothing is left to show.
+    pub fn published_to_invoker(&self, invoker: UserId) -> Option<Message> {
+        self.published_but_to(Some(invoker))
+    }
+
+    /// `published`, keeping whole what `invoker` invoked, if one is given.
+    fn published_but_to(&self, invoker: Option<UserId>) -> Option<Message> {
+        let theirs = |of: &Invoker| invoker.is_some_and(|person| *of == Invoker::Person(person));
         let mut message = Message { context_transcript: None, context_frame: None, ..self.clone() };
         if !message.reasoning_visibility.is_channel() {
             message.reasoning = None;
         }
-        message.tool_calls.retain(|c| c.visibility.call.is_channel());
+        message.tool_calls.retain(|c| c.visibility.call.is_channel() || theirs(&c.invoker));
         for call in &mut message.tool_calls {
-            if !call.visibility.arguments.is_channel() {
+            if !call.visibility.arguments.is_channel() && !theirs(&call.invoker) {
                 call.withhold_arguments();
             }
         }
-        message.tool_results.retain(|r| r.visibility.call.is_channel());
+        message.tool_results.retain(|r| r.visibility.call.is_channel() || theirs(&r.invoker));
         for result in &mut message.tool_results {
             result.knowledge.clear();
-            if !result.visibility.result.is_channel() {
+            if !result.visibility.result.is_channel() && !theirs(&result.invoker) {
                 result.content.clear();
                 result.answers = None;
                 result.files.clear();
@@ -1055,6 +1083,40 @@ pub(crate) mod tests {
         let named = message.names_only(&Classification::PUBLIC).expect("its call is left");
         assert!(named.tool_results[0].knowledge.is_empty(), "nor given by name");
         assert!(!message.tool_results[0].knowledge.is_empty(), "the message keeps it");
+    }
+
+    /// Issue 645: the person who invoked a call is given it whole - its arguments and its result -
+    /// though its visibility withholds it from everybody else; a call of the model or of another
+    /// person they are given as everybody is.
+    #[test]
+    fn whoever_invoked_a_call_is_given_it_whole() {
+        let (alice, bob) = (UserId::new(), UserId::new());
+        let hers =
+            |id| ToolCall { invoker: Invoker::Person(alice), ..call(id, ToolVisibility::HIDDEN) };
+        let message = Message {
+            content: None,
+            tool_calls: vec![hers("1"), call("2", ToolVisibility::HIDDEN)],
+            tool_results: vec![ToolCallResult {
+                invoker: Invoker::Person(alice),
+                knowledge: vec![KnowledgeRef {
+                    channel: ChannelId::new(),
+                    session: SessionId::new(),
+                    source: KnowledgeSource::History { digest: None, from: None },
+                    classification: None,
+                    private: true,
+                }],
+                ..result("1", ToolVisibility::HIDDEN)
+            }],
+            ..make_message(MessageId::new())
+        };
+        assert_eq!(message.invoked_by(), Some(alice));
+        assert!(message.published().is_none(), "nothing of it for everybody");
+        assert!(message.published_to_invoker(bob).is_none(), "nor for another person");
+        let given = message.published_to_invoker(alice).expect("hers to see");
+        assert_eq!(given.tool_calls, [message.tool_calls[0].clone()], "her call whole, alone");
+        let result = &given.tool_results[0];
+        assert_eq!(result.content, message.tool_results[0].content, "with its result");
+        assert!(result.knowledge.is_empty(), "but not what it read, as for everybody");
     }
 
     #[test]

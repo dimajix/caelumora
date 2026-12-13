@@ -244,12 +244,12 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     `UpdateMessage`, `DeleteMessage`, `ReclassifyMessage`, `ReclassifyNote` in the log.
 *   An agent's operation is invoked (`InvokeOperation`, issue 645) - asked for at the channel's
     door, and offered in lists and completion - by whoever reads the channel: its principal, or the
-    participant who invokes it itself, as what it reads (issue 642); unless it is for the agent's
-    owners alone: then by whoever answers for the agent, as `ApproveAgent` is granted. Who may not
-    invoke one is not offered it either.
+    participant who invokes it itself, as what it reads (issue 642). Whether one who does not
+    answer for the agent needs the agreement of one who does is the call's question, the kernel's
+    policy of calls (below). Who may not invoke one is not offered it either.
 *   A command of the session is decided alike, by the channel it is run in (`ShowCommand`,
     `ExecuteCommand`): by whoever reads the channel - its principal, or the participant who runs
-    it itself -, or for a command for the owners alone by the channel's owner.
+    it itself.
 *   Calling a tool (`CallTool`) is always allowed. It stays an action so that another policy can
     decide it; what decides a call here is the tools offered and the kernel's policy of calls -
     the rules of its places and whether its invoker agreed (see

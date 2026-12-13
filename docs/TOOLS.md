@@ -101,8 +101,7 @@ person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by a
     a person's line by the same description (below, and
     [COMMANDS.md](COMMANDS.md#commands-are-components)).
 *   **How its calls are treated**: whether they need approval, who sees them, how their results are
-    classified and shown, what they read and write - a tool's -, and whether it is for an agent's
-    owners alone - an agent's command's.
+    classified and shown, what they read and write, and who may invoke it (`Invokers`).
 
 What a tool, its parameters and its tool set say to the model are texts of the prompt catalogue
 (issue 57, see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), kept apart from the tool's

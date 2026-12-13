@@ -10,16 +10,14 @@
 
 use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{
-    about_invoking_operations, agent_runtime, calling, register_scripted, work_for,
-};
+use caelumora_agents::testing::{agent_runtime, calling, register_scripted, work_for};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandError;
 use caelumora_api::command::{CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
-use caelumora_domain::actor::{ActorEvent, ActorId};
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Branch;
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::channel::ChannelId;
@@ -29,17 +27,20 @@ use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::event::EntityChange;
+use caelumora_domain::history::HistoryEntry;
+use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::ledger::Change;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{Invoker, OperationDescription, Parameter, Parameters};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::channel::testing::as_command_error;
 use caelumora_kernel::session::{ChannelSpec, SessionLoop};
 use caelumora_kernel::testing::{
-    participant_runtime_in, permissions, quiet, shown, Script, ScriptedAgents, World,
+    approval_put, call_answered, participant_runtime_in, permissions, quiet, shown, Script,
+    ScriptedAgents, World,
 };
 use caelumora_kernel::view::Viewer;
 use caelumora_notes::command::AGENT_NOTES_KIND;
@@ -599,11 +600,13 @@ async fn channel_notes_asks_what_reading_the_channel_asks() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// `/private-notes` (issue 574) shows an agent's private notes to its owner alone, as what it saw:
-/// bob, who may write in the channel, neither sees nor asks for it; alice does, and the agent
-/// answers her alone with what it noted for itself.
+/// `/private-notes` (issues 574, 645) is a person's operation, whose result its invoker alone sees,
+/// as what the agent saw: alice, who answers for her `helper`, has it run unasked and is shown its
+/// private notes; bob, who takes part but does not answer for it, has his put to her, and is shown
+/// them once she approved it - and nothing of hers. Reading the history, each finds their own call
+/// whole, and nothing of the other's.
 #[tokio::test]
-async fn an_agents_private_notes_are_shown_by_command_to_its_owner_alone() {
+async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_alone() {
     let world = World::with(&[&NotesPlugin], &[&AgentsLibrary, &NotesLibrary], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
         Ok(())
@@ -615,46 +618,56 @@ async fn an_agents_private_notes_are_shown_by_command_to_its_owner_alone() {
     let main = Arc::clone(&session.channels()[0]);
     noted(&world, helper, main.id(), NoteKind::Private, &["secret"]).await;
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
-
-    let bob = main.user_actor(world.bob).unwrap();
-    let (refused, asked) = world.asked(bob.execute_command(None, "private-notes @helper")).await;
-    let refused = refused.expect_err("not his");
-    assert!(
-        matches!(
-            as_command_error(&refused),
-            CommandError::Unknown(name) if name == "private-notes"
-        ),
-        "unknown to him: {refused}"
-    );
-    // Asked of every operation of the agent a person may invoke, as its list is offered: this one
-    // never granted to him.
-    let invoking = about_invoking_operations(&asked);
-    assert!(invoking.contains(&"bob: InvokeOperation(alice's) no".to_string()), "{invoking:?}");
-
     let alice = main.user_actor(world.alice).unwrap();
-    let mut hers = alice.watch();
-    // It takes no arguments, which the agent refuses before it begins (`read_arguments`).
-    alice.execute_command(None, "private-notes @helper now").await.expect("hers to ask for");
-    let refused = shown(&mut hers, "CommandFailed").await;
-    assert!(
-        matches!(
-            refused,
-            ActorEvent::CommandFailed { ref reason, turn_id: None, .. }
-                if reason.contains("it takes no arguments")
-        ),
-        "refused, never begun: {refused:?}"
-    );
-    alice.execute_command(None, "private-notes @helper").await.expect("hers, as its owner");
-    let answer = shown(&mut hers, "CommandExecuted").await;
-    assert!(
-        matches!(
-            answer,
-            ActorEvent::CommandExecuted { ref output, ref to, .. }
-                if output.ends_with("In this channel:\n- #1 secret")
-                    && *to == Some(ActorId::User(world.alice))
-        ),
-        "carried out for her alone: {answer:?}"
-    );
+    let bob = main.user_actor(world.bob).unwrap();
+    let (mut hers, mut his) = (alice.watch(), bob.watch());
+    let listed = "In this channel:\n- #1 secret";
+
+    alice.execute_command(None, "private-notes @helper").await.expect("hers");
+    let hers_answered = call_answered(&mut hers).await;
+    assert!(hers_answered.content.contains(listed), "shown to her whole: {hers_answered:?}");
+
+    bob.execute_command(None, "private-notes @helper").await.expect("his to ask for");
+    let approval = approval_put(&mut hers).await;
+    alice
+        .answer(approval, InquiryReply::Approval { approved: true })
+        .await
+        .expect("hers to approve");
+    // Of hers he was given nothing: the first call answered he is shown is his own.
+    let his_answered = call_answered(&mut his).await;
+    assert!(his_answered.content.contains(listed), "shown to him once approved: {his_answered:?}");
+
+    let results = |user| {
+        let (kernel, session, channel) = (&world.kernel, session.id(), main.id());
+        async move {
+            let view = kernel
+                .views(Viewer::new(World::as_user(user)))
+                .channel(session, channel)
+                .await
+                .unwrap();
+            let page = view.history_page(None, 50).await.unwrap();
+            page.entries()
+                .filter_map(|entry| match entry {
+                    HistoryEntry::Said { message } => Some(message.tool_results.clone()),
+                    _ => None,
+                })
+                .flatten()
+                .map(|result| (result.invoker, result.content))
+                .collect::<Vec<_>>()
+        }
+    };
+    for (user, other) in [(world.alice, world.bob), (world.bob, world.alice)] {
+        let seen = results(user).await;
+        assert!(
+            seen.iter()
+                .any(|(by, content)| *by == Invoker::Person(user) && content.contains(listed)),
+            "their own call whole on their page: {seen:?}"
+        );
+        assert!(
+            seen.iter().all(|(by, _)| *by != Invoker::Person(other)),
+            "nothing of the other's: {seen:?}"
+        );
+    }
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

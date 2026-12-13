@@ -643,3 +643,28 @@ sends a command today, so nothing differs yet.
   given for every invoker and names the owner, and that a provider whose offered tools are all
   withheld offers no set rather than an empty one (the first held by a test only). Behaviour
   changes: as above. No stored data breaks.
+- **2026-12-13** — Step 2, commit 5b, second part: `/memory` and `/private-notes` are operations a
+  person invokes (`Invokers::Person`), described once, of the tools of `agent_memory` and
+  `private_notes`; their agent commands are gone, and with them `owners_only`, which nothing set
+  any more. Who invokes a call sees it whole (plan Q4): a person's call and its result reach the
+  person who invoked it - arguments and result -, though its visibility withholds them from
+  everybody else (`Message::published_to_invoker`). Built as reasoning reaches whoever may read an
+  agent's context: the channel gives that person their piece in place of the message as published
+  (`Envelope::apart`), and a read of the history gives them the same by the person a kept item
+  names (`KeptItem::invoked_by`, `HistoryField::InvokedBy`, `Recorded::as_seen_by`), the filter
+  holding to `seen_by` in its test. Both operations are `HIDDEN`: their results reach whoever
+  invoked them alone, nobody else, also not the agent's owner unless they invoked it. Behaviour
+  changes: before, only whoever answers for the agent could use `/memory` and `/private-notes`;
+  now whoever takes part in the channel may ask for them (`InvokeOperation`, as every agent's
+  operation), and the call of one who does not answer for the agent is put to one who does
+  (`CallPolicy`) - their agreement lets the invoker see the agent's memory or private notes, as
+  approving a call lets its result reach the channel. Their answer is a call's result, recorded
+  as the agent's message carrying the call, no longer a `CommandExecuted` to the issuer; a refusal
+  of their arguments is a failed call, no longer a `CommandFailed`. A command of the session is
+  decided by who reads the channel alone (`ShowCommand`, `ExecuteCommand`), as no command of the
+  session was for owners alone. SECURITY, PERMISSION-CHECKS, CONFIDENTIALITY, CHANNELS, STORAGE,
+  COMMANDS, MEMORY, COMPONENTS, TOOLS and ARCHITECTURE say so. Stored data: an item a database
+  kept before carries no invoker, so a person's call recorded on this branch before this commit
+  is given its invoker by a page of such a store as published - nothing of it where it is hidden;
+  nothing fails to load. The web UI's
+  type still names `owners_only`, which no longer comes; it goes with the frontends.

@@ -18,34 +18,33 @@
 //! channel, but the agent's owner sees them, and the prompt part, in the
 //! context panel - the audit view of the one responsible for the agent.
 //!
-//! Its command `/private-notes @agent` (issue 574), for the agent's owners alone (`owners_only`),
-//! shows them what the prompt part shows the model: the private notes the agent recalls here.
+//! Its operation `/private-notes @agent` (issues 574, 645), a person's, shows whoever invokes it
+//! what the prompt part shows the model: the private notes the agent recalls here.
 
-use crate::component::notes::note_tools;
+use crate::component::notes::{note_tools, NOTES};
 use crate::extension::{NotesReader, NotesWriter};
 use crate::note::{AgentNotes, Note, NoteKind, PrivateNotesElsewhere};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::prompt::{
     texts_of, writing_for_the_model, ContextError, PositionParams, Prompt, PromptPosition,
     PromptProvider,
 };
 use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{tool_text, FixedTools, ToolProvider};
+use caelumora_agents::tool::{
+    tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{CommandError, CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::Operation;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::Branch;
-use caelumora_domain::command::CommandOutput;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::digest::Digest;
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{Invokers, OperationDescription};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
+use caelumora_domain::tool::{Access, Accesses, ToolVisibility};
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;
@@ -58,8 +57,8 @@ pub const UPDATE_PRIVATE_NOTE_TOOL_NAME: &str = "update_private_note";
 pub const REVOKE_PRIVATE_NOTE_TOOL_NAME: &str = "revoke_private_note";
 pub const RECLASSIFY_PRIVATE_NOTE_TOOL_NAME: &str = "reclassify_private_note";
 
-/// The command that shows the agent's owners its private notes.
-const PRIVATE_NOTES_COMMAND_NAME: &str = "private-notes";
+/// The operation that shows a person the agent's private notes.
+const PRIVATE_NOTES_OPERATION_NAME: &str = "private-notes";
 
 /// The text of its prompt part in the prompt catalogue.
 const TEXT: &str = "notes.private_notes";
@@ -90,7 +89,8 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
         REVOKE_PRIVATE_NOTE_TOOL_NAME,
         RECLASSIFY_PRIVATE_NOTE_TOOL_NAME,
     ];
-    let tools = note_tools(prompts, PRIVATE_NOTES_KIND, NoteKind::Private, names)?;
+    let mut tools = note_tools(prompts, PRIVATE_NOTES_KIND, NoteKind::Private, names)?;
+    tools.push(Arc::new(PrivateNotesOperation::new()));
     Ok(FixedTools::new(
         tool_text(prompts, NAMESPACE, PRIVATE_NOTES_KIND, "description", ())?,
         tools,
@@ -125,49 +125,43 @@ impl PromptProvider for PrivateNotesComponent {
     }
 }
 
-/// `/private-notes @agent` (issue 574): shows the agent's owners the private notes it recalls in
-/// the channel.
+/// `/private-notes @agent` (issues 574, 645): the private notes the agent recalls where it is
+/// invoked, as its prompt part gives them (`recalled`). A person's, never its model's, which is
+/// given them anyway; seen by whoever invoked it alone (`ToolVisibility::HIDDEN`).
 #[derive(Debug)]
-struct PrivateNotesCommand(OperationDescription);
+struct PrivateNotesOperation(OperationDescription);
 
-impl PrivateNotesCommand {
-    /// The command, as `/help` tells it.
+impl PrivateNotesOperation {
+    /// The operation, as a person is told it.
     fn new() -> Self {
         Self(OperationDescription {
             summary: Some("Shows what the agent noted for itself and recalls here: its private notes of this channel, and of the session's other channels as far as they may be told here.".to_string()),
-            // As what it saw (issue 54): its owners'.
-            owners_only: true,
-            ..OperationDescription::new(OperationName::fixed(PRIVATE_NOTES_COMMAND_NAME))
+            visibility: ToolVisibility::HIDDEN,
+            invokers: Invokers::Person,
+            accesses: Accesses::Declared(vec![Access::read(NOTES)]),
+            ..OperationDescription::new(OperationName::fixed(PRIVATE_NOTES_OPERATION_NAME))
         })
     }
 }
 
-impl Operation for PrivateNotesCommand {
+impl Operation for PrivateNotesOperation {
     fn description(&self) -> &OperationDescription {
         &self.0
     }
 }
 
 #[async_trait]
-impl AgentCommand for PrivateNotesCommand {
-    /// Carries out `/private-notes`: the private notes the agent recalls in the channel, as its
-    /// prompt part gives them (`recalled`), answered to the issuer alone.
-    async fn execute(
-        &self,
-        _args: &Value,
-        turn: &Turn<'_>,
-        _branch: &Branch<'_>,
-    ) -> CommandResult<AgentCommandOutput> {
+impl Tool for PrivateNotesOperation {
+    async fn execute(&self, _: &Invocation<'_>, turn: &Turn<'_>) -> ToolResult<ToolOutput> {
         let Some(reader) = turn.situation().reader::<dyn NotesReader>().await else {
-            warn!("/{} could not reach the private notes", PRIVATE_NOTES_COMMAND_NAME);
-            return Err(CommandError::Failed {
-                command: PRIVATE_NOTES_COMMAND_NAME.to_string(),
-                reason: "the private notes could not be read".to_string(),
-            });
+            warn!("/{} could not reach the private notes", PRIVATE_NOTES_OPERATION_NAME);
+            let reason = "the private notes could not be read".to_string();
+            return Err(ToolError::ExecutionFailed(reason));
         };
         let own = reader.own(NoteKind::Private).current();
         let elsewhere = reader.own_private_elsewhere().await;
-        Ok(CommandOutput::private(listed(turn.agent_name(), &own, &elsewhere)).into())
+        let listed = listed(turn.agent_name(), &own, &elsewhere);
+        Ok(ToolOutput::of_turn(Value::String(listed), turn))
     }
 }
 
@@ -250,8 +244,7 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
                 .reads::<dyn NotesReader>()
                 .writes::<dyn NotesWriter>()
                 .provides::<dyn ToolProvider>()
-                .provides::<dyn PromptProvider>()
-                .provides::<dyn CommandProvider<dyn AgentCommand>>(),
+                .provides::<dyn PromptProvider>(),
         ),
         |descriptor, context| async move {
             let texts = texts_of(&context).await?;
@@ -262,9 +255,6 @@ pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), Regis
             facets.insert::<dyn PromptProvider>(Arc::new(PrivateNotesComponent::new(
                 position, texts,
             )));
-            let private_notes: Vec<Arc<dyn AgentCommand>> =
-                vec![Arc::new(PrivateNotesCommand::new())];
-            facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(private_notes));
             Ok(facets)
         },
     )
@@ -342,15 +332,21 @@ mod tests {
         );
     }
 
+    /// Every tool its model is offered shows the private note it acted on to the owner alone;
+    /// `/private-notes`, a person's, is hidden too, seen by whoever invoked it (issue 645).
     #[test]
     fn every_private_note_acted_on_is_shown_as_a_note_to_the_owner_alone() {
         let tools = tools(&prompts_with(NAMESPACE, PROMPTS)).unwrap().tools();
+        let (persons, models): (Vec<_>, Vec<_>) =
+            tools.iter().map(|t| t.description()).partition(|t| t.invokers == Invokers::Person);
         assert!(
-            tools
+            models
                 .iter()
-                .map(|t| t.description())
                 .all(|t| (t.presentation, t.visibility)
                     == (NOTE_PRESENTATION, ToolVisibility::HIDDEN))
         );
+        let named: Vec<String> = persons.iter().map(|t| t.tool_name()).collect();
+        assert_eq!(named, ["private-notes"]);
+        assert_eq!(persons[0].visibility, ToolVisibility::HIDDEN);
     }
 }

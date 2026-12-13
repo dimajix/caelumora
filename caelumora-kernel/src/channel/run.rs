@@ -598,7 +598,7 @@ impl ChannelLoop {
         }
         let decided = thread.route(&admitted).await;
         let event = admitted.into_envelope();
-        let piece = event.for_context_readers();
+        let piece = event.apart();
         let audience = match (&decided, &piece) {
             (Some((_, routing)), _) => routing.audience.clone(),
             (None, Some(_)) => Routing::default().audience,
@@ -788,11 +788,12 @@ impl ChannelLoop {
     /// Delivers `event`, recorded at `position`, as `decided`: the event as published and its
     /// routing - the moderator's of what an actor sent, the rule's of what the channel says itself
     /// (`deliver_announcement`) -, `None` where nothing of it is published (`route_event_impl`).
-    /// Everybody is given the event as published, but whoever may read its sender's context, who
-    /// is given `piece`, a message with its reasoning that is the owner's
-    /// (`Envelope::for_context_readers`, issues 628, 630) - also where nothing else of it is
-    /// published: then where the rule sends it (`Routing::default`, `Envelope::recipients`), no
-    /// moderator asked, which decides on what everybody may see alone.
+    /// Everybody is given the event as published, but those given `piece` in its place
+    /// (`Envelope::apart`): the person whose call it carries, their call whole (issue 645), else
+    /// whoever may read its sender's context, a message with its reasoning that is the owner's
+    /// (issues 628, 630) - also where nothing else of it is published: then where the rule sends
+    /// it (`Routing::default`, `Envelope::recipients`), no moderator asked, which decides on what
+    /// everybody may see alone.
     async fn route_event(
         &self,
         running: &RunningActors,
@@ -818,7 +819,10 @@ impl ChannelLoop {
 
         let readers = match piece {
             Some(piece) => {
-                let readers = self.context_readers_of(&piece).await;
+                let readers = match piece.invoked_by() {
+                    Some(invoker) => HashSet::from([ActorId::User(invoker)]),
+                    None => self.context_readers_of(&piece).await,
+                };
                 Some((piece, readers))
             }
             None => None,
@@ -849,7 +853,8 @@ impl ChannelLoop {
     }
 
     /// Delivers `event`, as published, recorded at `position`, as `routing` decided, and to each
-    /// of the `readers` of its sender's context their piece in its place (`deliveries`).
+    /// of the `readers` given a piece apart (`Envelope::apart`) their piece in its place
+    /// (`deliveries`).
     async fn route_event_impl(
         &self,
         running: &RunningActors,
@@ -944,7 +949,7 @@ impl ChannelLoop {
         let mut delivered = event.clone();
         delivered.context.position = position;
         self.stamp(&mut delivered);
-        // Whoever may read the sender's context is given its piece in place of the event.
+        // Whoever is given a piece apart (`Envelope::apart`) is given it in place of the event.
         let theirs = readers.map(|(piece, readers)| {
             (Envelope { context: delivered.context.clone(), ..piece.clone() }, readers)
         });
@@ -1222,7 +1227,7 @@ mod tests {
         let admitted = channel.admitted_unchecked(event, has_turns).await;
         let decided = thread.route(&admitted).await;
         let event = admitted.into_envelope();
-        let piece = event.for_context_readers();
+        let piece = event.apart();
         channel.route_event(running, event, decided, piece, None).await;
     }
 

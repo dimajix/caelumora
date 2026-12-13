@@ -4746,10 +4746,9 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
 
 // --- Commands an agent carries out itself (issue 269) ------------------------
 
-/// A command whose agent carries it out - `/mark`, for whoever may write in the channel, and
-/// `/seal`, for its owners alone -; it keeps the initiator of every turn it is carried out in, and
-/// reads its session there - so that the policy sees in whose name the kernel lets the turn act
-/// (issue 516).
+/// A command whose agent carries it out - `/mark` -; it keeps the initiator of every turn it is
+/// carried out in, and reads its session there - so that the policy sees in whose name the kernel
+/// lets the turn act (issue 516).
 #[derive(Debug)]
 struct Commanded {
     description: OperationDescription,
@@ -4757,16 +4756,10 @@ struct Commanded {
 }
 
 impl Commanded {
-    /// The commands `/mark` and `/seal`, keeping the initiators in `seen`.
-    fn both(seen: &Arc<Mutex<Vec<ActorId>>>) -> Vec<Arc<dyn AgentCommand>> {
-        let command = |name: &str, owners_only| {
-            let description = OperationDescription {
-                owners_only,
-                ..OperationDescription::new(OperationName::new(name).unwrap())
-            };
-            Arc::new(Commanded { description, seen: Arc::clone(seen) }) as Arc<dyn AgentCommand>
-        };
-        vec![command("mark", false), command("seal", true)]
+    /// The command `/mark`, keeping the initiators in `seen`.
+    fn mark(seen: &Arc<Mutex<Vec<ActorId>>>) -> Vec<Arc<dyn AgentCommand>> {
+        let description = OperationDescription::new(OperationName::new("mark").unwrap());
+        vec![Arc::new(Commanded { description, seen: Arc::clone(seen) })]
     }
 }
 
@@ -4803,7 +4796,7 @@ async fn with_a_commanded_agent(
             ComponentKind::new("commanded").provides::<dyn CommandProvider<dyn AgentCommand>>(),
             move |_, _| {
                 let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(Commanded::both(
+                facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(Commanded::mark(
                     &seen,
                 )));
                 Ok(facets)
@@ -4908,13 +4901,12 @@ async fn an_agent_a_bystander_may_not_read_is_neither_listed_nor_deleted_by_him(
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// An agent's command (issue 269) is invoked by whoever takes part in the channel - bob -, unless
-/// it is for the agent's owners alone (`InvokeOperation`, issue 645): `/seal` bob may not invoke,
-/// alice, the agent's owner, may. Bob's actor finds whom he names among the agents by what he may
+/// An agent's command (issue 269) is invoked by whoever takes part in the channel - bob -
+/// (`InvokeOperation`, issue 645). Bob's actor finds whom he names among the agents by what he may
 /// invoke, and asks nothing more; the channel asks again, once, as it admits the request - in the
 /// context it builds for him, never the agent (issue 516).
 #[tokio::test]
-async fn a_bystander_asks_an_agent_for_its_command_but_not_for_one_of_its_owners() {
+async fn a_bystander_asks_an_agent_for_its_command() {
     let (world, session, main, _, mut his) = with_a_commanded_agent().await;
     let bob = main.user_actor(world.bob).unwrap();
 
@@ -4931,32 +4923,9 @@ async fn a_bystander_asks_an_agent_for_its_command_but_not_for_one_of_its_owners
     );
     assert_eq!(
         about_invoking_operations(&asked),
-        [
-            "bob: InvokeOperation(alice's) yes",
-            "bob: InvokeOperation(alice's) no",
-            "bob: InvokeOperation(alice's) yes",
-        ],
+        ["bob: InvokeOperation(alice's) yes", "bob: InvokeOperation(alice's) yes"],
         "what he may invoke, then the door asking again as it admits his request"
     );
-
-    let refused = bob.execute_command(None, "seal @helper").await.expect_err("not his");
-    assert!(
-        matches!(
-            refused.downcast_ref::<CommandError>(),
-            Some(CommandError::Unknown(name)) if name == "seal"
-        ),
-        "unknown to him: {refused}"
-    );
-    let mut hers = main.user_actor(world.alice).unwrap().watch();
-    main.user_actor(world.alice)
-        .unwrap()
-        .execute_command(None, "seal @helper")
-        .await
-        .expect("hers, as its owner");
-    assert!(matches!(
-        shown(&mut hers, "CommandExecuted").await,
-        ActorEvent::CommandExecuted { ref output, .. } if output == "seal: done"
-    ));
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

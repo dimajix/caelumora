@@ -180,8 +180,7 @@ runs is the command's business, and there is nothing about running commands to t
 
 Seeing and running a command are separate permissions: `ShowCommand` decides whether it appears in
 `/help` and in completion, `ExecuteCommand` whether it runs. Both carry the command and the
-channel's attributes. The ownership policy grants them whoever reads the channel, and a command for
-the owners alone the channel's owner.
+channel's attributes. The ownership policy grants them whoever reads the channel.
 
 A command the user may not see is answered exactly like an unknown one, so hidden commands cannot be
 found by trying names, by their names and their short forms alike, nor listed in a group. Whatever
@@ -286,16 +285,16 @@ sent.
 
 ## Commands of an agent
 
-Some commands act on an agent rather than on the channel: `/memory` and `/private-notes` show what
-it recalls. An agent's state in a channel has one writer, its actor there, so such a command is not
-run by the session but carried out by the agent itself - an agent run here and an external agent
-alike.
+Some commands act on an agent rather than on the channel. An agent's state in a channel has one
+writer, its actor there, so such a command is not run by the session but carried out by the agent
+itself - an agent run here and an external agent alike.
 
-An operation of the agent's tools a person may invoke (`Invokers`, issue 645) - `/skill` gives it
-a skill, `/compact` compresses its context, `/subagent` has it start a sub-agent - is one of its
-commands as well, by its name and its short forms - but one a line could not tell from another of
-them, or from one of the session, which the channel does not offer. A request for it is carried out
-not as a command, but as the person's call of the operation, in a call turn of its own
+An operation of the agent's tools a person may invoke (`Invokers`, issue 645) - `/skill` gives it a
+skill, `/compact` compresses its context, `/subagent` has it start a sub-agent, `/memory` and
+`/private-notes` show what it recalls, to whoever invoked them alone - is one of its commands as
+well, by its name and its short forms - but one a line could not tell from another of them, or from
+one of the session, which the channel does not offer. A request for it is carried out not as a
+command, but as the person's call of the operation, in a call turn of its own
 ([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)): made with the arguments its parameters read of the
 line, admitted, approved, run, classified and withheld as a model's call is, the person who answers
 for the agent agreeing by invoking it ([APPROVALS.md](APPROVALS.md#the-policy-of-calls)), and
@@ -317,10 +316,10 @@ recorded as the agent's message carrying the call and its result.
 *   **Invoked.** `InvokeOperation` carries the command and the attributes of the agent and of the
     channel, asked in the issuer's context as they are offered the command and again as the
     channel admits the request (issue 645). Under the ownership policy it is granted to whoever
-    takes part in the channel, unless the command is for the agent's owners alone: then to
-    whoever answers for the agent, as approving its calls (see
-    [SECURITY.md](SECURITY.md#the-ownership-policy)). Who may not invoke a command finds it
-    unknown, also at the door.
+    takes part in the channel (see [SECURITY.md](SECURITY.md#the-ownership-policy)); whether a
+    person's call of an operation needs the agreement of whoever answers for the agent is the
+    call's question ([APPROVALS.md](APPROVALS.md#the-policy-of-calls)). Who may not invoke a
+    command finds it unknown, also at the door.
 *   **Sent, then carried out.** The issuer's actor asks the session's commands first, then the
     agents of the channel, each splitting the line by its own commands: an agent is asked if the
     line begins with one of its commands and the word after it names the agent or a group of them.
@@ -347,8 +346,8 @@ recorded as the agent's message carrying the call and its result.
 *   **Answered.** Carried out, the agent answers `CommandExecuted` - to the issuer alone if the
     answer is private, to every user otherwise; not carried out, `CommandFailed` to the issuer
     alone, with why. Nothing withholds its answer as a tool's result is withheld: a command that
-    answers what it read - `/private-notes`, `/memory` - reads through the readers of
-    the agent's work, which give only what may be told in the channel.
+    answers what it read reads through the readers of the agent's work, which give only what may
+    be told in the channel.
 *   **Recorded.** What was carried out - by an agent, with its arguments and on whose word, or by
     the session (`/agent wakeup`) - goes into the channel's history with what it answered, to whom
     it was answered: the issuer alone for a private answer, every user otherwise (issue 417). A
@@ -385,8 +384,8 @@ recorded as the agent's message carrying the call and its result.
 | `/workspace run` | `!` in the terminal | the channel | `shell` | `<command>` | private | Runs a shell command in the session's workspace until it ends, and puts it with its output into the channel as the user's call ([above](#a-command-run-in-the-workspace)). In no default but the terminal's. |
 | `/load skill` | `/skill` | the agent | `skills` | `@agent <name>` | channel-wide | A person's call of `load_skill`: gives the agent a skill, its text into the agent's transcript in the issuer's name ([SKILLS.md](SKILLS.md)). |
 | `/list skills` | `/skills` | the agent | `skills` | `@agent` | channel-wide | A person's call of `list_skills`: lists the skills the agent may load here. |
-| `/private-notes` | - | the agent | `private_notes` | `@agent` | private | For the agent's owners: shows the private notes it recalls here - of this channel, and of the session's other channels as far as they may be told here ([MEMORY.md](MEMORY.md#private-notes)). |
-| `/memory` | - | the agent | `agent_memory` | `@agent` | private | For the agent's owners: shows what it recalls of its memory here, as far as it may be told here ([MEMORY.md](MEMORY.md#agent-memory)). |
+| `/private-notes` | - | the agent | `private_notes` | `@agent` | the invoker alone | A person's call of `private-notes`: shows the private notes it recalls here - of this channel, and of the session's other channels as far as they may be told here ([MEMORY.md](MEMORY.md#private-notes)). |
+| `/memory` | - | the agent | `agent_memory` | `@agent` | the invoker alone | A person's call of `memory`: shows what it recalls of its memory here, as far as it may be told here ([MEMORY.md](MEMORY.md#agent-memory)). |
 | `/compact` | - | the agent | `compaction` | `@agent` | channel-wide | A person's call of the operation `compact`: compacts the agent's context now rather than when it is too full, as the agent does on its own ([AGENT-TURN.md](AGENT-TURN.md#compaction)). |
 | `/start subagent` | `/subagent` | the agent | `subagents` | `@agent <personality> <brief>` | channel-wide | A person's call of `start_subagent`: has the agent start a sub-agent of a personality its component lists on the brief, its thread hung at the call; what the sub-agent answers is given back where it was issued ([TOOLS.md](TOOLS.md#sub-agents)). |
 | `/exit` | `/quit` | the terminal | - | - | - | Ends the program, the session shut down in order. |
