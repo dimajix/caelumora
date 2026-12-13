@@ -174,6 +174,12 @@ pub(super) fn withheld_result(prompts: &PromptTexts, classification: &Classifica
     )
 }
 
+/// The result for a call nobody can approve, its channel having no approver (issue 610): denied
+/// at once, the model told that nobody here can approve it, so that it does not try again.
+pub(super) fn unapprovable_result(prompts: &PromptTexts) -> String {
+    unsuccessful_result(ToolResultStatus::Denied, result_text(prompts, "unapprovable", ()))
+}
+
 /// The result for a call the policy does not permit. Deliberately without the
 /// reason: telling the model why describes the policy to something that may
 /// try to route around it. The reason is in the log.

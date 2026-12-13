@@ -1969,11 +1969,11 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
                 serde_json::json!({ "seconds": 0 }),
             );
         }
-        let work = Arc::clone(&work);
-        async move { work.admit_tool_call(&call(invoker)).await }
+        let (work, sleep) = (Arc::clone(&work), sleep.clone());
+        async move { work.admit_tool_call(&call(invoker), &sleep).await }
     };
 
-    let forged = work.admit_tool_call(&call(Invoker::Person(alice))).await;
+    let forged = work.admit_tool_call(&call(Invoker::Person(alice)), &sleep).await;
     assert_eq!(forged, CallPermit::Forbidden, "no request of hers: not hers");
     main.admit_invocation(
         request,
@@ -1986,7 +1986,7 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
         invoker: Invoker::Person(alice),
         ..ToolCall::new(None, "sleep", serde_json::json!({ "seconds": 5 }))
     };
-    let changed = work.admit_tool_call(&other).await;
+    let changed = work.admit_tool_call(&other, &sleep).await;
     assert_eq!(changed, CallPermit::Forbidden, "not what her line gives: not hers");
     let agreed = admitted(Invoker::Person(alice)).await;
     assert!(
@@ -1997,14 +1997,24 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
         ),
         "hers, as who answers for it: {agreed:?}"
     );
-    let again = work.admit_tool_call(&call(Invoker::Person(alice))).await;
+    let again = work.admit_tool_call(&call(Invoker::Person(alice)), &sleep).await;
     assert_eq!(again, CallPermit::Forbidden, "her request answered once");
     assert_eq!(
         admitted(Invoker::Person(bob)).await,
         CallPermit::Ask { explicit: false },
         "his put to whoever answers for it"
     );
-    assert_eq!(admitted(Invoker::Model).await, CallPermit::Open, "the model's: its tool decides");
+    assert_eq!(
+        admitted(Invoker::Model).await,
+        CallPermit::Unasked,
+        "the model's: its tool decides"
+    );
+    let asking = OperationDescription { requires_approval: true, ..sleep.clone() };
+    assert_eq!(
+        work.admit_tool_call(&call(Invoker::Model), &asking).await,
+        CallPermit::Ask { explicit: false },
+        "the model's, of a tool that requires approval: asked"
+    );
 
     let hers = World::as_user(world.alice);
     let rules = |decision| vec![sleeping(decision, Reach::Everywhere)];
@@ -2024,8 +2034,10 @@ async fn a_persons_invocation_is_their_agreement_where_they_answer_for_the_agent
 /// The policy of calls (issue 645) takes a person's invocation as their agreement only where one
 /// answer decides: where the channel's approver decides by `Majority` or `All`, alice's invocation
 /// does not decide it, though she is the only one who may approve - it is put to the approver,
-/// where she answers as everyone does; in a channel without one it decides it, as under `Any`, and
-/// bob's waits, as a model's call that requires approval does there (issue 610).
+/// where she answers as everyone does; in a channel without one it decides it, as under `Any`. A
+/// call put to a person there - bob's, the model's whose tool requires approval - nobody could
+/// decide: it is refused at once rather than waiting for ever (issue 610), and the model's call of
+/// a tool that asks nobody runs - unless a rule of a place asks for it, when it is refused too.
 #[tokio::test]
 async fn a_persons_invocation_decides_only_where_one_answer_does() {
     use caelumora_api::runtime::CallPermit;
@@ -2059,7 +2071,7 @@ async fn a_persons_invocation_decides_only_where_one_answer_does() {
             sleep.clone(),
             serde_json::json!({ "seconds": 0 }),
         );
-        let theirs = work.admit_tool_call(&call(Invoker::Person(world.alice))).await;
+        let theirs = work.admit_tool_call(&call(Invoker::Person(world.alice)), &sleep).await;
         assert_eq!(
             matches!(theirs, CallPermit::Agreed(_)),
             decides,
@@ -2073,16 +2085,64 @@ async fn a_persons_invocation_decides_only_where_one_answer_does() {
                 sleep.clone(),
                 serde_json::json!({ "seconds": 0 }),
             );
-            let his = work.admit_tool_call(&call(Invoker::Person(world.bob))).await;
-            assert_eq!(
-                his,
-                CallPermit::Ask { explicit: false },
-                "his put to approval, which nobody gives without an approver: it waits, as a \
-                 model's call whose tool requires approval does there (issue 610)"
-            );
+            let his = work.admit_tool_call(&call(Invoker::Person(world.bob)), &sleep).await;
+            assert_eq!(his, CallPermit::Unapprovable, "his nobody could approve: refused");
         }
+        let asking = OperationDescription { requires_approval: true, ..sleep.clone() };
+        let model = work.admit_tool_call(&call(Invoker::Model), &asking).await;
+        let put = match strategy {
+            Some(_) => CallPermit::Ask { explicit: false },
+            None => CallPermit::Unapprovable,
+        };
+        assert_eq!(model, put, "{strategy:?}: the model's, of a tool that requires approval");
+        let unasked = work.admit_tool_call(&call(Invoker::Model), &sleep).await;
+        assert_eq!(unasked, CallPermit::Unasked, "{strategy:?}: of a tool that asks nobody");
+        let hers = World::as_user(world.alice);
+        let asks = vec![sleeping(RuleDecision::Ask, Reach::Everywhere)];
+        session.controller().set_approval_rules(&hers, asks).await.unwrap();
+        let asked = work.admit_tool_call(&call(Invoker::Model), &sleep).await;
+        let put = match strategy {
+            Some(_) => CallPermit::Ask { explicit: true },
+            None => CallPermit::Unapprovable,
+        };
+        assert_eq!(asked, put, "{strategy:?}: of a tool that asks nobody, where a rule asks");
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
     }
+}
+
+/// In a channel without an approver nobody could decide a call put to a person (issue 610): the
+/// model's call of a tool that requires approval is denied at once, without anyone's decision and
+/// telling the model so, and its turn goes on - its model asked again, which here answers nothing
+/// more - instead of waiting for ever.
+#[tokio::test]
+async fn a_call_nobody_could_approve_is_denied_at_once_and_holds_nothing() {
+    use caelumora_domain::tool::ToolResultStatus;
+    use caelumora_kernel::channel::testing::settled;
+    let (world, session, main, helper) = with_a_call_to_approve_deciding_by(None).await;
+    main.user_actor(world.alice)
+        .unwrap()
+        .send_message(None, Some("@helper wait".to_string()), None, Vec::new())
+        .await
+        .expect("sent");
+    let result = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let results = main.history_entries().await.into_iter().filter_map(|entry| {
+                entry.said().and_then(|message| message.tool_results.first().cloned())
+            });
+            if let Some(result) = results.last() {
+                break result;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the call is answered");
+    let (status, decisions) = (result.status, result.decisions.len());
+    assert_eq!((status, decisions), (ToolResultStatus::Denied, 0), "denied, decided by nobody");
+    assert!(result.content.contains("No one here can approve"), "{}", result.content);
+    let agent = main.actor_of(ActorId::Agent(helper)).expect("it takes part");
+    settled(&agent, ActorState::Planning).await;
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
 /// What a person's call asks in their own name - whether they answer for the agent - is asked
@@ -2124,7 +2184,7 @@ async fn a_persons_call_asks_their_own_question_before_the_agents() {
             sleep.clone(),
             serde_json::json!({ "seconds": 0 }),
         );
-        let (admitted, asked) = world.asked(work.admit_tool_call(&his)).await;
+        let (admitted, asked) = world.asked(work.admit_tool_call(&his, &sleep)).await;
         if denied {
             assert!(matches!(admitted, CallPermit::Denied(_)), "{admitted:?}");
         } else {

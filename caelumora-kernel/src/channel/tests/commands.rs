@@ -753,7 +753,7 @@ async fn the_commands_of_the_groups_refuse_what_they_cannot_use() {
 }
 
 /// `/channel create` makes its channel with an approver deciding by `Any`, as the web UI's dialog
-/// does, whose actor runs - without one, a call needing approval waits for ever (issue 610).
+/// does, whose actor runs - without one, nobody could approve a call there (issue 610).
 #[tokio::test]
 async fn a_channel_made_by_command_has_an_approver() {
     use caelumora_domain::approval::ApprovalStrategy;

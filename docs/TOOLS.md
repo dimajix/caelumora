@@ -189,7 +189,8 @@ components. The executor is no component: how a call runs is its tool's business
 runs and what the model is told is never the choice of whoever may write a personality. What of a
 call is the kernel's to decide it asks of the kernel, through the turn's work (issues 516, 644):
 what its policy of calls decides - whether the access policy permits the call (`CallTool`), what
-the rules of its places say and whether a person who invoked it agreed -, once, as the call is
+the rules of its places and its tool's own flag say, whether a person who invoked it agreed, and
+whether anyone could decide it where a person is to -, once, as the call is
 admitted (`WorkRuntime::admit_tool_call`, see
 [The policy of calls](APPROVALS.md#the-policy-of-calls)); whether a rule
 denies it now, again as it runs (`rule_denying`); and what may flow where (`may_publish`). It finds

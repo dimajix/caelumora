@@ -34,7 +34,9 @@ waits, setting it aside, and answers in its other threads meanwhile (issue 602, 
     arguments whole and what its tool says it does (`ToolCall::description`, see
     [TOOLS.md](TOOLS.md)). The moderator routes it to the channel's `ApproverActor` only, which
     passes it on to the users - to everybody, so that all see what the agent waits for; only who
-    may approve is asked. An inquiry nobody taking part may approve is denied at once.
+    may approve is asked. An inquiry nobody taking part may approve is denied at once; a call in a
+    channel without an approver is never put, but refused as it is admitted (see
+    [The policy of calls](#the-policy-of-calls)).
 3.  **Answers.** A user approves or denies through their `UserActor` (`UserActor::answer`, as they
     answer questions), naming the inquiry alone (`InquiryAnswered`, issue 567), in the thread the
     inquiry was put in (issue 602), whose context it is of, which their actor keeps with the inquiry
@@ -154,10 +156,11 @@ with a structure of their own, not for one that is a language, such as a shell c
 
 ### The policy of calls
 
-What the kernel decides of a call an agent's work makes is one policy, of three parts (issue 645,
-`CallPolicy` in the kernel): whether the access policy lets it be called (`CallTool`), what the
-rules of the places decide of it, and whether its invoker agreed - a call refused by the first two
-is refused whoever agreed. Who invoked a call the call says (`ToolCall::invoker`): the agent's
+What the kernel decides of a call an agent's work makes is one policy (issue 645, `CallPolicy` in
+the kernel): whether the access policy lets it be called (`CallTool`), what the rules of the places
+decide of it, whether its invoker agreed, and else whether a person is asked - by a rule, its
+invoker or its tool's own flag - and anyone could decide it; a call refused by the first two is
+refused whoever agreed. Who invoked a call the call says (`ToolCall::invoker`): the agent's
 model, or a person - which the kernel does not take the agent side's word for: a call said to be a
 person's answers the request of theirs the channel's door admitted, of its operation and with the
 arguments the operation's parameters read of their line (`ChannelLoop::take_invocation`), once, or
@@ -174,9 +177,16 @@ their agreement, their own question, before anything is asked of the agent on th
     is put to it as any other person's is, and they answer it there as everyone does.
 *   **Any other person's** invocation is put to whoever answers for the agent, as a call whose tool
     requires approval is - explicitly where a rule of a place asks: otherwise they would have the
-    agent act with its owner's rights, asked of no one. In a channel without an approver it waits,
-    as such a call of the model does there (issue 610).
+    agent act with its owner's rights, asked of no one.
 *   **The model's call** is decided by the rules of the places and its tool's own flag.
+*   **Nobody to ask.** A call that would be put to a person - another person's invocation, a call
+    a rule of a place asks for, the model's call whose tool requires approval - is refused at once
+    in a channel without an approver (`CallPermit::Unapprovable`): nobody could decide it, and its
+    agent's thread would wait for it for ever (issue 610). It ends `denied`, without anyone's
+    decision, and the model is told that nobody here can approve it. A channel's approver is
+    configured as the channel is made (issue 420), so whether it has one never changes while a
+    call waits. The tool's flag is the agent side's word, as it is for a call it puts: telling
+    the kernel that a call needs no approval gains it nothing it could not do by not asking.
 
 ### Rules of a person
 
@@ -271,14 +281,17 @@ it also in someone else's channel. No agent is the system's (issue
 
 Before a call is registered, the `ToolExecutor` decides how it is admitted (`ToolExecutor::admit`):
 answered at once, put to a user, or run as it is. The actor only records what the executor decided.
-What of it is the kernel's - its [policy of calls](#the-policy-of-calls) - the executor asks of the
-kernel (`WorkRuntime::admit_tool_call`, issue 516), and decides the rest itself.
+What of it is the kernel's - its [policy of calls](#the-policy-of-calls), whether a user is asked
+included - the executor asks of the kernel (`WorkRuntime::admit_tool_call`, issue 516), and decides
+the rest itself.
 
 *   **Policy.** A call the `AccessPolicy` does not permit is refused before any approval is
     requested, so users are not asked about calls that would be refused anyway. It is the one place
     the policy is asked about the call.
 *   **Validity.** A call that cannot run - arguments its tool rejects, a tool that does not exist -
     is answered at once instead of being put up for approval.
+*   **Nobody to ask.** A call that would be put to a user in a channel without an approver is
+    denied at once (see [The policy of calls](#the-policy-of-calls)).
 
 ## Questions
 

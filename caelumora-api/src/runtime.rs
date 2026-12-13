@@ -20,6 +20,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::message::{Message, MessageId};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::PromptCatalogue;
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::secret::Secrets;
@@ -36,7 +37,8 @@ use std::sync::Arc;
 
 /// What the kernel's policy of calls decides of a tool call as it is admitted
 /// (`WorkRuntime::admit_tool_call`, issues 516, 645): from whether the access policy lets it be
-/// called, what the rules of the places decide of it, and whether its invoker agreed to it.
+/// called, what the rules of the places and its tool's own flag decide of it, whether its invoker
+/// agreed to it, and whether anyone could decide it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CallPermit {
     /// The policy does not let it be called (`CallTool`).
@@ -48,13 +50,16 @@ pub enum CallPermit {
     /// tool or a rule of a place would ask - it runs without asking anyone, with the record of who
     /// approved it.
     Agreed(ApprovalDecision),
-    /// A person is asked to decide it, whatever its tool says: `explicit` where a rule of a place
-    /// asks (issue 13); otherwise because a person invoked it who does not answer for the agent -
-    /// and would have it act with its owner's rights unasked -, or whose answer alone does not
-    /// decide it (issue 645).
+    /// A person is asked to decide it: `explicit` where a rule of a place asks (issue 13), for a
+    /// decision of their own; otherwise because its tool requires approval, or a person invoked it
+    /// who does not answer for the agent, and would have it act with its owner's rights unasked,
+    /// or one whose answer alone does not decide it (issue 645).
     Ask { explicit: bool },
-    /// Nothing of the kernel stands against it: whether a person is asked is its tool's.
-    Open,
+    /// It would be asked, but nobody could decide it: its channel has no approver (issue 610) - so
+    /// it is denied at once, rather than holding its agent's thread for ever (issue 645).
+    Unapprovable,
+    /// Nothing stands against it, and nobody is asked: it runs.
+    Unasked,
 }
 
 /// What the actor of an agent runs with, on the agent side (issue 516): the one interface its kind
@@ -235,11 +240,14 @@ pub trait WorkRuntime: Send + Sync + Debug {
     /// once either is gone; `Attachment` if it may not or cannot be copied.
     async fn copy_attachment(&self, message: MessageId, id: ContentId) -> ViewResult<ContentRef>;
 
-    /// How `call`, made by the agent in the work, is admitted (issue 516), as the kernel's policy
-    /// of calls decides it (issue 645): whether the access policy lets it be called, what the
-    /// strongest rule of the system, the session and the channel decides of it now (issue 13), and
-    /// whether its invoker (`ToolCall::invoker`) agreed to it by invoking it.
-    async fn admit_tool_call(&self, call: &ToolCall) -> CallPermit;
+    /// How `call`, made by the agent in the work of the operation `declared` - as its tool
+    /// declares it, whose own flag (`requires_approval`) says whether it asks -, is admitted
+    /// (issue 516), as the kernel's policy of calls decides it (issue 645): whether the access
+    /// policy lets it be called, what the strongest rule of the system, the session and the
+    /// channel decides of it now (issue 13), whether its invoker (`ToolCall::invoker`) agreed to it
+    /// by invoking it, and whether anyone could decide it where a person is to.
+    async fn admit_tool_call(&self, call: &ToolCall, declared: &OperationDescription)
+        -> CallPermit;
 
     /// The rule of a place that denies `call` now, if one does (issue 13): asked again as an
     /// admitted call is run, since one may have been set while it waited.

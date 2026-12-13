@@ -46,8 +46,8 @@ impl Operation for CreateCommand {
 impl ChannelCommand for CreateCommand {
     /// Runs `/channel create` with `args`, the name of the new channel: made as a channel that says
     /// nothing else (`ChannelSpec::new`) but its approver, deciding by `Any` as the web UI's dialog
-    /// asks for one - without it, a call needing approval would wait for ever (issue 610) -, with
-    /// the issuer alone in it (`procedure::channel::Create`, which asks `CreateChannel` and
+    /// asks for one - without it, a call needing approval would be denied at once (issue 610) -,
+    /// with the issuer alone in it (`procedure::channel::Create`, which asks `CreateChannel` and
     /// `UpdateSession`). Only the issuer is answered: the session tells everyone of the new
     /// channel.
     async fn execute(

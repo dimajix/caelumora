@@ -1044,3 +1044,25 @@ sends a command today, so nothing differs yet.
   `kill_command` - stays so. APPROVALS says which name a rule has. TOOLS and WEB-UI say it.
   Behaviour change: calls, their results, approvals and questions name the operation in its words.
   No stored data breaks.
+- **2026-12-13** — A call nobody could approve is refused (question 11 of
+  `work/2026-12-13-645-questions.md`, as the maintainer decided). The policy of calls decides
+  whether a call is put to a person at all, its tool's own flag included: `admit_tool_call` takes
+  the operation as the tool declares it (`OperationDescription::requires_approval`), and
+  `CallPermit` answers `Ask` where a person is asked, `Unasked` (was `Open`, which left asking to
+  the tool's flag) where nobody is, and `Unapprovable` where a person would be asked but the
+  channel has no approver - another person's invocation, a call a rule of a place asks for, the
+  model's call whose tool requires approval. The executor answers that at once, `denied`, without
+  anyone's decision, the model told that nobody here can approve it (`results.unapprovable`), so
+  that the agent's thread no longer waits for ever (issue 610). A person who answers for the agent
+  still agrees by invoking there. A channel's approver is configured as it is made (issue 420),
+  so nothing waits that an approver joining later would decide; with an approver, an inquiry
+  nobody may approve is denied by it, as before. Tests: the decision for each invoker with and
+  without an approver, also where a rule of a place asks for a tool that asks nobody (security
+  suite), the executor's answer, and a model's call in a session's
+  channel without an approver, denied at once with its turn going on; the executor's tests and
+  `InASession`'s channel now have an approver, as calls put to a person wait there. APPROVALS,
+  PERMISSION-CHECKS and TOOLS say so. Behaviour change: in a channel without an approver such a
+  call is denied at once instead of waiting. No stored data breaks; a call stored waiting in such
+  a channel before still waits as its turn resumes, since a resumed call is asked again, not
+  admitted again - `/agent cancel` ends it. `WorkRuntime::admit_tool_call` takes the declared
+  operation besides the call, a change of the agent side's interface with the kernel.

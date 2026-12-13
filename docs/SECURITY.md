@@ -252,7 +252,8 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     it itself.
 *   Calling a tool (`CallTool`) is always allowed. It stays an action so that another policy can
     decide it; what decides a call here is the tools offered and the kernel's policy of calls -
-    the rules of its places and whether its invoker agreed (see
+    the rules of its places, its tool's own flag, whether its invoker agreed, and whether anyone
+    could decide it where a person is to (see
     [APPROVALS.md](APPROVALS.md#the-policy-of-calls)).
 *   Using a secret (`UseSecret`) is granted by an entry of its vault's access list alone, not by
     the system's owning the vault (see [Secrets](#secrets)).
@@ -681,8 +682,9 @@ it cannot name, since its key holds a random id.
 What a library states and does on its side is its word, which the kernel trusts and does not
 check: the labels of what it writes below those bounds - its messages, the content it keeps -, the
 classification of the place it stages for (`WorkRuntime::commit_staged`), the bounds it checks on
-its side - a tool's `requires_approval` and `CallVisibility`, the personalities a sub-agent may be
-of -, that it asks the kernel whether a tool call is admitted and keeps to the answer
+its side - a tool's `requires_approval`, which it hands the kernel as the tool declares it, and
+`CallVisibility`, the personalities a sub-agent may be of -, that it asks the kernel whether a tool
+call is admitted and keeps to the answer
 (`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system
 runs if the library runs it -, and an agent's transcript. Who invoked a call (`ToolCall::invoker`)
 is its word, for admitting the call, for the model's and the agent's own calls alone: a call it

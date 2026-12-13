@@ -3,7 +3,7 @@
 
 use super::error::not_kept;
 use super::providers::ToolProviders;
-use super::result::{forbidden_result, unsuccessful_result, withheld_result};
+use super::result::{forbidden_result, unapprovable_result, unsuccessful_result, withheld_result};
 use super::{
     successful_result, Interruption, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
@@ -45,24 +45,25 @@ fn suggested(tool: &dyn Tool, call: &ToolCall) -> Option<ToolMatcher> {
 
 /// What the kernel's policy of calls leaves of a call it admitted (`CallPermit`, issue 645): agreed
 /// to by the person who invoked it, put to a person - explicitly where a rule of a place asks -, or
-/// asked of a person as its tool says.
+/// asked of nobody.
 enum Decided {
     Agreed(ApprovalDecision),
     Asked { explicit: bool },
-    ByItsTool,
+    Unasked,
 }
 
 /// Runs an agent's tool calls with the tools of its components' providers (`ToolProviders`), and
 /// has the kernel decide what is the kernel's (issues 127, 133, 280, 516): only an agent calls
 /// tools, and only what the kernel admits (`WorkRuntime::admit_tool_call`) - the policy
-/// (`CallTool`), asked once before a call is put up for approval (`admit`, which also decides
-/// whether a user is asked), and the rules of the places the agent works in (issue 13), the
-/// system's, its session's and its channel's, as they stand: a rule that denies refuses a call as
-/// the policy does, before anyone is asked and again when it is run (`WorkRuntime::rule_denying`),
-/// and a rule that asks puts the call to a person for a decision of their own, whatever its tool
-/// says. And the result the model is given is made here, the one place: what the tool gave, or what
-/// went wrong and what to do next (issue 15), classified - as the tool classified it, else as the
-/// tool is configured, else as the channel - and withheld if that may not flow into the channel
+/// (`CallTool`), asked once before a call is put up for approval (`admit`), the rules of the
+/// places the agent works in (issue 13), the system's, its session's and its channel's, as they
+/// stand, and whether a user is asked, and could be: a rule that denies refuses a call as the
+/// policy does, before anyone is asked and again when it is run (`WorkRuntime::rule_denying`), and
+/// a rule that asks puts the call to a person for a decision of their own, whatever its tool
+/// says, or has it denied at once where its channel has no approver. And the result the model is
+/// given is made here, the one place: what the tool gave, or what went wrong and what to do next
+/// (issue 15), classified - as the tool classified it, else as the tool is configured, else as
+/// the channel - and withheld if that may not flow into the channel
 /// (`WorkRuntime::may_publish`), before the model sees it. A tool only ever sees permitted calls,
 /// and never decides what the model is told. It is no component: how a call runs is its tool's
 /// business (issue 280), and what is checked is never the choice of whoever may write a
@@ -364,14 +365,15 @@ impl ToolExecutor {
     /// approve it in vain - in the order `execute` would find out: first whether its tool is
     /// offered to its invoker and not gone since (`offered`, issue 645), as one of an unknown tool
     /// where not, before the kernel is asked anything; then what the kernel's policy of calls
-    /// decides of it (`WorkRuntime::admit_tool_call`, issues 516, 645) - the policy (`CallTool`)
-    /// and a rule of a place that denies it (issue 13; `execute` asks the rules again) -, then the
-    /// call itself (issue 118) and the questions it asks (issue 165). Otherwise a user is asked
-    /// (`WaitingApproval`) if the policy asks for it - a rule of a place, explicitly, for a
-    /// decision of their own, or a person who does not answer for the agent invoked it - or if its
-    /// tool, as the turn began with it (issue 137), requires approval; not where a person who
-    /// answers for the agent invoked it, whose invocation is their agreement, kept as who approved
-    /// it. The questions are asked once it is approved, or at once (`WaitingAnswers`), and a call
+    /// decides of it (`WorkRuntime::admit_tool_call`, issues 516, 645) - the policy (`CallTool`),
+    /// a rule of a place that denies it (issue 13; `execute` asks the rules again), and a call
+    /// nobody could decide, its channel having no approver (`denied`, issue 610) -, then the call
+    /// itself (issue 118) and the questions it asks (issue 165). Otherwise a user is asked
+    /// (`WaitingApproval`) where the policy puts it to one - a rule of a place, explicitly, for a
+    /// decision of their own, a person who does not answer for the agent invoked it, or its tool,
+    /// as the turn began with it (issue 137), requires approval; not where a person who answers
+    /// for the agent invoked it, whose invocation is their agreement, kept as who approved it. The
+    /// questions are asked once it is approved, or at once (`WaitingAnswers`), and a call
     /// that asks nothing is `Ready`. A call that comes so far is stamped with what its tool says it
     /// does (`ToolCall::description`, issue 586), which whoever decides on it is shown and its
     /// channel shows with it, and keeps what it reads and writes, as its tool says
@@ -404,7 +406,8 @@ impl ToolExecutor {
         let agent = turn.situation().agent_id();
         // The one question of the call's permission (issue 304, rule 4) is asked as it is admitted,
         // not again when it runs: the kernel's.
-        let permit = turn.work_runtime().admit_tool_call(call).await;
+        let declared = self.declared(call, tool.as_ref(), turn);
+        let permit = turn.work_runtime().admit_tool_call(call, &declared).await;
         let forbidden = || {
             let result = ToolCallResult::of(
                 call,
@@ -426,9 +429,22 @@ impl ToolExecutor {
                 info!(rule = %rule_id, "Tool call '{}' by agent {} denied by a rule", call.function_name, agent);
                 return forbidden();
             }
+            CallPermit::Unapprovable => {
+                info!(
+                    "Tool call '{}' by agent {} denied: nobody in its channel can approve it",
+                    call.function_name, agent
+                );
+                let result = ToolCallResult::of(
+                    call,
+                    ToolResultStatus::Denied,
+                    unapprovable_result(&turn.situation().texts()),
+                    turn.situation().label(),
+                );
+                return ToolCallState::answered(call.clone(), result);
+            }
             CallPermit::Agreed(agreement) => Decided::Agreed(agreement),
             CallPermit::Ask { explicit } => Decided::Asked { explicit },
-            CallPermit::Open => Decided::ByItsTool,
+            CallPermit::Unasked => Decided::Unasked,
         };
         call.description = match tool.describe(&call.arguments) {
             Ok(description) => description,
@@ -457,7 +473,6 @@ impl ToolExecutor {
                 );
             }
         };
-        let requires_approval = || self.declared(call, tool.as_ref(), turn).requires_approval;
         let pending = |explicit, questions| {
             let suggested = suggested(tool.as_ref(), call);
             ToolCallState::pending(call.clone(), Approval { explicit, suggested }, questions)
@@ -469,8 +484,7 @@ impl ToolExecutor {
         let admitted = match decided {
             Decided::Agreed(agreement) => unasked(questions).agreed_to(agreement),
             Decided::Asked { explicit } => pending(explicit, questions),
-            Decided::ByItsTool if requires_approval() => pending(false, questions),
-            Decided::ByItsTool => unasked(questions),
+            Decided::Unasked => unasked(questions),
         };
         admitted.touching(tool.accesses(&call.arguments))
     }
@@ -525,10 +539,10 @@ mod tests {
     use caelumora_api::runtime::ActorRuntime;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
-    use caelumora_domain::approval::{ApprovalRule, RuleDecision};
-    use caelumora_domain::channel::Channel;
+    use caelumora_domain::approval::{ApprovalRule, ApprovalStrategy, Approver, RuleDecision};
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::channel::ThreadId;
+    use caelumora_domain::channel::{Channel, InternalActor};
     use caelumora_domain::confidentiality::{Compartment, Confidentiality};
     use caelumora_domain::config::{AppConfig, ApprovalsConfig};
     use caelumora_domain::content::testing::make_content_ref;
@@ -757,12 +771,20 @@ mod tests {
         guarded(access_policy, true, Places::default()).await
     }
 
-    /// The rules of the places an agent works in (issue 13).
-    #[derive(Default)]
+    /// The places an agent works in: their rules (issue 13), and how its channel's approver
+    /// decides - by `Any` unless said otherwise, none where `None` (issue 610).
     struct Places {
         system: Vec<ApprovalRule>,
         session: Vec<ApprovalRule>,
         channel: Vec<ApprovalRule>,
+        approver: Option<ApprovalStrategy>,
+    }
+
+    impl Default for Places {
+        fn default() -> Self {
+            let (system, session, channel) = (Vec::new(), Vec::new(), Vec::new());
+            Self { system, session, channel, approver: Some(ApprovalStrategy::Any) }
+        }
     }
 
     /// The mock tools - each requiring approval if `requires_approval` -
@@ -826,6 +848,9 @@ mod tests {
             None,
         );
         channel.approval_rules = places.channel;
+        let approver =
+            places.approver.map(|strategy| InternalActor::Approver(Approver::new(strategy)));
+        channel.internal_actors = approver.into_iter().collect();
         let kernel = TestKernel {
             access_policy,
             confidentiality,
@@ -1148,6 +1173,36 @@ mod tests {
         assert!(
             matches!(admitted.status(), ToolCallStatus::Ready { answers: None }),
             "no approval needed: to be run"
+        );
+    }
+
+    /// Issue 645: in a channel without an approver nobody could decide a call put to a person
+    /// (issue 610): one whose tool requires approval is denied at once, the model told that nobody
+    /// here can approve it, rather than waiting for ever; one whose tool asks nobody runs.
+    #[tokio::test]
+    async fn a_call_nobody_could_approve_is_denied_at_once() {
+        let unapproved = Places { approver: None, ..Places::default() };
+        let asking = guarded(Arc::new(AllowAllPolicy::new()), true, unapproved).await;
+        let mut agent_channel_state = asking.agent_turn().await;
+        let turn = asking.turn(&mut agent_channel_state);
+        match asking.executor.admit(&mut call("test_tool"), &turn.view()).await.status() {
+            ToolCallStatus::Finished(result) => {
+                let (status, decisions) = (result.status, result.decisions.len());
+                assert_eq!((status, decisions), (ToolResultStatus::Denied, 0), "by nobody");
+                let told = unapprovable_result(&testing::prompts());
+                assert_eq!(result.content, told, "the model told that nobody here can approve it");
+            }
+            other => panic!("denied at once, not {other:?}"),
+        }
+
+        let unapproved = Places { approver: None, ..Places::default() };
+        let running = guarded(Arc::new(AllowAllPolicy::new()), false, unapproved).await;
+        let mut agent_channel_state = running.agent_turn().await;
+        let turn = running.turn(&mut agent_channel_state);
+        let admitted = running.executor.admit(&mut call("test_tool"), &turn.view()).await;
+        assert!(
+            matches!(admitted.status(), ToolCallStatus::Ready { answers: None }),
+            "no approval needed: to be run, approver or not"
         );
     }
 

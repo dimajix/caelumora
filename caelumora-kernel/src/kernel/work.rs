@@ -16,6 +16,7 @@ use caelumora_domain::approval::ApprovalRuleId;
 use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::question::{QuestionError, Questions};
 use caelumora_domain::secret::Secrets;
 use caelumora_domain::tool::{ToolCall, ToolContent};
@@ -171,8 +172,12 @@ impl WorkRuntime for AgentWork {
         Ok(self.kernel.attachment_manager().copy(context, &channel, &attachment).await?)
     }
 
-    async fn admit_tool_call(&self, call: &ToolCall) -> CallPermit {
-        self.calls.admit(&self.acting(), call).await
+    async fn admit_tool_call(
+        &self,
+        call: &ToolCall,
+        declared: &OperationDescription,
+    ) -> CallPermit {
+        self.calls.admit(&self.acting(), call, declared).await
     }
 
     fn rule_denying(&self, call: &ToolCall) -> Option<ApprovalRuleId> {

@@ -715,7 +715,7 @@ async fn what_an_agent_was_delivered_and_did_not_store_before_a_restart_is_deliv
 }
 
 /// A running session of alice and an agent of `components` that talks to `model`, with a channel
-/// of both, "talk".
+/// of both, "talk", with an approver deciding by `Any`: a call put to a person waits there.
 struct InASession {
     kernel: Arc<Kernel>,
     context: SecurityContext,
@@ -727,6 +727,8 @@ struct InASession {
 
 impl InASession {
     async fn new(model: Arc<dyn TestModel>, components: ComponentConfig) -> Self {
+        use caelumora_domain::template::InternalActorTemplate;
+        use caelumora_kernel::session::ChannelSpec;
         let store = Persistence::in_memory();
         let personality = Personality { components, ..make_personality("plain") };
         let (context, agent, alice) = alice_and_an_agent(&store, "helper", personality).await;
@@ -735,7 +737,9 @@ impl InASession {
         session.participants = vec![Participant::User(alice), Participant::Agent(agent)];
         let session = create(&kernel, &context, session).await.unwrap();
         let founders = vec![ActorId::User(alice), ActorId::Agent(agent)];
-        let channel = session.create_channel(&context, spec("talk", founders)).await.unwrap();
+        let approver = InternalActorTemplate::Approver { strategy: ApprovalStrategy::Any };
+        let talk = ChannelSpec { internal_actors: vec![approver], ..spec("talk", founders) };
+        let channel = session.create_channel(&context, talk).await.unwrap();
         Self { kernel, context, agent, alice, session, channel }
     }
 

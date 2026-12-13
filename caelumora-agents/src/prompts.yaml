@@ -234,6 +234,7 @@ results:
   owners: Only you see this result - the channel does not. Do not quote or reveal it in your answers.
   denied: The user declined this tool call. Do not repeat it; continue without it or ask the user how to proceed.
   timed_out: No one approved this tool call in time; it was not executed. You may ask the user whether to try again.
+  unapprovable: No one here can approve this tool call, so it was not executed. Do not repeat it here; continue without it, or tell the user it needs a channel with an approver.
   declined: >-
     The user declined to answer the questions of this tool call; it was not executed. Read what they
     wrote instead, if anything, and go on without the answers or ask differently.
