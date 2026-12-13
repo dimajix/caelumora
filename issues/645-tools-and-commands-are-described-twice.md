@@ -935,3 +935,14 @@ sends a command today, so nothing differs yet.
   out none to a line no agent here carries out; `request_command` names that refusal among its
   errors; CODING-GUIDELINES gives `agents_named_in` as its example. The tests read the channel's
   id by `id()`, and `channel_of_alice_and` takes the agents. No stored data breaks.
+- **2026-12-13** — A command's own `Unknown` is no longer taken for a hidden command (question 39
+  of `work/2026-12-13-645-questions.md`, a fault on `main` already): `execute_command` sent every
+  `Unknown` from `CommandExecutor::execute` on to the agents, `/help nonsense` ending as "Unknown
+  command /help.". Whether the issuer may see a command is now asked as it is found
+  (`CommandExecutor::find`, `ShowCommand`), a hidden one not found, and `execute` asks only
+  `ExecuteCommand`; what the command answers is its answer. The test of `/help` holds that
+  `/help nonsense` names `nonsense`, and that a hidden command - by its name, its short form, as
+  `/help`'s topic, as a group, given arguments it takes none of - is answered word for word as
+  one that does not exist. PERMISSION-CHECKS files `find` with the filters, which leave out what
+  may not be seen. Behaviour change: `/help` with a topic it does not know names the topic. No
+  stored data breaks.

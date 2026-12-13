@@ -680,17 +680,15 @@ impl UserActor {
         let executor = self.participant_runtime.command_executor();
         let thread = self.in_thread(thread);
         let context = CommandContext { issuer: self, channel: &channel, executor, thread };
-        let Some((command, args)) = executor.find(line) else {
+        let attributes = channel.security_attributes();
+        let Some((command, args)) =
+            executor.find(line, &self.security_context(), &attributes).await
+        else {
             return self.request_command(&channel, thread, line).await;
         };
         let name = &command.description().name;
         debug!("UserActor {} runs /{}", self.id, name);
-        let output = match executor.execute(command, args, &context).await {
-            Err(CommandError::Unknown(_)) => {
-                return self.request_command(&channel, thread, line).await
-            }
-            result => result?,
-        };
+        let output = executor.execute(command, args, &context).await?;
         if output.visibility == CommandVisibility::Channel {
             let event = ActorEvent::CommandExecuted {
                 command: name.to_string(),

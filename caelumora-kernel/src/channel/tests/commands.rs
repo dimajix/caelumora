@@ -51,20 +51,29 @@ async fn help_answers_the_issuer_alone_and_lists_what_they_may_see() {
     let agent = ["agent cancel", "agent create", "agent delete", "agent list", "agent usage"];
     assert_eq!(names, [&agent[..], &["help"], &participant].concat());
 
-    for hidden in ["agent wakeup", "wakeup", "help agent wakeup", "help wakeup"] {
-        let error = actor.execute_command(None, hidden).await.expect_err("hidden");
-        assert!(
-            matches!(as_command_error(&error), CommandError::Unknown(_)),
-            "a hidden command looks unknown, by its name and its short form: /{hidden}: {error}"
-        );
+    // A hidden command is answered as one that does not exist, by its name and its short form.
+    let hidden_and_missing = [
+        ("agent wakeup", "agent wakeupx"),
+        ("wakeup", "wakeupx"),
+        ("help agent wakeup", "help agent wakeupx"),
+        ("help wakeup", "help wakeupx"),
+    ];
+    for (hidden, missing) in hidden_and_missing {
+        let hidden_error = actor.execute_command(None, hidden).await.expect_err(hidden);
+        let missing_error = actor.execute_command(None, missing).await.expect_err(missing);
+        let as_missing = missing_error.to_string().replace("wakeupx", "wakeup");
+        assert!(matches!(as_command_error(&hidden_error), CommandError::Unknown(_)), "{hidden}");
+        assert_eq!(hidden_error.to_string(), as_missing, "/{hidden} as /{missing}");
     }
     // A group is listed by `/help` as far as it may be seen (issue 560).
     let reply = actor.execute_command(None, "help agent").await.expect("/help agent runs");
     let text = reply.output.expect("/help answers here");
     assert!(text.contains("Commands of `/agent`") && text.contains("/agent create"), "{text}");
     assert!(!text.contains("wakeup") && !text.contains("/help"), "{text}");
+    // What `/help` does not know is the topic, not `/help` (issue 645).
     let error = actor.execute_command(None, "help nonsense").await.expect_err("no such group");
-    assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{error}");
+    let unknown = as_command_error(&error);
+    assert!(matches!(unknown, CommandError::Unknown(name) if name == "nonsense"), "{error}");
 
     // A group of which nothing may be seen is unknown as well.
     let hide_agents = Policy(|action| {
@@ -73,14 +82,17 @@ async fn help_answers_the_issuer_alone_and_lists_what_they_may_see() {
             ActionType::ShowCommand { command, .. } if command.name.as_str().starts_with("agent ")
         )
     });
-    let hidden = channel_with(&[&alice], Arc::new(hide_agents)).await;
-    let error = hidden.user_actor(alice.id).unwrap().execute_command(None, "help agent").await;
-    let error = error.expect_err("a hidden group");
-    assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{error}");
     // Given arguments it takes none of, a hidden command is unknown still (issue 574).
-    let error = hidden.user_actor(alice.id).unwrap().execute_command(None, "agent list all").await;
-    let error = error.expect_err("hidden");
-    assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{error}");
+    let hidden = channel_with(&[&alice], Arc::new(hide_agents)).await;
+    let hiding = hidden.user_actor(alice.id).unwrap();
+    for (hidden, missing) in [("help agent", "help agentx"), ("agent list all", "agentx list all")]
+    {
+        let hidden_error = hiding.execute_command(None, hidden).await.expect_err(hidden);
+        let missing_error = hiding.execute_command(None, missing).await.expect_err(missing);
+        let as_missing = missing_error.to_string().replace("agentx", "agent");
+        assert!(matches!(as_command_error(&hidden_error), CommandError::Unknown(_)), "{hidden}");
+        assert_eq!(hidden_error.to_string(), as_missing, "/{hidden} as /{missing}");
+    }
 
     let quiet = time::timeout(Duration::from_millis(200), events.recv()).await;
     assert!(quiet.is_err(), "a private answer is not sent into the channel: {quiet:?}");

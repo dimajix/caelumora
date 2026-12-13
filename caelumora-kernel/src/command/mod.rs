@@ -283,9 +283,18 @@ impl CommandExecutor {
     }
 
     /// The command `line` begins with - by its name or an alias - and the rest of the line, its
-    /// arguments (`CommandSet::find`), whoever may see it: running it asks that.
-    pub(crate) fn find<'a>(&self, line: &'a str) -> Option<(&dyn ChannelCommand, &'a str)> {
-        self.commands.find(line).map(|(command, args)| (command.as_ref(), args))
+    /// arguments (`CommandSet::find`), if `issuer` may see it in the channel with `channel`
+    /// attributes (`ShowCommand`): one they may not see is unknown to them, and the line is
+    /// answered as one no command begins.
+    pub(crate) async fn find<'a>(
+        &self,
+        line: &'a str,
+        issuer: &SecurityContext,
+        channel: &SecurityAttributes,
+    ) -> Option<(&dyn ChannelCommand, &'a str)> {
+        let (command, args) = self.commands.find(line)?;
+        let show = ActionType::ShowCommand { command: command.description(), channel };
+        self.access_policy.check(issuer, show).await.then_some((command.as_ref(), args))
     }
 
     /// Whether `line` is the session's as `issuer` sees it in the channel with `channel`
@@ -305,10 +314,9 @@ impl CommandExecutor {
         })
     }
 
-    /// Runs `command`, found by `find`, with the arguments `line`, the rest of its line, gives it,
-    /// for `context.issuer`: `Unknown` if the issuer may not see it, since one they may not see is
-    /// unknown to them, not refused; `Forbidden` if they may see but not run it; `InvalidArguments`
-    /// if its parameters read no arguments of `line` (`read_arguments`).
+    /// Runs `command`, found by `find` for `context.issuer`, with the arguments `line`, the rest of
+    /// its line, gives it: `Forbidden` if the issuer may see but not run it; `InvalidArguments` if
+    /// its parameters read no arguments of `line` (`read_arguments`).
     ///
     /// # Errors
     /// As above; otherwise whatever the command reports.
@@ -319,16 +327,16 @@ impl CommandExecutor {
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let description = command.description();
-        let name = || description.name.to_string();
         let issuer = context.issuer.security_context();
         let channel = context.channel.security_attributes();
-        let show = ActionType::ShowCommand { command: description, channel: &channel };
-        self.access_policy.require(&issuer, show, |_| CommandError::Unknown(name())).await?;
         self.access_policy
             .require(
                 &issuer,
                 ActionType::ExecuteCommand { command: description, channel: &channel },
-                |refused| CommandError::Forbidden { command: name(), refused },
+                |refused| CommandError::Forbidden {
+                    command: description.name.to_string(),
+                    refused,
+                },
             )
             .await?;
         let args = read_arguments(description, line)?;
