@@ -353,9 +353,8 @@ impl ChannelLoop {
         )
     }
 
-    /// The agents of the channel that carry out commands themselves (issue
-    /// 269), each with the commands `issuer` may invoke of it (`InvokeOperation`, issue 645), by
-    /// handle; an agent with none is left out.
+    /// The agents of the channel, each with the operations `issuer` may invoke of it by a line
+    /// (`InvokeOperation`, issues 269, 645), by handle; an agent with none is left out.
     pub(crate) async fn agent_commands(
         &self,
         issuer: &SecurityContext,
@@ -372,7 +371,7 @@ impl ChannelLoop {
         found
     }
 
-    /// The commands the agent `agent` carries out itself that `issuer` may invoke in this channel
+    /// The operations of the agent `agent` that `issuer` may invoke by a line in this channel
     /// (`InvokeOperation`, issues 516, 645), by name: asked with the agent's attributes and the
     /// channel's, as a command is admitted at the door (`admit_command`). None if `agent` is no
     /// agent taking part.
@@ -399,10 +398,10 @@ impl ChannelLoop {
         visible
     }
 
-    /// The commands the agent `agent` carries out in this channel, and its attributes, by which
-    /// who may invoke them is decided (`InvokeOperation`); `None`
-    /// if it is no agent taking part, or no longer exists. One a line could not tell from a command
-    /// of the session is left out (issues 37, 645): the session's would hide it.
+    /// The operations of the agent `agent` a person may invoke by a line in this channel, and its
+    /// attributes, by which who may invoke them is decided (`InvokeOperation`); `None` if it is no
+    /// agent taking part, or no longer exists. One a line could not tell from a command of the
+    /// session is left out (issues 37, 645): the session's would hide it.
     pub(super) async fn commands_held(
         &self,
         agent: ActorId,

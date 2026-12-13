@@ -528,8 +528,9 @@ impl ToAnswer {
 }
 
 /// What the batches taken in asked that is yet to be answered (issues 269, 645): what came before
-/// a command or a person's call, each of one branch (`ToAnswer`), held in the order it came, for
-/// every agent's machine. What it hands out keeps these rules:
+/// a person's request of an operation - a command, which their call carries out -, each of one
+/// branch (`ToAnswer`), held in the order it came, for every agent's machine. What it hands out
+/// keeps these rules:
 /// - A command is handed out at once, as the batch it ended is taken in, so that it is carried out
 ///   where it came (issue 269); what is held is what was asked, never a command.
 /// - The oldest held that may be answered now is answered first, and with it everything else held

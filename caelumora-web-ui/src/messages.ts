@@ -1,6 +1,6 @@
 // Helpers for showing messages, shared by the chat and the context panel.
 
-import type {ActorId, Envelope, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, ToolPresentation, ToolResult, ToolVisibility} from './types';
+import type {ActorId, ChannelParticipant, Envelope, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, ToolPresentation, ToolResult, ToolVisibility} from './types';
 import {classificationLabel} from './confidentiality';
 import {actorKey, isSystem, sameActor} from './actor';
 import {handleOf} from './mention';
@@ -9,6 +9,19 @@ import type {Said} from './globalEvents';
 /** Whether `message` was said by `me` (issue 407); one without a sender is no one's own. */
 export function isOwn(message: Message, me: ActorId): boolean {
   return message.sender_id !== undefined && sameActor(message.sender_id, me);
+}
+
+/**
+ * The name of the person on whose word `call`, said in `message`, was made (issue 645), as they
+ * take part among `participants` - none for the model's own call, for a person's call of their own,
+ * which says nothing besides its sender, and for one who no longer takes part.
+ */
+export function onWordOf(call: ToolCall, message: Message, participants: ChannelParticipant[]): string | undefined {
+  const invoker = call.invoker;
+  if (typeof invoker !== 'object') return undefined;
+  const person: ActorId = {User: invoker.person};
+  if (message.sender_id !== undefined && sameActor(message.sender_id, person)) return undefined;
+  return participants.find(p => sameActor(p.id, person))?.name;
 }
 
 /**
@@ -312,10 +325,10 @@ export function channelCommandNotice(command: string, output: string, senderName
 }
 
 /**
- * The notice that an agent, called `agentName`, did not carry out
- * `command` for `reason` (issue 269) - for its issuer alone -, in the place
- * of its start if it began in the turn `turnId`, at the position `position`
- * otherwise.
+ * The notice that an agent, called `agentName`, did not carry out `command` for `reason` (issue
+ * 269) - for its issuer alone -, a record of old read back from the history (issue 645): named
+ * for the turn `turnId` it failed in, so that it is shown once, at the position `position` where
+ * it had none.
  */
 export function commandFailedNotice(turnId: string | null, command: string, reason: string, agentName: string | undefined, at: string, position?: number): Message {
   return {

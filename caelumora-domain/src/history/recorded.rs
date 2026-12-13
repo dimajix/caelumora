@@ -100,8 +100,8 @@ impl Recipients {
     }
 
     /// The persons among `named` alone, by name, participant or not: what is asked of a person or
-    /// told them alone - a question, the start of a command they asked for, an approval they are
-    /// to give - is a person's, whichever way they take in the channel.
+    /// told them alone - a question, an approval they are to give - is a person's, whichever way
+    /// they take in the channel.
     pub fn persons_among(named: impl IntoIterator<Item = ActorId>) -> Self {
         Self::only(named.into_iter().filter(|actor| matches!(actor, ActorId::User(_))).collect())
     }

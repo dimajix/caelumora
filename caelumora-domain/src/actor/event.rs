@@ -469,7 +469,8 @@ pub enum SentBy {
     /// actor did not take - and every kind not named for another (`ActorEvent::sent_by` names
     /// each).
     Anyone,
-    /// A person: a command asked of an agent, a nudge, an answer to an inquiry.
+    /// A person: an operation asked of an agent, a nudge, an answer to an inquiry, what a command
+    /// of the session they carried out said to everyone.
     User,
     /// An actor that answers in turns of its own: the steps and the end of its turn, what it was
     /// given, a compaction of its context. Whether it does is the actor's to tell
@@ -481,10 +482,13 @@ pub enum SentBy {
     Delegate,
     /// No actor: the channel's own word - its announcements of a change of who takes part or of a
     /// thread, what it makes of a routing (its notices, its requests to respond) and its
-    /// rejections - and what an agent once told of a command it carried out, read back from the
-    /// history. What it tells in someone's name reaches them too: nothing of theirs is echoed back
-    /// to them.
+    /// rejections. What it tells in someone's name reaches them too: nothing of theirs is echoed
+    /// back to them.
     Channel,
+    /// Nobody any more: a record of old, read back from the history as it was sent then - what an
+    /// agent told of a command it carried out (issue 645). Admitted from no actor, and delivered as
+    /// any event its sender sent, not echoed back to them.
+    Nobody,
 }
 
 impl SentBy {
@@ -497,7 +501,7 @@ impl SentBy {
             SentBy::Turns => answers,
             SentBy::Approver => matches!(sender, ActorId::Approver(_)),
             SentBy::Delegate => matches!(sender, ActorId::Delegate(_)),
-            SentBy::Channel => false,
+            SentBy::Channel | SentBy::Nobody => false,
         }
     }
 }
@@ -748,11 +752,12 @@ impl ActorEvent {
             | ActorEvent::NotDrawnIn { .. }
             | ActorEvent::ResponseRequested { .. }
             // Why it did not let something in, to its sender alone (issue 304).
-            | ActorEvent::EventRejected { .. }
-            // What an agent told of a command it carried out, a record of old read back from the
-            // history: no actor sends it any more (issue 645).
-            | ActorEvent::CommandFailed { .. }
-            | ActorEvent::CommandExecuted { turn_id: Some(_), .. } => SentBy::Channel,
+            | ActorEvent::EventRejected { .. } => SentBy::Channel,
+            // What an agent told of a command it carried out, to its issuer or to everyone: a
+            // record of old read back from the history, which no actor sends any more (issue 645).
+            ActorEvent::CommandFailed { .. }
+            | ActorEvent::CommandExecuted { turn_id: Some(_), .. }
+            | ActorEvent::CommandExecuted { to: Some(_), .. } => SentBy::Nobody,
             // What the channel records of a turn besides its messages, the start of an activity
             // and the end of a step of its plan (issue 284): of one that has turns; what an agent
             // was given to read and a compaction of its context (issue 417).
@@ -765,9 +770,11 @@ impl ActorEvent {
             | ActorEvent::TurnFinished { .. }
             | ActorEvent::TurnGivenUp { .. }
             | ActorEvent::MessageGiven { .. } => SentBy::Turns,
-            // A command for an agent (issue 269), a nudge (issue 278), an answer to an inquiry
-            // (issues 165, 419): asks are answered by persons (issue 649).
+            // An operation asked of an agent (issues 269, 645), a nudge (issue 278), an answer to
+            // an inquiry (issues 165, 419): asks are answered by persons (issue 649); what a
+            // command of the session said to everyone, by the person who carried it out.
             ActorEvent::CommandRequested { .. }
+            | ActorEvent::CommandExecuted { turn_id: None, to: None, .. }
             | ActorEvent::NudgeRequested { .. }
             | ActorEvent::InquiryAnswered { .. } => SentBy::User,
             ActorEvent::InquiryDecided { .. } => SentBy::Approver,
@@ -784,7 +791,6 @@ impl ActorEvent {
             | ActorEvent::WakeupRequested
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::IntermediateMessageGenerated(_)
-            | ActorEvent::CommandExecuted { turn_id: None, .. }
             | ActorEvent::MessageModified(_)
             | ActorEvent::MessageRevoked { .. }
             | ActorEvent::MessageReclassified { .. }
@@ -953,9 +959,10 @@ mod tests {
 
     /// Issue 658: who may send an event into a channel is the event's: the channel's own word - an
     /// announcement, a notice of a routing, a request to respond - comes from no actor, what is
-    /// said from anyone, a nudge from a person, what an agent was given from one that answers in
-    /// turns of its own - as it tells, whatever its id -, and what a delegate gives from a thread's
-    /// delegate.
+    /// said from anyone, a nudge and what a command of the session said to everyone from a person,
+    /// what an agent was given from one that answers in turns of its own - as it tells, whatever
+    /// its id -, and what a delegate gives from a thread's delegate; a record of old from nobody
+    /// any more (issue 645).
     #[test]
     fn who_may_send_an_event_into_a_channel_is_the_events() {
         use crate::agent::AgentId;
@@ -964,8 +971,18 @@ mod tests {
         let delegate = ActorId::Delegate(ThreadId::new());
         let said = make_message(MessageId::new());
         let declined = Answer::Declined { agent_id: AgentId::new() };
+        let executed = |to: Option<ActorId>, turn_id: Option<TurnId>| ActorEvent::CommandExecuted {
+            command: "agent".into(),
+            args: String::new(),
+            output: String::new(),
+            to,
+            turn_id,
+        };
         let rules = [
             (ActorEvent::ThreadClosed { thread: ThreadId::new() }, SentBy::Channel),
+            (executed(None, None), SentBy::User),
+            (executed(Some(user), None), SentBy::Nobody),
+            (executed(None, Some(TurnId::new())), SentBy::Nobody),
             (ActorEvent::ResponderUndecided { message: MessageId::new() }, SentBy::Channel),
             (ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }, SentBy::Channel),
             (ActorEvent::CompleteMessageGenerated(said.clone()), SentBy::Anyone),
@@ -981,6 +998,7 @@ mod tests {
         let senders = [(user, false), (agent, true), (delegate, false)];
         let admitted = |rule: SentBy| senders.map(|(sender, answers)| rule.admits(sender, answers));
         assert_eq!(admitted(SentBy::Channel), [false; 3], "by no actor");
+        assert_eq!(admitted(SentBy::Nobody), [false; 3], "by no actor any more");
         assert_eq!(admitted(SentBy::Anyone), [true; 3], "by anyone");
         assert_eq!(admitted(SentBy::User), [true, false, false], "by a person");
         assert_eq!(admitted(SentBy::Turns), [false, true, false], "by one that answers in turns");

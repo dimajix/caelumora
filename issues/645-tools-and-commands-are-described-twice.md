@@ -810,3 +810,27 @@ sends a command today, so nothing differs yet.
   agent's own leave of a thread asked in the same batch ends that batch, where before it joined it:
   the batch answers nothing, the request is taken in next. No behaviour change beyond; no stored
   data breaks.
+- **2026-12-13** — What the review of the agent's commands going found. A turn has its course
+  always (`TurnState::course`, `TurnUnderWay::course` and their `_mut`, total now), so nothing asks
+  whether it answers (`Doing::waiting`) and `register_calls` cannot fail; `TurnKind` keeps its one
+  kind as the stored shape (`"kind": "answer"`), so stored turns read as before. A record of old -
+  an agent's `CommandExecuted` of a turn or to one alone, and `CommandFailed` - is sent by nobody
+  (`SentBy::Nobody`, admitted from no actor and, unlike the channel's own word, not echoed back to
+  its sender), and the commit before named it `SentBy::Channel`; what a command of the session said
+  to everyone (`CommandExecuted` of no turn, to no one alone) comes from a person (`SentBy::User`),
+  where any actor could send one before - an agent, the approver or a delegate, to one person
+  alone too. A call is shown "on alice's word" only where she is not its sender - not her own
+  `/workspace run` - in the terminal and the web UI alike (`on_word_of`, `onWordOf`).
+  `CommandSet::named` goes, of no use since commands are found by a line alone. Leftover names and
+  doc comments of the command turn are reworded (the batch, the external machine, the recipients
+  of an envelope, the participants' operations, the web UI's notices of old), CHANNELS no longer
+  speaks of an external agent carrying out a command, and COMPONENTS lists its
+  `ModelProfileProvider`. Of the commit before, not so: bob's `/mark` run on his word was held by
+  no end-to-end test then - the order test builds his work by hand, the memory's and the notes'
+  tests assert who invoked - and now the security suite holds it from his line on: alice approves,
+  the call is made "alice as helper, asked by bob" (`CallTool`), its hidden result reaches him and
+  is on his page alone, not on hers. Tests besides: who may send a command's record, an agent's
+  turn-less `CommandExecuted` refused at the door, the word a call is shown on, and a stop breaking
+  off nothing between a turn's steps - the half of a removed test that still holds. Behaviour
+  changes: no actor but a person sends a `CommandExecuted`, and no actor at all a record of old; a
+  person's own call is not shown on their word. No stored data breaks.

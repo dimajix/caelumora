@@ -1070,7 +1070,7 @@ mod tests {
         for (index, result) in results.iter().enumerate() {
             step_slot(state).record(index, result.clone());
         }
-        let course = turn_slot(state).as_mut().and_then(TurnState::course_mut).expect("answers");
+        let course = turn_slot(state).as_mut().map(TurnState::course_mut).expect("a turn");
         let step = course.take_tools().expect("every call has its result");
         let (_, after_step) = step.into_parts();
         after_step

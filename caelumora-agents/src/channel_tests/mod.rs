@@ -236,7 +236,7 @@ pub(super) fn agent_kernel(
         )?;
         register_no_secrets(registry)?;
         register_asking_tool(registry)?;
-        register_marking_command(registry)?;
+        register_marking(registry)?;
         register_activities(registry)?;
         register_first_only(registry)?;
         register_dropping_calls(registry)?;
@@ -726,7 +726,7 @@ impl Tool for Marking {
     }
 }
 
-fn register_marking_command(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+fn register_marking(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_marking").provides::<dyn ToolProvider>(),
         |_descriptor, _context| {

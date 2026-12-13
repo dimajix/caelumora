@@ -55,11 +55,12 @@ use caelumora_domain::confidentiality::{Classification, Confidentiality, Visibil
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::external_agent::{ConversationId, TaskId};
 use caelumora_domain::group::GroupId;
+use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
-use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::operation::ValueSchema;
+use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::operation::{Parameter, Parameters};
 use caelumora_domain::query::Query;
 use caelumora_domain::question::{Addressee, Questions};
@@ -73,7 +74,7 @@ use caelumora_domain::snapshot::PersonalitySnapshot;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::template::{ScopeTemplate, SessionTemplateId, WorkspaceTemplate};
 use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-use caelumora_domain::tool::ToolVisibility;
+use caelumora_domain::tool::{ToolCallResult, ToolVisibility};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, ScopedName};
@@ -309,7 +310,7 @@ async fn who_sees_a_running_agents_reasoning_follows_its_personality_as_last_tak
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
 async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
-    use caelumora_domain::history::{HistoryEntry, Reader, Takes};
+    use caelumora_domain::history::{Reader, Takes};
     use caelumora_domain::message::MessageRole;
     let answer = Message {
         role: MessageRole::Assistant,
@@ -4743,73 +4744,77 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
 
 // --- Operations a person invokes of an agent (issues 269, 645) ---------------
 
-/// An operation of an agent anyone may invoke - `/mark` -, a tool that does nothing.
+/// An operation of an agent anyone may invoke - `/mark` -, a tool that does nothing, of which
+/// nothing is shown to others (`ToolVisibility::HIDDEN`): the whole call to its invoker alone.
 #[derive(Debug)]
-struct Commanded {
+struct Marking {
     description: OperationDescription,
 }
 
-impl Commanded {
+impl Marking {
     /// The tools of `/mark`.
     fn mark() -> FixedTools {
-        let description = OperationDescription::new(OperationName::new("mark").unwrap());
-        FixedTools::new("marks".to_string(), vec![Arc::new(Commanded { description })])
+        let description = OperationDescription {
+            visibility: ToolVisibility::HIDDEN,
+            ..OperationDescription::new(OperationName::new("mark").unwrap())
+        };
+        FixedTools::new("marks".to_string(), vec![Arc::new(Marking { description })])
     }
 }
 
-impl Operation for Commanded {
+impl Operation for Marking {
     fn description(&self) -> &OperationDescription {
         &self.description
     }
 }
 
 #[async_trait]
-impl Tool for Commanded {
+impl Tool for Marking {
     async fn execute(&self, _invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
         Ok(Value::String(format!("{}: done", self.description.name)).into())
     }
 }
 
-/// A session of alice and bob with alice's `helper`, which has the operation of `Commanded`, and
+/// A session of alice and bob with alice's `helper`, which has the operation of `Marking`, and
 /// bob's watch of the channel.
-async fn with_a_commanded_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, ChannelWatch) {
-    with_a_commanded_agent_deciding_by(Some(ApprovalStrategy::Any)).await
+async fn with_an_agent_marking() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, ChannelWatch) {
+    with_an_agent_marking_deciding_by(Some(ApprovalStrategy::Any)).await
 }
 
-/// `with_a_commanded_agent`, the channel's approver deciding by `strategy`.
-async fn with_a_commanded_agent_deciding_by(
+/// `with_an_agent_marking`, the channel's approver deciding by `strategy`.
+async fn with_an_agent_marking_deciding_by(
     strategy: Option<ApprovalStrategy>,
 ) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, ChannelWatch) {
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
         registry.register(
-            ComponentKind::new("commanded").provides::<dyn ToolProvider>(),
+            ComponentKind::new("marking").provides::<dyn ToolProvider>(),
             move |_, _| {
                 let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn ToolProvider>(Arc::new(Commanded::mark()));
+                facets.insert::<dyn ToolProvider>(Arc::new(Marking::mark()));
                 Ok(facets)
             },
         )?;
         Ok(())
     })
     .await;
-    let mut commanded = Personality {
+    let mut marking = Personality {
         components: ComponentConfig {
             component_nodes: vec![
                 ComponentDescriptor::new("model", "silent"),
-                ComponentDescriptor::new("commands", "commanded"),
+                ComponentDescriptor::new("marking", "marking"),
             ],
         },
-        ..world.personality("commanded", None, &[]).await
+        ..world.personality("marking", None, &[]).await
     };
     world
         .kernel
         .entity_stores()
         .personalities
-        .update(&World::system(), &mut commanded)
+        .update(&World::system(), &mut marking)
         .await
         .unwrap();
-    let helper = world.agent("helper", world.alice, &commanded).await;
+    let helper = world.agent("helper", world.alice, &marking).await;
     let session = world.shared_session_deciding_by(&[helper], strategy).await;
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
@@ -4822,12 +4827,12 @@ async fn with_a_commanded_agent_deciding_by(
 /// personality.
 #[tokio::test]
 async fn a_bystander_lists_an_agent_with_its_personality_but_reads_nothing_of_it() {
-    let (world, session, main, _) = with_a_commanded_agent().await;
+    let (world, session, main, _) = with_an_agent_marking().await;
     let bob = main.user_actor(world.bob).unwrap();
 
     let (reply, asked) = world.asked(bob.execute_command(None, "participant list")).await;
     let listed = reply.expect("his to read").output.expect("answered to him");
-    assert!(listed.contains("- helper (@helper), agent of commanded"), "{listed}");
+    assert!(listed.contains("- helper (@helper), agent of marking"), "{listed}");
     assert_eq!(
         asked.permissions(),
         permissions(&["bob: ShowCommand(alice's) yes", "bob: ExecuteCommand(alice's) yes"]),
@@ -4842,11 +4847,11 @@ async fn a_bystander_lists_an_agent_with_its_personality_but_reads_nothing_of_it
 /// deletes it: it rests in the channel, no longer among those taking part, until it is restored.
 #[tokio::test]
 async fn an_agent_taking_part_is_listed_and_deleted_by_command_and_rests() {
-    let (world, session, main, _) = with_a_commanded_agent().await;
+    let (world, session, main, _) = with_an_agent_marking().await;
     let alice = main.user_actor(world.alice).unwrap();
 
     let listed = alice.execute_command(None, "agent list").await.unwrap().output.unwrap();
-    assert!(listed.contains("- helper (@helper), of commanded, in this channel"), "{listed}");
+    assert!(listed.contains("- helper (@helper), of marking, in this channel"), "{listed}");
     let reply = alice.execute_command(None, "agent delete helper").await.expect("hers to delete");
     assert_eq!(
         reply.output.as_deref(),
@@ -4861,7 +4866,7 @@ async fn an_agent_taking_part_is_listed_and_deleted_by_command_and_rests() {
 /// though it takes part, and `/agent delete` answers him as if there were no such agent.
 #[tokio::test]
 async fn an_agent_a_bystander_may_not_read_is_neither_listed_nor_deleted_by_him() {
-    let (world, session, main, _) = with_a_commanded_agent().await;
+    let (world, session, main, _) = with_an_agent_marking().await;
     let bob = main.user_actor(world.bob).unwrap();
 
     let (reply, asked) = world.asked(bob.execute_command(None, "agent list")).await;
@@ -4893,25 +4898,55 @@ async fn an_agent_a_bystander_may_not_read_is_neither_listed_nor_deleted_by_him(
 /// (`InvokeOperation`). Bob's actor finds whom he names among the agents by what he may invoke,
 /// and asks nothing more; the channel asks again, once, as it admits the request - in the context
 /// it builds for him, never the agent (issue 516). His call is the agent's to make, put to alice,
-/// who answers for it.
+/// who answers for it; once she approved, it is made in her name on his word (`CallTool`), and
+/// its result, which nobody else is shown, is his alone - on his page, not on hers.
 #[tokio::test]
 async fn a_bystander_asks_an_agent_for_its_operation() {
-    let (world, session, main, mut his) = with_a_commanded_agent().await;
+    let (world, session, main, mut his) = with_an_agent_marking().await;
     let bob = main.user_actor(world.bob).unwrap();
+    let alice = main.user_actor(world.alice).unwrap();
+    let mut hers = alice.watch();
 
-    let (sent, asked) = world
+    let (answered, asked) = world
         .asked(async {
-            let sent = bob.execute_command(None, "mark @helper").await;
-            approval_put(&mut his).await;
-            sent
+            bob.execute_command(None, "mark @helper").await.expect("his to ask for");
+            let approval = approval_put(&mut hers).await;
+            let approved = InquiryReply::Approval { approved: true };
+            alice.answer(approval, approved).await.expect("hers to approve");
+            call_answered(&mut his).await
         })
         .await;
-    sent.expect("his to ask for");
     assert_eq!(
         about_invoking_operations(&asked),
         ["bob: InvokeOperation(alice's) yes", "bob: InvokeOperation(alice's) yes"],
         "what he may invoke, then the door asking again as it admits his request"
     );
+    let checked = asked.lines();
+    assert!(
+        checked.iter().any(|line| line == "alice as helper, asked by bob: CallTool yes"),
+        "made in her name, on his word: {asked:#?}"
+    );
+    assert_eq!(answered.invoker, Invoker::Person(world.bob), "his own: {answered:?}");
+    assert!(answered.content.starts_with("mark: done"), "the result reaches him: {answered:?}");
+
+    let results = |user| {
+        let (kernel, session, channel) = (&world.kernel, session.id(), main.id());
+        async move {
+            let view = kernel
+                .views(Viewer::new(World::as_user(user)))
+                .channel(session, channel)
+                .await
+                .unwrap();
+            let page = view.history_page(None, 50).await.unwrap();
+            let said: Vec<_> = page.entries().filter_map(HistoryEntry::said).collect();
+            said.iter().flat_map(|m| m.tool_results.clone()).collect::<Vec<_>>()
+        }
+    };
+    let on_his = results(world.bob).await;
+    let marked = |r: &ToolCallResult| r.content.starts_with("mark: done");
+    assert!(on_his.iter().any(marked), "on his page: {on_his:?}");
+    let on_hers = results(world.alice).await;
+    assert!(on_hers.is_empty(), "nothing of it on hers, though she approved: {on_hers:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -4929,7 +4964,7 @@ async fn allowing_everything(world: &World) {
 /// allows every call by a rule, yet bob's `/mark` waits for her click.
 #[tokio::test]
 async fn a_rule_does_not_answer_another_persons_invocation() {
-    let (world, session, main, mut his) = with_a_commanded_agent().await;
+    let (world, session, main, mut his) = with_an_agent_marking().await;
     allowing_everything(&world).await;
     let alice = main.user_actor(world.alice).unwrap();
     let mut hers = alice.watch();
@@ -4949,7 +4984,7 @@ async fn a_rule_does_not_answer_another_persons_invocation() {
 #[tokio::test]
 async fn a_persons_rule_answers_their_own_invocation_where_it_is_put() {
     for strategy in [ApprovalStrategy::Majority, ApprovalStrategy::All] {
-        let (world, session, main, _) = with_a_commanded_agent_deciding_by(Some(strategy)).await;
+        let (world, session, main, _) = with_an_agent_marking_deciding_by(Some(strategy)).await;
         allowing_everything(&world).await;
         let alice = main.user_actor(world.alice).unwrap();
         let mut hers = alice.watch();

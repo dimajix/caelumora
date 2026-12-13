@@ -291,8 +291,7 @@ mod tests {
         turn.register_calls(
             MessageId::new(),
             vec![earlier, ToolCallState::approved(make_tool_call("x"))],
-        )
-        .expect("it answers");
+        );
 
         let result = create_plan
             .execute(&Invocation::by_model(&params), &turn.view())
@@ -335,8 +334,7 @@ mod tests {
         turn.register_calls(
             MessageId::new(),
             vec![earlier, ToolCallState::approved(make_tool_call("x"))],
-        )
-        .expect("it answers");
+        );
         let result = create_plan.execute(&Invocation::by_model(&steps(2)), &turn.view()).await;
         assert!(
             matches!(result, Err(ToolError::InvalidParameter(_))),

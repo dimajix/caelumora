@@ -173,12 +173,6 @@ impl<C: ?Sized + Operation> CommandSet<C> {
         self.commands.iter().find_map(|c| c.description().strip_from(line).map(|args| (c, args)))
     }
 
-    /// The command named `name` - by its name, not an alias -, if the set has it: for a command
-    /// named by its name alone, as a request from another actor names it (`CommandRequested`).
-    pub fn named(&self, name: &str) -> Option<&Arc<C>> {
-        self.commands.iter().find(|c| c.description().name.as_str() == name)
-    }
-
     /// The descriptions of the commands, sorted by name: the order components are built in follows
     /// their dependencies, not the configuration, so it is no order to show.
     pub fn descriptions(&self) -> Vec<OperationDescription> {
@@ -304,8 +298,6 @@ mod tests {
         assert_eq!(found("help"), Some(("help".to_string(), "")));
         assert_eq!(found("participant"), None);
         assert_eq!(found("adder"), None);
-        assert!(commands.named("participant add").is_some(), "by its name");
-        assert!(commands.named("add").is_none(), "not by an alias");
     }
 
     #[test]

@@ -685,7 +685,8 @@ whether what it carries may flow in:
 | `InquiryDecided` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
 | `PlanStepStarted`, `PlanStepFinished`, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent in its own name by an actor that answers in turns of its own - an agent's -, as the actor told as its task started (`Actor::turns`), not as its id says; the history records what it keeps of them (issue 284) |
-| `CommandExecuted` of a turn, `CommandFailed` | sent by nobody: what an agent once told of a command it carried out, a record read back from the history (issue 645) |
+| `CommandExecuted` to everyone, of no turn | sent by a user: what a command of the session they carried out said to everyone |
+| `CommandExecuted` of a turn or to one alone, `CommandFailed` | sent by nobody (`SentBy::Nobody`): what an agent once told of a command it carried out, a record read back from the history (issue 645) |
 
 A message is admitted as it arrives, so one said after the channel was lowered below its turn is
 rejected. What is rejected is written nowhere and delivered to nobody. The channel tells its sender
@@ -1543,7 +1544,7 @@ nothing of what came before, and a stream that breaks before the task ends says 
 stays open and is followed again, as is one that could not be followed, after a pause that doubles
 with each try in a row, from a second up to five minutes (issue 591). A task its remote agent does
 not know (`ExternalAgentError::UnknownTask`) is given up as failed. While it answers a request, what
-its other tasks send waits, as it does while it carries out a command.
+its other tasks send waits.
 
 **How it moves.** An external agent moves by a machine of its own on the shell every agent's
 machine has (`ExternalMachine`, issue 667, see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)):

@@ -27,8 +27,9 @@ use crate::tool::ToolCallState;
 use serde::{Deserialize, Serialize};
 use std::mem;
 
-/// The two kinds of turn (issue 269): an answer, which works towards it by its course, or a
-/// command carried out, without a model or tools.
+/// What a turn is, as it is stored: an answer, which works towards it by its course. One kind is
+/// left of the two of issue 269 - a person's request of an operation is a call (`Course::Call`,
+/// issue 645) -; the enum stays the stored shape (`"kind": "answer"`), so that stored turns read.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TurnKind {
@@ -42,7 +43,7 @@ pub enum TurnKind {
     },
 }
 
-/// How an answering turn ends, once decided.
+/// How a turn ends, once decided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Ending {
@@ -85,7 +86,7 @@ pub enum Steering {
     End { then: Landing },
 }
 
-/// How an answering turn works towards its answer.
+/// How a turn works towards its answer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Course {
@@ -393,8 +394,8 @@ pub mod testing {
     use crate::tool::testing::make_named_call;
     use crate::tool::{ToolCallResult, ToolCallState, ToolResultStatus};
 
-    /// An answering turn whose plain loop stands in a tool step of `calls`, carried by a message
-    /// of its own, nothing put aside.
+    /// A turn whose plain loop stands in a tool step of `calls`, carried by a message of its own,
+    /// nothing put aside.
     pub fn in_tools(calls: Vec<ToolCallState>) -> TurnKind {
         let mut inner = Loop::default();
         inner.enter_tools(MessageId::new(), calls);

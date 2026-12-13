@@ -271,12 +271,11 @@ impl Doing {
     }
 
     /// The threads of the turns that wait (issue 602), its state in its channel `state`: every
-    /// answering turn under way but the one it works on - one that waits for a person, and one
-    /// that goes on by itself and is not taken up yet.
+    /// turn under way but the one it works on - one that waits for a person, and one that goes on
+    /// by itself and is not taken up yet.
     pub(super) fn waiting(&self, state: &AgentChannelState) -> BTreeSet<ThreadId> {
-        let is_answer = |turn: &TurnState| turn.course().is_some();
         let waits = |(thread, part): (&ThreadId, &AgentThreadState)| {
-            let waits = Some(*thread) != self.thread() && part.turn.as_ref().is_some_and(is_answer);
+            let waits = Some(*thread) != self.thread() && part.turn.is_some();
             waits.then_some(*thread)
         };
         state.threads.iter().filter_map(waits).collect()

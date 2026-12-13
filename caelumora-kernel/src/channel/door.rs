@@ -106,23 +106,25 @@ impl ChannelLoop {
     ///   approval (issue 567); a decision comes from an approver alone;
     /// - what an actor did not take (`EventRefused`, issue 567), from that actor in its own name,
     ///   to someone else in the channel;
-    /// - a command for an agent (issue 269) comes from a user, names an agent taking part in the
-    ///   thread it is sent in (issue 602) that carries it out, and is one the invoker may invoke
-    ///   (`InvokeOperation`, `admit_command`, issues 516, 645); a nudge (issue 278) comes from a
-    ///   user and names someone else taking part in the thread it is sent in;
+    /// - an operation asked of an agent (issues 269, 645) comes from a user, names an agent taking
+    ///   part in the thread it is sent in (issue 602) that offers it, and is one the invoker may
+    ///   invoke (`InvokeOperation`, `admit_command`, issue 516); a nudge (issue 278) comes from a
+    ///   user and names someone else taking part in the thread it is sent in; what a command of the
+    ///   session said to everyone comes from the user who carried it out;
     /// - something given to read (issue 557) comes from the delegate of a thread opened and gives
     ///   what its delegation says - the open brief into the thread, what came of it back where the
     ///   thread was opened -, in the delegating chain's name, to whom runs there; a text alone, as
     ///   it is classified (`admit_given`);
     /// - what the channel records of a turn besides its messages - where a step of its plan began,
-    ///   a command or an activity it carried out, how it ended -, the start of an activity and the
-    ///   end of a step come from an actor that has turns of its own, in its own name (issue 284);
-    ///   so does a command begun or failed, in a turn or before one (issue 658), what an agent was
-    ///   given to read and a compaction of its context (issue 417), what it was given classified so
-    ///   that it may flow in;
+    ///   an activity it carried out, how it ended -, the start of an activity and the end of a step
+    ///   come from an actor that has turns of its own, in its own name (issue 284); so do what an
+    ///   agent was given to read and a compaction of its context (issue 417), what it was given
+    ///   classified so that it may flow in;
     /// - who joined or left, a thread opened, closed or delegated, what came of a routing - a chain
     ///   cut off, a responder undecided, one not drawn in, a request to respond - and a rejection
-    ///   are the channel's own word (`SentBy::Channel`, issues 408, 658), never an actor's;
+    ///   are the channel's own word (`SentBy::Channel`, issues 408, 658), never an actor's; what an
+    ///   agent told of a command it carried out, to its issuer or to everyone, is a record of old
+    ///   that nobody sends any more (`SentBy::Nobody`, issue 645);
     /// - last, once everything else is admitted, a message said or changed claims its attachments
     ///   (`AttachmentManager::claim`, issue 282): it carries what it carried before or what the
     ///   actor acting uploaded for the channel, never what lies elsewhere nor another's upload. A
@@ -601,9 +603,17 @@ mod tests {
             Ok(()),
             "a command of the session is run by a user, in no turn"
         );
-        // What an agent once told of a command it carried out is a record of old, read back from
-        // the history: nobody sends it any more (issue 645).
+        // What an agent once told of a command it carried out - to everyone in its turn, or to its
+        // issuer alone - is a record of old, read back from the history: nobody sends it any more
+        // (issue 645), neither an agent nor a person.
         let of_old = [
+            ActorEvent::CommandExecuted {
+                command: "agent wakeup".to_string(),
+                args: String::new(),
+                output: "Woke.".to_string(),
+                to: Some(her),
+                turn_id: None,
+            },
             ActorEvent::CommandExecuted {
                 command: "compact".to_string(),
                 args: String::new(),

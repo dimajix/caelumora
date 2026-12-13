@@ -27,7 +27,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::work::TurnId;
 use caelumora_kernel::actor::user::{ChannelWatch, Lagged, UserActor};
 use caelumora_kernel::actor::Shown;
-use caelumora_kernel::channel::ChannelLoop;
+use caelumora_kernel::channel::{ChannelLoop, ChannelParticipant};
 use caelumora_kernel::view::{ChannelView, Views};
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -1008,15 +1008,6 @@ impl Followed {
         printed
     }
 
-    /// The name of the person on whose word `call` is made (issue 645), as they take part in the
-    /// channel - `None` for the agent's own call, and for a person who took part no longer.
-    fn invoker_name(&self, call: &ToolCall) -> Option<String> {
-        let Invoker::Person(person) = call.invoker else { return None };
-        let participants = self.channel.participants();
-        let invoker = participants.into_iter().find(|p| p.id == ActorId::User(person))?;
-        Some(invoker.name.to_string())
-    }
-
     /// What the terminal prints of `message`, said in a message of the kind `saying`: its words and
     /// what it carries (`said_printed`), the tools it calls and how calls ended - but a call
     /// presented `quiet`, kept among the quiet calls until its result comes, and a result presented
@@ -1029,7 +1020,7 @@ impl Followed {
         let channel_id = self.channel_id();
         for call in &message.tool_calls {
             let sender = Sender::of(message, me);
-            let on_word_of = self.invoker_name(call);
+            let on_word_of = on_word_of(call, message.sender_id, &self.channel.participants());
             let call_box = Box::new(call.clone());
             let called = Printed::ToolCall { channel_id, sender, on_word_of, call: call_box };
             match (&call.id, call.presentation == ToolPresentation::QUIET) {
@@ -1185,6 +1176,20 @@ fn said(message: &Message, directory: &MentionDirectory) -> Option<Said> {
     });
     let attachments = message.attachments.clone();
     (words.is_some() || !attachments.is_empty()).then_some(Said { words, attachments })
+}
+
+/// The name of the person on whose word `call`, said by `sender`, is made (issue 645), as they
+/// take part among `participants` - `None` for the agent's own call, for a person's call of their
+/// own, which says nothing besides its sender, and for a person who takes part no longer.
+fn on_word_of(
+    call: &ToolCall,
+    sender: ActorId,
+    participants: &[ChannelParticipant],
+) -> Option<String> {
+    let Invoker::Person(person) = call.invoker else { return None };
+    let invoker = ActorId::User(person);
+    let named = participants.iter().find(|p| p.id == invoker && invoker != sender)?;
+    Some(named.name.to_string())
 }
 
 #[cfg(test)]
@@ -2636,5 +2641,29 @@ mod tests {
             followed.questions_to_answer().is_empty() && !followed.is_to_answer(id),
             "none the new actor would refuse"
         );
+    }
+
+    /// Issue 645: a call is shown on a person's word where that person is not who says it: not the
+    /// model's call, not a person's call of their own, and not one of someone who left, whose name
+    /// is not known any more.
+    #[test]
+    fn a_call_is_shown_on_the_word_of_another_who_takes_part() {
+        use caelumora_domain::operation::Invoker;
+        use caelumora_domain::user::UserId;
+        use caelumora_domain::value::name::Name;
+        let (alice, gone) = (UserId::new(), UserId::new());
+        let agent = ActorId::Agent(AgentId::new());
+        let name = Name::new("alice").expect("a name");
+        let taking_part = [ChannelParticipant { id: ActorId::User(alice), name, handle: None }];
+        let call = |invoker| ToolCall { invoker, ..make_tool_call("mark") };
+        let shown = |invoker, sender| on_word_of(&call(invoker), sender, &taking_part);
+        assert_eq!(shown(Invoker::Person(alice), agent).as_deref(), Some("alice"), "her call");
+        assert_eq!(shown(Invoker::Model, agent), None, "the model's own");
+        assert_eq!(
+            shown(Invoker::Person(alice), ActorId::User(alice)),
+            None,
+            "her own, said by her"
+        );
+        assert_eq!(shown(Invoker::Person(gone), agent), None, "of one who left");
     }
 }

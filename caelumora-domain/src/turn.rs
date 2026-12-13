@@ -192,33 +192,33 @@ impl TurnState {
     /// Whether it carries out a person's call (`Course::Call`, issue 645): it asks no model, goes
     /// on while its agent sleeps, and answers nobody's request to respond.
     pub fn is_call(&self) -> bool {
-        self.course().is_some_and(Course::is_call)
+        self.course().is_call()
     }
 
-    /// Its course, if it answers.
-    pub fn course(&self) -> Option<&Course> {
+    /// Its course: how it works towards its answer.
+    pub fn course(&self) -> &Course {
         match &self.kind {
-            TurnKind::Answer { course, .. } => Some(course),
+            TurnKind::Answer { course, .. } => course,
         }
     }
 
-    /// Its course, if it answers, to change.
-    pub fn course_mut(&mut self) -> Option<&mut Course> {
+    /// Its course, to change.
+    pub fn course_mut(&mut self) -> &mut Course {
         match &mut self.kind {
-            TurnKind::Answer { course, .. } => Some(course),
+            TurnKind::Answer { course, .. } => course,
         }
     }
 
-    /// How it ends, if it answers and that is decided.
+    /// How it ends, once that is decided.
     pub fn ending(&self) -> Option<Ending> {
         match &self.kind {
             TurnKind::Answer { ending, .. } => *ending,
         }
     }
 
-    /// Decides that it ends as `decided` says, if it answers and its end is not decided yet: the
-    /// first decision stands - a cancel or a retry over an answer that comes after it, and the
-    /// other way round (issue 667). Whether it decided.
+    /// Decides that it ends as `decided` says, if its end is not decided yet: the first decision
+    /// stands - a cancel or a retry over an answer that comes after it, and the other way round
+    /// (issue 667). Whether it decided.
     pub fn end_as(&mut self, decided: Ending) -> bool {
         match &mut self.kind {
             TurnKind::Answer { ending: ending @ None, .. } => {
@@ -231,12 +231,12 @@ impl TurnState {
 
     /// The tool step its course stands in, if it does.
     pub fn tool_step(&self) -> Option<&ToolStep> {
-        self.course()?.tool_step()
+        self.course().tool_step()
     }
 
     /// The tool step its course stands in, if it does, to change.
     pub fn tool_step_mut(&mut self) -> Option<&mut ToolStep> {
-        self.course_mut()?.tool_step_mut()
+        self.course_mut().tool_step_mut()
     }
 
     /// The inquiries of the calls of the current step that still wait for people (issue 648) - for

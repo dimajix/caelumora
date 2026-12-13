@@ -96,7 +96,7 @@ async fn external_channel(
         register_no_secrets(registry)?;
         register_asked(registry)?;
         register_first_only(registry)?;
-        register_marking_command(registry)?;
+        register_marking(registry)?;
         Ok(())
     };
     // In whose name the remote agent is called, its policy sees (`called_as`).

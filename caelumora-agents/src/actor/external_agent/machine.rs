@@ -238,13 +238,13 @@ impl<'a> ExternalMachine<'a> {
     // --- Between requests --------------------------------------------------------------------
 
     /// Takes in a batch taken in between requests (`Intake::take_in`, issues 196, 206, 222):
-    /// what others said was taken in already, stored with this move. A person's request of an
-    /// operation it does not hear (`ExternalAgentActor::hears`): one that reaches it anyway is
-    /// dropped, logged - an external agent carries out no operation a person invokes (issue 645).
-    /// A request to answer again is refused (issue 234): the remote agent keeps what it was given,
-    /// and nothing here can take its answer back from it. One answer to what was queued that one
-    /// turn answers, to its last request - the oldest first (`Batch::take`). Nothing of it waits
-    /// for a person, so nothing it takes in settles a turn.
+    /// what others said was taken in already, stored with this move. It does not hear a person's
+    /// request of an operation (`event_filter`); one that reaches it anyway is dropped, logged -
+    /// an external agent carries out no operation a person invokes (issue 645). A request to
+    /// answer again is refused (issue 234): the remote agent keeps what it was given, and nothing
+    /// here can take its answer back from it. One answer to what was queued that one turn
+    /// answers, to its last request - the oldest first (`Batch::take`). Nothing of it waits for a
+    /// person, so nothing it takes in settles a turn.
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
         self.moving.change();
         let TakenIn::Batch(taken) = taken else { return self.moved(Next::Advance) };

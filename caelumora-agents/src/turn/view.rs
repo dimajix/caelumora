@@ -28,7 +28,7 @@ use caelumora_domain::agent::{AgentId, Branch};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::context::{ContextItem, KnowledgeSource};
-use caelumora_domain::course::{Course, ToolStep};
+use caelumora_domain::course::ToolStep;
 use caelumora_domain::digest::Digest;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::store::Stored;
@@ -122,7 +122,7 @@ impl<'a> Turn<'a> {
     /// How many steps the plan has once the current step is collected, `None` where the turn has
     /// none and none is proposed (issue 412): what `create_plan` checks the size of a plan by.
     pub fn planned_steps(&self) -> Option<usize> {
-        self.turn().course().and_then(Course::planned_steps)
+        self.turn().course().planned_steps()
     }
 
     /// The results of the calls the turn has made so far, in the order made (issue 616): those of
@@ -213,7 +213,7 @@ impl<'a> Turn<'a> {
     /// Whether what the turn says is internal: a step of the plan under way, not its final answer
     /// (`Course::internal`).
     pub(crate) fn internal(&self) -> bool {
-        self.turn().course().is_some_and(Course::internal)
+        self.turn().course().internal()
     }
 
     /// Whether the turn was given or read private knowledge of the agent - its private notes
@@ -295,9 +295,9 @@ mod tests {
         assert_eq!(turn.view().calling_message(), None, "outside a step of calls");
 
         let (first, second) = (MessageId::new(), MessageId::new());
-        turn.register_calls(first, vec![ready()]).expect("it answers");
+        turn.register_calls(first, vec![ready()]);
         assert_eq!(turn.view().calling_message(), Some(first));
-        turn.register_calls(second, vec![ready()]).expect("it answers");
+        turn.register_calls(second, vec![ready()]);
         assert_eq!(turn.view().calling_message(), Some(second), "each step's own");
     }
 
@@ -357,8 +357,7 @@ mod tests {
         let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
         turn.say(step("first step"), &mut Telling::default());
         let ended = ToolCallState::answered(call.clone(), result("current step"));
-        turn.register_calls(MessageId::new(), vec![ended, ToolCallState::approved(call.clone())])
-            .expect("it answers");
+        turn.register_calls(MessageId::new(), vec![ended, ToolCallState::approved(call.clone())]);
 
         let contents: Vec<_> = turn.view().tool_results().into_iter().map(|r| r.content).collect();
         assert_eq!(contents, ["first step", "current step"], "the turn's own, ended");

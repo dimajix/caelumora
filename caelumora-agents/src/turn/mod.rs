@@ -256,28 +256,22 @@ impl<'a> TurnUnderWay<'a> {
     }
 
     /// How the turn works towards its answer (`Course`, issue 668).
-    ///
-    /// # Errors
-    /// If the turn runs no course (`TurnState::course`).
-    pub(crate) fn course(&self) -> Result<&Course> {
-        self.current().course().context("the turn runs no course")
+    pub(crate) fn course(&self) -> &Course {
+        self.current().course()
     }
 
     /// How the turn works towards its answer, to move it on.
-    ///
-    /// # Errors
-    /// As `course`.
-    pub(crate) fn course_mut(&mut self) -> Result<&mut Course> {
-        self.current_mut().course_mut().context("the turn runs no course")
+    pub(crate) fn course_mut(&mut self) -> &mut Course {
+        self.current_mut().course_mut()
     }
 
     /// The loop of the turn's course that runs now (`Course::running_loop`): the turn's, or that
     /// of the step of its plan under way, each with its own limit of model calls (issue 412).
     ///
     /// # Errors
-    /// As `course`, and for a person's call, which runs no loop.
+    /// For a person's call, which runs no loop.
     pub(crate) fn running_loop(&self) -> Result<&Loop> {
-        self.course()?.running_loop().context("a person's call runs no loop")
+        self.course().running_loop().context("a person's call runs no loop")
     }
 
     /// The loop of the turn's course that runs now, to move it on.
@@ -285,7 +279,7 @@ impl<'a> TurnUnderWay<'a> {
     /// # Errors
     /// As `running_loop`.
     pub(crate) fn running_loop_mut(&mut self) -> Result<&mut Loop> {
-        self.course_mut()?.running_loop_mut().context("a person's call runs no loop")
+        self.course_mut().running_loop_mut().context("a person's call runs no loop")
     }
 
     /// Records that the turn read `reference` (issue 17): it is recorded with every message the

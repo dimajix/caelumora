@@ -11,7 +11,6 @@
 use super::TurnUnderWay;
 use crate::telling::Telling;
 use crate::tool::unrun_results;
-use anyhow::Result;
 use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::course::{ToolStep, UnrunResults};
 use caelumora_domain::inquiry::InquiryId;
@@ -23,16 +22,13 @@ impl TurnUnderWay<'_> {
     /// turn's tool step, as the actor prepared them - some answered already (issue 118) -, and
     /// returns the inquiries of those that wait for people (`inquiries`). Without calls, the turn
     /// stands where it stood.
-    ///
-    /// # Errors
-    /// If the turn carries out a command: it runs no course (`course`).
     pub(crate) fn register_calls(
         &mut self,
         message: MessageId,
         calls: Vec<ToolCallState>,
-    ) -> Result<Vec<ActorEvent>> {
-        self.course_mut()?.enter_tools(message, calls);
-        Ok(self.inquiries())
+    ) -> Vec<ActorEvent> {
+        self.course_mut().enter_tools(message, calls);
+        self.inquiries()
     }
 
     /// The inquiries of the calls of its step that wait for people, as the turn puts them - the
@@ -75,7 +71,7 @@ impl TurnUnderWay<'_> {
     /// while a call has no result yet, and outside a tool step: there is nothing to give.
     pub(crate) fn collect_step(&mut self, telling: &mut Telling) -> Option<Vec<ToolCallState>> {
         let internal = self.internal();
-        let step = self.current_mut().course_mut()?.take_tools()?;
+        let step = self.course_mut().take_tools()?;
         let (calls, after_step) = step.into_parts();
         // What a call asked of the course is the step's, read from its calls (`collected`): the
         // message holds what the model is given, and the record of it.
@@ -146,25 +142,23 @@ mod tests {
         let mut turn = a_turn(&mut state);
 
         // Registering asks for the approvals still to be given.
-        let requests = turn
-            .register_calls(
-                MessageId::new(),
-                vec![
-                    ToolCallState::approved(make_named_call("run")),
-                    ToolCallState::pending(
-                        make_named_call("ask"),
-                        Approval {
-                            explicit: false,
-                            suggested: Some(ToolMatcher::proposed(
-                                &make_tool_description("ask"),
-                                &make_named_call("ask").arguments,
-                            )),
-                        },
-                        None,
-                    ),
-                ],
-            )
-            .expect("it answers");
+        let requests = turn.register_calls(
+            MessageId::new(),
+            vec![
+                ToolCallState::approved(make_named_call("run")),
+                ToolCallState::pending(
+                    make_named_call("ask"),
+                    Approval {
+                        explicit: false,
+                        suggested: Some(ToolMatcher::proposed(
+                            &make_tool_description("ask"),
+                            &make_named_call("ask").arguments,
+                        )),
+                    },
+                    None,
+                ),
+            ],
+        );
         let [ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. }] =
             requests.as_slice()
         else {
@@ -220,19 +214,17 @@ mod tests {
         let alice = ActorId::User(UserId::new());
         let mut state = AgentChannelState::default();
         let mut turn = a_turn(&mut state);
-        let requests = turn
-            .register_calls(
-                MessageId::new(),
-                vec![
-                    ToolCallState::pending(
-                        make_named_call("approved"),
-                        Approval::default(),
-                        Some(make_questions(alice)),
-                    ),
-                    ToolCallState::asking(make_named_call("asking"), make_questions(alice)),
-                ],
-            )
-            .expect("it answers");
+        let requests = turn.register_calls(
+            MessageId::new(),
+            vec![
+                ToolCallState::pending(
+                    make_named_call("approved"),
+                    Approval::default(),
+                    Some(make_questions(alice)),
+                ),
+                ToolCallState::asking(make_named_call("asking"), make_questions(alice)),
+            ],
+        );
         let [ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. }, ActorEvent::InquiryPut { inquiry: Inquiry::Questions(asked), to: None }] =
             requests.as_slice()
         else {
@@ -273,8 +265,7 @@ mod tests {
             steering: Some(Steering::End { then: Landing::Awake }),
             ..ToolCallResult::of(&call, ToolResultStatus::Ok, String::new(), Default::default())
         };
-        turn.register_calls(MessageId::new(), vec![ToolCallState::answered(call, result)])
-            .expect("it answers");
+        turn.register_calls(MessageId::new(), vec![ToolCallState::answered(call, result)]);
         let calls = turn.collect_step(&mut Telling::default()).expect("every call has its result");
         assert!(said_last(&turn).tool_results[0].steering.is_none(), "not in the message");
         assert!(calls[0].result().is_some_and(|r| r.steering.is_some()), "the step's");

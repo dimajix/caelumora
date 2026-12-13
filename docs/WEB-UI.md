@@ -384,8 +384,9 @@ A channel that does not run, its components unreadable, says so and why above th
     [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
 *   **What ends without an answer.** A turn given up is shown with why: a failure as an alert naming
     what failed, any other reason as a notice. A person's call of an agent's operation is shown as
-    every call, its tool's name followed by "on alice's word" (`ToolCall.invoker`); what an agent
-    carried out as a command before stays in the history as its notice. What an agent does
+    every call, its tool's name followed by "on alice's word" (`ToolCall.invoker`, `onWordOf`) -
+    not where the person says the call themselves (`/workspace run`), nor for one who left; what an
+    agent carried out as a command before stays in the history as its notice. What an agent does
     of its own accord - compacting its context - is shown to everybody as its notice from when it
     begins (`ActivityStarted`), replaced by what came of it (`ActivityFinished`), which the history
     keeps; one whose turn ended without it is gone. While it does, its dot says what. What an agent

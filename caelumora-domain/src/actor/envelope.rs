@@ -534,9 +534,9 @@ impl Envelope {
     /// moderator decides otherwise. What the history records goes to whom its entry goes to
     /// (`HistoryEntry::recipients`, issue 223): one rule for what is delivered and what is read
     /// later. Of the rest, how an answer comes about, where an agent stands and the start of what
-    /// it does of its own accord go to the watchers (issues 220, 243, 284); the start of a command
-    /// to the person who asked for it (issue 299); a person's answers to questions to the agent
-    /// that asked them (issue 165). Nothing that only asks - a nudge, a wakeup.
+    /// it does of its own accord go to the watchers (issues 220, 243, 284); a person's answers to
+    /// questions to the agent that asked them (issue 165). Nothing that only asks - a nudge, a
+    /// wakeup.
     ///
     /// Whether it goes back to its sender is the channel's to decide: only
     /// what it announces in someone's name does.

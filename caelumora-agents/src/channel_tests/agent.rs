@@ -4464,7 +4464,7 @@ async fn an_activity_cut_short_by_a_stop_is_carried_out_again_as_the_turn_resume
     assert!(
         stored
             .turn(ThreadId::line(channel.id()))
-            .and_then(TurnState::course)
+            .map(TurnState::course)
             .and_then(Course::running_loop)
             .is_some_and(|running| !running.tried("hanging")),
         "not tried, since it was not done"

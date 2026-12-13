@@ -839,7 +839,7 @@ impl<'a> AgentMachine<'a> {
         let calls = message.as_ref().is_some_and(|m| !m.tool_calls.is_empty());
         if let Some(message) = message {
             if calls {
-                for request in turn.register_calls(message.id, admitted)? {
+                for request in turn.register_calls(message.id, admitted) {
                     turn.tell(request, telling);
                 }
             }
@@ -1220,7 +1220,7 @@ impl Machine for AgentMachine<'_> {
         }
         // A person's call whose call was never made - its first step cut off by a stop or a
         // restart - is given up: nothing stands there to run, and the call is not made again.
-        if self.under_way().and_then(TurnState::course).is_some_and(Course::is_call_cut_off) {
+        if self.under_way().map(TurnState::course).is_some_and(Course::is_call_cut_off) {
             info!(
                 "Agent {} {} gives up its turn: the person's call was cut off before it was made",
                 self.body.id(),
@@ -1580,10 +1580,9 @@ mod tests {
         assert_eq!(machine.under_way().and_then(TurnState::ending), done, "not another call");
 
         let (body, mut state) = under_way(ActorState::Planning);
-        let course = state.turn_mut(ThreadId::default()).and_then(TurnState::course_mut);
+        let course = state.turn_mut(ThreadId::default()).map(TurnState::course_mut);
         let words = |_: &Plan, _: PlanProgress| Ok(String::new());
-        let adopted =
-            course.expect("it answers").collected(&[proposing(&["first", "second"])], words);
+        let adopted = course.expect("a turn").collected(&[proposing(&["first", "second"])], words);
         adopted.expect("worded");
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
@@ -1591,7 +1590,7 @@ mod tests {
         machine.step_ended(StepId::Turn, silent());
         let turn = machine.under_way().expect("it goes on");
         assert!(turn.ending().is_none(), "the turn goes on");
-        let at = turn.course().and_then(Course::plan).map(|(_, at)| at);
+        let at = turn.course().plan().map(|(_, at)| at);
         assert_eq!(at, Some(PlanProgress::Step(1)), "with the plan's next step");
     }
 
@@ -2191,6 +2190,17 @@ mod tests {
             ["tell []", "prepare"],
             "the request before it answered after it"
         );
+    }
+
+    /// Issue 667: a stop breaks off the step that runs, and nothing between a turn's steps.
+    #[test]
+    fn a_stop_breaks_off_nothing_between_a_turns_steps() {
+        let (body, mut state) = under_way(ActorState::Planning);
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        let moved = signalled(&mut machine, &control, Signal::Stop);
+        assert!(moved.abort.is_empty(), "between the turn's steps: nothing to break off");
     }
 
     #[test]
