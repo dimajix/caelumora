@@ -1179,7 +1179,7 @@ mod tests {
     /// that ended its batch leaves it (issue 645).
     fn hold_asked_in(state: &mut AgentChannelState, thread: ThreadId) {
         let command = Some(requested_operation(EventContext::default(), ActorId::None));
-        let taken = BatchTaken { asked: asked_in(thread), command, ..BatchTaken::default() };
+        let taken = BatchTaken { asked: asked_in(thread), command };
         let taking = state.batch.take(taken, &BTreeSet::new());
         assert!(matches!(taking, Taking::Command(_)), "the request handed out at once");
     }

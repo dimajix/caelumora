@@ -1066,3 +1066,14 @@ sends a command today, so nothing differs yet.
   a channel before still waits as its turn resumes, since a resumed call is asked again, not
   admitted again - `/agent cancel` ends it. `WorkRuntime::admit_tool_call` takes the declared
   operation besides the call, a change of the agent side's interface with the kernel.
+- **2026-12-13** — Question 40 of `work/2026-12-13-645-questions.md`: what the batch the agent's
+  leave of a thread came in asked there before the leave is dropped by `Intake::take_in` as it
+  takes the leave in, as what is held there is let go by the state (`leave_thread`), so that
+  `BatchTaken::left` goes and `Batch::take` holds what a batch asked without asking where the
+  agent left. Behaviour change: where the agent is taken into the thread again later in the same
+  batch, what it is asked there since is answered - before, the leave held for the whole batch and
+  dropped it too; rare, the join having to be recorded after the agent read its leave, as the test
+  says. And a request of another thread after the leave no longer ends that batch, whose asked is
+  empty then: it is taken into it, answered as before. The test of the agent's leave of a thread
+  holds these, a leave keeping what was asked in another thread, and a retry alone let go. No
+  stored data breaks.

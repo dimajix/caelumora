@@ -2159,8 +2159,7 @@ mod tests {
         );
         let command = Envelope::new(alice, commanded);
         let asked = ToAnswer { request: Some(request), ..ToAnswer::default() };
-        let taken =
-            TakenIn::Batch(BatchTaken { asked, command: Some(command), left: BTreeSet::new() });
+        let taken = TakenIn::Batch(BatchTaken { asked, command: Some(command) });
         let moved = machine.take(Input::TakenIn(Box::new(taken)));
         let begun = ["store", "tell [\"ResponseStarted\", \"StateChanged\"]", "make the call"];
         assert_eq!(kinds(&moved), begun, "a turn of its own");
@@ -2202,7 +2201,7 @@ mod tests {
             "alice",
         );
         let command = Some(requested_operation(alice, ActorId::Agent(body.agent_id())));
-        Box::new(TakenIn::Batch(BatchTaken { asked, command, left: BTreeSet::new() }))
+        Box::new(TakenIn::Batch(BatchTaken { asked, command }))
     }
 
     /// `state` as its store gives it to the next run.

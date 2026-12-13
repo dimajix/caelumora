@@ -8,15 +8,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::mem;
 
-/// A batch an agent took in: what it was asked, of one branch, the person's request of an
-/// operation that ended it, if one did, and the threads the agent was let go from meanwhile.
-/// Nothing, if nothing was there to take (`Default`).
+/// A batch an agent took in: what it was asked, of one branch, and the person's request of an
+/// operation that ended it, if one did. Nothing, if nothing was there to take (`Default`).
 #[derive(Debug, Default)]
 pub struct BatchTaken {
     pub asked: ToAnswer,
     pub command: Option<Envelope>,
-    /// The threads it left (issue 602), where it no longer answers what it was asked.
-    pub left: BTreeSet<ThreadId>,
 }
 
 /// What one turn is asked to answer (issues 234, 269): the last request to respond and the
@@ -72,10 +69,10 @@ impl ToAnswer {
 ///   branch was asked stays held, in order, for a turn of its own.
 /// - What was asked in the thread of a turn that waits for a person - a person's call - waits with
 ///   it (issue 645), and what comes meanwhile is answered past it.
-/// - What was asked in a thread the agent left is no longer answered (issue 602): what is held is
-///   let go as the leave is taken in (`let_go`), and what was asked there in the batch it left in
-///   is not held - also where it joined again after it left, which takes the leave for the whole
-///   batch: rare, the join having to follow the leave as the agent reads it.
+/// - What was asked in a thread the agent leaves is no longer answered (issue 602): as a leave is
+///   taken in (`Threads::leaves`) what is held there is let go (`let_go`), and a batch it took the
+///   leave in comes to `take` without what it asked there before the leave (`Intake::take_in`).
+///   What is asked there once the agent joined again is answered.
 /// - Nothing else held is lost or handed out twice, also across the runs of the agent: it is part
 ///   of the agent's state in its channel (`AgentChannelState::batch`), stored with where the agent
 ///   stands in its channel's history (`AgentChannelState::heard`), which is past what it holds. A
@@ -113,13 +110,12 @@ impl Batch {
     }
 
     /// What to handle now of what is held and of `taken` after it, by the rules of `Batch`: the
-    /// command that ended `taken`, what it asked held - unless asked in a thread it left -; else
-    /// what the oldest branch held that may be answered - not asked in a thread of `waiting` - was
-    /// asked, the rest held in order; else nothing.
+    /// command that ended `taken`, what it asked held; else what the oldest branch held that may
+    /// be answered - not asked in a thread of `waiting` - was asked, the rest held in order; else
+    /// nothing.
     pub fn take(&mut self, taken: BatchTaken, waiting: &BTreeSet<ThreadId>) -> Taking {
-        let BatchTaken { asked, command, left } = taken;
-        let left_there = asked.thread().is_some_and(|thread| left.contains(&thread));
-        if !asked.is_empty() && !left_there {
+        let BatchTaken { asked, command } = taken;
+        if !asked.is_empty() {
             self.0.push(asked);
         }
         if let Some(command) = command {
@@ -214,7 +210,6 @@ mod tests {
                     retries: Vec::new(),
                 },
                 command: command.map(|name| requested_operation(self.context(name), ActorId::None)),
-                ..BatchTaken::default()
             };
             for name in retries {
                 let retry = self.event(name, retried());
@@ -230,12 +225,11 @@ mod tests {
             self.batch.let_go(thread);
         }
 
-        /// What the machine is handed as it takes in a batch in which it left the thread `name`.
+        /// What the machine is handed as it takes in a batch in which it left the thread `name`:
+        /// what the batch asked there before the leave let go with it (`take_in`), nothing.
         fn leaves(&mut self, name: char, waiting: &str) -> String {
             self.let_go(name);
-            let left = BTreeSet::from([self.thread(name)]);
-            let taken = BatchTaken { left, ..BatchTaken::default() };
-            self.take(taken, waiting)
+            self.next(waiting)
         }
 
         /// The threads named in `names`, as `waiting` holds them.
@@ -447,32 +441,27 @@ mod tests {
         assert!(trace.batch.is_empty());
     }
 
-    /// The review of ee84f42a: what was asked in a thread the agent left is dropped also where the
-    /// batch it left in ends at a command, and where a turn in the thread waits for a person.
+    /// Issue 602, the reviews of 681a96fb and ee84f42a: what is held in a thread the agent left is
+    /// no longer answered - also where a batch of another thread ends at a command, and where a
+    /// turn in the thread waits for a person -, while what is held elsewhere is. What a batch asked
+    /// there before the leave it does not hold (`Intake::take_in`).
     #[test]
-    fn a_leave_drops_what_was_asked_there_also_with_a_command_and_while_it_waits() {
-        let mut trace = Trace::new();
-        assert_eq!(trace.takes(Some("t1"), Some("t2"), ""), "carries out t2");
-        let mut taken = trace.taken(Some("a1"), &[], Some("a2"));
-        trace.let_go('t');
-        taken.left.insert(trace.thread('t'));
-        assert_eq!(trace.take(taken, ""), "carries out a2");
-        assert_eq!(trace.next(""), "answers a1", "nothing of t");
-        assert!(trace.batch.is_empty());
-
-        assert_eq!(trace.takes(Some("w1"), Some("w2"), ""), "carries out w2");
-        assert_eq!(trace.leaves('w', "w"), "answers nothing", "dropped, though it waited");
-        assert!(trace.batch.is_empty());
-    }
-
-    /// Issue 602, the review of 681a96fb: what was asked in a thread the agent left is no longer
-    /// answered - held, or in the batch it left the thread in.
-    #[test]
-    fn what_was_asked_in_a_thread_left_is_dropped_also_where_held() {
+    fn what_is_held_in_a_thread_left_is_let_go() {
         let mut trace = Trace::new();
         assert_eq!(trace.takes(Some("a1"), Some("a2"), ""), "carries out a2");
         assert_eq!(trace.takes(Some("t1"), Some("t2"), ""), "carries out t2");
         assert_eq!(trace.leaves('t', ""), "answers a1");
         assert!(trace.batch.is_empty(), "nothing of t left");
+
+        assert_eq!(trace.takes(Some("t3"), Some("t4"), ""), "carries out t4");
+        let taken = trace.taken(Some("b1"), &[], Some("b2"));
+        trace.let_go('t');
+        assert_eq!(trace.take(taken, ""), "carries out b2");
+        assert_eq!(trace.next(""), "answers b1", "nothing of t");
+        assert!(trace.batch.is_empty());
+
+        assert_eq!(trace.takes(Some("w1"), Some("w2"), ""), "carries out w2");
+        assert_eq!(trace.leaves('w', "w"), "answers nothing", "let go, though it waited");
+        assert!(trace.batch.is_empty());
     }
 }
