@@ -50,23 +50,24 @@ pub enum ApprovalStrategy {
 }
 
 impl ApprovalStrategy {
-    /// The decision this strategy reaches from `responses`, counting the
-    /// answers of `approvers` - those who may approve - and only theirs: who
-    /// may not does not count, either way. `None` while it waits for more
-    /// answers. Without anyone who may approve, it is unapprovable.
+    /// The decision this strategy reaches from `responses` - each person's answer, whether they
+    /// approved -, counting the answers of `approvers` - those who may approve - and only theirs:
+    /// who may not does not count, either way. `None` while it waits for more answers. Without
+    /// anyone who may approve, it is unapprovable.
     pub fn decide(
         &self,
         approvers: &[ActorId],
-        responses: &HashMap<ActorId, ApprovalStatus>,
+        responses: &HashMap<ActorId, bool>,
     ) -> Option<ApprovalStatus> {
         let user_count = approvers.len();
         if user_count == 0 {
             return Some(ApprovalStatus::Unapprovable);
         }
-        let counted =
-            || responses.iter().filter(|(id, _)| approvers.contains(id)).map(|(_, status)| *status);
-        let approved_count = counted().filter(|&s| s == ApprovalStatus::Approved).count();
-        let denied_count = counted().filter(|&s| s == ApprovalStatus::Denied).count();
+        let counted = || {
+            responses.iter().filter(|(id, _)| approvers.contains(id)).map(|(_, approved)| *approved)
+        };
+        let approved_count = counted().filter(|&approved| approved).count();
+        let denied_count = counted().filter(|&approved| !approved).count();
         let total_responses = counted().count();
 
         match self {
@@ -148,8 +149,9 @@ pub struct ApprovalDecision {
     pub at: DateTime<Utc>,
 }
 
-/// A decision on an approval: a person's answer, or the approver's verdict.
-/// Where the call stands meanwhile is its `ToolCallStatus` (issue 165).
+/// The approver's verdict on an approval - a person's answer is whether they approved
+/// (`Answer::Approval`, `ApprovalStrategy::decide`). Where the call stands meanwhile is its
+/// `ToolCallStatus` (issue 165).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ApprovalStatus {
     /// It may run.
@@ -169,18 +171,23 @@ mod tests {
     use super::*;
     use crate::user::UserId;
 
+    /// A person's answer that approves.
+    const YES: bool = true;
+    /// A person's answer that denies.
+    const NO: bool = false;
+
     /// What `strategy` decides of `approvers` people, of whom the first
     /// answered as `answers` says, and one who may not approve approved.
     fn decided(
         strategy: ApprovalStrategy,
         approvers: usize,
-        answers: &[ApprovalStatus],
+        answers: &[bool],
     ) -> Option<ApprovalStatus> {
         let approvers: Vec<ActorId> =
             (0..approvers).map(|_| ActorId::User(UserId::new())).collect();
-        let mut responses: HashMap<ActorId, ApprovalStatus> =
+        let mut responses: HashMap<ActorId, bool> =
             approvers.iter().copied().zip(answers.iter().copied()).collect();
-        responses.insert(ActorId::User(UserId::new()), ApprovalStatus::Approved);
+        responses.insert(ActorId::User(UserId::new()), YES);
         strategy.decide(&approvers, &responses)
     }
 
@@ -198,27 +205,23 @@ mod tests {
             );
         }
 
-        assert_eq!(decided(Any, 3, &[Denied, Approved]), Some(Approved), "one approval is enough");
-        assert_eq!(decided(Any, 3, &[Denied, Denied]), None, "denied only once all denied");
-        assert_eq!(decided(Any, 3, &[Denied, Denied, Denied]), Some(Denied));
+        assert_eq!(decided(Any, 3, &[NO, YES]), Some(Approved), "one approval is enough");
+        assert_eq!(decided(Any, 3, &[NO, NO]), None, "denied only once all denied");
+        assert_eq!(decided(Any, 3, &[NO, NO, NO]), Some(Denied));
 
-        assert_eq!(decided(Majority, 3, &[Approved]), None);
-        assert_eq!(decided(Majority, 3, &[Approved, Approved]), Some(Approved), "more than half");
+        assert_eq!(decided(Majority, 3, &[YES]), None);
+        assert_eq!(decided(Majority, 3, &[YES, YES]), Some(Approved), "more than half");
+        assert_eq!(decided(Majority, 4, &[YES, YES, NO]), None, "half is no majority");
         assert_eq!(
-            decided(Majority, 4, &[Approved, Approved, Denied]),
-            None,
-            "half is no majority"
-        );
-        assert_eq!(
-            decided(Majority, 4, &[Denied, Denied]),
+            decided(Majority, 4, &[NO, NO]),
             Some(Denied),
             "half denied: no majority can come"
         );
-        assert_eq!(decided(Majority, 3, &[Denied, Denied]), Some(Denied));
+        assert_eq!(decided(Majority, 3, &[NO, NO]), Some(Denied));
 
-        assert_eq!(decided(All, 3, &[Approved, Approved]), None);
-        assert_eq!(decided(All, 3, &[Approved, Approved, Approved]), Some(Approved));
-        assert_eq!(decided(All, 3, &[Approved, Denied]), Some(Denied), "one denial ends it");
-        assert_eq!(decided(All, 3, &[Denied]), Some(Denied), "the first denial ends it");
+        assert_eq!(decided(All, 3, &[YES, YES]), None);
+        assert_eq!(decided(All, 3, &[YES, YES, YES]), Some(Approved));
+        assert_eq!(decided(All, 3, &[YES, NO]), Some(Denied), "one denial ends it");
+        assert_eq!(decided(All, 3, &[NO]), Some(Denied), "the first denial ends it");
     }
 }

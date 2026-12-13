@@ -35,9 +35,9 @@ struct PendingApproval {
     /// The approval as the agent put it.
     asked: Asked<Approval>,
     strategy: ApprovalStrategy,
-    /// Each user's answer, with their part in it as their actor said it
-    /// (issue 419).
-    responses: HashMap<ActorId, (ApprovalStatus, ApprovalDecision)>,
+    /// Each user's answer - whether they approved -, with their part in it as their actor said
+    /// it (issue 419).
+    responses: HashMap<ActorId, (bool, ApprovalDecision)>,
     timeout: DateTime<Utc>,
     /// The context of the agent's inquiry, continued in the approver's name, in which everything
     /// about it is said (`ApproverActor::answering`).
@@ -50,13 +50,18 @@ impl PendingApproval {
     /// every counted answer that agrees with it, in the order they were
     /// given. `None` while it waits for more answers.
     fn decision(&self, approvers: &[ActorId]) -> Option<(ApprovalStatus, Vec<ApprovalDecision>)> {
-        let statuses: HashMap<ActorId, ApprovalStatus> =
-            self.responses.iter().map(|(by, (status, _))| (*by, *status)).collect();
-        let status = self.strategy.decide(approvers, &statuses)?;
+        let answers: HashMap<ActorId, bool> =
+            self.responses.iter().map(|(by, (approved, _))| (*by, *approved)).collect();
+        let status = self.strategy.decide(approvers, &answers)?;
+        let agrees = |approved: bool| match status {
+            ApprovalStatus::Approved => approved,
+            ApprovalStatus::Denied => !approved,
+            ApprovalStatus::Timeout | ApprovalStatus::Unapprovable => false,
+        };
         let mut decided_by: Vec<ApprovalDecision> = self
             .responses
             .iter()
-            .filter(|(by, (answered, _))| approvers.contains(by) && *answered == status)
+            .filter(|(by, (approved, _))| approvers.contains(by) && agrees(*approved))
             .map(|(_, (_, decision))| decision.clone())
             .collect();
         decided_by.sort_by_key(|decision| decision.at);
@@ -279,8 +284,7 @@ impl ApproverActor {
         if let Err(reason) = running.require_approver(person, &attributes, forbidden).await {
             return self.refuse(answer, reason, output).await;
         }
-        let status = if *approved { ApprovalStatus::Approved } else { ApprovalStatus::Denied };
-        p.responses.insert(user, (status, decision.clone()));
+        p.responses.insert(user, (*approved, decision.clone()));
 
         let approvers = self.approvers_of(p.asked.agent_id).await;
         if let Some((status, decided_by)) = p.decision(&approvers) {

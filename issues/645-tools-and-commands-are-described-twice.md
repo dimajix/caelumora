@@ -1131,3 +1131,10 @@ sends a command today, so nothing differs yet.
   the machine's in `begin_call` and `T46` (drawn now in AGENT-STATES' first diagram). Tests: a
   trace of `hold` through `Batch`; the stopping run tells `TurnGivenUp` and stores no call turn,
   the next run answering the rest once. No stored data breaks.
+- **2026-12-13** — The maintainer decided the question of the review of `Unapprovable`: a
+  person's answer is whether they approved, `ApprovalStatus` the approver's verdict alone. The
+  approver keeps each answer as it arrives (`Answer::Approval::approved`) with their part
+  (`PendingApproval::responses`), and `ApprovalStrategy::decide` counts those answers; which of
+  them made the verdict is the approver's (`PendingApproval::decision`). A person answering
+  `Timeout` or `Unapprovable` can no longer be written down. No behaviour change; no stored data
+  changes: the answers are held while an approval is pending and never stored.
