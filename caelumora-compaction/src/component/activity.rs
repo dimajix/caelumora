@@ -21,8 +21,7 @@ use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult
 use caelumora_agents::turn::{Turn, TRANSCRIPT};
 use caelumora_api::operation::Operation;
 use caelumora_domain::agent::Branch;
-use caelumora_domain::operation::{Invokers, OperationDescription};
-use caelumora_domain::tool::{Access, Accesses};
+use caelumora_domain::operation::{Access, Accesses, Invokers, OperationDescription};
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;

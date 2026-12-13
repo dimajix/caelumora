@@ -11,8 +11,7 @@
 //! name - fails the reading, as an operation does that the document lacks: it was chosen, and
 //! whoever chose it learns why it is not offered.
 
-use caelumora_domain::operation::ValueSchema;
-use caelumora_domain::operation::{Parameter as Argument, Parameters};
+use caelumora_domain::operation::{Parameter as Argument, Parameters, ValueSchema};
 use reqwest::Method;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};

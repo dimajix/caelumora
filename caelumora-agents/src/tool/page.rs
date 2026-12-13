@@ -3,8 +3,7 @@
 
 use super::result::result_text;
 use super::{ToolError, ToolResult};
-use caelumora_domain::operation::Parameter;
-use caelumora_domain::operation::ValueSchema;
+use caelumora_domain::operation::{Parameter, ValueSchema};
 use caelumora_domain::prompt_catalogue::{context, PromptTexts};
 use serde_json::{json, Value};
 use tracing::error;

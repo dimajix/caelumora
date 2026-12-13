@@ -15,8 +15,7 @@
 
 use caelumora_domain::command::{addressed, parse_input, UserInput};
 use caelumora_domain::mention::{handle_of, handle_typed_at, GROUP_HANDLES};
-use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::operation::ParameterKind;
+use caelumora_domain::operation::{OperationDescription, ParameterKind};
 use caelumora_kernel::command::RUN_COMMAND_NAME;
 use std::collections::{BTreeSet, HashMap};
 

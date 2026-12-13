@@ -42,9 +42,10 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::digest::Digest;
-use caelumora_domain::operation::{Invokers, OperationDescription};
+use caelumora_domain::operation::{
+    Access, Accesses, Invokers, OperationDescription, ToolVisibility,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
-use caelumora_domain::tool::{Access, Accesses, ToolVisibility};
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;
@@ -289,7 +290,7 @@ mod tests {
     use caelumora_agents::tool::NOTE_PRESENTATION;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::message::MessageId;
-    use caelumora_domain::tool::ToolVisibility;
+    use caelumora_domain::operation::ToolVisibility;
     use chrono::Utc;
 
     fn note(id: u32, text: &str) -> Note {

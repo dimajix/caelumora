@@ -11,10 +11,10 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{
+    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation,
+};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::Accesses;
-use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::Workspace;
 use serde::Deserialize;

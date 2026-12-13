@@ -979,3 +979,10 @@ sends a command today, so nothing differs yet.
   others: anyone in the channel may ask for `/memory` and `/private-notes`, an answerer approving;
   external agents carry out no operation a person invokes; the persons' operations do not discover
   remote tools; step 3 follows 652, on a branch of its own.
+- **2026-12-13** — Question 3 of the end review: what an operation's description declares of its
+  calls moves from `caelumora_domain::tool` to `caelumora_domain::operation`, so that `operation`
+  no longer imports `tool`: `ToolVisibility` into a module `visibility`, `ToolPresentation` into
+  `presentation`, the module `access` (`Accesses`, `Access`, `AccessMode`, `ResourcePattern`)
+  whole. `tool` keeps the sets and the calls. Along the way, imports of `operation` split over
+  several lines of one block are merged. No behaviour change; nothing is renamed, the stored
+  shapes stay as they were, and no stored data breaks.

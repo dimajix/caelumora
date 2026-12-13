@@ -354,10 +354,10 @@ mod tests {
     use caelumora_domain::inquiry::testing::make_asked_approval;
     use caelumora_domain::inquiry::testing::make_asked_questions;
     use caelumora_domain::inquiry::Asked;
-    use caelumora_domain::operation::ParameterKind;
+    use caelumora_domain::operation::{ParameterKind, ToolVisibility};
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
-    use caelumora_domain::tool::{ToolResultStatus, ToolVisibility};
+    use caelumora_domain::tool::ToolResultStatus;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::workspace::testing::make_process_state;

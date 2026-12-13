@@ -8,7 +8,8 @@
 use super::{StorageError, StorageResult};
 use crate::end_on_drop::EndOnDrop;
 use async_trait::async_trait;
-use caelumora_domain::tool::{ToolCallResult, ToolPresentation};
+use caelumora_domain::operation::ToolPresentation;
+use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::workspace::ProcessState;
 use std::fmt::Debug;
 use std::sync::Arc;

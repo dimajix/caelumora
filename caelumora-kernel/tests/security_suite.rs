@@ -2131,7 +2131,8 @@ async fn a_file_is_attached_by_a_participant_and_read_with_its_message() {
     use caelumora_api::error::AttachmentError;
     use caelumora_domain::actor::ActorEvent;
     use caelumora_domain::message::{Message, MessageId, MessageRole};
-    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolVisibility};
+    use caelumora_domain::operation::ToolVisibility;
+    use caelumora_domain::tool::{ToolCall, ToolCallResult};
     use futures::StreamExt;
     use std::slice;
     let world = World::new().await;

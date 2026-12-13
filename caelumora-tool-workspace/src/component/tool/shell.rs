@@ -18,9 +18,7 @@ use caelumora_api::workspace::shell::{
     kill_on_drop, run_description, RUN_COMMAND, SHELL_PRESENTATION,
 };
 use caelumora_domain::approval::ToolMatcher;
-use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::operation::ValueSchema;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ValueSchema};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::Workspace;
@@ -304,8 +302,9 @@ mod tests {
     use caelumora_api::workspace::shell::process_state;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::approval::ArgumentMatcher;
+    use caelumora_domain::operation::ToolPresentation;
     use caelumora_domain::tool::testing::make_tool_call;
-    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolPresentation, ToolResultStatus};
+    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_domain::workspace::testing::make_process_state;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use std::collections::BTreeMap;

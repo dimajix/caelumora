@@ -797,10 +797,10 @@ mod tests {
     use crate::inquiry::{Inquiry, InquiryId};
     use crate::message::testing::{id, make_message};
     use crate::message::{Message, MessageId, MessageRole};
-    use crate::operation::Invoker;
+    use crate::operation::{Invoker, ToolVisibility};
     use crate::query::Filter;
     use crate::tool::testing::make_tool_call;
-    use crate::tool::{ToolCall, ToolVisibility};
+    use crate::tool::ToolCall;
     use crate::turn::GivenUpReason;
     use crate::user::UserId;
     use crate::work::TurnId;

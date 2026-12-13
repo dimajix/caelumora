@@ -11,9 +11,8 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::Operation;
 use caelumora_domain::course::{Landing, Steering};
-use caelumora_domain::operation::{Invokers, OperationDescription};
+use caelumora_domain::operation::{Access, Accesses, Invokers, OperationDescription};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::{Access, Accesses};
 use caelumora_domain::value::operation_name::OperationName;
 use std::sync::Arc;
 use tracing::info;

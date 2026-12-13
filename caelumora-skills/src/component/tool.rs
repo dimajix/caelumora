@@ -30,11 +30,12 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
-use caelumora_domain::operation::{Invoker, OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{
+    Invoker, OperationDescription, Parameter, Parameters, ToolPresentation,
+};
 use caelumora_domain::prompt_catalogue::PromptError;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
-use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;

@@ -755,9 +755,9 @@ mod tests {
         use caelumora_domain::approval::ApproverId;
         use caelumora_domain::confidentiality::Visibility;
         use caelumora_domain::history::Recipients;
-        use caelumora_domain::operation::Invoker;
+        use caelumora_domain::operation::{Invoker, ToolVisibility};
         use caelumora_domain::tool::testing::make_tool_call;
-        use caelumora_domain::tool::{ToolCall, ToolVisibility};
+        use caelumora_domain::tool::ToolCall;
         use std::collections::BTreeSet;
         let alice = ActorId::User(UserId::new());
         let bob_id = UserId::new();

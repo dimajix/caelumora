@@ -17,14 +17,13 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{self, Operation};
-use caelumora_domain::operation::ValueSchema;
-use caelumora_domain::operation::{Invokers, OperationDescription};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, Parameters, ToolPresentation, ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
     Addressee, Question, Questions, MAX_CHOICES, MAX_HEADER_CHARS, MAX_QUESTIONS,
 };
-use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;

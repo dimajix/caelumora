@@ -465,7 +465,7 @@ mod tests {
     /// reads beside one that reads, one that writes elsewhere beside one that waits for a person.
     #[test]
     fn a_call_may_run_once_every_earlier_call_it_conflicts_with_has_ended() {
-        use crate::tool::{Access, Accesses};
+        use crate::operation::{Access, Accesses};
         let touching = |call: ToolCallState, accesses: Vec<Access>| {
             call.touching(Accesses::Declared(accesses))
         };

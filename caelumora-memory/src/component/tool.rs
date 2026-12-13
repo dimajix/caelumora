@@ -18,11 +18,11 @@ use caelumora_agents::tool::{
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::operation::Operation;
-use caelumora_domain::operation::ValueSchema;
-use caelumora_domain::operation::{Invokers, OperationDescription};
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{
+    Access, Accesses, Invokers, OperationDescription, Parameter, Parameters, ToolVisibility,
+    ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::{Access, Accesses, ToolVisibility};
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::sync::Arc;

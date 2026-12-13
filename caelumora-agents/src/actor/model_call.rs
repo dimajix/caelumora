@@ -195,10 +195,10 @@ mod tests {
     use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
-    use caelumora_domain::operation::OperationDescription;
+    use caelumora_domain::operation::{OperationDescription, ToolVisibility};
     use caelumora_domain::store::EntityKind;
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-    use caelumora_domain::tool::{ToolCall, ToolSet, ToolVisibility};
+    use caelumora_domain::tool::{ToolCall, ToolSet};
     use caelumora_domain::work::Work;
     use caelumora_kernel::transport::InMemoryEventSender;
     use futures::future;

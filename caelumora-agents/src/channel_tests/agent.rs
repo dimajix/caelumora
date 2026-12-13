@@ -1746,7 +1746,8 @@ async fn a_step_whose_message_is_dropped_ends_and_the_plan_goes_on() {
 /// run - said as it left the processor, labelled as its tool declares: hidden, its owner's.
 #[tokio::test]
 async fn a_call_an_emit_processor_changes_runs_as_it_changed_it() {
-    use caelumora_domain::tool::{ToolCall, ToolVisibility};
+    use caelumora_domain::operation::ToolVisibility;
+    use caelumora_domain::tool::ToolCall;
 
     let drafted = Message {
         role: MessageRole::Assistant,

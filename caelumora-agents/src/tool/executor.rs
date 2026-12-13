@@ -541,12 +541,11 @@ mod tests {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::Message;
     use caelumora_domain::message::MessageId;
-    use caelumora_domain::operation::{Invoker, Invokers, OperationDescription};
+    use caelumora_domain::operation::{Access, Accesses, Invoker, Invokers, OperationDescription};
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-    use caelumora_domain::tool::Accesses;
-    use caelumora_domain::tool::{Access, ToolCallStatus, ToolResultStatus};
+    use caelumora_domain::tool::{ToolCallStatus, ToolResultStatus};
     use caelumora_domain::turn::StagedChange;
     use caelumora_domain::turn::TurnState;
     use caelumora_domain::user::UserId;

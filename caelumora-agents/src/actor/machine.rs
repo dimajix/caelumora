@@ -1402,9 +1402,10 @@ mod tests {
     use caelumora_domain::course::TurnKind;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
+    use caelumora_domain::operation::{Access, Accesses};
     use caelumora_domain::plan::{Plan, PlanProgress};
     use caelumora_domain::tool::testing::{make_ready_call, make_tool_call, make_waiting_call};
-    use caelumora_domain::tool::{Access, Accesses, ToolResultStatus};
+    use caelumora_domain::tool::ToolResultStatus;
     use caelumora_domain::work::Work;
     use serde_json::Value;
 

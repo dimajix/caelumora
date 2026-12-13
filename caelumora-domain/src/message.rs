@@ -721,10 +721,10 @@ pub(crate) mod tests {
     use crate::confidentiality::Confidentiality;
     use crate::content::testing::make_content_ref;
     use crate::context::{KnowledgeRef, KnowledgeSource};
+    use crate::operation::ToolVisibility;
     use crate::query::testing::meets_exactly_its_equals;
     use crate::session::SessionId;
     use crate::tool::testing::make_tool_call;
-    use crate::tool::ToolVisibility;
     use crate::user::UserId;
     use chrono::Duration;
     use serde_json::Value;

@@ -924,9 +924,7 @@ mod tests {
 
     #[test]
     fn the_tools_offered_are_told_apart_by_what_the_model_is_told() {
-        use crate::operation::OperationDescription;
-        use crate::operation::ValueSchema;
-        use crate::operation::{Parameter, Parameters};
+        use crate::operation::{OperationDescription, Parameter, Parameters, ValueSchema};
         use crate::tool::ToolSet;
         let first = Parameter::required("a").described("x");
         let second = Parameter::optional("b").taking(ValueSchema::number().described("y"));

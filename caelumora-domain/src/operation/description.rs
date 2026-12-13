@@ -2,9 +2,8 @@
 //! command alike - its name and short forms, its texts for a person and for a model, what it takes,
 //! and how its calls are approved, shown and classified.
 
-use super::{Invokers, Parameters};
+use super::{Accesses, Invokers, Parameters, ToolPresentation, ToolVisibility};
 use crate::confidentiality::Classification;
-use crate::tool::{Accesses, ToolPresentation, ToolVisibility};
 use crate::value::operation_name::OperationName;
 use serde::{Deserialize, Serialize};
 use std::iter;

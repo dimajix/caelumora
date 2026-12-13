@@ -9,11 +9,11 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::image::{Image, ImageModelClient, ImageRequest};
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::content;
-use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::operation::ValueSchema;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{
+    OperationDescription, Parameter, Parameters, ToolPresentation, ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
-use caelumora_domain::tool::{ToolContent, ToolPresentation};
+use caelumora_domain::tool::ToolContent;
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::json;

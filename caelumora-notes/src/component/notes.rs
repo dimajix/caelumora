@@ -32,12 +32,12 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
-use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::operation::ValueSchema;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{
+    Access, Accesses, OperationDescription, Parameter, Parameters, ToolPresentation,
+    ToolVisibility, ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::session::SessionId;
-use caelumora_domain::tool::{Access, Accesses, ToolPresentation, ToolVisibility};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;

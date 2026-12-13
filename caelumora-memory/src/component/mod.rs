@@ -181,12 +181,11 @@ mod tests {
     use caelumora_domain::confidentiality::{Compartment, Compartments, Place, Reading};
     use caelumora_domain::ledger::Change;
     use caelumora_domain::message::MessageId;
-    use caelumora_domain::operation::Invokers;
+    use caelumora_domain::operation::{Invokers, ToolVisibility};
     use caelumora_domain::privacy::{PrivacyConfig, SessionPrivacy};
     use caelumora_domain::role::{RoleId, Roles};
     use caelumora_domain::session::testing::{bare_session, make_session};
     use caelumora_domain::session::{Session, SessionId};
-    use caelumora_domain::tool::ToolVisibility;
     use caelumora_domain::turn::{StagedChange, StagedChanges};
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;

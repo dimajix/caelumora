@@ -24,8 +24,7 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_api::operation::Operation;
-use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::operation::Parameters;
+use caelumora_domain::operation::{OperationDescription, Parameters};
 use caelumora_domain::remote::RemoteEndpoint;
 use caelumora_domain::secret::{SecretError, Secrets};
 use caelumora_domain::tool::ToolContent;

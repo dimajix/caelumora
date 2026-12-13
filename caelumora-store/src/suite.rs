@@ -45,6 +45,7 @@ use caelumora_domain::history::{
 use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::operation::ToolVisibility;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::{Field, Filter, Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
@@ -60,7 +61,7 @@ use caelumora_domain::store::{
 use caelumora_domain::template::testing::{make_channel_template, make_template};
 use caelumora_domain::template::{ChannelTemplate, SessionTemplate, SessionTemplateId};
 use caelumora_domain::tool::testing::{make_running_call, make_tool_call};
-use caelumora_domain::tool::{ToolCall, ToolCallState, ToolSet, ToolVisibility};
+use caelumora_domain::tool::{ToolCall, ToolCallState, ToolSet};
 use caelumora_domain::transcript::TranscriptEntry;
 use caelumora_domain::turn::TurnState;
 use caelumora_domain::user::testing::make_user;

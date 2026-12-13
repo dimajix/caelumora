@@ -1,134 +1,20 @@
-//! Tools as a model is offered them in sets and their calls as they are recorded: who sees a tool's
-//! calls and how they are shown, the `ToolSet` of a provider, a `ToolCall` and how it ended
-//! (`ToolCallResult`) - with what its tool gave its model (`ToolContent`) -, and where a call
-//! stands while its turn runs (`ToolCallState`).
+//! Tools as a model is offered them in sets and their calls as they are recorded: the `ToolSet` of
+//! a provider, a `ToolCall` and how it ended (`ToolCallResult`) - with what its tool gave its model
+//! (`ToolContent`) -, and where a call stands while its turn runs (`ToolCallState`).
 //!
-//! A call as it is recorded, and where it stands, is `call`'s; what a call reads and writes is
-//! `access`'s (issue 667); here what a call's flags and its set are. What a tool says of itself is
-//! the description of its operation (`operation::OperationDescription`, issue 645).
+//! A call as it is recorded, and where it stands, is `call`'s; here what a set is. What a tool says
+//! of itself - who sees its calls and how they are shown, what a call reads and writes - is the
+//! description of its operation (`operation::OperationDescription`, issue 645).
 
-mod access;
 mod call;
 
-pub use access::{Access, AccessMode, Accesses, ResourcePattern};
 pub use call::{
     ToolCall, ToolCallResult, ToolCallState, ToolCallStatus, ToolContent, ToolResultStatus,
 };
 
-use crate::confidentiality::{Classification, Visibility};
-use crate::intern::intern;
+use crate::confidentiality::Classification;
 use crate::operation::OperationDescription;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-/// Who sees a tool's calls (issues 54, 133, 281): the call itself - that
-/// the tool was called -, its arguments, and its result. Neither the
-/// arguments nor the result are seen by more than the call. The agent keeps
-/// every call in full; what it publishes to its channel is redacted by
-/// these flags (`Message::published`). How sensitive a result is, is
-/// another question: its classification (`ToolCallResult::classification`,
-/// issue 133).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ToolVisibility {
-    pub call: Visibility,
-    pub arguments: Visibility,
-    pub result: Visibility,
-}
-
-impl ToolVisibility {
-    /// Call, arguments and result are published to the channel.
-    pub const SHOWN: ToolVisibility = ToolVisibility {
-        call: Visibility::Channel,
-        arguments: Visibility::Channel,
-        result: Visibility::Channel,
-    };
-    /// Others may see that the tool was called and with what, but not what
-    /// it returned.
-    pub const WITHOUT_RESULT: ToolVisibility = ToolVisibility {
-        call: Visibility::Channel,
-        arguments: Visibility::Channel,
-        result: Visibility::Owner,
-    };
-    /// Others may see that the tool was called, but not with what or what
-    /// it returned.
-    pub const CALL_ONLY: ToolVisibility = ToolVisibility {
-        call: Visibility::Channel,
-        arguments: Visibility::Owner,
-        result: Visibility::Owner,
-    };
-    /// Nothing of the call leaves the agent.
-    pub const HIDDEN: ToolVisibility = ToolVisibility {
-        call: Visibility::Owner,
-        arguments: Visibility::Owner,
-        result: Visibility::Owner,
-    };
-
-    pub fn is_shown(&self) -> bool {
-        *self == Self::SHOWN
-    }
-}
-
-impl Default for ToolVisibility {
-    fn default() -> Self {
-        Self::SHOWN
-    }
-}
-
-/// How a frontend shows a tool's calls and their results (issue 165), so
-/// that it need not recognise a tool by its name, which components and
-/// configuration choose. Display only: what a call does, and whether it
-/// waits for anyone, does not depend on it.
-///
-/// Open (issue 323): a name, defined as a constant next to the tools that
-/// are shown so (`SKILL_PRESENTATION`, …; the shell's with how a command is
-/// called and answered, `caelumora_api::workspace::shell::SHELL_PRESENTATION`), with
-/// what it shows of their arguments and results; those of any tool, `DEFAULT`
-/// and `QUIET`, are the type's own. A frontend shows those it knows and
-/// every other as `DEFAULT`. Written as its name, and read back as the
-/// presentation of that name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ToolPresentation(&'static str);
-
-impl ToolPresentation {
-    /// As every call: its name, its arguments and its result.
-    pub const DEFAULT: Self = Self::new("default");
-
-    /// Not at all while it runs and where it succeeded, as `DEFAULT` where it did not: what it did
-    /// shows elsewhere - an attachment in the answer -, and the call would only say so again. A
-    /// call so shown cannot be interrupted where it is not shown; for a call that ends at once.
-    pub const QUIET: Self = Self::new("quiet");
-
-    /// The presentation of `name`, written in `snake_case`.
-    pub const fn new(name: &'static str) -> Self {
-        Self(name)
-    }
-
-    /// Its name, as a frontend knows it.
-    pub fn name(self) -> &'static str {
-        self.0
-    }
-
-    pub fn is_default(&self) -> bool {
-        *self == Self::DEFAULT
-    }
-}
-
-impl Default for ToolPresentation {
-    fn default() -> Self {
-        Self::DEFAULT
-    }
-}
-
-impl Serialize for ToolPresentation {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for ToolPresentation {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        String::deserialize(deserializer).map(|name| Self(intern(&name)))
-    }
-}
+use serde::{Deserialize, Serialize};
 
 /// The tools of one source of an agent - a component, e.g. an MCP server -
 /// with what they are for (issue 194).

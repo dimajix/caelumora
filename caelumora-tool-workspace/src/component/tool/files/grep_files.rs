@@ -10,13 +10,11 @@ use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult
 use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
-use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::operation::ValueSchema;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{
+    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation, ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::text::shortened;
-use caelumora_domain::tool::Accesses;
-use caelumora_domain::tool::ToolPresentation;
 use caelumora_domain::value::operation_name::OperationName;
 use regex::{Regex, RegexBuilder};
 use serde::Deserialize;

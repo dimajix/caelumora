@@ -2,7 +2,6 @@
 //! `ToolResultStatus`) with what its tool gave its model (`ToolContent`), and where it stands while
 //! its turn runs (`ToolCallState`, `ToolCallStatus`).
 
-use super::{Accesses, ToolPresentation, ToolVisibility};
 use crate::actor::ActorEvent;
 use crate::approval::{Approval, ApprovalDecision};
 use crate::confidentiality::Classification;
@@ -10,7 +9,7 @@ use crate::content::ContentRef;
 use crate::context::KnowledgeRef;
 use crate::course::Steering;
 use crate::inquiry::InquiryId;
-use crate::operation::Invoker;
+use crate::operation::{Accesses, Invoker, ToolPresentation, ToolVisibility};
 use crate::question::{GivenAnswers, Questions};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};

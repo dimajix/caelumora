@@ -34,10 +34,11 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
-use caelumora_domain::operation::{Invokers, OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{
+    Access, Accesses, Invokers, OperationDescription, Parameter, Parameters, ToolVisibility,
+};
 use caelumora_domain::question::Questions;
 use caelumora_domain::tool::testing::make_tool_description;
-use caelumora_domain::tool::{Access, Accesses, ToolVisibility};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;

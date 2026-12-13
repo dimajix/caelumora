@@ -3,9 +3,7 @@
 //! every tool that reclassifies shares (`reclassify_parameters`).
 
 use crate::prompt::NAMESPACE;
-use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::operation::ValueSchema;
-use caelumora_domain::operation::{Parameter, Parameters};
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ValueSchema};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use serde::Serialize;
 

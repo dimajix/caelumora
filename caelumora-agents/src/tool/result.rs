@@ -6,8 +6,9 @@
 use crate::prompt::NAMESPACE;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::{TurnEnd, Unrun, UnrunResults};
+use caelumora_domain::operation::ToolVisibility;
 use caelumora_domain::prompt_catalogue::{context, PromptCatalogue, PromptError, PromptTexts};
-use caelumora_domain::tool::{ToolResultStatus, ToolVisibility};
+use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::work::Work;
 use serde::Serialize;
 use serde_json::Value;

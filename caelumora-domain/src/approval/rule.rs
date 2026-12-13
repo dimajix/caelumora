@@ -4,8 +4,7 @@
 
 use super::shell;
 use crate::channel::ChannelId;
-use crate::operation::ArgumentLanguage;
-use crate::operation::OperationDescription;
+use crate::operation::{ArgumentLanguage, OperationDescription};
 use crate::session::SessionId;
 use crate::tool::ToolCall;
 use chrono::{DateTime, Utc};
@@ -466,8 +465,7 @@ impl ApprovalRule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::operation::ValueSchema;
-    use crate::operation::{Parameter, Parameters};
+    use crate::operation::{Parameter, Parameters, ValueSchema};
     use crate::tool::testing::{make_tool_call, make_tool_description};
     use chrono::Duration;
     use serde_json::json;

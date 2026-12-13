@@ -907,7 +907,8 @@ mod tests {
 
     #[test]
     fn published_events_carry_redacted_messages() {
-        use crate::tool::{ToolCall, ToolVisibility};
+        use crate::operation::ToolVisibility;
+        use crate::tool::ToolCall;
         let hidden = Message {
             tool_calls: vec![ToolCall {
                 id: None,
