@@ -6,7 +6,7 @@
 use crate::prompt::NAMESPACE;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::{TurnEnd, Unrun, UnrunResults};
-use caelumora_domain::operation::ToolVisibility;
+use caelumora_domain::operation::CallVisibility;
 use caelumora_domain::prompt_catalogue::{context, PromptCatalogue, PromptError, PromptTexts};
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::work::Work;
@@ -61,7 +61,7 @@ pub(super) fn unsuccessful_result(
 pub fn successful_result(
     prompts: &PromptTexts,
     value: Value,
-    visibility: ToolVisibility,
+    visibility: CallVisibility,
 ) -> Result<String, PromptError> {
     if visibility.result.is_channel() {
         return Ok(match value {
@@ -222,17 +222,17 @@ mod tests {
     fn a_result_the_channel_does_not_see_is_marked_for_the_model() {
         let value = json!({"secret": 42});
         let public =
-            successful_result(&testing::prompts(), value.clone(), ToolVisibility::SHOWN).unwrap();
+            successful_result(&testing::prompts(), value.clone(), CallVisibility::SHOWN).unwrap();
         assert_eq!(parse(&public), value, "passed on unchanged");
 
         let hidden = parse(
-            &successful_result(&testing::prompts(), value.clone(), ToolVisibility::CALL_ONLY)
+            &successful_result(&testing::prompts(), value.clone(), CallVisibility::CALL_ONLY)
                 .unwrap(),
         );
         assert_eq!(hidden["result"], value);
         assert!(hidden["note"].as_str().unwrap().contains("Do not quote or reveal it"));
         let without_result = parse(
-            &successful_result(&testing::prompts(), value.clone(), ToolVisibility::WITHOUT_RESULT)
+            &successful_result(&testing::prompts(), value.clone(), CallVisibility::WITHOUT_RESULT)
                 .unwrap(),
         );
         assert_eq!(without_result, hidden, "the result is what counts, not the arguments");
@@ -242,12 +242,12 @@ mod tests {
     fn a_result_that_is_text_is_given_as_text() {
         let text = json!("1. Collect.\n2. Group.");
         assert_eq!(
-            successful_result(&testing::prompts(), text.clone(), ToolVisibility::SHOWN).unwrap(),
+            successful_result(&testing::prompts(), text.clone(), CallVisibility::SHOWN).unwrap(),
             "1. Collect.\n2. Group.",
             "not a JSON string"
         );
         let hidden =
-            successful_result(&testing::prompts(), text, ToolVisibility::CALL_ONLY).unwrap();
+            successful_result(&testing::prompts(), text, CallVisibility::CALL_ONLY).unwrap();
         assert!(
             hidden.starts_with("1. Collect.\n2. Group.\n\n[")
                 && hidden.contains("Do not quote or reveal it"),

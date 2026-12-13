@@ -11,7 +11,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_domain::operation::{
-    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation, ValueSchema,
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters, ValueSchema,
 };
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::text::shortened;
@@ -107,7 +107,7 @@ async fn search(
 /// Files searched (issue 265): its `pattern` and `path`, and the
 /// `matches` of its result - each `path`, `line` and `text` - with how
 /// many files were searched and skipped, and whether it is `complete`.
-pub(super) const FILE_SEARCH_PRESENTATION: ToolPresentation = ToolPresentation::new("file_search");
+pub(super) const FILE_SEARCH_PRESENTATION: CallPresentation = CallPresentation::new("file_search");
 
 /// `grep_files`: the lines of the files of the workspace that match a pattern.
 #[derive(Debug)]

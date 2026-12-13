@@ -153,9 +153,9 @@ A set may say where the arguments of its calls go (`ToolSet::destination`): wher
 not flow there, the set is offered as unavailable, and a call of a tool the turn was not offered is
 answered as unknown (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md#what-leaves-through-tools)).
 
-## Tool visibility
+## Call visibility
 
-Every tool declares a `ToolVisibility`: whether the call is published to the channel, and whether
+Every tool declares a `CallVisibility`: whether the call is published to the channel, and whether
 its arguments and result are, or only the agent's owner sees them. A person who invoked the call
 sees it whole besides, live and in the history, whatever it withholds from the others
 ([COMMANDS.md](COMMANDS.md#operations-of-an-agent)).
@@ -621,7 +621,7 @@ provider, with the tool `search_web`:
 The tools that come with Caelumora are listed with the components that offer them, their parameters
 and their approval defaults in [COMPONENTS.md](COMPONENTS.md#the-components); what the model is told
 of each - its description and arguments - is the tool's own, in the code. How frontends show the
-calls of a tool is said by its `ToolPresentation`: a name, defined as a constant next to the tools
+calls of a tool is said by its `CallPresentation`: a name, defined as a constant next to the tools
 shown so (`SKILL_PRESENTATION`, …) with what it shows of their arguments and results - the shell's,
 `SHELL_PRESENTATION`, with how a process is called, answered and read back (`process_state`) in
 `caelumora_api::workspace::shell`; a frontend shows those it knows, and every other as `default`

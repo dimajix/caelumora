@@ -8,7 +8,7 @@
 use super::{StorageError, StorageResult};
 use crate::end_on_drop::EndOnDrop;
 use async_trait::async_trait;
-use caelumora_domain::operation::ToolPresentation;
+use caelumora_domain::operation::CallPresentation;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::workspace::ProcessState;
 use std::fmt::Debug;
@@ -20,7 +20,7 @@ pub const RUN_COMMAND: &str = "run_command";
 
 /// How a shell command is shown (issue 251): its `command` as a line of code, its `output` as a
 /// terminal shows it, and its exit code.
-pub const SHELL_PRESENTATION: ToolPresentation = ToolPresentation::new("shell");
+pub const SHELL_PRESENTATION: CallPresentation = CallPresentation::new("shell");
 
 /// What a call of `RUN_COMMAND` does, in words for a person - an approver, a frontend, whoever
 /// searches a history (issues 586, 587): the command, whole.

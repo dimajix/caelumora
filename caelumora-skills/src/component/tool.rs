@@ -31,7 +31,7 @@ use caelumora_api::operation::{self, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::operation::{
-    Invoker, OperationDescription, Parameter, Parameters, ToolPresentation,
+    CallPresentation, Invoker, OperationDescription, Parameter, Parameters,
 };
 use caelumora_domain::prompt_catalogue::PromptError;
 use caelumora_domain::scope::Scope;
@@ -44,11 +44,11 @@ use std::sync::Arc;
 /// A skill loaded, written or changed (issue 281): its `name`, and
 /// where the arguments hold them its `description` and its `body`, as
 /// Markdown; its result's `skill_id`, where it has one, to link to.
-pub const SKILL_PRESENTATION: ToolPresentation = ToolPresentation::new("skill");
+pub const SKILL_PRESENTATION: CallPresentation = CallPresentation::new("skill");
 
 /// The skills an agent may load, listed (issue 301): the `skills` of its
 /// result - each `name`, `description` and `skill_id`, to link to.
-pub const SKILL_LIST_PRESENTATION: ToolPresentation = ToolPresentation::new("skill_list");
+pub const SKILL_LIST_PRESENTATION: CallPresentation = CallPresentation::new("skill_list");
 
 /// The tool that lists the skills the agent may load.
 pub const LIST_SKILLS_TOOL_NAME: &str = "list_skills";

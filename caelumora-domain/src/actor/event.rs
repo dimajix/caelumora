@@ -907,13 +907,13 @@ mod tests {
 
     #[test]
     fn published_events_carry_redacted_messages() {
-        use crate::operation::ToolVisibility;
+        use crate::operation::CallVisibility;
         use crate::tool::ToolCall;
         let hidden = Message {
             tool_calls: vec![ToolCall {
                 id: None,
                 arguments: serde_json::json!({}),
-                visibility: ToolVisibility::HIDDEN,
+                visibility: CallVisibility::HIDDEN,
                 ..make_tool_call("f")
             }],
             content: None,

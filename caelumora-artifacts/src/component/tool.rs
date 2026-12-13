@@ -22,7 +22,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
 use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ToolPresentation};
+use caelumora_domain::operation::{CallPresentation, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreError;
@@ -35,8 +35,8 @@ use std::sync::Arc;
 /// A file published as a version of an artifact (issue 271): its
 /// `name`, `version`, `size`, `description` and the `artifact` it is
 /// downloaded from.
-pub const ARTIFACT_PUBLISH_PRESENTATION: ToolPresentation =
-    ToolPresentation::new("artifact_publish");
+pub const ARTIFACT_PUBLISH_PRESENTATION: CallPresentation =
+    CallPresentation::new("artifact_publish");
 
 /// The one tool of the component.
 pub const PUBLISH_ARTIFACT: &str = "publish_artifact";

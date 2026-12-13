@@ -195,7 +195,7 @@ mod tests {
     use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{MessageId, MessageRole};
-    use caelumora_domain::operation::{OperationDescription, ToolVisibility};
+    use caelumora_domain::operation::{CallVisibility, OperationDescription};
     use caelumora_domain::store::EntityKind;
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
     use caelumora_domain::tool::{ToolCall, ToolSet};
@@ -205,7 +205,7 @@ mod tests {
     use futures::stream::{self, BoxStream, StreamExt};
     use tokio::sync::mpsc;
 
-    fn tool(name: &str, visibility: ToolVisibility) -> OperationDescription {
+    fn tool(name: &str, visibility: CallVisibility) -> OperationDescription {
         OperationDescription { visibility, ..make_tool_description(name) }
     }
 
@@ -214,7 +214,7 @@ mod tests {
         ToolCall {
             id: None,
             arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call(name)
         }
     }
@@ -246,8 +246,8 @@ mod tests {
                 "tools",
                 "some tools",
                 vec![
-                    tool("shown", ToolVisibility::SHOWN),
-                    tool("call_only", ToolVisibility::CALL_ONLY),
+                    tool("shown", CallVisibility::SHOWN),
+                    tool("call_only", CallVisibility::CALL_ONLY),
                 ],
             )],
         );
@@ -283,7 +283,7 @@ mod tests {
         let labels: Vec<_> = message.tool_calls.iter().map(|c| c.visibility).collect();
         assert_eq!(
             labels,
-            [ToolVisibility::SHOWN, ToolVisibility::CALL_ONLY, ToolVisibility::SHOWN],
+            [CallVisibility::SHOWN, CallVisibility::CALL_ONLY, CallVisibility::SHOWN],
             "as their tools declare; an unknown tool's call fails and hides nothing"
         );
     }
@@ -306,9 +306,9 @@ mod tests {
                 ),
             );
             let tools = vec![
-                tool("shown", ToolVisibility::SHOWN),
-                tool("call_only", ToolVisibility::CALL_ONLY),
-                tool("hidden", ToolVisibility::HIDDEN),
+                tool("shown", CallVisibility::SHOWN),
+                tool("call_only", CallVisibility::CALL_ONLY),
+                tool("hidden", CallVisibility::HIDDEN),
             ];
             agent_channel_state
                 .offer_tools(ThreadId::default(), vec![ToolSet::new("tools", "some tools", tools)]);
@@ -479,14 +479,14 @@ mod tests {
         );
 
         let tools =
-            vec![tool("draft", ToolVisibility::SHOWN), tool("whisper", ToolVisibility::HIDDEN)];
+            vec![tool("draft", CallVisibility::SHOWN), tool("whisper", CallVisibility::HIDDEN)];
         let renaming = emitting(RenamingCalls, ComponentFailPolicy::FailClosed);
         let call = asking(agent, model(), vec![renaming]);
         let (end, _) = ran(&call, agent, tools, future::pending()).await.unwrap();
         let StepEnd::Answered { message: Some(message), .. } = end else { panic!("an answer") };
         let labelled: Vec<_> =
             message.tool_calls.iter().map(|c| (c.function_name.as_str(), c.visibility)).collect();
-        assert_eq!(labelled, [("whisper", ToolVisibility::HIDDEN)], "labelled as its new tool");
+        assert_eq!(labelled, [("whisper", CallVisibility::HIDDEN)], "labelled as its new tool");
 
         let failing = emitting(Without(None), ComponentFailPolicy::FailClosed);
         let call = asking(agent, model(), vec![failing]);

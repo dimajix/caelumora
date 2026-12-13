@@ -797,7 +797,7 @@ mod tests {
     use crate::inquiry::{Inquiry, InquiryId};
     use crate::message::testing::{id, make_message};
     use crate::message::{Message, MessageId, MessageRole};
-    use crate::operation::{Invoker, ToolVisibility};
+    use crate::operation::{CallVisibility, Invoker};
     use crate::query::Filter;
     use crate::tool::testing::make_tool_call;
     use crate::tool::ToolCall;
@@ -874,7 +874,7 @@ mod tests {
         let alice = UserId::new();
         let helper = ActorId::Agent(AgentId::new());
         let context = EventContext::new(SessionId::new(), ChannelId::new(), helper, "helper");
-        let hidden = ToolVisibility::HIDDEN;
+        let hidden = CallVisibility::HIDDEN;
         let hers = ToolCall {
             invoker: Invoker::Person(alice),
             visibility: hidden,

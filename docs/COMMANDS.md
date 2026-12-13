@@ -342,7 +342,7 @@ the call and its result.
     after stands around it in its transcript as in the history. A request wakes nobody and is
     carried out asleep as well; the agent does not respond to it. One that comes during a turn
     waits for it.
-*   **Answered and recorded.** The call's result is the answer, shown and withheld as its tool
+*   **Answered and recorded.** The call's result is the answer, shown and withheld as its operation
     declares, the whole call to its invoker besides. What agents carried out as commands before
     (`CommandExecuted`, `CommandFailed` of an agent) stays in the histories as records of old;
     no agent sends them any more.

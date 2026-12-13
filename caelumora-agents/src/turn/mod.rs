@@ -601,7 +601,7 @@ mod tests {
     #[tokio::test]
     async fn events_leave_the_agent_as_they_are_and_its_context_keeps_the_full_call() {
         use caelumora_domain::confidentiality::Visibility;
-        use caelumora_domain::operation::ToolVisibility;
+        use caelumora_domain::operation::CallVisibility;
         use caelumora_domain::tool::ToolCall;
         let (tx, mut rx) = mpsc::channel(4);
         let output = InMemoryEventSender::new(tx);
@@ -615,7 +615,7 @@ mod tests {
         let call = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({"text": "secret"}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("write_private_note")
         };
         let thinking = Message {

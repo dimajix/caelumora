@@ -2131,7 +2131,7 @@ async fn a_file_is_attached_by_a_participant_and_read_with_its_message() {
     use caelumora_api::error::AttachmentError;
     use caelumora_domain::actor::ActorEvent;
     use caelumora_domain::message::{Message, MessageId, MessageRole};
-    use caelumora_domain::operation::ToolVisibility;
+    use caelumora_domain::operation::CallVisibility;
     use caelumora_domain::tool::{ToolCall, ToolCallResult};
     use futures::StreamExt;
     use std::slice;
@@ -2218,7 +2218,7 @@ async fn a_file_is_attached_by_a_participant_and_read_with_its_message() {
         "reaching the channel, as reading the message asks; its attachment asks nothing more"
     );
 
-    let seeing = |visibility: ToolVisibility, files: Vec<ContentRef>, shown: Vec<ContentRef>| {
+    let seeing = |visibility: CallVisibility, files: Vec<ContentRef>, shown: Vec<ContentRef>| {
         let call =
             ToolCall { id: Some("1".to_string()), visibility, ..make_tool_call("view_attachment") };
         let result = ToolCallResult {
@@ -2241,10 +2241,10 @@ async fn a_file_is_attached_by_a_participant_and_read_with_its_message() {
         }
     };
     let it = || vec![uploaded.clone()];
-    let shown = seeing(ToolVisibility::SHOWN, Vec::new(), it());
-    let withheld = seeing(ToolVisibility::WITHOUT_RESULT, Vec::new(), it());
-    let given = seeing(ToolVisibility::SHOWN, it(), Vec::new());
-    let given_withheld = seeing(ToolVisibility::WITHOUT_RESULT, it(), Vec::new());
+    let shown = seeing(CallVisibility::SHOWN, Vec::new(), it());
+    let withheld = seeing(CallVisibility::WITHOUT_RESULT, Vec::new(), it());
+    let given = seeing(CallVisibility::SHOWN, it(), Vec::new());
+    let given_withheld = seeing(CallVisibility::WITHOUT_RESULT, it(), Vec::new());
     main.record_said(vec![shown.clone(), withheld.clone(), given.clone(), given_withheld.clone()])
         .await;
     let (read, asked) = world

@@ -18,7 +18,7 @@ use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::operation::{
-    Invokers, OperationDescription, Parameter, Parameters, ToolPresentation, ValueSchema,
+    CallPresentation, Invokers, OperationDescription, Parameter, Parameters, ValueSchema,
 };
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::question::{
@@ -32,7 +32,7 @@ use std::sync::Arc;
 /// Questions put to users (issue 268): its `questions` as they were
 /// put, and whom they wait for (`ask`); once answered, nothing beyond
 /// the record of the answers every call that asked shows.
-pub const QUESTIONS_PRESENTATION: ToolPresentation = ToolPresentation::new("questions");
+pub const QUESTIONS_PRESENTATION: CallPresentation = CallPresentation::new("questions");
 
 pub const ASK_USER_KIND: &str = "ask_user";
 

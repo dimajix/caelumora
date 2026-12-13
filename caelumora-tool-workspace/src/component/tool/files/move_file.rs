@@ -13,7 +13,7 @@ use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{
-    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation,
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
@@ -36,7 +36,7 @@ fn renames(from: &WorkspacePath, to: &WorkspacePath) -> bool {
 /// A file or directory moved or renamed (issue 267): its `from` and
 /// `to`, and whether its result says it was `renamed` - moved within
 /// its directory.
-pub(super) const FILE_MOVE_PRESENTATION: ToolPresentation = ToolPresentation::new("file_move");
+pub(super) const FILE_MOVE_PRESENTATION: CallPresentation = CallPresentation::new("file_move");
 
 /// `move_file`: moves or renames a file or directory of the workspace, never over something;
 /// where it lies now is known as the agent knew it where it was, if it did.

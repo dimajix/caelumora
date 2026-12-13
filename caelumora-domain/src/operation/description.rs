@@ -2,7 +2,7 @@
 //! command alike - its name and short forms, its texts for a person and for a model, what it takes,
 //! and how its calls are approved, shown and classified.
 
-use super::{Accesses, Invokers, Parameters, ToolPresentation, ToolVisibility};
+use super::{Accesses, CallPresentation, CallVisibility, Invokers, Parameters};
 use crate::confidentiality::Classification;
 use crate::value::operation_name::OperationName;
 use serde::{Deserialize, Serialize};
@@ -41,16 +41,16 @@ pub struct OperationDescription {
     pub requires_approval: bool,
     /// Who sees its calls. Approvers see the arguments of a call that needs approval regardless:
     /// they cannot decide otherwise.
-    #[serde(default, skip_serializing_if = "ToolVisibility::is_shown")]
-    pub visibility: ToolVisibility,
+    #[serde(default, skip_serializing_if = "CallVisibility::is_shown")]
+    pub visibility: CallVisibility,
     /// How its results are classified where they do not classify themselves (issue 133) -
     /// configured with the tool, e.g. for an MCP server. `None`: as the channel the call is made
     /// in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub classification: Option<Classification>,
     /// How frontends show its calls.
-    #[serde(default, skip_serializing_if = "ToolPresentation::is_default")]
-    pub presentation: ToolPresentation,
+    #[serde(default, skip_serializing_if = "CallPresentation::is_default")]
+    pub presentation: CallPresentation,
     /// What its calls read and write (issue 667), unless the tool says better of a call
     /// (`Tool::accesses`): nothing known by default, so that a call conflicts with every other.
     #[serde(default, skip_serializing_if = "Accesses::is_unknown")]
@@ -73,9 +73,9 @@ impl OperationDescription {
             instructions: None,
             parameters: Parameters::default(),
             requires_approval: false,
-            visibility: ToolVisibility::SHOWN,
+            visibility: CallVisibility::SHOWN,
             classification: None,
-            presentation: ToolPresentation::DEFAULT,
+            presentation: CallPresentation::DEFAULT,
             accesses: Accesses::Unknown,
             invokers: Invokers::Anyone,
         }

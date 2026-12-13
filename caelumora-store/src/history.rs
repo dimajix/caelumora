@@ -755,7 +755,7 @@ mod tests {
         use caelumora_domain::approval::ApproverId;
         use caelumora_domain::confidentiality::Visibility;
         use caelumora_domain::history::Recipients;
-        use caelumora_domain::operation::{Invoker, ToolVisibility};
+        use caelumora_domain::operation::{CallVisibility, Invoker};
         use caelumora_domain::tool::testing::make_tool_call;
         use caelumora_domain::tool::ToolCall;
         use std::collections::BTreeSet;
@@ -792,7 +792,7 @@ mod tests {
                 message: Message {
                     content: None,
                     tool_calls: vec![ToolCall {
-                        visibility: ToolVisibility::HIDDEN,
+                        visibility: CallVisibility::HIDDEN,
                         invoker: Invoker::Person(bob_id),
                         ..make_tool_call("recall")
                     }],

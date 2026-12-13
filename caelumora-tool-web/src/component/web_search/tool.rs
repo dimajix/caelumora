@@ -11,7 +11,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::operation::{
-    OperationDescription, Parameter, Parameters, ToolPresentation, ValueSchema,
+    CallPresentation, OperationDescription, Parameter, Parameters, ValueSchema,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::remote::RemoteEndpoint;
@@ -26,7 +26,7 @@ const SEARCH_WEB: &str = "search_web";
 
 /// The web searched: its `query`, and the `results` of its result - each `title`, `url` and
 /// `snippet`.
-const WEB_RESULTS_PRESENTATION: ToolPresentation = ToolPresentation::new("web_results");
+const WEB_RESULTS_PRESENTATION: CallPresentation = CallPresentation::new("web_results");
 
 /// How many pages a search finds unless the call says otherwise.
 const DEFAULT_RESULTS: usize = 5;

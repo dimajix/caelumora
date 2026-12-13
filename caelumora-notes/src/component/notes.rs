@@ -33,8 +33,8 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::operation::{
-    Access, Accesses, OperationDescription, Parameter, Parameters, ToolPresentation,
-    ToolVisibility, ValueSchema,
+    Access, Accesses, CallPresentation, CallVisibility, OperationDescription, Parameter,
+    Parameters, ValueSchema,
 };
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::session::SessionId;
@@ -47,7 +47,7 @@ use tracing::warn;
 /// The notes of channels read (issue 303): the `channels` of its result,
 /// each with its `channel` name and its `notes` - each `by` whom, its
 /// `text` and, in the reader's own channel, its `id`.
-pub const NOTE_LIST_PRESENTATION: ToolPresentation = ToolPresentation::new("note_list");
+pub const NOTE_LIST_PRESENTATION: CallPresentation = CallPresentation::new("note_list");
 
 pub const NOTES_KIND: &str = "notes";
 
@@ -117,8 +117,8 @@ pub(crate) fn note_tools(
     [write, update, revoke, reclassify]: [&str; 4],
 ) -> Result<Vec<Arc<dyn Tool>>, PromptError> {
     let (visibility, note) = match kind {
-        NoteKind::Public => (ToolVisibility::SHOWN, "a note"),
-        NoteKind::Private => (ToolVisibility::HIDDEN, "a private note"),
+        NoteKind::Public => (CallVisibility::SHOWN, "a note"),
+        NoteKind::Private => (CallVisibility::HIDDEN, "a private note"),
     };
     // What every tool of the kind is, beside its own.
     let note_tool = |name: &str| OperationDescription {

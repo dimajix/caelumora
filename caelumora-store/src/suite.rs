@@ -45,7 +45,7 @@ use caelumora_domain::history::{
 use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::operation::ToolVisibility;
+use caelumora_domain::operation::CallVisibility;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::{Field, Filter, Page, Query};
 use caelumora_domain::removal::{Removal, RemovalId};
@@ -1749,7 +1749,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     let hidden = ToolCall {
         id: Some("1".to_string()),
         arguments: serde_json::json!({}),
-        visibility: ToolVisibility::HIDDEN,
+        visibility: CallVisibility::HIDDEN,
         ..make_tool_call("look")
     };
     let answer = Message {

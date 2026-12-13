@@ -1,6 +1,6 @@
 // Helpers for showing messages, shared by the chat and the context panel.
 
-import type {ActorId, ChannelParticipant, Envelope, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, ToolPresentation, ToolResult, ToolVisibility} from './types';
+import type {ActorId, ChannelParticipant, Envelope, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, CallPresentation, ToolResult, CallVisibility} from './types';
 import {classificationLabel} from './confidentiality';
 import {actorKey, isSystem, sameActor} from './actor';
 import {handleOf} from './mention';
@@ -45,10 +45,10 @@ export function formatArguments(args: unknown): string {
 }
 
 /**
- * What of a tool's calls only the agent's owner sees (issues 54, 133, 281) - `call`, `arguments and
+ * What of a call only the agent's owner sees (issues 54, 133, 281) - `call`, `arguments and
  * result`, `arguments` or `result` - or `null` if the channel sees all of it.
  */
-export function ownerOnly(visibility: ToolVisibility | undefined): string | null {
+export function ownerOnly(visibility: CallVisibility | undefined): string | null {
   if (!visibility) return null;
   if (visibility.call === 'owner') return 'call';
   const parts = [visibility.arguments === 'owner' ? 'arguments' : null, visibility.result === 'owner' ? 'result' : null];
@@ -97,7 +97,7 @@ export function mergeToolResults(messages: Message[]): Message[] {
  * How a call is shown (issue 589): by its own presentation until its result came, then by the
  * result's; one that has none is presented `default`.
  */
-export function presentationOf(call: ToolCall, result?: ToolResult): ToolPresentation {
+export function presentationOf(call: ToolCall, result?: ToolResult): CallPresentation {
   return (result ? result.presentation : call.presentation) ?? 'default';
 }
 

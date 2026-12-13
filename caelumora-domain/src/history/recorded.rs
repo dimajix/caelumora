@@ -457,7 +457,7 @@ mod tests {
     #[test]
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     fn a_reader_is_given_what_went_to_them_and_what_they_sent_in_full() {
-        use crate::operation::ToolVisibility;
+        use crate::operation::CallVisibility;
         use crate::tool::ToolCall;
         let context = context_in(ChannelId::new());
         // Each reader taking part all along, in the line the entries are made in.
@@ -469,7 +469,7 @@ mod tests {
         let hidden = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("look")
         };
         let answer = Message {
@@ -622,7 +622,7 @@ mod tests {
     #[test]
     fn a_reader_of_an_agents_context_is_given_its_reasoning_besides_what_is_published() {
         use crate::confidentiality::Visibility;
-        use crate::operation::ToolVisibility;
+        use crate::operation::CallVisibility;
         use crate::tool::ToolCall;
         let context = context_in(ChannelId::new());
         let all = &[Attended { thread: context.thread_id, range: EVERY_POSITION }];
@@ -632,7 +632,7 @@ mod tests {
         let hidden = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("recall")
         };
         let thinking = |content: Option<&str>| {

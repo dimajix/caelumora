@@ -35,7 +35,7 @@ use caelumora_domain::context::ModelProfile;
 use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::operation::{
-    Access, Accesses, Invokers, OperationDescription, Parameter, Parameters, ToolVisibility,
+    Access, Accesses, CallVisibility, Invokers, OperationDescription, Parameter, Parameters,
 };
 use caelumora_domain::question::Questions;
 use caelumora_domain::tool::testing::make_tool_description;
@@ -550,7 +550,7 @@ impl Whispering {
     /// The tool `whisper`, in a set of its own.
     fn tools() -> FixedTools {
         let description = OperationDescription {
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_description("whisper")
         };
         FixedTools::new("whispers".to_string(), vec![Arc::new(Self { description })])

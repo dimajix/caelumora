@@ -14,7 +14,7 @@
 //! shows is recorded as a `KnowledgeRef`.
 //!
 //! "Private" means private from other agents and other users (issue 54):
-//! its tools are `ToolVisibility::HIDDEN`, so their calls never reach the
+//! its tools are `CallVisibility::HIDDEN`, so their calls never reach the
 //! channel, but the agent's owner sees them, and the prompt part, in the
 //! context panel - the audit view of the one responsible for the agent.
 //!
@@ -43,7 +43,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::operation::{
-    Access, Accesses, Invokers, OperationDescription, ToolVisibility,
+    Access, Accesses, CallVisibility, Invokers, OperationDescription,
 };
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
@@ -143,7 +143,7 @@ fn knowledge_of(
 /// invoked, as its prompt part gives them (`recalled`), classified as the notes it shows and
 /// recording them as the prompt part does (`ToolOutput::of_knowledge`). A person's, never its
 /// model's, which is given them anyway; seen by whoever invoked it alone
-/// (`ToolVisibility::HIDDEN`).
+/// (`CallVisibility::HIDDEN`).
 #[derive(Debug)]
 struct PrivateNotesOperation(OperationDescription);
 
@@ -155,7 +155,7 @@ impl PrivateNotesOperation {
                 "Shows what the agent noted for itself and recalls here: its private notes of this channel, and of the session's other channels as far as they may be told here."
                     .to_string(),
             ),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             invokers: Invokers::Person,
             accesses: Accesses::Declared(vec![Access::read(NOTES)]),
             ..OperationDescription::new(OperationName::fixed(PRIVATE_NOTES_OPERATION_NAME))
@@ -290,7 +290,7 @@ mod tests {
     use caelumora_agents::tool::NOTE_PRESENTATION;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::message::MessageId;
-    use caelumora_domain::operation::ToolVisibility;
+    use caelumora_domain::operation::CallVisibility;
     use chrono::Utc;
 
     fn note(id: u32, text: &str) -> Note {
@@ -364,10 +364,10 @@ mod tests {
             models
                 .iter()
                 .all(|t| (t.presentation, t.visibility)
-                    == (NOTE_PRESENTATION, ToolVisibility::HIDDEN))
+                    == (NOTE_PRESENTATION, CallVisibility::HIDDEN))
         );
         let named: Vec<String> = persons.iter().map(|t| t.tool_name()).collect();
         assert_eq!(named, ["private-notes"]);
-        assert_eq!(persons[0].visibility, ToolVisibility::HIDDEN);
+        assert_eq!(persons[0].visibility, CallVisibility::HIDDEN);
     }
 }

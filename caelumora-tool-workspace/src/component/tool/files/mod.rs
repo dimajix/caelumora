@@ -310,7 +310,7 @@ mod tests {
     use caelumora_domain::digest::Digest;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId, MessageRole};
-    use caelumora_domain::operation::ToolPresentation;
+    use caelumora_domain::operation::CallPresentation;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_kernel::workspace::testing::session_with_workspace;
@@ -724,7 +724,7 @@ mod tests {
 
     #[test]
     fn the_file_tools_are_presented_as_what_they_do_to_files() {
-        let presented: BTreeMap<String, ToolPresentation> = component(json!({}))
+        let presented: BTreeMap<String, CallPresentation> = component(json!({}))
             .tools()
             .iter()
             .map(|t| (t.description().tool_name(), t.description().presentation))
@@ -736,7 +736,7 @@ mod tests {
         assert_eq!(presented[REPLACE_IN_FILE], FILE_EDIT_PRESENTATION);
         assert_eq!(presented[MOVE_FILE], FILE_MOVE_PRESENTATION);
         assert_eq!(presented[PUBLISH_FILE], FILE_PUBLISH_PRESENTATION);
-        assert_eq!(presented[DELETE_FILE], ToolPresentation::DEFAULT, "a deletion as every call");
+        assert_eq!(presented[DELETE_FILE], CallPresentation::DEFAULT, "a deletion as every call");
     }
 
     /// Issue 667: a call of a file tool touches what its path names - a reading one reads it, a

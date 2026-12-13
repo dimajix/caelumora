@@ -34,7 +34,7 @@ use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{CallMeasures, Message, MessageId, MessageRole};
-use caelumora_domain::operation::{Invoker, ToolVisibility};
+use caelumora_domain::operation::{CallVisibility, Invoker};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::query::Query;
 use caelumora_domain::scope::Scope;
@@ -356,7 +356,7 @@ async fn load_skill_shows_the_channel_which_skill_it_loaded_not_what_it_gave() {
     let load = tools.iter().find(|t| t.is_tool_named(LOAD_SKILL_TOOL_NAME)).unwrap();
     assert_eq!(
         load.visibility,
-        ToolVisibility::SHOWN,
+        CallVisibility::SHOWN,
         "its result names the skill; its text is given to the agent, not published (issue 389)"
     );
     let skills: Vec<_> = tools
@@ -372,7 +372,7 @@ async fn load_skill_shows_the_channel_which_skill_it_loaded_not_what_it_gave() {
     let list = tools.iter().find(|t| t.is_tool_named(LIST_SKILLS_TOOL_NAME)).unwrap();
     assert_eq!(
         (list.presentation, list.visibility),
-        (SKILL_LIST_PRESENTATION, ToolVisibility::SHOWN),
+        (SKILL_LIST_PRESENTATION, CallVisibility::SHOWN),
         "the catalogue as a list of skills"
     );
     assert!(

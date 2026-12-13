@@ -18,7 +18,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::approval::{ArgumentMatcher, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ToolPresentation};
+use caelumora_domain::operation::{CallPresentation, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::remote::redact_endpoint;
 use caelumora_domain::tool::ToolContent;
@@ -34,7 +34,7 @@ const FETCH_PAGE: &str = "fetch_page";
 /// A page fetched: its `url`, and of its result the `url` it was found at and its `title`, the
 /// `content` as text with the lines it covers - `start_line`, `start_offset`, `end_line`,
 /// `total_lines` - and where to read on (`next`).
-const WEB_PAGE_PRESENTATION: ToolPresentation = ToolPresentation::new("web_page");
+const WEB_PAGE_PRESENTATION: CallPresentation = CallPresentation::new("web_page");
 
 /// How many bytes of a page `fetch_page` gives at once, as `read_file` gives 64 KiB unless
 /// configured.

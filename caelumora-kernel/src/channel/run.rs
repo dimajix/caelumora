@@ -1570,7 +1570,7 @@ mod tests {
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::channel::Participant;
         use caelumora_domain::confidentiality::Visibility;
-        use caelumora_domain::operation::ToolVisibility;
+        use caelumora_domain::operation::CallVisibility;
         use caelumora_security::{OwnershipPolicy, Policies};
         use caelumora_store::testing::{record_users, stored_agent};
         use caelumora_store::{EntityStores, Persistence};
@@ -1586,7 +1586,7 @@ mod tests {
         let hidden = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("recall")
         };
         let thinking = Message {
@@ -3631,7 +3631,7 @@ mod tests {
     #[tokio::test]
     async fn what_only_its_owner_sees_is_recorded_and_given_to_nobody_else() {
         use caelumora_domain::confidentiality::Visibility;
-        use caelumora_domain::operation::ToolVisibility;
+        use caelumora_domain::operation::CallVisibility;
         let alice = make_user("alice");
         let told = Arc::new(Told::default());
         let channel = channel_moderated_by(&[&alice], Arc::<Told>::clone(&told)).await;
@@ -3642,7 +3642,7 @@ mod tests {
         let hidden = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({}),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..make_tool_call("look")
         };
         let thinking = Message {

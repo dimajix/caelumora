@@ -10,7 +10,7 @@ use super::styled::{of_channel, Look, Voice};
 use crate::screen::words::{arguments, outcome, Called};
 use caelumora_api::workspace::shell::{process_state, SHELL_PRESENTATION};
 use caelumora_domain::channel::ChannelId;
-use caelumora_domain::operation::ToolPresentation;
+use caelumora_domain::operation::CallPresentation;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
 use ratatui::text::{Line, Span};
@@ -179,7 +179,7 @@ type Presenter = fn(&ToolCall, &ToolCallResult) -> Option<Vec<Line<'static>>>;
 
 /// The presentations the terminal knows beside `default`, by name, as the web UI keeps its own:
 /// each shows a call and its result where it can, and leaves it to `default` where not.
-const PRESENTATIONS: [(ToolPresentation, Presenter); 1] = [(SHELL_PRESENTATION, shell)];
+const PRESENTATIONS: [(CallPresentation, Presenter); 1] = [(SHELL_PRESENTATION, shell)];
 
 /// The line that tells how the call of `result` ended (`outcome`) - as `Look::Secondary`, as
 /// `Look::Failed` where it failed -, shown under its call or alone where its call was not shown.
@@ -328,7 +328,7 @@ mod tests {
 
         let state = serde_json::to_string(&make_process_state(ProcessStatus::Running)).unwrap();
         let presented_otherwise = ToolCallResult {
-            presentation: ToolPresentation::DEFAULT,
+            presentation: CallPresentation::DEFAULT,
             ..ended(&call, ToolResultStatus::Ok, &state)
         };
         let mut shown = called(ChannelId::new(), call.clone());

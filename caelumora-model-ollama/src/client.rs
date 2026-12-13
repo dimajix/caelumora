@@ -1052,7 +1052,7 @@ mod tests {
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageRole};
-    use caelumora_domain::operation::ToolPresentation;
+    use caelumora_domain::operation::CallPresentation;
     use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use chrono::Utc;
@@ -1438,7 +1438,7 @@ mod tests {
         let client = client(&serve(fake.clone()).await);
         let call = ToolCall {
             id: Some("1".to_string()),
-            presentation: ToolPresentation::new("shell"),
+            presentation: CallPresentation::new("shell"),
             ..make_tool_call("run_command")
         };
         let refused = r#"{"message":"no such command","status":"failed"}"#;

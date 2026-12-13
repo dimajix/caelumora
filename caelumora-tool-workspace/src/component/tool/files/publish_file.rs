@@ -11,7 +11,7 @@ use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult
 use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::operation::{
-    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation,
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
@@ -34,8 +34,8 @@ struct Publish {
 /// A file of the workspace offered for download (issue 273): its
 /// `name`, `size`, `description` and `path`, and whether the file is
 /// still as it was (`size`, `modified`) or gone.
-pub(super) const FILE_PUBLISH_PRESENTATION: ToolPresentation =
-    ToolPresentation::new("file_publish");
+pub(super) const FILE_PUBLISH_PRESENTATION: CallPresentation =
+    CallPresentation::new("file_publish");
 
 /// `publish_file`: a file of the workspace offered for download, as a link to it as it is now.
 #[derive(Debug)]

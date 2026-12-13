@@ -9,7 +9,7 @@ use crate::content::ContentRef;
 use crate::context::KnowledgeRef;
 use crate::course::Steering;
 use crate::inquiry::InquiryId;
-use crate::operation::{Accesses, Invoker, ToolPresentation, ToolVisibility};
+use crate::operation::{Accesses, CallPresentation, CallVisibility, Invoker};
 use crate::question::{GivenAnswers, Questions};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -24,10 +24,10 @@ pub struct ToolCall {
     pub arguments: Value,
     /// The labels of the tool at the time of the call, stamped by the agent:
     /// what applied then counts, even if the tool changes later.
-    #[serde(default, skip_serializing_if = "ToolVisibility::is_shown")]
-    pub visibility: ToolVisibility,
-    #[serde(default, skip_serializing_if = "ToolPresentation::is_default")]
-    pub presentation: ToolPresentation,
+    #[serde(default, skip_serializing_if = "CallVisibility::is_shown")]
+    pub visibility: CallVisibility,
+    #[serde(default, skip_serializing_if = "CallPresentation::is_default")]
+    pub presentation: CallPresentation,
     /// What its tool says the call does, in words for a person - put to whoever decides on it,
     /// and shown with it -, stamped by the agent as it admits the call (issue 586), and on a
     /// person's call by the command they make it with (`run_description` of `/workspace run`,
@@ -54,8 +54,8 @@ impl ToolCall {
             id,
             function_name: function_name.into(),
             arguments,
-            visibility: ToolVisibility::default(),
-            presentation: ToolPresentation::default(),
+            visibility: CallVisibility::default(),
+            presentation: CallPresentation::default(),
             description: None,
             invoker: Invoker::Model,
         }
@@ -138,11 +138,11 @@ pub struct ToolCallResult {
     pub status: ToolResultStatus,
     /// Who sees it: the call's flags; `content` is empty where it was
     /// published without its result.
-    #[serde(default, skip_serializing_if = "ToolVisibility::is_shown")]
-    pub visibility: ToolVisibility,
+    #[serde(default, skip_serializing_if = "CallVisibility::is_shown")]
+    pub visibility: CallVisibility,
     /// How the result is presented (issue 586): its call's, stamped by `of` as `visibility` is.
-    #[serde(default, skip_serializing_if = "ToolPresentation::is_default")]
-    pub presentation: ToolPresentation,
+    #[serde(default, skip_serializing_if = "CallPresentation::is_default")]
+    pub presentation: CallPresentation,
     /// Who invoked its call (issue 645): its call's, stamped by `of` as `visibility` is, so that a
     /// result is told a model as its call is where they are kept apart (`calls_in_words`).
     #[serde(default, skip_serializing_if = "Invoker::is_model")]
@@ -557,13 +557,13 @@ mod tests {
         let ended = |call: &ToolCall| {
             ToolCallResult::of(call, ToolResultStatus::Ok, "{}".to_string(), Default::default())
         };
-        let shell = ToolPresentation::new("shell");
+        let shell = CallPresentation::new("shell");
         let result = ended(&ToolCall { presentation: shell, ..make_tool_call("run_command") });
         assert_eq!(result.presentation, shell);
         assert_eq!(serde_json::to_value(&result).unwrap()["presentation"], "shell");
         let plain = serde_json::to_value(ended(&make_tool_call("look"))).unwrap();
         assert!(plain.get("presentation").is_none(), "`default` is not written");
         let read: ToolCallResult = serde_json::from_value(plain).unwrap();
-        assert_eq!(read.presentation, ToolPresentation::DEFAULT);
+        assert_eq!(read.presentation, CallPresentation::DEFAULT);
     }
 }

@@ -19,7 +19,7 @@ use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::Steering;
 use caelumora_domain::operation::{
-    Access, Accesses, Invokers, OperationDescription, Parameter, Parameters, ToolPresentation,
+    Access, Accesses, CallPresentation, Invokers, OperationDescription, Parameter, Parameters,
     ValueSchema,
 };
 use caelumora_domain::plan::{Plan, PlanId, PlanStep};
@@ -30,7 +30,7 @@ use serde_json::Value;
 use std::sync::Arc;
 
 /// A plan (issue 263): its `summary` and its `steps`, numbered.
-pub const PLAN_PRESENTATION: ToolPresentation = ToolPresentation::new("plan");
+pub const PLAN_PRESENTATION: CallPresentation = CallPresentation::new("plan");
 
 pub const PLANNING_KIND: &str = "planning";
 

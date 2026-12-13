@@ -16,7 +16,7 @@ use caelumora_domain::history::{HistoryEntry, HistoryPage, HistoryPageItem};
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::mention::MentionDirectory;
 use caelumora_domain::message::{Message, MessageId};
-use caelumora_domain::operation::{Invoker, ParameterKind, ToolPresentation};
+use caelumora_domain::operation::{CallPresentation, Invoker, ParameterKind};
 use caelumora_domain::query::Filter;
 use caelumora_domain::question::Questions;
 use caelumora_domain::snapshot::Detail;
@@ -1023,7 +1023,7 @@ impl Followed {
             let on_word_of = on_word_of(call, message.sender_id, &self.channel.participants());
             let call_box = Box::new(call.clone());
             let called = Printed::ToolCall { channel_id, sender, on_word_of, call: call_box };
-            match (&call.id, call.presentation == ToolPresentation::QUIET) {
+            match (&call.id, call.presentation == CallPresentation::QUIET) {
                 (Some(id), true) => {
                     self.quiet_calls.insert(id.clone(), (message.sender_id, called));
                 }
@@ -1032,7 +1032,7 @@ impl Followed {
         }
         for result in &message.tool_results {
             let quiet = result.id.as_ref().and_then(|id| self.quiet_calls.remove(id));
-            if result.presentation == ToolPresentation::QUIET && result.status.is_ok() {
+            if result.presentation == CallPresentation::QUIET && result.status.is_ok() {
                 continue;
             }
             if let Some((_, called)) = quiet {
@@ -2075,7 +2075,7 @@ mod tests {
         let shown = make_tool_call("terminal");
         let quiet = |id: &str| ToolCall {
             id: Some(id.to_string()),
-            presentation: ToolPresentation::QUIET,
+            presentation: CallPresentation::QUIET,
             ..make_tool_call("attach")
         };
         let (attached, failing) = (quiet("call_2"), quiet("call_3"));
@@ -2258,7 +2258,7 @@ mod tests {
     async fn quiet_calls_are_forgotten_as_the_turn_ends() {
         let (mut followed, channel, _) = followed().await;
         let agent = ActorId::Agent(AgentId::new());
-        let quiet = ToolCall { presentation: ToolPresentation::QUIET, ..make_tool_call("attach") };
+        let quiet = ToolCall { presentation: CallPresentation::QUIET, ..make_tool_call("attach") };
         let calling = Message { tool_calls: vec![quiet.clone()], ..message(agent, "") };
         followed
             .take_in(&from(&channel, agent, ActorEvent::CompleteMessageGenerated(calling)))
@@ -2292,7 +2292,7 @@ mod tests {
     async fn a_quiet_result_is_left_out_without_its_call() {
         let (mut followed, channel, _) = followed().await;
         let agent = ActorId::Agent(AgentId::new());
-        let quiet = ToolCall { presentation: ToolPresentation::QUIET, ..make_tool_call("attach") };
+        let quiet = ToolCall { presentation: CallPresentation::QUIET, ..make_tool_call("attach") };
         let ended = |status, content: &str| {
             let result =
                 ToolCallResult::of(&quiet, status, content.to_string(), Default::default());
@@ -2311,14 +2311,14 @@ mod tests {
     async fn a_quiet_call_is_printed_with_a_result_presented_otherwise() {
         let (mut followed, channel, _) = followed().await;
         let agent = ActorId::Agent(AgentId::new());
-        let quiet = ToolCall { presentation: ToolPresentation::QUIET, ..make_tool_call("attach") };
+        let quiet = ToolCall { presentation: CallPresentation::QUIET, ..make_tool_call("attach") };
         let calling = Message { tool_calls: vec![quiet.clone()], ..message(agent, "") };
         let called = followed
             .take_in(&from(&channel, agent, ActorEvent::CompleteMessageGenerated(calling)))
             .await;
         assert!(lines(&called).is_empty(), "the call kept back");
         let result = ToolCallResult {
-            presentation: ToolPresentation::DEFAULT,
+            presentation: CallPresentation::DEFAULT,
             ..ToolCallResult::of(
                 &quiet,
                 ToolResultStatus::Ok,
@@ -2452,7 +2452,7 @@ mod tests {
         let shown_call = make_tool_call("terminal");
         let quiet = ToolCall {
             id: Some("call_2".to_string()),
-            presentation: ToolPresentation::QUIET,
+            presentation: CallPresentation::QUIET,
             ..make_tool_call("attach")
         };
         let mine = Message { sender_name: "owner".to_string(), ..message(me, "look") };

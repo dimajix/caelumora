@@ -354,7 +354,7 @@ mod tests {
     use caelumora_domain::inquiry::testing::make_asked_approval;
     use caelumora_domain::inquiry::testing::make_asked_questions;
     use caelumora_domain::inquiry::Asked;
-    use caelumora_domain::operation::{ParameterKind, ToolVisibility};
+    use caelumora_domain::operation::{CallVisibility, ParameterKind};
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::ToolResultStatus;
@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn a_result_not_shown_is_told_so() {
         let call =
-            ToolCall { visibility: ToolVisibility::WITHOUT_RESULT, ..make_tool_call("read") };
+            ToolCall { visibility: CallVisibility::WITHOUT_RESULT, ..make_tool_call("read") };
         let classification = Default::default();
         let hidden = ToolCallResult::of(&call, ToolResultStatus::Ok, String::new(), classification);
         assert_eq!(result_line(&hidden), "read answered, its result not shown");

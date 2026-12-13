@@ -8,7 +8,7 @@
 
 import React, {useEffect, useState} from 'react';
 import {BookOpen, CheckCircle2, Download, EyeOff, Globe, ImageIcon, Package, Paperclip, File, Search, ShieldCheck, ShieldX, Square, StickyNote, FileDiff, FileDown, FileInput, FilePen, FileText, Folder, FolderOpen, TextSearch, Terminal, Wrench, XCircle} from 'lucide-react';
-import type {ApprovalDecision, ArtifactResponse, Question, ToolCall, ToolPresentation, ToolResult, ToolResultStatus, ToolVisibility} from '../types';
+import type {ApprovalDecision, ArtifactResponse, Question, ToolCall, CallPresentation, ToolResult, ToolResultStatus, CallVisibility} from '../types';
 import {api, type WorkspaceFiles} from '../api';
 import {ApiRequestError} from '../errors';
 import {processState, formatArguments, formatSize, formatTimestamp, ownerOnly, presentationOf, type ProcessState} from '../messages';
@@ -36,7 +36,7 @@ const TOOL_STATUS_LABELS: Record<Exclude<ToolResultStatus, 'ok'>, string> = {
  * what is the owner's, or not at all; the owner sees it in full in the
  * context panel.
  */
-function visibilityLabel(labels: ToolVisibility | undefined): string | null {
+function visibilityLabel(labels: CallVisibility | undefined): string | null {
   const owners = ownerOnly(labels);
   return owners && `${owners.charAt(0).toUpperCase()}${owners.slice(1)}: owner only`;
 }
@@ -1050,7 +1050,7 @@ const WebResultsToolCallContent: React.FC<ToolCallContentProps> = ({call, result
  * The handler of each presentation; one the server knows and this client does not falls back to the
  * default.
  */
-const PRESENTATIONS: Record<ToolPresentation, React.FC<ToolCallContentProps>> = {
+const PRESENTATIONS: Record<CallPresentation, React.FC<ToolCallContentProps>> = {
   default: DefaultToolCallContent,
   shell: ShellToolCallContent,
   plan: PlanToolCallContent,

@@ -10,7 +10,7 @@ use caelumora_api::image::{Image, ImageModelClient, ImageRequest};
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::content;
 use caelumora_domain::operation::{
-    OperationDescription, Parameter, Parameters, ToolPresentation, ValueSchema,
+    CallPresentation, OperationDescription, Parameter, Parameters, ValueSchema,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::tool::ToolContent;
@@ -24,7 +24,7 @@ const GENERATE_IMAGE: &str = "generate_image";
 /// An image generated: the `prompt` and `negative_prompt` it was described by, its `width` and
 /// `height` where the arguments name them, and the `model` and `seed` of its result - the
 /// arguments' where it has none.
-const IMAGE_PRESENTATION: ToolPresentation = ToolPresentation::new("image");
+const IMAGE_PRESENTATION: CallPresentation = CallPresentation::new("image");
 /// The seeds chosen at random lie below: exact as a number in JSON and in a browser's JavaScript.
 const MAX_SEED: u64 = 1 << 53;
 

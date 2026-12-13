@@ -681,7 +681,7 @@ it cannot name, since its key holds a random id.
 What a library states and does on its side is its word, which the kernel trusts and does not
 check: the labels of what it writes below those bounds - its messages, the content it keeps -, the
 classification of the place it stages for (`WorkRuntime::commit_staged`), the bounds it checks on
-its side - a tool's `requires_approval` and `ToolVisibility`, the personalities a sub-agent may be
+its side - a tool's `requires_approval` and `CallVisibility`, the personalities a sub-agent may be
 of -, that it asks the kernel whether a tool call is admitted and keeps to the answer
 (`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system
 runs if the library runs it -, and an agent's transcript. Who invoked a call (`ToolCall::invoker`)

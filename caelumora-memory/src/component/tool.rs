@@ -19,7 +19,7 @@ use caelumora_agents::tool::{
 use caelumora_agents::turn::Turn;
 use caelumora_api::operation::Operation;
 use caelumora_domain::operation::{
-    Access, Accesses, Invokers, OperationDescription, Parameter, Parameters, ToolVisibility,
+    Access, Accesses, CallVisibility, Invokers, OperationDescription, Parameter, Parameters,
     ValueSchema,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
@@ -41,7 +41,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 OperationDescription {
                     summary: Some("Keeps something in the agent's memory.".to_string()),
                     parameters: Parameters::new([Parameter::required("text")]),
-                    visibility: ToolVisibility::HIDDEN,
+                    visibility: CallVisibility::HIDDEN,
                     presentation: NOTE_PRESENTATION,
                     accesses: writing_memory(),
                     ..OperationDescription::new(OperationName::of_tool_name(REMEMBER_TOOL_NAME))
@@ -60,7 +60,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                         Parameter::required("id").taking(ValueSchema::number()),
                         Parameter::required("text"),
                     ]),
-                    visibility: ToolVisibility::HIDDEN,
+                    visibility: CallVisibility::HIDDEN,
                     presentation: NOTE_PRESENTATION,
                     accesses: writing_memory(),
                     ..OperationDescription::new(OperationName::of_tool_name(
@@ -80,7 +80,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     parameters: Parameters::new([
                         Parameter::required("id").taking(ValueSchema::number())
                     ]),
-                    visibility: ToolVisibility::HIDDEN,
+                    visibility: CallVisibility::HIDDEN,
                     presentation: NOTE_PRESENTATION,
                     accesses: writing_memory(),
                     ..OperationDescription::new(OperationName::of_tool_name(FORGET_TOOL_NAME))
@@ -99,7 +99,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     ),
                     parameters: reclassify_parameters(prompts)?,
                     requires_approval: true,
-                    visibility: ToolVisibility::HIDDEN,
+                    visibility: CallVisibility::HIDDEN,
                     presentation: NOTE_PRESENTATION,
                     accesses: writing_memory(),
                     ..OperationDescription::new(OperationName::of_tool_name(
@@ -119,7 +119,7 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
 /// `MemoryReader` -, each with its number, as it changes them here, classified as the entries it
 /// shows and recording them as the prompt part does (`ToolOutput::of_knowledge`). A person's, never
 /// its model's, which is given them anyway; seen by whoever invoked it alone
-/// (`ToolVisibility::HIDDEN`).
+/// (`CallVisibility::HIDDEN`).
 #[derive(Debug)]
 struct MemoryOperation {
     description: OperationDescription,
@@ -133,7 +133,7 @@ impl MemoryOperation {
                 "Shows what the agent recalls of its memory here: what it remembered in this and other channels and sessions, as far as it may be told here."
                     .to_string(),
             ),
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             invokers: Invokers::Person,
             accesses: Accesses::Declared(vec![Access::read("memory://**")]),
             ..OperationDescription::new(OperationName::fixed(MEMORY_OPERATION_NAME))
@@ -319,7 +319,7 @@ mod tests {
             t.visibility
         ) == (
             NOTE_PRESENTATION,
-            ToolVisibility::HIDDEN
+            CallVisibility::HIDDEN
         )));
     }
 

@@ -11,7 +11,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::files::FileEntry;
 use caelumora_domain::operation::{
-    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation,
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
@@ -35,7 +35,7 @@ fn entry(entry: &FileEntry) -> Value {
 /// A directory listed (issue 265): its `path`, and the `entries` of its
 /// result - each `name`, `is_dir`, `size` and `modified` - and whether
 /// they are `complete`.
-pub(super) const FILE_LIST_PRESENTATION: ToolPresentation = ToolPresentation::new("file_list");
+pub(super) const FILE_LIST_PRESENTATION: CallPresentation = CallPresentation::new("file_list");
 
 /// `list_files`: what a directory of the workspace holds.
 #[derive(Debug)]

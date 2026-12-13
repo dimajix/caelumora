@@ -302,7 +302,7 @@ mod tests {
     use caelumora_api::workspace::shell::process_state;
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::approval::ArgumentMatcher;
-    use caelumora_domain::operation::ToolPresentation;
+    use caelumora_domain::operation::CallPresentation;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_domain::workspace::testing::make_process_state;
@@ -367,7 +367,7 @@ mod tests {
         let failed = ended(&written, ToolResultStatus::Failed);
         assert_eq!(process_state(&failed), None, "a call that did not answer");
         let presented_otherwise = ToolCallResult {
-            presentation: ToolPresentation::DEFAULT,
+            presentation: CallPresentation::DEFAULT,
             ..ended(&written, ToolResultStatus::Ok)
         };
         assert_eq!(process_state(&presented_otherwise), None, "a call presented otherwise");

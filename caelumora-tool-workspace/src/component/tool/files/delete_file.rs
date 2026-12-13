@@ -12,7 +12,7 @@ use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{
-    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation,
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
@@ -45,7 +45,7 @@ impl DeleteFileTool {
                     summary: Some("Deletes a file of the workspace.".to_string()),
                     parameters,
                     requires_approval,
-                    presentation: ToolPresentation::DEFAULT,
+                    presentation: CallPresentation::DEFAULT,
                     ..OperationDescription::new(OperationName::of_tool_name(DELETE_FILE))
                 },
                 (),

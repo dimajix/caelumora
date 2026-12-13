@@ -11,7 +11,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{
-    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation, ValueSchema,
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters, ValueSchema,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
@@ -32,7 +32,7 @@ struct Replace {
 /// A replacement in a file: its `path`, its `old_text` and `new_text`
 /// as text, whether it replaces every occurrence (`replace_all`), and
 /// how many `replacements` its result counts.
-pub(super) const FILE_EDIT_PRESENTATION: ToolPresentation = ToolPresentation::new("file_edit");
+pub(super) const FILE_EDIT_PRESENTATION: CallPresentation = CallPresentation::new("file_edit");
 
 /// `replace_in_file`: replaces a text in a file of the workspace - once, unless every occurrence
 /// is to be replaced -, only as the agent knew the file, if it did (`unchanged`).

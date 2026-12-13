@@ -23,7 +23,7 @@ use caelumora_api::reader::ChannelReader;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ToolPresentation};
+use caelumora_domain::operation::{CallPresentation, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
 use futures::TryStreamExt;
@@ -365,7 +365,7 @@ impl Tool for CopyAttachmentTool {
 
 /// The tool `attach`: a copy of an attachment the agent heard, put aside for the turn's next
 /// answer. What it attaches is shown by the answer that carries it; the call would only say so
-/// again (`ToolPresentation::QUIET`).
+/// again (`CallPresentation::QUIET`).
 #[derive(Debug)]
 pub(super) struct AttachTool {
     description: OperationDescription,
@@ -387,7 +387,7 @@ impl AttachTool {
                     "Attaches an attachment of the channel to the agent's next answer.".to_string(),
                 ),
                 parameters,
-                presentation: ToolPresentation::QUIET,
+                presentation: CallPresentation::QUIET,
                 ..OperationDescription::new(OperationName::of_tool_name(ATTACH))
             },
         )?;
@@ -754,7 +754,7 @@ mod tests {
         );
         assert_eq!(
             testing::tool_named(&tool, ATTACH).description().presentation,
-            ToolPresentation::QUIET,
+            CallPresentation::QUIET,
             "the answer shows what was attached, not the call"
         );
         drop(turn);

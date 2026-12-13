@@ -12,7 +12,7 @@ use caelumora_api::operation::{self, Operation};
 use caelumora_api::workspace::StorageError;
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::operation::{
-    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation,
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
@@ -29,7 +29,7 @@ struct Write {
 
 /// A file written: its `path` and its `content` as text, and how many
 /// `bytes` its result says were written.
-pub(super) const FILE_WRITE_PRESENTATION: ToolPresentation = ToolPresentation::new("file_write");
+pub(super) const FILE_WRITE_PRESENTATION: CallPresentation = CallPresentation::new("file_write");
 
 /// `write_file`: writes a file of the workspace whole - only as the agent knew it, if it did
 /// (`unchanged`) -, giving what it wrote as what the agent knows of the file now.

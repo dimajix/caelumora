@@ -49,7 +49,7 @@ use caelumora_api::operation::Operation;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceReader, WorkspaceResult, WorkspaceWriter};
 use caelumora_domain::approval::ToolMatcher;
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::operation::{Accesses, Invoker, ToolPresentation};
+use caelumora_domain::operation::{Accesses, CallPresentation, Invoker};
 use caelumora_domain::question::{GivenAnswers, Questions};
 use serde::Deserialize;
 use serde_json::Value;
@@ -61,7 +61,7 @@ use std::sync::Arc;
 /// updated -, and for a reclassification its new `classification`. What was revoked, forgotten or
 /// reclassified is named by its number alone. Shared by the notes and the memory, which keep their
 /// entries alike.
-pub const NOTE_PRESENTATION: ToolPresentation = ToolPresentation::new("note");
+pub const NOTE_PRESENTATION: CallPresentation = CallPresentation::new("note");
 
 /// A tool an agent may call (issues 584, 645): an operation a model invokes - what it is offered of
 /// it is its description (`Operation`) -, and how a call of it is described, asked about, matched

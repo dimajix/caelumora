@@ -60,7 +60,7 @@ use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply}
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::operation::{
-    Invoker, OperationDescription, Parameter, Parameters, ToolVisibility, ValueSchema,
+    CallVisibility, Invoker, OperationDescription, Parameter, Parameters, ValueSchema,
 };
 use caelumora_domain::query::Query;
 use caelumora_domain::question::{Addressee, Questions};
@@ -441,13 +441,13 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
 /// left out.
 #[tokio::test]
 async fn a_call_whose_arguments_are_the_owners_withholds_them_not_the_reasoning() {
-    let (streamed, called) = shown_of_a_call_of(ToolVisibility::CALL_ONLY).await;
+    let (streamed, called) = shown_of_a_call_of(CallVisibility::CALL_ONLY).await;
     assert_eq!(streamed.as_deref(), Some("weighing"), "bob is given the reasoning as it streams");
     assert_eq!(called.reasoning.as_deref(), Some("weighing"), "and with the answer");
     let arguments: Vec<&Value> = called.tool_calls.iter().map(|call| &call.arguments).collect();
     assert_eq!(arguments, [&Value::Null], "but not what the call was made with");
 
-    let (streamed, called) = shown_of_a_call_of(ToolVisibility::HIDDEN).await;
+    let (streamed, called) = shown_of_a_call_of(CallVisibility::HIDDEN).await;
     assert_eq!(streamed.as_deref(), Some("weighing"));
     assert_eq!(called.reasoning.as_deref(), Some("weighing"));
     assert!(called.tool_calls.is_empty(), "a call that is the owner's whole is left out");
@@ -456,7 +456,7 @@ async fn a_call_whose_arguments_are_the_owners_withholds_them_not_the_reasoning(
 /// What bob is shown of the answer of alice's agent `helper` that calls its
 /// tool `keep`, of `visibility`, with reasoning: the reasoning it streamed,
 /// and the answer as it is complete.
-async fn shown_of_a_call_of(visibility: ToolVisibility) -> (Option<String>, Message) {
+async fn shown_of_a_call_of(visibility: CallVisibility) -> (Option<String>, Message) {
     let (world, session, helper) = asked_to_keep(visibility, Visibility::Channel).await;
     let main = Arc::clone(&session.channels()[0]);
     let mut his = main.user_actor(world.bob).expect("he takes part").watch();
@@ -489,7 +489,7 @@ async fn shown_of_a_call_of(visibility: ToolVisibility) -> (Option<String>, Mess
 /// `helper`, whose model calls its tool `keep`, of `visibility`, once, with reasoning of
 /// `reasoning_visibility`: the world, the session and the agent.
 async fn asked_to_keep(
-    visibility: ToolVisibility,
+    visibility: CallVisibility,
     reasoning_visibility: Visibility,
 ) -> (World, Arc<SessionLoop>, AgentId) {
     let call = Message {
@@ -640,7 +640,7 @@ async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
 #[tokio::test]
 async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the_history_too() {
     use caelumora_domain::history::HistoryEntry;
-    let (world, session, helper) = asked_to_keep(ToolVisibility::HIDDEN, Visibility::Owner).await;
+    let (world, session, helper) = asked_to_keep(CallVisibility::HIDDEN, Visibility::Owner).await;
     let main = Arc::clone(&session.channels()[0]);
     let alice = main.user_actor(world.alice).expect("she takes part");
     let mut hers = alice.watch();
@@ -719,7 +719,7 @@ async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the
 /// read its context, bob may not - each asked as they read a page.
 #[tokio::test]
 async fn whose_context_a_reader_of_the_history_may_read_is_asked_at_the_read() {
-    let (world, session, _) = asked_to_keep(ToolVisibility::HIDDEN, Visibility::Owner).await;
+    let (world, session, _) = asked_to_keep(CallVisibility::HIDDEN, Visibility::Owner).await;
     let main = session.channels()[0].id();
     for (user, asked) in [
         (world.alice, "alice: ReadContextAgent(alice's) yes"),
@@ -763,7 +763,7 @@ struct Keeping {
 
 impl Keeping {
     /// The tool, of `visibility`, in a set of its own.
-    fn tools(visibility: ToolVisibility) -> FixedTools {
+    fn tools(visibility: CallVisibility) -> FixedTools {
         let description = OperationDescription {
             instructions: Some("keeps something".to_string()),
             visibility,
@@ -4745,7 +4745,7 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
 // --- Operations a person invokes of an agent (issues 269, 645) ---------------
 
 /// An operation of an agent anyone may invoke - `/mark` -, a tool that does nothing, of which
-/// nothing is shown to others (`ToolVisibility::HIDDEN`): the whole call to its invoker alone.
+/// nothing is shown to others (`CallVisibility::HIDDEN`): the whole call to its invoker alone.
 #[derive(Debug)]
 struct Marking {
     description: OperationDescription,
@@ -4755,7 +4755,7 @@ impl Marking {
     /// The tools of `/mark`.
     fn mark() -> FixedTools {
         let description = OperationDescription {
-            visibility: ToolVisibility::HIDDEN,
+            visibility: CallVisibility::HIDDEN,
             ..OperationDescription::new(OperationName::new("mark").unwrap())
         };
         FixedTools::new("marks".to_string(), vec![Arc::new(Marking { description })])

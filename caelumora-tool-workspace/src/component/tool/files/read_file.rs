@@ -12,7 +12,7 @@ use caelumora_agents::tool::{page_of, Invocation, TextPosition, Tool, ToolOutput
 use caelumora_agents::turn::Turn;
 use caelumora_api::operation::{self, Operation};
 use caelumora_domain::operation::{
-    Accesses, OperationDescription, Parameter, Parameters, ToolPresentation,
+    Accesses, CallPresentation, OperationDescription, Parameter, Parameters,
 };
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
@@ -35,7 +35,7 @@ struct Read {
 /// A file read (issue 251): its `path`, and the `content` of its result
 /// as text, with the lines it covers - `start_line`, `start_offset`,
 /// `end_line`, `total_lines` - and where to read on (`next`).
-pub(super) const FILE_READ_PRESENTATION: ToolPresentation = ToolPresentation::new("file_read");
+pub(super) const FILE_READ_PRESENTATION: CallPresentation = CallPresentation::new("file_read");
 
 /// `read_file`: a file of the workspace as text, a page at a time of at most what a result holds.
 #[derive(Debug)]

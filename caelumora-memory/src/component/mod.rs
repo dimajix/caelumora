@@ -9,7 +9,7 @@
 //! hands the work through its `MemoryReader` (issue 131). Under the ownership policy that is the
 //! flow rule of issue 133 - the entry's channel's classification must flow into this one's - within
 //! the session, and beyond it only where the entry's session permits it, then and now (issue 134).
-//! Only those can be updated or forgotten here. Its tools are `ToolVisibility::HIDDEN`: like
+//! Only those can be updated or forgotten here. Its tools are `CallVisibility::HIDDEN`: like
 //! private notes, memory is the agent's own, seen by its owner in the context panel - and by
 //! whoever invokes its operation `/memory @agent` (issue 645), a person's, which shows what the
 //! prompt part shows the model. Its entries are numbered differently from notes, on purpose: see
@@ -181,7 +181,7 @@ mod tests {
     use caelumora_domain::confidentiality::{Compartment, Compartments, Place, Reading};
     use caelumora_domain::ledger::Change;
     use caelumora_domain::message::MessageId;
-    use caelumora_domain::operation::{Invokers, ToolVisibility};
+    use caelumora_domain::operation::{CallVisibility, Invokers};
     use caelumora_domain::privacy::{PrivacyConfig, SessionPrivacy};
     use caelumora_domain::role::{RoleId, Roles};
     use caelumora_domain::session::testing::{bare_session, make_session};
@@ -583,7 +583,7 @@ mod tests {
         let operation = memory.tool(MEMORY_OPERATION_NAME);
         let described = operation.description();
         assert_eq!(described.invokers, Invokers::Person, "a person's");
-        assert_eq!(described.visibility, ToolVisibility::HIDDEN, "seen by its invoker alone");
+        assert_eq!(described.visibility, CallVisibility::HIDDEN, "seen by its invoker alone");
         let (answer, classification) = shown(&memory, &sessions, agent, team).await;
         assert_eq!(
             answer,

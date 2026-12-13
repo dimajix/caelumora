@@ -315,20 +315,20 @@ export interface Unread {
 export type Visibility = 'channel' | 'owner';
 
 /**
- * Who sees a tool call (issues 54, 133, 281): the call itself, its arguments
- * and its result. Absent means all `channel`.
+ * Who sees the calls of an operation (issues 54, 133, 281): the call itself, its arguments and its
+ * result. Absent means all `channel`.
  */
-export interface ToolVisibility {
+export interface CallVisibility {
   call: Visibility;
   arguments: Visibility;
   result: Visibility;
 }
 
 /**
- * How a tool's calls and their results are shown (issue 165), declared by the tool and stamped on
- * each call; absent means `default`. Display only.
+ * How the calls of an operation and their results are shown (issue 165), declared by its
+ * description and stamped on each call; absent means `default`. Display only.
  */
-export type ToolPresentation = 'default' | 'shell' | 'plan' | 'file_read' | 'file_write' | 'file_edit' | 'file_list' | 'file_search' | 'file_move' | 'questions' | 'file_publish' | 'artifact_publish' | 'skill' | 'skill_list' | 'note' | 'note_list' | 'image' | 'web_page' | 'web_results' | 'quiet';
+export type CallPresentation = 'default' | 'shell' | 'plan' | 'file_read' | 'file_write' | 'file_edit' | 'file_list' | 'file_search' | 'file_move' | 'questions' | 'file_publish' | 'artifact_publish' | 'skill' | 'skill_list' | 'note' | 'note_list' | 'image' | 'web_page' | 'web_results' | 'quiet';
 
 /**
  * Who invoked a call (issue 645): its agent's model - absent -, a person by a command, or the
@@ -343,8 +343,8 @@ export interface ToolCall {
   invoker?: Invoker;
   /** `null` where the call was published without its arguments. */
   arguments: unknown;
-  visibility?: ToolVisibility;
-  presentation?: ToolPresentation;
+  visibility?: CallVisibility;
+  presentation?: CallPresentation;
   /**
    * What its tool says the call does, for a person (issue 586); left out where the tool says
    * nothing beyond its arguments, or they are withheld.
@@ -363,9 +363,9 @@ export interface ToolResult {
   content: string;
   status?: ToolResultStatus;
   /** Empty `content` where the call was published without its result. */
-  visibility?: ToolVisibility;
+  visibility?: CallVisibility;
   /** How the result is presented: its call's (issue 586); absent means `default`. */
-  presentation?: ToolPresentation;
+  presentation?: CallPresentation;
   /** How sensitive `content` is and for whom (issue 133). */
   classification: Classification;
   /** When the tool started and finished running; absent for a call that did not run. */
@@ -1134,11 +1134,11 @@ export interface OperationDescription {
   /** Whether a call of it needs a person's approval. */
   requires_approval?: boolean;
   /** Absent: its calls are shown to the channel. */
-  visibility?: ToolVisibility;
+  visibility?: CallVisibility;
   /** How its results are classified where they do not say; absent: as the channel. */
   classification?: Classification;
   /** How its calls are shown; absent: `default`. */
-  presentation?: ToolPresentation;
+  presentation?: CallPresentation;
   /** Who may invoke it (issue 645); absent: anyone. */
   invokers?: 'model' | 'person';
 }

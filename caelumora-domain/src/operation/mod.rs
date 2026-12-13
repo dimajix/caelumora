@@ -24,9 +24,9 @@ mod visibility;
 pub use access::{Access, AccessMode, Accesses, ResourcePattern};
 pub use description::{told_apart, LeftOut, OperationDescription, ToldApart};
 pub use invoker::{Invoker, Invokers};
-pub use presentation::ToolPresentation;
+pub use presentation::CallPresentation;
 pub use value::{ArgumentLanguage, ValueSchema};
-pub use visibility::ToolVisibility;
+pub use visibility::CallVisibility;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};

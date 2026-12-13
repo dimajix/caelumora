@@ -998,3 +998,11 @@ sends a command today, so nothing differs yet.
   change; the facet is named `CommandProvider` in what the kernel tells of a component's facets,
   where it was `CommandProvider<ChannelCommand>`. No stored data or configuration breaks: a
   component is configured by its kind, never by a facet's name.
+- **2026-12-13** — As the maintainer decided: `ToolVisibility` is named `CallVisibility`, and
+  `ToolPresentation` `CallPresentation`, in the code, the web UI's types and the documents, since
+  they say what every operation declares of its calls - also of a person's `/memory`, which only a
+  person invokes. The docs of the two types and of their constants, the module docs of
+  `operation::access`, the web UI's docs of the types and CONFIDENTIALITY speak of the calls of an
+  operation where they spoke of a tool's; TOOLS heads its section "Call visibility". No behaviour
+  change. No stored data breaks: the stored and sent shapes are the fields that hold them
+  (`visibility`, `presentation`), never the types' names.
