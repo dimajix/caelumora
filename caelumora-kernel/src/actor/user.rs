@@ -597,21 +597,25 @@ impl UserActor {
         ApprovalDecision { by: self.id(), name: self.name().to_string(), by_rule, at: Utc::now() }
     }
 
-    /// The answer the user's rules give to the approval `asked`, which `envelope`
-    /// carries (issue 13), as an envelope of this user's - the way a click
-    /// would be sent, carrying the rule. `None` if the approver did not ask,
-    /// a rule of a place asked for the user's own decision (`explicit`), no
-    /// rule of theirs applies, one only asks - a rule that denies, of a command
-    /// line it cannot judge (issue 247) -, or they may not approve the agent's
-    /// calls here - the approver would leave their answer out. That is offering,
-    /// as a client asks it to show its buttons, not permitting: the approver
-    /// asks it again as it counts the answer (issue 304, rule 5).
+    /// The answer the user's rules give to the approval `asked`, which `envelope` carries (issue
+    /// 13), as an envelope of this user's - the way a click would be sent, carrying the rule.
+    /// `None` if the approver did not ask, a rule of a place asked for the user's own decision
+    /// (`explicit`), the call is another person's invocation - their rules answer the model's calls
+    /// and the user's own invocations, never what someone else chose to invoke, which would have
+    /// the agent act for them asked of no one -, no rule of theirs applies, one only asks - a rule
+    /// that denies, of a command line it cannot judge (issue 247) -, or they may not approve the
+    /// agent's calls here - the approver would leave their answer out. That is offering, as a
+    /// client asks it to show its buttons, not permitting: the approver asks it again as it counts
+    /// the answer (issue 304, rule 5).
     async fn answer_by_rule(
         &self,
         envelope: &Envelope,
         asked: &Asked<Approval>,
     ) -> Option<Envelope> {
         if asked.asks.explicit {
+            return None;
+        }
+        if matches!(asked.tool_call.invoker, Invoker::Person(person) if person != self.user.id()) {
             return None;
         }
         if !matches!(envelope.context.sender_id, ActorId::Approver(_)) {

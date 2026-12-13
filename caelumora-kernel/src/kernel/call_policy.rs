@@ -11,10 +11,12 @@
 //! (`ApprovalStrategy::Any`) or it has none: their call runs unasked, also where its tool or a
 //! rule of a place would ask, and its record names them as who approved it. Any other person's
 //! call is put to the approver, as a call whose tool requires approval is - otherwise they would
-//! have the agent act with its owner's rights, asked of no one -; so is one of a person who answers
-//! for the agent where the approver decides by `Majority` or `All`, also where they alone may
-//! approve, which they answer there as everyone does. A call of the model, or of the agent itself,
-//! is decided by the rules and its tool's own flag.
+//! have the agent act with its owner's rights, asked of no one -, and is answered there by a click
+//! alone: a person's rules answer the model's calls and their own invocations, never another's
+//! (`UserActor::answer_by_rule`). So is one of a person who answers for the agent put where the
+//! approver decides by `Majority` or `All`, also where they alone may approve, which they answer
+//! there as everyone does. A call of the model, or of the agent itself, is decided by the rules and
+//! its tool's own flag.
 //!
 //! What a person's call asks in their own name - whether they answer for the agent - is asked
 //! before anything is asked of the agent on their word (SECURITY.md, *The order*, rule 3): first

@@ -531,7 +531,7 @@ all of that may, and no wider.
 sees private notes and memory in the context panel, which is theirs alone, and the private notes in
 the private notes panel too. The operations `/private-notes` and `/memory`, a person's, show them to
 whoever invokes them alone - one who does not answer for the agent once one who does approved it
-(see [MEMORY.md](MEMORY.md)).
+by their own click, never by a rule (see [MEMORY.md](MEMORY.md)).
 
 ## Who applies the rules
 

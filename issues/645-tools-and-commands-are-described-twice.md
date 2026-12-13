@@ -690,3 +690,17 @@ sends a command today, so nothing differs yet.
   with a person's call ends without answering it, and where the agent stands in its history is
   past it (the `Batch` doc, AGENT-STATES and the machine say so now, no longer that nothing is
   lost). No stored data breaks.
+- **2026-12-13** — What the security review of `/memory` and `/private-notes` (05209fbe) found:
+  a person's rule answered another person's invocation. An `allow` of everything - the brave mode,
+  or a rule derived from one `/memory` call - approved every later participant's `/memory` and
+  `/private-notes` unseen, so the agent's memory and its owner's private notes went to anyone in
+  the channel decided by nobody. Now a person's rules answer the model's calls and what they invoke
+  themselves, never another's invocation (`UserActor::answer_by_rule`): such a call waits for a
+  click, of every operation - `/skill`, `/compact`, `/subagent` as well. A test holds it for
+  `/memory` and fails without it. APPROVALS (*Rules of a person*), MEMORY, CONFIDENTIALITY and the
+  policy of calls say so. That a message the agent side says carries a person's call is given that
+  person whole is the library's word, as the visibility that withholds it from everybody else is
+  (SECURITY, PERMISSION-CHECKS): a library that would hand a call to someone could as well publish
+  it to all, and a kernel check by the call's id would not survive a restart while the call waits.
+  Behaviour change: a person's rule no longer answers another person's invocation. No stored data
+  breaks.

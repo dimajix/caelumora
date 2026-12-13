@@ -689,8 +689,12 @@ is its word for the model's and the agent's own calls alone: a call it says a pe
 admitted only as the one of the request the channel's door admitted of that person, which the work
 answers, of its operation and with the arguments the operation's parameters read of their line
 (`ChannelLoop::take_invocation`, issue 645), once - else it is forbidden; which request a work
-answers is the library's word, as the work is (`ActorRuntime::work`). That what it
-writes is classified at least as what it has seen is kept by `caelumora-agents` (`Work::see`).
+answers is the library's word, as the work is (`ActorRuntime::work`). That a message it says
+carries a person's call is given that person whole, live and from the history (`Envelope::apart`,
+`Recorded::as_seen_by`), is its word as well, as the visibility it withholds the call by from
+everybody else is: a library that would hand a call to someone could as well publish it to all.
+That what it writes is classified at least as what it has seen is kept by `caelumora-agents`
+(`Work::see`).
 The kernel would have to track every turn and read a library's configuration to check these,
 taking the agents' logic over.
 What the kernel answers when asked - the policy, the rules of the places - holds whatever a

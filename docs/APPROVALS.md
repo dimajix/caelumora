@@ -192,6 +192,10 @@ the record. The `ApprovalStrategy` decides between people with opposite rules as
 clicked.
 
 *   **Explicit asks** are answered by no rule.
+*   **Another person's invocation** is answered by no rule either: a person's rules answer the
+    model's calls and what they invoke themselves, never what someone else chose to invoke - else
+    an `allow` of everything would hand anyone in the channel what the agent may read, the memory
+    of its owner say, decided by nobody.
 *   **Answers come at once.** Under `Any`, a person's `allow` decides before anyone read the
     ask: a rule weighs as much as the button.
 *   **The brave mode** is a rule like any other: every tool, allowed in one session, for a while.
