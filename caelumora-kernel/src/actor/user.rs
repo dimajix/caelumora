@@ -599,14 +599,12 @@ impl UserActor {
 
     /// The answer the user's rules give to the approval `asked`, which `envelope` carries (issue
     /// 13), as an envelope of this user's - the way a click would be sent, carrying the rule.
-    /// `None` if the approver did not ask, a rule of a place asked for the user's own decision
-    /// (`explicit`), the call is another person's invocation - their rules answer the model's calls
-    /// and the user's own invocations, never what someone else chose to invoke, which would have
-    /// the agent act for them asked of no one -, no rule of theirs applies, one only asks - a rule
-    /// that denies, of a command line it cannot judge (issue 247) -, or they may not approve the
-    /// agent's calls here - the approver would leave their answer out. That is offering, as a
-    /// client asks it to show its buttons, not permitting: the approver asks it again as it counts
-    /// the answer (issue 304, rule 5).
+    /// `None` if the approver did not ask, no rule of the user's may answer it at all
+    /// (`Asked::may_be_answered_by_a_rule_of`), none of theirs applies, one only asks - a rule that
+    /// denies, of a command line it cannot judge (issue 247) -, or they may not approve the agent's
+    /// calls here - the approver would leave their answer out. That is offering, as a client asks
+    /// it to show its buttons, not permitting: the approver asks it again as it counts the answer
+    /// (issue 304, rule 5).
     async fn answer_by_rule(
         &self,
         envelope: &Envelope,

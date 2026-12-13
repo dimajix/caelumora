@@ -176,8 +176,8 @@ pub(super) enum Next {
 
 /// What the shell takes in for its machine.
 pub(super) enum Input {
-    /// A batch taken in between turns (`Intake::take_in`): the request to answer, the retries,
-    /// what settles a turn that waits, and the command that ended it.
+    /// What `take_in` took in between turns (`TakenIn`): what settles a turn that waits, taken
+    /// alone, or a batch.
     TakenIn(Box<TakenIn>),
     /// Whether what was said in the turn's thread while it worked was taken in, before its next
     /// model call (issue 431).

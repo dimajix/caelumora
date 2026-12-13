@@ -678,22 +678,23 @@ from the channel's key space (`ActorRuntime::load_attachments`), and so is what 
 gave and showed as the channel admits it (issue 549) - what lies there and the agent did not hear,
 it cannot name, since its key holds a random id.
 
-What a library states and does on its side is its word, which the kernel trusts and does not check:
-the labels of what it writes below those bounds - its messages, the content it keeps -, the
+What a library states and does on its side is its word, which the kernel trusts and does not
+check: the labels of what it writes below those bounds - its messages, the content it keeps -, the
 classification of the place it stages for (`WorkRuntime::commit_staged`), the bounds it checks on
 its side - a tool's `requires_approval` and `ToolVisibility`, the personalities a sub-agent may be
 of -, that it asks the kernel whether a tool call is admitted and keeps to the answer
-(`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system runs
-if the library runs it -, and an agent's transcript. Who invoked a call (`ToolCall::invoker`) is its
-word, for admitting the call, for the model's and the agent's own calls alone: a call it says a
-person invoked is admitted only as the one of the request the channel's door admitted of that
-person, which the work answers, of its operation and with the arguments the operation's parameters
-read of their line (`ChannelLoop::take_invocation`, issue 645), once - else it is forbidden; which
-request a work answers is the library's word, as the work is (`ActorRuntime::work`). That a message
-it says carries a person's call is given that person whole, live and from the history
-(`Envelope::apart`, `Recorded::as_seen_by`), is its word as well, as the visibility it withholds the
-call by from everybody else is: a library that would hand a call to someone could as well publish it
-to all. That what it writes is classified at least as what it has seen is kept by `caelumora-agents`
+(`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system
+runs if the library runs it -, and an agent's transcript. Who invoked a call (`ToolCall::invoker`)
+is its word, for admitting the call, for the model's and the agent's own calls alone: a call it
+says a person invoked is admitted only as the one of the request the channel's door admitted of
+that person, which the work
+answers, of its operation and with the arguments the operation's parameters read of their line
+(`ChannelLoop::take_invocation`, issue 645), once - else it is forbidden; which request a work
+answers is the library's word, as the work is (`ActorRuntime::work`). That a message it says
+carries a person's call is given that person whole, live and from the history (`Envelope::apart`,
+`Recorded::as_seen_by`), is its word as well, as the visibility it withholds the call by from
+everybody else is: a library that would hand a call to someone could as well publish it to all.
+That what it writes is classified at least as what it has seen is kept by `caelumora-agents`
 (`Work::see`).
 The kernel would have to track every turn and read a library's configuration to check these,
 taking the agents' logic over.

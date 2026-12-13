@@ -475,8 +475,9 @@ A channel that does not run, its components unreadable, says so and why above th
     than its agent caused it (`requesterOf`, issue 648): by the name the channel gives them - also
     one who left -, else the system, else someone unknown; the terminal names them alike.
 *   **Brave mode** adds a rule that allows every tool call in the session for an hour - every one
-    of the model's and of the user's own invocations, never what another person invoked -; while a
-    rule of this user's allows everything in the channel, a bar says so, until when, and stops it.
+    of the model's and of the user's own invocations, never what another person invoked, nor what
+    a place's rule asks of a person -; while a rule of this user's allows everything in the
+    channel, a bar says so, until when, and stops it.
 *   **Stop.** The stop button of the line ends the current turn of every agent, that of a thread's
     pane the turns in that thread alone - also where the user may not write there, as in a
     sub-agent's -; the stop icon on an answer under

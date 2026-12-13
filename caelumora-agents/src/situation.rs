@@ -140,7 +140,7 @@ impl<'a> Situation<'a> {
 
     /// Its label as it would be once it has read what `knowledge` records
     /// (`Work::record_knowledge`): what is not classified counts as the channel.
-    pub fn label_having_read(&self, knowledge: &[KnowledgeRef]) -> Classification {
+    pub(crate) fn label_having_read(&self, knowledge: &[KnowledgeRef]) -> Classification {
         self.work.label_having_read(knowledge)
     }
 

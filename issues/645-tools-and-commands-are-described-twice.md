@@ -834,3 +834,13 @@ sends a command today, so nothing differs yet.
   off nothing between a turn's steps - the half of a removed test that still holds. Behaviour
   changes: no actor but a person sends a `CommandExecuted`, and no actor at all a record of old; a
   person's own call is not shown on their word. No stored data breaks.
+- **2026-12-13** — What the review of the rules on another's invocation and of the batch of one
+  branch found. Why the approval of a person's invocation offers no rule is said as it is, in the
+  executor, APPROVALS and here, correcting the entry before: the card is the same for every
+  approver, and only the invoker's own rule could answer it, a rare case not offered.
+  `answer_by_rule` names the domain's predicate instead of repeating it; `label_having_read` is the
+  crate's own; WEB-UI says brave mode does not answer what a place's rule asks of a person either;
+  SECURITY's paragraph on the library's word keeps its wrapping. The test named after a join in the
+  batch of a leave held no join and is dropped, correcting the entry before: what holds that case
+  is the batch's rule that a leave drops what was asked in its thread, held by the test of the
+  agent's own leave. No behaviour change; no stored data breaks.

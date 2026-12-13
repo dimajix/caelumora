@@ -1863,19 +1863,6 @@ mod tests {
         assert!(!trace.batch.is_held());
     }
 
-    /// The review of ee84f42a: a leave and a join again of a thread taken in together drop what
-    /// was asked there after the join as well - the leave holds for the whole batch. Rare: the
-    /// join has to follow the leave as the agent reads it, both reaching it in one batch.
-    #[test]
-    fn a_join_in_the_batch_of_the_leave_drops_what_was_asked_after_it() {
-        let mut trace = Trace::new();
-        let mut taken = trace.taken(Some("t2"), &[], None);
-        let left = trace.thread('t');
-        taken.left.insert(left);
-        assert_eq!(trace.take(taken, ""), "answers nothing");
-        assert!(!trace.batch.is_held());
-    }
-
     /// Issue 602, the review of 681a96fb: what was asked in a thread the agent left is no longer
     /// answered - held, or in the batch it left the thread in.
     #[test]

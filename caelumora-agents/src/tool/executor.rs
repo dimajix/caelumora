@@ -32,9 +32,9 @@ use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
 /// What other calls are like `call`, as its `tool` says (issue 13); `None` where that is no rule a
-/// person could keep (`ToolMatcher::check`, issue 400), and for a person's invocation, which no
-/// rule of whoever decides it would answer (`Asked::may_be_answered_by_a_rule_of`, issue 645): a
-/// rule is offered only where it can be added and answer what it was offered for.
+/// person could keep (`ToolMatcher::check`, issue 400), nor for a person's invocation: the card is
+/// the same for every approver, and only the invoker's own rule could answer it
+/// (`Asked::may_be_answered_by_a_rule_of`, issue 645) - a rare case, not offered.
 fn suggested(tool: &dyn Tool, call: &ToolCall) -> Option<ToolMatcher> {
     if matches!(call.invoker, Invoker::Person(_)) {
         return None;
