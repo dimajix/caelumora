@@ -1077,3 +1077,15 @@ sends a command today, so nothing differs yet.
   empty then: it is taken into it, answered as before. The test of the agent's leave of a thread
   holds these, a leave keeping what was asked in another thread, and a retry alone let go. No
   stored data breaks.
+- **2026-12-13** — Questions 41 and 43 of `work/2026-12-13-645-questions.md`. Between turns, a
+  rest of a batch that may be answered is taken in only while the run goes on (`Life::Running`,
+  `AgentMachine::advance`): a run that is stopped begins no turn for it and leaves it stored, for
+  the next run to answer once; one that leaves its channel lets go of it at once. Behaviour
+  changes: stopped between turns with a rest that may be answered, an agent no longer begins and
+  prepares a turn first, and leaving it no longer begins turns only to give them up. A machine
+  test holds it, and a channel test drives an agent let go from a thread, alone or taken in again,
+  while stopped, holding a rest there, through its start: the rest is let go, its model not asked
+  for it (43). The external agent is left as it is: it never holds a rest, a person's request of
+  an operation never reaching it (its `event_filter`). No stored data breaks. Left to the
+  maintainer (question 48): a batch taken in just before a stop or a leave lands is still handed
+  out by `taken_in`, which asks no `Life`.

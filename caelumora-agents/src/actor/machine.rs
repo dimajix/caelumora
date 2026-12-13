@@ -1136,12 +1136,12 @@ impl Machine for AgentMachine<'_> {
     /// stands, resumed when the channel runs again (issue 377); a turn whose end a cancel or a
     /// retry decided is ended, whatever step it stands at - as is one whose answer is done.
     fn advance(&mut self) -> Moved {
-        // Between turns, a rest of a batch that may be answered is taken in first, also before the
-        // run ends, as what the inbox holds is. One held while a turn is worked on, or that waits
-        // with a person's call in its thread (issue 645), is stored with the state, and the next
-        // run answers it (`Batch`).
+        // Between turns, a rest of a batch that may be answered is taken in first - while the run
+        // goes on: one that ends begins no turn for it. What is held is stored with the state,
+        // and the next run answers it (`Batch`, issue 645); leaving, it is let go below.
         let between_turns = !self.doing.stepping() && self.doing.thread().is_none();
-        if between_turns && self.state.batch.is_ready(&self.waiting()) {
+        let goes_on = self.life == Life::Running;
+        if between_turns && goes_on && self.state.batch.is_ready(&self.waiting()) {
             return self.moved(Next::TakeIn);
         }
         // Calls of its turn run: what else it does waits until none runs.
@@ -2312,6 +2312,34 @@ mod tests {
             moved = machine.advance();
         }
         assert!(machine.state().batch.is_empty(), "stored asked nothing");
+    }
+
+    /// Issue 645 (question 41): an agent stopped between turns while a rest it holds may be
+    /// answered takes nothing in before the run ends - it begins no turn - and leaves it stored,
+    /// for the next run to answer once; one that leaves its channel lets go of it at once.
+    #[test]
+    fn a_run_that_ends_between_turns_takes_no_rest_in() {
+        let body = AgentBody::detached();
+        let mut state = AgentChannelState::default();
+        let call = ended_by_a_call(&body, asked_in(ThreadId::default()));
+        let TakenIn::Batch(taken) = *call else { unreachable!() };
+        assert!(matches!(state.batch.take(taken, &BTreeSet::new()), Taking::Command(_)));
+        for (signal, held) in [(Signal::Stop, true), (Signal::End, false)] {
+            let mut state = stored(&state);
+            let control = control_of(&state);
+            let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+            machine.start(&[]);
+            signalled(&mut machine, &control, signal);
+            let mut moves = Vec::new();
+            while !moves.contains(&"exit".to_string()) && moves.len() < 10 {
+                let moved = kinds(&machine.advance());
+                assert!(!moved.contains(&"take in".to_string()), "{held}: {moves:?} {moved:?}");
+                moves.extend(moved);
+            }
+            assert!(moves.contains(&"exit".to_string()), "{held}: the run ends: {moves:?}");
+            assert!(moves.contains(&"store".to_string()), "{held}: {moves:?}");
+            assert_eq!(!machine.state().batch.is_empty(), held, "{moves:?}");
+        }
     }
 
     /// Issue 667: a stop breaks off the step that runs, and nothing between a turn's steps.

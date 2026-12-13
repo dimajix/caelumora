@@ -131,15 +131,16 @@ stateDiagram-v2
 takes in what it received with everything behind it, or what the inbox holds already
 (`Next::TakeIn`), and the machine takes the batch (`take(TakenIn)`); `Turn` is drawn in [Level
 2](#level-2-a-turn-worked-on). A signal can come in every state; what it does is in
-[Signals](#signals). `T3` and `T4` are taken once no step runs and, between turns, no rest of a
-batch is held that may be answered: a model call, an activity or the calls of a tool step are broken
-off first, and the move after the end of the last leaves; a preparing step runs to its end. A rest
-held while a turn is worked on, or one that waits with a person's call, is stored with the state
-and answered by the next run (`Batch`); leaving, the agent lets go of it (`T3`).
+[Signals](#signals). `T3` and `T4` are taken once no step runs: a model call, an activity or the
+calls of a tool step are broken off first, and the move after the end of the last leaves; a
+preparing step runs to its end. A rest of a batch held as a stop ends the run is stored with the
+state and answered by the next run (`Batch`); leaving, the agent lets go of it (`T3`).
 
 `advance` decides by priority, the first that applies:
 
-1.  Between turns, a rest of a batch is held that may be answered: take it in (`T2`).
+1.  Between turns, while the run goes on (`Life::Running`), a rest of a batch is held that may be
+    answered: take it in (`T2`). A run that ends begins no turn for it: stopped, it is stored
+    (`T4`); leaving, let go (`T3`).
 2.  Calls of the turn's tool step run: start what may run beside them, or await (`T39`).
 3.  A step runs: await its end.
 4.  `Life` is `Leaving` (`T3`) or `Stopping` (`T4`).
@@ -157,9 +158,9 @@ and answered by the next run (`Batch`); leaving, the agent lets go of it (`T3`).
 | T | Trigger | Change | Tells | Effects |
 |---|---|---|---|---|
 | T1 | `start` | each stale thread (`AgentBody::stale_threads`): turn given up as `Left`, part renewed and what was asked there let go (`AgentChannelState::renew_memberships`); `Doing` is the turn that goes on by itself, if awake (`Doing::resuming`) | `TurnGivenUp`, withdrawals of the stale turns; `InquiryPut` again for every turn not decided; `StateChanged` where it starts, unless the end of the turn it goes on with is decided | store if stale; `Advance`. Before: `prepare_resume` has answered calls `Running` as interrupted, `Ready` as not executed |
-| T2 | `advance` between turns, a rest held that may be answered | none | none | `TakeIn` |
+| T2 | `advance` between turns, `Life::Running`, a rest held that may be answered | none | none | `TakeIn` |
 | T3 | `advance`, `Life::Leaving` | every turn given up as `Left`; `asleep = false`; nothing held in `batch`; `ended` | `TurnGivenUp`, withdrawals, per turn | store; `Exit` |
-| T4 | `advance`, `Life::Stopping` | `ended`; every turn stays where it stands | none | store; `Exit` |
+| T4 | `advance`, `Life::Stopping` | `ended`; every turn stays where it stands, what `batch` holds with them | none | store; `Exit` |
 | T5 | `advance`, nothing worked on | `Doing::Turn(Between)` for a waiting turn whose end a cancel or retry decided, asleep or not; else one that goes on by itself - awake, any; asleep, a person's call (`goes_on_in`) | `StateChanged`, unless the turn's end is decided | store; `Advance` |
 | T6 | `advance`, nothing worked on, none to take up | none | `StateChanged` if changed | `Wait{until: None}` |
 | T7 | `take(TakenIn)` with what settles a waiting turn | approval decided, questions answered or declined, or someone left (`settle_waiting`, see [Level 5](#level-5-the-calls-of-a-tool-step)) | `InquiryPut`, `InquiryClosed`, withdrawals | store; `Advance` |

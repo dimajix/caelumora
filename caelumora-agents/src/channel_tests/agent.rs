@@ -11,8 +11,9 @@ use crate::tool::sleep::SLEEP_KIND;
 use crate::tool::turn_end::TURN_END_KIND;
 use anyhow::Result;
 use caelumora_api::model::{LanguageModelClient, ModelError, ModelProfileProvider, ModelResult};
+use caelumora_domain::agent::testing::{asked_in, requested_operation};
 use caelumora_domain::agent::{
-    AgentChannelState, AgentId, HearsDuringTurn, HearsFrom, RetryRefused,
+    AgentChannelState, AgentId, BatchTaken, HearsDuringTurn, HearsFrom, RetryRefused, Taking,
 };
 use caelumora_domain::approval::{Approval, ApprovalStatus, ApprovalStrategy};
 use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
@@ -41,7 +42,7 @@ use caelumora_security::AllowAllPolicy;
 use futures::stream;
 use futures::stream::BoxStream;
 use serde_json::Value;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::Instant;
 use tokio::sync::broadcast::Receiver;
@@ -891,6 +892,50 @@ async fn an_agent_let_go_from_a_thread_and_taken_in_again_while_stopped_gives_it
     );
     assert_eq!(model.seen.lock().unwrap().len(), 2, "not resumed: its model is not asked again");
     running.kernel.stop_session(&running.context, id).await.unwrap();
+}
+
+/// Issue 645 (question 43): what an agent holds asked in a thread it was let go from while its
+/// session did not run - alone, or taken in again in a new membership - it lets go as it starts,
+/// as taking in the leave would have (`AgentChannelState::renew_memberships`): stored without it,
+/// and its model not asked for it.
+#[tokio::test]
+async fn a_rest_held_in_a_thread_left_while_stopped_is_let_go_as_it_starts() {
+    for again in [false, true] {
+        let model = Arc::new(Gated::saying(&["At the line.", "never given", "Answered."], 1));
+        let running = InASession::new(Arc::<Gated>::clone(&model) as _, Default::default()).await;
+        let thread = running.stopped_in_a_thread(&model).await;
+        let (id, talk) = (running.session.id(), running.channel.id());
+        let helper = ActorId::Agent(running.agent);
+        let mut stored = running.stored().await;
+        let command = Some(requested_operation(EventContext::default(), ActorId::None));
+        let held = BatchTaken { asked: asked_in(thread), command };
+        assert!(matches!(stored.batch.take(held, &BTreeSet::new()), Taking::Command(_)));
+        let store = running.kernel.state_store();
+        store.put((running.agent, talk), &mut stored).await.unwrap();
+        assert!(!running.stored().await.batch.is_empty(), "{again}: held as stored");
+
+        let procedures = running.kernel.procedures();
+        let context = &running.context;
+        procedures.run(LetGoFromThread::removed(context, id, talk, thread, helper)).await.unwrap();
+        if again {
+            procedures.run(TakeIntoThread::added(context, id, talk, thread, helper)).await.unwrap();
+        }
+        running.kernel.open_session(context, id).await.unwrap();
+        let renewed = time::timeout(Duration::from_secs(5), async {
+            loop {
+                let state = running.stored().await;
+                if state.turns().next().is_none() {
+                    break state;
+                }
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("its turn there is given up as it starts");
+        assert!(renewed.batch.is_empty(), "{again}: what it held there let go");
+        assert_eq!(model.seen.lock().unwrap().len(), 2, "{again}: its model not asked for it");
+        running.kernel.stop_session(context, id).await.unwrap();
+    }
 }
 
 /// `InASession`, after alice said "hello" and the agent came to stand at `standing`: the session

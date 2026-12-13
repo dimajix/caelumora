@@ -76,9 +76,9 @@ impl ToAnswer {
 /// - Nothing else held is lost or handed out twice, also across the runs of the agent: it is part
 ///   of the agent's state in its channel (`AgentChannelState::batch`), stored with where the agent
 ///   stands in its channel's history (`AgentChannelState::heard`), which is past what it holds. A
-///   run that ends - stopped while a turn is worked on, or while a rest waits with a person's
-///   call - leaves it stored, and the next run hands out what this one would have, once. Nothing
-///   empty is held.
+///   run that is to end begins no turn for it between turns (`AgentMachine::advance`): stopped, it
+///   leaves it stored, and the next run hands out what this one would have, once; leaving its
+///   channel, it lets go of it. Nothing empty is held.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Batch(Vec<ToAnswer>);
