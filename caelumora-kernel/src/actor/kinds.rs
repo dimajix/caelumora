@@ -105,12 +105,14 @@ impl AgentKinds {
         let session = runtime.command_executor().commands();
         let agent_runtime = AgentRuntime::new(runtime, agent, personality);
         let actor = (registration.factory)(Arc::new(agent_runtime)).await?;
-        for (command, hiding) in told_apart(&session, actor.commands(), |c| c).left_out {
+        for left_out in told_apart(&session, actor.commands(), |c| c).left_out {
             warn!(
-                "Command /{command} of agent '{}' ({}) cannot be told apart from command /{hiding} \
-                 of the session, which hides it: it is not offered in the channel",
+                "Command /{} of agent '{}' ({}) cannot be told apart from command /{} of the \
+                 session, which hides it: it is not offered in the channel",
+                left_out.name,
                 actor.name(),
                 actor.id(),
+                left_out.hidden_by,
             );
         }
         Ok(actor)

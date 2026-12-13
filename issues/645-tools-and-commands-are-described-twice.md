@@ -668,3 +668,25 @@ sends a command today, so nothing differs yet.
   is given its invoker by a page of such a store as published - nothing of it where it is hidden;
   nothing fails to load. The web UI's
   type still names `owners_only`, which no longer comes; it goes with the frontends.
+- **2026-12-13** — What the review of the batch order (b8d2ed9b) found, rebuilt test-first: the
+  three patches of `Batch` before each fixed one trace and broke another rule. Its rules are now
+  its doc, and every trace a review gave is a test of the whole sequence it hands out
+  (`intake.rs`, `Trace`): a command is handed out at once, as the batch it ended is taken in, and
+  what is held never carries one (issue 269); the oldest request held that may be answered is
+  answered first, with every later one of its branch that may be - past one of another branch -,
+  so that one turn answers a branch, for its last request (issue 567); what happened in the thread
+  of a person's call that waits waits with it; nothing is lost or handed out twice while the agent
+  runs, and nothing empty is held. `take` folds by one rule in place of the three cases before.
+  `Parameters::line_gives` and `read_line` share how much of a line a parameter takes
+  (`Parameters::takes`), and a line gives only a value its parameter takes, not empty; `told_apart`
+  names what it leaves out by `LeftOut { name, hidden_by }`. Behaviour changes: a command taken in
+  while an older rest is held is carried out at once, no longer after that rest's turn on a
+  conversation that holds what followed it; a branch asked again while a batch of another branch
+  is held is answered once, for its last request, no longer twice; no empty batch is held.
+  Operations of an agent left out because a line could not tell them from its commands or
+  from one another stay unlogged, as COMMANDS says; a warning as the agent's actor is built is to
+  come once `AgentCommand` goes. Not fixed, for the maintainer: what is held lives as long as the
+  machine - a run that ends, stopped or told to leave, while a rest is held during a turn or waits
+  with a person's call ends without answering it, and where the agent stands in its history is
+  past it (the `Batch` doc, AGENT-STATES and the machine say so now, no longer that nothing is
+  lost). No stored data breaks.

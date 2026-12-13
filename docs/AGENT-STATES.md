@@ -31,7 +31,7 @@ machine in memory, some stored with the agent's state in its channel, and some d
 | `ended` | machine | `bool` | the run ends with the move that sets it (`Next::Exit`) |
 | `Doing` | machine | `Nothing`, `Turn(thread, TurnAt)`, `Command(request)` | what the agent works on |
 | `TurnAt` | machine, in `Doing::Turn` | `Preparing`, `Stepping`, `CarryingOut`, `Calling{running, failed, ended}`, `Between` | how far the step of the turn worked on is |
-| `Batch` | machine | rest of a batch, or none | what came before a command, taken in once it is carried out |
+| `Batch` | machine | rests of batches, in the order they came, or none | what came before a command, answered once it may be - the oldest first, each branch once (`Batch`) |
 | `given_up_for` | machine | turn by thread | the turn given up for a retry, until a turn begins there |
 | `started` | machine | step ids | the steps the last move started - for `untold` |
 | `Told` | machine | `ActorState` or none | where the agent last told it stands |
@@ -135,15 +135,16 @@ stateDiagram-v2
 it takes in what it received with everything behind it, or what the inbox holds already
 (`Next::TakeIn`), and the machine takes the batch (`take(TakenIn)`); `Turn` is drawn in
 [Level 2](#level-2-a-turn-worked-on). A signal can come in every state; what it does is in
-[Signals](#signals). `T3` and `T4` are taken once no step runs and no rest of a batch is held: a
-model call, an activity or the calls of a tool step are broken off first, and the move after the
-end of the last leaves; a preparing step and a command run to their end, and after a command the
-rest of its batch is taken in first - which may begin a turn (`T11`) or another command (`T9`)
-while the run is to end.
+[Signals](#signals). `T3` and `T4` are taken once no step runs and, between turns, no rest of a
+batch is held that may be answered: a model call, an activity or the calls of a tool step are
+broken off first, and the move after the end of the last leaves; a preparing step and a command run
+to their end, and after a command the rest of its batch is taken in first - which may begin a turn
+(`T11`) or another command (`T9`) while the run is to end. A rest held while a turn is worked on,
+or one that waits with a person's call, ends with the run unanswered (`Batch`).
 
 `advance` decides by priority, the first that applies:
 
-1.  A rest of a batch is held: take it in (`T2`).
+1.  Between turns, a rest of a batch is held that may be answered: take it in (`T2`).
 2.  Calls of the turn's tool step run: start what may run beside them, or await (`T39`).
 3.  A step runs: await its end.
 4.  `Life` is `Leaving` (`T3`) or `Stopping` (`T4`).
@@ -161,7 +162,7 @@ while the run is to end.
 | T | Trigger | Change | Tells | Effects |
 |---|---|---|---|---|
 | T1 | `start` | each stale thread (`AgentBody::stale_threads`): turn given up as `Left`, part renewed (`AgentBody::renew`); `Doing` is the turn that goes on by itself, if awake (`Doing::resuming`) | `TurnGivenUp`, withdrawals of the stale turns; `InquiryPut` again for every turn not decided; `StateChanged` where it starts, unless the end of the turn it goes on with is decided | store if stale; `Advance`. Before: `prepare_resume` has answered calls `Running` as interrupted, `Ready` as not executed, and dropped a command turn |
-| T2 | `advance`, batch held | none | none | `TakeIn` |
+| T2 | `advance` between turns, a rest held that may be answered | none | none | `TakeIn` |
 | T3 | `advance`, `Life::Leaving` | every turn given up as `Left`; `asleep = false`; `ended` | `TurnGivenUp`, withdrawals, per turn | store; `Exit` |
 | T4 | `advance`, `Life::Stopping` | `ended`; every turn stays where it stands | none | store; `Exit` |
 | T5 | `advance`, nothing worked on | `Doing::Turn(Between)` for a waiting turn whose end a cancel or retry decided, asleep or not; else one that goes on by itself - awake, any; asleep, a person's call (`goes_on_in`) | `StateChanged`, unless the turn's end is decided | store; `Advance` |

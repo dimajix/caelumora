@@ -527,8 +527,8 @@ impl<'a> AgentMachine<'a> {
     /// are refused as asked again. A retry accepted and a request to respond in the same batch are
     /// one turn, answering the conversation as it stands, in the context of the request; a retry
     /// alone begins one in its own - stored, and told, with what preparing it brings. A command
-    /// in the batch is carried out where it came (issue 269): what came before it is held back,
-    /// and taken in with what follows it once it is carried out (`batch`).
+    /// in the batch is carried out where it came (issue 269): what came before it is held, and
+    /// answered as `Batch` rules - the oldest first, each branch once.
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
         if let Some(settling) = taken.settled {
             // A failure is the waiting turn's, not the agent's: it waits on.
@@ -1176,10 +1176,10 @@ impl Machine for AgentMachine<'_> {
     /// stands, resumed when the channel runs again (issue 377); a turn whose end a cancel or a
     /// retry decided is ended, whatever step it stands at - as is one whose answer is done.
     fn advance(&mut self) -> Moved {
-        // The rest of a batch a command or a person's call ended is taken in first once it is done,
-        // also before the run ends: it was taken from the inbox, and where the agent stands in its
-        // history is past it - unless the call waits for a person in its thread, and then it waits
-        // with it (issue 645).
+        // Between turns, a rest of a batch that may be answered is taken in first, also before the
+        // run ends: it was taken from the inbox, and where the agent stands in its history is past
+        // it. One held while a turn is worked on, or that waits with a person's call in its thread
+        // (issue 645), ends with the run unanswered (`Batch`).
         let between_turns = !self.doing.stepping() && self.doing.thread().is_none();
         if between_turns && self.batch.is_ready(&self.waiting()) {
             return self.moved(Next::TakeIn);

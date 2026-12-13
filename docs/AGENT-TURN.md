@@ -470,7 +470,8 @@ tells the issuer alone that it began. An awake agent stands at `CarryingOutComma
 no cancel ends; a sleeping one carries the command out asleep and stays `Sleeping`. It is carried
 out where it came in what is taken in: the machine holds back what came before it, carries the
 command out as a step (`Step::Command`, `AgentBody::begin_command`, `end_command`), and then takes
-in what follows it with the rest of the batch (`Next::TakeIn`). See
+in what follows it (`Next::TakeIn`): what was held is answered with what its branch was asked
+after it, the oldest first (`Batch`). See
 [COMMANDS.md](COMMANDS.md#commands-of-an-agent).
 
 ### A call turn

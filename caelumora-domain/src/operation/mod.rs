@@ -15,7 +15,7 @@ mod description;
 mod invoker;
 mod value;
 
-pub use description::{told_apart, OperationDescription, ToldApart};
+pub use description::{told_apart, LeftOut, OperationDescription, ToldApart};
 pub use invoker::{Invoker, Invokers};
 pub use value::{ArgumentLanguage, ValueSchema};
 
@@ -134,14 +134,13 @@ impl Parameters {
                     None => continue,
                 }
             }
-            let (taken, after) = match self.0.get(index + 1) {
-                None => (rest, ""),
-                Some(Parameter { keyword: Some(keyword), .. }) => match last_word_at(rest, keyword)
-                {
+            let (taken, after) = match self.takes(index) {
+                Takes::Rest => (rest, ""),
+                Takes::UpTo(keyword) => match last_word_at(rest, keyword) {
                     Some(at) => (rest[..at].trim_end(), &rest[at..]),
                     None => (rest, ""),
                 },
-                Some(_) => match rest.split_once(char::is_whitespace) {
+                Takes::Word => match rest.split_once(char::is_whitespace) {
                     Some((word, after)) => (word, after.trim_start()),
                     None => (rest, ""),
                 },
@@ -161,19 +160,40 @@ impl Parameters {
         }
     }
 
-    /// Whether a line can give `value` as the parameter `name` (`read_line`): one followed by a
-    /// parameter that no keyword introduces takes one word, so no value holding whitespace; any
-    /// other takes what comes up to the next keyword or the end of the line. Not, for a parameter
-    /// it does not have.
+    /// Whether a line can give `value` as the parameter `name`, as `read_line` reads it: a value
+    /// its parameter takes, not empty, and of one word where the parameter takes one (`takes`).
+    /// Not, for a parameter it does not have.
     pub fn line_gives(&self, name: &str, value: &str) -> bool {
         let Some(at) = self.0.iter().position(|parameter| parameter.name == name) else {
             return false;
         };
-        match self.0.get(at + 1) {
-            Some(Parameter { keyword: None, .. }) => !value.contains(char::is_whitespace),
-            _ => true,
+        let fits = match self.takes(at) {
+            Takes::Word => !value.contains(char::is_whitespace),
+            Takes::UpTo(_) | Takes::Rest => true,
+        };
+        fits && !value.trim().is_empty() && self.0[at].value_of(value).is_ok()
+    }
+
+    /// How much of a line the parameter at `index` takes (`read_line`): one followed by a parameter
+    /// a keyword introduces takes what comes before the keyword, another followed by a parameter
+    /// one word, the last the rest of the line.
+    fn takes(&self, index: usize) -> Takes<'_> {
+        match self.0.get(index + 1) {
+            None => Takes::Rest,
+            Some(Parameter { keyword: Some(keyword), .. }) => Takes::UpTo(keyword),
+            Some(_) => Takes::Word,
         }
     }
+}
+
+/// How much of a line a parameter takes (`Parameters::takes`).
+enum Takes<'a> {
+    /// One word.
+    Word,
+    /// What comes before the last place of the keyword, as a word.
+    UpTo(&'a str),
+    /// The rest of the line.
+    Rest,
 }
 
 /// Where `word` stands last in `line` as a word between two others - whitespace of any kind before
@@ -437,8 +457,9 @@ mod tests {
         assert_eq!(wakeup.read_line("@bob").unwrap(), json!({ "agent": "@bob" }));
     }
 
-    /// Issue 645: a line gives a value holding whitespace only to a parameter that takes more than
-    /// one word - the last, or one a keyword's follows -, as `read_line` reads it.
+    /// Issue 645: a line gives a value as `read_line` reads it: one holding whitespace only to a
+    /// parameter that takes more than one word - the last, or one a keyword's follows -, and only
+    /// a value its parameter takes.
     #[test]
     fn a_line_gives_a_value_of_several_words_only_where_it_takes_them() {
         let subagent =
@@ -452,6 +473,14 @@ mod tests {
             Parameter::optional("name").introduced_by("as"),
         ]);
         assert!(create.line_gives("personality", "Team Lead"), "up to the keyword");
+        assert!(!create.line_gives("personality", " "), "nothing given");
+        let typed = Parameters::new([
+            Parameter::required("count").taking(ValueSchema::number()),
+            Parameter::required("ask").taking(ValueSchema::array(ValueSchema::string())),
+        ]);
+        assert!(typed.line_gives("count", "3"));
+        assert!(!typed.line_gives("count", "three"), "no value it takes");
+        assert!(!typed.line_gives("ask", "this"), "a list, which a line does not write");
     }
 
     /// A parameter a keyword introduces is given after the keyword, and the one before it takes

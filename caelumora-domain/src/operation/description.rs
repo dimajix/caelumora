@@ -177,19 +177,28 @@ pub fn told_apart<T>(
         let candidate = described(&operation);
         let before = taken.iter().chain(told.kept.iter().map(&described));
         match before.into_iter().find(|before| before.collides_with(candidate)) {
-            Some(before) => told.left_out.push((candidate.name.clone(), before.name.clone())),
+            Some(before) => told
+                .left_out
+                .push(LeftOut { name: candidate.name.clone(), hidden_by: before.name.clone() }),
             None => told.kept.push(operation),
         }
     }
     told
 }
 
-/// Operations told apart (`told_apart`): those `kept`, in their order, and those `left_out`, each
-/// by its name beside the name of the one there first that a line could not tell it from.
+/// Operations told apart (`told_apart`): those `kept`, in their order, and those `left_out`.
 #[derive(Debug)]
 pub struct ToldApart<T> {
     pub kept: Vec<T>,
-    pub left_out: Vec<(OperationName, OperationName)>,
+    pub left_out: Vec<LeftOut>,
+}
+
+/// An operation left out where operations are told apart (`told_apart`): its `name`, and the name
+/// of the one there first that a line could not tell it from, which hides it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    pub name: OperationName,
+    pub hidden_by: OperationName,
 }
 
 #[cfg(test)]
@@ -215,7 +224,7 @@ mod tests {
         let names: Vec<_> = told.kept.iter().map(|o| o.name.as_str()).collect();
         assert_eq!(names, ["helper", "list"]);
         let left_out: Vec<_> =
-            told.left_out.iter().map(|(o, b)| (o.as_str(), b.as_str())).collect();
+            told.left_out.iter().map(|l| (l.name.as_str(), l.hidden_by.as_str())).collect();
         assert_eq!(left_out, [("list skills", "list")], "each beside the one it collides with");
         assert_eq!(told_apart(&[], [named("help", &[])], |o| o).kept.len(), 1);
     }
