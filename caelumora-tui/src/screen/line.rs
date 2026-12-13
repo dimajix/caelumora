@@ -4,8 +4,8 @@
 //! nothing beside the cursor.
 
 use super::words::{
-    attachment, error_word, how_to_answer, how_to_approve, missed, offered_words, outcome,
-    question_rows, requester_words, to_decide, what_is_asked, Called, EXPLICIT,
+    attachment, error_word, how_to_answer, how_to_approve, missed, offered_words, operation,
+    outcome, question_rows, requester_words, to_decide, what_is_asked, Called, EXPLICIT,
 };
 use super::{Screen, Typed};
 use crate::activity::Activity;
@@ -259,8 +259,8 @@ fn said_line(said: &Said) -> String {
 /// The line that tells that `sender` calls the tool of `call`, and with what.
 fn call_line(sender: &str, on_word_of: Option<&str>, call: &ToolCall) -> String {
     let tool = match on_word_of {
-        Some(person) => format!("{} on {person}'s word", call.function_name),
-        None => call.function_name.clone(),
+        Some(person) => format!("{} on {person}'s word", operation(&call.function_name)),
+        None => operation(&call.function_name),
     };
     match Called::of(call).on_one_line() {
         Called::Described(description) => format!("{sender} calls {tool}: {description}"),
@@ -270,10 +270,10 @@ fn call_line(sender: &str, on_word_of: Option<&str>, call: &ToolCall) -> String 
     }
 }
 
-/// The line that tells how a call of the tool of `result` ended.
+/// The line that tells how a call of the operation of `result` ended.
 fn result_line(result: &ToolCallResult) -> String {
     let (told, _) = outcome(result);
-    format!("{} {told}", result.tool_name)
+    format!("{} {told}", operation(&result.tool_name))
 }
 
 /// The lines that show `approval` to be decided - on request of `requester`, if another than its
@@ -320,7 +320,8 @@ fn questions_lines(
     requester: Option<&str>,
 ) -> Vec<String> {
     let id = asked.id.0;
-    let mut lines = vec![format!("Questions of {}, id {id}:", asked.tool_call.function_name)];
+    let mut lines =
+        vec![format!("Questions of {}, id {id}:", operation(&asked.tool_call.function_name))];
     lines.extend(requester.map(requester_words));
     lines.extend(question_rows(asked));
     lines.extend(how_to_answer(asked, put_to_user));
@@ -440,7 +441,9 @@ mod tests {
     #[test]
     fn questions_are_written_with_how_to_answer_them_if_put_to_the_user() {
         let me = ActorId::User(UserId::new());
-        let asked = make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let mut asked =
+            make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        asked.tool_call.function_name = "ask_user".to_string();
         let id = asked.id.0;
         let questions = |asked: &Asked<Questions>, put_to_user| {
             let asked = Box::new(asked.clone());
@@ -449,7 +452,7 @@ mod tests {
         let theirs = questions(&asked, false);
         assert_eq!(theirs.last().map(String::as_str), Some("They are put to others."));
         let mine = questions(&asked, true);
-        assert_eq!(mine.first(), Some(&format!("Questions of ask, id {id}:")));
+        assert_eq!(mine.first(), Some(&format!("Questions of ask user, id {id}:")));
         assert_eq!(mine.get(1).map(String::as_str), Some("1. Name: Who?"));
         let short = &id.simple().to_string()[..8];
         assert!(mine.last().is_some_and(|line| line.contains(&format!("'/answer {short}'"))));
@@ -514,9 +517,11 @@ mod tests {
     /// its arguments (issue 586).
     #[test]
     fn a_call_to_decide_is_told_by_its_description_or_its_arguments() {
-        let call = ToolCall { arguments: json!({"command": "ls"}), ..make_tool_call("terminal") };
-        assert_eq!(to_decide(&call), r#"call terminal with {"command":"ls"}"#);
-        assert_eq!(to_decide(&ToolCall { arguments: json!({}), ..call.clone() }), "call terminal");
+        let call =
+            ToolCall { arguments: json!({"command": "ls"}), ..make_tool_call("run_command") };
+        assert_eq!(to_decide(&call), r#"call run command with {"command":"ls"}"#, "in its words");
+        let bare = ToolCall { arguments: json!({}), ..call.clone() };
+        assert_eq!(to_decide(&bare), "call run command");
         let described =
             ToolCall { description: Some("Run in the workspace:\nls".to_string()), ..call };
         assert_eq!(to_decide(&described), "Run in the workspace:\nls", "whole");
@@ -557,18 +562,18 @@ mod tests {
             ProcessState { exit_code: Some(1), ..make_process_state(ProcessStatus::Completed) };
         assert_eq!(
             ended(ToolResultStatus::Ok, &written(&completed)),
-            "run_command exit code 1, 2 lines"
+            "run command exit code 1, 2 lines"
         );
         let running = written(&make_process_state(ProcessStatus::Running));
         assert_eq!(
             ended(ToolResultStatus::Ok, &running),
-            "run_command still running as c1, 2 lines"
+            "run command still running as c1, 2 lines"
         );
         assert_eq!(
             ended(ToolResultStatus::Failed, "no shell here"),
-            "run_command failed: no shell here"
+            "run command failed: no shell here"
         );
-        assert_eq!(ended(ToolResultStatus::Ok, "plain"), "run_command answered: plain");
+        assert_eq!(ended(ToolResultStatus::Ok, "plain"), "run command answered: plain");
     }
 
     /// A result not shown in the channel is told as such, not as an empty one.
@@ -602,7 +607,7 @@ mod tests {
         let approval =
             Asked { asks: Approval { explicit: false, suggested: Some(matcher) }, ..approval };
         let alike =
-            "Yes, and from now on for calls of run_command with command beginning with `ls`";
+            "Yes, and from now on for calls of `run_command` with command beginning with `ls`";
         assert_eq!(
             asked_lines(&Asking::Approval(approval)),
             [

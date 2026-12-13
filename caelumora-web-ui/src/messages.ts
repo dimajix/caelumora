@@ -94,6 +94,18 @@ export function mergeToolResults(messages: Message[]): Message[] {
 }
 
 /**
+ * The operation a call of the tool `toolName` is of, in its words, as a person names it and the
+ * tools are listed (issue 645): the name a model calls it by with each `_` a space between two
+ * words - the reverse of how a model is offered an operation (`OperationDescription.name`),
+ * `load_skill` is `load skill`. The terminal reads it as the domain reads a tool named in code
+ * (`OperationName::of_tool_name`), which splits a word where its case changes besides: the two
+ * differ only for a name no operation is offered by, a remote tool's of old, `createIssue`.
+ */
+export function operationOf(toolName: string): string {
+  return toolName.replaceAll('_', ' ');
+}
+
+/**
  * How a call is shown (issue 589): by its own presentation until its result came, then by the
  * result's; one that has none is presented `default`.
  */

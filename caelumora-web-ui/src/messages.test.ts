@@ -4,7 +4,7 @@
 
 import {describe, expect, it} from 'vitest';
 import type {Message} from './types';
-import {isOwnersReasoningAlone, isSaidInLine, onWordOf, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
+import {isOwnersReasoningAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
 import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, call, envelope, message, participant, result} from './testing';
 
 describe('isShownInLine', () => {
@@ -104,6 +104,14 @@ describe('tool calls', () => {
     expect(withoutQuietCalls([failed])).toEqual([failed]);
     const saying: Message = {...quiet, content: 'looked it up'};
     expect(withoutQuietCalls([saying])).toEqual([{...saying, tool_calls: [], tool_results: []}]);
+  });
+});
+
+describe('operationOf', () => {
+  it('reads the name a model calls a tool by into the words of its operation', () => {
+    expect(operationOf('load_skill')).toBe('load skill');
+    expect(operationOf('tracker-api_issues_list')).toBe('tracker-api issues list');
+    expect(operationOf('echo')).toBe('echo');
   });
 });
 

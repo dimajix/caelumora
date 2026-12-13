@@ -71,7 +71,7 @@ import type {Page} from '../page';
 import {ApiRequestError, reportError} from '../errors';
 import {cn} from '../classNames';
 import {ShownChannelContext, type ShownChannel} from '../shownChannel';
-import {formatArguments, formatTimestamp, formatTokens, formatTokensShort, isSaidInLine, isShownInLine, isShownInThread} from '../messages';
+import {formatArguments, formatTimestamp, formatTokens, formatTokensShort, isSaidInLine, isShownInLine, isShownInThread, operationOf} from '../messages';
 import {TokenGauge} from './TokenGauge';
 import {HoverCard} from './HoverCard';
 import {ActionMenu, type MenuAction} from './ActionMenu';
@@ -1028,7 +1028,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
             return (
               <div key={approval.id} className="bg-white dark:bg-gray-800 rounded-lg border border-yellow-200 dark:border-yellow-900/50 shadow-xs p-4">
                 <div className="flex items-center justify-between mb-2">
-                   <div className="text-xs font-mono font-bold text-gray-500">{approval.tool_call.function_name}</div>
+                   <div className="text-xs font-mono font-bold text-gray-500">{operationOf(approval.tool_call.function_name)}</div>
                    <div className="text-[11px] text-gray-400">ID: {approval.id}</div>
                 </div>
                 {requester && <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">On request of {requester}</p>}

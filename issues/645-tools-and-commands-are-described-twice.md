@@ -1030,3 +1030,17 @@ sends a command today, so nothing differs yet.
   an operation a session command hides has the same limit, for the tools the agent has as it is
   built. Whether a remote side's collisions are to be warned of as they are discovered is put to
   the maintainer (question 45). No behaviour change; no stored data breaks.
+- **2026-12-13** — Question 2: a call is shown by the words of its operation, as the tools are
+  listed, no longer by the name a model calls it by - `load skill`, not `load_skill`. Its tool name
+  is read back into words, the reverse of `OperationDescription::tool_name`, which is exact since no
+  word holds `_`: in the terminal as a tool named in code is (`OperationName::of_tool_name`), in the
+  web UI with each `_` a space - the two differ only for a name no operation is offered by, a remote
+  tool's of old (`createIssue`). In the web UI `operationOf` (`messages.ts`) gives it to the frame
+  of a call (`ToolCallView`), the approval card and the questions' card; in the terminal
+  `screen::words::operation` to the line of a call and of its result, the call's head and ending in
+  the full screen, what is put to whoever decides, and the questions' header. A rule offered on
+  approval still names the tool its matcher matches (`ToolMatcher::tool`), quoted in the terminal
+  now as the web UI shows it, and what the frontends do by the tool name - the web UI's
+  `kill_command` - stays so. APPROVALS says which name a rule has. TOOLS and WEB-UI say it.
+  Behaviour change: calls, their results, approvals and questions name the operation in its words.
+  No stored data breaks.

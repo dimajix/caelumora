@@ -11,7 +11,7 @@ import {BookOpen, CheckCircle2, Download, EyeOff, Globe, ImageIcon, Package, Pap
 import type {ApprovalDecision, ArtifactResponse, Question, ToolCall, CallPresentation, ToolResult, ToolResultStatus, CallVisibility} from '../types';
 import {api, type WorkspaceFiles} from '../api';
 import {ApiRequestError} from '../errors';
-import {processState, formatArguments, formatSize, formatTimestamp, ownerOnly, presentationOf, type ProcessState} from '../messages';
+import {processState, formatArguments, formatSize, formatTimestamp, operationOf, ownerOnly, presentationOf, type ProcessState} from '../messages';
 import {AnswersRecord, ChoiceRows, QuestionHeading} from './QuestionView';
 import {MarkdownMessage} from './MarkdownMessage';
 import {AttachmentList} from './AttachmentList';
@@ -1113,7 +1113,7 @@ export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, message
       <div className="bg-gray-100 dark:bg-gray-900 px-2 py-1 flex items-center justify-between border-b border-gray-200 dark:border-gray-600">
         <div className="flex items-center gap-2 text-xs font-mono">
           <Wrench size={12} className="text-blue-500" />
-          <span>{call.function_name}</span>
+          <span>{operationOf(call.function_name)}</span>
           {onWordOf && <span className="font-sans text-[11px] opacity-60">on {onWordOf}'s word</span>}
           {visibilityLabel(call.visibility) && (
             <span className="flex items-center gap-1 font-sans text-[11px] opacity-60" title="Who sees this call">

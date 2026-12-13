@@ -362,7 +362,7 @@ A channel that does not run, its components unreadable, says so and why above th
 *   **Tool calls** are shown by their presentation, which the tool declares and each call carries,
     its result the call's, never by the tool's name: the call's until its result came, then the
     result's (`presentationOf`, see [TOOLS.md](TOOLS.md)).
-    `ToolCallView` draws the frame every call has - the tool,
+    `ToolCallView` draws the frame every call has - its operation, in its words (`operationOf`),
     who sees it, its status and duration, the record of questions it asked - and leaves what is
     inside to the handler of the presentation (`PRESENTATIONS`); a call without one, or with one
     this client does not know, shows what its tool says it does (`description`), its arguments and
@@ -384,7 +384,7 @@ A channel that does not run, its components unreadable, says so and why above th
     [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
 *   **What ends without an answer.** A turn given up is shown with why: a failure as an alert naming
     what failed, any other reason as a notice. A person's call of an agent's operation is shown as
-    every call, its tool's name followed by "on alice's word" (`ToolCall.invoker`, `onWordOf`) -
+    every call, its operation followed by "on alice's word" (`ToolCall.invoker`, `onWordOf`) -
     not where the person says the call themselves (`/workspace run`), nor for one who left; what an
     agent carried out as a command before stays in the history as its notice. What an agent does
     of its own accord - compacting its context - is shown to everybody as its notice from when it

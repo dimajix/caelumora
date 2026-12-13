@@ -1724,10 +1724,10 @@ mod tests {
         let channel = session_loop.channels().into_iter().next().expect("its first channel");
 
         assert_eq!(typed(&mut talk, "!echo hello").await, ["The command runs: Ctrl-C ends it"]);
-        let until = ["exited with 0", "calls run_command", "run_command exit code 0, 1 line"];
+        let until = ["exited with 0", "calls run command", "run command exit code 0, 1 line"];
         let printed = printed_until(&mut talk, &until).await;
 
-        let call = printed.iter().find(|line| line.contains("calls run_command"));
+        let call = printed.iter().find(|line| line.contains("calls run command"));
         let described = "Run in the workspace:⏎echo hello";
         assert!(call.is_some_and(|line| line.contains(described)), "{printed:?}");
         assert!(holds_a_call(&channel).await, "recorded");
@@ -1790,7 +1790,7 @@ mod tests {
         assert!(!printed.concat().contains("exited"), "ended before: {printed:?}");
         File::create(&go).unwrap();
 
-        let until = ["In main: The command exited with 0", "In main: owner calls run_command"];
+        let until = ["In main: The command exited with 0", "In main: owner calls run command"];
         printed_until(&mut talk, &until).await;
     }
 

@@ -21,8 +21,8 @@ use super::{Keyboard, PROMPT};
 use crate::activity::{next_place, Activity, Place, PlaceId};
 use crate::printed::{Printed, Said, Saying, Sender, Words};
 use crate::screen::words::{
-    attachment, error_word, how_to_answer, how_to_approve, missed, question_rows, requester_words,
-    to_decide, EXPLICIT,
+    attachment, error_word, how_to_answer, how_to_approve, missed, operation, question_rows,
+    requester_words, to_decide, EXPLICIT,
 };
 use crate::typeable::read_input;
 use crate::under_way::UnderWay;
@@ -667,7 +667,7 @@ fn questions_lines(
     put_to_user: bool,
     requester: Option<&str>,
 ) -> Vec<Line<'static>> {
-    let header = format!("Questions of {}:", asked.tool_call.function_name);
+    let header = format!("Questions of {}:", operation(&asked.tool_call.function_name));
     let mut lines = vec![Line::default(), Line::styled(header, Look::Request)];
     lines.extend(requester.map(|name| Line::styled(requester_words(name), Look::Secondary)));
     lines.extend(question_rows(asked).into_iter().map(Line::from));
@@ -828,10 +828,13 @@ mod tests {
             ["", "Approval requested: Run in the workspace:", "  ls -la", "On request of Alice."]
         );
         let me = ActorId::User(UserId::new());
-        let asked = make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        let mut asked =
+            make_asked_questions(SessionId::new(), ChannelId::new(), AgentId::new(), me);
+        asked.tool_call.function_name = "ask_user".to_string();
         let asked = Box::new(asked);
         let lines = texts(&styled(&Printed::Questions { asked, put_to_user: true, requester }));
-        assert_eq!(lines[..3], ["", "Questions of ask:", "On request of Alice."], "and questions");
+        let questions = ["", "Questions of ask user:", "On request of Alice."];
+        assert_eq!(lines[..3], questions, "and questions, of the operation in its words");
     }
 
     /// What an answer under way streamed is drawn by its agent, reasoning before words - told

@@ -84,7 +84,10 @@ person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by a
     remote side names - an MCP server's, an OpenAPI server's - is named by its component's id, read
     into one word, and its remote name read so (`OperationName::of_remote_tool`): a model is
     offered `tracker_create_issue` for the MCP tool `createIssue` of the component `tracker`, and
-    `tracker-api_get` for `get` of `tracker_api`.
+    `tracker-api_get` for `get` of `tracker_api`. A person is shown a call by the words of its
+    operation, as the tools are listed: its tool name read back into words, `load_skill` as `load
+    skill` (`operationOf` in the web UI, each `_` a space; `operation` in the terminal, by
+    `of_tool_name`).
 *   **Two texts**: a `summary`, one sentence for a person - `/help`, completion, the web UI -, and
     `instructions` for a model, from the prompt catalogue in the variant of the agent's model, or as
     a remote side describes its tool. A command has a summary, a tool both - written in code, as a

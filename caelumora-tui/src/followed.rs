@@ -1531,7 +1531,7 @@ mod tests {
         assert!(followed.concerns_user(&event), "wherever they talk");
         let told = lines(&followed.take_in(&event).await);
         assert_eq!(told.len(), 2, "{told:?}");
-        assert!(told[0].contains("calls run_command") && told[1].contains("answered"), "{told:?}");
+        assert!(told[0].contains("calls run command") && told[1].contains("answered"), "{told:?}");
     }
 
     /// Issue 557: of another thread the line's view prints its approvals and what addresses the

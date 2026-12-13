@@ -7,7 +7,7 @@
 //! came, and one of `shell` whose result is no such state, one that failed or was refused.
 
 use super::styled::{of_channel, Look, Voice};
-use crate::screen::words::{arguments, outcome, Called};
+use crate::screen::words::{arguments, operation, outcome, Called};
 use caelumora_api::workspace::shell::{process_state, SHELL_PRESENTATION};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::operation::CallPresentation;
@@ -141,7 +141,7 @@ impl ShownCall {
             Span::styled(marker.to_string(), Look::Secondary),
             Span::styled(self.sender.clone(), Look::Worker(self.voice)),
             Span::styled(" → ", Look::Secondary),
-            Span::styled(self.call.function_name.clone(), Look::Tool),
+            Span::styled(operation(&self.call.function_name), Look::Tool),
         ];
         if let Some(person) = &self.on_word_of {
             spans.push(Span::styled(format!(" on {person}'s word"), Look::Secondary));
@@ -186,7 +186,7 @@ const PRESENTATIONS: [(CallPresentation, Presenter); 1] = [(SHELL_PRESENTATION, 
 pub(super) fn ending_line(result: &ToolCallResult) -> Line<'static> {
     let (told, failed) = outcome(result);
     let look = if failed { Look::Failed } else { Look::Secondary };
-    Line::styled(format!("    ⎿ {} {told}", result.tool_name), look)
+    Line::styled(format!("    ⎿ {} {told}", operation(&result.tool_name)), look)
 }
 
 /// The presentation `default`, unfolded: what the tool of `call` says it does, its arguments and
@@ -269,7 +269,7 @@ mod tests {
         let mut shown = called(ChannelId::new(), call.clone());
         assert_eq!(
             texts(shown.lines()),
-            ["▸ helper → run_command Run in the workspace:⏎ls -la"],
+            ["▸ helper → run command Run in the workspace:⏎ls -la"],
             "its description and arguments to unfold, before it ended, as `default`"
         );
         let state = ProcessState {
@@ -281,8 +281,8 @@ mod tests {
         assert_eq!(
             texts(shown.lines()),
             [
-                "▸ helper → run_command Run in the workspace:⏎ls -la",
-                "    ⎿ run_command exit code 0, 2 lines"
+                "▸ helper → run command Run in the workspace:⏎ls -la",
+                "    ⎿ run command exit code 0, 2 lines"
             ],
             "folded"
         );
@@ -290,13 +290,13 @@ mod tests {
         assert_eq!(
             texts(shown.lines()),
             [
-                "▾ helper → run_command Run in the workspace:⏎ls -la",
+                "▾ helper → run command Run in the workspace:⏎ls -la",
                 "      Run in the workspace:",
                 "      ls -la",
                 "      … earlier output dropped",
                 "      a",
                 "      b",
-                "    ⎿ run_command exit code 0, 2 lines"
+                "    ⎿ run command exit code 0, 2 lines"
             ]
         );
         assert!(!shown.unfold(true), "unfolded already");
@@ -315,14 +315,14 @@ mod tests {
         assert_eq!(
             texts(shown.lines()),
             [
-                "▾ helper → run_command Run in the workspace:⏎ls -la",
+                "▾ helper → run command Run in the workspace:⏎ls -la",
                 "      Run in the workspace:",
                 "      ls -la",
                 "      {",
                 "        \"command\": \"ls -la\"",
                 "      }",
                 "      no shell here",
-                "    ⎿ run_command failed: no shell here"
+                "    ⎿ run command failed: no shell here"
             ]
         );
 
@@ -336,7 +336,7 @@ mod tests {
         assert!(shown.unfold(true));
         assert_eq!(
             shown.lines().last().map(ToString::to_string).as_deref(),
-            Some(format!("    ⎿ run_command answered: {state}").as_str()),
+            Some(format!("    ⎿ run command answered: {state}").as_str()),
             "by the presentation of its result, not of its call"
         );
 
