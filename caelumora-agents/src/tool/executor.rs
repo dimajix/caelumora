@@ -32,9 +32,13 @@ use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
 /// What other calls are like `call`, as its `tool` says (issue 13); `None` where that is no rule a
-/// person could keep (`ToolMatcher::check`, issue 400): a rule is offered only where it can be
-/// added.
+/// person could keep (`ToolMatcher::check`, issue 400), and for a person's invocation, which no
+/// rule of whoever decides it would answer (`Asked::may_be_answered_by_a_rule_of`, issue 645): a
+/// rule is offered only where it can be added and answer what it was offered for.
 fn suggested(tool: &dyn Tool, call: &ToolCall) -> Option<ToolMatcher> {
+    if matches!(call.invoker, Invoker::Person(_)) {
+        return None;
+    }
     let matcher = tool.matcher(&call.arguments);
     matcher.check().is_ok().then_some(matcher)
 }
@@ -1606,8 +1610,12 @@ mod tests {
         let mut strangers = ToolCall { invoker: Invoker::Person(stranger), ..call("approving") };
         let asked = guarded.executor.admit(&mut strangers, &turn.view()).await;
         assert!(
-            matches!(asked.status(), ToolCallStatus::WaitingApproval { .. }),
-            "nobody agreed who takes no part: {asked:?}"
+            matches!(
+                asked.status(),
+                ToolCallStatus::WaitingApproval { approval: Approval { suggested: None, .. }, .. }
+            ),
+            "nobody agreed who takes no part, and no rule is offered that would not answer it: \
+             {asked:?}"
         );
         let models = guarded.executor.admit(&mut call("approving"), &turn.view()).await;
         assert!(

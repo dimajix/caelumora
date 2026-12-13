@@ -897,6 +897,11 @@ mod tests {
         assert_eq!(invoker, alice);
         assert_eq!(theirs.tool_calls, slice::from_ref(&hers), "her call whole");
         assert_eq!(theirs.reasoning, None, "not the owner's reasoning");
+        let (invoker, event) = given(ActorEvent::PartialMessageGenerated(message.clone()));
+        let ActorEvent::PartialMessageGenerated(streaming) = event else { panic!("{event:?}") };
+        assert_eq!(invoker, alice, "while it streams too");
+        assert_eq!(streaming.tool_calls, slice::from_ref(&hers), "her call whole as it streams");
+        assert_eq!(streaming.reasoning, None, "not the owner's reasoning as it streams");
 
         let words = make_message(MessageId::new());
         let turn_id = TurnId::new();

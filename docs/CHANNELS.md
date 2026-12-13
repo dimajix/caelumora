@@ -1670,7 +1670,10 @@ person is given with their call whole; and a message of an agent's whose reasoni
 the owner's, which the users who may read the agent's context are given with that reasoning - each
 in place of the message as published, and also where nothing else of it is published, without a
 moderator, where the rule sends it, and recorded so (`ChannelLoop::route_event`, issues 628, 630;
-see [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
+see [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)). An event is one exception or the other: one
+carrying a person's call goes to them, and the readers of the context are given it as published,
+live, though they read the owner's reasoning in it from the history - no event carries both today,
+since a person's call turn asks no model.
 
 A moderator answers each event with a `Routing`: whether it goes where the rule sends it or to some
 participants alone, whom to ask to respond, and which of its own notices to tell whom - of a fixed

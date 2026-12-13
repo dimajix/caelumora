@@ -22,10 +22,11 @@
 //! before anything is asked of the agent on their word (SECURITY.md, *The order*, rule 3): first
 //! whether the call is theirs at all, then their agreement, then the access policy and the rules.
 //!
-//! Who invoked a call is the agent side's word, which the kernel does not take for a person: a
-//! call said to be a person's is admitted only as the one the request answered by its work stands
-//! for, which the channel's door admitted of them, with the arguments read of their line
-//! (`ChannelLoop::take_invocation`) - else it is forbidden.
+//! Who invoked a call is the agent side's word, which the kernel does not take for admitting a
+//! person's: a call said to be a person's is admitted only as the one the request answered by its
+//! work stands for, which the channel's door admitted of them, with the arguments read of their
+//! line (`ChannelLoop::take_invocation`) - else it is forbidden. To whom the call is given whole,
+//! its invoker, is the library's word, as its visibility is (SECURITY.md).
 
 use super::ParticipantRuntime;
 use caelumora_api::runtime::CallPermit;
@@ -68,7 +69,7 @@ impl CallPolicy {
     /// else `Open`, its tool's flag deciding.
     pub(super) async fn admit(&self, acting: &SecurityContext, call: &ToolCall) -> CallPermit {
         let agreement = match call.invoker {
-            Invoker::Person(person) if !self.invoked_by(person, call) => {
+            Invoker::Person(person) if !self.takes_invocation(person, call) => {
                 warn!(
                     actor = %self.participant.actor,
                     "A call said to be invoked by {person} answers no request of theirs"
@@ -96,10 +97,10 @@ impl CallPolicy {
         }
     }
 
-    /// Whether `call` is one `person` was admitted to invoke of the agent, by the request the work
-    /// answers, with the arguments read of their line (`ChannelLoop::take_invocation`): not where
-    /// the channel does not run.
-    fn invoked_by(&self, person: UserId, call: &ToolCall) -> bool {
+    /// Takes the invocation of `call` by `person` - whether it is one they were admitted to invoke
+    /// of the agent, by the request the work answers, with the arguments read of their line
+    /// (`ChannelLoop::take_invocation`), taken once -: not where the channel does not run.
+    fn takes_invocation(&self, person: UserId, call: &ToolCall) -> bool {
         let Some(running) = self.participant.channel_loop() else { return false };
         let agent = self.participant.actor;
         running.take_invocation(self.answers, person, agent, call)

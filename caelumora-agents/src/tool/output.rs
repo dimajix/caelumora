@@ -53,11 +53,10 @@ impl ToolOutput {
     }
 
     /// `value`, made of what `knowledge` records the tool read, kept with it, and classified as
-    /// the turn's label would be having seen it (`Situation::label_having_seen`, issue 667).
+    /// the turn's label would be having read it (`Situation::label_having_read`): what is not
+    /// classified counts as the channel, as where the executor records it.
     pub fn of_knowledge(value: Value, knowledge: Vec<KnowledgeRef>, turn: &Turn<'_>) -> Self {
-        let seen: Vec<Classification> =
-            knowledge.iter().filter_map(|k| k.classification.clone()).collect();
-        let label = turn.situation().label_having_seen(&seen);
+        let label = turn.situation().label_having_read(&knowledge);
         Self { knowledge, ..Self::classified(value, label) }
     }
 

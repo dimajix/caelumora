@@ -522,10 +522,10 @@ impl fmt::Display for RetryTarget {
 }
 
 impl ActorEvent {
-    /// The event with every message it says made by `apart` - a message streaming, complete, or
-    /// among the answer of a turn that finished -: what some readers are given of it apart from
-    /// everybody, and what everybody is (`published`). `None` for an event that says no message,
-    /// and for one of a single message `apart` leaves nothing of.
+    /// The event with every message it says made by `apart` - a message streaming, complete,
+    /// intermediate, or among the answer of a turn that finished -: what some readers are given of
+    /// it apart from everybody, and what everybody is (`published`). `None` for any other event,
+    /// a modified message among them, and for one of a single message `apart` leaves nothing of.
     fn said_apart(&self, apart: impl Fn(&Message) -> Option<Message>) -> Option<ActorEvent> {
         let one = |message: &Message, wrap: fn(Message) -> ActorEvent| apart(message).map(wrap);
         match self {
@@ -557,10 +557,10 @@ impl ActorEvent {
         owners.then(|| self.said_apart(Message::published_with_reasoning)).flatten()
     }
 
-    /// What the person whose call it carries is given of the event apart from everybody (issue
-    /// 645): of an event saying a message that carries their call (`Message::invoked_by`), the
-    /// messages it says with their call whole (`Message::published_to_invoker`); `None` for
-    /// anything else, of which they are given what everybody is (`published`).
+    /// What `invoker` is given of the event apart from everybody (issue 645): every message it says
+    /// as they are given it - their own calls whole, all else as published
+    /// (`Message::published_to_invoker`). Asked only of an event that carries their call
+    /// (`Envelope::apart`); `None` for an event that says no message.
     pub(crate) fn for_invoker(&self, invoker: UserId) -> Option<ActorEvent> {
         self.said_apart(|message| message.published_to_invoker(invoker))
     }

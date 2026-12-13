@@ -20,7 +20,7 @@ use caelumora_domain::actor::{ActorId, RequestReason};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::context::ModelProfile;
+use caelumora_domain::context::{KnowledgeRef, ModelProfile};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::PromptTexts;
 use caelumora_domain::secret::Secrets;
@@ -136,6 +136,12 @@ impl<'a> Situation<'a> {
     /// produced from what it is given along is classified at least so (issue 667).
     pub fn label_having_seen(&self, seen: &[Classification]) -> Classification {
         self.work.label_having_seen(seen)
+    }
+
+    /// Its label as it would be once it has read what `knowledge` records
+    /// (`Work::record_knowledge`): what is not classified counts as the channel.
+    pub fn label_having_read(&self, knowledge: &[KnowledgeRef]) -> Classification {
+        self.work.label_having_read(knowledge)
     }
 
     /// The agent's session as the work reads it from its channel (issue

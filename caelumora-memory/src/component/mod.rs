@@ -540,8 +540,14 @@ mod tests {
         assert!(sessions.remembered(agent).await.is_empty());
     }
 
-    /// What `/memory` answers in a turn of `agent` in channel `at`.
-    async fn shown(memory: &Remembering, sessions: &Sessions, agent: AgentId, at: At) -> String {
+    /// What `/memory` answers in a turn of `agent` in channel `at` that has seen nothing, and how
+    /// it classifies it.
+    async fn shown(
+        memory: &Remembering,
+        sessions: &Sessions,
+        agent: AgentId,
+        at: At,
+    ) -> (String, Option<Classification>) {
         let mut state = AgentChannelState::default();
         memory.begin(&mut state, &at);
         let mut turn = TurnUnderWay::of(
@@ -551,12 +557,14 @@ mod tests {
         )
         .expect("a turn was begun");
         let output = turn.call(&*memory.tool(MEMORY_OPERATION_NAME), &Value::Null, None).await;
-        output.expect("shown").value.as_str().expect("words").to_string()
+        let output = output.expect("shown");
+        (output.value.as_str().expect("words").to_string(), output.classification)
     }
 
     /// `/memory` (issue 574) shows what the prompt part shows the model: what may be recalled
     /// where it is invoked, each entry with its number - nothing where nothing may be recalled. A
-    /// person's, seen by whoever invoked it alone (issue 645).
+    /// person's, seen by whoever invoked it alone, and classified as what it shows, above what its
+    /// turn had seen (issue 645).
     #[tokio::test]
     async fn the_memory_operation_shows_what_is_recalled_where_it_is_invoked() {
         let mut sessions = Sessions::under(Default::default());
@@ -577,12 +585,18 @@ mod tests {
         let described = operation.description();
         assert_eq!(described.invokers, Invokers::Person, "a person's");
         assert_eq!(described.visibility, ToolVisibility::HIDDEN, "seen by its invoker alone");
+        let (answer, classification) = shown(&memory, &sessions, agent, team).await;
         assert_eq!(
-            shown(&memory, &sessions, agent, team).await,
+            answer,
             "What agent recalls of its memory here:\n- #1 Kaya likes tea.\n- #2 Bob likes coffee.",
             "each entry with its number"
         );
-        let answer = shown(&memory, &sessions, agent, public).await;
+        assert_eq!(
+            classification,
+            Some(Classification::general(Confidentiality::Internal)),
+            "as its entries, though its turn had seen nothing"
+        );
+        let (answer, _) = shown(&memory, &sessions, agent, public).await;
         assert!(
             answer.ends_with("recalls nothing of its memory here."),
             "a public channel may not read an internal one: {answer}"

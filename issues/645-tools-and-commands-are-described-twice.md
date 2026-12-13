@@ -775,3 +775,25 @@ sends a command today, so nothing differs yet.
   they take part in the channel. An agent's `CommandExecuted` and `CommandFailed` of old are still
   shown from the history, as notices. Checked: `tsc -b`, `eslint`, `vitest` (46 tests); not in a
   browser. No stored data breaks.
+- **2026-12-13** — What the review of the rules on another's invocation and of `apart` found. What
+  a call read is labelled by one rule (`Work::label_having_read`, shared by `record_knowledge` and
+  `ToolOutput::of_knowledge`): what is not classified counts as the channel, as it is recorded -
+  `/memory` and `/private-notes` no longer count an entry of no common compartment as nothing
+  read. Whether a rule of a person may answer an approval is one predicate of the domain
+  (`Asked::may_be_answered_by_a_rule_of`), which `UserActor::answer_by_rule` asks; and a person's
+  invocation is offered no rule to derive (`Approval::suggested` is `None`), since no rule of
+  whoever decides it would answer it - the terminal and the web UI offer none, as they offer none
+  where none is suggested. `CallPolicy::invoked_by` is `takes_invocation`, named as what it does.
+  CHANNELS says which exception an event is where it could be both - one carrying a person's call
+  goes to them, and the readers of the context are given it as published; no event carries both,
+  a person's call turn asking no model. SECURITY and the module docs of the call policy say that
+  the kernel does not take the library's word for admitting a person's call, and does for whom it
+  gives it whole. Tests: the label of what is read, the domain's predicate, a stranger's call
+  offered no rule, `/memory`'s result classified as its entries above what its turn saw, a person's
+  call as it streams given them whole without the owner's reasoning, and in the security suite: an
+  allow of everything does not answer bob's `/mark`, and alice's own rule answers her `/mark` under
+  `Majority` and `All`. Behaviour changes: a result made of what was read that is not classified is
+  labelled as the channel; the approval of a person's invocation offers no rule (also to its
+  invoker where it is put to them, under `Majority` or `All`); and, of the commit before, not named
+  then: a person's call as it streams goes to them without the owner's reasoning, and no longer to
+  the readers of the agent's context with it. No stored data breaks.

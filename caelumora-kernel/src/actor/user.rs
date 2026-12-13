@@ -612,10 +612,7 @@ impl UserActor {
         envelope: &Envelope,
         asked: &Asked<Approval>,
     ) -> Option<Envelope> {
-        if asked.asks.explicit {
-            return None;
-        }
-        if matches!(asked.tool_call.invoker, Invoker::Person(person) if person != self.user.id()) {
+        if !asked.may_be_answered_by_a_rule_of(self.user.id()) {
             return None;
         }
         if !matches!(envelope.context.sender_id, ActorId::Approver(_)) {

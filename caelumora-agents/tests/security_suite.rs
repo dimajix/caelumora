@@ -88,8 +88,8 @@ use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
-    approval_put, asked_for, attributes, denied, lines, not_found, permissions, quiet, shown,
-    shown_where, workspace, World, STAFF,
+    approval_put, asked_for, attributes, call_answered, denied, lines, not_found, permissions,
+    quiet, shown, shown_where, workspace, World, STAFF,
 };
 use caelumora_kernel::view::{AgentView, ChannelView, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::WorkspaceSpec;
@@ -4773,6 +4773,13 @@ impl Tool for Commanded {
 /// A session of alice and bob with alice's `helper`, which has the operation of `Commanded`, and
 /// bob's watch of the channel.
 async fn with_a_commanded_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, ChannelWatch) {
+    with_a_commanded_agent_deciding_by(Some(ApprovalStrategy::Any)).await
+}
+
+/// `with_a_commanded_agent`, the channel's approver deciding by `strategy`.
+async fn with_a_commanded_agent_deciding_by(
+    strategy: Option<ApprovalStrategy>,
+) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, ChannelWatch) {
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
         registry.register(
@@ -4803,7 +4810,7 @@ async fn with_a_commanded_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>,
         .await
         .unwrap();
     let helper = world.agent("helper", world.alice, &commanded).await;
-    let session = world.shared_session(&[helper], &[]).await;
+    let session = world.shared_session_deciding_by(&[helper], strategy).await;
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let his = main.user_actor(world.bob).expect("he takes part").watch();
@@ -4906,4 +4913,51 @@ async fn a_bystander_asks_an_agent_for_its_operation() {
         "what he may invoke, then the door asking again as it admits his request"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// alice's rule allowing every call (issue 645), added to her profile.
+async fn allowing_everything(world: &World) {
+    let alice = World::as_user(world.alice);
+    let hers =
+        world.kernel.controller_manager().user_controller(&alice, world.alice).await.unwrap();
+    let everything = ToolMatcher::everything();
+    let rule = ApprovalRule::new(everything, RuleDecision::Allow, Reach::Everywhere, None).unwrap();
+    hers.add_approval_rule(&alice, rule).await.expect("hers to set");
+}
+
+/// No rule answers what another person chose to invoke (issue 645), whatever the operation: alice
+/// allows every call by a rule, yet bob's `/mark` waits for her click.
+#[tokio::test]
+async fn a_rule_does_not_answer_another_persons_invocation() {
+    let (world, session, main, mut his) = with_a_commanded_agent().await;
+    allowing_everything(&world).await;
+    let alice = main.user_actor(world.alice).unwrap();
+    let mut hers = alice.watch();
+
+    main.user_actor(world.bob).unwrap().execute_command(None, "mark @helper").await.expect("his");
+    let approval = approval_put(&mut hers).await;
+    alice.answer(approval, InquiryReply::Approval { approved: true }).await.expect("her click");
+    let answered = call_answered(&mut his).await;
+    let by_rule: Vec<_> = answered.decisions.iter().map(|decision| decision.by_rule).collect();
+    assert_eq!(by_rule, [None], "approved by her click, not her rule: {answered:?}");
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// A person's rule answers their own invocation (issue 645) where it is put to them: where the
+/// channel's approver decides by `Majority` or `All`, alice's `/mark` is not agreed by invoking,
+/// and her rule allowing every call answers it as her click would.
+#[tokio::test]
+async fn a_persons_rule_answers_their_own_invocation_where_it_is_put() {
+    for strategy in [ApprovalStrategy::Majority, ApprovalStrategy::All] {
+        let (world, session, main, _) = with_a_commanded_agent_deciding_by(Some(strategy)).await;
+        allowing_everything(&world).await;
+        let alice = main.user_actor(world.alice).unwrap();
+        let mut hers = alice.watch();
+
+        alice.execute_command(None, "mark @helper").await.expect("hers");
+        let answered = call_answered(&mut hers).await;
+        let by_rule: Vec<_> = answered.decisions.iter().map(|d| d.by_rule.is_some()).collect();
+        assert_eq!(by_rule, [true], "{strategy:?}: answered by her rule: {answered:?}");
+        world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    }
 }
