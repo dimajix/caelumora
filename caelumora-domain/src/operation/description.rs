@@ -195,7 +195,7 @@ pub struct ToldApart<T> {
 
 /// An operation left out where operations are told apart (`told_apart`): its `name`, and the name
 /// of the one there first that a line could not tell it from, which hides it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct LeftOut {
     pub name: OperationName,
     pub hidden_by: OperationName,

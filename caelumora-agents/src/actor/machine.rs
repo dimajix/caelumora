@@ -24,7 +24,7 @@
 use super::agent_control::{AgentControl, Life, Published, Signal};
 use super::body::{retry_target, AgentBody, Told};
 use super::doing::{Brought, CallEnd, Doing};
-use super::intake::{Batch, TakenIn, Taking};
+use super::intake::{Batch, TakenIn, Taking, ToAnswer};
 use super::shell::{self, Input, Machine, Moving, Next, Storing};
 use crate::activity::{ActivityFailed, ActivityProvider};
 use crate::command::AgentCommandOutput;
@@ -157,7 +157,8 @@ pub(super) struct AgentMachine<'a> {
     /// The turn given up in a thread because its answer was asked for again (issues 235, 602),
     /// until a turn begins there: the request that is on its way finds it so.
     given_up_for: BTreeMap<ThreadId, TurnId>,
-    /// The rest of a batch taken in that a command ended.
+    /// What the batches taken in asked that is yet to be answered: held where a command or a
+    /// person's call ended a batch, as `Batch` rules.
     batch: Batch,
     /// What the move under way gathers.
     moving: Moving<StepId, Step>,
@@ -541,9 +542,9 @@ impl<'a> AgentMachine<'a> {
                 return self.begin_command(*command)
             }
             Taking::Command(call) => return self.begin_call(*call),
-            Taking::Whole(taken) => *taken,
+            Taking::Whole(asked) => *asked,
         };
-        let (request, mut retries) = (taken.request, taken.retries);
+        let ToAnswer { request, mut retries } = taken;
         // Read once taken in, not before waiting: the channel wakes an agent before it delivers
         // the message that asks it, and the request comes in the same batch.
         let request = request.filter(|_| !self.state.asleep);
@@ -1571,8 +1572,10 @@ mod tests {
         machine.start(&[]);
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
-        let taken =
-            TakenIn { request: Some(request), retries: Vec::new(), command: None, settled: None };
+        let taken = TakenIn {
+            asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
+            ..TakenIn::default()
+        };
         let moved = machine.take(Input::TakenIn(Box::new(taken)));
         assert_eq!(kinds(&moved), ["tell []", "prepare"], "nothing stored, nothing told yet");
         let prepared =
@@ -2120,8 +2123,10 @@ mod tests {
         machine.start(&[]);
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
-        let taken =
-            TakenIn { request: Some(request), retries: Vec::new(), command: None, settled: None };
+        let taken = TakenIn {
+            asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
+            ..TakenIn::default()
+        };
         assert_eq!(kinds(&machine.take(Input::TakenIn(Box::new(taken)))), ["tell []", "prepare"]);
         let moved = signalled(&mut machine, &control, Signal::Stop);
         assert_eq!(kinds(&moved), ["tell []"], "nothing of the turn begun stored or told");
@@ -2149,8 +2154,10 @@ mod tests {
         machine.start(&[]);
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
-        let taken =
-            TakenIn { request: Some(request), retries: Vec::new(), command: None, settled: None };
+        let taken = TakenIn {
+            asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
+            ..TakenIn::default()
+        };
         machine.take(Input::TakenIn(Box::new(taken)));
         assert_eq!(control.standing(), ActorState::Planning, "in the turn from its beginning");
         assert_eq!(control.answering_in(), Some(ThreadId::default()));
@@ -2193,12 +2200,8 @@ mod tests {
             "alice",
         );
         let command = Envelope::new(alice, commanded);
-        let taken = TakenIn {
-            request: Some(request),
-            retries: Vec::new(),
-            command: Some(command),
-            settled: None,
-        };
+        let asked = ToAnswer { request: Some(request), ..ToAnswer::default() };
+        let taken = TakenIn { asked, command: Some(command), ..TakenIn::default() };
         let moved = machine.take(Input::TakenIn(Box::new(taken)));
         let begun = ["store", "tell [\"ResponseStarted\", \"StateChanged\"]", "make the call"];
         assert_eq!(kinds(&moved), begun, "a turn of its own");
@@ -2241,10 +2244,12 @@ mod tests {
             agent: ActorId::Agent(body.agent_id()),
         };
         let taken = TakenIn {
-            request: Some(Envelope::new(Default::default(), asked)),
-            retries: Vec::new(),
+            asked: ToAnswer {
+                request: Some(Envelope::new(Default::default(), asked)),
+                ..ToAnswer::default()
+            },
             command: Some(Envelope::new(Default::default(), commanded)),
-            settled: None,
+            ..TakenIn::default()
         };
         (body, taken)
     }
@@ -2306,7 +2311,7 @@ mod tests {
     #[test]
     fn a_sleeping_agent_carries_a_command_out_asleep() {
         let (body, mut taken) = noting();
-        taken.request = None;
+        taken.asked.request = None;
         let mut state = AgentChannelState { asleep: true, ..AgentChannelState::default() };
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);

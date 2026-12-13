@@ -31,7 +31,7 @@ machine in memory, some stored with the agent's state in its channel, and some d
 | `ended` | machine | `bool` | the run ends with the move that sets it (`Next::Exit`) |
 | `Doing` | machine | `Nothing`, `Turn(thread, TurnAt)`, `Command(request)` | what the agent works on |
 | `TurnAt` | machine, in `Doing::Turn` | `Preparing`, `Stepping`, `CarryingOut`, `Calling{running, failed, ended}`, `Between` | how far the step of the turn worked on is |
-| `Batch` | machine | rests of batches, in the order they came, or none | what came before a command, answered once it may be - the oldest first, each branch once (`Batch`) |
+| `Batch` | machine | what batches asked, each of one branch, in the order it came, or none | what came before a command or a person's call, answered once it may be - the oldest first, each branch once (`Batch`) |
 | `given_up_for` | machine | turn by thread | the turn given up for a retry, until a turn begins there |
 | `started` | machine | step ids | the steps the last move started - for `untold` |
 | `Told` | machine | `ActorState` or none | where the agent last told it stands |

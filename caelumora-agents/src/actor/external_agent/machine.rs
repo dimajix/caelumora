@@ -12,7 +12,7 @@
 
 use super::super::agent_control::{AgentControl, Life, Published, Signal};
 use super::super::body::{AgentBody, Told};
-use super::super::intake::{Batch, TakenIn, Taking};
+use super::super::intake::{Batch, TakenIn, Taking, ToAnswer};
 use super::super::shell::{self, Input, Machine, Moving, Next, Storing};
 use super::exchange::{answered, record, Answer, Asked, Asking, Ending, Exchange, Step, Taken};
 use super::open_tasks::OpenTasks;
@@ -147,7 +147,8 @@ pub(super) struct ExternalMachine<'a> {
     pending: Vec<(String, PromptPart)>,
     /// Where it last told it stands.
     told: Told,
-    /// The rest of a batch taken in that a command ended.
+    /// What the batches taken in asked that is yet to be answered: held where a command ended a
+    /// batch, as `Batch` rules.
     batch: Batch,
     /// What the move under way gathers.
     moving: Moving<EffectId, Effect>,
@@ -262,10 +263,11 @@ impl<'a> ExternalMachine<'a> {
         let waiting = self.waiting();
         let taken = match self.batch.take(taken, &waiting) {
             Taking::Command(command) => return self.begin_command(*command),
-            Taking::Whole(taken) => *taken,
+            Taking::Whole(asked) => *asked,
         };
-        self.body.refuse_retries(taken.retries, RetryRefused::Elsewhere, &mut self.moving.telling);
-        match taken.request {
+        let ToAnswer { request, retries } = taken;
+        self.body.refuse_retries(retries, RetryRefused::Elsewhere, &mut self.moving.telling);
+        match request {
             Some(request) => self.begin_answer(&request),
             None => self.moved(Next::Advance),
         }
@@ -1097,7 +1099,10 @@ mod tests {
     fn asked() -> Box<TakenIn> {
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
-        Box::new(TakenIn { request: Some(request), ..TakenIn::default() })
+        Box::new(TakenIn {
+            asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
+            ..TakenIn::default()
+        })
     }
 
     /// Issue 591: a cancel reaches the open tasks that go on as it came - each cancelled at the

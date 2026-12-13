@@ -723,3 +723,22 @@ sends a command today, so nothing differs yet.
   `owners_only` is no longer written, the digest of every tool set changed once with 05209fbe;
   records stay readable, nothing checks a digest as it loads. Behaviour changes: the results of
   `/memory` and `/private-notes` are classified as what they show.
+- **2026-12-13** — What the review of the batch's rules (681a96fb) found. A batch is of one branch:
+  `Intake::take_in` ends it at a request to answer again of another thread as it did at a request
+  to respond, so that a retry of thread b is no longer accepted for a turn that answers thread a,
+  which left b unanswered (before 645 already). What a batch asked is a type of its own
+  (`ToAnswer`: the last request and the retries, of one branch), which `Batch` holds and hands
+  out - what is held never carries a command by its type -, and it folds by one rule: the oldest
+  that may be answered with everything else held of its branch (`answers_apart_from` is gone). A
+  rest of retries alone is no longer folded into another branch's turn past what its own branch was
+  asked before it. The agent's own leave of a thread comes with the batch (`TakenIn::left`), and
+  `Batch` drops what was asked there - held as well, which was answered after the leave before.
+  `Parameters::line_gives` refuses a value with whitespace around it, which a line cannot give.
+  Tests: the trace harness asks to answer again too and shows what a whole answers; the retry of
+  the 5a trace is back, and the traces of the review are tests - a retry answered with its branch
+  and a retry of another branch ending the batch fail without the change; the retries of a branch
+  answered in order, a rest of retries alone held and waiting, and what was asked in a thread left
+  dropped where held hold the rest. The entry before said every trace a review gave is a test:
+  those with retries were not. Behaviour changes: a retry of another thread ends a batch; a rest of
+  retries alone is answered with its branch; what was asked in a thread the agent left is dropped
+  also where held. No stored data breaks.

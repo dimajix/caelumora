@@ -161,8 +161,10 @@ impl Parameters {
     }
 
     /// Whether a line can give `value` as the parameter `name`, as `read_line` reads it: a value
-    /// its parameter takes, not empty, and of one word where the parameter takes one (`takes`).
-    /// Not, for a parameter it does not have.
+    /// its parameter takes, not empty, without whitespace around it, which `read_line` trims, and
+    /// of one word where the parameter takes one (`takes`). One holding the keyword of the next
+    /// parameter as a word a line gives only where that parameter follows. Not, for a parameter it
+    /// does not have.
     pub fn line_gives(&self, name: &str, value: &str) -> bool {
         let Some(at) = self.0.iter().position(|parameter| parameter.name == name) else {
             return false;
@@ -171,7 +173,7 @@ impl Parameters {
             Takes::Word => !value.contains(char::is_whitespace),
             Takes::UpTo(_) | Takes::Rest => true,
         };
-        fits && !value.trim().is_empty() && self.0[at].value_of(value).is_ok()
+        fits && !value.is_empty() && value.trim() == value && self.0[at].value_of(value).is_ok()
     }
 
     /// How much of a line the parameter at `index` takes (`read_line`): one followed by a parameter
@@ -474,6 +476,7 @@ mod tests {
         ]);
         assert!(create.line_gives("personality", "Team Lead"), "up to the keyword");
         assert!(!create.line_gives("personality", " "), "nothing given");
+        assert!(!create.line_gives("personality", " Team Lead"), "trimmed as it is read");
         let typed = Parameters::new([
             Parameter::required("count").taking(ValueSchema::number()),
             Parameter::required("ask").taking(ValueSchema::array(ValueSchema::string())),

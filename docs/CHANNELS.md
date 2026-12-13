@@ -822,7 +822,8 @@ naming a message or a turn.
         (`RetryRefused`), which a user interface words itself.
 
     A retry accepted and a request to respond in the same batch are one turn, in the request's
-    context; its model is given the conversation as it stands, without what was replaced.
+    context; its model is given the conversation as it stands, without what was replaced. A batch
+    is of one thread's branch: a request or a retry of another thread ends it, for a turn there.
 *   **An external agent** refuses every request to answer again: its remote agent keeps what it was
     given, and nothing here takes the answer back from it.
 
