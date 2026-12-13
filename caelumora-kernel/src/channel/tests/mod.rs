@@ -210,8 +210,16 @@ fn sleeper_named(name: &str) -> Arc<StandIn> {
 pub(super) async fn channel_with_sleepers(
     names: &[&str],
 ) -> (Arc<ChannelLoop>, UserId, Vec<Arc<StandIn>>) {
+    channel_with_sleepers_under(names, Arc::new(AllowAllPolicy::new())).await
+}
+
+/// As `channel_with_sleepers`, decided by `access_policy`.
+pub(super) async fn channel_with_sleepers_under(
+    names: &[&str],
+    access_policy: Arc<dyn AccessPolicy>,
+) -> (Arc<ChannelLoop>, UserId, Vec<Arc<StandIn>>) {
     let alice = make_user("alice");
-    let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+    let channel = channel_with(&[&alice], access_policy).await;
     let sleepers: Vec<_> = names.iter().map(|name| sleeper_named(name)).collect();
     for sleeper in &sleepers {
         channel

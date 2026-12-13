@@ -719,6 +719,18 @@ async fn an_external_agent_offers_a_person_no_operation() {
         ),
         "{refused}"
     );
+    let refused = actor.execute_command(None, "mark once @hermes").await.expect_err("refused");
+    assert!(
+        matches!(as_command_error(&refused), CommandError::InvalidArguments { .. }),
+        "the words before its handle may be an operation: {refused}"
+    );
+    for line in ["@hermes mark", "Mark @hermes"] {
+        let unknown = actor.execute_command(None, line).await.expect_err("refused");
+        assert!(
+            matches!(as_command_error(&unknown), CommandError::Unknown(_)),
+            "the words before its handle are no operation: {unknown}"
+        );
+    }
     for line in ["mark once", "mark @all once", "mark @channel"] {
         let unnamed = actor.execute_command(None, line).await.expect_err("refused");
         assert!(

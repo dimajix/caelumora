@@ -393,9 +393,10 @@ pub(super) async fn get_participant(
 }
 
 /// What one participant's model calls in the channel used (issues 209, 573), as its state holds
-/// it - what a client reads again when an agent's turn ends, instead of the whole participant,
-/// whose other fields ask more. `null` for a participant that is no agent, for one whose calls
-/// report no tokens, and before its first call; a state that cannot be read is an error.
+/// it - what a client reads again when an agent's turn ends or an activity of its own, such as
+/// compacting its context, finishes, instead of the whole participant, whose other fields ask
+/// more. `null` for a participant that is no agent, for one whose calls report no tokens, and
+/// before its first call; a state that cannot be read is an error.
 pub(super) async fn get_participant_usage(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id, ActorPath(actor_id))): Path<(SessionId, ChannelId, ActorPath)>,

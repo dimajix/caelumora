@@ -712,11 +712,13 @@ impl UserActor {
     /// What a line that no agent of `channel` in `thread` carries out is refused with: where it
     /// could be an agent's operation and names one agent there that carries out no operation this
     /// user may invoke - an external agent carries out none (issue 645) -, that it does not;
-    /// otherwise the command is unknown, as one that is hidden is. A line is no agent's operation
-    /// where it is the session's (`CommandExecutor::begins`): begun by one of its commands, found
-    /// or hidden, or by one of its groups. Whom it names is the word after the operation, as
-    /// `addressed` reads it; the agent carries out none for this user, so the operation is taken
-    /// to be the words before the first handle, as long as they may be an operation's name.
+    /// otherwise the command is unknown. A line that is the session's as this user sees it
+    /// (`CommandExecutor::begins`) - begun by one of the commands they may see, or by one of
+    /// their groups - is not refused as an agent's; one begun by a command they may not see is
+    /// answered as one no command begins, so that a hidden command cannot be found by trying
+    /// names. Whom it names is the word after the operation, as `addressed` reads it; the agent
+    /// carries out none for this user, so the operation is taken to be the words before the first
+    /// handle, as long as they may be an operation's name.
     async fn carried_out_by_none(
         &self,
         channel: &ChannelLoop,
@@ -724,7 +726,9 @@ impl UserActor {
         line: &str,
     ) -> CommandError {
         let command = first_word(line).to_string();
-        if self.participant_runtime.command_executor().begins(line) {
+        let executor = self.participant_runtime.command_executor();
+        let attributes = channel.security_attributes();
+        if executor.begins(line, &self.security_context(), &attributes).await {
             return CommandError::Unknown(command);
         }
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -736,7 +740,7 @@ impl UserActor {
         let Some(handle) = handle.filter(|handle| !is_group_handle(&handle_of(handle))) else {
             return CommandError::Unknown(command);
         };
-        match channel.agents_named_in(handle, thread).as_slice() {
+        match channel.agents_named_in(&format!("@{handle}"), thread).as_slice() {
             [one] if channel.commands_of(one.id, &self.security_context()).await.is_empty() => {
                 let reason = format!("@{handle} carries out no operation you may invoke here");
                 CommandError::InvalidArguments { command, reason }
@@ -793,7 +797,7 @@ impl UserActor {
         for (agent, name, whom, rest) in &understanding {
             let addressed = match whom.strip_prefix('@') {
                 Some(group) if is_group_handle(&handle_of(group)) => true,
-                Some(handle) => match channel.agents_named_in(handle, thread).as_slice() {
+                Some(_) => match channel.agents_named_in(whom, thread).as_slice() {
                     [one] => one.id == agent.id,
                     [] => false,
                     several => {

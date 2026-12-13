@@ -210,6 +210,38 @@ async fn wakeup_reports_refusals_and_unknown_agents() {
     assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{error}");
 }
 
+/// A line that names an agent carrying out no operation its issuer may invoke is refused as that
+/// agent's only where it could be one of its operations (issue 645): a line of the session's, as
+/// its issuer sees it, is unknown; one begun by a command they may not see is answered as one no
+/// command begins, so that a hidden command is not found by trying names; and a handle naming
+/// several agents, or none after the operation, names none.
+#[tokio::test]
+async fn a_line_is_refused_as_an_agents_only_where_it_could_be_one_of_its_operations() {
+    let hide_agents = Policy(|action| {
+        !matches!(
+            action,
+            ActionType::ShowCommand { command, .. } if command.name.as_str().starts_with("agent ")
+        )
+    });
+    let names = ["Sassy", "Dr. Who", "Dr-Who"];
+    let (channel, alice, _) = channel_with_sleepers_under(&names, Arc::new(hide_agents)).await;
+    let actor = channel.user_actor(alice).unwrap();
+    let mut refusals = Vec::new();
+    for line in ["agent wakeup @sassy", "agentx wakeup @sassy", "mark once @sassy"] {
+        let error = actor.execute_command(None, line).await.expect_err(line);
+        match as_command_error(&error) {
+            CommandError::InvalidArguments { reason, .. } => refusals.push(reason.clone()),
+            other => panic!("{line}: refused as the agent's, not {other:?}"),
+        }
+    }
+    let reason = "@sassy carries out no operation you may invoke here";
+    assert_eq!(refusals, [reason; 3], "a hidden command is answered as a missing one");
+    for line in ["participant lsit @sassy", "mark @dr-who", "@sassy mark", "Mark @sassy"] {
+        let error = actor.execute_command(None, line).await.expect_err(line);
+        assert!(matches!(as_command_error(&error), CommandError::Unknown(_)), "{line}: {error}");
+    }
+}
+
 #[tokio::test]
 async fn wakeup_wakes_the_agent_named_and_refuses_an_ambiguous_name() {
     let (channel, alice, sleepers) = channel_with_sleepers(&["Sassy", "Dr. Who", "Dr-Who"]).await;

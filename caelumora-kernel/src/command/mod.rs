@@ -288,13 +288,21 @@ impl CommandExecutor {
         self.commands.find(line).map(|(command, args)| (command.as_ref(), args))
     }
 
-    /// Whether `line` is the session's, whoever may see its commands: it begins with one of them
-    /// (`find`), or its first word is the first of one's name - a group of them, as `/help agent`
-    /// lists it. Such a line is never an agent's operation (issue 645).
-    pub(crate) fn begins(&self, line: &str) -> bool {
+    /// Whether `line` is the session's as `issuer` sees it in the channel with `channel`
+    /// attributes (`visible`): it begins with one of the commands they may see, by its name or an
+    /// alias, or its first word is the first of one's name - a group of them, as `/help agent`
+    /// lists it. A line begun by a command they may not see is not, so that it is answered as one
+    /// no command begins (issue 645).
+    pub(crate) async fn begins(
+        &self,
+        line: &str,
+        issuer: &SecurityContext,
+        channel: &SecurityAttributes,
+    ) -> bool {
         let first = first_word(line);
-        self.find(line).is_some()
-            || self.commands().iter().any(|command| first_word(command.name.as_str()) == first)
+        self.visible(issuer, channel).await.iter().any(|command| {
+            command.strip_from(line).is_some() || first_word(command.name.as_str()) == first
+        })
     }
 
     /// Runs `command`, found by `find`, with the arguments `line`, the rest of its line, gives it,
@@ -436,6 +444,7 @@ pub fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::channel::testing::Policy;
     use caelumora_domain::component::ComponentFailPolicy;
     use caelumora_domain::value::operation_name::OperationName;
     use caelumora_security::AllowAllPolicy;
@@ -504,18 +513,39 @@ mod tests {
         assert_eq!(names, vec!["help", "wakeup"], "sorted by name");
     }
 
-    #[test]
-    fn a_line_is_the_sessions_where_it_begins_with_a_command_or_one_of_its_groups() {
+    #[tokio::test]
+    async fn a_line_is_the_sessions_where_it_begins_with_a_command_or_a_group_its_issuer_sees() {
         let executor = CommandExecutor::new(
             Arc::new(AllowAllPolicy::new()),
             vec![provider("wakeup", "agent wakeup"), provider("help", "help")],
         )
         .unwrap();
+        let (issuer, channel) = (SecurityContext::default(), SecurityAttributes::systems());
+        let begins = |line| executor.begins(line, &issuer, &channel);
         for line in ["agent wakeup @hermes", "agent wakup @hermes", "agent", "help me"] {
-            assert!(executor.begins(line), "{line}");
+            assert!(begins(line).await, "{line}");
         }
         for line in ["mark @hermes", "agents @hermes", "wakeup"] {
-            assert!(!executor.begins(line), "{line}");
+            assert!(!begins(line).await, "{line}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_line_begun_by_a_command_its_issuer_may_not_see_is_not_the_sessions() {
+        let hiding = Policy(|action| {
+            !matches!(action, ActionType::ShowCommand { command, .. }
+                if command.name.as_str() == "admin secret")
+        });
+        let executor = CommandExecutor::new(
+            Arc::new(hiding),
+            vec![provider("secret", "admin secret"), provider("help", "help")],
+        )
+        .unwrap();
+        let (issuer, channel) = (SecurityContext::default(), SecurityAttributes::systems());
+        let begins = |line| executor.begins(line, &issuer, &channel);
+        assert!(begins("help me").await);
+        for line in ["admin secret @hermes", "admin anything @hermes", "xyzzy @hermes"] {
+            assert!(!begins(line).await, "{line}: as a line no command begins");
         }
     }
 

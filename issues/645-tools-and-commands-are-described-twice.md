@@ -896,3 +896,21 @@ sends a command today, so nothing differs yet.
   breaks there are call turns stored on this branch only; relative to `main` nothing breaks.
   Behaviour change: a line that is the session's is unknown, never refused as an agent's. No
   stored data breaks.
+- **2026-12-13** — What the review of the last entry found. Correction to it: a line begun by a
+  session command its issuer may not see was not answered as one no command begins - `/secret
+  @hermes` was unknown, `/xyzzy @hermes` refused as the agent's -, so that a hidden command could
+  be found by trying names, against COMMANDS ("A command the user may not see is answered exactly
+  like an unknown one"). `CommandExecutor::begins` now asks only of the commands the issuer may
+  see (`visible`), and their groups: a line begun by a hidden one is answered as any other no
+  command begins. That a line of the session's is never an agent's operation was claimed too:
+  `told_apart` keeps an agent's operation beside a session command of the same first word; what
+  holds is that such a line is not refused as an agent's. A handle in a line is matched as a
+  handle (`agents_named_in` given it with its `@`), as `/agent wakeup @dr-who` matches it, not as
+  a name: `@dr-who` names both Dr. Who and Dr-Who, where it named Dr-Who alone. Tests through the
+  channel: a hidden command naming such an agent is answered as a missing one, a mistyped session
+  command is unknown, a handle naming several agents and one before the operation name none;
+  `Mark @hermes` and `@hermes mark` are unknown, `mark once @hermes` refused. COMMANDS states the
+  narrowed rule; the docs of the usage route (an activity of its own, compacting, reads it as
+  well) and of `caelumora-domain`'s `command` corrected; `ChannelLoop::agents_named` private.
+  Behaviour changes: a line begun by a hidden command is answered as a missing one; a handle
+  naming several agents by their handles names none. No stored data breaks.

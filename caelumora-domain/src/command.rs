@@ -1,5 +1,5 @@
-//! User commands (issue 28): input that addresses the system rather than the
-//! agents, such as `/help` or `/wakeup`.
+//! User commands (issue 28): a line that starts with `/`, a command of the system or of an agent,
+//! such as `/help` or `/wakeup`.
 //!
 //! Commands are recognised by the frontends, which send them to the channel as commands instead of
 //! as messages; [`parse_input`] is the rule they follow. Which command a line is, and where its

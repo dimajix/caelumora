@@ -345,7 +345,7 @@ impl ChannelLoop {
     /// The agents of the channel `text` names, as a user names one in a command (issue 277),
     /// found as `named` finds participants: several if it is ambiguous, none if it names no
     /// agent.
-    pub fn agents_named(&self, text: &str) -> Vec<ChannelParticipant> {
+    fn agents_named(&self, text: &str) -> Vec<ChannelParticipant> {
         named(
             self.participants().into_iter().filter(|m| m.id.as_agent_id().is_some()).collect(),
             text,
