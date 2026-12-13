@@ -1150,3 +1150,15 @@ sends a command today, so nothing differs yet.
   says what it does alone. Tests: the leave gives the turn up as `Left`; a request of someone who
   is no person, refused as the run stops, ends the run with what was asked stored. No stored data
   breaks.
+- **2026-12-13** — What the review of the last entry found, and the maintainer's decision it
+  asked for: one rule for a stop and a leave. A person's call turn begun as the run ends is given
+  up at once, in the same move (`begin_call`, by `Life`): on a stop as a call cut off
+  (`give_up_uncalled`, `Failed`), on a leave as every turn of a leave is (`Left`), which is not
+  answered again. Correction to the two entries before: on a leave the turn was given up first
+  as cut off, then by `T3` in the next move - which stored it at `Making` for that move and told
+  `ExecutingTools` for a call never made; neither happens now, on either arm. The doc of
+  `give_up_in` names what lets a stopped or leaving actor's telling in: the run loop, until its
+  task has ended (`handle_actor_event`, issue 262), a channel that stops waiting for its actors'
+  tasks (`ChannelLoop::end_actors`, issue 187). The leave's test bounds its moves with the stop's
+  (`moved_until_it_ends`) and checks the turn given up in the taking move; a request of someone
+  who is no person is made by the helper of alice's. No stored data breaks.

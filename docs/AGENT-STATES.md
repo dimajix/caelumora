@@ -137,8 +137,8 @@ calls of a tool step are broken off first, and the move after the end of the las
 preparing step runs to its end. A rest of a batch held as a stop ends the run is stored with the
 state and answered by the next run (`Batch`); leaving, the agent lets go of it (`T3`). So is what
 a batch taken in as the run ends asked, the signal landing after the shell received it; a person's
-request in it begins its call turn, its call not made (`T46`), given up at once on a stop, with
-every turn on a leave (`T3`).
+request in it begins its call turn, its call not made (`T46`), given up at once - as cut off on a
+stop, as every turn of a leave (`Left`) on a leave.
 
 `advance` decides by priority, the first that applies:
 
@@ -169,7 +169,7 @@ every turn on a leave (`T3`).
 | T6 | `advance`, nothing worked on, none to take up | none | `StateChanged` if changed | `Wait{until: None}` |
 | T7 | `take(TakenIn)` with what settles a waiting turn | approval decided, questions answered or declined, or someone left (`settle_waiting`, see [Level 5](#level-5-the-calls-of-a-tool-step)) | `InquiryPut`, `InquiryClosed`, withdrawals | store; `Advance` |
 | T43 | `take(TakenIn)`, `Life::Running`, with a person's request of one of the agent's operations | call turn begun (`begin_call_turn`) at `CallStep::Making`, in the request's thread; `Doing::Turn(Between)`; the rest of the batch held | `ResponseStarted` | store; start `Step::Invoke`; `Await` |
-| T46 | `take(TakenIn)` with a batch, `Life` not `Running` | what it asked held in `batch` (`Batch::hold`); a person's request in it begins its call turn, its call not made: stopping, given up at once as `Failed` (`give_up_uncalled`); leaving, by `T3` with every turn, as `Left` | `ResponseStarted`, and `TurnGivenUp` on a stop, for a call turn begun | store; `Advance` |
+| T46 | `take(TakenIn)` with a batch, `Life` not `Running` | what it asked held in `batch` (`Batch::hold`); a person's request in it begins its call turn, its call not made, given up at once: stopping, as `Failed` (`give_up_uncalled`); leaving, as `Left`, as every turn of a leave; `Doing::Nothing` | `ResponseStarted` and `TurnGivenUp`, for a call turn begun | store; `Advance` |
 | T11 | `take(TakenIn)`, `Life::Running`, with a request, or a retry accepted | other retries refused; one judged (`retry`): accepted takes back the answer; turn begun (`begin_turn`), `asleep = false`; `Doing::Turn(Preparing)` | `RetryRefused`, `RetryAccepted`, `MessageRevoked`, `ResponseStarted` - all of it held back with the preparing, told by `T18` or `T19` | store held; start `Step::Prepare`; `Await` |
 | T12 | `take(TakenIn)`, `Life::Running`, no request - one is dropped while asleep - and no retry accepted | the retries refused, the one judged included | `RetryRefused` | store; `Advance` |
 | T13 | `take(Closed)` | `ended` | none | store; `Exit` |
@@ -245,7 +245,7 @@ it comes once no step of it runs.
 | T27 | `take(HeardDuringTurn)`, no activity due | heard placed, if any; model call counted, `activities_tried` cleared; `Stepping` | none | store; start `Step::CallModel`; `Await` |
 | T30 | `StepEnd::ActivityDone` | branch replaced, if the activity brought it (`take_activity_output`); activity tried; `Between` | `ActivityFinished`, what was recorded (a compaction); `StateChanged(Planning)` | store; `Advance` |
 | T44 | `StepEnd::Invoked` | what the person may invoke there offered (`offer_tools`); the call registered as the call's tool step (`CallStep::Tools`); message said | as `T31` | store; `Advance` |
-| T45 | `advance`, a person's call still being made (`CallStep::Making`) - its `Step::Invoke` cut off by a stop or a restart | given up as `Failed`, as `T46` gives one up (`give_up_uncalled`): the call is not made again | `TurnGivenUp`; `StateChanged` | store; `Advance` |
+| T45 | `advance`, a person's call still being made (`CallStep::Making`) - its `Step::Invoke` cut off by a stop or a restart | given up as `Failed`, as `T46` gives one up on a stop (`give_up_uncalled`): the call is not made again | `TurnGivenUp`; `StateChanged` | store; `Advance` |
 | T31 | `StepEnd::Answered` with calls | calls registered as the tool step (`LoopStep::Tools`); message said | `InquiryPut`, then the message; `StateChanged` | store; `Advance` |
 | T32 | `StepEnd::Answered` without calls, or without a message - dropped by the emit processors, or a stream that ended without one | message said, if any; the course moves on (`TurnUnderWay::answered`, [Level 4](#level-4-the-course)): a plan's next step, or `Ending::Done` | the message, `PlanStepFinished`, `PlanStepStarted` | store; `Advance` |
 | T34 | `StepEnd::Interrupted` | none: the turn stands where it stood, `Between` | `StateChanged(Planning)` for an activity a stop broke off - the agent no longer busy -, else none | store; `Advance` |
