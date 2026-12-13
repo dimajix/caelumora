@@ -251,7 +251,7 @@ async fn a_handle_names_among_the_agents_that_carry_the_operation_out() {
         let other = marking("other", others_mark);
         let dr_dash_who = stored_agent(&stores, "Dr-Who", other, context.initiator_id).await.id;
         let kernel = agent_kernel(store, Arc::new(AllowAllPolicy::new()), Arc::new(NeverAnswers));
-        let channel = channel_of_alice_and_agents(kernel, alice, &[dr_who, dr_dash_who]).await;
+        let channel = channel_of_alice_and(kernel, alice, &[dr_who, dr_dash_who]).await;
         let running = tokio::spawn({
             let channel = Arc::clone(&channel);
             async move { channel.run().await }

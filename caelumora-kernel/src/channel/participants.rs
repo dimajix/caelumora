@@ -486,7 +486,7 @@ mod tests {
     #[tokio::test]
     async fn an_agent_is_found_by_its_name_or_its_handle_however_it_is_written() {
         let (channel, _, _) = channel_with_sleepers(&["Sassy", "Dr. Who", "Dr-Who", "Zoë"]).await;
-        let line = ThreadId::line(channel.id);
+        let line = ThreadId::line(channel.id());
         let named = |text: &str| {
             let agents = channel.agents_named_in(text, line);
             agents.into_iter().map(|m| m.name.to_string()).collect::<Vec<_>>()
@@ -514,7 +514,7 @@ mod tests {
             [ActorId::User(alice), sleepers[0].id(), sleepers[1].id()].into();
 
         for text in ["@all, what do you think?", "@channel?"] {
-            let line = channel.taking_part_in(ThreadId::line(channel.id));
+            let line = channel.taking_part_in(ThreadId::line(channel.id()));
             let (named, addressed) = channel.mentions().resolve(text, &line);
             assert_eq!(addressed.into_iter().collect::<HashSet<_>>(), everyone, "{text}");
             assert!(named.is_empty(), "{text}: nobody by name");

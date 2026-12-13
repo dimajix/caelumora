@@ -257,7 +257,7 @@ pub(super) async fn scripted_channel(
     let kernel =
         TestKernel { store, libraries: vec![&ScriptedAgents(script)], ..Default::default() }
             .build();
-    (channel_of_alice_and(kernel, alice, agent).await, context, agent, alice)
+    (channel_of_alice_and(kernel, alice, &[agent]).await, context, agent, alice)
 }
 
 /// The scripted agent `actor` is (`ScriptedAgents`, issue 370).

@@ -208,7 +208,7 @@ async fn agent_channel_hearing(
         Personality { hears_during_turn: hears, components, ..make_personality("plain") };
     let (context, agent, alice) = alice_and_an_agent(&store, "helper", personality).await;
     let kernel = agent_kernel(store, access_policy, model);
-    (channel_of_alice_and(kernel, alice, agent).await, context, agent, alice)
+    (channel_of_alice_and(kernel, alice, &[agent]).await, context, agent, alice)
 }
 
 /// A kernel keeping everything in `store`, under `access_policy`, whose agents talk to `model` and

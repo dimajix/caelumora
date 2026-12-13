@@ -462,7 +462,7 @@ holds (`Session`, `Channel`) share their work by three rules:
     `SessionReader`, issue 516).
 *   **Found by id, by name, for someone.** What a running object holds is found by its id under the
     plain name of what it is (`SessionLoop::channel(id)`, `ChannelLoop::actor(id)`), by its name
-    with `_named` (`SessionLoop::channel_named`, `ChannelLoop::agents_named`), and in someone's
+    with `_named` (`SessionLoop::channel_named`, `ChannelLoop::agents_named_in`), and in someone's
     name - who may reach it, asked - with `_for` (`SessionLoop::channel_for(context, id)`); never
     `_by_id` or `_by_name` (issue 354).
 

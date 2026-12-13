@@ -226,18 +226,9 @@ pub(crate) fn builtin_commands(kernel: &Kernel) -> CommandExecutor {
     .unwrap()
 }
 
-/// The channel of `alice` and `agent`, with its approver and the built-in commands
+/// The channel of `alice` and `agents`, with its approver and the built-in commands
 /// (`builtin_commands`), in `kernel`, built but not running.
 pub async fn channel_of_alice_and(
-    kernel: Arc<Kernel>,
-    alice: UserId,
-    agent: AgentId,
-) -> Arc<ChannelLoop> {
-    channel_of_alice_and_agents(kernel, alice, &[agent]).await
-}
-
-/// `channel_of_alice_and`, of `agents`.
-pub async fn channel_of_alice_and_agents(
     kernel: Arc<Kernel>,
     alice: UserId,
     agents: &[AgentId],

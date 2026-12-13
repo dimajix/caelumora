@@ -927,3 +927,11 @@ sends a command today, so nothing differs yet.
   several), PERMISSION-CHECKS (`begins` asks `ShowCommand`). Behaviour change: a handle that names
   several agents in the channel names the one of them that carries the operation out. No stored
   data breaks.
+- **2026-12-13** — What the review of the handle's resolution found. The previous entry's behaviour
+  change, said exactly: a handle that names several agents in the thread names the one of them
+  that carries the operation out, where only one of them does. The refusal of a handle naming
+  several that do is worded as `command::named_one` words it ("'@dr-who' names several agents
+  here: Dr-Who and Dr. Who"); COMMANDS scopes the refusal of a line naming an agent that carries
+  out none to a line no agent here carries out; `request_command` names that refusal among its
+  errors; CODING-GUIDELINES gives `agents_named_in` as its example. The tests read the channel's
+  id by `id()`, and `channel_of_alice_and` takes the agents. No stored data breaks.

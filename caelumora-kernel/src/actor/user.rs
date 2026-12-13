@@ -6,7 +6,7 @@ mod open_inquiries;
 use crate::actor::ChannelAnswering;
 use crate::actor::Shown;
 use crate::channel::{ChannelError, ChannelLoop};
-use crate::command::{first_word, CommandContext, CommandReply};
+use crate::command::{first_word, names, CommandContext, CommandReply};
 use crate::controller::{ChannelController, UserController};
 use crate::kernel::ParticipantRuntime;
 use anyhow::{anyhow, Result};
@@ -764,8 +764,8 @@ impl UserActor {
     /// # Errors
     /// `CommandError::Unknown` if no agent here carries it out as this user sees it, or
     /// `InvalidArguments` where the line names one that carries out none (`carried_out_by_none`);
-    /// `InvalidArguments` if the line names no agent that does; an error if a request cannot be
-    /// sent.
+    /// `InvalidArguments` if the line names no agent that does, or names several that do; an error
+    /// if a request cannot be sent.
     async fn request_command(
         &self,
         channel: &ChannelLoop,
@@ -802,8 +802,10 @@ impl UserActor {
                     [one] => one.id == agent.id,
                     [] => false,
                     several => {
-                        let names: Vec<&str> = several.iter().map(|m| m.name.as_str()).collect();
-                        let reason = format!("{whom} names several agents: {}", names.join(", "));
+                        let several: Vec<String> =
+                            several.iter().map(|m| m.name.to_string()).collect();
+                        let reason =
+                            format!("'{whom}' names several agents here: {}", names(&several));
                         return Err(invalid(reason).into());
                     }
                 },
