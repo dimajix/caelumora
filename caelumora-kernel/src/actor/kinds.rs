@@ -123,13 +123,12 @@ impl AgentKinds {
 mod tests {
     use super::*;
     use crate::command::help::{HelpCommand, HELP_COMMAND_NAME};
-    use crate::command::{ChannelCommand, CommandExecutor};
+    use crate::command::{ChannelCommand, CommandExecutor, CommandProvider};
     use crate::kernel::ChannelRuntime;
     use crate::session::testing::test_kernel;
     use anyhow::anyhow;
     use async_trait::async_trait;
     use caelumora_api::actor::agent_factory;
-    use caelumora_api::command::CommandProvider;
     use caelumora_api::component::ComponentImpl;
     use caelumora_api::transport::{EventReceiver, EventSender};
     use caelumora_domain::actor::Envelope;
@@ -311,7 +310,7 @@ mod tests {
                 id: "help".to_string(),
                 fail_policy: Default::default(),
                 facet: Arc::new(vec![Arc::new(HelpCommand::new()) as Arc<dyn ChannelCommand>])
-                    as Arc<dyn CommandProvider<dyn ChannelCommand>>,
+                    as Arc<dyn CommandProvider>,
             };
             CommandExecutor::new(policy, vec![help]).unwrap()
         };

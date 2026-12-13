@@ -301,7 +301,7 @@ plugin or a library depends on:
     `ApprovalMode`, and the `Turn` a call reads its turn through;
     for an external agent `ExternalAgent`, `OutboundMessage` and `Said`, `ExternalEvent`,
     `ExternalStream`, `ExternalAgentError` and `ExternalAgentResult`; for a user command of a
-    session, which only a plugin brings, `CommandProvider<dyn ChannelCommand>`, the
+    session, which only a plugin brings, `CommandProvider` and `ChannelCommand`, the
     `CommandContext` it runs in - the channel a command's argument names, or its own
     (`channel_view_or_named`) - and `command_error`, by which what failed is told its issuer.
 *   **If it talks to a remote system:** its errors described as the kernel's are -

@@ -1,9 +1,9 @@
 //! The built-in `/help` command (issues 28, 560).
 
-use crate::command::{ChannelCommand, CommandContext};
+use crate::command::{ChannelCommand, CommandContext, CommandProvider};
 use crate::component::ComponentRegistry;
 use async_trait::async_trait;
-use caelumora_api::command::{CommandError, CommandProvider, CommandResult};
+use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
@@ -133,11 +133,11 @@ impl ChannelCommand for HelpCommand {
 /// `RegisteredTwice` if what it registers is registered already.
 pub fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
-        ComponentKind::new(HELP_KIND).provides::<dyn CommandProvider<dyn ChannelCommand>>(),
+        ComponentKind::new(HELP_KIND).provides::<dyn CommandProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
             let help: Vec<Arc<dyn ChannelCommand>> = vec![Arc::new(HelpCommand::new())];
-            facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(help));
+            facets.insert::<dyn CommandProvider>(Arc::new(help));
             Ok(facets)
         },
     )

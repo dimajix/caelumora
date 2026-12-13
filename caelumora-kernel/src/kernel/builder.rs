@@ -930,11 +930,10 @@ impl KernelBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::ChannelCommand;
+    use crate::command::CommandProvider;
     use crate::moderator::{Moderator, ResponderPolicy};
     use crate::testing::{Script, ScriptedAgents, TestKernel};
     use crate::user::Credential;
-    use caelumora_api::command::CommandProvider;
     use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
     use caelumora_api::library::LibraryBuilder;
     use caelumora_api::model::LanguageModelClient;
@@ -1028,10 +1027,8 @@ mod tests {
                 "provides ResponderPolicy",
             ),
             (
-                Brings(|c| {
-                    brought(c, |kind| kind.provides::<dyn CommandProvider<dyn ChannelCommand>>())
-                }),
-                "provides CommandProvider<ChannelCommand>",
+                Brings(|c| brought(c, |kind| kind.provides::<dyn CommandProvider>())),
+                "provides CommandProvider",
             ),
             (Brings(|c| brought(c, |kind| kind.uses::<dyn AccessPolicy>())), "uses AccessPolicy"),
             (
@@ -1042,8 +1039,8 @@ mod tests {
                 "uses SecretManager",
             ),
             (
-                Brings(|c| c.single::<dyn CommandProvider<dyn ChannelCommand>>(None)),
-                "the library brings declares CommandProvider<ChannelCommand> a single",
+                Brings(|c| c.single::<dyn CommandProvider>(None)),
+                "the library brings declares CommandProvider a single",
             ),
         ];
         for (brings, what) in refusing {

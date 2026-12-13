@@ -986,3 +986,15 @@ sends a command today, so nothing differs yet.
   whole. `tool` keeps the sets and the calls. Along the way, imports of `operation` split over
   several lines of one block are merged. No behaviour change; nothing is renamed, the stored
   shapes stay as they were, and no stored data breaks.
+- **2026-12-13** — Question 31, revising the decision recorded above that `CommandSet` lose its type
+  parameter and move into the kernel, as the maintainer decided once the terminal's
+  `TerminalCommand` showed to be a second kind of it: `CommandSet` keeps its type parameter, but no
+  longer knows where its commands come from: `CommandSet::new` takes them by origin, each with the
+  words that name it (`component 'help'`, `the terminal`), and `CommandSet::of` is gone in it.
+  `CommandProvider` loses its type parameter and moves into the kernel beside `ChannelCommand`, the
+  one kind components contribute, as `ToolProvider` lies beside `Tool`; `CommandExecutor::new` names
+  each provider's commands by its component. `COMMANDS`, `COMPONENTS` and `PLUGINS` say so;
+  `COMPONENTS` names `HelpCommand` where it named `CompactCommand`, which is gone. No behaviour
+  change; the facet is named `CommandProvider` in what the kernel tells of a component's facets,
+  where it was `CommandProvider<ChannelCommand>`. No stored data or configuration breaks: a
+  component is configured by its kind, never by a facet's name.

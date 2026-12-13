@@ -19,7 +19,7 @@ use crate::channel::thread::Thread;
 use crate::channel::ResolvedParticipant;
 use crate::channel::{ChannelLoop, Ending, ThreadSpec};
 use crate::command::help::HelpCommand;
-use crate::command::{agent, participant, ChannelCommand, CommandExecutor};
+use crate::command::{agent, participant, ChannelCommand, CommandExecutor, CommandProvider};
 use crate::compensation::Compensation;
 use crate::controller::SessionController;
 use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
@@ -35,7 +35,7 @@ use anyhow::{Error, Result};
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Turns};
-use caelumora_api::command::{CommandError, CommandProvider};
+use caelumora_api::command::CommandError;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext, EventId};
@@ -213,7 +213,7 @@ pub(crate) fn builtin_commands(kernel: &Kernel) -> CommandExecutor {
     let builtin = |id: &str, commands: Vec<Arc<dyn ChannelCommand>>| ComponentImpl {
         id: id.to_string(),
         fail_policy: ComponentFailPolicy::FailOpen,
-        facet: Arc::new(commands) as Arc<dyn CommandProvider<dyn ChannelCommand>>,
+        facet: Arc::new(commands) as Arc<dyn CommandProvider>,
     };
     CommandExecutor::new(
         Arc::clone(kernel.access_policy()),

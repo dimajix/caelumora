@@ -114,7 +114,7 @@ facet trait lives next to the code that uses it, not among the implementations -
 | Facet | What it contributes | Where the trait lives |
 |---|---|---|
 | `ToolProvider` | tools the model may call, and those a person may invoke of the agent, each a `Tool` declaring who may invoke it (`Invokers`, issue 645) | `crate::tool` |
-| `CommandProvider<dyn ChannelCommand>` | user commands run on the channel (`ChannelCommand`: `crate::command`) | `caelumora_api::command` |
+| `CommandProvider` | user commands run on the channel (`ChannelCommand`) | `crate::command` |
 | `ActivityProvider` | when an operation of a component is due of the agent's own accord, before a model call - compacting its context -, and which operation that is (a `Tool`, issue 645) | `crate::activity` |
 | `PromptProvider` | prompt parts, of agents and external agents alike | `crate::prompt` |
 | `ContextProvider` | what the model is given | `crate::prompt` |
@@ -213,7 +213,7 @@ it (issue 337):
 | agent | `ContextProvider`, `LanguageModelClient`, `ModelProfileProvider`, `PerceiveInProcessor`, `EmitOutProcessor`, `ToolProvider`, `ActivityProvider` | `AgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
 | external agent | `ExternalAgent`, `ModelProfileProvider`, `PerceiveInProcessor`, `ContextProvider` - no `ToolProvider`: it has no turns and no tools here, so it carries out no operation a person invokes | `ExternalAgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
 | channel | `Moderator` | `ChannelLoop::COMPONENT_FACETS` |
-| session | `CommandProvider<dyn ChannelCommand>` | `CommandExecutor::COMPONENT_FACETS`, built with the global commands (`Kernel::new_command_executor`) |
+| session | `CommandProvider` | `CommandExecutor::COMPONENT_FACETS`, built with the global commands (`Kernel::new_command_executor`) |
 
 An agent's closure thus holds the `PromptProvider`s its default `turn_context` needs, and,
 if it lists `compaction`, the `CompactionStrategy` and the `KnowledgeRestorer`s that component
@@ -433,10 +433,10 @@ Components follow one convention:
     `FixedTools` (`calculator`, `web_fetch`), or, discovered of its remote side, as a
     `DiscoveredTools` over the remote side as its `ToolSource` (`mcp_server`, `openapi_server`).
 *   **Commands:** each command is a type of its own (issue 583), named after it with `Command`
-    (`CompactCommand`, `NotesCommand`), which holds its `OperationDescription`, made in its `new`,
+    (`HelpCommand`, `NotesCommand`), which holds its `OperationDescription`, made in its `new`,
     and what it needs to be carried out - the `…Component` it belongs to, a service
     (`Arc<AgentManager>`); its component contributes them as a list, made as it is built
-    (`CommandProvider` for `Vec<Arc<C>>`).
+    (`CommandProvider` for `Vec<Arc<dyn ChannelCommand>>`).
 *   **Tools:** each tool is a type of its own (issue 584), named after it with `Tool`
     (`WriteNoteTool`, `FetchPageTool`), which holds its `OperationDescription` and what it needs to
     be carried out - its parameters, its texts, a client, the server it calls. The tools of a
@@ -563,11 +563,11 @@ text.
 | `decision_policy` | `ResponderPolicy` | `name` (the one model of `plugins.model.decision`; needed among several), `threshold` (`0.3`), `max_responders` (`1`) | Of the plugin `caelumora-decision`, registered where it is joined. Asks a decision model whom to ask ([CHANNELS.md](CHANNELS.md#choosing-by-what-was-said)). |
 | `compaction` | `ActivityProvider`, `ToolProvider` | `threshold` (0.8, how full the context may be, as a share of the model's context size), `keep` (0.25, how much of the context is kept as it stands, as a share of the model's context size, less than `threshold`) | Of the library `caelumora-compaction`, registered where it is joined. Compaction of the agent's context: on its own before a call once the context is that full, as measured, and by a person's call of its operation `compact`, `/compact`, which no model is offered. Cuts the transcript, has its `CompactionStrategy` replace the older part, and the agent's `KnowledgeRestorer`s give again what it knew there, within half of the room between `keep` and `threshold`; tells the channel what it did ([AGENT-TURN.md](AGENT-TURN.md#compaction)). An agent whose personality does not list it does not compact. |
 | `summary_compaction` | `CompactionStrategy` | - | Of the library `caelumora-compaction`, registered where it is joined. The default strategy: the agent's own model summarises the older part of its context, and answers after the summary which of what can be given again it still needs ([AGENT-TURN.md](AGENT-TURN.md#compaction)). For agents run here only: it takes the agent's `LanguageModelClient`. |
-| `help` | `CommandProvider<dyn ChannelCommand>` | - | The user command `/help` ([COMMANDS.md](COMMANDS.md#built-in-commands)). |
-| `participant` | `CommandProvider<dyn ChannelCommand>` | - | The command group `participant`: `/participant list`, `add`, `remove` and `nudge` ([COMMANDS.md](COMMANDS.md#built-in-commands)). |
-| `agent` | `CommandProvider<dyn ChannelCommand>` | - | The command group `agent`: `/agent list`, `create`, `delete`, `wakeup`, `cancel` and `usage`. Uses the `AgentManager`. |
-| `channel` | `CommandProvider<dyn ChannelCommand>` | - | The command group `channel`: `/channel list`, `describe`, `create`, `delete`, `join`, `rename`, `summary` and `briefing`. |
-| `shell` | `CommandProvider<dyn ChannelCommand>` | - | The command group `workspace`: `/workspace run`, a shell command a person runs in the session's workspace ([COMMANDS.md](COMMANDS.md#a-command-run-in-the-workspace)). In no default set of commands. |
+| `help` | `CommandProvider` | - | The user command `/help` ([COMMANDS.md](COMMANDS.md#built-in-commands)). |
+| `participant` | `CommandProvider` | - | The command group `participant`: `/participant list`, `add`, `remove` and `nudge` ([COMMANDS.md](COMMANDS.md#built-in-commands)). |
+| `agent` | `CommandProvider` | - | The command group `agent`: `/agent list`, `create`, `delete`, `wakeup`, `cancel` and `usage`. Uses the `AgentManager`. |
+| `channel` | `CommandProvider` | - | The command group `channel`: `/channel list`, `describe`, `create`, `delete`, `join`, `rename`, `summary` and `briefing`. |
+| `shell` | `CommandProvider` | - | The command group `workspace`: `/workspace run`, a shell command a person runs in the session's workspace ([COMMANDS.md](COMMANDS.md#a-command-run-in-the-workspace)). In no default set of commands. |
 
 `position` is `start`, `before_turn_input`, `end` or `given`
 ([AGENT-TURN.md](AGENT-TURN.md#parts-and-their-position)); the default is given in parentheses.

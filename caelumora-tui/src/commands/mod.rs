@@ -43,10 +43,10 @@ pub(crate) trait TerminalCommand: Operation {
     async fn execute(&self, args: &Value, talk: &mut Talk) -> CommandResult<Handled>;
 }
 
-/// The commands of the terminal, as a set (`CommandSet::of`).
+/// The commands of the terminal, as a set (`CommandSet::new`).
 ///
 /// # Errors
-/// As `CommandSet::of`, which a test keeps from happening.
+/// As `CommandSet::new`, which a test keeps from happening.
 pub(crate) fn commands() -> ComponentResult<CommandSet<dyn TerminalCommand>> {
     let commands: Vec<Arc<dyn TerminalCommand>> = vec![
         Arc::new(exit::ExitCommand::new()),
@@ -64,7 +64,7 @@ pub(crate) fn commands() -> ComponentResult<CommandSet<dyn TerminalCommand>> {
         Arc::new(thread::FollowCommand::new()),
         Arc::new(thread::LineCommand::new()),
     ];
-    CommandSet::of("the terminal", commands)
+    CommandSet::new(vec![("the terminal".to_string(), commands)])
 }
 
 /// What `/help`, the rest of whose line is `line`, tells of `commands`, the terminal's: what it is

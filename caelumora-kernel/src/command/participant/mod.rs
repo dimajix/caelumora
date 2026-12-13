@@ -7,9 +7,8 @@ mod list;
 mod nudge;
 mod remove;
 
-use crate::command::ChannelCommand;
+use crate::command::{ChannelCommand, CommandProvider};
 use crate::component::ComponentRegistry;
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_domain::command::PARTICIPANT_GROUP_KIND;
@@ -32,11 +31,10 @@ pub(crate) fn commands() -> Vec<Arc<dyn ChannelCommand>> {
 /// `RegisteredTwice` if what it registers is registered already.
 pub(super) fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
-        ComponentKind::new(PARTICIPANT_GROUP_KIND)
-            .provides::<dyn CommandProvider<dyn ChannelCommand>>(),
+        ComponentKind::new(PARTICIPANT_GROUP_KIND).provides::<dyn CommandProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(commands()));
+            facets.insert::<dyn CommandProvider>(Arc::new(commands()));
             Ok(facets)
         },
     )

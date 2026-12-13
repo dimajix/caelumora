@@ -4,14 +4,14 @@
 
 use crate::view::AgentNotesBoard;
 use async_trait::async_trait;
-use caelumora_api::command::{CommandProvider, CommandResult};
+use caelumora_api::command::CommandResult;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
-use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext};
+use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext, CommandProvider};
 use caelumora_kernel::component::ComponentRegistry;
 use serde::Deserialize;
 use serde_json::Value;
@@ -94,11 +94,11 @@ impl ChannelCommand for NotesCommand {
 /// `RegisteredTwice` if what it registers is registered already.
 pub(crate) fn register(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
-        ComponentKind::new(AGENT_NOTES_KIND).provides::<dyn CommandProvider<dyn ChannelCommand>>(),
+        ComponentKind::new(AGENT_NOTES_KIND).provides::<dyn CommandProvider>(),
         |_descriptor, _context| {
             let mut facets = ComponentFacets::empty();
             let commands: Vec<Arc<dyn ChannelCommand>> = vec![Arc::new(NotesCommand::new())];
-            facets.insert::<dyn CommandProvider<dyn ChannelCommand>>(Arc::new(commands));
+            facets.insert::<dyn CommandProvider>(Arc::new(commands));
             Ok(facets)
         },
     )

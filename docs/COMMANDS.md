@@ -48,7 +48,7 @@ argument, else the one whose id begins so (`beginning_with`, issue
 [571](../issues/571-approvals-and-questions-in-the-terminal.md)) -, ask an agent to answer again
 (issue [570](../issues/570-the-terminal-s-commands-and-its-sessions.md)). Each is an object of its
 own, a `TerminalCommand` ([below](#commands-are-components)), found in the terminal's `CommandSet`,
-which no component contributes to (`CommandSet::of`). They are named by the rules below as the
+which no component contributes to. They are named by the rules below as the
 channel's are, and a line is tried against them before it goes to the channel: so no name or short
 form of them may begin, or be the beginning of, one of the channel's - which a test holds for the
 commands a session has by default, not for those a configuration, a template or an agent adds. One
@@ -103,7 +103,7 @@ the command's arguments, which its parameters read (below).
 No name or short form of a set of commands is the beginning of another - `channel` beside
 `channel list`, two equal names, a short form equal to another's name -, so that a line begins at
 most one command of the set and no rule of the longest is needed. A set that breaks this refuses to
-be built (`CommandSet::new`, `CommandSet::of`), as does a name the code gave unchecked
+be built (`CommandSet::new`), as does a name the code gave unchecked
 (`OperationName::fixed`). What is recorded and announced of a command is its name, whichever it was
 issued by.
 
@@ -123,8 +123,9 @@ trait every command implements (issue 645); how it is carried out is the trait o
 from `Operation`: `ChannelCommand` for one run on the channel, given the issuer's actor and the
 channel, `TerminalCommand` for one the terminal carries out itself in the user's `Talk`; what a
 person invokes of an agent is a `Tool` ([below](#operations-of-an-agent)). A component contributes
-commands of a kind through the one facet `CommandProvider<C>`, as a list of them - mostly made as it
-is built, `Vec<Arc<C>>` being one. No provider dispatches by a command's name: whoever runs a
+commands of the channel through the facet `CommandProvider`, beside `ChannelCommand` in the kernel,
+as a list of them - mostly made as it is built, `Vec<Arc<dyn ChannelCommand>>` being one; the
+terminal's are its own, of no component. No provider dispatches by a command's name: whoever runs a
 command finds the command itself. The channel's commands come from two places:
 
 *   `AppConfig::commands`, the global set - by default `/help` and the groups `participant`,

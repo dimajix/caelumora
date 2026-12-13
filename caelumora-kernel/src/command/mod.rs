@@ -1,7 +1,8 @@
 //! User commands (issue 28): components contribute the commands run on the channel
-//! (`ChannelCommand`, issue 583), and a session's `CommandExecutor` finds and runs them on behalf
-//! of a user. What a person asks of an agent is an operation of its tools, which the agent makes a
-//! call of in a turn of its own once the channel admitted the request (issues 269, 645).
+//! (`ChannelCommand`, issue 583) through `CommandProvider`, and a session's `CommandExecutor` finds
+//! and runs them on behalf of a user. What a person asks of an agent is an operation of its tools,
+//! which the agent makes a call of in a turn of its own once the channel admitted the request
+//! (issues 269, 645).
 //!
 //! Commands are for people - agents act through tools. They are issued
 //! through `UserActor::execute_command`, on behalf of the user the actor
@@ -10,8 +11,8 @@
 //! does, as theirs.
 //!
 //! The built-in command components live here too, one file per command, each its type. What every
-//! command is made of - `Operation`, `CommandProvider`, the `CommandSet`, the `CommandError` - is
-//! the API's (`caelumora_api::operation`, `caelumora_api::command`, issues 516, 583, 645).
+//! command is made of - `Operation`, the `CommandSet`, the `CommandError` - is the API's
+//! (`caelumora_api::operation`, `caelumora_api::command`, issues 516, 583, 645).
 
 pub(crate) mod agent;
 pub(crate) mod channel;
@@ -31,9 +32,7 @@ use crate::session::{SessionError, SessionLoop};
 use crate::view::{ChannelView, ParticipantView, SessionView, Viewer, Views};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{
-    read_arguments, CommandError, CommandProvider, CommandResult, CommandSet,
-};
+use caelumora_api::command::{read_arguments, CommandError, CommandResult, CommandSet};
 use caelumora_api::component::{ComponentImpl, ComponentResult};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::Operation;
@@ -202,8 +201,8 @@ impl CommandContext<'_> {
 }
 
 /// A user command run on the channel (issue 583) - `/help`, `/agent wakeup` -: given the channel,
-/// not an agent's turn. Its components contribute it through `CommandProvider<dyn
-/// ChannelCommand>`, and a session's `CommandExecutor` runs it.
+/// not an agent's turn. Its components contribute it through `CommandProvider`, and a session's
+/// `CommandExecutor` runs it.
 #[async_trait]
 pub trait ChannelCommand: Operation {
     /// Runs the command with `args`, the arguments the rest of the input line after its name gives
@@ -219,6 +218,20 @@ pub trait ChannelCommand: Operation {
         args: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput>;
+}
+
+/// The facet of a component that contributes commands of the channel (issue 583), as a
+/// `ToolProvider` contributes an agent's tools.
+pub trait CommandProvider: Send + Sync + Debug {
+    /// The commands it contributes.
+    fn commands(&self) -> Vec<Arc<dyn ChannelCommand>>;
+}
+
+/// The commands a component made as it was built, which it contributes as they are.
+impl CommandProvider for Vec<Arc<dyn ChannelCommand>> {
+    fn commands(&self) -> Vec<Arc<dyn ChannelCommand>> {
+        self.clone()
+    }
 }
 
 /// Finds and runs the commands of the channel - the session's set, run in
@@ -238,20 +251,23 @@ pub struct CommandExecutor {
 impl CommandExecutor {
     /// The facets the commands of a session are built for (`Kernel::new_command_executor`):
     /// in the name of its owner, so that none is a library's (issue 516).
-    pub const COMPONENT_FACETS: &[TypeKey] =
-        &[TypeKey::of::<dyn CommandProvider<dyn ChannelCommand>>()];
+    pub const COMPONENT_FACETS: &[TypeKey] = &[TypeKey::of::<dyn CommandProvider>()];
 
-    /// An executor for the commands `providers` contribute. Building them is
-    /// up to whoever owns their configuration - for a session's commands,
-    /// `Kernel::new_command_executor`.
+    /// An executor for the commands `providers` contribute, each named by its component should
+    /// one of them not be told apart. Building them is up to whoever owns their configuration -
+    /// for a session's commands, `Kernel::new_command_executor`.
     ///
     /// # Errors
     /// As `CommandSet::new`.
     pub fn new(
         access_policy: Arc<dyn AccessPolicy>,
-        providers: Vec<ComponentImpl<dyn CommandProvider<dyn ChannelCommand>>>,
+        providers: Vec<ComponentImpl<dyn CommandProvider>>,
     ) -> ComponentResult<Self> {
-        Ok(Self { access_policy, commands: CommandSet::new(providers)? })
+        let origins = providers
+            .into_iter()
+            .map(|provider| (format!("component '{}'", provider.id), provider.commands()))
+            .collect();
+        Ok(Self { access_policy, commands: CommandSet::new(origins)? })
     }
 
     /// An executor without commands.
@@ -478,10 +494,7 @@ mod tests {
         }
     }
 
-    fn provider(
-        id: &str,
-        command: &'static str,
-    ) -> ComponentImpl<dyn CommandProvider<dyn ChannelCommand>> {
+    fn provider(id: &str, command: &'static str) -> ComponentImpl<dyn CommandProvider> {
         let named: Vec<Arc<dyn ChannelCommand>> =
             vec![Arc::new(Named(OperationDescription::new(OperationName::fixed(command))))];
         ComponentImpl {
