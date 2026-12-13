@@ -76,13 +76,9 @@ impl ToAnswer {
 /// - Nothing else held is lost or handed out twice, also across the runs of the agent: it is part
 ///   of the agent's state in its channel (`AgentChannelState::batch`), stored with where the agent
 ///   stands in its channel's history (`AgentChannelState::heard`), which is past what it holds. A
-///   run that is to end begins no turn for it - neither between turns (`AgentMachine::advance`)
-///   nor for a batch it takes in as it ends, which it holds (`hold`, `AgentMachine::taken_in`):
-///   stopped, it leaves it stored, and the next run hands out what this one would have, once;
-///   leaving its channel, it lets go of it. A person's request taken in then begins its turn, but
-///   its call is not made: the turn is given up as a call cut off before it was made - with every
-///   turn as the agent leaves, as the next run begins once it stopped -, which tells the person.
-///   Nothing empty is held.
+///   run that is to end hands out nothing: what a batch asked then is held (`hold`) - stored, so
+///   that the next run hands out what this one would have, once; or let go as the agent leaves
+///   its channel. Nothing empty is held.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Batch(Vec<ToAnswer>);
@@ -113,14 +109,12 @@ impl Batch {
         self.0.retain(|held| held.thread() != Some(thread));
     }
 
-    /// Holds what `taken` asked, after what is held, and hands out nothing of it: the command that
-    /// ended `taken`, if one did - all a run that is to end takes of a batch (`Batch`).
-    pub fn hold(&mut self, taken: BatchTaken) -> Option<Envelope> {
-        let BatchTaken { asked, command } = taken;
+    /// Holds `asked`, after what is held, unless it asks nothing: what a batch asked of a run that
+    /// is to end, which hands out nothing (`Batch`).
+    pub fn hold(&mut self, asked: ToAnswer) {
         if !asked.is_empty() {
             self.0.push(asked);
         }
-        command
     }
 
     /// What to handle now of what is held and of `taken` after it, by the rules of `Batch`: the
@@ -128,7 +122,9 @@ impl Batch {
     /// that may be answered - not asked in a thread of `waiting` - was asked, the rest held in
     /// order; else nothing.
     pub fn take(&mut self, taken: BatchTaken, waiting: &BTreeSet<ThreadId>) -> Taking {
-        if let Some(command) = self.hold(taken) {
+        let BatchTaken { asked, command } = taken;
+        self.hold(asked);
+        if let Some(command) = command {
             return Taking::Command(Box::new(command));
         }
         let Some(at) = self.0.iter().position(|held| !held.waits(waiting)) else {
@@ -288,6 +284,13 @@ mod tests {
             self.take(taken, waiting)
         }
 
+        /// What a run that is to end does with a batch of `request` that asks to answer again
+        /// `retries`: it holds it, handing out nothing (`Batch::hold`).
+        fn holds(&mut self, request: Option<&str>, retries: &[&str]) {
+            let asked = self.taken(request, retries, None).asked;
+            self.batch.hold(asked);
+        }
+
         /// What the machine is handed as it takes in with nothing queued: the next of what it
         /// holds, as it does between turns while a rest may be taken in.
         fn next(&mut self, waiting: &str) -> String {
@@ -409,6 +412,22 @@ mod tests {
         assert_eq!(trace.next("w"), "answers nothing");
         assert_eq!(trace.next(""), "answers w1");
         assert!(trace.batch.is_empty(), "nothing left");
+    }
+
+    /// Issue 645 (question 48): what a run that is to end holds is handed out by the next as if
+    /// it had been taken in: the oldest branch first, with everything held of it, each once; an
+    /// empty batch is not held.
+    #[test]
+    fn what_a_run_that_ends_holds_is_handed_out_as_taken_in() {
+        let mut trace = Trace::new();
+        assert_eq!(trace.takes(Some("a1"), Some("a2"), ""), "carries out a2");
+        trace.holds(Some("b1"), &[]);
+        trace.holds(None, &[]);
+        trace.holds(Some("a3"), &["a4"]);
+        assert_eq!(trace.next(""), "answers a3 + retry a4", "the oldest branch, merged");
+        assert_eq!(trace.next(""), "answers b1", "then the other");
+        assert_eq!(trace.next(""), "answers nothing", "nothing empty was held");
+        assert!(trace.batch.is_empty());
     }
 
     /// Issue 645 (the review of 681a96fb, its first trace): a rest that only asks to answer again

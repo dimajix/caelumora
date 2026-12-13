@@ -1118,3 +1118,16 @@ sends a command today, so nothing differs yet.
   with and without a call, the next run gives the call up first and answers the rest once;
   leaving, both let go and the person told. Behaviour change: in that moment no turn is begun
   and no call made as the run ends. No stored data breaks.
+- **2026-12-13** — What the review of the last entry found, and the maintainer's decision on it.
+  Correction: what the batch asked begins no turn, but a person's request in it does begin its
+  call turn - only its call is not made; and on a leave the turn was given up as `Left` with every
+  turn, not as cut off. Decided: a stopping run, too, gives that call turn up at once, as a call
+  cut off before it was made (`GivenUpReason::Failed`, `AgentMachine::give_up_uncalled`, which the
+  cut-off call of `T45` is given up by as well) - stopping or leaving alike, so the person is told
+  at once and no turn at `CallStep::Making` is stored for a next run that may never come. On a
+  leave the call turn is thus given up as cut off, no longer as `Left`. `Batch::hold` takes what
+  was asked alone, its callers taking the batch apart; a body that refuses the request in a run
+  that is to end goes on to the end, taking in nothing more. The `Batch` doc keeps its own rule,
+  the machine's in `begin_call` and `T46` (drawn now in AGENT-STATES' first diagram). Tests: a
+  trace of `hold` through `Batch`; the stopping run tells `TurnGivenUp` and stores no call turn,
+  the next run answering the rest once. No stored data breaks.
