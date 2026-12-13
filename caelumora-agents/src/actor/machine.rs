@@ -581,9 +581,10 @@ impl<'a> AgentMachine<'a> {
     /// (`Step::Invoke`): from there it runs as a model's calls do - waiting for a person where it
     /// must, a sleeping agent carrying it out asleep -, and ends with its tool step. The batch it
     /// came in goes on once it ended, or waits for a person - what came before it in its thread
-    /// waits with it (`Batch::take`). A run that is to end - stopped or leaving - makes no call:
-    /// the turn begun is given up at once as a call cut off before it was made
-    /// (`give_up_uncalled`), which tells the person, and the run ends.
+    /// waits with it (`Batch::take`). A run that is to end makes no call: leaving, the turn begun
+    /// is given up with every turn as the agent leaves (`Left`, the next move); stopping, which
+    /// keeps every other turn where it stands, it is given up at once as a call cut off before it
+    /// was made (`give_up_uncalled`) - either tells the person -, and the run ends.
     fn begin_call(&mut self, request: Envelope) -> Moved {
         let goes_on = self.life == Life::Running;
         let Some((thread, by)) =
@@ -597,7 +598,9 @@ impl<'a> AgentMachine<'a> {
         self.doing = Doing::between(thread);
         self.moving.change();
         if !goes_on {
-            self.give_up_uncalled(thread);
+            if self.life == Life::Stopping {
+                self.give_up_uncalled(thread);
+            }
             return self.handled();
         }
         let snapshot = self.body.turn_under_way(self.state, Some(thread)).map(|t| t.snapshot());
@@ -1067,8 +1070,8 @@ impl<'a> AgentMachine<'a> {
     }
 
     /// Gives up the person's call of the turn of `thread`, whose call was never made (issue 645):
-    /// its first step cut off by a stop or a restart, or not begun as the run ends - as a call cut
-    /// off before it was made, which tells the person why.
+    /// its first step cut off by a stop or a restart, or not begun as the run stops - as a call
+    /// cut off before it was made, which tells the person why.
     fn give_up_uncalled(&mut self, thread: ThreadId) {
         info!(
             "Agent {} {} gives up its turn: the person's call was cut off before it was made",
@@ -1084,8 +1087,9 @@ impl<'a> AgentMachine<'a> {
     /// recorded as lowered once the turn no longer flows into the channel (issue 141), whatever
     /// ended it, so that its model is given only which tools it called. The requests it still
     /// waited for are withdrawn (issue 148), and the channel's users are told with `TurnGivenUp`,
-    /// with the reason recorded - also by an agent that was stopped: it is leaving the channel,
-    /// which takes what it says until its task has ended (issue 262). Nothing if no turn is there.
+    /// with the reason recorded - also by an agent that was stopped or is leaving: the channel
+    /// routes what an actor sends until its task has ended (`ChannelLoop::end_actors`, issues 187,
+    /// 262), and the shell sends what a move tells before it exits. Nothing if no turn is there.
     /// It no longer works on that turn.
     fn give_up_in(&mut self, thread: ThreadId, reason: GivenUpReason) {
         if self.doing.thread() == Some(thread) {
@@ -1424,8 +1428,8 @@ mod tests {
     use anyhow::anyhow;
     use caelumora_domain::actor::{EventContext, RequestReason};
     use caelumora_domain::agent::testing::{asked_in, requested_operation};
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::agent::BatchTaken;
+    use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::approval::Approval;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::course::testing::{in_tools, proposing};
@@ -2440,8 +2444,8 @@ mod tests {
 
     /// Issue 645 (question 48): a batch taken in after the agent was told to leave is handed out
     /// to nothing: what it asked is let go with what is held, and a person's request in it begins
-    /// its turn without making the call, given up at once as a call cut off, as on a stop -
-    /// which tells the person why.
+    /// its turn without making the call, given up with every turn as the agent leaves - which
+    /// tells the person why, and is not answered again.
     #[test]
     fn a_batch_taken_in_as_the_agent_leaves_is_let_go() {
         let body = AgentBody::detached();
@@ -2451,13 +2455,48 @@ mod tests {
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);
         signalled(&mut machine, &control, Signal::End);
-        let moved = kinds(&machine.take(Input::TakenIn(ended_by_a_call(&body, asked_in(line)))));
-        assert!(!moved.contains(&"make the call".to_string()), "{moved:?}");
-        let given_up = moved.iter().any(|kind| kind.contains("TurnGivenUp"));
-        assert!(given_up, "the person told at once: {moved:?}");
-        until_it_ends(&mut machine);
+        let mut moved = machine.take(Input::TakenIn(ended_by_a_call(&body, asked_in(line))));
+        let mut reasons = Vec::new();
+        loop {
+            let kinds = kinds(&moved);
+            assert!(!kinds.contains(&"make the call".to_string()), "{kinds:?}");
+            reasons.extend(moved.told.events().filter_map(|event| match event {
+                ActorEvent::TurnGivenUp { reason, .. } => Some(reason.clone()),
+                _ => None,
+            }));
+            if kinds.contains(&"exit".to_string()) {
+                break;
+            }
+            moved = machine.advance();
+        }
+        assert_eq!(reasons, [GivenUpReason::Left], "the person told, as of every turn");
         assert!(machine.state().batch.is_empty(), "stored asked nothing");
         assert!(machine.state().turn(line).is_none(), "nor the call's turn");
+    }
+
+    /// Issue 645: a request of a call by someone who is no person, taken in as the run stops, is
+    /// refused by the body, and the run ends without taking in again, what the batch asked held
+    /// and stored for the next run.
+    #[test]
+    fn a_call_refused_as_the_run_stops_ends_the_run() {
+        let body = AgentBody::detached();
+        let line = ThreadId::default();
+        let mut state = AgentChannelState::default();
+        let control = control_of(&state);
+        let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
+        machine.start(&[]);
+        signalled(&mut machine, &control, Signal::Stop);
+        let agent = ActorId::Agent(AgentId::new());
+        let other = EventContext::new(Default::default(), Default::default(), agent, "other");
+        let command = Some(requested_operation(other, ActorId::Agent(body.agent_id())));
+        let taken = Box::new(TakenIn::Batch(BatchTaken { asked: asked_in(line), command }));
+        let moved = kinds(&machine.take(Input::TakenIn(taken)));
+        assert!(!moved.iter().any(|kind| kind == "take in" || kind.contains("TurnGivenUp")));
+        until_it_ends(&mut machine);
+        drop(machine);
+        let state = stored(&state);
+        assert!(!state.batch.is_empty(), "what it asked held as stored");
+        assert!(state.turn(line).is_none(), "no turn begun");
     }
 
     /// Issue 667: a stop breaks off the step that runs, and nothing between a turn's steps.

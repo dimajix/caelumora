@@ -109,8 +109,7 @@ impl Batch {
         self.0.retain(|held| held.thread() != Some(thread));
     }
 
-    /// Holds `asked`, after what is held, unless it asks nothing: what a batch asked of a run that
-    /// is to end, which hands out nothing (`Batch`).
+    /// Holds `asked`, after what is held, unless it asks nothing.
     pub fn hold(&mut self, asked: ToAnswer) {
         if !asked.is_empty() {
             self.0.push(asked);

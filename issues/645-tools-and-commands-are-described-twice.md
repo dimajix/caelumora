@@ -1138,3 +1138,15 @@ sends a command today, so nothing differs yet.
   them made the verdict is the approver's (`PendingApproval::decision`). A person answering
   `Timeout` or `Unapprovable` can no longer be written down. No behaviour change; no stored data
   changes: the answers are held while an approval is pending and never stored.
+- **2026-12-13** — What the review of the last two entries found. Correction to the entry on
+  the call turn begun as the run ends: the maintainer decided that a stop gives it up at once; a
+  leave giving it up as a call cut off was no decision, and told the person "it failed", left
+  the turn to be answered again - `Failed` may be, `Left` may not - and differed by a moment from
+  a call cut off on a leave while it was made, which `T3` gives up as `Left`. On a leave the turn
+  is now given up by `T3` with every turn, as `Left`, in the next move of the same run; on a stop
+  alone `begin_call` gives it up at once as cut off (`give_up_uncalled`). The doc of
+  `give_up_in` names why a stopped run's telling still reaches the channel
+  (`ChannelLoop::end_actors` routes what an actor sends until its task has ended); `Batch::hold`
+  says what it does alone. Tests: the leave gives the turn up as `Left`; a request of someone who
+  is no person, refused as the run stops, ends the run with what was asked stored. No stored data
+  breaks.
