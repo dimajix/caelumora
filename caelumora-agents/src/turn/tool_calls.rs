@@ -181,9 +181,12 @@ mod tests {
         assert_eq!(telling.events().count(), 0, "and nothing is said");
 
         // A denial answers the other without running it, as the turn words and labels it.
+        let by = ActorId::User(UserId::new());
+        let denied_by =
+            ApprovalDecision { by, name: "alice".to_string(), by_rule: None, at: Utc::now() };
         let unrun = turn.unrun_results();
         let step = turn.tool_step_mut().expect("in its step");
-        step.decide(approval.id, ApprovalStatus::Denied, Vec::new(), &unrun).expect("it waited");
+        step.decide(approval.id, ApprovalStatus::Denied, vec![denied_by], &unrun).expect("waited");
         turn.collect_step(&mut telling).expect("every call has its result");
         let message = said_last(&turn);
         let results: Vec<_> =

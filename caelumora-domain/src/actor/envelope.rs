@@ -1099,6 +1099,7 @@ mod tests {
         assert!(concerns(decided(ApprovalStatus::Approved)), "until its end");
         assert!(concerns(decided(ApprovalStatus::Denied)));
         assert!(concerns(decided(ApprovalStatus::Timeout)));
+        assert!(concerns(decided(ApprovalStatus::Unapprovable)));
         assert!(
             !concerns(ActorEvent::InquiryWithdrawn { id: approval.id }),
             "the agent's, to the approvers"
@@ -1562,7 +1563,13 @@ mod tests {
             );
         }
         let all = present.users().into_iter().chain([agent]).collect::<HashSet<_>>();
-        for status in [ApprovalStatus::Approved, ApprovalStatus::Denied, ApprovalStatus::Timeout] {
+        let statuses = [
+            ApprovalStatus::Approved,
+            ApprovalStatus::Denied,
+            ApprovalStatus::Timeout,
+            ApprovalStatus::Unapprovable,
+        ];
+        for status in statuses {
             assert_eq!(
                 present.reached(approver, decided(status)),
                 all,

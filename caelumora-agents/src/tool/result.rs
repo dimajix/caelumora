@@ -116,16 +116,17 @@ impl Interruption {
     }
 }
 
-/// What the model is given as the result of a call of a step that does not run (issue 687), as
-/// `why` says: denied, timed out, declined, unanswered as whom it asked left (issue 482), skipped
-/// by a user (issue 276), never run as its turn ended (issue 148), not run as its agent was loaded
-/// again (issues 75, 377) - never run then, the model decides -, or cut off while it ran (issue
-/// 20) - it may have taken effect and is never run again, the model checks before it calls it
-/// again.
-fn unrun_result(prompts: &PromptTexts, why: &Unrun<'_>) -> String {
+/// What the model is given as the result of a call that does not run (issue 687), as `why` says:
+/// denied, unapprovable - by nobody, at admission (issue 610) or by the approver (issue 14) -,
+/// timed out, declined, unanswered as whom it asked left (issue 482), skipped by a user (issue
+/// 276), never run as its turn ended (issue 148), not run as its agent was loaded again (issues
+/// 75, 377) - never run then, the model decides -, or cut off while it ran (issue 20) - it may
+/// have taken effect and is never run again, the model checks before it calls it again.
+pub(super) fn unrun_result(prompts: &PromptTexts, why: &Unrun<'_>) -> String {
     let text = |key| result_text(prompts, key, ());
     let message = match why {
         Unrun::Denied => text("denied"),
+        Unrun::Unapprovable => text("unapprovable"),
         Unrun::TimedOut => text("timed_out"),
         Unrun::Declined => text("declined"),
         Unrun::Unanswered => text("unanswered"),
@@ -174,12 +175,6 @@ pub(super) fn withheld_result(prompts: &PromptTexts, classification: &Classifica
     )
 }
 
-/// The result for a call nobody can approve, its channel having no approver (issue 610): denied
-/// at once, the model told that nobody here can approve it, so that it does not try again.
-pub(super) fn unapprovable_result(prompts: &PromptTexts) -> String {
-    unsuccessful_result(ToolResultStatus::Denied, result_text(prompts, "unapprovable", ()))
-}
-
 /// The result for a call the policy does not permit. Deliberately without the
 /// reason: telling the model why describes the policy to something that may
 /// try to route around it. The reason is in the log.
@@ -209,6 +204,10 @@ mod tests {
         assert_eq!(parse(&denied)["status"], "denied");
         assert_eq!(parse(&timed_out)["status"], "timed_out");
         assert!(denied.contains("Do not repeat it"));
+        // Nobody could decide on it: denied, and told so (issues 14, 610).
+        let unapprovable = unrun_result(&prompts, &Unrun::Unapprovable);
+        assert_eq!(parse(&unapprovable)["status"], "denied");
+        assert!(unapprovable.contains("No one here can approve"), "{unapprovable}");
         assert!(timed_out.contains("ask the user whether to try again"));
     }
 

@@ -3,7 +3,7 @@
 
 use super::error::not_kept;
 use super::providers::ToolProviders;
-use super::result::{forbidden_result, unapprovable_result, unsuccessful_result, withheld_result};
+use super::result::{forbidden_result, unrun_result, unsuccessful_result, withheld_result};
 use super::{
     successful_result, Interruption, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
     ToolResult,
@@ -16,6 +16,7 @@ use caelumora_api::runtime::CallPermit;
 use caelumora_domain::approval::{Approval, ApprovalDecision, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentRef;
+use caelumora_domain::course::Unrun;
 use caelumora_domain::operation::{Invoker, OperationDescription, ToldApart};
 use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::{
@@ -434,12 +435,10 @@ impl ToolExecutor {
                     "Tool call '{}' by agent {} denied: nobody in its channel can approve it",
                     call.function_name, agent
                 );
-                let result = ToolCallResult::of(
-                    call,
-                    ToolResultStatus::Denied,
-                    unapprovable_result(&turn.situation().texts()),
-                    turn.situation().label(),
-                );
+                // Told as a call put to the approver that nobody may approve (issue 14) is.
+                let why = Unrun::Unapprovable;
+                let told = unrun_result(&turn.situation().texts(), &why);
+                let result = ToolCallResult::of(call, why.status(), told, turn.situation().label());
                 return ToolCallState::answered(call.clone(), result);
             }
             CallPermit::Agreed(agreement) => Decided::Agreed(agreement),
@@ -1189,8 +1188,8 @@ mod tests {
             ToolCallStatus::Finished(result) => {
                 let (status, decisions) = (result.status, result.decisions.len());
                 assert_eq!((status, decisions), (ToolResultStatus::Denied, 0), "by nobody");
-                let told = unapprovable_result(&testing::prompts());
-                assert_eq!(result.content, told, "the model told that nobody here can approve it");
+                let told = &result.content;
+                assert!(told.contains("No one here can approve"), "the model told so: {told}");
             }
             other => panic!("denied at once, not {other:?}"),
         }

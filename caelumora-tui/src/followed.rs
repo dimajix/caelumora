@@ -1681,7 +1681,13 @@ mod tests {
             verdict: ApprovalVerdict::new(id, agent_id),
             status,
         };
-        for status in [ApprovalStatus::Approved, ApprovalStatus::Denied, ApprovalStatus::Timeout] {
+        let statuses = [
+            ApprovalStatus::Approved,
+            ApprovalStatus::Denied,
+            ApprovalStatus::Timeout,
+            ApprovalStatus::Unapprovable,
+        ];
+        for status in statuses {
             let approval = approval_in(&channel, agent_id);
             let id = approval.id;
             followed

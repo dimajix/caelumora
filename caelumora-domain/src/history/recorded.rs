@@ -857,6 +857,7 @@ mod tests {
             (approver, decided(ApprovalStatus::Approved)),
             (approver, decided(ApprovalStatus::Denied)),
             (approver, decided(ApprovalStatus::Timeout)),
+            (approver, decided(ApprovalStatus::Unapprovable)),
         ]);
         events
     }
@@ -1016,7 +1017,7 @@ mod tests {
             .collect();
         assert_eq!(
             delivered_alone.len(),
-            14,
+            15,
             "the requests, approvals and questions: {:?}",
             delivered_alone.iter().map(|(_, event)| event.kind()).collect::<Vec<_>>()
         );

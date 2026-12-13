@@ -360,7 +360,7 @@ stateDiagram-v2
     [*] --> Ready: K2
     WaitingApproval --> WaitingAnswers: K3 approved, asks questions
     WaitingApproval --> Ready: K3 approved
-    WaitingApproval --> Finished: K4 denied or timed out
+    WaitingApproval --> Finished: K4 denied, timed out, unapprovable
     WaitingAnswers --> Ready: K5 answered
     WaitingAnswers --> Finished: K6 declined
     WaitingApproval --> Finished: K7 the one asked left
@@ -382,7 +382,7 @@ stateDiagram-v2
 | K1 | `ToolExecutor::admit`: not offered, forbidden, denied by a rule, tool gone, invalid arguments, questions failed | answered before it runs | none |
 | K2 | `ToolExecutor::admit` | waits for approval, for answers, or ready | `InquiryPut` (`T31`) |
 | K3 | `InquiryDecided` approved, taken while the turn waits (`T7`) | asks its questions, or ready | `InquiryPut` |
-| K4 | `InquiryDecided` denied or timed out (`T7`) | result `Denied`, `TimedOut` | none |
+| K4 | `InquiryDecided` denied, timed out or unapprovable (`T7`) | result `Denied` (unapprovable too), `TimedOut` | none |
 | K5 | `InquiryAnswered` with responses (`T7`) | ready with the answers | `InquiryClosed` |
 | K6 | `InquiryAnswered` declined (`T7`) | result `Declined` | `InquiryClosed` |
 | K7 | `ParticipantLeft` of the last who could answer (`T7`) | result `NotExecuted`, unanswered | withdrawal |

@@ -1089,3 +1089,19 @@ sends a command today, so nothing differs yet.
   an operation never reaching it (its `event_filter`). No stored data breaks. Left to the
   maintainer (question 48): a batch taken in just before a stop or a leave lands is still handed
   out by `taken_in`, which asks no `Life`.
+- **2026-12-13** — The maintainer kept the refusal of a call nobody can approve where it is
+  admitted (`WorkRuntime::admit_tool_call` given the declared description), and had its text
+  aligned with the approver's: an approval nobody taking part may approve - none from the start,
+  none left, or its agent gone - was decided `Denied`, by nobody, and the model told "The user
+  declined this tool call", which no user did. The approver now decides it with a status of its
+  own, `ApprovalStatus::Unapprovable`, never a person's answer: decided by
+  `ApprovalStrategy::decide` without anyone who may approve - `ApproverActor::handle_put` asks it
+  through `PendingApproval::decision` instead of checking on its own, one place for the rule -,
+  and by `discard_pending_of` as the agent leaves. `ToolStep::decide` answers it as
+  `Unrun::Unapprovable`, the text a call refused at admission is given, one text for both ways,
+  true on both: the model may tell the user that nobody here may approve its calls. The executor
+  answers its refusal through `Unrun` as well (`unrun_result`, status and words from one place).
+  Behaviour change: the model reads that nobody here can approve the call where it read that the
+  user declined it. No stored data breaks: entries of old stay `Denied` and read as they did; new
+  ones carry `Unapprovable` (the web UI's `ApprovalStatus` knows it; no frontend reads the status
+  otherwise).

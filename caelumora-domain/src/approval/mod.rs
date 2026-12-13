@@ -53,7 +53,7 @@ impl ApprovalStrategy {
     /// The decision this strategy reaches from `responses`, counting the
     /// answers of `approvers` - those who may approve - and only theirs: who
     /// may not does not count, either way. `None` while it waits for more
-    /// answers. Without anyone who may approve, it is denied.
+    /// answers. Without anyone who may approve, it is unapprovable.
     pub fn decide(
         &self,
         approvers: &[ActorId],
@@ -61,7 +61,7 @@ impl ApprovalStrategy {
     ) -> Option<ApprovalStatus> {
         let user_count = approvers.len();
         if user_count == 0 {
-            return Some(ApprovalStatus::Denied);
+            return Some(ApprovalStatus::Unapprovable);
         }
         let counted =
             || responses.iter().filter(|(id, _)| approvers.contains(id)).map(|(_, status)| *status);
@@ -152,9 +152,16 @@ pub struct ApprovalDecision {
 /// Where the call stands meanwhile is its `ToolCallStatus` (issue 165).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ApprovalStatus {
+    /// It may run.
     Approved,
+    /// Those who may approve denied it.
     Denied,
+    /// Nobody decided on it in time.
     Timeout,
+    /// Nobody may decide on it: nobody taking part may approve its agent's calls, or its agent
+    /// left before anyone decided (issues 14, 46, 645) - the approver's verdict alone, never a
+    /// person's answer.
+    Unapprovable,
 }
 
 #[cfg(test)]
@@ -179,10 +186,11 @@ mod tests {
 
     #[test]
     fn each_strategy_decides_by_the_answers_of_those_who_may_approve() {
-        use ApprovalStatus::{Approved, Denied};
+        use ApprovalStatus::{Approved, Denied, Unapprovable};
         use ApprovalStrategy::{All, Any, Majority};
         for strategy in [Any, Majority, All] {
-            assert_eq!(decided(strategy, 0, &[]), Some(Denied), "{strategy:?}: nobody may approve");
+            let nobody = decided(strategy, 0, &[]);
+            assert_eq!(nobody, Some(Unapprovable), "{strategy:?}: nobody may approve");
             assert_eq!(
                 decided(strategy, 3, &[]),
                 None,

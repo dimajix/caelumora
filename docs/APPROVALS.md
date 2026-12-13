@@ -34,8 +34,9 @@ waits, setting it aside, and answers in its other threads meanwhile (issue 602, 
     arguments whole and what its tool says it does (`ToolCall::description`, see
     [TOOLS.md](TOOLS.md)). The moderator routes it to the channel's `ApproverActor` only, which
     passes it on to the users - to everybody, so that all see what the agent waits for; only who
-    may approve is asked. An inquiry nobody taking part may approve is denied at once; a call in a
-    channel without an approver is never put, but refused as it is admitted (see
+    may approve is asked. An inquiry nobody taking part may approve is decided at once as
+    `Unapprovable`, by nobody, and the model is told that nobody here can approve it, as for a
+    call in a channel without an approver, which is never put, but refused as it is admitted (see
     [The policy of calls](#the-policy-of-calls)).
 3.  **Answers.** A user approves or denies through their `UserActor` (`UserActor::answer`, as they
     answer questions), naming the inquiry alone (`InquiryAnswered`, issue 567), in the thread the
@@ -65,17 +66,17 @@ whose it is: a person's answer their own part alone (`Answer::Approval::decision
 then, the rule of theirs that answered if one did, and when (`ApprovalDecision`) -, set by their
 actor; the channel lets in no answer of a person that says anything else. The approver keeps each
 part with the answer, and its decision says whose answers made it: every counted answer that agrees
-with it - the first who approved under `Any`, the majority under `Majority`, all who approved
-under `All` or the first who denied -, in the order they were given; none where it timed out or
-nobody may approve. The agent keeps that with the call from the decision on, whatever the call
+with it - the first who approved under `Any`, the majority under `Majority`, all who approved under
+`All` or the first who denied -, in the order they were given; none where it timed out or nobody may
+approve (`Unapprovable`). The agent keeps that with the call from the decision on, whatever the call
 waits for next, and takes it into the call's result as it ends (`ToolCallResult::decisions`): so the
 tool message in the transcript and the channel's history says by whom the call was approved or
 denied - whether it was, its status says. It is published with the call even where its result is
-withheld, since every user was told the decision, and never given to the model. The chat shows it
-at the call ("Approved by …", "Denied by …"). The act itself, for an audit across channels, is
-[140](../issues/140-audit-log.md)'s. Approvals are no items of the history (issue 417): the
-history records the inquiries, decisions and withdrawals only to deliver them again to an actor
-whose inbox fell behind (issue 223), and no page shows them.
+withheld, since every user was told the decision, and never given to the model. The chat shows it at
+the call ("Approved by …", "Denied by …"). The act itself, for an audit across channels, is
+[140](../issues/140-audit-log.md)'s. Approvals are no items of the history (issue 417): the history
+records the inquiries, decisions and withdrawals only to deliver them again to an actor whose inbox
+fell behind (issue 223), and no page shows them.
 
 A turn that ends while it waits - cancelled, given up - withdraws its inquiries
 (`InquiryWithdrawn`). The approver takes a withdrawal only from the agent that asked, forgets the
@@ -271,10 +272,11 @@ it also in someone else's channel. No agent is the system's (issue
     event went to that it does not take): `Invalid` for an inquiry it does not hold - never asked,
     decided or withdrawn - or of an agent it cannot read, `Forbidden` for one who may not approve,
     and, behind the channel's rule that an answer enters it only from a user, for one who is no
-    person. A decision - granted, denied, timed out - enters the channel only from an approver.
+    person. A decision - granted, denied, timed out, unapprovable - enters the channel only from
+    an approver.
 *   The strategies count only those taking part who may approve, now. An answer of someone who left
     or may no longer approve does not count, either way. With nobody left who may approve, the
-    approval is denied.
+    approval is `Unapprovable`, as one whose agent left before anyone decided.
 *   The views offer it with `ParticipantView::may_approve`, which the web UI shows the buttons by.
 
 ### Checked before anyone is asked

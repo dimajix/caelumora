@@ -143,6 +143,8 @@ async fn a_call_of_one_who_does_not_answer_for_the_agent_is_put_to_the_approver(
         (ToolResultStatus::Denied, 0),
         "put to the approver, not run on her word - and nobody may approve it: {result:?}"
     );
+    let told = &result.content;
+    assert!(told.contains("No one here can approve"), "and the model is told so: {told}");
     settled(&helper, ActorState::Idle).await;
     running.abort();
 }

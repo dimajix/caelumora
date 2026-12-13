@@ -1337,8 +1337,11 @@ export interface Candidate {
   refusal?: CandidateRefusal;
 }
 
-/** How the approver decided an approval. */
-export type ApprovalStatus = 'Approved' | 'Denied' | 'Timeout';
+/**
+ * How the approver decided an approval; `Unapprovable` where nobody taking part may approve the
+ * agent's calls.
+ */
+export type ApprovalStatus = 'Approved' | 'Denied' | 'Timeout' | 'Unapprovable';
 
 /** An answer offered to a question (issue 165). */
 export interface Choice {

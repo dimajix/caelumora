@@ -58,6 +58,10 @@ pub enum AfterStep {
 pub enum Unrun<'a> {
     /// A person denied it (issue 13).
     Denied,
+    /// Nobody could decide on it: its channel has no approver (issue 610), nobody taking part may
+    /// approve its agent's calls, or its agent left before anyone decided
+    /// (`ApprovalStatus::Unapprovable`, issues 14, 46).
+    Unapprovable,
     /// Nobody decided on it in time.
     TimedOut,
     /// A person declined to answer its questions (issue 165).
@@ -95,7 +99,7 @@ impl Unrun<'_> {
     /// The status a call ended so is recorded with.
     pub fn status(&self) -> ToolResultStatus {
         match self {
-            Unrun::Denied => ToolResultStatus::Denied,
+            Unrun::Denied | Unrun::Unapprovable => ToolResultStatus::Denied,
             Unrun::TimedOut => ToolResultStatus::TimedOut,
             Unrun::Declined => ToolResultStatus::Declined,
             Unrun::Unanswered
@@ -144,9 +148,9 @@ impl ToolStep {
 
     /// Records the decision on the approval `id`, with `decided_by`, whose answers made it (issue
     /// 419), kept with the call into its result: an approved call asks its questions, if it has
-    /// any, under an id of their own, or may run; one denied or timed out is answered so at once,
-    /// without running it, by `unrun`. Returns the call as decided, `None` if no call waits for
-    /// that approval.
+    /// any, under an id of their own, or may run; one denied, timed out or unapprovable is answered
+    /// so at once, without running it, by `unrun`. Returns the call as decided, `None` if no call
+    /// waits for that approval.
     pub fn decide(
         &mut self,
         id: InquiryId,
@@ -169,6 +173,9 @@ impl ToolStep {
             }
             (ApprovalStatus::Denied, _) => {
                 call.finish(unrun.result(&call.tool_call, Unrun::Denied))
+            }
+            (ApprovalStatus::Unapprovable, _) => {
+                call.finish(unrun.result(&call.tool_call, Unrun::Unapprovable))
             }
             (ApprovalStatus::Timeout, _) => {
                 call.finish(unrun.result(&call.tool_call, Unrun::TimedOut));
@@ -503,8 +510,8 @@ mod tests {
         assert_eq!(step.interruptible_call("waiting"), None, "it waits for a person");
     }
 
-    /// A denied or timed-out call is answered at once, without running, with who decided (issue
-    /// 419), worded and labelled as handed in; an approved one may run.
+    /// A denied, timed-out or unapprovable call is answered at once, without running, with who
+    /// decided (issue 419), worded and labelled as handed in; an approved one may run.
     #[test]
     fn a_decision_answers_a_call_or_lets_it_run() {
         let suggesting = |name: &str| Approval {
@@ -516,7 +523,12 @@ mod tests {
         };
         let pending =
             |name: &str| ToolCallState::pending(make_named_call(name), suggesting(name), None);
-        let mut step = step_of(vec![pending("denied"), pending("late"), pending("approved")]);
+        let mut step = step_of(vec![
+            pending("denied"),
+            pending("late"),
+            pending("approved"),
+            pending("unapprovable"),
+        ]);
         let id = |step: &ToolStep, name: &str| named(step, name).approval_id().expect("waits");
         let bob = decision_of(ActorId::User(UserId::new()), "bob");
         let unrun = unrun();
@@ -526,6 +538,9 @@ mod tests {
         assert!(decided.is_some_and(ToolCallState::is_finished), "answered at once");
         let late = id(&step, "late");
         step.decide(late, ApprovalStatus::Timeout, Vec::new(), &unrun).expect("it waited");
+        let unapprovable = id(&step, "unapprovable");
+        let decided = step.decide(unapprovable, ApprovalStatus::Unapprovable, Vec::new(), &unrun);
+        assert!(decided.is_some_and(ToolCallState::is_finished), "answered at once, too");
         assert!(
             step.decide(InquiryId::new(), ApprovalStatus::Denied, Vec::new(), &unrun).is_none(),
             "no such call"
@@ -545,6 +560,12 @@ mod tests {
         assert_eq!(denied.classification, Classification::CHANNEL_DEFAULT, "labelled as handed in");
         let late = result("late");
         assert_eq!((late.status, late.content.as_str()), (ToolResultStatus::TimedOut, "TimedOut"));
+        let unapprovable = result("unapprovable");
+        assert_eq!(
+            (unapprovable.status, unapprovable.content.as_str(), unapprovable.decisions.len()),
+            (ToolResultStatus::Denied, "Unapprovable", 0),
+            "denied by nobody"
+        );
     }
 
     #[test]

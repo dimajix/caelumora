@@ -1848,6 +1848,13 @@ async fn ask_helper(world: &World, main: &ChannelLoop, user: UserId) -> Outcome 
                     (asked.approved, asked.decided_by) = (Some(false), decided.decisions);
                     break;
                 }
+                // Every approval asked here has someone who may decide it: nothing undecided is
+                // taken for one nobody could.
+                ActorEvent::InquiryDecided { status: ApprovalStatus::Unapprovable, .. }
+                    if from_approver =>
+                {
+                    panic!("nobody may approve: {:?}", envelope.context)
+                }
                 _ => {}
             }
         }
@@ -2545,9 +2552,9 @@ async fn a_tool_call_is_approved_by_who_is_responsible_for_the_agent() {
                         } if decided.id == approval.id => break decided.decisions,
                         ActorEvent::InquiryDecided {
                             verdict: decided,
-                            status: ApprovalStatus::Denied,
+                            status: ApprovalStatus::Denied | ApprovalStatus::Unapprovable,
                         } if decided.id == approval.id => {
-                            panic!("bob's answer counted")
+                            panic!("bob's answer counted, or nobody's could")
                         }
                         _ => {}
                     }
