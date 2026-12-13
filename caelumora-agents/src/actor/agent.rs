@@ -1,6 +1,6 @@
 //! The actor of an agent run here (issue 667): its machine (`AgentMachine`), driven by the shell
 //! (`shell::run`), and the steps it runs for it (`Effects`) - preparing a turn, a model call
-//! (`ModelCall`), an activity, a tool's call, a command.
+//! (`ModelCall`), an activity, a tool's call, making a person's call.
 
 use super::agent_control::{AgentControl, Published, Signal};
 use super::body::AgentBody;
@@ -9,7 +9,6 @@ use super::machine::{AgentMachine, Step, StepEnd};
 use super::model_call::ModelCall;
 use super::shell::{self, Aborted, Effects};
 use crate::activity::{self, ActivityFailed, ActivityProvider};
-use crate::command::AgentCommand;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
 use crate::tool::Interruption;
@@ -18,7 +17,6 @@ use crate::turn::{Turn, TurnSnapshot};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Turns};
-use caelumora_api::command::CommandProvider;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider};
 use caelumora_api::runtime::ActorRuntime;
@@ -29,7 +27,7 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::operation::{told_apart, Invoker, OperationDescription};
+use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::question::GivenAnswers;
 use caelumora_domain::tool::{ToolCall, ToolSet};
 use caelumora_domain::type_map::TypeKey;
@@ -65,8 +63,7 @@ pub(crate) struct AgentActor {
 }
 
 impl AgentActor {
-    /// The facets it asks its components for (issue 337) - its commands
-    /// through its body.
+    /// The facets it asks its components for (issue 337).
     pub(crate) const COMPONENT_FACETS: &[TypeKey] = &[
         TypeKey::of::<dyn ContextProvider>(),
         TypeKey::of::<dyn LanguageModelClient>(),
@@ -75,7 +72,6 @@ impl AgentActor {
         TypeKey::of::<dyn PerceiveInProcessor>(),
         TypeKey::of::<dyn EmitOutProcessor>(),
         TypeKey::of::<dyn ToolProvider>(),
-        TypeKey::of::<dyn CommandProvider<dyn AgentCommand>>(),
     ];
 
     /// The actor of the agent of `actor_runtime` (issue 516), built from its personality, in
@@ -105,6 +101,15 @@ impl AgentActor {
         let activities = components.get_all::<dyn ActivityProvider>()?;
         let emit_out_processors = components.get_all::<dyn EmitOutProcessor>()?;
         let tool_executor = Arc::new(ToolExecutor::new(components.get_all::<dyn ToolProvider>()?)?);
+        // An operation a person's line cannot name, warned of once (issue 645): its tools as they
+        // are now - one discovered later is left out unlogged.
+        for left_out in tool_executor.for_persons().left_out {
+            warn!(
+                "Agent {} in channel {}: a person's line cannot name its operation '{}', which it \
+                 cannot tell from '{}'; it is left out of what persons may invoke",
+                agent_id, channel_id, left_out.name, left_out.hidden_by
+            );
+        }
         let model_call = ModelCall::new(
             model_client,
             emit_out_processors,
@@ -120,10 +125,9 @@ impl AgentActor {
 
     /// Runs `step`, with what it reads copied into it (`Step`), and returns how it ended (issue
     /// 667): what takes long or reaches out - the tools a turn is offered and its context, a model
-    /// call, an activity, a tool's call, a command. It changes nothing of the agent's state: what
-    /// it brings, the machine takes over (`AgentMachine::step_ended`). `aborted` tells it how it is
-    /// broken off, if the machine asks (`Moved::abort`); preparing a turn and carrying out a
-    /// command are not.
+    /// call, an activity, a tool's call, making a person's call. It changes nothing of the agent's
+    /// state: what it brings, the machine takes over (`AgentMachine::step_ended`). `aborted` tells
+    /// it how it is broken off, if the machine asks (`Moved::abort`); preparing a turn is not.
     async fn run_step(&self, step: Step, aborted: Aborted, output: &dyn EventSender) -> StepEnd {
         let aborted = aborted.broken_off();
         let ran = match step {
@@ -133,9 +137,6 @@ impl AgentActor {
             }
             Step::CarryOut { activity, thread, mut state } => {
                 self.carry_out(&mut state, thread, activity, aborted).await
-            }
-            Step::Command { request, mut state } => {
-                Ok(StepEnd::CommandDone(self.body.execute_command(&mut state, &request).await))
             }
             Step::RunCall { call, answers, turn, state } => {
                 self.run_call(&call, answers.as_ref(), turn, state, aborted).await
@@ -300,13 +301,9 @@ impl Actor for AgentActor {
         self.body.components()
     }
 
-    /// Its commands, and the operations of its tools a person may invoke (issue 645) - but one a
-    /// line could not tell from one of its commands.
+    /// The operations of its tools a person may invoke (issue 645), as a line can tell them apart.
     fn commands(&self) -> Vec<OperationDescription> {
-        let mut commands = self.body.commands();
-        let operations = told_apart(&commands, self.tool_executor.for_persons(), |o| o).kept;
-        commands.extend(operations);
-        commands
+        self.tool_executor.for_persons().kept
     }
 
     async fn heard(&self) -> Option<Heard> {

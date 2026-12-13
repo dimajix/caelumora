@@ -8,20 +8,19 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{agent_runtime, calling, register_scripted, work_for};
+use caelumora_agents::tool::{
+    FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+};
 use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandError;
-use caelumora_api::command::{CommandProvider, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::Branch;
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::channel::ChannelId;
-use caelumora_domain::command::CommandOutput;
 use caelumora_domain::command::CommandVisibility;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
@@ -34,12 +33,13 @@ use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::{Invoker, OperationDescription, Parameter, Parameters};
 use caelumora_domain::removal::Removal;
+use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::channel::testing::as_command_error;
 use caelumora_kernel::session::{ChannelSpec, SessionLoop};
 use caelumora_kernel::testing::{
-    approval_put, call_answered, participant_runtime_in, permissions, quiet, shown, Script,
+    approval_put, call_answered, participant_runtime_in, permissions, quiet, Script,
     ScriptedAgents, World,
 };
 use caelumora_kernel::view::Viewer;
@@ -673,9 +673,9 @@ async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_alone() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// A command of the agent's that notes what it is given in its turn - and with `fail`, notes and
-/// then fails, so that nothing of it may stay: what a turn stages of the notes, through the API a
-/// component stages by.
+/// An operation of the agent's that notes what it is given in its turn - and with `fail`, reserves
+/// a number and then fails, so that nothing of it may stay: what a turn stages of the notes,
+/// through the API a component stages by.
 #[derive(Debug)]
 struct Noting(OperationDescription);
 
@@ -686,25 +686,21 @@ impl Operation for Noting {
 }
 
 #[async_trait::async_trait]
-impl AgentCommand for Noting {
+impl Tool for Noting {
     async fn execute(
         &self,
-        args: &Value,
+        invocation: &Invocation<'_>,
         turn: &Turn<'_>,
-        _branch: &Branch<'_>,
-    ) -> CommandResult<AgentCommandOutput> {
-        let failed = |reason: String| CommandError::Failed { command: "jot".to_string(), reason };
+    ) -> ToolResult<ToolOutput> {
+        let failed = |reason: String| ToolError::ExecutionFailed(reason);
         let writer =
             turn.writer::<dyn NotesWriter>().await.ok_or_else(|| failed("no notes".into()))?;
         let id = writer.reserve_id(NoteKind::Public).await.map_err(|e| failed(e.to_string()))?;
         let classification = turn.situation().label();
-        let text = args["text"].as_str().unwrap_or_default();
+        let text = invocation.arguments["text"].as_str().unwrap_or_default();
         let change = Change::Add { id, text: format!("jotted {text}"), classification };
-        let mut jotted = AgentCommandOutput::from(CommandOutput::private("Jotted."));
-        jotted
-            .changes
-            .stage(&NoteChange { kind: NoteKind::Public, change })
-            .map_err(|e| failed(e.to_string()))?;
+        let jotted = ToolOutput::from(Value::String("Jotted.".to_string()))
+            .stage(&NoteChange { kind: NoteKind::Public, change })?;
         if text == "fail" {
             return Err(failed("it was told to".to_string()));
         }
@@ -713,23 +709,23 @@ impl AgentCommand for Noting {
 }
 
 /// What a turn staged of the notes is committed only when the turn completes: of an agent's
-/// command carried out, what it noted stands; of one that failed, which brings nothing to take
+/// operation carried out, what it noted stands; of one that failed, which brings nothing to take
 /// over (issue 667), nothing, and the number it reserved is not given again.
 #[tokio::test]
 async fn what_a_turn_given_up_noted_is_not_committed() {
     let world = World::with(&[&NotesPlugin], &[&AgentsLibrary, &NotesLibrary], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
         registry.register(
-            ComponentKind::new("test_noting").provides::<dyn CommandProvider<dyn AgentCommand>>(),
+            ComponentKind::new("test_noting").provides::<dyn ToolProvider>(),
             |_descriptor, _context| {
                 let jot = Noting(OperationDescription {
                     summary: Some("Jots.".to_string()),
                     parameters: Parameters::new([Parameter::optional("text")]),
                     ..OperationDescription::new(OperationName::fixed("jot"))
                 });
-                let commands: Vec<Arc<dyn AgentCommand>> = vec![Arc::new(jot)];
+                let tools = FixedTools::new("Jots.".to_string(), vec![Arc::new(jot)]);
                 let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(commands));
+                facets.insert::<dyn ToolProvider>(Arc::new(tools));
                 Ok(facets)
             },
         )?;
@@ -748,15 +744,23 @@ async fn what_a_turn_given_up_noted_is_not_committed() {
     };
 
     alice.execute_command(None, "jot @helper this").await.expect("sent to the agent");
-    shown(&mut hers, "CommandExecuted").await;
-    assert_eq!(texts().await, [(1, "jotted this".to_string())], "committed with its turn");
+    call_answered(&mut hers).await;
+    let committed = |expected: Vec<(u32, String)>| async move {
+        time::timeout(Duration::from_secs(5), async {
+            while texts().await != expected {
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+    };
+    committed(vec![(1, "jotted this".to_string())]).await.expect("committed with its turn");
     alice.execute_command(None, "jot @helper fail").await.expect("sent to the agent");
-    shown(&mut hers, "CommandFailed").await;
-    assert_eq!(texts().await, [(1, "jotted this".to_string())], "nothing of the failed one");
+    let failed = call_answered(&mut hers).await;
+    assert_eq!(failed.status, ToolResultStatus::Failed, "{failed:?}");
     alice.execute_command(None, "jot @helper again").await.expect("sent to the agent");
-    shown(&mut hers, "CommandExecuted").await;
-    let after = texts().await;
-    assert_eq!(after[1], (3, "jotted again".to_string()), "2 was reserved by the failed one");
+    call_answered(&mut hers).await;
+    let after = vec![(1, "jotted this".to_string()), (3, "jotted again".to_string())];
+    committed(after).await.expect("nothing of the failed one; 2 was reserved by it");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

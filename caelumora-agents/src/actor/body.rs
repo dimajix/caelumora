@@ -3,13 +3,12 @@
 //! `ExternalAgentActor`, whose mind runs elsewhere. Who the agent is in the channel and the runtime
 //! it asks the kernel through - which builds in whose name it acts (issue 516) -, what it holds of
 //! the channel (its `AgentChannelState`) and the way to the turn under way in a thread, the work,
-//! context and telling it acts with, how it takes in what it hears there (its `Intake`), the
-//! commands it carries out itself (`commands`). Where each stands its machine derives, an agent
+//! context and telling it acts with, how it takes in what it hears there (its `Intake`). Where
+//! each stands its machine derives, an agent
 //! run here's (`AgentMachine`) and an external agent's (`ExternalMachine`, issue 667). What the two
 //! minds do with it is their actors'.
 
 use super::intake::{HandOver, Intake};
-use crate::command::AgentCommand;
 use crate::message::PerceiveInProcessor;
 use crate::prompt::ContextProvider;
 use crate::situation::Situation;
@@ -17,8 +16,6 @@ use crate::telling::Telling;
 use crate::turn::TurnUnderWay;
 use anyhow::{anyhow, Context, Result};
 use caelumora_api::actor::Answering;
-use caelumora_api::command::CommandProvider;
-use caelumora_api::command::CommandSet;
 use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::ModelProfileProvider;
@@ -41,7 +38,7 @@ use tokio::sync::Mutex;
 use tracing::{info, warn};
 
 /// The body of one agent in one channel (issue 355): its runtime, its state in the channel, its
-/// intake, the component that frames what it is given, and its commands.
+/// intake, and the component that frames what it is given.
 #[derive(Debug)]
 pub(super) struct AgentBody {
     /// What it asks the kernel through (issue 516): who the agent and its personality are as they
@@ -53,10 +50,6 @@ pub(super) struct AgentBody {
     pub(super) intake: Intake,
     /// What frames what its mind is given (issues 98, 204, 214): exactly one.
     context_provider: ComponentImpl<dyn ContextProvider>,
-    /// The commands it carries out itself (issue 269), from its
-    /// personality's components; who may see and ask for them is the
-    /// channel's to decide (issue 516).
-    pub(super) commands: CommandSet<dyn AgentCommand>,
     /// How its model is given its context, kept with every turn of it - its
     /// model's, or its remote agent's (`ModelProfileProvider`).
     pub(super) profile: ModelProfile,
@@ -76,8 +69,7 @@ impl AgentBody {
     /// nothing over (`handing_over`).
     ///
     /// # Errors
-    /// If its components cannot be built, two of them provide the same command, or its state
-    /// cannot be loaded.
+    /// If its components cannot be built, or its state cannot be loaded.
     pub(super) async fn build(
         facets: &[TypeKey],
         defaults: &ComponentConfig,
@@ -92,15 +84,12 @@ impl AgentBody {
         let perceive_in_processors = components.get_all::<dyn PerceiveInProcessor>()?;
         let context_provider = components.one::<dyn ContextProvider>().await?;
         let profile = components.one::<dyn ModelProfileProvider>().await?.profile();
-        let commands =
-            CommandSet::new(components.get_all::<dyn CommandProvider<dyn AgentCommand>>()?)?;
         let mut state = runtime.load_channel_state().await?;
         resume(&mut state);
         let body = Self {
             intake: Intake::new(Arc::clone(&runtime), perceive_in_processors),
             runtime,
             context_provider,
-            commands,
             profile,
             built_from: components.components(),
             state: Mutex::new(state),
@@ -427,39 +416,8 @@ impl Told {
 #[cfg(test)]
 mod testing {
     use super::*;
-    use crate::command::AgentCommandOutput;
     use crate::prompt::external_context::ExternalContextProvider;
     use crate::testing::detached_actor_runtime;
-    use crate::turn::Turn;
-    use caelumora_api::command::CommandResult;
-    use caelumora_api::operation::Operation;
-    use caelumora_domain::agent::Branch;
-    use caelumora_domain::command::CommandOutput;
-    use caelumora_domain::operation::OperationDescription;
-    use caelumora_domain::value::operation_name::OperationName;
-    use serde_json::Value;
-
-    /// A command that notes nothing, carried out as `/note` (issue 269).
-    #[derive(Debug)]
-    struct Noting(OperationDescription);
-
-    impl Operation for Noting {
-        fn description(&self) -> &OperationDescription {
-            &self.0
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl AgentCommand for Noting {
-        async fn execute(
-            &self,
-            _: &Value,
-            _: &Turn<'_>,
-            _: &Branch<'_>,
-        ) -> CommandResult<AgentCommandOutput> {
-            Ok(CommandOutput::private("Noted.").into())
-        }
-    }
 
     /// What the tests make of an agent's body past its own API.
     impl AgentBody {
@@ -475,26 +433,10 @@ mod testing {
                     fail_policy: Default::default(),
                     facet: Arc::new(ExternalContextProvider { prompt_providers: Vec::new() }),
                 },
-                commands: CommandSet::empty(),
                 profile: ModelProfile::default(),
                 built_from: ComponentConfig::default(),
                 state: Mutex::new(AgentChannelState::default()),
             }
-        }
-
-        /// This body, carrying out `commands` (issue 269).
-        pub(in crate::actor) fn commanding(self, commands: Vec<Arc<dyn AgentCommand>>) -> Self {
-            let commands = CommandSet::of("the test", commands).expect("no two collide");
-            Self { commands, ..self }
-        }
-
-        /// This body, carrying out `/note`, which notes nothing (issue 269).
-        pub(in crate::actor) fn noting(self) -> Self {
-            let description = OperationDescription {
-                summary: Some("Notes.".to_string()),
-                ..OperationDescription::new(OperationName::fixed("note"))
-            };
-            self.commanding(vec![Arc::new(Noting(description))])
         }
 
         /// This body, its agent taking part in `thread` as well as in its line (issue 602), with a

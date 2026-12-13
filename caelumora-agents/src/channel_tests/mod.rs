@@ -9,7 +9,6 @@ mod persons_calls;
 mod questions;
 
 use crate::activity::ActivityProvider;
-use crate::command::{AgentCommand, AgentCommandOutput};
 use crate::library::AgentsLibrary;
 use crate::message::testing::RenamingCalls;
 use crate::message::{EmitOutProcessor, MessageProcessor, PerceiveInProcessor, ProcessingError};
@@ -19,8 +18,6 @@ use crate::testing::Scripted;
 use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
 use anyhow::Result;
-use caelumora_api::command::CommandError;
-use caelumora_api::command::{CommandProvider, CommandResult};
 use caelumora_api::component::ComponentFacets;
 use caelumora_api::component::ComponentKind;
 use caelumora_api::component::Params;
@@ -32,7 +29,6 @@ use caelumora_domain::actor::{EventContext, RetryTarget};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{AgentId, Branch, HearsDuringTurn, Personality};
 use caelumora_domain::channel::{Channel, Participant};
-use caelumora_domain::command::CommandOutput;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
@@ -730,35 +726,6 @@ impl Tool for Marking {
     }
 }
 
-/// The command `/mark [text]` an external agent carries out itself (issue 269), also by its short
-/// form `/mk`: it answers the issuer alone - with `fail`, it fails.
-#[derive(Debug)]
-struct MarkingCommand(OperationDescription);
-
-impl Operation for MarkingCommand {
-    fn description(&self) -> &OperationDescription {
-        &self.0
-    }
-}
-
-#[async_trait::async_trait]
-impl AgentCommand for MarkingCommand {
-    async fn execute(
-        &self,
-        args: &Value,
-        _turn: &Turn<'_>,
-        _branch: &Branch<'_>,
-    ) -> CommandResult<AgentCommandOutput> {
-        if args["text"] == "fail" {
-            return Err(CommandError::Failed {
-                command: "mark".to_string(),
-                reason: "it was told to".to_string(),
-            });
-        }
-        Ok(CommandOutput::private("Marked.").into())
-    }
-}
-
 fn register_marking_command(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
     registry.register(
         ComponentKind::new("test_marking").provides::<dyn ToolProvider>(),
@@ -767,18 +734,6 @@ fn register_marking_command(registry: &mut ComponentRegistry) -> Result<(), Regi
             let marking: Vec<Arc<dyn Tool>> = vec![Arc::new(Marking::new())];
             let tools = FixedTools::new("Marking.".to_string(), marking);
             facets.insert::<dyn ToolProvider>(Arc::new(tools));
-            Ok(facets)
-        },
-    )?;
-    registry.register(
-        ComponentKind::new("test_marking_command")
-            .provides::<dyn CommandProvider<dyn AgentCommand>>(),
-        |_descriptor, _context| {
-            let mut facets = ComponentFacets::empty();
-            let description =
-                OperationDescription { invokers: Invokers::Anyone, ..Marking::new().0 };
-            let marking: Vec<Arc<dyn AgentCommand>> = vec![Arc::new(MarkingCommand(description))];
-            facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(marking));
             Ok(facets)
         },
     )
@@ -885,28 +840,6 @@ fn register_activities(registry: &mut ComponentRegistry) -> Result<(), Registere
         },
     )?;
     Ok(())
-}
-
-/// What reaches `watch` of a command an external agent carried out (issues 269, 299): that it
-/// began, if it was told so, the states the agent told of after it was told so - after what began,
-/// where it stands then (issue 667) -, and the answer.
-async fn command_events(watch: &mut ChannelWatch) -> (Option<Envelope>, Vec<ActorState>, Envelope) {
-    time::timeout(Duration::from_secs(5), async {
-        let (mut started, mut states) = (None, Vec::new());
-        loop {
-            let envelope = watch.recv().await.expect("the channel is running");
-            match envelope.event {
-                ActorEvent::CommandStarted { .. } => started = Some(envelope),
-                ActorEvent::StateChanged(state) if started.is_some() => states.push(state),
-                ActorEvent::CommandExecuted { .. } | ActorEvent::CommandFailed { .. } => {
-                    break (started, states, envelope)
-                }
-                _ => {}
-            }
-        }
-    })
-    .await
-    .expect("the command is answered")
 }
 
 /// What reaches `watch` of a person's call an agent carried out (issue 645), in its turn of its

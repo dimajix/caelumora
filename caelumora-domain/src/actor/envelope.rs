@@ -460,7 +460,6 @@ impl Envelope {
             | ActorEvent::WakeupRequested
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::NudgeRequested { .. }
-            | ActorEvent::CommandStarted { .. }
             | ActorEvent::ActivityStarted { .. } => return None,
         })
     }
@@ -553,7 +552,6 @@ impl Envelope {
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::ActivityStarted { .. } => Recipients::participants(false),
-            ActorEvent::CommandStarted { to, .. } => Recipients::persons_among([*to]),
             ActorEvent::InquiryAnswered { answer, .. } if sender.as_user_id().is_some() => {
                 let asker = answer.asker().map(ActorId::Agent);
                 Recipients::only(asker.into_iter().collect())
@@ -654,12 +652,6 @@ impl Envelope {
                     ctx.sender_name,
                     command,
                     to.map_or("everybody".to_string(), |to| to.to_string())
-                )
-            }
-            ActorEvent::CommandStarted { command, to, .. } => {
-                format!(
-                    "CommandStarted(sender_id={}, sender_name={}, command={}, to={})",
-                    ctx.sender_id, ctx.sender_name, command, to
                 )
             }
             ActorEvent::ActivityStarted { activity, .. } => {
@@ -1471,18 +1463,6 @@ mod tests {
         assert_eq!(
             present.reached(
                 agent,
-                ActorEvent::CommandStarted {
-                    command: "compact".to_string(),
-                    args: String::new(),
-                    to: issuer,
-                    turn_id: TurnId::new()
-                }
-            ),
-            HashSet::from([issuer])
-        );
-        assert_eq!(
-            present.reached(
-                agent,
                 ActorEvent::CommandFailed {
                     command: "compact".to_string(),
                     reason: "no".to_string(),
@@ -1683,15 +1663,6 @@ mod tests {
             (ActorEvent::IntermediatePartialGenerated(message), true),
             (ActorEvent::StateChanged(ActorState::Idle), true),
             (ActorEvent::ResponseStarted { turn_id }, true),
-            (
-                ActorEvent::CommandStarted {
-                    command: "mark".to_string(),
-                    args: String::new(),
-                    to: ActorId::None,
-                    turn_id,
-                },
-                true,
-            ),
             (ActorEvent::ActivityStarted { turn_id, activity: "compacting".to_string() }, true),
             (
                 ActorEvent::PlanStepFinished {

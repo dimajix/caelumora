@@ -1,8 +1,7 @@
 //! User commands (issue 28): components contribute the commands run on the channel
 //! (`ChannelCommand`, issue 583), and a session's `CommandExecutor` finds and runs them on behalf
-//! of a user. Components of a personality contribute the commands an agent carries out itself
-//! (`caelumora_agents::command::AgentCommand`, issue 269), which its actor finds in a `CommandSet`
-//! once the channel admitted the request, and the agent runs in a turn of its own.
+//! of a user. What a person asks of an agent is an operation of its tools, which the agent makes a
+//! call of in a turn of its own once the channel admitted the request (issues 269, 645).
 //!
 //! Commands are for people - agents act through tools. They are issued
 //! through `UserActor::execute_command`, on behalf of the user the actor

@@ -29,6 +29,8 @@ pub(super) struct ShownCall {
     sender: String,
     /// The voice its caller is drawn in.
     voice: Voice,
+    /// The person on whose word it is called, by name (issue 645).
+    on_word_of: Option<String>,
     call: ToolCall,
     /// How it ended, once it did.
     result: Option<ToolCallResult>,
@@ -53,6 +55,7 @@ impl ShownCall {
             elsewhere,
             sender,
             voice,
+            on_word_of: None,
             call,
             result: None,
             unfolded: false,
@@ -60,6 +63,13 @@ impl ShownCall {
         };
         shown.lines = shown.drawn();
         shown
+    }
+
+    /// It, called on the word of the person `on_word_of` names (issue 645), if any.
+    pub(super) fn on_word_of(mut self, on_word_of: Option<String>) -> Self {
+        self.on_word_of = on_word_of;
+        self.lines = self.drawn();
+        self
     }
 
     /// Whether `result`, of the channel `channel_id`, is how this call ended: the call waits for
@@ -132,6 +142,9 @@ impl ShownCall {
             Span::styled(" → ", Look::Secondary),
             Span::styled(self.call.function_name.clone(), Look::Tool),
         ];
+        if let Some(person) = &self.on_word_of {
+            spans.push(Span::styled(format!(" on {person}'s word"), Look::Secondary));
+        }
         match Called::of(&self.call).on_one_line() {
             Called::Described(description) => spans.push(Span::raw(format!(" {description}"))),
             Called::Bare => {}

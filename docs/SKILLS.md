@@ -5,8 +5,8 @@ A skill is a named, self-contained piece of procedural knowledge - "how we write
 when a task calls for it. This document describes what a skill is and is not, where it lives, who
 may use and write one, and how it reaches the model. Skills are a plugin and a library, the crate
 `caelumora-skills` (issues 323, 516, see [PLUGINS.md](PLUGINS.md)): the kernel knows nothing of
-them. How a command of an agent is carried out is in
-[COMMANDS.md](COMMANDS.md#commands-of-an-agent); how far information may travel in
+them. How a person's call of an agent's operation is carried out is in
+[COMMANDS.md](COMMANDS.md#operations-of-an-agent); how far information may travel in
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md).
 
 ## What a skill is

@@ -16,7 +16,6 @@ pub mod activity;
 pub(crate) mod actor;
 #[cfg(test)]
 mod channel_tests;
-pub mod command;
 pub mod components;
 pub mod error;
 pub mod external;

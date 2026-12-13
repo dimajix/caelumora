@@ -25,7 +25,7 @@ use crate::store::Journaled;
 use crate::tool::ToolSet;
 use crate::transcript::{as_they_stand, parts_as_given, GivenSource, Transcript, TranscriptEntry};
 use crate::turn::GivenUpReason;
-use crate::turn::{CommandRequest, TurnState};
+use crate::turn::TurnState;
 use crate::work::{TurnId, Work};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -802,23 +802,6 @@ impl AgentChannelState {
         let turn_id = self.begin_turn(thread, work);
         if let Some(turn) = self.turn_mut(thread) {
             turn.kind = TurnKind::Answer { course: Course::call(), ending: None };
-        }
-        turn_id
-    }
-
-    /// Begins a turn that carries out `request` (issue 269): as `begin_turn`
-    /// does, offering no tools - a command turn offers its model nothing -
-    /// and the command kept with the turn, so that one resumed after a
-    /// restart knows what to do.
-    pub fn begin_command_turn(
-        &mut self,
-        thread: ThreadId,
-        work: Work,
-        request: CommandRequest,
-    ) -> TurnId {
-        let turn_id = self.begin_turn(thread, work);
-        if let Some(turn) = self.turn_mut(thread) {
-            turn.kind = TurnKind::Command { command: request };
         }
         turn_id
     }
@@ -2242,35 +2225,6 @@ mod tests {
                 .is_some(),
             "every part is placed on the new branch"
         );
-    }
-
-    #[test]
-    fn a_command_turn_offers_no_tools_and_ends_finished() {
-        let mut state = a_state_that_heard("hello", Classification::CHANNEL_DEFAULT);
-        let issuer = ActorId::User(UserId::new());
-        let request =
-            CommandRequest { command: "compact".to_string(), args: "hard".to_string(), issuer };
-        let turn_id = state.begin_command_turn(
-            ThreadId::default(),
-            Work::new(
-                EventContext::default(),
-                None,
-                Classification::CHANNEL_DEFAULT,
-                Default::default(),
-            ),
-            request.clone(),
-        );
-        let turn = state.turn(ThreadId::default()).expect("a turn was begun");
-        assert_eq!(turn.command(), Some(&request), "kept with the turn, for one resumed");
-        assert!(turn.work.context.frame.tools.is_none(), "a command turn offers its model nothing");
-
-        *turn_slot(&mut state) = None;
-        state.finish_turn(ThreadId::default(), turn_id);
-        assert!(matches!(
-            state.transcript.last(ThreadId::default()).map(|n| &n.entry),
-            Some(TranscriptEntry::TurnFinished { turn_id: t, .. }) if *t == turn_id
-        ));
-        assert_eq!(state.transcript.messages(ThreadId::default()).len(), 1, "nothing said");
     }
 
     #[test]

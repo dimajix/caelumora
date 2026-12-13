@@ -16,7 +16,7 @@ use caelumora_api::runtime::CallPermit;
 use caelumora_domain::approval::{Approval, ApprovalDecision, ToolMatcher};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentRef;
-use caelumora_domain::operation::{Invoker, OperationDescription};
+use caelumora_domain::operation::{Invoker, OperationDescription, ToldApart};
 use caelumora_domain::question::{GivenAnswers, Questions};
 use caelumora_domain::tool::{
     ToolCall, ToolCallResult, ToolCallState, ToolContent, ToolResultStatus, ToolSet,
@@ -133,8 +133,9 @@ impl ToolExecutor {
     }
 
     /// The operations of the agent's tools a person may invoke now (`ToolProviders::for_persons`,
-    /// issue 645): the agent's commands, as a person's line names them.
-    pub(crate) fn for_persons(&self) -> Vec<OperationDescription> {
+    /// issue 645): the agent's commands, as a person's line names them, and those left out of them
+    /// as a line could not tell them from another.
+    pub(crate) fn for_persons(&self) -> ToldApart<OperationDescription> {
         self.providers.for_persons()
     }
 

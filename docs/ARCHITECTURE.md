@@ -52,11 +52,11 @@ drawn in [CRATES.md](CRATES.md):
     implements its traits, and a library links it and the domain, never the kernel.
 *   **`caelumora-agents`** - what an agent does in a channel (issue 370): both kinds of agent - a
     model run here, or an agent that runs elsewhere -, the agent's cognitive cycle and its turn, and
-    the facets its components serve (tools, prompt parts, message stages, its commands, what it does
-    of its own accord) with their built-in kinds. It joins the kernel as a library of
-    the agent side (see [Principles](#principles)), `AgentsLibrary`, an essential one: without it,
-    the program is a chat between users. What the program tells its agents of itself is a library
-    of its own, `ProgramLibrary`, which the program builds with the file it logs to.
+    the facets its components serve (tools - those a person invokes too -, prompt parts, message
+    stages, what it does of its own accord) with their built-in kinds. It joins the kernel as a
+    library of the agent side (see [Principles](#principles)), `AgentsLibrary`, an essential one:
+    without it, the program is a chat between users. What the program tells its agents of itself is
+    a library of its own, `ProgramLibrary`, which the program builds with the file it logs to.
 *   **`caelumora-rest-api`** - the wire of the REST API: the requests and responses, as `serde`
     reads and writes them, made from the domain's entities and snapshots. It depends on the domain
     alone, so that a client reads the API without the server (issue 323).
@@ -726,7 +726,7 @@ authority - are entries of [PATTERNS.md](PATTERNS.md); the ones below need the o
     components.
 *   [TOOLS.md](TOOLS.md) - tools and how their calls run.
 *   [APPROVALS.md](APPROVALS.md) - approvals of tool calls, and questions a tool asks a person.
-*   [COMMANDS.md](COMMANDS.md) - user commands and the commands an agent carries out.
+*   [COMMANDS.md](COMMANDS.md) - user commands and the operations of an agent a person invokes.
 *   [AGENT-TURN.md](AGENT-TURN.md) - the agent's cognitive cycle, the turn, what an agent saw,
     prompt parts.
 *   [MEMORY.md](MEMORY.md) - notes, private notes, agent memory, reading other channels, the terms

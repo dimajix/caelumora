@@ -613,7 +613,7 @@ approves or announces, and its task sends it on through the transport, like ever
 actor takes a way around it. The queue closes when the actor's task ends, so that sending to a
 stopped channel fails instead of waiting. What a user says, nudges or issues happens in the thread
 they name, the line where they name none (issue 602): a message, a `/nudge` and the other commands,
-a command of an agent; a request to answer a message or a turn again happens in the thread it was
+an operation of an agent; a request to answer a message or a turn again happens in the thread it was
 said or runs in, which the channel knows (`ChannelLoop::said_in`, `retryable_turn`); an answer to an
 agent's questions, and to an approval, happens in the thread they were asked in, whose context they
 are of - the line shows the user both of another thread, which its calls wait for (see [Its
@@ -684,8 +684,8 @@ whether what it carries may flow in:
 | `InquiryAnswered` | sent by a user (issue 649): to questions, `AnswerChannel` of the channel - whether the sender was asked is the agent's to check -; to an approval, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`), is the approver's to tell, which holds the approval (issues 312, 567) |
 | `InquiryDecided` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
-| `PlanStepStarted`, `PlanStepFinished`, `CommandExecuted` of a turn, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent in its own name by an actor that answers in turns of its own - an agent's -, as the actor told as its task started (`Actor::turns`), not as its id says; the history records what it keeps of them (issue 284) |
-| `CommandStarted`, `CommandFailed` | sent in its own name by an actor that answers in turns of its own, in a turn or before one (issue 658) |
+| `PlanStepStarted`, `PlanStepFinished`, `ActivityStarted`, `ActivityFinished`, `TurnFinished`, `TurnGivenUp` | sent in its own name by an actor that answers in turns of its own - an agent's -, as the actor told as its task started (`Actor::turns`), not as its id says; the history records what it keeps of them (issue 284) |
+| `CommandExecuted` of a turn, `CommandFailed` | sent by nobody: what an agent once told of a command it carried out, a record read back from the history (issue 645) |
 
 A message is admitted as it arrives, so one said after the channel was lowered below its turn is
 rejected. What is rejected is written nowhere and delivered to nobody. The channel tells its sender
@@ -701,8 +701,8 @@ Waking the channel for a message is the actor's job, too: it sends a `WakeupRequ
 every message. Neither a frontend nor the channel decides that by itself.
 
 User commands (`/help`, `/agent wakeup`, `/participant nudge`) are run by the user's actor in the
-same way; a command an agent carries out itself is sent to that agent, which carries it out in a
-turn of its own. See [COMMANDS.md](COMMANDS.md).
+same way; an operation of an agent a person invokes is asked of that agent, which makes a call of
+it in a turn of its own. See [COMMANDS.md](COMMANDS.md#operations-of-an-agent).
 
 A person can make a call themselves, as an agent calls a tool: `/workspace run` runs a command in
 the workspace and sends it as theirs (`UserActor::send_call`, issue 587) - a message of the person
@@ -1322,7 +1322,7 @@ events before changes -, delegating returns only once `run` recorded the brief.
 The channel knows nothing of what delegates: it offers the building blocks - opening a thread with
 its founders, delegating into it, closing it - and sub-agents are made of them, in a crate of their
 own (`caelumora-subagents`, issue 558; see [TOOLS.md](TOOLS.md#sub-agents)): an agent made for a
-brief, the thread founded with it - at the call, or at what `/subagent` gives the agent - and owning
+brief, the thread founded with it - at the call, also of a person's `/subagent` - and owning
 it, the brief delegated to it by the agent that started it, which is given back what came of it,
 and the thread closed with it as it ends.
 
@@ -1415,8 +1415,9 @@ An **actor** is anything that sends and receives events in a channel.
     it sends as an envelope, and whom it went to answers by one - also a refusal of what it does
     not take (`EventRefused`). No actor calls into another, nor reads its state, its context or
     what it holds: what another's state decides - whether a turn can be answered again, whether an
-    agent's actor runs, which commands an agent carries out - the channel tells, which holds its
-    actors (`ChannelLoop::runs`, `context_of`, `agent_commands`), and what enters is decided at its
+    agent's actor runs, which operations of an agent a person may invoke - the channel tells, which
+    holds its actors (`ChannelLoop::runs`, `context_of`, `commands_of`), and what enters is decided
+    at its
     door. Whether an agent asked is answering
     already is the agent's own to tell; nobody guards it.
 *   **What actors send** the channel takes from one queue they share, of 100 places
@@ -1465,7 +1466,7 @@ An **actor** is anything that sends and receives events in a channel.
     tells the two apart.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
-    `AgentChannelState`, its context provider, the commands it carries out itself, and its intake
+    `AgentChannelState`, its context provider, and its intake
     (`Intake`): how it takes in what it hears, by the threads it follows (`Threads`). Each moves as
     a machine of its own on one shell (`shell::run`, issue 667) - an agent run here as an
     `AgentMachine`, an external agent as an `ExternalMachine` -, which keeps what it works on,
@@ -1612,9 +1613,9 @@ of the work (`session`, `channel`), from which the session's other channels are 
 confidentiality rules allow (see [MEMORY.md](MEMORY.md#reading-other-channels)); what the kernel
 decides of the work; the extensions bound to it; and what a turn staged for a system service,
 handed to the writer that commits it (`commit_staged`, issue 518). No controller, no registry and no
-store leaves either. A command of an agent that a line could not tell from a command of its
-session is left out wherever the agent's commands are offered, and the kernel warns of it as it
-builds the actor (`told_apart`, issues 37, 645).
+store leaves either. An operation of an agent that a line could not tell from a command of its
+session is left out wherever the agent's operations are offered to persons, and the kernel warns of
+it as it builds the actor (`told_apart`, issues 37, 645).
 
 Components from other crates are handed neither the `ChannelLoop` nor the `SessionLoop`, nor their
 actor's runtime, only what their `ComponentContext` holds; see [COMPONENTS.md](COMPONENTS.md).
@@ -1653,10 +1654,10 @@ whole channel - a user's frontend -, and the *hearers*, given their threads - an
 *   how an answer comes about - its start, partial and intermediate messages, plan steps - where an
     agent stands, how a turn ended and what an agent does of its own accord go to the watchers, not
     to the hearers;
-*   approvals, questions and commands go to whom they concern: a request for a command to the agent
-    it names, that it began to the issuer, its answer to the issuer alone if private, else to every
-    watcher; an approval through the approvers - their request to every watcher, or to the one
-    person it names (issue 603); questions to the persons asked;
+*   approvals, questions and requests go to whom they concern: a request of an agent's operation to
+    the agent it names, which answers it as a call; an approval through the approvers - their
+    request to every watcher, or to the one person it names (issue 603); questions to the persons
+    asked;
 *   nothing goes back to its sender, but what the channel announces in their name;
 *   what goes to every hearer goes to those of the thread it happens in, and to every hearer if it
     happens in the whole channel (see [Its threads](#its-threads)); a watcher is given it wherever

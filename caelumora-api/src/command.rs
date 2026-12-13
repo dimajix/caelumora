@@ -2,8 +2,9 @@
 //! that contributes commands (`CommandProvider`), each an operation as a person invokes it
 //! (`crate::operation::Operation`); the set they are found in (`CommandSet`); the arguments a line
 //! gives one (`read_arguments`, issues 574, 645) and how one fails (`CommandError`). Each kind of
-//! command adds how it is carried out: a session's the kernel's `ChannelCommand`, an agent's the
-//! agents' `AgentCommand`, the terminal's its `TerminalCommand`.
+//! command adds how it is carried out: a session's the kernel's `ChannelCommand`, the terminal's
+//! its `TerminalCommand`. What a person invokes of an agent is an operation of its tools, made a
+//! call (issue 645).
 
 use crate::component::{ComponentError, ComponentImpl, ComponentResult};
 use crate::operation::{ArgumentsError, Operation};
@@ -45,9 +46,9 @@ pub type CommandResult<T> = Result<T, CommandError>;
 
 /// The arguments the rest of a line, `line`, gives `command` (issues 574, 583, 645): the object
 /// its parameters read of it (`Parameters::read_line`). Whoever runs a command - the
-/// `CommandExecutor`, an agent's actor, the terminal - reads them once the command may be run, so
-/// that no command splits its line or refuses it itself; what the arguments name is the command's
-/// to find.
+/// `CommandExecutor`, the terminal, an agent making a person's call - reads them once the command
+/// may be run, so that no command splits its line or refuses it itself; what the arguments name is
+/// the command's to find.
 ///
 /// # Errors
 /// `CommandError::InvalidArguments` if the line gives arguments to a command that takes none,
@@ -71,7 +72,7 @@ impl From<ArgumentsError> for CommandError {
 }
 
 /// The facet of a component that contributes commands of the kind `C` (issue 583): `dyn
-/// ChannelCommand` for a session's, `dyn AgentCommand` for an agent's.
+/// ChannelCommand` for a session's.
 pub trait CommandProvider<C: ?Sized>: Send + Sync + Debug {
     /// The commands it contributes.
     fn commands(&self) -> Vec<Arc<C>>;
@@ -84,12 +85,11 @@ impl<C: ?Sized + Operation> CommandProvider<C> for Vec<Arc<C>> {
     }
 }
 
-/// The commands of whoever runs them - a session's, from the global ones and the session's own; an
-/// agent's (`caelumora_agents::command`, issue 370); the terminal's, of no component -, each found
-/// by the line it begins (issue 560), no two that a line could not tell apart. Generic over the
-/// kind of command, since what a command is given to run with is its kind's; finding one and
-/// refusing two that collide are the same for every kind. Who may see and run one is asked by
-/// whoever runs it: the `CommandExecutor` for the channel's, the channel's door for an agent's
+/// The commands of whoever runs them - a session's, from the global ones and the session's own;
+/// the terminal's, of no component -, each found by the line it begins (issue 560), no two that a
+/// line could not tell apart. Generic over the kind of command, since what a command is given to
+/// run with is its kind's; finding one and refusing two that collide are the same for every kind.
+/// Who may see and run one is asked by whoever runs it: the `CommandExecutor` for the channel's
 /// (issue 516).
 #[derive(Debug)]
 pub struct CommandSet<C: ?Sized> {

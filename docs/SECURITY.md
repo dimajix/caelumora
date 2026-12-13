@@ -551,7 +551,7 @@ asks what, in whose name and by which reason is mapped, check by check, in
 3.  **The channel decides what enters it**, once, as it takes it in (see [What enters a
     channel](#what-enters-a-channel)). Actors ask nothing for what they send.
 4.  **Every act has one owner, and only the owner asks, once**: a tool call the `ToolExecutor` as it
-    admits it, a command of an agent the agent as it carries it out, a command of the session the
+    admits it - a person's call of an agent's operation too -, a command of the session the
     `CommandExecutor`, a secret the `SecretManager`, a skill the `SkillManager` and its controller,
     an answer to an approval the approver, which holds the approval: the channel lets it in
     by its form alone (rule 3), and the approver asks whether its sender may approve the calls of

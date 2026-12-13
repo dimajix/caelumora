@@ -558,37 +558,11 @@ mod tests {
                 total_steps: 1,
                 description: "first".to_string(),
             },
-            ActorEvent::CommandExecuted {
-                command: "compact".to_string(),
-                args: String::new(),
-                output: "done".to_string(),
-                to: None,
-                turn_id: Some(turn_id),
-            },
             ActorEvent::PlanStepFinished {
                 turn_id,
                 step_index: 0,
                 total_steps: 1,
                 description: "first".to_string(),
-            },
-            // A command it was asked for, begun, and failed in its turn or before one (issue 658).
-            ActorEvent::CommandStarted {
-                command: "compact".to_string(),
-                args: String::new(),
-                to: her,
-                turn_id,
-            },
-            ActorEvent::CommandFailed {
-                command: "compact".to_string(),
-                reason: "it failed".to_string(),
-                to: her,
-                turn_id: Some(turn_id),
-            },
-            ActorEvent::CommandFailed {
-                command: "compact".to_string(),
-                reason: "no such command".to_string(),
-                to: her,
-                turn_id: None,
             },
             ActorEvent::ActivityStarted { turn_id, activity: activity.clone() },
             ActorEvent::ActivityFinished { turn_id, activity, output: "done".to_string() },
@@ -627,6 +601,30 @@ mod tests {
             Ok(()),
             "a command of the session is run by a user, in no turn"
         );
+        // What an agent once told of a command it carried out is a record of old, read back from
+        // the history: nobody sends it any more (issue 645).
+        let of_old = [
+            ActorEvent::CommandExecuted {
+                command: "compact".to_string(),
+                args: String::new(),
+                output: "done".to_string(),
+                to: None,
+                turn_id: Some(turn_id),
+            },
+            ActorEvent::CommandFailed {
+                command: "compact".to_string(),
+                reason: "it failed".to_string(),
+                to: her,
+                turn_id: None,
+            },
+        ];
+        for event in of_old {
+            let kind = event.kind();
+            for sender in [agent, her] {
+                let refused = channel.try_admit(&sent(sender, event.clone())).await;
+                assert_eq!(refused, Err(Rejection::Invalid), "{kind} from {sender}");
+            }
+        }
     }
 
     /// A request to answer again names one with turns of its own (`Actor::turns`), whose turn

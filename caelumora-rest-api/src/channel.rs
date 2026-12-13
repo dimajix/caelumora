@@ -342,7 +342,7 @@ pub struct ChannelParticipantResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answering_in: Option<ThreadId>,
     /// Where the participant stands now (issue 243), an agent's: `Idle`, `Sleeping`, `Planning`,
-    /// `ExecutingTools`, `Busy`, `WaitingForUser`, `CarryingOutCommand`. Kept up by `StateChanged`
+    /// `ExecutingTools`, `Busy`, `WaitingForUser`. Kept up by `StateChanged`
     /// on the channel's stream. Absent for a user or an approver, and in a channel that does not
     /// run.
     #[serde(skip_serializing_if = "Option::is_none")]

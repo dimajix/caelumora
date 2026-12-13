@@ -1228,6 +1228,7 @@ mod tests {
         let called = Printed::ToolCall {
             channel_id,
             sender: Sender { name: "helper".to_string(), user: false },
+            on_word_of: None,
             call: Box::new(call.clone()),
         };
         window.print(&called);

@@ -1,6 +1,6 @@
 //! What an agent run here works on, and how far its step is (issue 667): nothing, a turn - being
 //! prepared, a step of it running, an activity among them, the calls of its tool step that run, or
-//! between its steps -, or a command (`Doing`); where the agent stands is derived from it and its
+//! between its steps (`Doing`); where the agent stands is derived from it and its
 //! state, never kept.
 
 use crate::telling::Telling;
@@ -23,8 +23,8 @@ struct Preparing {
     telling: Telling,
 }
 
-/// What an agent run here works on, and how far its step is (issue 667): nothing, a turn - from its
-/// beginning to its end, or until it waits for a person -, or a command. Where the agent stands is
+/// What an agent run here works on, and how far its step is (issue 667): nothing, or a turn - from
+/// its beginning to its end, or until it waits for a person. Where the agent stands is
 /// derived from it and the agent's state (`standing`), never kept.
 #[derive(Debug)]
 pub(super) enum Doing {
@@ -32,8 +32,6 @@ pub(super) enum Doing {
     Nothing,
     /// The turn under way in a thread, and how far its step is.
     Turn(TurnWorkedOn),
-    /// The command a request asks for, carried out as a step from its beginning (issue 269).
-    Command(Box<Envelope>),
 }
 
 /// The turn an agent works on: its thread, and how far its step is.
@@ -104,7 +102,7 @@ impl Doing {
     fn at(&self) -> Option<&TurnAt> {
         match self {
             Doing::Turn(turn) => Some(&turn.at),
-            Doing::Nothing | Doing::Command(_) => None,
+            Doing::Nothing => None,
         }
     }
 
@@ -112,7 +110,7 @@ impl Doing {
     fn at_mut(&mut self) -> Option<&mut TurnAt> {
         match self {
             Doing::Turn(turn) => Some(&mut turn.at),
-            Doing::Nothing | Doing::Command(_) => None,
+            Doing::Nothing => None,
         }
     }
 
@@ -120,16 +118,15 @@ impl Doing {
     pub(super) fn thread(&self) -> Option<ThreadId> {
         match self {
             Doing::Turn(turn) => Some(turn.thread),
-            Doing::Nothing | Doing::Command(_) => None,
+            Doing::Nothing => None,
         }
     }
 
-    /// Whether a step of what it works on runs - preparing a turn included, calls of its tool step,
-    /// a command always.
+    /// Whether a step of what it works on runs - preparing a turn included, calls of its tool
+    /// step.
     pub(super) fn stepping(&self) -> bool {
         match self {
             Doing::Turn(turn) => !matches!(turn.at, TurnAt::Between),
-            Doing::Command(_) => true,
             Doing::Nothing => false,
         }
     }
@@ -257,11 +254,10 @@ impl Doing {
     }
 
     /// Where the agent stands as a whole, its state in its channel `state`: asleep, whatever it
-    /// works on - a command carried out asleep (issue 299), or a turn that waited ended asleep, the
-    /// only turn it takes up asleep (issue 667) -, else busy while an activity of the turn it works
-    /// on runs (issue 688), at the step of that turn (`TurnState::standing`), carrying out a
-    /// command, waiting for a person while a turn of it
-    /// waits (issue 602), or idle.
+    /// works on - a person's call carried out asleep, or a turn that waited ended asleep (issue
+    /// 667) -, else busy while an activity of the turn it works on runs (issue 688), at the step of
+    /// that turn (`TurnState::standing`), waiting for a person while a turn of it waits (issue
+    /// 602), or idle.
     pub(super) fn standing(&self, state: &AgentChannelState) -> ActorState {
         match self {
             _ if state.asleep => ActorState::Sleeping,
@@ -269,7 +265,6 @@ impl Doing {
             Doing::Turn(turn) => {
                 state.turn(turn.thread).map_or(ActorState::Idle, TurnState::standing)
             }
-            Doing::Command(_) => ActorState::CarryingOutCommand,
             Doing::Nothing if !self.waiting(state).is_empty() => ActorState::WaitingForUser,
             Doing::Nothing => ActorState::Idle,
         }
@@ -295,10 +290,8 @@ mod tests {
     use caelumora_domain::actor::{ActorEvent, ActorId, RequestReason};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
-    use caelumora_domain::course::TurnKind;
     use caelumora_domain::session::SessionId;
     use caelumora_domain::tool::ToolCall;
-    use caelumora_domain::turn::CommandRequest;
     use caelumora_domain::work::{TurnId, Work};
 
     /// What the call `id` brings as it ends.
@@ -360,12 +353,11 @@ mod tests {
     }
 
     /// Issues 299, 602, 667: where the agent stands is derived from what it works on and its
-    /// state: asleep first, else the step of the turn it works on, a command, waiting while a turn
-    /// of it waits, or idle; and every answering turn but the one it works on waits - no command
-    /// turn.
+    /// state: asleep first, else the step of the turn it works on, waiting while a turn of it
+    /// waits, or idle; and every turn but the one it works on waits.
     #[test]
     fn where_it_stands_and_which_turns_wait_is_derived_from_what_it_works_on() {
-        let (line, other, commanded) = (ThreadId::default(), ThreadId::new(), ThreadId::new());
+        let (line, other) = (ThreadId::default(), ThreadId::new());
         let mut state = AgentChannelState::default();
         assert_eq!(Doing::Nothing.standing(&state), ActorState::Idle, "nothing under way");
         let on_line = Doing::between(line);
@@ -373,13 +365,6 @@ mod tests {
         let work = || Work::new(Default::default(), None, Default::default(), Default::default());
         state.begin_turn(line, work());
         state.begin_turn(other, work());
-        state.begin_turn(commanded, work());
-        let command = CommandRequest {
-            command: "mark".to_string(),
-            args: String::new(),
-            issuer: ActorId::None,
-        };
-        state.turn_mut(commanded).expect("begun").kind = TurnKind::Command { command };
         assert_eq!(on_line.standing(&state), ActorState::Planning, "the step of its turn");
         let mut busy = Doing::between(line);
         busy.start_activity();
@@ -392,12 +377,8 @@ mod tests {
         assert_eq!(busy.standing(&state), ActorState::Planning, "only between its steps");
         assert_eq!(on_line.waiting(&state), BTreeSet::from([other]), "all but the one worked on");
         let waiting = BTreeSet::from([line, other]);
-        assert_eq!(Doing::Nothing.waiting(&state), waiting, "every answering turn, no command");
+        assert_eq!(Doing::Nothing.waiting(&state), waiting, "every turn");
         assert_eq!(Doing::Nothing.standing(&state), ActorState::WaitingForUser, "a turn waits");
-        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
-        let command = Doing::Command(Box::new(Envelope::new(Default::default(), asked)));
-        let carrying_out = ActorState::CarryingOutCommand;
-        assert_eq!(command.standing(&state), carrying_out, "the command it carries out");
         state.asleep = true;
         assert_eq!(on_line.standing(&state), ActorState::Sleeping, "asleep, whatever it works on");
     }
@@ -409,10 +390,6 @@ mod tests {
         let thread = ThreadId::default();
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
-        assert!(
-            Doing::Command(Box::new(request.clone())).stepping(),
-            "a command from its beginning"
-        );
         assert!(!Doing::Nothing.stepping(), "nothing worked on, no step");
         let agent = ActorId::Agent(AgentId::new());
         let (session, channel) = (SessionId::new(), ChannelId::new());

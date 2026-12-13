@@ -742,3 +742,28 @@ sends a command today, so nothing differs yet.
   those with retries were not. Behaviour changes: a retry of another thread ends a batch; a rest of
   retries alone is answered with its branch; what was asked in a thread the agent left is dropped
   also where held. No stored data breaks.
+- **2026-12-13** — Step 2, commit 5b, third part: the agent's commands go. An agent's tools are the
+  only operations a person invokes of it, so `AgentCommand`, `AgentCommandOutput`,
+  `CommandProvider<dyn AgentCommand>` and the agent's `CommandSet` are gone, and with them the
+  command turn (`TurnKind::Command`, `CommandRequest`, `begin_command_turn`), the step that carried
+  a command out (`Step::Command`, `StepEnd::CommandDone`, `Doing::Command` of both machines,
+  `TurnUnderWay::take_command_output`), the state `ActorState::CarryingOutCommand` and the event
+  `CommandStarted`, which nobody sends any more. `CommandExecuted` of an agent's turn and
+  `CommandFailed` stay as records of old: read back from a history and shown, sent by no actor - the
+  door refuses them from anyone (`SentBy::Channel`). An agent's operations a person may invoke are
+  those of its tools (`ToolProviders::for_persons`, now `ToldApart`); one a line could not tell
+  from one before it is warned of once, as the agent is built, for the tools it has then. An
+  external agent asks its components for no commands and hears no `CommandRequested`: a person's
+  line naming an operation of it is answered as naming none of its commands - until commit 6 makes
+  it carry a person's call out. The terminal shows a person's call on their word ("calls mark on
+  alice's word"), and no longer a command begun or carried out by an agent but as records of old.
+  Tests: the tests of commands carried out go with them - the machines', the doing's, the turn's,
+  the domain's; the security suite's agent with `/mark` has it as a tool, and bob's request of it
+  asks `InvokeOperation` as before - his `/mark` answered privately and run on his word were the
+  command's, and a person's call holds both (the memory's and the notes' invoker tests, the suite's
+  order of a person's call); the notes' operation that stages and fails is a tool alice invokes;
+  an external agent refuses a person's line. Behaviour changes: an external agent carries out
+  nothing a person asks of it (until commit 6); no agent tells `CommandStarted` or stands at
+  `CarryingOutCommand`; an operation a line cannot tell from another of the agent's is warned of
+  once at its build. Stored data: an agent's old `CommandExecuted` and `CommandFailed` entries stay
+  readable; a command turn was never stored under way, so no stored state breaks.

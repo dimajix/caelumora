@@ -263,10 +263,10 @@ where
 /// The brief under way on `path` - a path of a transcript from its root - (issue 622): the last
 /// brief given on it (`GivenSource::Brief`), if no turn ended after it and it stands given
 /// (`given_as_they_stand`). The delegate takes the first turn that ends after a brief as the one
-/// answering it; a brief answered is history. A command turn ends it too, though the delegate
-/// takes it for no answer, since it records its end as every turn does: it comes between a brief
-/// and the turn answering it only if a command is asked for there before that turn begins, and the
-/// request to answer follows the brief at once.
+/// answering it; a brief answered is history. A person's call ends it too, though the delegate
+/// takes it for no answer, since its turn records its end as every turn does: it comes between a
+/// brief and the turn answering it only if a person invokes an operation of the agent there before
+/// that turn begins, and the request to answer follows the brief at once.
 pub(crate) fn brief_under_way<'a, P>(path: P) -> Option<&'a Node<TranscriptEntry>>
 where
     P: IntoIterator<Item = &'a Node<TranscriptEntry>>,

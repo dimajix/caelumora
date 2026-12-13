@@ -113,9 +113,8 @@ facet trait lives next to the code that uses it, not among the implementations -
 
 | Facet | What it contributes | Where the trait lives |
 |---|---|---|
-| `ToolProvider` | tools the model may call, each a `Tool` | `crate::tool` |
+| `ToolProvider` | tools the model may call, and those a person may invoke of the agent, each a `Tool` declaring who may invoke it (`Invokers`, issue 645) | `crate::tool` |
 | `CommandProvider<dyn ChannelCommand>` | user commands run on the channel (`ChannelCommand`: `crate::command`) | `caelumora_api::command` |
-| `CommandProvider<dyn AgentCommand>` | user commands an agent carries out itself, of agents and external agents alike (`AgentCommand`: `caelumora_agents::command`) | `caelumora_api::command` |
 | `ActivityProvider` | when an operation of a component is due of the agent's own accord, before a model call - compacting its context -, and which operation that is (a `Tool`, issue 645) | `crate::activity` |
 | `PromptProvider` | prompt parts, of agents and external agents alike | `crate::prompt` |
 | `ContextProvider` | what the model is given | `crate::prompt` |
@@ -211,8 +210,8 @@ it (issue 337):
 
 | Owner | Asks for | Declared as |
 |---|---|---|
-| agent | `ContextProvider`, `LanguageModelClient`, `ModelProfileProvider`, `PerceiveInProcessor`, `EmitOutProcessor`, `ToolProvider`, `CommandProvider<dyn AgentCommand>`, `ActivityProvider` | `AgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
-| external agent | `ExternalAgent`, `PerceiveInProcessor`, `ContextProvider`, `CommandProvider<dyn AgentCommand>` | `ExternalAgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
+| agent | `ContextProvider`, `LanguageModelClient`, `ModelProfileProvider`, `PerceiveInProcessor`, `EmitOutProcessor`, `ToolProvider`, `ActivityProvider` | `AgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
+| external agent | `ExternalAgent`, `PerceiveInProcessor`, `ContextProvider` | `ExternalAgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
 | channel | `Moderator` | `ChannelLoop::COMPONENT_FACETS` |
 | session | `CommandProvider<dyn ChannelCommand>` | `CommandExecutor::COMPONENT_FACETS`, built with the global commands (`Kernel::new_command_executor`) |
 

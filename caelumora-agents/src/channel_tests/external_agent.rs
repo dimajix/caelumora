@@ -701,37 +701,19 @@ async fn an_external_agent_tells_that_it_works_while_it_answers() {
     running.abort();
 }
 
+/// Issue 645: an external agent carries out no operation a person invokes: a person's line naming
+/// one of it is refused as naming none of its commands.
 #[tokio::test]
-async fn an_external_agent_is_shown_carrying_out_a_command_as_an_agent_run_here_is() {
-    use crate::external::ExternalEvent;
-    let remote = Arc::new(ScriptedExternalAgent::answering(vec![vec![
-        Ok(ExternalEvent::Message("Hello, alice.".to_string())),
-        Ok(ExternalEvent::Completed),
-    ]]));
-    let mut components = external_components();
-    components.component_nodes.push(ComponentDescriptor::new("marking", "test_marking_command"));
-    let Stuck { channel, context, agent, mut events, running, .. } =
-        start(external_channel(remote, components, |_, _| None).await.expect("runs")).await;
-    answered(&mut events, agent).await;
+async fn an_external_agent_offers_a_person_no_operation() {
+    use caelumora_api::command::CommandError;
+    use caelumora_kernel::channel::testing::as_command_error;
+    let remote = Arc::new(ScriptedExternalAgent::answering(Vec::new()));
+    let Stuck { channel, context, running, .. } = with_an_external_agent(remote).await;
     let actor = channel.user_actor(alice_of(&context)).unwrap();
-    let mut watch = actor.watch();
-
-    actor.execute_command(None, "mark @hermes once").await.expect("sent to the agent");
-    let (started, states, answer) = command_events(&mut watch).await;
+    let refused = actor.execute_command(None, "mark @hermes once").await.expect_err("refused");
     assert!(
-        matches!(started.map(|e| e.event), Some(ActorEvent::CommandStarted { .. })),
-        "she is told it began"
-    );
-    assert_eq!(
-        states,
-        [ActorState::CarryingOutCommand],
-        "shown carrying it out once it began, as an agent run here is (issue 667)"
-    );
-    assert!(matches!(answer.event, ActorEvent::CommandExecuted { .. }), "{:?}", answer.event);
-    assert_eq!(
-        told_states(&mut watch, agent, ActorState::Idle).await,
-        [ActorState::Idle],
-        "and idle again after"
+        matches!(as_command_error(&refused), CommandError::Unknown(name) if name == "mark"),
+        "{refused}"
     );
     running.abort();
 }

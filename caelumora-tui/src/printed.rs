@@ -37,6 +37,9 @@ pub(crate) enum Printed {
         channel_id: ChannelId,
         /// Who calls it.
         sender: Sender,
+        /// The person on whose word it is called, by name: the call is theirs, made by its agent
+        /// (`ToolCall::invoker`, issue 645). `None` for the agent's own call.
+        on_word_of: Option<String>,
         /// The call.
         call: Box<ToolCall>,
     },

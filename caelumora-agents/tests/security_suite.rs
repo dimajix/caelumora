@@ -20,7 +20,6 @@
 
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_agents::command::{AgentCommand, AgentCommandOutput};
 use caelumora_agents::components::channel_history::CHANNEL_HISTORY_KIND;
 use caelumora_agents::external::{
     ExternalAgent, ExternalAgentResult, ExternalEvent, ExternalStream, OutboundMessage,
@@ -34,14 +33,13 @@ use caelumora_agents::tool::echo::ECHO_KIND;
 use caelumora_agents::tool::sleep::SLEEP_KIND;
 use caelumora_agents::tool::{FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::command::{CommandError, CommandProvider, CommandResult};
+use caelumora_api::command::CommandError;
 use caelumora_api::component::{ComponentFacets, ComponentKind, Params};
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejection};
-use caelumora_domain::agent::Branch;
 use caelumora_domain::agent::{
     Agent, AgentChannelState, AgentId, HearsDuringTurn, HearsFrom, OthersWords, Personality,
     PersonalityKind,
@@ -52,7 +50,6 @@ use caelumora_domain::approval::{
 };
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, HistoryAccess};
-use caelumora_domain::command::CommandOutput;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality, Visibility};
 use caelumora_domain::context::ModelProfile;
@@ -91,8 +88,8 @@ use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::project::ProjectSpec;
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
-    asked_for, attributes, denied, lines, not_found, permissions, quiet, shown, shown_where,
-    workspace, World, STAFF,
+    approval_put, asked_for, attributes, denied, lines, not_found, permissions, quiet, shown,
+    shown_where, workspace, World, STAFF,
 };
 use caelumora_kernel::view::{AgentView, ChannelView, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::WorkspaceSpec;
@@ -4744,22 +4741,19 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
     }
 }
 
-// --- Commands an agent carries out itself (issue 269) ------------------------
+// --- Operations a person invokes of an agent (issues 269, 645) ---------------
 
-/// A command whose agent carries it out - `/mark` -; it keeps the initiator of every turn it is
-/// carried out in, and reads its session there - so that the policy sees in whose name the kernel
-/// lets the turn act (issue 516).
+/// An operation of an agent anyone may invoke - `/mark` -, a tool that does nothing.
 #[derive(Debug)]
 struct Commanded {
     description: OperationDescription,
-    seen: Arc<Mutex<Vec<ActorId>>>,
 }
 
 impl Commanded {
-    /// The command `/mark`, keeping the initiators in `seen`.
-    fn mark(seen: &Arc<Mutex<Vec<ActorId>>>) -> Vec<Arc<dyn AgentCommand>> {
+    /// The tools of `/mark`.
+    fn mark() -> FixedTools {
         let description = OperationDescription::new(OperationName::new("mark").unwrap());
-        vec![Arc::new(Commanded { description, seen: Arc::clone(seen) })]
+        FixedTools::new("marks".to_string(), vec![Arc::new(Commanded { description })])
     }
 }
 
@@ -4770,35 +4764,22 @@ impl Operation for Commanded {
 }
 
 #[async_trait]
-impl AgentCommand for Commanded {
-    async fn execute(
-        &self,
-        _args: &Value,
-        turn: &Turn<'_>,
-        _branch: &Branch<'_>,
-    ) -> CommandResult<AgentCommandOutput> {
-        let _ = turn.situation().session().await;
-        self.seen.lock().unwrap().push(turn.situation().initiator());
-        Ok(CommandOutput::private(format!("{}: done", self.description.name)).into())
+impl Tool for Commanded {
+    async fn execute(&self, _invocation: &Invocation<'_>, _: &Turn<'_>) -> ToolResult<ToolOutput> {
+        Ok(Value::String(format!("{}: done", self.description.name)).into())
     }
 }
 
-/// A session of alice and bob with alice's `helper`, which carries out the
-/// commands of `Commanded`; what its turns ran in, and how bob's stream
-/// shows the answers to his commands.
-async fn with_a_commanded_agent(
-) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, Arc<Mutex<Vec<ActorId>>>, ChannelWatch) {
-    let seen = Arc::new(Mutex::new(Vec::new()));
+/// A session of alice and bob with alice's `helper`, which has the operation of `Commanded`, and
+/// bob's watch of the channel.
+async fn with_a_commanded_agent() -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, ChannelWatch) {
     let world = World::with(&[], &[&AgentsLibrary], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
-        let seen = Arc::clone(&seen);
         registry.register(
-            ComponentKind::new("commanded").provides::<dyn CommandProvider<dyn AgentCommand>>(),
+            ComponentKind::new("commanded").provides::<dyn ToolProvider>(),
             move |_, _| {
                 let mut facets = ComponentFacets::empty();
-                facets.insert::<dyn CommandProvider<dyn AgentCommand>>(Arc::new(Commanded::mark(
-                    &seen,
-                )));
+                facets.insert::<dyn ToolProvider>(Arc::new(Commanded::mark()));
                 Ok(facets)
             },
         )?;
@@ -4826,7 +4807,7 @@ async fn with_a_commanded_agent(
     let main = Arc::clone(&session.channels()[0]);
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let his = main.user_actor(world.bob).expect("he takes part").watch();
-    (world, session, main, seen, his)
+    (world, session, main, his)
 }
 
 /// `/participant list` (issue 560) tells bob alice's agent with the name of its personality, public
@@ -4834,7 +4815,7 @@ async fn with_a_commanded_agent(
 /// personality.
 #[tokio::test]
 async fn a_bystander_lists_an_agent_with_its_personality_but_reads_nothing_of_it() {
-    let (world, session, main, _, _) = with_a_commanded_agent().await;
+    let (world, session, main, _) = with_a_commanded_agent().await;
     let bob = main.user_actor(world.bob).unwrap();
 
     let (reply, asked) = world.asked(bob.execute_command(None, "participant list")).await;
@@ -4854,7 +4835,7 @@ async fn a_bystander_lists_an_agent_with_its_personality_but_reads_nothing_of_it
 /// deletes it: it rests in the channel, no longer among those taking part, until it is restored.
 #[tokio::test]
 async fn an_agent_taking_part_is_listed_and_deleted_by_command_and_rests() {
-    let (world, session, main, _, _) = with_a_commanded_agent().await;
+    let (world, session, main, _) = with_a_commanded_agent().await;
     let alice = main.user_actor(world.alice).unwrap();
 
     let listed = alice.execute_command(None, "agent list").await.unwrap().output.unwrap();
@@ -4873,7 +4854,7 @@ async fn an_agent_taking_part_is_listed_and_deleted_by_command_and_rests() {
 /// though it takes part, and `/agent delete` answers him as if there were no such agent.
 #[tokio::test]
 async fn an_agent_a_bystander_may_not_read_is_neither_listed_nor_deleted_by_him() {
-    let (world, session, main, _, _) = with_a_commanded_agent().await;
+    let (world, session, main, _) = with_a_commanded_agent().await;
     let bob = main.user_actor(world.bob).unwrap();
 
     let (reply, asked) = world.asked(bob.execute_command(None, "agent list")).await;
@@ -4901,106 +4882,28 @@ async fn an_agent_a_bystander_may_not_read_is_neither_listed_nor_deleted_by_him(
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// An agent's command (issue 269) is invoked by whoever takes part in the channel - bob -
-/// (`InvokeOperation`, issue 645). Bob's actor finds whom he names among the agents by what he may
-/// invoke, and asks nothing more; the channel asks again, once, as it admits the request - in the
-/// context it builds for him, never the agent (issue 516).
+/// An agent's operation (issues 269, 645) is invoked by whoever takes part in the channel - bob -
+/// (`InvokeOperation`). Bob's actor finds whom he names among the agents by what he may invoke,
+/// and asks nothing more; the channel asks again, once, as it admits the request - in the context
+/// it builds for him, never the agent (issue 516). His call is the agent's to make, put to alice,
+/// who answers for it.
 #[tokio::test]
-async fn a_bystander_asks_an_agent_for_its_command() {
-    let (world, session, main, _, mut his) = with_a_commanded_agent().await;
+async fn a_bystander_asks_an_agent_for_its_operation() {
+    let (world, session, main, mut his) = with_a_commanded_agent().await;
     let bob = main.user_actor(world.bob).unwrap();
 
-    let ((sent, answer), asked) = world
+    let (sent, asked) = world
         .asked(async {
             let sent = bob.execute_command(None, "mark @helper").await;
-            (sent, shown(&mut his, "CommandExecuted").await)
+            approval_put(&mut his).await;
+            sent
         })
         .await;
     sent.expect("his to ask for");
-    assert!(
-        matches!(answer, ActorEvent::CommandExecuted { ref output, .. } if output == "mark: done"),
-        "{answer:?}"
-    );
     assert_eq!(
         about_invoking_operations(&asked),
         ["bob: InvokeOperation(alice's) yes", "bob: InvokeOperation(alice's) yes"],
         "what he may invoke, then the door asking again as it admits his request"
-    );
-    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
-}
-
-/// What an agent answers to a command privately (issue 269) is recorded with its answer, to the
-/// issuer alone (issue 417): bob reads his `/mark` and what it answered on his page, alice - the
-/// agent's owner, taking part - finds nothing of it on hers.
-#[tokio::test]
-async fn a_private_answer_to_a_command_is_on_its_issuers_page_alone() {
-    use caelumora_domain::history::HistoryEntry;
-    let (world, session, main, _, mut his) = with_a_commanded_agent().await;
-    main.user_actor(world.bob)
-        .unwrap()
-        .execute_command(None, "mark @helper")
-        .await
-        .expect("his to ask for");
-    shown(&mut his, "CommandExecuted").await;
-
-    let answers = |user| {
-        let (kernel, session, channel) = (&world.kernel, session.id(), main.id());
-        async move {
-            let view = kernel
-                .views(Viewer::new(World::as_user(user)))
-                .channel(session, channel)
-                .await
-                .unwrap();
-            view.history_page(None, 50)
-                .await
-                .unwrap()
-                .entries()
-                .filter_map(|entry| match entry {
-                    HistoryEntry::CommandExecuted { output, .. } => Some(output.clone()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        }
-    };
-    let recorded = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let seen = answers(world.bob).await;
-            if !seen.is_empty() {
-                break seen;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("recorded");
-    assert_eq!(recorded, ["mark: done"], "his, with what it answered");
-    assert!(answers(world.alice).await.is_empty(), "nothing of it on hers");
-    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
-}
-
-/// An agent carries a command out for its owner, on the word of whoever asked (issue 255): bob's
-/// `/mark` runs in a turn whose initiator is bob, and what it asks the kernel is asked with the
-/// agent as caller and alice as principal - the kernel builds that context, the agent names only
-/// bob (issue 516).
-#[tokio::test]
-async fn an_agents_command_runs_for_its_owner_on_the_word_of_whoever_asked() {
-    let (world, session, main, seen, mut his) = with_a_commanded_agent().await;
-
-    let (_, asked) = world
-        .asked(async {
-            main.user_actor(world.bob)
-                .unwrap()
-                .execute_command(None, "mark @helper")
-                .await
-                .expect("his to ask for");
-            shown(&mut his, "CommandExecuted").await;
-        })
-        .await;
-    let asked = asked.lines();
-    assert_eq!(seen.lock().unwrap().pop(), Some(ActorId::User(world.bob)), "on his word");
-    assert!(
-        asked.iter().any(|line| line.starts_with("alice as helper, asked by bob: GetSession")),
-        "with her rights, as the agent, on his word: {asked:?}"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

@@ -133,18 +133,6 @@ pub struct TurnState {
     pub attachments: Vec<ContentRef>,
 }
 
-/// A command an agent was asked to carry out (issue 269), as the turn
-/// keeps it: the command's name without the slash, its arguments as they
-/// came - without the handle that named the agent -, and who asked, the
-/// request's initiator, kept here so that the record of the turn's end
-/// needs nothing else.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CommandRequest {
-    pub command: String,
-    pub args: String,
-    pub issuer: ActorId,
-}
-
 /// A change a turn stages for a system service (issue 518), committed when the turn completes: kept
 /// with the turn by the name of its kind, so that a turn resumed after a restart still has it.
 pub trait StagedChange: Serialize + DeserializeOwned + Send + Sync + 'static {
@@ -211,7 +199,6 @@ impl TurnState {
     pub fn course(&self) -> Option<&Course> {
         match &self.kind {
             TurnKind::Answer { course, .. } => Some(course),
-            TurnKind::Command { .. } => None,
         }
     }
 
@@ -219,7 +206,6 @@ impl TurnState {
     pub fn course_mut(&mut self) -> Option<&mut Course> {
         match &mut self.kind {
             TurnKind::Answer { course, .. } => Some(course),
-            TurnKind::Command { .. } => None,
         }
     }
 
@@ -227,7 +213,6 @@ impl TurnState {
     pub fn ending(&self) -> Option<Ending> {
         match &self.kind {
             TurnKind::Answer { ending, .. } => *ending,
-            TurnKind::Command { .. } => None,
         }
     }
 
@@ -240,15 +225,7 @@ impl TurnState {
                 *ending = Some(decided);
                 true
             }
-            TurnKind::Answer { .. } | TurnKind::Command { .. } => false,
-        }
-    }
-
-    /// The command it carries out, if it is a command turn.
-    pub fn command(&self) -> Option<&CommandRequest> {
-        match &self.kind {
-            TurnKind::Command { command } => Some(command),
-            TurnKind::Answer { .. } => None,
+            TurnKind::Answer { .. } => false,
         }
     }
 

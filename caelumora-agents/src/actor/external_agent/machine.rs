@@ -6,7 +6,7 @@
 //! answer under way (`Exchange`), the open tasks it follows (`OpenTasks`), the prompt parts its
 //! remote agent was not given yet. What takes long or reaches out is an effect its actor runs:
 //! gathering the prompt parts, sending to the remote agent and following what it sends, following
-//! an open task again, cancelling one, carrying out a command - and what an effect brings comes
+//! an open task again, cancelling one - and what an effect brings comes
 //! back a move each. Where the agent stands is derived from what it works on (`Doing::standing`),
 //! never kept, and told as it changes.
 
@@ -16,12 +16,10 @@ use super::super::intake::{Batch, TakenIn, Taking, ToAnswer};
 use super::super::shell::{self, Input, Machine, Moving, Next, Storing};
 use super::exchange::{answered, record, Answer, Asked, Asking, Ending, Exchange, Step, Taken};
 use super::open_tasks::OpenTasks;
-use crate::command::AgentCommandOutput;
 use crate::external::{ExternalAgentError, ExternalAgentResult, ExternalEvent, OutboundMessage};
 use crate::tool::Interruption;
 use anyhow::{Error, Result};
 use caelumora_api::actor::Answering;
-use caelumora_api::command::CommandResult;
 use caelumora_api::logging::agent_span;
 use caelumora_api::runtime::WorkRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorState, Envelope};
@@ -51,8 +49,6 @@ enum Doing {
     /// could not be told while its message was being sent - it ends so, once the remote agent has
     /// the message.
     Answering { exchange: Box<Exchange>, at: Exchanging, cancelled: bool, failed: Option<Error> },
-    /// The command a request asks for, carried out as a step from its beginning (issue 269).
-    Command(Box<Envelope>),
 }
 
 /// How far an answer is.
@@ -81,8 +77,6 @@ pub(super) enum EffectId {
     Task(TaskId),
     /// An open task cancelled at the remote agent.
     Cancel(TaskId),
-    /// A command carried out.
-    Command,
 }
 
 /// An effect of the external agent, with what it reads, copied as it starts.
@@ -100,8 +94,6 @@ pub(super) enum Effect {
     Follow { work_runtime: Arc<dyn WorkRuntime>, task: TaskId },
     /// Asks the remote agent, in the name of `work_runtime`, to cancel `task`.
     Cancel { work_runtime: Arc<dyn WorkRuntime>, task: TaskId },
-    /// Carries out the command `request` asks for, on `state`.
-    Command { request: Box<Envelope>, state: Box<AgentChannelState> },
 }
 
 /// What an effect of the external agent brings.
@@ -118,8 +110,6 @@ pub(super) enum Brought {
     Failed(ExternalAgentError),
     /// The remote agent was asked to cancel the task.
     Cancelled,
-    /// The command was carried out.
-    CommandDone(CommandResult<AgentCommandOutput>),
     /// Broken off as its machine asked, its last.
     Interrupted,
 }
@@ -147,8 +137,7 @@ pub(super) struct ExternalMachine<'a> {
     pending: Vec<(String, PromptPart)>,
     /// Where it last told it stands.
     told: Told,
-    /// What the batches taken in asked that is yet to be answered: held where a command ended a
-    /// batch, as `Batch` rules.
+    /// What the batches taken in asked that is yet to be answered, as `Batch` rules.
     batch: Batch,
     /// What the move under way gathers.
     moving: Moving<EffectId, Effect>,
@@ -219,8 +208,8 @@ impl<'a> ExternalMachine<'a> {
     /// What the move leaves its shell to do: what it committed, whether to store, what it told -
     /// then what the agent recorded meanwhile, then where it stands if that changed -, what its
     /// answer answered, the effects it starts and breaks off, and `next` - or the run's end once
-    /// no cancel at the remote agent is left. While a command is carried out, nothing is stored
-    /// (issue 269). It publishes what the agent is (`AgentControl::publish`).
+    /// no cancel at the remote agent is left. It publishes what the agent is
+    /// (`AgentControl::publish`).
     fn moved(&mut self, next: Next) -> Moved {
         self.body.tell_recorded(self.state, &mut self.moving.telling);
         let next = match next {
@@ -231,13 +220,9 @@ impl<'a> ExternalMachine<'a> {
         let standing = self.standing();
         let in_turn = self.answering().map(|_| self.thread);
         self.told.tell(self.body, standing, in_turn, &mut self.moving.telling);
-        let storing = match self.doing {
-            Doing::Command(_) => Storing::HeldBack,
-            Doing::Nothing | Doing::Answering { .. } => Storing::Now,
-        };
         self.told.published(standing);
         self.control.publish(published(&self.doing, self.state, self.thread));
-        let moved = self.moving.moved(next, storing);
+        let moved = self.moving.moved(next, Storing::Now);
         self.started = moved.start.iter().map(|(id, _)| id.clone()).collect();
         moved
     }
@@ -246,15 +231,17 @@ impl<'a> ExternalMachine<'a> {
     fn answering(&self) -> Option<&Exchange> {
         match &self.doing {
             Doing::Answering { exchange, .. } => Some(exchange),
-            Doing::Nothing | Doing::Command(_) => None,
+            Doing::Nothing => None,
         }
     }
 
     // --- Between requests --------------------------------------------------------------------
 
     /// Takes in a batch taken in between requests (`Intake::take_in`, issues 196, 206, 222):
-    /// what others said was taken in already, stored with this move. A command in it is carried
-    /// out where it came (issue 269), what came before it held and answered as `Batch` rules. A
+    /// what others said was taken in already, stored with this move. A person's request of an
+    /// operation it does not hear (`ExternalAgentActor::hears`): one that reaches it anyway is
+    /// dropped, logged - an external agent carries out no operation a person invokes (issue 645).
+    /// A
     /// request to answer again is refused (issue 234): the remote agent keeps what it was given,
     /// and nothing here can take its answer back from it. One answer to what was queued that one
     /// turn answers, to its last request - the oldest first (`Batch::take`).
@@ -262,7 +249,14 @@ impl<'a> ExternalMachine<'a> {
         self.moving.change();
         let waiting = self.waiting();
         let taken = match self.batch.take(taken, &waiting) {
-            Taking::Command(command) => return self.begin_command(*command),
+            Taking::Command(command) => {
+                debug!(
+                    "External agent {} carries out no person's call; dropped: {}",
+                    self.body.id(),
+                    command.describe()
+                );
+                return self.moved(Next::TakeIn);
+            }
             Taking::Whole(asked) => *asked,
         };
         let ToAnswer { request, retries } = taken;
@@ -271,32 +265,6 @@ impl<'a> ExternalMachine<'a> {
             Some(request) => self.begin_answer(&request),
             None => self.moved(Next::Advance),
         }
-    }
-
-    /// Begins carrying out the command `request` asks for (`AgentBody::begin_command`): shown
-    /// carrying it out meanwhile - and the batch goes on once it is carried out. One not carried
-    /// out is answered so, and the batch goes on at once.
-    fn begin_command(&mut self, request: Envelope) -> Moved {
-        if !self.body.begin_command(self.state, &request, &mut self.moving.telling) {
-            return self.moved(Next::TakeIn);
-        }
-        let request = Box::new(request);
-        self.doing = Doing::Command(request.clone());
-        let state = Box::new(self.state.clone());
-        self.moving.start(EffectId::Command, Effect::Command { request, state });
-        self.moved(Next::Await)
-    }
-
-    /// The command carried out (`carried_out`): its turn ended (`AgentBody::end_command`) -
-    /// committed, stored, then answered -, and the batch it came in goes on.
-    fn command_done(&mut self, carried_out: CommandResult<AgentCommandOutput>) -> Moved {
-        if let Doing::Command(request) = mem::replace(&mut self.doing, Doing::Nothing) {
-            let (state, telling) = (&mut *self.state, &mut self.moving.telling);
-            let staged = self.body.end_command(state, &request, carried_out, telling);
-            self.moving.commit(staged);
-            self.moving.change();
-        }
-        self.moved(Next::TakeIn)
     }
 
     // --- An answer ---------------------------------------------------------------------------
@@ -633,10 +601,7 @@ impl ExternalMachine<'_> {
                 warn!("External agent {} cannot follow its open task: {:#}", self.body.id(), e);
                 self.open.lost(&task, Instant::now());
             }
-            Brought::Gathered(_)
-            | Brought::Cancelled
-            | Brought::CommandDone(_)
-            | Brought::Interrupted => {}
+            Brought::Gathered(_) | Brought::Cancelled | Brought::Interrupted => {}
         }
     }
 
@@ -844,16 +809,15 @@ impl Machine for ExternalMachine<'_> {
     type Effect = Effect;
     type Brought = Brought;
 
-    /// One move from where it stands, between requests: the rest of a batch a command ended taken
-    /// in first; what its open tasks brought while it answered taken; told to leave, every open
+    /// One move from where it stands, between requests: what the batches taken in hold taken in
+    /// first; what its open tasks brought while it answered taken; told to leave, every open
     /// task given up (`give_up_open_tasks`) and the run ended - once the remote agent was asked to
     /// cancel them -, told to stop, the run ended with them kept, to be followed again when the
     /// channel runs again (issue 377); else the open tasks a cancel asked to end ended
     /// (`cancel_asked_tasks`), those due followed again (`follow_open_tasks`), and it waits - for
     /// what reaches it, what its open tasks bring, and the next of them due again.
     fn advance(&mut self) -> Moved {
-        // What runs is awaited first: the rest of a batch is taken in once its command is carried
-        // out, never while it runs.
+        // What runs is awaited first: the rest of a batch is taken in once nothing runs.
         if !matches!(self.doing, Doing::Nothing) {
             return self.moved(Next::Await);
         }
@@ -897,8 +861,7 @@ impl Machine for ExternalMachine<'_> {
 
     /// Takes what the effect `effect` brought: of the answer, what is asked of the remote agent
     /// and what comes back (`answer_brought`); of an open task followed, what it sends - held while
-    /// it answers or carries out a command, and taken once it is done -; a cancel at the remote
-    /// agent come back; a command carried out.
+    /// it answers, and taken once it is done -; a cancel at the remote agent come back.
     fn brought(&mut self, effect: EffectId, brought: Brought) -> Moved {
         match effect {
             EffectId::Answer(turn) => self.answer_brought(turn, brought),
@@ -914,13 +877,9 @@ impl Machine for ExternalMachine<'_> {
                 self.cancelling.remove(&task);
                 match &self.doing {
                     Doing::Answering { .. } => self.answer_brought_cancel(task),
-                    Doing::Nothing | Doing::Command(_) => self.moved(Next::Advance),
+                    Doing::Nothing => self.moved(Next::Advance),
                 }
             }
-            EffectId::Command => match brought {
-                Brought::CommandDone(carried_out) => self.command_done(carried_out),
-                _ => self.moved(Next::Await),
-            },
         }
     }
 
@@ -984,7 +943,7 @@ impl Machine for ExternalMachine<'_> {
                     self.cancelling.remove(&task);
                 }
                 EffectId::Answer(_) => answer_started = true,
-                EffectId::Task(_) | EffectId::Command => {}
+                EffectId::Task(_) => {}
             }
         }
         if let Doing::Answering { at: Exchanging::Sending(_), failed, .. } = &mut self.doing {
@@ -1018,12 +977,11 @@ impl Machine for ExternalMachine<'_> {
 /// Where the agent of an external machine stands as a whole, and what it publishes.
 impl Doing {
     /// Where the agent stands as a whole, its state in its channel `state`: asleep, whatever it
-    /// works on, else answering (`Planning`), carrying out a command, or idle.
+    /// works on, else answering (`Planning`), or idle.
     fn standing(&self, state: &AgentChannelState) -> ActorState {
         match self {
             _ if state.asleep => ActorState::Sleeping,
             Doing::Answering { .. } => ActorState::Planning,
-            Doing::Command(_) => ActorState::CarryingOutCommand,
             Doing::Nothing => ActorState::Idle,
         }
     }
@@ -1040,7 +998,7 @@ fn published(doing: &Doing, state: &AgentChannelState, thread: ThreadId) -> Publ
             let decided = *cancelled || matches!(at, Exchanging::CancellingTask(_));
             Some((exchange.work().turn_id, decided.then_some(TurnEnding::Cancelled)))
         }
-        Doing::Nothing | Doing::Command(_) => None,
+        Doing::Nothing => None,
     };
     let answer_turn = answer.map(|(turn, _)| turn);
     let mut working = state.remote.working_turns().map(|(_, turn)| turn);
@@ -1059,8 +1017,7 @@ fn published(doing: &Doing, state: &AgentChannelState, thread: ThreadId) -> Publ
 mod tests {
     use super::*;
     use anyhow::anyhow;
-    use caelumora_domain::actor::{ActorId, RequestReason};
-    use caelumora_domain::command::CommandOutput;
+    use caelumora_domain::actor::RequestReason;
     use caelumora_domain::external_agent::OpenTaskState;
 
     /// Begins the task `id` in `thread` of `state`, working as a turn of its own; its turn.
@@ -1316,38 +1273,6 @@ mod tests {
         let ended = machine.brought(EffectId::Cancel(the_task("t-1")), Brought::Cancelled);
         assert_eq!(told(&ended), ["TurnFinished", "StateChanged"]);
         assert!(effects(&machine.advance()).0.is_empty(), "nothing else cancelled");
-    }
-
-    /// Issue 667: while a command is carried out, the rest of its batch waits for it, and what an
-    /// open task brings is held - and taken, told after it is stored, once it is carried out.
-    #[test]
-    fn a_command_carried_out_is_awaited_and_what_a_task_brings_held() {
-        let body = AgentBody::detached().noting();
-        let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        going_on(&mut state, "t-1", line);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
-        machine.start(&[]);
-        machine.advance();
-        let commanded = ActorEvent::CommandRequested {
-            command: "note".to_string(),
-            args: String::new(),
-            agent: ActorId::Agent(body.agent_id()),
-        };
-        let command = Some(Envelope::new(Default::default(), commanded));
-        let begun =
-            machine.take(Input::TakenIn(Box::new(TakenIn { command, ..TakenIn::default() })));
-        assert_eq!(effects(&begun).0, [EffectId::Command]);
-        let task = EffectId::Task(the_task("t-1"));
-        let ended = machine.brought(task, Brought::Event(Ok(ExternalEvent::Completed)));
-        assert!(told(&ended).is_empty(), "held");
-        assert!(matches!(machine.advance().next, Next::Await), "the command awaited");
-        let output = Ok(CommandOutput::private("Noted.").into());
-        let done = machine.brought(EffectId::Command, Brought::CommandDone(output));
-        assert!(matches!(done.next, Next::TakeIn), "then the rest of its batch");
-        machine.take(Input::TakenIn(Box::default()));
-        assert_eq!(told(&machine.advance()), ["TurnFinished"], "then what the task brought");
     }
 
     /// Issue 667: a request taken in as the run ends begins nothing: it is answered at once, with

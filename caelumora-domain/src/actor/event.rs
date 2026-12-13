@@ -166,11 +166,11 @@ pub enum ActorEvent {
     /// A command was carried out (issues 28, 269): `command` is its name
     /// without the slash, `args` what it was given, `output` what it
     /// answered. One of the session - `/agent wakeup` - the envelope's sender is
-    /// the user who ran it, sent only when the answer concerns everybody;
-    /// one an agent carried out, the sender is the agent, `turn_id` the
-    /// turn it was carried out in, and `to` the issuer alone if the answer
-    /// is theirs, `None` if it is everybody's - the issuer is the event
-    /// context's initiator either way.
+    /// the user who ran it, sent only when the answer concerns everybody (`to` is `None`, and so
+    /// is `turn_id`). One an agent carried out in a turn of its own, the sender the agent,
+    /// `turn_id` that turn and `to` its issuer alone if the answer was theirs, is a record of old
+    /// read back from a history: an agent carries out what a person asks of it as a call (issue
+    /// 645), and sends none.
     ///
     /// Shown to users, never heard by agents. Recorded by the channel with
     /// its output, to whom it went (`HistoryEntry::CommandExecuted`, issue
@@ -182,25 +182,10 @@ pub enum ActorEvent {
         to: Option<ActorId>,
         turn_id: Option<TurnId>,
     },
-    /// The agent began to carry out the command `command` with `args`,
-    /// asked by `to` (issue 299), in the turn `turn_id`: it took it up and
-    /// may ask for it. Told to the issuer alone, whatever its answer's
-    /// visibility - the answer, `CommandExecuted` or `CommandFailed` with
-    /// the same `turn_id`, ends it. Never written to a history.
-    CommandStarted {
-        command: String,
-        args: String,
-        to: ActorId,
-        turn_id: TurnId,
-    },
-    /// The agent did not carry out the command `command` (issue 269): it
-    /// is none of its own, the issuer may not run it, its arguments are
-    /// invalid, or it failed. `reason` is worded for the issuer, `to`, as
-    /// `CommandError` words it - never the error itself, which stays in
-    /// the log. `turn_id` is the turn it had begun in, if it told the
-    /// issuer so (`CommandStarted`). Shown to the issuer alone, and
-    /// recorded to them alone (`HistoryEntry::CommandFailed`, issue 417):
-    /// nothing else happened.
+    /// An agent did not carry out the command `command` (issue 269): `reason` worded for the
+    /// issuer, `to`, and `turn_id` the turn it had begun in, if any. A record of old read back
+    /// from a history (`HistoryEntry::CommandFailed`, issue 417), shown to the issuer alone: an
+    /// agent carries out what a person asks of it as a call (issue 645), and sends none.
     CommandFailed {
         command: String,
         reason: String,
@@ -486,9 +471,9 @@ pub enum SentBy {
     Anyone,
     /// A person: a command asked of an agent, a nudge, an answer to an inquiry.
     User,
-    /// An actor that answers in turns of its own: the steps and the end of its turn, a command it
-    /// begins or fails, what it was given, a compaction of its context. Whether it does is the
-    /// actor's to tell (`Actor::turns`), not its id's: the channel hands it to `admits`.
+    /// An actor that answers in turns of its own: the steps and the end of its turn, what it was
+    /// given, a compaction of its context. Whether it does is the actor's to tell
+    /// (`Actor::turns`), not its id's: the channel hands it to `admits`.
     Turns,
     /// The channel's approver: what came of an approval.
     Approver,
@@ -496,8 +481,9 @@ pub enum SentBy {
     Delegate,
     /// No actor: the channel's own word - its announcements of a change of who takes part or of a
     /// thread, what it makes of a routing (its notices, its requests to respond) and its
-    /// rejections. What it tells in someone's name reaches them too: nothing of theirs is echoed
-    /// back to them.
+    /// rejections - and what an agent once told of a command it carried out, read back from the
+    /// history. What it tells in someone's name reaches them too: nothing of theirs is echoed back
+    /// to them.
     Channel,
 }
 
@@ -615,7 +601,6 @@ impl ActorEvent {
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::StateChanged(_)
             | ActorEvent::ResponseStarted { .. }
-            | ActorEvent::CommandStarted { .. }
             | ActorEvent::ActivityStarted { .. }
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::WakeupRequested
@@ -667,7 +652,6 @@ impl ActorEvent {
             | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::StateChanged(_)
             | ActorEvent::ResponseStarted { .. }
-            | ActorEvent::CommandStarted { .. }
             | ActorEvent::ActivityStarted { .. }
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::WakeupRequested
@@ -764,19 +748,18 @@ impl ActorEvent {
             | ActorEvent::NotDrawnIn { .. }
             | ActorEvent::ResponseRequested { .. }
             // Why it did not let something in, to its sender alone (issue 304).
-            | ActorEvent::EventRejected { .. } => SentBy::Channel,
+            | ActorEvent::EventRejected { .. }
+            // What an agent told of a command it carried out, a record of old read back from the
+            // history: no actor sends it any more (issue 645).
+            | ActorEvent::CommandFailed { .. }
+            | ActorEvent::CommandExecuted { turn_id: Some(_), .. } => SentBy::Channel,
             // What the channel records of a turn besides its messages, the start of an activity
             // and the end of a step of its plan (issue 284): of one that has turns; what an agent
-            // was given to read and a compaction of its context (issue 417). A command asked of an
-            // agent is begun and fails as the agent says, in a turn or before one (issues 299,
-            // 658).
+            // was given to read and a compaction of its context (issue 417).
             ActorEvent::PlanStepStarted { .. }
             | ActorEvent::PlanStepFinished { .. }
-            | ActorEvent::CommandStarted { .. }
-            | ActorEvent::CommandFailed { .. }
             | ActorEvent::MessageWithdrawn { .. }
             | ActorEvent::ContextCompacted { .. }
-            | ActorEvent::CommandExecuted { turn_id: Some(_), .. }
             | ActorEvent::ActivityStarted { .. }
             | ActorEvent::ActivityFinished { .. }
             | ActorEvent::TurnFinished { .. }
@@ -844,7 +827,6 @@ impl ActorEvent {
             ActorEvent::TurnGivenUp { .. } => "TurnGivenUp",
             ActorEvent::CommandRequested { .. } => "CommandRequested",
             ActorEvent::NudgeRequested { .. } => "NudgeRequested",
-            ActorEvent::CommandStarted { .. } => "CommandStarted",
             ActorEvent::CommandExecuted { .. } => "CommandExecuted",
             ActorEvent::CommandFailed { .. } => "CommandFailed",
             ActorEvent::ActivityStarted { .. } => "ActivityStarted",

@@ -107,10 +107,10 @@ pub trait Actor: Any + Debug + Send + Sync {
         ComponentConfig::default()
     }
 
-    /// The commands it carries out itself (issue 269), all of them, sorted
-    /// by name: who may invoke which is the channel's to decide
-    /// (`InvokeOperation`, issues 516, 645). None for an actor that carries out
-    /// none - a user, an approver, an agent whose personality provides none.
+    /// The operations a person may invoke of it (issues 269, 645): who may invoke which is the
+    /// channel's to decide (`InvokeOperation`, issue 516). None for an actor that carries out
+    /// none - a user, an approver, an external agent, an agent whose tools a person may invoke
+    /// none of.
     fn commands(&self) -> Vec<OperationDescription> {
         Vec::new()
     }

@@ -227,7 +227,9 @@ fn lines_of(printed: &Printed) -> Vec<String> {
             vec![line]
         }
         Printed::Answering { sender } => vec![format!("{sender} is answering.")],
-        Printed::ToolCall { sender, call, .. } => vec![call_line(&sender.name, call)],
+        Printed::ToolCall { sender, on_word_of, call, .. } => {
+            vec![call_line(&sender.name, on_word_of.as_deref(), call)]
+        }
         Printed::ToolResult { result, .. } => vec![result_line(result)],
         Printed::Approval { approval, requester } => approval_lines(approval, requester.as_deref()),
         Printed::Questions { asked, put_to_user, requester } => {
@@ -255,8 +257,11 @@ fn said_line(said: &Said) -> String {
 }
 
 /// The line that tells that `sender` calls the tool of `call`, and with what.
-fn call_line(sender: &str, call: &ToolCall) -> String {
-    let tool = &call.function_name;
+fn call_line(sender: &str, on_word_of: Option<&str>, call: &ToolCall) -> String {
+    let tool = match on_word_of {
+        Some(person) => format!("{} on {person}'s word", call.function_name),
+        None => call.function_name.clone(),
+    };
     match Called::of(call).on_one_line() {
         Called::Described(description) => format!("{sender} calls {tool}: {description}"),
         Called::Bare => format!("{sender} calls {tool}"),
@@ -479,7 +484,7 @@ mod tests {
     #[test]
     fn a_tool_called_is_written_by_its_description_or_its_arguments() {
         let call = |arguments| ToolCall { arguments, ..make_tool_call("terminal") };
-        let called = |arguments| call_line("helper", &call(arguments));
+        let called = |arguments| call_line("helper", None, &call(arguments));
         assert_eq!(called(Value::Null), "helper calls terminal, its arguments not shown");
         assert_eq!(called(json!({})), "helper calls terminal");
         assert_eq!(
@@ -494,9 +499,14 @@ mod tests {
             ..call(json!({"command": "ls -la"}))
         };
         assert_eq!(
-            call_line("helper", &described),
+            call_line("helper", None, &described),
             "helper calls terminal: Run in the workspace:⏎ls -la",
             "by what its tool says it does, on one line"
+        );
+        assert_eq!(
+            call_line("helper", Some("alice"), &call(json!({}))),
+            "helper calls terminal on alice's word",
+            "a person's call, on their word (issue 645)"
         );
     }
 

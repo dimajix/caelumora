@@ -272,8 +272,8 @@ the plugin's own handlers; to the kernel, a plugin answers in the kernel's types
     detail is the kernel's text. A refusal is found anywhere in an error's chain, also in an error
     of a type the server does not know. A command's refusal that holds no `Refused` - a plugin's,
     told as a text (`CommandError::PermissionDenied`, issue 596) - is `403 command_refused` where
-    it reaches a handler; an agent's command, which is what a plugin's is, answers in the stream
-    (`command_failed`).
+    it reaches a handler; an agent's operation, which is what a plugin's is, answers in the stream
+    as the result of its call.
 *   **What a request named and was not found** is told by the act's own error
     (`SessionError::NotFound`, `ViewError::ChannelNotFound`, …), as `<kind>_not_found`. A
     `StoreError::NotFound` of another kind than the act's own - the holder of a scope, a

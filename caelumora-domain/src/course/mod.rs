@@ -24,7 +24,6 @@ use crate::message::MessageId;
 use crate::plan::{Plan, PlanProgress};
 use crate::prompt_catalogue::PromptError;
 use crate::tool::ToolCallState;
-use crate::turn::CommandRequest;
 use serde::{Deserialize, Serialize};
 use std::mem;
 
@@ -41,8 +40,6 @@ pub enum TurnKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ending: Option<Ending>,
     },
-    /// It carries out the command it was asked for; never resumed.
-    Command { command: CommandRequest },
 }
 
 /// How an answering turn ends, once decided.
@@ -375,12 +372,11 @@ fn steering(call: &ToolCallState) -> Option<&Steering> {
 
 impl TurnKind {
     /// Where a turn of this kind stands, as its agent tells it while the turn runs (`ActorState`),
-    /// derived from what the turn keeps: carrying out a command, or the step of its course - also
+    /// derived from what the turn keeps: the step of its course - also
     /// once its end is decided, which is no step of its own (issue 667). An activity carried out
     /// is no step it keeps: the agent is busy while it runs (`Doing::standing`, issue 688).
     pub fn standing(&self) -> ActorState {
         match self {
-            TurnKind::Command { .. } => ActorState::CarryingOutCommand,
             TurnKind::Answer { course, .. } => course.standing(),
         }
     }

@@ -6,7 +6,7 @@
 use crate::situation::Situation;
 use crate::tool::{Tool, ToolProvider};
 use caelumora_api::component::{ComponentError, ComponentImpl, ComponentResult};
-use caelumora_domain::operation::{told_apart, Invoker, OperationDescription};
+use caelumora_domain::operation::{told_apart, Invoker, OperationDescription, ToldApart};
 use caelumora_domain::tool::ToolSet;
 use caelumora_domain::value::operation_name::OperationName;
 use std::sync::Arc;
@@ -61,9 +61,10 @@ impl ToolProviders {
     /// The operations a person may invoke of the providers' tools as they are now (issue 645), in
     /// the order of the configuration - what a person's line names, as the agent's commands are
     /// named (`OperationDescription::strip_from`): of each provider the tools whose names it has
-    /// (`owners`); of two a line could not tell apart the first alone (`told_apart`) - a remote
-    /// side names its tools as it will, and one it names so is still the model's to call.
-    pub(super) fn for_persons(&self) -> Vec<OperationDescription> {
+    /// (`owners`); of two a line could not tell apart the first alone (`told_apart`), the other
+    /// left out - a remote side names its tools as it will, and one it names so is still the
+    /// model's to call.
+    pub(super) fn for_persons(&self) -> ToldApart<OperationDescription> {
         let owners = self.owners();
         let mut persons: Vec<OperationDescription> = Vec::new();
         for provider in &self.providers {
@@ -75,7 +76,7 @@ impl ToolProviders {
                 }
             }
         }
-        told_apart(&[], persons, |operation| operation).kept
+        told_apart(&[], persons, |operation| operation)
     }
 
     /// Which provider has which name of an operation as its providers' tools are now (issue 645):
@@ -507,7 +508,7 @@ mod tests {
         }
         assert!(providers.find("changing", "test_tool").is_none());
         let persons: Vec<String> =
-            providers.for_persons().iter().map(|operation| operation.tool_name()).collect();
+            providers.for_persons().kept.iter().map(|operation| operation.tool_name()).collect();
         assert_eq!(persons, ["test_tool"], "listed as the first's");
     }
 
@@ -549,7 +550,7 @@ mod tests {
                 .collect();
             assert!(offered.is_empty(), "{invokers:?}, offered to {other:?}: {offered:?}");
             if invokers == Invokers::Model {
-                let persons = providers.for_persons();
+                let persons = providers.for_persons().kept;
                 assert!(persons.is_empty(), "nor named by a person's line: {persons:?}");
             }
         }

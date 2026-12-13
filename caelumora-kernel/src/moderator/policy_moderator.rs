@@ -1767,15 +1767,6 @@ mod tests {
                     },
                 ),
                 (
-                    agents[0],
-                    ActorEvent::CommandStarted {
-                        command: "compact".to_string(),
-                        args: String::new(),
-                        to: user,
-                        turn_id,
-                    },
-                ),
-                (
                     user,
                     ActorEvent::ParticipantJoined {
                         participant: user,

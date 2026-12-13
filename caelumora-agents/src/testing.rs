@@ -9,7 +9,6 @@
 )]
 
 use crate::activity::{self, ActivityProvider};
-use crate::command::AgentCommand;
 use crate::library::{register_components, AgentsLibrary};
 use crate::prompt::{NAMESPACE, PROMPTS};
 use crate::telling::Telling;
@@ -17,7 +16,6 @@ use crate::tool::{Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolRes
 use crate::turn::{TurnChanges, TurnUnderWay};
 use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::command::{read_arguments, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
@@ -26,7 +24,6 @@ use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventCo
 use caelumora_domain::agent::{AgentChannelState, AgentId, BranchReplacement, Personality};
 use caelumora_domain::channel::testing::bare_channel;
 use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
-use caelumora_domain::command::CommandOutput;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::context::{KnowledgeRef, ModelProfile, PromptPart};
@@ -605,25 +602,6 @@ impl TurnUnderWay<'_> {
     ) -> ToolResult<String> {
         let done = activity::carry_out(activity, self).await?;
         self.take_activity_output(activity.activity(), done)
-    }
-
-    /// Carries out `command` with the arguments its parameters read of `line`, the rest of its
-    /// line, in the turn, as the agent's body does once its channel admitted it: on the turn's view
-    /// and branch, what it brings taken over where it succeeds
-    /// (`TurnUnderWay::take_command_output`, issue 667) - for a test of what a command does in a
-    /// turn.
-    ///
-    /// # Errors
-    /// `CommandError::InvalidArguments` if its parameters read no arguments of `line`
-    /// (`read_arguments`); what the command fails with, or taking over what it brought.
-    pub async fn carry_out(
-        &mut self,
-        command: &dyn AgentCommand,
-        line: &str,
-    ) -> CommandResult<CommandOutput> {
-        let args = read_arguments(command.description(), line)?;
-        let done = command.execute(&args, &self.view(), &self.branch()).await?;
-        self.take_command_output(command.description().name.as_ref(), done)
     }
 
     /// Records `change` as staged in the turn, as the output of a step that succeeded stages it

@@ -258,10 +258,11 @@ pub(super) fn kept(printed: &Printed, elsewhere: Option<&Name>, voices: &mut Voi
         }
         // The status line shows it as long as the answer is under way.
         Printed::Answering { .. } => Vec::new(),
-        Printed::ToolCall { channel_id, sender, call } => {
+        Printed::ToolCall { channel_id, sender, on_word_of, call } => {
             let channel = elsewhere.cloned();
             let (name, voice) = (sender.name.clone(), voices.of(sender));
-            let call = ShownCall::new(*channel_id, channel, name, voice, (**call).clone());
+            let call = ShownCall::new(*channel_id, channel, name, voice, (**call).clone())
+                .on_word_of(on_word_of.clone());
             return Kept::Call(Box::new(call));
         }
         Printed::ToolResult { channel_id, result } => {
@@ -559,7 +560,6 @@ fn state_words(state: Option<ActorState>) -> &'static str {
         Some(ActorState::Planning) => "is thinking",
         Some(ActorState::ExecutingTools) => "is running tools",
         Some(ActorState::WaitingForUser) => "is waiting for you",
-        Some(ActorState::CarryingOutCommand) => "is carrying out a command",
         Some(ActorState::Sleeping) => "is asleep",
         Some(ActorState::Busy) => "is busy",
     }
@@ -783,6 +783,7 @@ mod tests {
         let printed = |call: &ToolCall| Printed::ToolCall {
             channel_id,
             sender: helper(),
+            on_word_of: None,
             call: Box::new(call.clone()),
         };
         let called = printed(&call);
@@ -899,6 +900,7 @@ mod tests {
         let called = |sender: &Sender| Printed::ToolCall {
             channel_id: ChannelId::new(),
             sender: sender.clone(),
+            on_word_of: None,
             call: Box::new(make_tool_call("terminal")),
         };
         let helper_said = drawn(&said(&helper()), voices);

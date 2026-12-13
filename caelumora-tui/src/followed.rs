@@ -16,11 +16,11 @@ use caelumora_domain::history::{HistoryEntry, HistoryPage, HistoryPageItem};
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::mention::MentionDirectory;
 use caelumora_domain::message::{Message, MessageId};
-use caelumora_domain::operation::ParameterKind;
+use caelumora_domain::operation::{Invoker, ParameterKind};
 use caelumora_domain::query::Filter;
 use caelumora_domain::question::Questions;
 use caelumora_domain::snapshot::Detail;
-use caelumora_domain::tool::ToolPresentation;
+use caelumora_domain::tool::{ToolCall, ToolPresentation};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::Name;
@@ -1008,6 +1008,15 @@ impl Followed {
         printed
     }
 
+    /// The name of the person on whose word `call` is made (issue 645), as they take part in the
+    /// channel - `None` for the agent's own call, and for a person who took part no longer.
+    fn invoker_name(&self, call: &ToolCall) -> Option<String> {
+        let Invoker::Person(person) = call.invoker else { return None };
+        let participants = self.channel.participants();
+        let invoker = participants.into_iter().find(|p| p.id == ActorId::User(person))?;
+        Some(invoker.name.to_string())
+    }
+
     /// What the terminal prints of `message`, said in a message of the kind `saying`: its words and
     /// what it carries (`said_printed`), the tools it calls and how calls ended - but a call
     /// presented `quiet`, kept among the quiet calls until its result comes, and a result presented
@@ -1020,7 +1029,9 @@ impl Followed {
         let channel_id = self.channel_id();
         for call in &message.tool_calls {
             let sender = Sender::of(message, me);
-            let called = Printed::ToolCall { channel_id, sender, call: Box::new(call.clone()) };
+            let on_word_of = self.invoker_name(call);
+            let call_box = Box::new(call.clone());
+            let called = Printed::ToolCall { channel_id, sender, on_word_of, call: call_box };
             match (&call.id, call.presentation == ToolPresentation::QUIET) {
                 (Some(id), true) => {
                     self.quiet_calls.insert(id.clone(), (message.sender_id, called));
@@ -1073,12 +1084,9 @@ fn shown(envelope: &Envelope) -> Vec<Printed> {
             kind: ErrorKind::Refused,
             message: format!("{sender} did not take your {refused}: {reason}"),
         }),
-        // Told to its issuer alone (issue 299).
-        ActorEvent::CommandStarted { command, .. } => {
-            plain(format!("{sender} is carrying out /{command}."))
-        }
-        // Carried out by an agent in a turn of its own (issue 269), or run by a user: what a
-        // command answered, as the answer the user's own command gives at once (issue 578).
+        // Run by a user, or carried out by an agent in a turn of its own - a record of old (issues
+        // 269, 645): what a command answered, as the answer the user's own command gives at once
+        // (issue 578).
         ActorEvent::CommandExecuted { command, output, turn_id, .. } => {
             let verb = if turn_id.is_some() { "carried out" } else { "ran" };
             Some(Printed::Output(format!("{sender} {verb} /{command}: {output}")))
