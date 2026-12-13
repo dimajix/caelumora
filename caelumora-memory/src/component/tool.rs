@@ -4,8 +4,8 @@
 
 use super::turn::TurnMemory;
 use super::{
-    AGENT_MEMORY_KIND, FORGET_TOOL_NAME, MEMORY_OPERATION_NAME, RECLASSIFY_MEMORY_TOOL_NAME,
-    REMEMBER_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME,
+    knowledge_of, AGENT_MEMORY_KIND, FORGET_TOOL_NAME, MEMORY_OPERATION_NAME,
+    RECLASSIFY_MEMORY_TOOL_NAME, REMEMBER_TOOL_NAME, UPDATE_MEMORY_TOOL_NAME,
 };
 use crate::extension::MemoryReader;
 use crate::memory::{Memory, MemoryId};
@@ -116,8 +116,10 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
 
 /// `/memory @agent` (issues 574, 645): what the agent recalls of its memory where it is invoked,
 /// as its prompt part gives it - the entries the plugin hands the work through its
-/// `MemoryReader` -, each with its number, as it changes them here. A person's, never its model's,
-/// which is given them anyway; seen by whoever invoked it alone (`ToolVisibility::HIDDEN`).
+/// `MemoryReader` -, each with its number, as it changes them here, classified as the entries it
+/// shows and recording them as the prompt part does (`ToolOutput::of_knowledge`). A person's, never
+/// its model's, which is given them anyway; seen by whoever invoked it alone
+/// (`ToolVisibility::HIDDEN`).
 #[derive(Debug)]
 struct MemoryOperation {
     description: OperationDescription,
@@ -127,7 +129,10 @@ impl MemoryOperation {
     /// The operation, as a person is told it.
     fn new() -> Self {
         let description = OperationDescription {
-            summary: Some("Shows what the agent recalls of its memory here: what it remembered in this and other channels and sessions, as far as it may be told here.".to_string()),
+            summary: Some(
+                "Shows what the agent recalls of its memory here: what it remembered in this and other channels and sessions, as far as it may be told here."
+                    .to_string(),
+            ),
             visibility: ToolVisibility::HIDDEN,
             invokers: Invokers::Person,
             accesses: Accesses::Declared(vec![Access::read("memory://**")]),
@@ -150,7 +155,9 @@ impl Tool for MemoryOperation {
         let Some(memory) = turn.situation().reader::<dyn MemoryReader>().await else {
             return Err(ToolError::ExecutionFailed("the memory cannot be read here".to_string()));
         };
-        Ok(ToolOutput::of_turn(Value::String(listed(turn.agent_name(), memory.recalled())), turn))
+        let listed = Value::String(listed(turn.agent_name(), memory.recalled()));
+        let knowledge = knowledge_of(&turn.situation(), &*memory);
+        Ok(ToolOutput::of_knowledge(listed, knowledge, turn))
     }
 }
 

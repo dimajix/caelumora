@@ -105,29 +105,44 @@ impl PromptProvider for PrivateNotesComponent {
 
     async fn get_prompt(&self, situation: &Situation<'_>) -> Result<Prompt, ContextError> {
         let (own, digest, elsewhere) = recalled(situation).await;
-
-        let agent = ActorId::Agent(situation.agent_id());
-        let place = NoteKind::Private.place();
-        let private = |channel, digest, notes: &[Note]| KnowledgeRef {
-            channel,
-            // Its own session's channels only.
-            session: situation.session_id(),
-            source: KnowledgeSource::kept_by::<AgentNotes>(agent, place, digest),
-            classification: Classification::join_all(notes.iter().map(|n| &n.classification)),
-            private: true,
-        };
-        let mut knowledge: Vec<KnowledgeRef> =
-            elsewhere.iter().map(|c| private(c.channel, c.digest, &c.notes)).collect();
-        if !own.is_empty() {
-            knowledge.push(private(situation.channel_id(), digest, &own));
-        }
+        let knowledge = knowledge_of(situation, &own, digest, &elsewhere);
         Ok(Prompt::of_knowledge(render(&self.prompts, &own, &elsewhere)?, knowledge))
     }
 }
 
+/// What the work in `situation` knows having been given the private notes it recalls - `own` of
+/// this channel, whose chain has the digest `digest`, and those of other channels (`elsewhere`) -:
+/// once for every channel they come from, classified as the join of its notes; the agent's own, so
+/// private. What the prompt part and `/private-notes` record of what they show.
+fn knowledge_of(
+    situation: &Situation<'_>,
+    own: &[Note],
+    digest: Option<Digest>,
+    elsewhere: &[PrivateNotesElsewhere],
+) -> Vec<KnowledgeRef> {
+    let agent = ActorId::Agent(situation.agent_id());
+    let place = NoteKind::Private.place();
+    let private = |channel, digest, notes: &[Note]| KnowledgeRef {
+        channel,
+        // Its own session's channels only.
+        session: situation.session_id(),
+        source: KnowledgeSource::kept_by::<AgentNotes>(agent, place, digest),
+        classification: Classification::join_all(notes.iter().map(|n| &n.classification)),
+        private: true,
+    };
+    let mut knowledge: Vec<KnowledgeRef> =
+        elsewhere.iter().map(|c| private(c.channel, c.digest, &c.notes)).collect();
+    if !own.is_empty() {
+        knowledge.push(private(situation.channel_id(), digest, own));
+    }
+    knowledge
+}
+
 /// `/private-notes @agent` (issues 574, 645): the private notes the agent recalls where it is
-/// invoked, as its prompt part gives them (`recalled`). A person's, never its model's, which is
-/// given them anyway; seen by whoever invoked it alone (`ToolVisibility::HIDDEN`).
+/// invoked, as its prompt part gives them (`recalled`), classified as the notes it shows and
+/// recording them as the prompt part does (`ToolOutput::of_knowledge`). A person's, never its
+/// model's, which is given them anyway; seen by whoever invoked it alone
+/// (`ToolVisibility::HIDDEN`).
 #[derive(Debug)]
 struct PrivateNotesOperation(OperationDescription);
 
@@ -135,7 +150,10 @@ impl PrivateNotesOperation {
     /// The operation, as a person is told it.
     fn new() -> Self {
         Self(OperationDescription {
-            summary: Some("Shows what the agent noted for itself and recalls here: its private notes of this channel, and of the session's other channels as far as they may be told here.".to_string()),
+            summary: Some(
+                "Shows what the agent noted for itself and recalls here: its private notes of this channel, and of the session's other channels as far as they may be told here."
+                    .to_string(),
+            ),
             visibility: ToolVisibility::HIDDEN,
             invokers: Invokers::Person,
             accesses: Accesses::Declared(vec![Access::read(NOTES)]),
@@ -158,10 +176,12 @@ impl Tool for PrivateNotesOperation {
             let reason = "the private notes could not be read".to_string();
             return Err(ToolError::ExecutionFailed(reason));
         };
-        let own = reader.own(NoteKind::Private).current();
+        let chain = reader.own(NoteKind::Private);
+        let own = chain.current();
         let elsewhere = reader.own_private_elsewhere().await;
-        let listed = listed(turn.agent_name(), &own, &elsewhere);
-        Ok(ToolOutput::of_turn(Value::String(listed), turn))
+        let listed = Value::String(listed(turn.agent_name(), &own, &elsewhere));
+        let knowledge = knowledge_of(&turn.situation(), &own, chain.digest(), &elsewhere);
+        Ok(ToolOutput::of_knowledge(listed, knowledge, turn))
     }
 }
 

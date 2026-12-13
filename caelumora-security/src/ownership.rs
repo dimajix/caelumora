@@ -224,7 +224,7 @@ impl AccessPolicy for OwnershipPolicy {
             // An agent's operation is invoked by whoever takes part in the channel - who reads
             // it -, its principal or the participant who acts itself (issue 645, 642's rule), as
             // what is read is; whether it needs the agreement of whoever answers for the agent is
-            // its call's question (`CallTool`).
+            // the kernel's policy of calls' (`CallPolicy`, its agreement), not this question's.
             ActionType::InvokeOperation { channel, .. } => {
                 self.reads_as_caller(channel, context).await
             }

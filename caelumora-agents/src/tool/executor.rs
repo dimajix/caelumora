@@ -1518,6 +1518,32 @@ mod tests {
         assert!(unknown(&invoked), "a person's: {invoked:?}");
     }
 
+    /// Issue 645: a person names an operation by its words alone: what no words name is answered
+    /// as unknown at once - also the name a model is offered the tool by -, the words find it.
+    #[tokio::test]
+    async fn a_person_names_an_operation_by_its_words_alone() {
+        let provider: Arc<dyn ToolProvider> =
+            Arc::new(Discovering { has: AtomicBool::new(true), withholds: false });
+        let policy = Arc::new(AllowAllPolicy::new());
+        let guarded = guarding(policy, vec![("first", provider)], Places::default()).await;
+        let mut persons_turn = guarded.persons_turn().await;
+        let turn = guarded.turn(&mut persons_turn);
+        let person = UserId::new();
+        let offered = guarded.executor.tool_sets(&turn.situation(), &Invoker::Person(person)).await;
+        let view = turn.view();
+        let invoke = |operation| guarded.executor.invoked(operation, "", person, &offered, &view);
+        let by_model_name = invoke("test_tool").await;
+        assert!(
+            matches!(
+                by_model_name.status(),
+                ToolCallStatus::Finished(r) if r.status == ToolResultStatus::UnknownTool
+            ),
+            "the model's name is no operation's words: {by_model_name:?}"
+        );
+        let by_words = invoke("test tool").await;
+        assert_eq!(by_words.tool_call.function_name, "test_tool", "found: {by_words:?}");
+    }
+
     /// Issue 645: in a running channel, a person who answers for the agent agrees by invoking its
     /// call - one whose tool requires approval is admitted ready, unasked -; one who takes no part
     /// in the channel has it put to approval, as nobody agreed. A tool for persons alone, which the

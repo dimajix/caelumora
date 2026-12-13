@@ -85,28 +85,36 @@ impl PromptProvider for AgentMemoryComponent {
         if recalled.is_empty() {
             return Ok(Prompt::default());
         }
-        // Once for every channel the entries come from, so that knowledge
-        // from another session can be told (issue 134); the agent's own, so private.
-        let agent = ActorId::Agent(situation.agent_id());
-        let source = KnowledgeSource::kept_by::<AgentMemory>(agent, None, memory.digest());
-        let mut knowledge: Vec<KnowledgeRef> = Vec::new();
-        for entry in recalled {
-            if !knowledge.iter().any(|k| k.channel == entry.origin.channel) {
-                let from_there = recalled
-                    .iter()
-                    .filter(|m| m.origin.channel == entry.origin.channel)
-                    .map(|m| &m.classification);
-                knowledge.push(KnowledgeRef {
-                    channel: entry.origin.channel,
-                    session: entry.origin.session.id,
-                    source: source.clone(),
-                    classification: Classification::join_all(from_there),
-                    private: true,
-                });
-            }
-        }
+        let knowledge = knowledge_of(situation, &*memory);
         Ok(Prompt::of_knowledge(render(&self.prompts, recalled)?, knowledge))
     }
+}
+
+/// What the work in `situation` knows having been given what `memory` lets it recall: once for
+/// every channel the entries come from, so that knowledge from another session can be told (issue
+/// 134), classified as the join of the entries from there; the agent's own, so private. What the
+/// prompt part and `/memory` record of what they show.
+fn knowledge_of(situation: &Situation<'_>, memory: &dyn MemoryReader) -> Vec<KnowledgeRef> {
+    let recalled = memory.recalled();
+    let agent = ActorId::Agent(situation.agent_id());
+    let source = KnowledgeSource::kept_by::<AgentMemory>(agent, None, memory.digest());
+    let mut knowledge: Vec<KnowledgeRef> = Vec::new();
+    for entry in recalled {
+        if !knowledge.iter().any(|k| k.channel == entry.origin.channel) {
+            let from_there = recalled
+                .iter()
+                .filter(|m| m.origin.channel == entry.origin.channel)
+                .map(|m| &m.classification);
+            knowledge.push(KnowledgeRef {
+                channel: entry.origin.channel,
+                session: entry.origin.session.id,
+                source: source.clone(),
+                classification: Classification::join_all(from_there),
+                private: true,
+            });
+        }
+    }
+    knowledge
 }
 
 /// The prompt part of `prompts` for what the agent `recalled` here.

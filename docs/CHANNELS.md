@@ -1664,7 +1664,7 @@ whole channel - a user's frontend -, and the *hearers*, given their threads - an
 Everybody is given an event as published (`Envelope::published`, see
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md#redaction)), and so is the moderator, which decides on that
 alone. The two exceptions (`Envelope::apart`): a message carrying a person's call, which that
-person is given with their call whole (issue 645); and a message of an agent's whose reasoning is
+person is given with their call whole; and a message of an agent's whose reasoning is
 the owner's, which the users who may read the agent's context are given with that reasoning - each
 in place of the message as published, and also where nothing else of it is published, without a
 moderator, where the rule sends it, and recorded so (`ChannelLoop::route_event`, issues 628, 630;

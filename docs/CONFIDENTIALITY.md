@@ -448,12 +448,12 @@ it whole (issue 417). What anyone else is given of it is redacted by one rule
     the agent's context (see [Reasoning](#reasoning)), and where it carries a person's call, for
     that person.
 
-The person who invoked a call (`Invoker::Person`, issue 645) is given it whole - its arguments and
-its result - though its visibility withholds it from everybody else
-(`Message::published_to_invoker`): who asked for an operation sees what it did, as the agent's
-model does; what its tool read is dropped for them too. The channel gives it them in place of the
-message as published (`Envelope::apart`), and every read of the history gives them the same, by the
-person the store keeps with the entry (`HistoryEntry::invoked_by`).
+The person who invoked a call (`Invoker::Person`) is given it whole - its arguments and its
+result - though its visibility withholds it from everybody else (`Message::published_to_invoker`):
+who asked for an operation sees what it did, as the agent's model does; what its tool read is
+dropped for them too. The channel gives it them in place of the message as published
+(`Envelope::apart`), and every read of the history gives them the same, by the person the store
+keeps with the entry (`HistoryEntry::invoked_by`).
 
 The channel applies it as the event enters: the moderator decides on the published form, and that
 is what is delivered and announced. Every read of the history applies it too, for a reader who is

@@ -806,7 +806,7 @@ impl HistoryEntry {
 
     /// The person whose call a message said carries (`Message::invoked_by`, issue 645): what a
     /// store keeps of it, and filters by; `None` for every other entry.
-    pub fn invoked_by(&self) -> Option<UserId> {
+    pub(crate) fn invoked_by(&self) -> Option<UserId> {
         match self {
             HistoryEntry::Said { message } => message.invoked_by(),
             _ => None,

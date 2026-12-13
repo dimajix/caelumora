@@ -8,6 +8,7 @@ use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId};
 use crate::history::{HistoryEntry, Recipients};
 use crate::inquiry::Answer;
+use crate::message::Message;
 use crate::session::SessionId;
 use crate::user::UserId;
 use chrono::{DateTime, Utc};
@@ -106,6 +107,17 @@ pub enum Pick {
     PassOver,
     /// It stays where it is, and so does everything behind it: nothing past it is taken.
     Stop,
+}
+
+/// What some readers are given of an envelope apart from everybody, in place of what is published
+/// (`Envelope::apart`), and who they are.
+#[derive(Debug, Clone)]
+pub enum Apart {
+    /// The person whose call it carries, their call whole (issue 645).
+    Invoker(UserId, Envelope),
+    /// Whoever may read its sender's context - whom the channel asks -, its reasoning that is the
+    /// owner's (issues 628, 630).
+    ContextReaders(Envelope),
 }
 
 /// An event in a channel, with when it was sent and where it happens and in which chain
@@ -462,29 +474,22 @@ impl Envelope {
         self.event.clone().published().map(|event| Envelope { event, ..self.clone() })
     }
 
-    /// What whoever may read its sender's context is given of the envelope apart from everybody
-    /// (`ActorEvent::for_context_readers`, issues 628, 630); `None` where they are given what
-    /// everybody is (`published`).
-    pub fn for_context_readers(&self) -> Option<Envelope> {
-        let event = self.event.for_context_readers()?;
-        Some(Envelope { event, ..self.clone() })
-    }
-
     /// What some readers are given of the envelope apart from everybody, in place of what is
     /// published: the person whose call it carries their call whole (`ActorEvent::for_invoker`,
-    /// issue 645), else whoever may read its sender's context its reasoning
-    /// (`for_context_readers`); `None` where everybody is given the same. Who they are,
-    /// `invoked_by` tells, else whose context it is.
-    pub fn apart(&self) -> Option<Envelope> {
-        match self.event.for_invoker() {
-            Some(event) => Some(Envelope { event, ..self.clone() }),
-            None => self.for_context_readers(),
+    /// issue 645), else whoever may read its sender's context its reasoning that is the owner's
+    /// (`ActorEvent::for_context_readers`, issues 628, 630); `None` where nobody is given anything
+    /// apart.
+    pub fn apart(&self) -> Option<Apart> {
+        let piece = |event| Envelope { event, ..self.clone() };
+        let invoker = self.event.messages().into_iter().find_map(Message::invoked_by);
+        let theirs = invoker.and_then(|invoker| Some((invoker, self.event.for_invoker(invoker)?)));
+        match theirs {
+            Some((invoker, event)) => Some(Apart::Invoker(invoker, piece(event))),
+            None => {
+                let readers = self.event.for_context_readers();
+                readers.map(|event| Apart::ContextReaders(piece(event)))
+            }
         }
-    }
-
-    /// The person whose call it carries in a message (`Message::invoked_by`, issue 645).
-    pub fn invoked_by(&self) -> Option<UserId> {
-        self.event.messages().iter().find_map(|message| message.invoked_by())
     }
 
     /// Whether it was sent in the authority of `initiator` - of the chain they began
@@ -800,12 +805,15 @@ mod tests {
     use crate::inquiry::{Inquiry, InquiryId};
     use crate::message::testing::{id, make_message};
     use crate::message::{Message, MessageId, MessageRole};
+    use crate::operation::Invoker;
     use crate::query::Filter;
     use crate::tool::testing::make_tool_call;
+    use crate::tool::{ToolCall, ToolVisibility};
     use crate::turn::GivenUpReason;
     use crate::user::UserId;
     use crate::work::TurnId;
     use std::collections::{BTreeSet, HashSet};
+    use std::slice;
 
     /// Issues 628, 630: of a message whose reasoning is the owner's - a piece streaming, a complete
     /// message, the answer of a turn that finished -, whoever may read its sender's context is
@@ -815,6 +823,10 @@ mod tests {
     fn whoever_may_read_the_senders_context_is_given_a_message_with_its_reasoning() {
         let helper = ActorId::Agent(AgentId::new());
         let context = EventContext::new(SessionId::new(), ChannelId::new(), helper, "helper");
+        let for_context_readers = |envelope: Envelope| match envelope.apart() {
+            Some(Apart::ContextReaders(theirs)) => Some(theirs),
+            _ => None,
+        };
         let piece = |reasoning_visibility| Message {
             content: None,
             reasoning: Some("weighing".to_string()),
@@ -825,17 +837,17 @@ mod tests {
             |message| Envelope::new(context.clone(), ActorEvent::PartialMessageGenerated(message));
         let owners = streaming(piece(Visibility::Owner));
         assert!(owners.published().is_none(), "nothing for everybody");
-        let theirs = owners.for_context_readers().expect("its reasoning for them");
+        let theirs = for_context_readers(owners.clone()).expect("its reasoning for them");
         let ActorEvent::PartialMessageGenerated(given) = theirs.event else {
             panic!("a piece: {theirs:?}")
         };
         assert_eq!(given.reasoning.as_deref(), Some("weighing"));
         assert_eq!(theirs.context, context, "in the context it was sent in");
 
-        assert!(streaming(piece(Visibility::Channel)).for_context_readers().is_none());
+        assert!(for_context_readers(streaming(piece(Visibility::Channel))).is_none());
         let complete =
             |message| Envelope::new(context.clone(), ActorEvent::CompleteMessageGenerated(message));
-        let theirs = complete(piece(Visibility::Owner)).for_context_readers();
+        let theirs = for_context_readers(complete(piece(Visibility::Owner)));
         assert!(
             matches!(
                 theirs.map(|theirs| theirs.event),
@@ -844,21 +856,67 @@ mod tests {
             ),
             "a complete message"
         );
-        assert!(complete(piece(Visibility::Channel)).for_context_readers().is_none());
+        assert!(for_context_readers(complete(piece(Visibility::Channel))).is_none());
         let finished = |messages| {
             let event =
                 ActorEvent::TurnFinished { turn_id: TurnId::new(), messages, deferred: false };
             Envelope::new(context.clone(), event)
         };
         let words = make_message(MessageId::new());
-        let theirs = finished(vec![piece(Visibility::Owner), words.clone()]).for_context_readers();
+        let theirs = for_context_readers(finished(vec![piece(Visibility::Owner), words.clone()]));
         let Some(ActorEvent::TurnFinished { messages, .. }) = theirs.map(|theirs| theirs.event)
         else {
             panic!("the answer of a turn that finished, for them")
         };
         let given: Vec<_> = messages.iter().map(|m| m.reasoning.as_deref()).collect();
         assert_eq!(given, [Some("weighing"), None], "each message as they are given it");
-        assert!(finished(vec![words]).for_context_readers().is_none(), "nothing of the owner's");
+        assert!(for_context_readers(finished(vec![words])).is_none(), "nothing of the owner's");
+    }
+
+    /// Issue 645: of an event saying a message that carries a person's call - complete, or among
+    /// the answer of a turn that finished -, the person is given it apart, their call whole and no
+    /// more: not the reasoning that is the owner's, which goes to whoever may read the sender's
+    /// context, who are not given this message apart.
+    #[test]
+    fn the_person_whose_call_a_message_carries_is_given_it_whole_and_no_more() {
+        let alice = UserId::new();
+        let helper = ActorId::Agent(AgentId::new());
+        let context = EventContext::new(SessionId::new(), ChannelId::new(), helper, "helper");
+        let hidden = ToolVisibility::HIDDEN;
+        let hers = ToolCall {
+            invoker: Invoker::Person(alice),
+            visibility: hidden,
+            ..make_tool_call("memory")
+        };
+        let message = Message {
+            content: None,
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            tool_calls: vec![hers.clone()],
+            ..make_message(MessageId::new())
+        };
+        let apart = |event| Envelope::new(context.clone(), event).apart();
+        let given = |event| match apart(event) {
+            Some(Apart::Invoker(invoker, piece)) => (invoker, piece.event),
+            other => panic!("given her apart: {other:?}"),
+        };
+        let (invoker, event) = given(ActorEvent::CompleteMessageGenerated(message.clone()));
+        let ActorEvent::CompleteMessageGenerated(theirs) = event else { panic!("{event:?}") };
+        assert_eq!(invoker, alice);
+        assert_eq!(theirs.tool_calls, slice::from_ref(&hers), "her call whole");
+        assert_eq!(theirs.reasoning, None, "not the owner's reasoning");
+
+        let words = make_message(MessageId::new());
+        let turn_id = TurnId::new();
+        let messages = vec![words.clone(), message];
+        let (invoker, event) =
+            given(ActorEvent::TurnFinished { turn_id, messages, deferred: false });
+        let ActorEvent::TurnFinished { messages, .. } = event else { panic!("{event:?}") };
+        assert_eq!(invoker, alice);
+        let calls: Vec<_> = messages.iter().map(|m| m.tool_calls.clone()).collect();
+        assert_eq!(calls, [Vec::new(), vec![hers]], "each message as she is given it");
+        let finished = ActorEvent::TurnFinished { turn_id, messages: vec![words], deferred: false };
+        assert!(apart(finished).is_none(), "nothing apart of a turn of no person's call");
     }
 
     /// Issue 557: an event made for a channel happens in its line, and what follows it in the

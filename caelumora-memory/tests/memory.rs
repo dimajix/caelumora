@@ -19,7 +19,9 @@ use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::ledger::Change;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::removal::Removal;
+use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{approval_put, call_answered, participant_runtime_in, World};
@@ -132,7 +134,8 @@ async fn what_an_agent_remembers_is_committed_in_its_owners_name_where_it_reads(
 /// `/memory` (issues 574, 645) is a person's operation, whose result its invoker alone sees, as
 /// what the agent saw: alice, who answers for her `helper`, has it run unasked, read in the agent's
 /// name - with her rights - as its turns read it; bob, who asked it to remember and does not answer
-/// for it, has his put to her, and is shown what it recalls once she approved it.
+/// for it, has his put to her, and is shown what it recalls once she approved it - she, live,
+/// nothing of it -, and nothing once she declined it.
 #[tokio::test]
 async fn an_agents_memory_is_shown_to_whoever_invoked_it() {
     let world = world_remembering("bob likes tea").await;
@@ -165,7 +168,26 @@ async fn an_agents_memory_is_shown_to_whoever_invoked_it() {
         .await
         .expect("hers to approve");
     let his_answered = call_answered(&mut his).await;
+    assert_eq!(his_answered.invoker, Invoker::Person(world.bob), "his own: {his_answered:?}");
     assert!(his_answered.content.contains(recalled), "shown to him: {his_answered:?}");
+    // Live she was given nothing of his: what she was shown meanwhile has none of it whole.
+    time::sleep(Duration::from_millis(100)).await;
+    while let Some(envelope) = hers.try_recv().unwrap() {
+        let results = envelope.event.messages().into_iter().flat_map(|m| &m.tool_results);
+        for result in results.filter(|result| result.invoker == Invoker::Person(world.bob)) {
+            assert!(result.content.is_empty(), "nothing of his shown to her: {result:?}");
+        }
+    }
+
+    bob.execute_command(None, "memory @helper").await.expect("his to ask for again");
+    let approval = approval_put(&mut hers).await;
+    alice
+        .answer(approval, InquiryReply::Approval { approved: false })
+        .await
+        .expect("hers to decline");
+    let declined = call_answered(&mut his).await;
+    assert_eq!(declined.status, ToolResultStatus::Denied, "declined: {declined:?}");
+    assert!(!declined.content.contains(recalled), "nothing recalled: {declined:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

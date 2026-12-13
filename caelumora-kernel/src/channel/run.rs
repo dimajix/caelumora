@@ -13,7 +13,9 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection, RetryTarget, SentBy};
+use caelumora_domain::actor::{
+    ActorEvent, ActorId, Apart, Envelope, Rejection, RetryTarget, SentBy,
+};
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
@@ -799,7 +801,7 @@ impl ChannelLoop {
         running: &RunningActors,
         event: Envelope,
         decided: Option<(Envelope, Routing)>,
-        piece: Option<Envelope>,
+        piece: Option<Apart>,
         position: Option<Position>,
     ) {
         // Asked for by an actor - a user's actor asks with every message it
@@ -818,11 +820,11 @@ impl ChannelLoop {
         }
 
         let readers = match piece {
-            Some(piece) => {
-                let readers = match piece.invoked_by() {
-                    Some(invoker) => HashSet::from([ActorId::User(invoker)]),
-                    None => self.context_readers_of(&piece).await,
-                };
+            Some(Apart::Invoker(invoker, piece)) => {
+                Some((piece, HashSet::from([ActorId::User(invoker)])))
+            }
+            Some(Apart::ContextReaders(piece)) => {
+                let readers = self.context_readers_of(&piece).await;
                 Some((piece, readers))
             }
             None => None,
@@ -1336,7 +1338,9 @@ mod tests {
             ActorEvent::PartialMessageGenerated(piece),
         );
         let shown = streaming.published().expect("its words for everybody");
-        let theirs = streaming.for_context_readers().expect("its reasoning for its readers");
+        let Some(Apart::ContextReaders(theirs)) = streaming.apart() else {
+            panic!("its reasoning for its readers")
+        };
         let readers = (theirs, HashSet::from([ActorId::User(alice.id)]));
 
         let readers = Some((&readers.0, &readers.1));

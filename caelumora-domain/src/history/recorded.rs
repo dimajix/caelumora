@@ -243,7 +243,7 @@ impl Recorded {
 
     /// Whether it carries a call `actor` invoked (`HistoryEntry::invoked_by`, issue 645), which
     /// they are given whole.
-    fn invoked_by(&self, actor: ActorId) -> bool {
+    fn is_invoked_by(&self, actor: ActorId) -> bool {
         matches!(actor, ActorId::User(person) if self.entry.invoked_by() == Some(person))
     }
 
@@ -273,7 +273,7 @@ impl Recorded {
                 let shown = match self.of_context_in(contexts) {
                     true => self.entry.is_published_with_reasoning(),
                     false => self.entry.is_published(),
-                } || self.invoked_by(*actor);
+                } || self.is_invoked_by(*actor);
                 shown && self.recipients.reaches(*actor, *takes, seq, self.thread(), attended)
             }
             Reader::Outsider => self.entry.is_published() && self.recipients.watchers,
@@ -301,7 +301,7 @@ impl Recorded {
             Reader::Channel => self.entry.clone(),
             Reader::Participant { actor, .. } if *actor == self.sender => self.entry.clone(),
             Reader::Participant { actor: ActorId::User(person), .. }
-                if self.invoked_by(ActorId::User(*person)) =>
+                if self.is_invoked_by(ActorId::User(*person)) =>
             {
                 self.entry.published_to_invoker(*person)?
             }

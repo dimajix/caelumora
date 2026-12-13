@@ -704,3 +704,22 @@ sends a command today, so nothing differs yet.
   it to all, and a kernel check by the call's id would not survive a restart while the call waits.
   Behaviour change: a person's rule no longer answers another person's invocation. No stored data
   breaks.
+- **2026-12-13** — The rest of what the review of `/memory` and `/private-notes` (05209fbe) found.
+  Their results are classified as what they show and record it as the prompt part does - the join
+  of the entries shown, from the channels they come from -, no longer as the call turn's label,
+  which could be below an entry shown (`ToolOutput::of_knowledge`; the knowledge made by one
+  function each, shared with the prompt part). What an event gives some readers apart is decided
+  once, with whom it is for (`Envelope::apart` gives an `Apart`: the invoker, or whoever may read
+  the sender's context), and the messages an event says are made apart by one mapping
+  (`ActorEvent::said_apart`) for everybody, the invoker and the context readers alike: a person's
+  piece now covers a message streaming as well, and never carries the owner's reasoning.
+  `Recorded::is_invoked_by`; the invoker's forms of a message, an entry and an event are the
+  domain's own (`pub(crate)`). `InvokeOperation` keeps the agent's attributes, as every action
+  carries what it acts on, which a policy may decide by; the ownership policy decides by the
+  channel. Tests: the invoker of a `/memory` or `/private-notes` result is its own, the owner who
+  did not invoke it is given nothing of it live, a declined call shows nothing, an event is given
+  apart to its invoker - also the answer of a turn that finished - without the owner's reasoning,
+  and a person's name of no operation's words is answered as unknown. Stored data: since
+  `owners_only` is no longer written, the digest of every tool set changed once with 05209fbe;
+  records stay readable, nothing checks a digest as it loads. Behaviour changes: the results of
+  `/memory` and `/private-notes` are classified as what they show.

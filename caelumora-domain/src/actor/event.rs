@@ -13,6 +13,7 @@ use crate::digest::Digest;
 use crate::inquiry::{Answer, Inquiry, InquiryId};
 use crate::message::{Message, MessageId};
 use crate::turn::GivenUpReason;
+use crate::user::UserId;
 use crate::work::TurnId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -535,37 +536,25 @@ impl fmt::Display for RetryTarget {
 }
 
 impl ActorEvent {
-    /// What whoever may read its sender's context is given of the event apart from everybody
-    /// (issues 628, 630): of a message whose reasoning is the owner's - streaming, complete, or
-    /// among the answer of a turn that finished -, the message as published with that reasoning
-    /// (`Message::published_with_reasoning`); `None` for anything else, of which they are given
-    /// what everybody is (`published`).
-    pub fn for_context_readers(&self) -> Option<ActorEvent> {
-        let theirs = |message: &Message, wrap: fn(Message) -> ActorEvent| {
-            let owners = message.has_owners_reasoning();
-            owners.then(|| message.published_with_reasoning().map(wrap)).flatten()
-        };
+    /// The event with every message it says made by `apart` - a message streaming, complete, or
+    /// among the answer of a turn that finished -: what some readers are given of it apart from
+    /// everybody, and what everybody is (`published`). `None` for an event that says no message,
+    /// and for one of a single message `apart` leaves nothing of.
+    fn said_apart(&self, apart: impl Fn(&Message) -> Option<Message>) -> Option<ActorEvent> {
+        let one = |message: &Message, wrap: fn(Message) -> ActorEvent| apart(message).map(wrap);
         match self {
-            ActorEvent::PartialMessageGenerated(m) => {
-                theirs(m, ActorEvent::PartialMessageGenerated)
-            }
-            ActorEvent::CompleteMessageGenerated(m) => {
-                theirs(m, ActorEvent::CompleteMessageGenerated)
-            }
+            ActorEvent::PartialMessageGenerated(m) => one(m, ActorEvent::PartialMessageGenerated),
+            ActorEvent::CompleteMessageGenerated(m) => one(m, ActorEvent::CompleteMessageGenerated),
             ActorEvent::IntermediatePartialGenerated(m) => {
-                theirs(m, ActorEvent::IntermediatePartialGenerated)
+                one(m, ActorEvent::IntermediatePartialGenerated)
             }
             ActorEvent::IntermediateMessageGenerated(m) => {
-                theirs(m, ActorEvent::IntermediateMessageGenerated)
+                one(m, ActorEvent::IntermediateMessageGenerated)
             }
             ActorEvent::TurnFinished { turn_id, messages, deferred } => {
-                let owners = messages.iter().any(Message::has_owners_reasoning);
-                owners.then(|| ActorEvent::TurnFinished {
+                Some(ActorEvent::TurnFinished {
                     turn_id: *turn_id,
-                    messages: messages
-                        .iter()
-                        .filter_map(Message::published_with_reasoning)
-                        .collect(),
+                    messages: messages.iter().filter_map(apart).collect(),
                     deferred: *deferred,
                 })
             }
@@ -573,35 +562,21 @@ impl ActorEvent {
         }
     }
 
+    /// What whoever may read its sender's context is given of the event apart from everybody
+    /// (issues 628, 630): of an event saying a message whose reasoning is the owner's, the messages
+    /// it says as published with that reasoning (`Message::published_with_reasoning`); `None` for
+    /// anything else, of which they are given what everybody is (`published`).
+    pub(crate) fn for_context_readers(&self) -> Option<ActorEvent> {
+        let owners = self.messages().into_iter().any(Message::has_owners_reasoning);
+        owners.then(|| self.said_apart(Message::published_with_reasoning)).flatten()
+    }
+
     /// What the person whose call it carries is given of the event apart from everybody (issue
-    /// 645): of a message carrying their call (`Message::invoked_by`) - complete, or among the
-    /// answer of a turn that finished -, the message with their call whole
-    /// (`Message::published_to_invoker`); `None` for anything else, of which they are given what
-    /// everybody is (`published`).
-    pub fn for_invoker(&self) -> Option<ActorEvent> {
-        let theirs = |message: &Message, wrap: fn(Message) -> ActorEvent| {
-            message.published_to_invoker(message.invoked_by()?).map(wrap)
-        };
-        match self {
-            ActorEvent::CompleteMessageGenerated(m) => {
-                theirs(m, ActorEvent::CompleteMessageGenerated)
-            }
-            ActorEvent::IntermediateMessageGenerated(m) => {
-                theirs(m, ActorEvent::IntermediateMessageGenerated)
-            }
-            ActorEvent::TurnFinished { turn_id, messages, deferred } => {
-                let invoker = messages.iter().find_map(Message::invoked_by)?;
-                Some(ActorEvent::TurnFinished {
-                    turn_id: *turn_id,
-                    messages: messages
-                        .iter()
-                        .filter_map(|message| message.published_to_invoker(invoker))
-                        .collect(),
-                    deferred: *deferred,
-                })
-            }
-            _ => None,
-        }
+    /// 645): of an event saying a message that carries their call (`Message::invoked_by`), the
+    /// messages it says with their call whole (`Message::published_to_invoker`); `None` for
+    /// anything else, of which they are given what everybody is (`published`).
+    pub(crate) fn for_invoker(&self, invoker: UserId) -> Option<ActorEvent> {
+        self.said_apart(|message| message.published_to_invoker(invoker))
     }
 
     /// The event as it leaves its sender for the channel (issues 54, 133): the messages it carries
@@ -609,31 +584,15 @@ impl ActorEvent {
     /// message of which nothing is left to show. Asks are left as they are: the approvers see the
     /// arguments of a call they are asked to decide.
     pub fn published(self) -> Option<ActorEvent> {
-        let publish =
-            |message: Message, wrap: fn(Message) -> ActorEvent| message.published().map(wrap);
         match self {
-            ActorEvent::PartialMessageGenerated(m) => {
-                publish(m, ActorEvent::PartialMessageGenerated)
-            }
-            ActorEvent::CompleteMessageGenerated(m) => {
-                publish(m, ActorEvent::CompleteMessageGenerated)
-            }
-            ActorEvent::IntermediatePartialGenerated(m) => {
-                publish(m, ActorEvent::IntermediatePartialGenerated)
-            }
-            ActorEvent::IntermediateMessageGenerated(m) => {
-                publish(m, ActorEvent::IntermediateMessageGenerated)
-            }
-            ActorEvent::MessageModified(m) => publish(m, ActorEvent::MessageModified),
+            said @ (ActorEvent::PartialMessageGenerated(_)
+            | ActorEvent::CompleteMessageGenerated(_)
+            | ActorEvent::IntermediatePartialGenerated(_)
+            | ActorEvent::IntermediateMessageGenerated(_)
+            | ActorEvent::TurnFinished { .. }) => said.said_apart(Message::published),
+            ActorEvent::MessageModified(m) => m.published().map(ActorEvent::MessageModified),
             ActorEvent::GivenToRead { recipient, message } => {
                 message.published().map(|message| ActorEvent::GivenToRead { recipient, message })
-            }
-            ActorEvent::TurnFinished { turn_id, messages, deferred } => {
-                Some(ActorEvent::TurnFinished {
-                    turn_id,
-                    messages: messages.iter().filter_map(Message::published).collect(),
-                    deferred,
-                })
             }
             // The agent's record of what it read and did to its context.
             ActorEvent::MessageGiven { .. }

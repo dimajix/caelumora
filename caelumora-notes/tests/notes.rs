@@ -625,6 +625,7 @@ async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_alone() {
 
     alice.execute_command(None, "private-notes @helper").await.expect("hers");
     let hers_answered = call_answered(&mut hers).await;
+    assert_eq!(hers_answered.invoker, Invoker::Person(world.alice), "hers: {hers_answered:?}");
     assert!(hers_answered.content.contains(listed), "shown to her whole: {hers_answered:?}");
 
     bob.execute_command(None, "private-notes @helper").await.expect("his to ask for");
@@ -635,6 +636,7 @@ async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_alone() {
         .expect("hers to approve");
     // Of hers he was given nothing: the first call answered he is shown is his own.
     let his_answered = call_answered(&mut his).await;
+    assert_eq!(his_answered.invoker, Invoker::Person(world.bob), "his own: {his_answered:?}");
     assert!(his_answered.content.contains(listed), "shown to him once approved: {his_answered:?}");
 
     let results = |user| {

@@ -52,6 +52,15 @@ impl ToolOutput {
         Self::classified(value, turn.situation().label())
     }
 
+    /// `value`, made of what `knowledge` records the tool read, kept with it, and classified as
+    /// the turn's label would be having seen it (`Situation::label_having_seen`, issue 667).
+    pub fn of_knowledge(value: Value, knowledge: Vec<KnowledgeRef>, turn: &Turn<'_>) -> Self {
+        let seen: Vec<Classification> =
+            knowledge.iter().filter_map(|k| k.classification.clone()).collect();
+        let label = turn.situation().label_having_seen(&seen);
+        Self { knowledge, ..Self::classified(value, label) }
+    }
+
     /// The output with `change` staged for its system service after what it staged before.
     ///
     /// # Errors

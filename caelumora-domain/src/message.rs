@@ -238,7 +238,7 @@ impl Message {
     /// The person whose call it carries (issue 645): who invoked a call or result of it
     /// (`Invoker::Person`) - a person's call turn carries the call of one person -; `None` for a
     /// message of no person's call.
-    pub fn invoked_by(&self) -> Option<UserId> {
+    pub(crate) fn invoked_by(&self) -> Option<UserId> {
         let calls = self.tool_calls.iter().map(|call| &call.invoker);
         let results = self.tool_results.iter().map(|result| &result.invoker);
         calls.chain(results).find_map(|invoker| match invoker {
@@ -251,7 +251,7 @@ impl Message {
     /// calls they invoked, and their results, whole - who asked for a call sees what it did, as
     /// its owner's model does, though its visibility withholds it from everybody else. `None` if
     /// nothing is left to show.
-    pub fn published_to_invoker(&self, invoker: UserId) -> Option<Message> {
+    pub(crate) fn published_to_invoker(&self, invoker: UserId) -> Option<Message> {
         self.published_but_to(Some(invoker))
     }
 

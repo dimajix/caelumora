@@ -98,10 +98,12 @@ pub enum ActionType<'a> {
     },
     /// Invoking the agent's operation `operation` (issues 269, 645) - asking the agent for it at
     /// the channel's door, and seeing that it may be asked for: in `/help`, in completion, in the
-    /// participant's snapshot. Asked in the context of who invokes it, carrying the agent's
-    /// attributes and those of the channel it is invoked in. Whether one who does not answer for
-    /// the agent needs the agreement of one who does is the call's question (`CallTool`, the
-    /// kernel's `CallPolicy`), not this one's.
+    /// participant's snapshot. Asked in the context of who invokes it, carrying the attributes of
+    /// the channel it is invoked in and the agent's, as every action carries what it acts on: the
+    /// ownership policy decides by the channel alone, a policy may decide by the agent too - who
+    /// owns it, whom its access list admits. Whether one who does not answer for the agent needs
+    /// the agreement of one who does is not this action's question but the kernel's policy of
+    /// calls' (`CallPolicy`, its agreement).
     InvokeOperation {
         operation: &'a OperationDescription,
         agent: &'a SecurityAttributes,
