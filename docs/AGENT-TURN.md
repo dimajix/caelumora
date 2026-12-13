@@ -612,10 +612,10 @@ thread's branch, though taken in after the channel announced the leave; a nudge,
 answer again and a command are of a thread the agent takes part in, which the channel asks as it
 admits them. A turn runs on the branch it was begun on (`TurnUnderWay::of`,
 `Situation::branch_thread_id`), and the machine keeps the thread of the turn it works on (`Doing`).
-Taking in goes by branch: a request to respond on another branch than the
-one to be answered ends the batch and waits, unheard, for a turn of its own; during a turn and as it
-ends, what happens on another branch is passed over (`Intake::take_in_during_turn`,
-`drop_answered`). With one thread, everything goes on its one branch.
+Taking in goes by branch: a request to respond or to answer again on another branch than the
+batch's ends the batch and waits, unheard, for a turn of its own; during a turn and as it ends,
+what happens on another branch is passed over (`Intake::take_in_during_turn`, `drop_answered`).
+With one thread, everything goes on its one branch.
 
 Neither ending a turn nor changing a message moves a head: each is an entry after what it is about.
 Nor does the end of what a compaction wrote, which is an entry of the transcript after it (see

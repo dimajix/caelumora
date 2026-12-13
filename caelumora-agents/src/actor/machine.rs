@@ -520,11 +520,14 @@ impl<'a> AgentMachine<'a> {
     /// in the batch is carried out where it came (issue 269): what came before it is held, and
     /// answered as `Batch` rules - the oldest first, each branch once.
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
-        if let Some(settling) = taken.settled {
-            // A failure is the waiting turn's, not the agent's: it waits on.
-            self.settle_waiting(&settling);
-            return self.handled();
-        }
+        let taken = match taken {
+            TakenIn::Settled(settling) => {
+                // A failure is the waiting turn's, not the agent's: it waits on.
+                self.settle_waiting(&settling);
+                return self.handled();
+            }
+            TakenIn::Batch(taken) => taken,
+        };
         let waiting = self.waiting();
         let taken = match self.batch.take(taken, &waiting) {
             Taking::Command(call) => return self.begin_call(*call),
@@ -1390,6 +1393,7 @@ impl Machine for AgentMachine<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actor::intake::BatchTaken;
     use anyhow::anyhow;
     use caelumora_domain::actor::{EventContext, RequestReason};
     use caelumora_domain::agent::AgentChannelState;
@@ -1526,10 +1530,10 @@ mod tests {
         machine.start(&[]);
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
-        let taken = TakenIn {
+        let taken = TakenIn::Batch(BatchTaken {
             asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
-            ..TakenIn::default()
-        };
+            ..BatchTaken::default()
+        });
         let moved = machine.take(Input::TakenIn(Box::new(taken)));
         assert_eq!(kinds(&moved), ["tell []", "prepare"], "nothing stored, nothing told yet");
         let prepared =
@@ -2077,10 +2081,10 @@ mod tests {
         machine.start(&[]);
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
-        let taken = TakenIn {
+        let taken = TakenIn::Batch(BatchTaken {
             asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
-            ..TakenIn::default()
-        };
+            ..BatchTaken::default()
+        });
         assert_eq!(kinds(&machine.take(Input::TakenIn(Box::new(taken)))), ["tell []", "prepare"]);
         let moved = signalled(&mut machine, &control, Signal::Stop);
         assert_eq!(kinds(&moved), ["tell []"], "nothing of the turn begun stored or told");
@@ -2108,10 +2112,10 @@ mod tests {
         machine.start(&[]);
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
-        let taken = TakenIn {
+        let taken = TakenIn::Batch(BatchTaken {
             asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
-            ..TakenIn::default()
-        };
+            ..BatchTaken::default()
+        });
         machine.take(Input::TakenIn(Box::new(taken)));
         assert_eq!(control.standing(), ActorState::Planning, "in the turn from its beginning");
         assert_eq!(control.answering_in(), Some(ThreadId::default()));
@@ -2155,7 +2159,8 @@ mod tests {
         );
         let command = Envelope::new(alice, commanded);
         let asked = ToAnswer { request: Some(request), ..ToAnswer::default() };
-        let taken = TakenIn { asked, command: Some(command), ..TakenIn::default() };
+        let taken =
+            TakenIn::Batch(BatchTaken { asked, command: Some(command), left: BTreeSet::new() });
         let moved = machine.take(Input::TakenIn(Box::new(taken)));
         let begun = ["store", "tell [\"ResponseStarted\", \"StateChanged\"]", "make the call"];
         assert_eq!(kinds(&moved), begun, "a turn of its own");

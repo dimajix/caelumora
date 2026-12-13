@@ -797,3 +797,16 @@ sends a command today, so nothing differs yet.
   invoker where it is put to them, under `Majority` or `All`); and, of the commit before, not named
   then: a person's call as it streams goes to them without the owner's reasoning, and no longer to
   the readers of the agent's context with it. No stored data breaks.
+- **2026-12-13** — What the review of the batch of one branch found. What `take_in` takes in is a
+  type of either kind (`TakenIn::Settled`, taken alone, or `TakenIn::Batch` of a `BatchTaken`), so
+  that `Batch::take` takes a batch alone and no machine is handed a settling field it ignores; the
+  external machine, of which nothing waits for a person, advances on one. A leave holds for the
+  whole batch it is taken in with: what was asked in the thread after a join again in that batch
+  is dropped too - rare, the join having to follow the leave as the agent reads it -, written in
+  `Batch`'s rules and held by a test. AGENT-TURN says a request to answer again of another branch
+  ends a batch as a request to respond does. Tests: a leave in a batch a command ends, a leave of a
+  thread whose turn waits, a held rest dropped by a leave taken in through `take_in`, a join in the
+  batch of the leave. Of the commit before, not named then: a request of another thread after the
+  agent's own leave of a thread asked in the same batch ends that batch, where before it joined it:
+  the batch answers nothing, the request is taken in next. No behaviour change beyond; no stored
+  data breaks.

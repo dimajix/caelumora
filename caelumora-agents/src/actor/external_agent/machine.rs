@@ -241,12 +241,13 @@ impl<'a> ExternalMachine<'a> {
     /// what others said was taken in already, stored with this move. A person's request of an
     /// operation it does not hear (`ExternalAgentActor::hears`): one that reaches it anyway is
     /// dropped, logged - an external agent carries out no operation a person invokes (issue 645).
-    /// A
-    /// request to answer again is refused (issue 234): the remote agent keeps what it was given,
+    /// A request to answer again is refused (issue 234): the remote agent keeps what it was given,
     /// and nothing here can take its answer back from it. One answer to what was queued that one
-    /// turn answers, to its last request - the oldest first (`Batch::take`).
+    /// turn answers, to its last request - the oldest first (`Batch::take`). Nothing of it waits
+    /// for a person, so nothing it takes in settles a turn.
     fn taken_in(&mut self, taken: TakenIn) -> Moved {
         self.moving.change();
+        let TakenIn::Batch(taken) = taken else { return self.moved(Next::Advance) };
         let waiting = self.waiting();
         let taken = match self.batch.take(taken, &waiting) {
             Taking::Command(command) => {
@@ -1016,6 +1017,7 @@ fn published(doing: &Doing, state: &AgentChannelState, thread: ThreadId) -> Publ
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actor::intake::BatchTaken;
     use anyhow::anyhow;
     use caelumora_domain::actor::RequestReason;
     use caelumora_domain::external_agent::OpenTaskState;
@@ -1056,10 +1058,10 @@ mod tests {
     fn asked() -> Box<TakenIn> {
         let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
-        Box::new(TakenIn {
+        Box::new(TakenIn::Batch(BatchTaken {
             asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
-            ..TakenIn::default()
-        })
+            ..BatchTaken::default()
+        }))
     }
 
     /// Issue 591: a cancel reaches the open tasks that go on as it came - each cancelled at the

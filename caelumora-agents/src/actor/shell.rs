@@ -539,7 +539,7 @@ where
         let waiting = machine.waiting();
         let state = machine.state();
         let taken = self.body.intake.take_in(state, received, &mut self.rx, &waiting).await;
-        if let Some(settling) = &taken.settled {
+        if let TakenIn::Settled(settling) = &taken {
             if matches!(settling.event, ActorEvent::ParticipantLeft { .. }) {
                 self.body.intake.take_in_said(state, settling.clone()).await;
             }

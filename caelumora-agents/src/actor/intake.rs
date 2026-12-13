@@ -185,12 +185,14 @@ impl Intake {
                     debug!("Dropped {}: of a thread it does not follow", event.describe());
                 });
             } else if self.settles(&event, waiting) {
+                // Taken alone: anything before it would have stopped at it (`between_turns`).
+                debug_assert!(asked.is_empty() && left.is_empty(), "what settles comes alone");
                 state.heard = rx.heard();
-                return TakenIn { asked, settled: Some(event), left, ..TakenIn::default() };
+                return TakenIn::Settled(event);
             } else {
                 if matches!(event.event, ActorEvent::CommandRequested { .. }) {
                     state.heard = rx.heard();
-                    return TakenIn { asked, command: Some(event), left, ..TakenIn::default() };
+                    return TakenIn::Batch(BatchTaken { asked, command: Some(event), left });
                 }
                 left.extend(self.threads.leaves(self.threads.own_change(&event)));
                 let span = envelope_span(&event.context, event.event.kind());
@@ -227,7 +229,7 @@ impl Intake {
                 .await;
         }
         state.heard = rx.heard();
-        TakenIn { asked, left, ..TakenIn::default() }
+        TakenIn::Batch(BatchTaken { asked, command: None, left })
     }
 
     /// What is done between turns, after the first event of a batch, with `envelope` while the
@@ -459,14 +461,34 @@ impl Intake {
     }
 }
 
-/// What `take_in` found in what it took in: what it was asked, of one branch, the command that
-/// ended the batch, if one did - or what settles a turn set aside (issue 602), alone -, and the
-/// threads the agent was let go from meanwhile. Nothing, if nothing was there to take (`Default`).
+/// What `take_in` found in what it took in: what settles a turn set aside, taken alone (issue
+/// 602), or a batch.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "handed to the machine boxed (`Input::TakenIn`), and most often a batch"
+)]
+pub(super) enum TakenIn {
+    /// What settles a turn that waits for a person - a decision on an approval, answers to
+    /// questions, another's leave -, which the machine records before anything else.
+    Settled(Envelope),
+    /// A batch: what it was asked, of one branch, and what ended it (`BatchTaken`).
+    Batch(BatchTaken),
+}
+
+/// Nothing, if nothing was there to take.
+impl Default for TakenIn {
+    fn default() -> Self {
+        TakenIn::Batch(BatchTaken::default())
+    }
+}
+
+/// A batch taken in (`Intake::take_in`): what it was asked, of one branch, the command that ended
+/// it, if one did, and the threads the agent was let go from meanwhile. Nothing, if nothing was
+/// there to take (`Default`).
 #[derive(Default)]
-pub(super) struct TakenIn {
+pub(super) struct BatchTaken {
     pub(super) asked: ToAnswer,
     pub(super) command: Option<Envelope>,
-    pub(super) settled: Option<Envelope>,
     /// The threads it left (issue 602), where it no longer answers what it was asked.
     pub(super) left: BTreeSet<ThreadId>,
 }
@@ -515,7 +537,9 @@ impl ToAnswer {
 ///   branch was asked stays held, in order, for a turn of its own.
 /// - What was asked in the thread of a turn that waits for a person - a person's call - waits with
 ///   it (issue 645), and what comes meanwhile is answered past it.
-/// - What was asked in a thread the agent left is no longer answered (issue 602).
+/// - What was asked in a thread the agent left is no longer answered (issue 602) - also what was
+///   asked there in the batch it left in after it joined again, which takes the leave for the
+///   whole batch: rare, the join having to follow the leave as the agent reads it.
 /// - Nothing else held is lost or handed out twice while the agent runs, and nothing empty is held.
 ///
 /// What is held lives as long as the machine: a run that ends - stopped, or told to leave - while
@@ -547,9 +571,9 @@ impl Batch {
     /// What to handle now of what is held and of `taken` after it, by the rules of `Batch`: the
     /// command that ended `taken`, what it asked held; else what the oldest branch held that may
     /// be answered - not asked in a thread of `waiting` - was asked, the rest held in order; else
-    /// nothing. What settles a turn `taken` brings is the machine's to record before.
-    pub(super) fn take(&mut self, taken: TakenIn, waiting: &BTreeSet<ThreadId>) -> Taking {
-        let TakenIn { asked, command, left, settled: _ } = taken;
+    /// nothing.
+    pub(super) fn take(&mut self, taken: BatchTaken, waiting: &BTreeSet<ThreadId>) -> Taking {
+        let BatchTaken { asked, command, left } = taken;
         if !asked.is_empty() {
             self.0.push(asked);
         }
@@ -585,6 +609,18 @@ fn answered(earlier: Option<Envelope>, later: Option<Envelope>) -> Option<Envelo
         *reason = (*reason).max(before);
     }
     Some(later)
+}
+
+/// What the tests read of what `take_in` found.
+#[cfg(test)]
+impl TakenIn {
+    /// The batch taken in, which it is unless what it took settles a turn.
+    fn batch(self) -> BatchTaken {
+        match self {
+            TakenIn::Batch(batch) => batch,
+            TakenIn::Settled(settled) => panic!("a batch, not {}", settled.describe()),
+        }
+    }
 }
 
 /// What the tests make of an agent's intake past its own API.
@@ -715,8 +751,12 @@ mod tests {
             tx.try_send(event).expect("room");
         }
 
-        let request =
-            intake.take_in(&mut state, heard("one"), &mut rx, &BTreeSet::new()).await.asked.request;
+        let request = intake
+            .take_in(&mut state, heard("one"), &mut rx, &BTreeSet::new())
+            .await
+            .batch()
+            .asked
+            .request;
         assert_eq!(
             texts(&state.transcript.messages(ThreadId::default())),
             ["one", "two", "three"],
@@ -732,6 +772,7 @@ mod tests {
         let request = intake
             .take_in(&mut state, heard("four"), &mut rx, &BTreeSet::new())
             .await
+            .batch()
             .asked
             .request;
         assert!(request.is_none(), "heard, but nobody asked");
@@ -761,7 +802,8 @@ mod tests {
         tx.try_send(last).expect("room");
         let taken = intake
             .take_in(&mut state, asked(RequestReason::Mentioned), &mut rx, &BTreeSet::new())
-            .await;
+            .await
+            .batch();
         assert_eq!(
             taken.asked.request.as_ref().map(|r| r.context.initiator_id),
             Some(ActorId::System),
@@ -776,7 +818,8 @@ mod tests {
         tx.try_send(asked(RequestReason::Mentioned)).expect("room");
         let taken = intake
             .take_in(&mut state, asked(RequestReason::Chosen), &mut rx, &BTreeSet::new())
-            .await;
+            .await
+            .batch();
         assert_eq!(
             reason(&taken.asked),
             Some(RequestReason::Mentioned),
@@ -786,6 +829,7 @@ mod tests {
         let only_chosen = intake
             .take_in(&mut state, asked(RequestReason::Chosen), &mut rx, &BTreeSet::new())
             .await
+            .batch()
             .asked;
         assert_eq!(reason(&only_chosen), Some(RequestReason::Chosen), "chosen alone, chosen");
         let then = ToAnswer { request: Some(asked(RequestReason::Nudged)), retries: Vec::new() }
@@ -816,7 +860,8 @@ mod tests {
             tx.try_send(event).expect("room");
         }
         let mut state = AgentChannelState::default();
-        let taken = intake.take_in(&mut state, from_elsewhere, &mut rx, &BTreeSet::new()).await;
+        let taken =
+            intake.take_in(&mut state, from_elsewhere, &mut rx, &BTreeSet::new()).await.batch();
         assert!(state.transcript.messages(taking_part).is_empty(), "nothing of it on its branch");
         assert!(state.transcript.digest(elsewhere).is_none(), "nor on one of its own");
         assert!(state.thread(elsewhere).is_none(), "nor a part");
@@ -898,7 +943,8 @@ mod tests {
         }
 
         let mut state = AgentChannelState::default();
-        let taken = intake.take_in(&mut state, asked(joined), &mut rx, &BTreeSet::new()).await;
+        let taken =
+            intake.take_in(&mut state, asked(joined), &mut rx, &BTreeSet::new()).await.batch();
         let answered = taken.asked.request.map(|request| request.context.thread_id);
         assert_eq!(answered, Some(joined), "the oldest request");
         assert_eq!(texts(&state.transcript.messages(joined)), ["here"], "up to the other's");
@@ -938,7 +984,7 @@ mod tests {
             let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
             tx.try_send(then).expect("room");
             let mut state = AgentChannelState::default();
-            let taken = intake.take_in(&mut state, first, &mut rx, &BTreeSet::new()).await;
+            let taken = intake.take_in(&mut state, first, &mut rx, &BTreeSet::new()).await.batch();
             let threads: Vec<_> = taken
                 .asked
                 .request
@@ -1039,13 +1085,32 @@ mod tests {
         intake.take_in_said(&mut state, in_there(its_join())).await;
         tx.try_send(in_there(its_leave())).expect("room");
         let asked = in_there(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned });
-        let taken = intake.take_in(&mut state, asked, &mut rx, &BTreeSet::new()).await;
+        let taken = intake.take_in(&mut state, asked, &mut rx, &BTreeSet::new()).await.batch();
         assert!(taken.left.contains(&there), "the thread it left comes with the batch");
-        let handed = Batch::default().take(taken, &BTreeSet::new());
+        // Held there before it left, from a batch a command ended.
+        let mut batch = Batch::default();
+        let commanded = ActorEvent::CommandRequested {
+            command: "note".to_string(),
+            args: String::new(),
+            agent: ActorId::None,
+        };
+        let held = BatchTaken {
+            asked: ToAnswer {
+                request: Some(in_there(ActorEvent::ResponseRequested {
+                    reason: RequestReason::Mentioned,
+                })),
+                retries: Vec::new(),
+            },
+            command: Some(in_there(commanded)),
+            left: BTreeSet::new(),
+        };
+        assert!(matches!(batch.take(held, &BTreeSet::new()), Taking::Command(_)), "carried out");
+        let handed = batch.take(taken, &BTreeSet::new());
         assert!(
             matches!(handed, Taking::Whole(asked) if asked.is_empty()),
             "let go from the thread, it answers nothing there"
         );
+        assert!(!batch.is_held(), "nor what it held of it");
     }
 
     /// A turn begun for `initiator` in a channel classified as the default, in `state`, in
@@ -1342,7 +1407,8 @@ mod tests {
             tx.try_send(event).expect("room");
         }
 
-        let first = intake.take_in(&mut state, heard("one"), &mut rx, &BTreeSet::new()).await;
+        let first =
+            intake.take_in(&mut state, heard("one"), &mut rx, &BTreeSet::new()).await.batch();
         assert_eq!(
             texts(&state.transcript.messages(ThreadId::default())),
             ["one", "two"],
@@ -1359,7 +1425,7 @@ mod tests {
 
         // The actor carries it out here, then takes in the rest.
         let next = rx.try_recv().await.expect("what follows the command stays queued");
-        let rest = intake.take_in(&mut state, next, &mut rx, &BTreeSet::new()).await;
+        let rest = intake.take_in(&mut state, next, &mut rx, &BTreeSet::new()).await.batch();
         assert_eq!(
             texts(&state.transcript.messages(ThreadId::default())),
             ["one", "two", "three"],
@@ -1496,8 +1562,9 @@ mod tests {
     }
 
     /// Batches taken in, written as the traces of what an agent's machine is handed of them
-    /// (`Batch::take`): each request to respond and command is named for its thread and its
-    /// place - `a1` the first of thread `a` -, so that a trace shows which one a turn answers.
+    /// (`Batch::take`): each request to respond, request to answer again and command is named for
+    /// its thread and its place - `a1` the first of thread `a` -, so that a trace shows which one a
+    /// turn answers.
     struct Trace {
         batch: Batch,
         threads: Vec<(char, ThreadId)>,
@@ -1535,7 +1602,7 @@ mod tests {
             request: Option<&str>,
             retries: &[&str],
             command: Option<&str>,
-        ) -> TakenIn {
+        ) -> BatchTaken {
             let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
             let retried = || ActorEvent::RetryRequested {
                 target: RetryTarget::Message(MessageId::new()),
@@ -1546,13 +1613,13 @@ mod tests {
                 args: String::new(),
                 agent: ActorId::None,
             };
-            let mut taken = TakenIn {
+            let mut taken = BatchTaken {
                 asked: ToAnswer {
                     request: request.map(|name| self.event(name, asked)),
                     retries: Vec::new(),
                 },
                 command: command.map(|name| self.event(name, commanded())),
-                ..TakenIn::default()
+                ..BatchTaken::default()
             };
             for name in retries {
                 let retry = self.event(name, retried());
@@ -1563,7 +1630,8 @@ mod tests {
 
         /// What the machine is handed as it takes in a batch in which it left the thread `name`.
         fn leaves(&mut self, name: char, waiting: &str) -> String {
-            let taken = TakenIn { left: BTreeSet::from([self.thread(name)]), ..TakenIn::default() };
+            let left = BTreeSet::from([self.thread(name)]);
+            let taken = BatchTaken { left, ..BatchTaken::default() };
             self.take(taken, waiting)
         }
 
@@ -1579,7 +1647,7 @@ mod tests {
         }
 
         /// What the machine is handed of `taken`, the turns in the threads `waiting` waiting.
-        fn take(&mut self, taken: TakenIn, waiting: &str) -> String {
+        fn take(&mut self, taken: BatchTaken, waiting: &str) -> String {
             let waiting = self.waiting(waiting);
             let name = |envelope: &Envelope| envelope.context.sender_name.clone();
             match self.batch.take(taken, &waiting) {
@@ -1616,7 +1684,7 @@ mod tests {
         /// What the machine is handed as it takes in with nothing queued: the next of what it
         /// holds, as it does between turns while a rest may be taken in.
         fn next(&mut self, waiting: &str) -> String {
-            self.take(TakenIn::default(), waiting)
+            self.take(BatchTaken::default(), waiting)
         }
     }
 
@@ -1773,6 +1841,37 @@ mod tests {
             trace.takes_retrying(Some("a5"), &["a6"], None, ""),
             "answers a5 + retry a1 + retry a3 + retry a6"
         );
+        assert!(!trace.batch.is_held());
+    }
+
+    /// The review of ee84f42a: what was asked in a thread the agent left is dropped also where the
+    /// batch it left in ends at a command, and where a turn in the thread waits for a person.
+    #[test]
+    fn a_leave_drops_what_was_asked_there_also_with_a_command_and_while_it_waits() {
+        let mut trace = Trace::new();
+        assert_eq!(trace.takes(Some("t1"), Some("t2"), ""), "carries out t2");
+        let mut taken = trace.taken(Some("a1"), &[], Some("a2"));
+        let left = trace.thread('t');
+        taken.left.insert(left);
+        assert_eq!(trace.take(taken, ""), "carries out a2");
+        assert_eq!(trace.next(""), "answers a1", "nothing of t");
+        assert!(!trace.batch.is_held());
+
+        assert_eq!(trace.takes(Some("w1"), Some("w2"), ""), "carries out w2");
+        assert_eq!(trace.leaves('w', "w"), "answers nothing", "dropped, though it waited");
+        assert!(!trace.batch.is_held());
+    }
+
+    /// The review of ee84f42a: a leave and a join again of a thread taken in together drop what
+    /// was asked there after the join as well - the leave holds for the whole batch. Rare: the
+    /// join has to follow the leave as the agent reads it, both reaching it in one batch.
+    #[test]
+    fn a_join_in_the_batch_of_the_leave_drops_what_was_asked_after_it() {
+        let mut trace = Trace::new();
+        let mut taken = trace.taken(Some("t2"), &[], None);
+        let left = trace.thread('t');
+        taken.left.insert(left);
+        assert_eq!(trace.take(taken, ""), "answers nothing");
         assert!(!trace.batch.is_held());
     }
 
