@@ -353,8 +353,8 @@ answers - deciding there what may be shown, what is a refusal and what is a fail
 *   a responder policy answers `moderator::Undecided` when it could not choose, in words for the
     log alone, without anything that was said.
 
-The skills' component turns a `SkillError` into a `ToolError` for its tools, into a `CommandError`
-for its commands, into a `CompactionError` when the context is compacted and into a `ContextError`
+The skills' component turns a `SkillError` into a `ToolError` for its tools, into a
+`CompactionError` when the context is compacted and into a `ContextError`
 for its catalogue. The compiler asks for the translation, which a `?` into an `anyhow` would let be
 forgotten.
 

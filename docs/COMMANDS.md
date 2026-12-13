@@ -10,7 +10,7 @@ a person invokes, and the commands that come with Caelumora. How components are 
 
 ## User commands
 
-A line that starts with `/` addresses the system rather than the agents: `/help`, `/agent wakeup
+A line that starts with `/` is a command, of the system or of an agent: `/help`, `/agent wakeup
 [agent]`, `/participant nudge <participant>`, `/participant add <name>`. A command is not a message:
 it never reaches an agent's context as something said. Of the commands of the channel, the history
 keeps a channel-wide answer, and what one sends in the issuer's name as theirs - the call of
@@ -33,8 +33,8 @@ web UI: a leading `/` starts a command, and the rest of the line is sent, trimme
 literal `/`. Only this lexical rule is repeated per frontend, in the web UI how a command's
 parameters are written (`usageOf`, see below), and in the terminal what completes a command (issue
 579): from the domain's rules - a name begun by what is typed (`OperationName::is_begun_by`), an
-agent's command naming its agent by its first word (`command::addressed`, as the agents' actors
-read it) -, its first argument by its kind, until the keyword of a later parameter is typed. Which
+agent's command naming its agent by its first word (`command::addressed`, as a person's actor
+reads it) -, its first argument by its kind, until the keyword of a later parameter is typed. Which
 command of the channel a line is, what it means, who may run it and what it answers is decided in
 one place.
 
@@ -112,7 +112,7 @@ group theirs - `participant`, `agent`, `channel` -: the group is a command's fir
 its own, so that any component may contribute to any group. `/help <group>` lists the commands of a
 group. What is done often keeps a short form of one word - `/add`, `/nudge`, `/wakeup` -: a second
 way of issuing the same command, kept deliberately for a line typed while talking. `/help` belongs
-to no group. The commands of an agent are not grouped.
+to no group. An agent's operations group as their names do - `/help load` lists `/load skill`.
 
 ### Commands are components
 
@@ -147,17 +147,16 @@ providers and is no component. Two commands a line could not tell apart keep the
 starting. What the executor finds its commands in is a `CommandSet`, generic over the kind of
 command and holding the commands themselves: finding the command a line begins and refusing two that
 collide are the same whoever runs the commands, the terminal's too. An agent's operations are its
-tools, told apart for a line by the same rule (`told_apart`, [below](#operations-of-an-agent)).
-What a command is given to run with - the session, or an agent's turn - and who asks whether it may
-be seen and run are its kind's: the channel's commands the executor itself (`ShowCommand`,
-`ExecuteCommand`), an agent's the channel's door as it admits the request (`InvokeOperation`,
-issues 516, 645). What a command takes is described by its parameters (issues 583,
-645, `Parameters`), as a tool's are: each with its name, whether it is required, the word that
-introduces it, if one does - `as` of `/agent create <personality> [as <name>]` -, the last taking
-the rest of the line, and what it takes (`ParameterKind`, issue 579) - text, a participant or an
-agent by its handle, an agent of the session, a channel, a channel the user takes part in, a
-personality, a command, a session or a template -, which a frontend may complete it from. `/help`
-and the web UI write them from that (`Parameters::usage`).
+tools, told apart for a line by the same rule (`told_apart`, [below](#operations-of-an-agent)). A
+command of the channel runs with the session, and its executor asks whether it may be seen and run
+(`ShowCommand`, `ExecuteCommand`); for an agent's operation the channel's door asks it as it admits
+the request (`InvokeOperation`, issues 516, 645). What a command takes is described by its
+parameters (issues 583, 645, `Parameters`), as a tool's are: each with its name, whether it is
+required, the word that introduces it, if one does - `as` of `/agent create <personality> [as
+<name>]` -, the last taking the rest of the line, and what it takes (`ParameterKind`, issue 579) -
+text, a participant or an agent by its handle, an agent of the session, a channel, a channel the
+user takes part in, a personality, a command, a session or a template -, which a frontend may
+complete it from. `/help` and the web UI write them from that (`Parameters::usage`).
 
 A line is read by the parameters, by one rule for every command (`Parameters::read_line`, issue
 645): into the object of its arguments, each by its parameter's name, as a model gives a tool's
@@ -229,7 +228,7 @@ A command answers the issuer alone (`/help`, `/participant list`, `/participant 
 `/agent usage`, the group `channel`, `/workspace run`) or the whole channel (`/agent wakeup`,
 `/agent cancel`): that `/participant add` brought someone in or `/participant remove` took someone
 out, the channel tells everyone anyway. A channel-wide answer is announced by the issuer's actor as
-`CommandExecuted`, forwarded to the users only, shown but never stored. The issuer gets the answer
+`CommandExecuted`, forwarded to the users only, and kept in the history. The issuer gets the answer
 back from `execute_command` either way, since the channel never routes an envelope back to its
 sender; the REST response carries it only when it is private, since the web UI receives the
 announcement on its stream. An operation of an agent answers later, on the stream, as the call's

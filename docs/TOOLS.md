@@ -195,7 +195,7 @@ turn as it was offered what they may invoke -, among the tools that set's provid
 (`ToolProviders::find`), and asks that tool, never a provider by the tool's name: once as the call
 is admitted, for what it does, asks and is like, and again as it runs, since a provider's tools may
 change in between. Before it hands a call to its tool, it checks besides that the call was offered
-to it. Only agents call tools:
+to it. Only an agent's executor runs a call:
 the kernel makes an `ActorRuntime` for an agent alone, so that the executor need not ask. Afterwards
 the executor times the call, turns an error into a status and a next step, classifies the result,
 withholds what may not flow into the channel and marks what only the owner sees.

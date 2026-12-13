@@ -874,3 +874,25 @@ sends a command today, so nothing differs yet.
   person's operation. Step 3 waits for
   [652](652-a-person-is-told-by-the-chat-role.md), which is open. No behaviour change; no stored
   data breaks.
+- **2026-12-13** — What the review of the end of step 2 found. A line is refused as naming an agent
+  that carries out nothing for its issuer only where it could be an agent's operation: not where it
+  is the session's - begun by one of its commands, found or hidden, or by one of its groups
+  (`CommandExecutor::begins`) -, and whom it names is the word after the operation, as `addressed`
+  reads it, the operation taken to be the words before the first handle as long as they may be an
+  operation's name. Before, any later handle was taken, so that a mistyped or hidden session
+  command naming such an agent (`/agent wakup @hermes`) was refused as the agent's, where it is
+  unknown again now; the entry before said only lines naming no agent or one that carries the
+  command out were answered as before. The agents a handle names in a thread are found by one
+  method (`ChannelLoop::agents_named_in`). The test of the channel's replay now holds what
+  `SentBy::Nobody` is for - the entry before claimed so of a record addressed to one person, which
+  its sender is never given anyway -: a record to the channel is read back by every reader but its
+  sender, and would be given to it as well as the channel's own word. Tests: an agent run here
+  whose operations its issuer may not invoke is refused saying so, a group handle names no one
+  agent. COMMANDS (an agent's operations group as their names do; a channel-wide answer is kept in
+  the history; a line with `/` is a command of the system or of an agent; who reads `addressed`;
+  the door asks `InvokeOperation`), TOOLS (only an agent's executor runs a call), PLUGINS,
+  COMPONENTS, the crate docs of `caelumora-agents` and of the usage route corrected. Correction to
+  the entries since "a person's tool is looked up once" that say no stored data breaks: what
+  breaks there are call turns stored on this branch only; relative to `main` nothing breaks.
+  Behaviour change: a line that is the session's is unknown, never refused as an agent's. No
+  stored data breaks.

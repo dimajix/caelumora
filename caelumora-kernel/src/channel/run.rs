@@ -1636,7 +1636,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_record_of_old_is_read_back_by_whom_it_was_for_and_not_by_its_sender() {
+    async fn a_record_of_old_is_read_back_by_all_but_its_sender() {
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::channel::Participant;
         use caelumora_security::{OwnershipPolicy, Policies};
@@ -1651,13 +1651,14 @@ mod tests {
         participants.push(Participant::Agent(agent));
         let channel = channel_of(store, participants, Arc::new(OwnershipPolicy::new())).await;
         let its = ActorId::Agent(agent);
-        // What an agent once told her of a command it carried out in its turn (issue 645): nobody
-        // sends it any more, so it is only read back from the history.
+        // What an agent once told the channel of a command it carried out in its turn (issue 645):
+        // nobody sends it any more, so it is only read back from the history - by every reader of
+        // the channel but its sender, which the channel's own word would be given back.
         let told = ActorEvent::CommandExecuted {
             command: "compact".to_string(),
             args: String::new(),
             output: "done".to_string(),
-            to: Some(her),
+            to: None,
             turn_id: Some(TurnId::new()),
         };
         assert_eq!(told.sent_by(), SentBy::Nobody);
@@ -1673,9 +1674,9 @@ mod tests {
         };
         let (delivered, _) =
             channel.recorded_for(her, Takes::Channel, Position::START).await.unwrap();
-        assert_eq!(told_of(delivered), 1, "she whom it was for reads it back");
+        assert_eq!(told_of(delivered), 1, "she reads it back");
         let (delivered, _) =
-            channel.recorded_for(its, Takes::Threads, Position::START).await.unwrap();
+            channel.recorded_for(its, Takes::Channel, Position::START).await.unwrap();
         assert_eq!(told_of(delivered), 0, "its sender is not given it back");
     }
 

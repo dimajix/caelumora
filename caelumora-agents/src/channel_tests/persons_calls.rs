@@ -199,6 +199,32 @@ async fn a_command_the_door_no_longer_lets_its_issuer_invoke_is_rejected_there()
     running.abort();
 }
 
+/// Issue 645: an agent run here whose operations its issuer may not invoke carries out none for
+/// them; a line that names it is refused, saying so, as for an external agent - but one that names
+/// it by a group handle names no one agent, and is unknown.
+#[tokio::test]
+async fn a_line_naming_an_agent_that_carries_out_nothing_for_its_issuer_is_refused_saying_so() {
+    let may_invoke_nothing = Policy(|action| !matches!(action, ActionType::InvokeOperation { .. }));
+    let Stuck { channel, context, running, .. } =
+        with_a_marking_agent_under(Arc::new(may_invoke_nothing), false).await;
+    let actor = channel.user_actor(alice_of(&context)).unwrap();
+    let refused = actor.execute_command(None, "mark @helper twice").await.expect_err("refused");
+    assert!(
+        matches!(
+            as_command_error(&refused),
+            CommandError::InvalidArguments { command, reason }
+                if command == "mark" && reason.contains("@helper carries out no operation")
+        ),
+        "{refused}"
+    );
+    let grouped = actor.execute_command(None, "mark @all twice").await.expect_err("refused");
+    assert!(
+        matches!(as_command_error(&grouped), CommandError::Unknown(name) if name == "mark"),
+        "{grouped}"
+    );
+    running.abort();
+}
+
 #[tokio::test]
 async fn a_command_of_an_agent_names_its_agent() {
     let Stuck { channel, context, running, .. } = with_a_marking_agent(false).await;

@@ -193,3 +193,7 @@ should contain.
   answers for the agent agreeing by invoking it, anyone else's call put to them. Its answer is the
   call's result, which its invoker sees whole; what an agent carried out as a command before stays
   in the histories as a record of old. An external agent carries out none.
+- **2026-12-13** — Correction to the entry before: the person who answers for the agent agrees by
+  invoking an operation where the channel's approvals decide by `Any`, or where it has no
+  approver; under `Majority` or `All` their call is put to the approver too (APPROVALS, "The policy
+  of calls").

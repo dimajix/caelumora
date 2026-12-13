@@ -719,11 +719,13 @@ async fn an_external_agent_offers_a_person_no_operation() {
         ),
         "{refused}"
     );
-    let unnamed = actor.execute_command(None, "mark once").await.expect_err("refused");
-    assert!(
-        matches!(as_command_error(&unnamed), CommandError::Unknown(name) if name == "mark"),
-        "a line that names no agent is unknown: {unnamed}"
-    );
+    for line in ["mark once", "mark @all once", "mark @channel"] {
+        let unnamed = actor.execute_command(None, line).await.expect_err("refused");
+        assert!(
+            matches!(as_command_error(&unnamed), CommandError::Unknown(name) if name == "mark"),
+            "a line that names no one agent is unknown: {unnamed}"
+        );
+    }
     running.abort();
 }
 

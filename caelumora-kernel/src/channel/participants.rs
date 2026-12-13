@@ -353,6 +353,14 @@ impl ChannelLoop {
         )
     }
 
+    /// The agents `text` names (`agents_named`) that take part in `thread` (issue 602): whom a
+    /// person's line names there.
+    pub(crate) fn agents_named_in(&self, text: &str, thread: ThreadId) -> Vec<ChannelParticipant> {
+        let mut named = self.agents_named(text);
+        named.retain(|agent| self.runs_in(agent.id, thread));
+        named
+    }
+
     /// The agents of the channel, each with the operations `issuer` may invoke of it by a line
     /// (`InvokeOperation`, issues 269, 645), by handle; an agent with none is left out.
     pub(crate) async fn agent_commands(

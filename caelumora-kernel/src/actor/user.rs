@@ -32,6 +32,7 @@ use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
 use caelumora_security::{ActionType, SecurityContext, Verb};
 use chrono::Utc;
@@ -709,9 +710,13 @@ impl UserActor {
     }
 
     /// What a line that no agent of `channel` in `thread` carries out is refused with: where it
-    /// names one agent there that carries out no operation this user may invoke - an external
-    /// agent carries out none (issue 645) -, that it does not; otherwise the command is unknown,
-    /// as one that is hidden is.
+    /// could be an agent's operation and names one agent there that carries out no operation this
+    /// user may invoke - an external agent carries out none (issue 645) -, that it does not;
+    /// otherwise the command is unknown, as one that is hidden is. A line is no agent's operation
+    /// where it is the session's (`CommandExecutor::begins`): begun by one of its commands, found
+    /// or hidden, or by one of its groups. Whom it names is the word after the operation, as
+    /// `addressed` reads it; the agent carries out none for this user, so the operation is taken
+    /// to be the words before the first handle, as long as they may be an operation's name.
     async fn carried_out_by_none(
         &self,
         channel: &ChannelLoop,
@@ -719,16 +724,19 @@ impl UserActor {
         line: &str,
     ) -> CommandError {
         let command = first_word(line).to_string();
-        let handle = line.split_whitespace().skip(1).find_map(|word| word.strip_prefix('@'));
+        if self.participant_runtime.command_executor().begins(line) {
+            return CommandError::Unknown(command);
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let handle = words
+            .iter()
+            .position(|word| word.starts_with('@'))
+            .filter(|&at| at > 0 && OperationName::new(words[..at].join(" ")).is_ok())
+            .and_then(|at| words[at].strip_prefix('@'));
         let Some(handle) = handle.filter(|handle| !is_group_handle(&handle_of(handle))) else {
             return CommandError::Unknown(command);
         };
-        let named: Vec<_> = channel
-            .agents_named(handle)
-            .into_iter()
-            .filter(|named| channel.runs_in(named.id, thread))
-            .collect();
-        match named.as_slice() {
+        match channel.agents_named_in(handle, thread).as_slice() {
             [one] if channel.commands_of(one.id, &self.security_context()).await.is_empty() => {
                 let reason = format!("@{handle} carries out no operation you may invoke here");
                 CommandError::InvalidArguments { command, reason }
@@ -785,13 +793,7 @@ impl UserActor {
         for (agent, name, whom, rest) in &understanding {
             let addressed = match whom.strip_prefix('@') {
                 Some(group) if is_group_handle(&handle_of(group)) => true,
-                Some(handle) => match channel
-                    .agents_named(handle)
-                    .into_iter()
-                    .filter(|named| channel.runs_in(named.id, thread))
-                    .collect::<Vec<_>>()
-                    .as_slice()
-                {
+                Some(handle) => match channel.agents_named_in(handle, thread).as_slice() {
                     [one] => one.id == agent.id,
                     [] => false,
                     several => {

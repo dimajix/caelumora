@@ -288,6 +288,15 @@ impl CommandExecutor {
         self.commands.find(line).map(|(command, args)| (command.as_ref(), args))
     }
 
+    /// Whether `line` is the session's, whoever may see its commands: it begins with one of them
+    /// (`find`), or its first word is the first of one's name - a group of them, as `/help agent`
+    /// lists it. Such a line is never an agent's operation (issue 645).
+    pub(crate) fn begins(&self, line: &str) -> bool {
+        let first = first_word(line);
+        self.find(line).is_some()
+            || self.commands().iter().any(|command| first_word(command.name.as_str()) == first)
+    }
+
     /// Runs `command`, found by `find`, with the arguments `line`, the rest of its line, gives it,
     /// for `context.issuer`: `Unknown` if the issuer may not see it, since one they may not see is
     /// unknown to them, not refused; `Forbidden` if they may see but not run it; `InvalidArguments`
@@ -493,6 +502,21 @@ mod tests {
             .map(|c| c.name.to_string())
             .collect();
         assert_eq!(names, vec!["help", "wakeup"], "sorted by name");
+    }
+
+    #[test]
+    fn a_line_is_the_sessions_where_it_begins_with_a_command_or_one_of_its_groups() {
+        let executor = CommandExecutor::new(
+            Arc::new(AllowAllPolicy::new()),
+            vec![provider("wakeup", "agent wakeup"), provider("help", "help")],
+        )
+        .unwrap();
+        for line in ["agent wakeup @hermes", "agent wakup @hermes", "agent", "help me"] {
+            assert!(executor.begins(line), "{line}");
+        }
+        for line in ["mark @hermes", "agents @hermes", "wakeup"] {
+            assert!(!executor.begins(line), "{line}");
+        }
     }
 
     #[test]
