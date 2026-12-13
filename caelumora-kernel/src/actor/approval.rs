@@ -267,7 +267,8 @@ impl ApproverActor {
             return self.refuse(answer, Rejection::Invalid, output).await;
         };
         let Some(running) = self.participant_runtime.channel_loop() else { return Ok(()) };
-        // Only a person approves: an answer of anyone else is refused.
+        // Only a person approves: an answer of anyone else - which the door admits from no one but
+        // a user anyway - is refused, a guard behind the door's rule.
         let ActorId::User(person) = user else {
             return self.refuse(answer, Rejection::Forbidden, output).await;
         };

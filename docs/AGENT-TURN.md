@@ -742,10 +742,10 @@ another offer. The model gets the tools from the resolved context, as it gets th
 it was offered and what is recorded as offered are the same.
 
 A person's call turn has no model to offer tools to: it is offered what the person may invoke there
-as their call is made (`StepEnd::Invoked`, issue 645), and keeps that as a model's turn keeps its
-offer - a call of either finds its tool in the set that offered it, also after waiting for an
-approval. A frame records what its turn was offered: that of the agent's message carrying a person's
-call records the person's offer, no model's.
+as their call is made (`StepEnd::Invoked`), and keeps that as a model's turn keeps its offer - a
+call of either finds its tool in the set that offered it, also after waiting for an approval. A
+frame records what its turn was offered: that of the agent's message carrying a person's call
+records the person's offer, no model's.
 
 ### Reasoning given back
 

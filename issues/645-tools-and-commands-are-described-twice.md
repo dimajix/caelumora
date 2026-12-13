@@ -629,3 +629,17 @@ sends a command today, so nothing differs yet.
   an agent also no longer loads where it holds a call turn whose call step was collected but whose
   end was not yet carried out (stored as `call_model` too). Behaviour changes: as above. Stored data
   that breaks: none beyond what that entry and this correction name.
+- **2026-12-13** — What the review of "the one lookup" found. A tool its provider offered and no
+  longer has once every provider was asked is withheld silently: the warning of a clash names both
+  components always, never an empty one. A person's line naming no words of an operation is
+  answered at once as one of an unknown tool, never looked up as typed. A tool discovered after a
+  start becomes an operation a person may invoke only once it was discovered - by a model's turn
+  or the web UI's listing -, since what a person's line names is listed without discovering
+  (`ToolProviders::for_persons`); TOOLS says so, and whether that listing should discover is left
+  to the maintainer. Tests: a provider whose tools are all withheld for their names offers no set;
+  a remote side configured first has the names it discovers from its first turn on. Correction to
+  the entry before last: that who has a name does not depend on who invokes changed no behaviour -
+  the code before withheld by the name whatever the invoker; what changed is that the warning is
+  given for every invoker and names the owner, and that a provider whose offered tools are all
+  withheld offers no set rather than an empty one (the first held by a test only). Behaviour
+  changes: as above. No stored data breaks.

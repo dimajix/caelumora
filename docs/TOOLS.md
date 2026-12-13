@@ -141,8 +141,8 @@ checks, since what may be called can change while the turn runs. What the web UI
 tools is what a turn would be offered now, in the agent's own name.
 
 A person's call turn is offered as their call is made, of what the providers offer there, what the
-person may invoke (issue 645); it keeps the offer as a model's turn does, and their call finds its
-tool by it as a model's call does.
+person may invoke; it keeps the offer as a model's turn does, and their call finds its tool by it as
+a model's call does.
 
 The model needs no prompt to learn of its tools, but a source that is unavailable leaves no trace in
 what it is offered. The optional component `tool_sets` names the unavailable sets of the turn, with
@@ -386,7 +386,10 @@ the kind as before. What such a component kind may use of the kernel is said in
     asked does not fail the agent: the tools discovered before stay; without any, its tool set is
     unavailable, with why in general terms, never the error, which may name hosts. Either way a
     warning is logged, and the server is asked again at the next offer. That a server announces a
-    change itself (`notifications/tools/list_changed`) is not heard (issue 433).
+    change itself (`notifications/tools/list_changed`) is not heard (issue 433). What a person's
+    line names is listed of the tools discovered so far, without discovering: a server's tool
+    becomes an operation a person may invoke once it was discovered - by a model's turn, or by the
+    web UI's listing of the agent's tools.
 *   **Description.** The parameter `description`, else what the server says of itself, else a
     generic text.
 *   **Credentials.** `auth.secret` names a secret by its vault and key, `vault/KEY`, resolved

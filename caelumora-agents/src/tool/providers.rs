@@ -131,12 +131,13 @@ impl ToolProviders {
             for tool in offered.iter().map(|tool| tool.description()) {
                 match Self::owner(&owners, tool) {
                     Some(owner) if owner == provider.id => {}
-                    owner => {
+                    Some(owner) => {
                         let name = tool.tool_name();
-                        let owner = owner.unwrap_or_default();
                         warn!("Tool '{name}' of component '{}' is not offered: component '{owner}' has a tool of that name", provider.id);
                         continue;
                     }
+                    // Gone from its provider's tools since it was offered: offered by none.
+                    None => continue,
                 }
                 if tool.invokers.admits(invoker) {
                     tools.push(tool.clone());
@@ -498,14 +499,11 @@ mod tests {
         let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
         let person = Invoker::Person(UserId::new());
         for invoker in [Invoker::Model, person] {
-            let offered: Vec<String> = providers
-                .tool_sets(&turn.situation(), &invoker)
-                .await
-                .into_iter()
-                .flat_map(|set| set.tools)
-                .map(|tool| tool.tool_name())
-                .collect();
-            assert!(offered.is_empty(), "{invoker:?}: {offered:?}");
+            let sets = providers.tool_sets(&turn.situation(), &invoker).await;
+            let named: Vec<&str> = sets.iter().map(|set| set.name.as_str()).collect();
+            // The second offers its one tool and loses it: it offers no set, not an empty one.
+            assert_eq!(named, ["local"], "{invoker:?}");
+            assert!(sets.iter().all(|set| set.tools.is_empty()), "{invoker:?}: {sets:?}");
         }
         assert!(providers.find("changing", "test_tool").is_none());
         let persons: Vec<String> =
@@ -520,11 +518,10 @@ mod tests {
     #[tokio::test]
     async fn a_tool_whose_name_another_provider_took_is_withheld_from_every_invoker() {
         let person = Invoker::Person(UserId::new());
-        for (owners, other) in [(Invokers::Model, person), (Invokers::Person, Invoker::Model)] {
-            let owned = Arc::new(Answering(OperationDescription {
-                invokers: owners,
-                ..described("test_tool")
-            })) as Arc<dyn Tool>;
+        for (invokers, other) in [(Invokers::Model, person), (Invokers::Person, Invoker::Model)] {
+            let owned =
+                Arc::new(Answering(OperationDescription { invokers, ..described("test_tool") }))
+                    as Arc<dyn Tool>;
             let changing = Arc::new(Changing(Mutex::new(Vec::new())));
             let providers = ToolProviders::new(vec![
                 ComponentImpl {
@@ -550,8 +547,8 @@ mod tests {
                 .flat_map(|set| set.tools)
                 .map(|tool| tool.tool_name())
                 .collect();
-            assert!(offered.is_empty(), "{owners:?}, offered to {other:?}: {offered:?}");
-            if owners == Invokers::Model {
+            assert!(offered.is_empty(), "{invokers:?}, offered to {other:?}: {offered:?}");
+            if invokers == Invokers::Model {
                 let persons = providers.for_persons();
                 assert!(persons.is_empty(), "nor named by a person's line: {persons:?}");
             }
@@ -611,6 +608,40 @@ mod tests {
                 ("remote".to_string(), vec!["remote_tool".to_string()]),
             ]
         );
+        assert!(providers.find("remote", "remote_tool").is_some());
+    }
+
+    /// A remote side configured first has the names of the tools it discovers from the first
+    /// turn on (issue 645): a fixed tool of such a name is withheld on that turn already, and a
+    /// call of the name does not find it.
+    #[tokio::test]
+    async fn a_discovered_tool_has_its_name_from_the_turn_it_is_discovered_in() {
+        let providers = ToolProviders::new(vec![
+            ComponentImpl {
+                id: "remote".to_string(),
+                fail_policy: Default::default(),
+                facet: Arc::new(Discovering::default()) as Arc<dyn ToolProvider>,
+            },
+            ComponentImpl {
+                id: "fixed".to_string(),
+                fail_policy: Default::default(),
+                facet: Arc::new(FixedTools::new(
+                    "fixed".to_string(),
+                    vec![answering("remote_tool")],
+                )),
+            },
+        ])
+        .unwrap();
+        let mut agent_channel_state = agent_state();
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let offered: Vec<_> = providers
+            .tool_sets(&turn.situation(), &Invoker::Model)
+            .await
+            .into_iter()
+            .map(|set| (set.name, set.tools.into_iter().map(|t| t.tool_name()).collect::<Vec<_>>()))
+            .collect();
+        assert_eq!(offered, [("remote".to_string(), vec!["remote_tool".to_string()])]);
+        assert!(providers.find("fixed", "remote_tool").is_none());
         assert!(providers.find("remote", "remote_tool").is_some());
     }
 

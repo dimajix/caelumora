@@ -144,9 +144,10 @@ impl ToolExecutor {
     /// parameters of the very tool that runs it read of the line (`read_arguments`), found as the
     /// tool of every call is (`offering`), marked as theirs (`Invoker::Person`), shown and
     /// presented as that tool declares - and admitted as every call is (`admit`), with that tool.
-    /// One of no operation offered to the person is answered at once as one of an unknown tool,
-    /// one whose line its parameters cannot read as one with invalid arguments, saying why: what
-    /// the person asked for is recorded either way, with what came of it.
+    /// One of no operation offered to the person - or of a name no words of an operation make -
+    /// is answered at once as one of an unknown tool, one whose line its parameters cannot read as
+    /// one with invalid arguments, saying why: what the person asked for is recorded either way,
+    /// with what came of it.
     pub(crate) async fn invoked(
         &self,
         operation: &str,
@@ -157,11 +158,16 @@ impl ToolExecutor {
     ) -> ToolCallState {
         let id = Some(format!("call_{}", Uuid::new_v4().simple()));
         let invoker = Invoker::Person(by);
-        let named = OperationName::new(operation).map_or_else(
-            |_| operation.to_string(),
-            |name| OperationDescription::new(name).tool_name(),
-        );
-        let Some(tool) = self.offering(offered, &named, &invoker) else {
+        // A person names an operation by its words alone: what no words name, nothing offered is.
+        let (named, tool) = match OperationName::new(operation) {
+            Ok(name) => {
+                let named = OperationDescription::new(name).tool_name();
+                let tool = self.offering(offered, &named, &invoker);
+                (named, tool)
+            }
+            Err(_) => (operation.to_string(), None),
+        };
+        let Some(tool) = tool else {
             let call = ToolCall { invoker, ..ToolCall::new(id, named.clone(), Value::Null) };
             let result = Self::failed(&call, ToolError::UnknownTool(named), &turn.situation());
             return ToolCallState::answered(call, result);
@@ -867,7 +873,7 @@ mod tests {
 
         /// The tool sets its executor offers `invoker` in a turn done as `work` says.
         async fn sets_offered(&self, work: Work, invoker: &Invoker) -> Vec<ToolSet> {
-            let mut state = offering(work, Vec::new());
+            let mut state = offered_state(work, Vec::new());
             let turn = self.turn(&mut state);
             self.executor.tool_sets(&turn.situation(), invoker).await
         }
@@ -876,7 +882,7 @@ mod tests {
         /// it.
         async fn offered(&self, work: Work, invoker: &Invoker) -> AgentChannelState {
             let tool_sets = self.sets_offered(work.clone(), invoker).await;
-            offering(work, tool_sets)
+            offered_state(work, tool_sets)
         }
     }
 
@@ -1228,7 +1234,7 @@ mod tests {
             "a set that sends nothing out is offered"
         );
 
-        let mut agent_channel_state = offering(
+        let mut agent_channel_state = offered_state(
             Work {
                 classification: Classification::general(Confidentiality::Confidential),
                 ..Default::default()
@@ -1266,7 +1272,7 @@ mod tests {
 
     /// A turn under way, done as `work` says, offered `tool_sets` as it
     /// began with them.
-    fn offering(work: Work, tool_sets: Vec<ToolSet>) -> AgentChannelState {
+    fn offered_state(work: Work, tool_sets: Vec<ToolSet>) -> AgentChannelState {
         let mut state = AgentChannelState::default();
         let tools = state.keep_offer(tool_sets);
         state.thread_mut(ThreadId::default()).turn = Some(TurnState {

@@ -131,14 +131,13 @@ pub trait ToolProvider: Send + Sync + Debug {
     /// no other provider of the agent may have. Asked at every call, since they may change while
     /// the agent runs (issue 100).
     fn tools(&self) -> Vec<Arc<dyn Tool>>;
-    /// The tools of `tools` it offers the model in `work` (issue 290), asked
-    /// as a turn begins: those that may be called there. `Err` with why it
-    /// offers none, in general terms - never the error, which may name hosts
-    /// (issue 32). By default all of them. A call is checked anyway as it
-    /// runs: what was offered may change while the turn goes on. Asked of a
-    /// turn just begun, and - for what an agent would be offered (the
-    /// agent's `tool_sets`) - of work that is no turn: what it decides by
-    /// is the place and who acts, not the turn's state.
+    /// The tools of `tools` it offers in `situation` (issue 290): those that may be called there.
+    /// `Err` with why it offers none, in general terms - never the error, which may name hosts
+    /// (issue 32). By default all of them. A call is checked anyway as it runs: what was offered
+    /// may change while the turn goes on. Asked of a model's turn as it begins, of a person's call
+    /// turn as their call is made, and - for what an agent would be offered (the agent's
+    /// `tool_sets`) - of work that is no turn: what it decides by is the place and who acts, not
+    /// the turn's state.
     async fn offered(&self, _situation: &Situation<'_>) -> Result<Vec<Arc<dyn Tool>>, String> {
         Ok(self.tools())
     }
