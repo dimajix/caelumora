@@ -264,11 +264,13 @@ session](#taking-someone-into-the-session)): a founder is mostly new to the sess
 the channel may open a thread (`OpenThreadChannel`), founded with whom they act for or agents of
 their own - taken into the session and the channel in the kernel's name, without the right to change
 either, so that a participant who does not own a shared session can start a sub-agent (issue 558). A
-person opens a thread only at the line, at a message said there (`MessageNotFound` otherwise, as far
-as their view of the history reaches, issue 595); deeper threads come from agents. Of an agent,
-whether the origin's message is in its thread is not asked: a tool opens a thread while the message
-with its call may still be on its way into the channel, which takes what was sent first and so
-records it before the opening - also where a person's `/subagent` has the agent call
+person and an agent alike open a thread at any open thread, the line or another (issue 649); where a
+person may branch is the frontends' choice - the REST API opens a thread at a message of the line
+alone (see [REST-SERVER.md](REST-SERVER.md)), and the web UI follows it. A person opens it at a
+message said there (`MessageNotFound` otherwise, as far as their view of the history reaches, issue
+595). Of an agent, whether the origin's message is in its thread is not asked: a tool opens a thread
+while the message with its call may still be on its way into the channel, which takes what was sent
+first and so records it before the opening - also where a person's `/subagent` has the agent call
 `start_subagent`, hanging the thread at the agent's message carrying the call (issues 596, 645). The
 opening and the closing of a thread are announced in the line (`ThreadOpened`, `ThreadClosed`), of
 the whole channel and told to its users; every thread is kept in the channel's state

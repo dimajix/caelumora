@@ -1380,3 +1380,8 @@ Decided with it, on the author's proposal:
   issues of their own: what concerns a user as a whole (594), a view of a thread in the frontends,
   with waking and stopping one thread and the thread of what a frontend is given (595). With 2b
   the model is decided and built, as *Done when* asks.
+- **2026-12-14** — "A person branches once" reopened by
+  [649](649-users-and-agents-differ-without-a-reason.md), decision (f): the kernel lets persons and
+  agents open a thread at any open thread alike (`ChannelError::NotAtTheLine` is gone); keeping a
+  person at the line is the frontends' choice - the REST API opens threads at the line until a
+  frontend offers more.

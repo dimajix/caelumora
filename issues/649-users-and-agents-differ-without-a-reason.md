@@ -74,3 +74,6 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
   reasons of (b) and (d) written at their checks and in APPROVALS.md and CHANNELS.md; 2, (f); 3,
   (a), the rule of hops shared by asking and nudging first; 4, (e), in the kernel, in what the
   server tells the frontends, and in the web UI. Step 1 done.
+- **2026-12-14** — Step 2 done: (f), a person opens a thread at any open thread, as an agent does;
+  `ChannelError::NotAtTheLine` and its REST code `not_at_the_line` are gone, the REST API and the
+  web UI keep to the line.

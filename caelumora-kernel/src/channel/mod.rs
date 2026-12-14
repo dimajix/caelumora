@@ -145,10 +145,6 @@ pub enum ChannelError {
     /// A thread that is not open in the channel - never opened, or closed (issue 557).
     #[error("thread {thread} is not open in channel {channel}")]
     ThreadNotOpen { thread: ThreadId, channel: ChannelId },
-    /// A person opens a thread only at the channel's line (issue 557): deeper threads come from
-    /// agents alone.
-    #[error("a person opens a thread only at the line of channel {channel}")]
-    NotAtTheLine { channel: ChannelId },
     /// A thread closed while someone still takes part in it (issue 557): whoever does is let go
     /// first.
     #[error("thread {thread} of channel {channel} is not closed while someone takes part in it")]

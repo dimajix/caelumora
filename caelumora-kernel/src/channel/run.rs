@@ -3278,8 +3278,8 @@ mod tests {
     }
 
     /// Issue 557: what is said in a thread opened enters there; once it is closed - by `run`, as it
-    /// records it - nothing more is let in, its sender told why. An agent opens a thread at
-    /// another thread, a person at the line alone.
+    /// records it - nothing more is let in, its sender told why. An agent and a person alike open
+    /// a thread at another thread (issue 649).
     #[tokio::test]
     async fn a_thread_takes_in_what_is_said_until_it_is_closed() {
         let alice = make_user("alice");
@@ -3320,14 +3320,7 @@ mod tests {
         };
         opening(&agent).await.expect("an agent opens one at a thread");
         let person = SecurityContext::new(alice_id, Default::default(), channel.id);
-        let refused = opening(&person).await.expect_err("not at the line");
-        assert!(
-            matches!(
-                refused.downcast_ref::<ChannelError>(),
-                Some(ChannelError::NotAtTheLine { .. })
-            ),
-            "{refused}"
-        );
+        opening(&person).await.expect("a person opens one at a thread as well");
 
         // Closing waits until `run` closed it, which the test carries out by hand.
         let closing = tokio::spawn({

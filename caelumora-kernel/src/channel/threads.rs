@@ -211,15 +211,15 @@ impl ChannelLoop {
 /// Nothing if `context` may open a thread of `channel` at `origin`, the thread `origin` names open
 /// as `open` says - asked by `ChannelLoop::open_thread` as it opens it, and ahead by
 /// `procedure::thread::open`, before its founders are taken into the session: first whether they
-/// may open one at all (`OpenThreadChannel`, asked of `access`); then that a person opens one only
-/// at the channel's line (issue 557: a person branches once, deeper threads come from agents); then
-/// that the thread `origin` names is open. Whether its message is in that thread is not asked here:
+/// may open one at all (`OpenThreadChannel`, asked of `access`); then that the thread `origin`
+/// names is open - any thread, of a person as of an agent (issue 649): where a frontend lets a
+/// person branch is the frontend's choice. Whether its message is in that thread is not asked here:
 /// a tool opens a thread while the message with its call may still be on its way into the channel,
 /// which records it before the thread's opening all the same; of a person, the procedure asks it
 /// (`require_origin`, issue 595).
 ///
 /// # Errors
-/// `ChannelError::Forbidden`, `NotAtTheLine` or `ThreadNotOpen`.
+/// `ChannelError::Forbidden` or `ThreadNotOpen`.
 pub(crate) async fn require_opening(
     access: &dyn AccessPolicy,
     context: &SecurityContext,
@@ -239,9 +239,6 @@ pub(crate) async fn require_opening(
             },
         )
         .await?;
-    if matches!(context.caller_id, ActorId::User(_)) && origin.thread != ThreadId::line(id) {
-        return Err(ChannelError::NotAtTheLine { channel: id }.into());
-    }
     if !open {
         return Err(ChannelError::ThreadNotOpen { thread: origin.thread, channel: id }.into());
     }

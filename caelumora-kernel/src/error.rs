@@ -92,7 +92,7 @@ mod tests {
     use caelumora_api::workspace::WorkspaceError;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::Agent;
-    use caelumora_domain::channel::ChannelId;
+    use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::content::ContentId;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::session::SessionId;
@@ -193,7 +193,8 @@ mod tests {
             store_message(&StoreError::NotFound { entity: "personality", id: "p1".to_string() }),
             "as the store's error"
         );
-        let channel = ChannelError::NotAtTheLine { channel: ChannelId::new() };
+        let channel = ChannelId::new();
+        let channel = ChannelError::ThreadNotOpen { thread: ThreadId::line(channel), channel };
         let shown = channel.to_string();
         let failed = SessionError::Failed(anyhow::Error::new(channel));
         assert_eq!(

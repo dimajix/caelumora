@@ -626,8 +626,9 @@ pub(super) async fn cancel_channel(
 
 /// Opens a thread at the message `message` of the channel's line (issue 595), its circle open, with
 /// the user and the agents of theirs among `founders` as its founders: what opening a thread asks
-/// (`OpenThreadChannel`, the user at the line alone, the message said there) and taking each
-/// founder in. Answers `201` with the thread as the channel lists it.
+/// (`OpenThreadChannel`, the message said there) and taking each founder in. At the line alone,
+/// since no frontend offers more yet: the kernel lets a person branch at any thread (issue 649).
+/// Answers `201` with the thread as the channel lists it.
 pub(super) async fn open_thread(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,

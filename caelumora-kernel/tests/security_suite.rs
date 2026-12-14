@@ -19,7 +19,7 @@ use caelumora_domain::actor::{ActorEvent, ActorId, Rejection};
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
 use caelumora_domain::channel::{
-    Channel, ChannelId, Circle, HistoryAccess, Participant, ThreadId, LEFT,
+    Channel, ChannelId, Circle, HistoryAccess, Participant, ThreadId, ThreadOrigin, LEFT,
 };
 use caelumora_domain::command::CommandVisibility;
 use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
@@ -1262,7 +1262,9 @@ async fn the_kernel_closes_a_thread_with_the_agent_it_owns_as_its_owner_would() 
 /// Issue 557: whoever reads a channel opens a thread in it (`OpenThreadChannel`), founded with
 /// their own agents - taken into the session and the channel without the right to change either, so
 /// that a participant who does not own the session can start a sub-agent - and never with
-/// another's. A thread is closed by whoever opened it, or whoever may change the channel.
+/// another's. A person opens one at another thread under what opening one at the line asks, as an
+/// agent does (issue 649). A thread is closed by whoever opened it, or whoever may change the
+/// channel.
 #[tokio::test]
 async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_or_owner() {
     use caelumora_domain::history::HistoryEntry;
@@ -1337,6 +1339,23 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
         asked.permissions(),
         permissions(&["bob: UpdateChannel(alice's) no"]),
         "asked as changing the channel"
+    );
+    let at_hers = ThreadOrigin { thread: hers, message: main.said_by(world.alice, hers).await };
+    let (deeper, asked) =
+        world.asked(session.open_thread(&alice, main.id(), ThreadSpec::new(at_hers))).await;
+    deeper.expect("alice branches at her thread");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["alice: OpenThreadChannel(alice's) yes"]),
+        "asked as opening one at the line"
+    );
+    let (his, asked) =
+        world.asked(session.open_thread(&bob, main.id(), ThreadSpec::new(at_hers))).await;
+    his.expect("bob reads the channel and branches at her thread, though he takes no part in it");
+    assert_eq!(
+        asked.permissions(),
+        permissions(&["bob: OpenThreadChannel(alice's) yes"]),
+        "asked as opening one at the line"
     );
 
     let carol = World::as_user(world.carol);

@@ -451,7 +451,7 @@ mod tests {
     use caelumora_domain::agent::{Agent, PersonalityKind};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{
-        Channel, Circle, Delegation, ThreadId, ThreadOrigin, Word, DELEGATION_LET_GO,
+        Channel, Circle, Delegation, HistoryAccess, ThreadId, ThreadOrigin, Word, DELEGATION_LET_GO,
     };
     use caelumora_domain::event::GlobalEvent;
     use caelumora_domain::history::{Attended, HistoryEntry, Reader};
@@ -1267,7 +1267,7 @@ mod tests {
         let open = main.is_open(origin.thread);
         let document = main.channel();
         let opening = require_opening(access.as_ref(), &alice, &document, origin, open);
-        opening.await.expect_err("a person branches at the line");
+        opening.await.expect("open again after the restart, a person branches there too");
         let refused =
             main.close_thread_by_procedure(&alice, thread).await.expect_err("it takes part in it");
         assert!(
@@ -1301,7 +1301,7 @@ mod tests {
 
     /// Issue 557: a founder is whom the opener acts for, or their own agent, and new to the
     /// channel; one refused takes back those taken into the session before it. A person opens a
-    /// thread at the line alone.
+    /// thread at an open thread, the line or another (issue 649), at a message said there.
     #[tokio::test]
     async fn a_thread_is_founded_by_the_openers_own_who_take_no_part_in_the_channel_yet() {
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
@@ -1346,9 +1346,9 @@ mod tests {
                 },
             )
             .await
-            .expect_err("a person branches at the line");
+            .expect_err("no thread open there");
         assert!(
-            matches!(channel_error(&refused), Some(ChannelError::NotAtTheLine { .. })),
+            matches!(channel_error(&refused), Some(ChannelError::ThreadNotOpen { .. })),
             "{refused}"
         );
         assert!(!session.session().takes_part(helper), "nothing taken in");
@@ -1371,6 +1371,54 @@ mod tests {
                 "{refused}"
             );
         }
+        // Issue 649: a person branches at another thread as an agent does, at a message said there.
+        let said_in_line = main.said_by(world.alice, line).await;
+        let origin = ThreadOrigin { thread: aside, message: said_in_line };
+        let refused = session.open_thread(&alice, main.id(), ThreadSpec::new(origin)).await;
+        let refused = refused.expect_err("not said in the thread aside");
+        assert!(
+            matches!(channel_error(&refused), Some(ChannelError::MessageNotFound { .. })),
+            "{refused}"
+        );
+        let origin = ThreadOrigin { thread: aside, message: said_aside };
+        let deeper = session.open_thread(&alice, main.id(), ThreadSpec::new(origin)).await;
+        let deeper = deeper.expect("a person opens a thread at the thread aside");
+        assert_eq!(main.origin_of(deeper), Some(origin), "hanging at the message aside");
+        world.kernel.stop_session(&alice, session.id()).await.unwrap();
+    }
+
+    /// Issues 595, 649: a person branches at another thread only as far as their view of the
+    /// history reaches - a message said in one before they were taken in without its history is
+    /// not found, one said in another after it is.
+    #[tokio::test]
+    async fn a_person_branches_only_at_what_their_view_of_the_history_reaches() {
+        let world = World::new().await;
+        let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
+        let session = world.session_of(&[], &[], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let at = main.at_the_line(world.alice).await;
+        let aside =
+            session.open_thread(&alice, main.id(), ThreadSpec::new(at)).await.expect("opened");
+        let before = main.said_by(world.alice, aside).await;
+        let his = ActorId::User(world.bob);
+        main.add_participant(&alice, his, HistoryAccess::None).await.expect("taken in");
+
+        let origin = ThreadOrigin { thread: aside, message: before };
+        let refused = session.open_thread(&bob, main.id(), ThreadSpec::new(origin)).await;
+        let refused = refused.expect_err("said before he was taken in");
+        assert!(
+            matches!(channel_error(&refused), Some(ChannelError::MessageNotFound { .. })),
+            "{refused}"
+        );
+        // Another thread, since what she says in one is found by its words.
+        let further =
+            session.open_thread(&alice, main.id(), ThreadSpec::new(at)).await.expect("opened");
+        let after = main.said_by(world.alice, further).await;
+        let origin = ThreadOrigin { thread: further, message: after };
+        session
+            .open_thread(&bob, main.id(), ThreadSpec::new(origin))
+            .await
+            .expect("said after he was taken in, in a thread he takes no part in");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
     }
 
