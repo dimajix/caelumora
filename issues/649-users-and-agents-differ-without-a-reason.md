@@ -1,6 +1,6 @@
 # 649 — Users and agents are treated differently in places where no technical reason asks for it
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** Sessions and channels
@@ -128,3 +128,11 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
   now: a user is asked by the rule an agent is, the history records whom the moderator asked,
   users included, and the web UI shows a nudge by the same request; the documents give the reason
   the frontends tell what concerns a user by the mention.
+- **2026-12-14** — Done. The rules decided hold, with their tests - (e) in the form step 4c left
+  it: a mentioned user is asked as a mentioned agent is, and what concerns a user is still told by
+  the mention -, and CHANNELS.md describes asking, nudging and branching alike for users and
+  agents. Where they still differ, the reason stands at the check, among them: questions (b), the
+  following of deletions (d), a quiet thread that asks its users alone and whose quiet only a
+  person's nudge or request to answer again ends (steps 3 and 4b), and a request to a user, which
+  counts no hop and is made beyond the bound of span depth (step 4b). The entry "Users and agents
+  alike" of PATTERNS.md no longer says the rule is not kept yet.

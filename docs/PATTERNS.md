@@ -318,8 +318,8 @@ types.
 ### Users and agents alike
 
 Users and agents are treated alike; the one essential difference is that a person is a principal
-and an agent acts for one. Where they differ otherwise, the reason stands at the check. Not kept
-yet everywhere (issue [649](../issues/649-users-and-agents-differ-without-a-reason.md)).
+and an agent acts for one. Where they differ otherwise, the reason stands at the check (issue
+[649](../issues/649-users-and-agents-differ-without-a-reason.md)).
 **Not:** a difference by the kind of an `ActorId` without a reason.
 
 ### Steps read, the machine writes
