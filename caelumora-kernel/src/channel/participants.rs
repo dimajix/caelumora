@@ -416,10 +416,11 @@ impl ChannelLoop {
         Some((told_apart(&session, actor.commands(), |command| command).kept, attributes))
     }
 
-    /// `questions` of a call made in `context`, addressed to the users of the
-    /// channel (issue 165): every addressee found among them - a handle as
-    /// its participants are mentioned, the agent's owner and whoever caused
-    /// the call as `context` names them (`Questions::resolve`).
+    /// `questions` of a call made in `context`, addressed to the users of the channel (issue 165):
+    /// every addressee found among them - a handle as its participants are mentioned, the agent's
+    /// owner and whoever caused the call as `context` names them (`Questions::resolve`). Questions
+    /// are put to users alone, though users and agents are otherwise alike (issue 649): they are
+    /// answered by people, and an agent is asked by a mention or a delegation.
     pub(crate) fn address_questions(
         &self,
         questions: Questions,

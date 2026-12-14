@@ -311,7 +311,8 @@ show the questions and, once answered, the record of the answers, nothing raw.
     sensitive names the owner or the initiator itself, never a handle the model chose. A handle that
     names no user of the channel, or an owner or initiator who does not take part as a user, makes
     the call invalid. A call that needs approval is approved first, then asks. Whoever approves sees
-    the arguments, never the answers.
+    the arguments, never the answers. Questions are put to users alone: they are answered by
+    people, and an agent is asked by a mention or a delegation.
 2.  **Ask.** The agent puts its inquiry (`InquiryPut`) under an id of its own - not the model's call
     id, which some backends repeat. The moderator sends it to the users of the channel - to those
     asked alone if the questions are sensitive - never to the approver or other agents. Only those

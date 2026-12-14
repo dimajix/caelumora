@@ -1,6 +1,6 @@
 # 649 — Users and agents are treated differently in places where no technical reason asks for it
 
-**Status:** open
+**Status:** in progress
 **Type:** feature
 **Priority:** medium
 **Area:** Sessions and channels
@@ -61,3 +61,16 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T2 and
   section 6), with the maintainer's answer to its question 4.
+- **2026-12-14** — Work begun on `issue-649-users-and-agents`. Point (c) of the review's answer 4,
+  which this issue left out, is done: an operation a person invokes runs in the agent's turn since
+  step 2 of [645](645-tools-and-commands-are-described-twice.md), and the request shows who caused
+  the call since [648](648-approvals-and-questions-are-implemented-twice.md)
+  (`Asked::initiator_id`). Decided with the maintainer: (a) is carried out now, at the door and in
+  the moderator, though an agent has no way to nudge before step 3 of 645; (e) a mentioned user is
+  asked whenever mentioned - also where the policy chooses an agent besides
+  (`MentionsReplacePolicy::Agents`), beyond the limit of hops, and by `@all` -, and old histories,
+  which hold no request to a user, lose the marks of their mentions in what concerns a user; (f)
+  the REST API keeps opening threads at the line until a frontend offers more. The steps: 1, the
+  reasons of (b) and (d) written at their checks and in APPROVALS.md and CHANNELS.md; 2, (f); 3,
+  (a), the rule of hops shared by asking and nudging first; 4, (e), in the kernel, in what the
+  server tells the frontends, and in the web UI. Step 1 done.

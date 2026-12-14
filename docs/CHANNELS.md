@@ -963,8 +963,14 @@ channel it takes part in until it is restored. The channels follow its mark inst
 The follower follows every agent's deletion and restoring, and after it lost events looks at the
 agents of every running session again; a session looks at all its agents as it starts, as opening
 it does (`procedure::session::open`), so that a deletion or a restore while its channels were built
-is not missed. A session subscribes to the events of its participants as it is made, and follows
-each one it takes in as it takes them in, for their renames (see [`@`-Mentions](#-mentions)).
+is not missed. A user's deletion is not followed: a user acts only through a frontend, which shuts
+a deleted record out - the REST server at the latest as it renews the token (see
+[REST-SERVER.md](REST-SERVER.md#renewal)), the terminal as it starts -, while an agent acts on its
+own in every channel it takes part in. One thing of a deleted user goes on in a running channel
+until it starts again, and is accepted: its actor answers approvals by the user's standing rules -
+no API deletes a user, only an operator in the store, and rarely while a session of theirs runs. A
+session subscribes to the events of its participants as it is made, and follows each one it takes
+in as it takes them in, for their renames (see [`@`-Mentions](#-mentions)).
 
 Restoring the agent is refused if another agent took its name in its scope meanwhile. Otherwise it
 takes part again in every channel it rested in: the follower has its actor built anew, given the
