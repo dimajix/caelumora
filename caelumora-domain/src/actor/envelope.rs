@@ -7,7 +7,7 @@ use super::{ActorEvent, ActorId, Rejection};
 use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId};
 use crate::history::{HistoryEntry, Recipients};
-use crate::inquiry::Answer;
+use crate::inquiry::{Answer, Inquiry};
 use crate::message::Message;
 use crate::session::SessionId;
 use crate::user::UserId;
@@ -157,15 +157,11 @@ impl Envelope {
             }
     }
 
-    /// The thread it happens in (issue 557), the one its context names - `None` if what the
-    /// history records of it happens in the whole channel (`HistoryEntry::is_of_thread`), as
-    /// `Recorded::thread` says of the entry; what the history does not record happens in its
-    /// context's thread.
+    /// The thread it happens in (issue 557), the one its context names - `None` if it happens in
+    /// the whole channel (`ActorEvent::is_of_thread`), as `Recorded::thread` says of what is
+    /// recorded of it.
     pub fn thread(&self) -> Option<ThreadId> {
-        match self.entry() {
-            Some(entry) if !entry.is_of_thread() => None,
-            _ => Some(self.context.thread_id),
-        }
+        self.event.is_of_thread().then_some(self.context.thread_id)
     }
 
     /// Whether a frontend shows it to `viewer` in the view of its channel's line (issue 557): what
@@ -525,33 +521,133 @@ impl Envelope {
         }
     }
 
-    /// Whom the envelope goes to by the rule every channel delivers by (issue 418), unless a
-    /// moderator decides otherwise. What the history records goes to whom its entry goes to
-    /// (`HistoryEntry::recipients`, issue 223): one rule for what is delivered and what is read
-    /// later. Of the rest, how an answer comes about, where an agent stands and the start of what
-    /// it does of its own accord go to the watchers (issues 220, 243, 284); a person's answers to
-    /// questions to the agent that asked them (issue 165). Nothing that only asks - a nudge, a
-    /// wakeup.
+    /// Whom the envelope goes to by the rule every channel delivers by (issues 417, 418), unless a
+    /// moderator decides otherwise - one rule for what is delivered and what is read later from the
+    /// history (issue 223), naming the participants by how they take in the channel (`Takes`): a
+    /// message to every watcher, and to every hearer too if there is something to hear in it; a
+    /// change of a message, a fitting of the channel's and who joined or left to every watcher and
+    /// hearer, who left to them as well (issue 602), and who joined or left to the approvers too
+    /// (issue 603); how an answer comes about, how a turn went, what it carried out, what an agent
+    /// does of its own accord, where it stands and the threads to the watchers (issues 220, 243,
+    /// 284); what answers a command to the person it answers; the part of the history shared with a
+    /// newcomer to the newcomer alone; what a delegate gives to read to its recipient and to every
+    /// watcher (issue 557); what an agent was given, what it no longer has to read, a compaction
+    /// and the channel's notices and requests, which it records to whom they went, to nobody; a
+    /// command and a request to answer again to the agent they name (issues 234, 269); an approval
+    /// through the approvers - an agent's request to them, theirs to the watchers, or to the one
+    /// person it names (issue 603), a person's answer to them, their decision to the watchers and
+    /// the agent that asked (issues 81, 148); an agent's questions and their closing to the
+    /// watchers, to the persons asked alone if they are sensitive, and a person's answers to the
+    /// agent that asked (issue 165). Nothing that only asks - a nudge, a wakeup -, nor what is sent
+    /// in a name it may not be.
     ///
-    /// Whether it goes back to its sender is the channel's to decide: only
-    /// what it announces in someone's name does.
+    /// Whether it goes back to its sender is the channel's to decide: only what it announces in
+    /// someone's name does.
     pub fn recipients(&self) -> Recipients {
-        if let Some(entry) = self.entry() {
-            return entry.recipients();
-        }
         let sender = self.context.sender_id;
         match &self.event {
+            ActorEvent::HistoryShared { participant, .. } => Recipients::only(vec![*participant]),
+            ActorEvent::GivenToRead { recipient, .. } => {
+                Recipients { named: vec![*recipient], ..Recipients::participants(false) }
+            }
+            ActorEvent::CommandExecuted { to: Some(to), .. }
+            | ActorEvent::CommandFailed { to, .. } => Recipients::persons_among([*to]),
+            ActorEvent::CompleteMessageGenerated(message) => {
+                Recipients::participants(message.is_heard())
+            }
+            ActorEvent::MessageModified(_)
+            | ActorEvent::MessageRevoked { .. }
+            | ActorEvent::MessageReclassified { .. }
+            | ActorEvent::ChannelFitted { .. } => Recipients::participants(true),
+            // To the approvers as well (issue 603), which follow the participants by them: a user
+            // who joins is asked what still waits, an agent that leaves takes its approvals along.
+            ActorEvent::ParticipantJoined { .. } => {
+                Recipients { approvers: true, ..Recipients::participants(true) }
+            }
+            // To whoever left as well (issue 602): one let go from a thread goes on in its others,
+            // and takes its leave in, as it took its join; to the approvers, as a join.
+            ActorEvent::ParticipantLeft { participant, .. } => Recipients {
+                named: vec![*participant],
+                approvers: true,
+                ..Recipients::participants(true)
+            },
             ActorEvent::ResponseStarted { .. }
             | ActorEvent::StateChanged(_)
             | ActorEvent::PartialMessageGenerated(_)
+            | ActorEvent::PlanStepStarted { .. }
             | ActorEvent::PlanStepFinished { .. }
-            | ActorEvent::ActivityStarted { .. } => Recipients::participants(false),
-            ActorEvent::InquiryAnswered { answer, .. } if sender.as_user_id().is_some() => {
-                let asker = answer.asker().map(ActorId::Agent);
-                Recipients::only(asker.into_iter().collect())
+            | ActorEvent::ActivityStarted { .. }
+            | ActorEvent::ActivityFinished { .. }
+            | ActorEvent::TurnFinished { .. }
+            | ActorEvent::TurnGivenUp { .. }
+            | ActorEvent::CommandExecuted { to: None, .. }
+            | ActorEvent::RetryAccepted { .. }
+            | ActorEvent::RetryRefused { .. }
+            | ActorEvent::ThreadOpened { .. }
+            | ActorEvent::ThreadClosed { .. }
+            | ActorEvent::ThreadDelegated { .. } => Recipients::participants(false),
+            ActorEvent::ContextCompacted { .. }
+            | ActorEvent::MessageGiven { .. }
+            | ActorEvent::MessageWithdrawn { .. }
+            | ActorEvent::ChainCutOff { .. }
+            | ActorEvent::ResponderUndecided { .. }
+            | ActorEvent::NotDrawnIn { .. }
+            | ActorEvent::EventRejected { .. }
+            | ActorEvent::ResponseRequested { .. }
+            | ActorEvent::WakeupRequested
+            | ActorEvent::NudgeRequested { .. } => Recipients::NOBODY,
+            ActorEvent::EventRefused { to, .. } => Recipients::only(vec![*to]),
+            ActorEvent::CommandRequested { agent: named, .. }
+            | ActorEvent::RetryRequested { author: named, .. } => {
+                Recipients::agents_among([*named])
             }
-            // What only asks, and what is sent in a name it may not be.
-            _ => Recipients::NOBODY,
+            ActorEvent::InquiryPut { to: Some(to), .. }
+                if matches!(sender, ActorId::Approver(_)) =>
+            {
+                Recipients::persons_among([*to])
+            }
+            ActorEvent::InquiryPut { .. } if matches!(sender, ActorId::Approver(_)) => {
+                Recipients::participants(false)
+            }
+            ActorEvent::InquiryPut { inquiry, .. } if matches!(sender, ActorId::Agent(_)) => {
+                match inquiry {
+                    Inquiry::Approval(_) => Recipients::APPROVERS,
+                    Inquiry::Questions(asked) => asked
+                        .asks
+                        .shown_to()
+                        .map_or(Recipients::participants(false), Recipients::persons_among),
+                }
+            }
+            ActorEvent::InquiryWithdrawn { .. } if matches!(sender, ActorId::Agent(_)) => {
+                Recipients::APPROVERS
+            }
+            ActorEvent::InquiryAnswered { answer: Answer::Approval { .. }, .. }
+                if matches!(sender, ActorId::User(_)) =>
+            {
+                Recipients::APPROVERS
+            }
+            ActorEvent::InquiryAnswered { answer, .. } if matches!(sender, ActorId::User(_)) => {
+                Recipients::only(answer.asker().map(ActorId::Agent).into_iter().collect())
+            }
+            ActorEvent::InquiryDecided { verdict, .. }
+                if matches!(sender, ActorId::Approver(_)) =>
+            {
+                Recipients {
+                    named: vec![ActorId::Agent(verdict.agent_id)],
+                    ..Recipients::participants(false)
+                }
+            }
+            ActorEvent::InquiryClosed { shown_to, .. }
+                if matches!(sender, ActorId::Agent(_) | ActorId::Approver(_)) =>
+            {
+                shown_to.clone().map_or(Recipients::participants(false), Recipients::persons_among)
+            }
+            // An inquiry sent in a name it may not be.
+            ActorEvent::InquiryPut { .. }
+            | ActorEvent::InquiryWithdrawn { .. }
+            | ActorEvent::InquiryAnswered { .. }
+            | ActorEvent::InquiryDecided { .. }
+            | ActorEvent::InquiryClosed { .. } => Recipients::NOBODY,
         }
     }
 

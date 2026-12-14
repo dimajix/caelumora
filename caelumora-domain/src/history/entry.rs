@@ -834,7 +834,9 @@ impl HistoryEntry {
     /// The entry as everybody but its sender may see it (issue 417): a
     /// message, said or modified, as it is published (`Message::published`),
     /// `None` if nothing of it is left to show, and so is a message given to read; nothing of what
-    /// an agent was given, nor of what it no longer has to read; every other entry as it is.
+    /// an agent was given, of what it no longer has to read, nor of a compaction of its context -
+    /// the agent's record of its context, as the event's (`ActorEvent::published`, issue 650);
+    /// every other entry as it is.
     pub fn published(&self) -> Option<HistoryEntry> {
         match self {
             HistoryEntry::Said { message } => {
@@ -851,7 +853,9 @@ impl HistoryEntry {
                     at: *at,
                 })
             }
-            HistoryEntry::Given { .. } | HistoryEntry::Withdrawn { .. } => None,
+            HistoryEntry::Given { .. }
+            | HistoryEntry::Withdrawn { .. }
+            | HistoryEntry::Compacted { .. } => None,
             HistoryEntry::Revoked { .. }
             | HistoryEntry::Reclassified { .. }
             | HistoryEntry::Fitted { .. }
@@ -859,7 +863,6 @@ impl HistoryEntry {
             | HistoryEntry::TurnGivenUp { .. }
             | HistoryEntry::PlanStepStarted { .. }
             | HistoryEntry::CommandExecuted { .. }
-            | HistoryEntry::Compacted { .. }
             | HistoryEntry::ActivityFinished { .. }
             | HistoryEntry::ParticipantJoined { .. }
             | HistoryEntry::ParticipantLeft { .. }

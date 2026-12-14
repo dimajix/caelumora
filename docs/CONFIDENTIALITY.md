@@ -414,18 +414,18 @@ agent derives does. Knowledge read from other channels adds nothing: a channel r
 flow into it. The answer text itself carries no flag.
 
 Reasoning that is the owner's reaches, through the channel, whoever may read the agent's context
-(`ReadContextAgent`, the rule of the context panel) and takes part: the channel gives them
-each message of the agent's that carries such reasoning - a piece streaming, the complete message,
-the answer of a turn that finished - as published with that reasoning, marked as the owner's
-(`Envelope::for_context_readers`), also one of which nothing else is published, and everybody else
-the message as published (issues 628, 630). Who that is the channel asks at the first such message
-of a turn of the agent, in each user's own context, and keeps for the turn: a right withdrawn holds
-from the next turn on. Every read of the history gives them the same, by the one rule of what a
-reader is given (`Recorded::as_seen_by`): a participant reads with the agents whose context it may
-read (`Reader::Participant`), asked as it reads, with the rights as they are then - a right
-withdrawn holds for the history at once, as it does for the context panel. A message of which
-nothing but such reasoning is published is recorded to whom the rule sends it, without a moderator,
-so that its readers find it there; everybody else is given nothing of it.
+(`ReadContextAgent`, the rule of the context panel) and takes part: the channel gives them each
+message of the agent's that carries such reasoning - a piece streaming, the complete message, the
+answer of a turn that finished - as published with that reasoning, marked as the owner's
+(`ActorEvent::for_context_readers`, through `Envelope::apart`), also one of which nothing else is
+published, and everybody else the message as published (issues 628, 630). Who that is the channel
+asks at the first such message of a turn of the agent, in each user's own context, and keeps for the
+turn: a right withdrawn holds from the next turn on. Every read of the history gives them the same,
+by the one rule of what a reader is given (`Recorded::as_seen_by`): a participant reads with the
+agents whose context it may read (`Reader::Participant`), asked as it reads, with the rights as they
+are then - a right withdrawn holds for the history at once, as it does for the context panel. A
+message of which nothing but such reasoning is published is recorded to whom the rule sends it,
+without a moderator, so that its readers find it there; everybody else is given nothing of it.
 
 What a model is given of reasoning is a separate question from who may read it (see
 [AGENT-TURN.md](AGENT-TURN.md#reasoning-given-back)).

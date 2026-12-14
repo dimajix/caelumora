@@ -87,3 +87,18 @@ history is the kernel's record and should record what happened, not a translatio
   an announcement of a thread is. Every entry now has an event, so a history delivers each again
   (`Recorded::envelope`). Fittings recorded before name nobody as their sender; delivered again,
   they reach the users, whose frontends ignore them - no stored data has to be deleted.
+- **2026-12-14** — Step 3 done, decided with the maintainer otherwise than planned: `HistoryEntry`
+  does not ask the event - its classifiers that answer a value cannot build an entry back without
+  the head, and those that answer a `bool` would clone the entry at every call -, the two stand
+  side by side until step 6 deletes the entry's, held together by a test over every event the
+  history records (`an_entry_is_judged_as_the_event_it_records`). On the event: whether it is an
+  item, of a thread, of the conversation, the message it says or changes and how it folds into
+  one, whose call it carries, what it was produced from, and what the reader of its sender's
+  context and the person whose call it carries see of it; on the envelope, whom it goes to, by
+  its sender for an inquiry (`Envelope::recipients`, no longer through the entry). Whose turn
+  ended needs the head, and waits for step 6. The one difference found, decided with the
+  maintainer for the event's rule: a compaction is not published - the agent's record of its
+  context, as what it was given -, which changes nobody's view, since it goes to nobody; the
+  items kept of new compactions say so, those of old ones keep theirs, and no stored data has to
+  be deleted.
+

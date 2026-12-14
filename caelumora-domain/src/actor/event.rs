@@ -555,6 +555,64 @@ impl ActorEvent {
         }
     }
 
+    /// The event with every message it says made by `apart` (`said_apart`), any other as
+    /// everybody but its sender may see it: a modified message, or one given to read, as it is
+    /// published (`Message::published`), `None` if nothing of it is left to show; nothing of the
+    /// agent's record of what it read and did to its context; any other event as it is.
+    fn published_apart(&self, apart: impl Fn(&Message) -> Option<Message>) -> Option<ActorEvent> {
+        match self {
+            ActorEvent::MessageModified(m) => m.published().map(ActorEvent::MessageModified),
+            ActorEvent::GivenToRead { recipient, message } => message
+                .published()
+                .map(|message| ActorEvent::GivenToRead { recipient: *recipient, message }),
+            ActorEvent::MessageGiven { .. }
+            | ActorEvent::MessageWithdrawn { .. }
+            | ActorEvent::ContextCompacted { .. } => None,
+            said if said.says_messages() => said.said_apart(apart),
+            other => Some(other.clone()),
+        }
+    }
+
+    /// Whether it says messages, as `said_apart` makes them: a message streaming, complete, or the
+    /// answer of a turn that finished.
+    fn says_messages(&self) -> bool {
+        matches!(
+            self,
+            ActorEvent::PartialMessageGenerated(_)
+                | ActorEvent::CompleteMessageGenerated(_)
+                | ActorEvent::TurnFinished { .. }
+        )
+    }
+
+    /// The event as whoever may read its sender's context sees it (issue 630): every message it
+    /// says as published with its reasoning that is the owner's
+    /// (`Message::published_with_reasoning`), `None` if nothing of a single one is left; any other
+    /// event as everybody sees it (`published`).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "issue 650: the history asks it from step 6 on, held to it till then"
+        )
+    )]
+    pub(crate) fn published_with_reasoning(&self) -> Option<ActorEvent> {
+        self.published_apart(Message::published_with_reasoning)
+    }
+
+    /// The event as `invoker` sees it (issue 645): every message it says as they are given it -
+    /// their own calls whole, all else as published (`Message::published_to_invoker`) -, `None` if
+    /// nothing of a single one is left; any other event as everybody sees it (`published`).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "issue 650: the history asks it from step 6 on, held to it till then"
+        )
+    )]
+    pub(crate) fn published_to_invoker(&self, invoker: UserId) -> Option<ActorEvent> {
+        self.published_apart(|message| message.published_to_invoker(invoker))
+    }
+
     /// What whoever may read its sender's context is given of the event apart from everybody
     /// (issues 628, 630): of an event saying a message whose reasoning is the owner's, the messages
     /// it says as published with that reasoning (`Message::published_with_reasoning`); `None` for
@@ -577,20 +635,7 @@ impl ActorEvent {
     /// message of which nothing is left to show. Asks are left as they are: the approvers see the
     /// arguments of a call they are asked to decide.
     pub fn published(self) -> Option<ActorEvent> {
-        match self {
-            said @ (ActorEvent::PartialMessageGenerated(_)
-            | ActorEvent::CompleteMessageGenerated(_)
-            | ActorEvent::TurnFinished { .. }) => said.said_apart(Message::published),
-            ActorEvent::MessageModified(m) => m.published().map(ActorEvent::MessageModified),
-            ActorEvent::GivenToRead { recipient, message } => {
-                message.published().map(|message| ActorEvent::GivenToRead { recipient, message })
-            }
-            // The agent's record of what it read and did to its context.
-            ActorEvent::MessageGiven { .. }
-            | ActorEvent::MessageWithdrawn { .. }
-            | ActorEvent::ContextCompacted { .. } => None,
-            other => Some(other),
-        }
+        self.published_apart(Message::published)
     }
 
     /// Whether a call waits for it (issue 557): an inquiry, from its putting to its end - what a
@@ -795,6 +840,232 @@ impl ActorEvent {
             | ActorEvent::NudgeRequested { .. }
             | ActorEvent::EventRefused { .. } => SentBy::Anyone,
         }
+    }
+
+    /// Whether, recorded (`Envelope::entry`), it is an item of its history - a message said or
+    /// given, where an agent stopped reading one given, the start of a plan's step, a command
+    /// carried out or not, an activity ended, a compaction, a turn's end, a change of who takes
+    /// part or of the threads, a notice, a request - rather than a change of what was said before:
+    /// what a reader of the history is given as it stands (`StandingItems`), a change being in the
+    /// message it changes. What is recorded only to be delivered again (issue 223) - a command or a
+    /// request to answer again asked of an agent, approvals and questions - is neither: never in a
+    /// page, shown live alone; and so is what the history does not record.
+    pub fn is_item(&self) -> bool {
+        match self {
+            ActorEvent::CompleteMessageGenerated(_)
+            | ActorEvent::MessageGiven { .. }
+            | ActorEvent::GivenToRead { .. }
+            | ActorEvent::MessageWithdrawn { .. }
+            | ActorEvent::PlanStepStarted { .. }
+            | ActorEvent::TurnFinished { .. }
+            | ActorEvent::TurnGivenUp { .. }
+            | ActorEvent::CommandExecuted { .. }
+            | ActorEvent::ContextCompacted { .. }
+            | ActorEvent::ActivityFinished { .. }
+            | ActorEvent::ParticipantJoined { .. }
+            | ActorEvent::ParticipantLeft { .. }
+            | ActorEvent::HistoryShared { .. }
+            | ActorEvent::ThreadOpened { .. }
+            | ActorEvent::ThreadClosed { .. }
+            | ActorEvent::ThreadDelegated { .. }
+            | ActorEvent::CommandFailed { .. }
+            | ActorEvent::RetryAccepted { .. }
+            | ActorEvent::RetryRefused { .. }
+            | ActorEvent::ChainCutOff { .. }
+            | ActorEvent::ResponderUndecided { .. }
+            | ActorEvent::NotDrawnIn { .. }
+            | ActorEvent::EventRejected { .. }
+            | ActorEvent::EventRefused { .. }
+            | ActorEvent::ResponseRequested { .. } => true,
+            ActorEvent::MessageReclassified { .. }
+            | ActorEvent::MessageModified(_)
+            | ActorEvent::MessageRevoked { .. }
+            | ActorEvent::ChannelFitted { .. } => false,
+            // Recorded to be delivered, not read (issue 223): neither an item nor a change.
+            ActorEvent::CommandRequested { .. }
+            | ActorEvent::RetryRequested { .. }
+            | ActorEvent::InquiryPut { .. }
+            | ActorEvent::InquiryAnswered { .. }
+            | ActorEvent::InquiryDecided { .. }
+            | ActorEvent::InquiryWithdrawn { .. }
+            | ActorEvent::InquiryClosed { .. } => false,
+            // Not recorded.
+            ActorEvent::ResponseStarted { .. }
+            | ActorEvent::StateChanged(_)
+            | ActorEvent::PartialMessageGenerated(_)
+            | ActorEvent::WakeupRequested
+            | ActorEvent::PlanStepFinished { .. }
+            | ActorEvent::NudgeRequested { .. }
+            | ActorEvent::ActivityStarted { .. } => false,
+        }
+    }
+
+    /// Whether it happens in one thread of its channel (issue 557) - the one its context names -
+    /// rather than in the whole channel: a classification of the channel, a change of a message,
+    /// which reaches whoever holds the message, on every branch of a transcript too, and a thread
+    /// opened, closed or delegated happen in the whole channel, everything else in its thread.
+    pub fn is_of_thread(&self) -> bool {
+        match self {
+            ActorEvent::ThreadOpened { .. }
+            | ActorEvent::ThreadClosed { .. }
+            | ActorEvent::ThreadDelegated { .. }
+            | ActorEvent::ChannelFitted { .. }
+            | ActorEvent::MessageModified(_)
+            | ActorEvent::MessageRevoked { .. }
+            | ActorEvent::MessageReclassified { .. } => false,
+            ActorEvent::CompleteMessageGenerated(_)
+            | ActorEvent::MessageGiven { .. }
+            | ActorEvent::GivenToRead { .. }
+            | ActorEvent::MessageWithdrawn { .. }
+            | ActorEvent::ContextCompacted { .. }
+            | ActorEvent::TurnFinished { .. }
+            | ActorEvent::TurnGivenUp { .. }
+            | ActorEvent::PlanStepStarted { .. }
+            | ActorEvent::ActivityFinished { .. }
+            | ActorEvent::CommandRequested { .. }
+            | ActorEvent::CommandExecuted { .. }
+            | ActorEvent::CommandFailed { .. }
+            | ActorEvent::RetryRequested { .. }
+            | ActorEvent::RetryAccepted { .. }
+            | ActorEvent::RetryRefused { .. }
+            | ActorEvent::ResponseRequested { .. }
+            | ActorEvent::ChainCutOff { .. }
+            | ActorEvent::ResponderUndecided { .. }
+            | ActorEvent::NotDrawnIn { .. }
+            | ActorEvent::InquiryPut { .. }
+            | ActorEvent::InquiryAnswered { .. }
+            | ActorEvent::InquiryDecided { .. }
+            | ActorEvent::InquiryWithdrawn { .. }
+            | ActorEvent::InquiryClosed { .. }
+            | ActorEvent::EventRejected { .. }
+            | ActorEvent::EventRefused { .. }
+            | ActorEvent::ParticipantJoined { .. }
+            | ActorEvent::ParticipantLeft { .. }
+            | ActorEvent::HistoryShared { .. }
+            | ActorEvent::ResponseStarted { .. }
+            | ActorEvent::StateChanged(_)
+            | ActorEvent::PartialMessageGenerated(_)
+            | ActorEvent::WakeupRequested
+            | ActorEvent::PlanStepFinished { .. }
+            | ActorEvent::NudgeRequested { .. }
+            | ActorEvent::ActivityStarted { .. } => true,
+        }
+    }
+
+    /// Whether, recorded, it is part of the conversation - something said, given or done in it, a
+    /// change of it, a turn's end, a change of who takes part -, rather than what was only told or
+    /// asked about it: a notice, a request to respond, what a newcomer was given. What "the last
+    /// thing" in a channel is read among (issue 417). Nothing the history does not record is.
+    pub fn is_conversation(&self) -> bool {
+        match self {
+            ActorEvent::CompleteMessageGenerated(_)
+            | ActorEvent::MessageGiven { .. }
+            | ActorEvent::GivenToRead { .. }
+            | ActorEvent::MessageWithdrawn { .. }
+            | ActorEvent::PlanStepStarted { .. }
+            | ActorEvent::TurnFinished { .. }
+            | ActorEvent::TurnGivenUp { .. }
+            | ActorEvent::CommandExecuted { .. }
+            | ActorEvent::ContextCompacted { .. }
+            | ActorEvent::ActivityFinished { .. }
+            | ActorEvent::ParticipantJoined { .. }
+            | ActorEvent::ParticipantLeft { .. }
+            | ActorEvent::MessageReclassified { .. }
+            | ActorEvent::MessageModified(_)
+            | ActorEvent::MessageRevoked { .. }
+            | ActorEvent::ChannelFitted { .. } => true,
+            ActorEvent::HistoryShared { .. }
+            | ActorEvent::ThreadOpened { .. }
+            | ActorEvent::ThreadClosed { .. }
+            | ActorEvent::ThreadDelegated { .. }
+            | ActorEvent::CommandFailed { .. }
+            | ActorEvent::RetryAccepted { .. }
+            | ActorEvent::RetryRefused { .. }
+            | ActorEvent::ChainCutOff { .. }
+            | ActorEvent::ResponderUndecided { .. }
+            | ActorEvent::NotDrawnIn { .. }
+            | ActorEvent::EventRejected { .. }
+            | ActorEvent::EventRefused { .. }
+            | ActorEvent::ResponseRequested { .. }
+            | ActorEvent::CommandRequested { .. }
+            | ActorEvent::RetryRequested { .. }
+            | ActorEvent::InquiryPut { .. }
+            | ActorEvent::InquiryAnswered { .. }
+            | ActorEvent::InquiryDecided { .. }
+            | ActorEvent::InquiryWithdrawn { .. }
+            | ActorEvent::InquiryClosed { .. }
+            | ActorEvent::ResponseStarted { .. }
+            | ActorEvent::StateChanged(_)
+            | ActorEvent::PartialMessageGenerated(_)
+            | ActorEvent::WakeupRequested
+            | ActorEvent::PlanStepFinished { .. }
+            | ActorEvent::NudgeRequested { .. }
+            | ActorEvent::ActivityStarted { .. } => false,
+        }
+    }
+
+    /// The message, if this is one said, whole.
+    pub fn said(&self) -> Option<&Message> {
+        match self {
+            ActorEvent::CompleteMessageGenerated(message) => Some(message),
+            _ => None,
+        }
+    }
+
+    /// The message it modifies, takes back or reclassifies, if it does.
+    pub fn changed(&self) -> Option<MessageId> {
+        match self {
+            ActorEvent::MessageModified(message) => Some(message.id),
+            ActorEvent::MessageRevoked { message, .. }
+            | ActorEvent::MessageReclassified { message, .. } => Some(*message),
+            _ => None,
+        }
+    }
+
+    /// Applies what it changes to `standing`, a message said before it as it stands, and says
+    /// whether that changed it: a modification, a revocation or a reclassification of that message
+    /// (`Message::modify`, `revoke`, `reclassify`), and a fitting of the channel's, which applies
+    /// to every message before it (`Message::fit_into`). Every other event changes nothing. The one
+    /// rule by which what stands is read from a history.
+    pub fn fold_into(&self, standing: &mut Message) -> bool {
+        match self {
+            ActorEvent::MessageModified(message) if message.id == standing.id => {
+                standing.modify(message)
+            }
+            ActorEvent::MessageRevoked { message, at } if *message == standing.id => {
+                standing.revoke(*at)
+            }
+            ActorEvent::MessageReclassified { message, classification }
+                if *message == standing.id =>
+            {
+                standing.reclassify(classification)
+            }
+            ActorEvent::ChannelFitted { channel } => standing.fit_into(channel),
+            _ => false,
+        }
+    }
+
+    /// The person whose call the message it says whole carries (`Message::invoked_by`, issue 645),
+    /// as the history records it: what a store keeps of it, and filters by; `None` for every other
+    /// event.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "issue 650: the history asks it from step 6 on, held to it till then"
+        )
+    )]
+    pub(crate) fn invoked_by(&self) -> Option<UserId> {
+        self.said().and_then(Message::invoked_by)
+    }
+
+    /// What the message it says was produced from - the digests of the transcript before it and of
+    /// the frame around it (issue 426) -, and in which turn, if it says one and both are known:
+    /// whether what its author saw can be shown (issue 207).
+    pub fn produced_from(&self) -> Option<(Option<Digest>, Digest, TurnId)> {
+        let said = self.said()?;
+        let (transcript, frame) = said.produced_from()?;
+        Some((transcript, frame, said.turn_id?))
     }
 
     /// Why a request to respond asks (issue 439); `None` for every other

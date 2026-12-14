@@ -232,8 +232,8 @@ name - where it stands outside a turn, the tools it would be offered - happens i
 line, as what names no thread does. A user names the thread of what they say, nudge or issue, the
 line where they name none (see [Acting in a channel](#acting-in-a-channel)); a request to answer
 again happens where what it asks again was said or runs. Whether something happens in one thread or
-in the whole channel is the kind of what the history records of it (`HistoryEntry::is_of_thread`): a
-message said, a turn's end, a request, an approval, and who joined or left, happen in a thread - the
+in the whole channel is the kind of what happens (`ActorEvent::is_of_thread`): a message said, a
+turn's end, a request, an approval, and who joined or left, happen in a thread - the
 one the context names (`Recorded::thread`, `Envelope::thread`), for a join the one joined -; a
 change of a message and a classification of the channel happen in the whole channel. By one rule
 (`Recipients::goes_to`, `reaches`), what goes to every participant is delivered and read as the
@@ -1673,7 +1673,8 @@ so that what a moderator keeps - the messages heard, a policy's turns, the hops 
 thread's, and an event is routed by the moderator of the thread it happens in.
 
 Every channel delivers by one rule, the channel's and not a moderator's (`Envelope::recipients`),
-which for what the history records is the rule its entry is read by (`HistoryEntry::recipients`).
+which for what the history records is the rule its entry is read by (`HistoryEntry::recipients`,
+held to it by a test until the history records the event itself, issue 650).
 It names the participants by how they take in the channel (`Takes`): the *watchers*, given the
 whole channel - a user's frontend -, and the *hearers*, given their threads - an agent:
 

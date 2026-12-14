@@ -106,6 +106,12 @@ impl Recipients {
         Self::only(named.into_iter().filter(|actor| matches!(actor, ActorId::User(_))).collect())
     }
 
+    /// The agents among `named` alone, by name: what is asked of an agent alone - a command, a
+    /// request to answer again (issues 234, 269) - goes to nobody else it names.
+    pub fn agents_among(named: impl IntoIterator<Item = ActorId>) -> Self {
+        Self::only(named.into_iter().filter(|actor| matches!(actor, ActorId::Agent(_))).collect())
+    }
+
     /// Whether it goes to `actor`, which takes in the channel as `takes` says and takes part in
     /// `threads` now, having happened in `happened_in` - `None`: in the whole channel -: as
     /// `reaches` decides for one that takes part all along (issues 557, 602).
@@ -308,7 +314,7 @@ mod tests {
     use crate::actor::{ActorEvent, EventId, Rejection, RequestReason, RetryTarget};
     use crate::agent::{AgentId, RetryRefused};
     use crate::approval::{ApprovalDecision, ApprovalStatus, ApprovalVerdict};
-    use crate::channel::ChannelId;
+    use crate::channel::{ChannelId, ThreadOrigin};
     use crate::confidentiality::Classification;
     use crate::context::FrameRef;
     use crate::digest;
@@ -674,7 +680,10 @@ mod tests {
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     fn recorded_events(agent: ActorId, user: ActorId) -> Vec<(ActorId, ActorEvent)> {
         use crate::approval::ApproverId;
+        use crate::confidentiality::Visibility;
+        use crate::operation::{CallVisibility, Invoker};
         use crate::session::SessionId;
+        use crate::tool::ToolCall;
         let turn_id = TurnId::new();
         let heard = Message {
             sender_id: agent,
@@ -685,6 +694,24 @@ mod tests {
         let step = Message { internal: true, ..heard.clone() };
         let transcript = message_chain(None, &heard);
         let ActorId::Agent(agent_id) = agent else { panic!("{agent} is no agent") };
+        let ActorId::User(person) = user else { panic!("{user} is no user") };
+        let hidden = |name: &str, invoker| ToolCall {
+            visibility: CallVisibility::HIDDEN,
+            invoker,
+            ..make_tool_call(name)
+        };
+        // Its reasoning and a call of its own its owner's, produced in a turn from what it saw.
+        let thinking = Message {
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            tool_calls: vec![hidden("recall", Invoker::Model)],
+            turn_id: Some(turn_id),
+            ..heard.clone()
+        }
+        .produced_from_context(Some(transcript), digest::frame(&FrameRef::default()));
+        // A call the person asked for, which only they see whole.
+        let called =
+            Message { tool_calls: vec![hidden("run", Invoker::Person(person))], ..heard.clone() };
         let approver = ActorId::Approver(ApproverId::new());
         let (session, channel) = (SessionId::new(), ChannelId::new());
         let approval = make_asked_approval(session, channel, agent_id);
@@ -700,7 +727,20 @@ mod tests {
         let by_agent = [
             ActorEvent::CompleteMessageGenerated(heard.clone()),
             ActorEvent::CompleteMessageGenerated(step),
+            ActorEvent::CompleteMessageGenerated(thinking),
+            ActorEvent::CompleteMessageGenerated(called),
             ActorEvent::MessageGiven { message: heard.clone() },
+            ActorEvent::MessageWithdrawn { message: heard.id, at: Utc::now() },
+            ActorEvent::ThreadOpened {
+                thread: ThreadId::new(),
+                origin: ThreadOrigin { thread: ThreadId::new(), message: heard.id },
+            },
+            ActorEvent::ThreadClosed { thread: ThreadId::new() },
+            ActorEvent::ThreadDelegated {
+                thread: ThreadId::new(),
+                recipient: agent,
+                recipient_name: "agent".to_string(),
+            },
             ActorEvent::ContextCompacted { turn_id, from: transcript, to: transcript },
             ActorEvent::TurnFinished { turn_id, messages: Vec::new(), deferred: false },
             ActorEvent::TurnFinished { turn_id, messages: Vec::new(), deferred: true },
@@ -835,6 +875,17 @@ mod tests {
                 ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval.clone()), to: None },
             ),
             (approver, ActorEvent::InquiryClosed { id: approval.id, shown_to: None }),
+            (
+                approver,
+                ActorEvent::InquiryPut {
+                    inquiry: Inquiry::Approval(approval.clone()),
+                    to: Some(user),
+                },
+            ),
+            (
+                ActorId::Delegate(ThreadId::new()),
+                ActorEvent::GivenToRead { recipient: agent, message: heard.clone() },
+            ),
             (approver, decided(ApprovalStatus::Approved)),
             (approver, decided(ApprovalStatus::Denied)),
             (approver, decided(ApprovalStatus::Timeout)),
@@ -989,7 +1040,7 @@ mod tests {
             .collect();
         assert_eq!(
             delivered_alone.len(),
-            15,
+            16,
             "the requests, approvals and questions: {:?}",
             delivered_alone.iter().map(|(_, event)| event.kind()).collect::<Vec<_>>()
         );
@@ -1005,5 +1056,51 @@ mod tests {
             Some((turn, GivenUpReason::Left)),
             "nothing of the conversation followed it"
         );
+    }
+
+    /// Issue 650: what the history answers of an entry the event it records answers alike, for
+    /// every event the history records - whether it is an item, of a thread, of the conversation,
+    /// the message it says or changes and how it folds into one, whose call it carries, what it
+    /// was produced from, and what everybody, whoever may read its sender's context and the person
+    /// whose call it carries see of it -, until the history records the event itself.
+    #[test]
+    fn an_entry_is_judged_as_the_event_it_records() {
+        let (agent, user) = (ActorId::Agent(AgentId::new()), ActorId::User(UserId::new()));
+        let ActorId::User(person) = user else { unreachable!() };
+        let json = |event: Option<ActorEvent>| serde_json::to_value(event).unwrap();
+        for (sender, event) in recorded_events(agent, user) {
+            let kind = event.kind();
+            let context = EventContext { sender_id: sender, ..EventContext::default() };
+            let entry = Envelope::new(context, event.clone()).entry().expect("recorded");
+            assert_eq!(entry.is_item(), event.is_item(), "{kind}: an item");
+            assert_eq!(entry.is_of_thread(), event.is_of_thread(), "{kind}: of a thread");
+            assert_eq!(entry.is_conversation(), event.is_conversation(), "{kind}: conversation");
+            assert_eq!(entry.said().map(|m| m.id), event.said().map(|m| m.id), "{kind}: said");
+            assert_eq!(entry.changed(), event.changed(), "{kind}: what it changes");
+            assert_eq!(entry.invoked_by(), event.invoked_by(), "{kind}: whose call");
+            assert_eq!(entry.context(), event.produced_from(), "{kind}: produced from");
+            let mut by_entry = make_message(id(1));
+            let mut by_event = by_entry.clone();
+            assert_eq!(
+                (entry.fold_into(&mut by_entry), json(Some(ActorEvent::MessageModified(by_entry)))),
+                (event.fold_into(&mut by_event), json(Some(ActorEvent::MessageModified(by_event)))),
+                "{kind}: folded into a message"
+            );
+            assert_eq!(
+                json(entry.published().map(|entry| entry.event())),
+                json(event.clone().published()),
+                "{kind}: published"
+            );
+            assert_eq!(
+                json(entry.published_with_reasoning().map(|entry| entry.event())),
+                json(event.published_with_reasoning()),
+                "{kind}: with its reasoning"
+            );
+            assert_eq!(
+                json(entry.published_to_invoker(person).map(|entry| entry.event())),
+                json(event.published_to_invoker(person)),
+                "{kind}: to whom invoked it"
+            );
+        }
     }
 }
