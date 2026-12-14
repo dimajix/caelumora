@@ -387,8 +387,7 @@ mod tests {
     #[test]
     fn the_turn_it_works_on_hands_back_what_its_preparing_held_back_once() {
         let thread = ThreadId::default();
-        let asked =
-            ActorEvent::ResponseRequested { reason: RequestReason::default(), message: None };
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
         assert!(!Doing::Nothing.stepping(), "nothing worked on, no step");
         let agent = ActorId::Agent(AgentId::new());

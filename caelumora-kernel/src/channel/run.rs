@@ -921,14 +921,13 @@ impl ChannelLoop {
     /// everything is that the channel delivers (`stamp`, issue 223): the event as it entered, to
     /// whom it goes among the actors (`Envelope::recipients`) or whom the moderator named; each
     /// notice of the moderator's to whom it names, in the system's name; and the requests to
-    /// respond, in the event's context, with the hops it counted and naming the message they ask
-    /// about: one for each reason, to all asked for it, in the order of `RequestReason`, the
-    /// weakest first - to its users alone if its thread is `quiet` after a cancel: what was said
-    /// still reaches everyone, so that every transcript keeps up with the history, but no agent is
-    /// asked to answer it. Each notice and request is recorded, in the system's name, to whom it
-    /// goes, before it is stamped and delivered: the history keeps it as it entered, to be stamped
-    /// again as it is read from there. Whom none of it goes back to is `route_event_impl`'s to see
-    /// to.
+    /// respond, in the event's context, with the hops it counted: one for each reason, to all asked
+    /// for it, in the order of `RequestReason`, the weakest first - to its users alone if its
+    /// thread is `quiet` after a cancel: what was said still reaches everyone, so that every
+    /// transcript keeps up with the history, but no agent is asked to answer it. Each notice and
+    /// request is recorded, in the system's name, to whom it goes, before it is stamped and
+    /// delivered: the history keeps it as it entered, to be stamped again as it is read from there.
+    /// Whom none of it goes back to is `route_event_impl`'s to see to.
     async fn deliveries(
         &self,
         event: &Envelope,
@@ -937,7 +936,7 @@ impl ChannelLoop {
         quiet: bool,
         readers: Option<(&Envelope, &HashSet<ActorId>)>,
     ) -> Vec<(ActorId, Envelope)> {
-        let Routing { audience, ask, message, agent_hops, notices } = routing;
+        let Routing { audience, ask, agent_hops, notices } = routing;
         let deliver_to = match audience {
             Audience::Everybody => {
                 // Of what happens in a thread, one that takes in its threads is delivered what
@@ -978,7 +977,7 @@ impl ChannelLoop {
             deliveries.extend(recipients.into_iter().map(|id| (id, told.clone())));
         }
         // A quiet thread asks only its users (issue 649): a request sets an agent running after
-        // the cancel, while a user's starts nothing - it only shows them what concerns them.
+        // the cancel, while a user's starts nothing.
         let (ask, not_asked): (Vec<_>, Vec<_>) =
             ask.into_iter().partition(|(id, _)| !quiet || matches!(id, ActorId::User(_)));
         if !not_asked.is_empty() {
@@ -989,7 +988,7 @@ impl ChannelLoop {
             asked_for.entry(reason).or_default().push(id);
         }
         for (reason, asked) in asked_for {
-            let mut request = event.forward(ActorEvent::ResponseRequested { reason, message });
+            let mut request = event.forward(ActorEvent::ResponseRequested { reason });
             request.context.agent_hops = agent_hops;
             request.context.position =
                 match Recorded::of(&request, ActorId::System, Audience::Only(asked.clone())) {
@@ -3529,7 +3528,7 @@ mod tests {
     }
 
     /// Issue 649: a quiet thread asks its users still - a request starts nothing of theirs -, and
-    /// no agent, which it would set running after the cancel; what it asks names the message.
+    /// no agent, which it would set running after the cancel.
     #[tokio::test]
     async fn a_quiet_thread_asks_its_users_and_no_agent() {
         use caelumora_domain::chain::Node;
@@ -3545,7 +3544,6 @@ mod tests {
         running.start(Arc::new(with_turns), Heard::default(), Position::START);
         channel.cancel_actors(None);
         let said = Message { sender_id: hers, ..make_message(MessageId::new()) };
-        let said_id = said.id;
         channel
             .let_in(
                 Envelope::new(
@@ -3560,15 +3558,15 @@ mod tests {
         let requests = channel
             .reading_history(|history| {
                 let request = |node: &Node<Recorded>| match node.entry.entry {
-                    HistoryEntry::ResponseRequested { message, .. } => {
-                        Some((message, node.entry.recipients.named.clone()))
+                    HistoryEntry::ResponseRequested { .. } => {
+                        Some(node.entry.recipients.named.clone())
                     }
                     _ => None,
                 };
                 history.entries().filter_map(request).collect::<Vec<_>>()
             })
             .await;
-        assert_eq!(requests, [(Some(said_id), vec![his])], "bob alone, asked about what was said");
+        assert_eq!(requests, [vec![his]], "bob alone");
     }
 
     /// Issue 417: what the channel delivers carries the position of its
@@ -3588,7 +3586,6 @@ mod tests {
         let mut rx = handing(&mut running, his, Takes::Channel).await;
         let hers = ActorId::User(alice.id);
         let said = Message { sender_id: hers, ..make_message(MessageId::new()) };
-        let said_id = said.id;
         channel
             .let_in(
                 Envelope::new(
@@ -3624,10 +3621,9 @@ mod tests {
         assert!(
             matches!(
                 asked.event,
-                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message }
-                    if message == Some(said_id)
+                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }
             ),
-            "for the reason the moderator gave, about what was said: {:?}",
+            "for the reason the moderator gave: {:?}",
             asked.event
         );
         assert!(asked.context.position > delivered.context.position, "recorded after it");

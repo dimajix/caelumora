@@ -919,8 +919,8 @@ export type RequestReason = 'chosen' | 'undecided' | 'nudged' | 'mentioned' | 'g
 
 export interface ActorEvent {
   /**
-   * The receiver is asked to respond, for `reason`. A user is sent it only
-   * when someone nudges them (issue 278).
+   * The receiver is asked to respond, for `reason` (issues 278, 649): a user when someone nudges
+   * or mentions them.
    */
   ResponseRequested?: { reason: RequestReason };
   /**

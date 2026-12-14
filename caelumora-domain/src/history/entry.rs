@@ -237,16 +237,10 @@ pub enum HistoryEntry {
         reason: Rejection,
         at: DateTime<Utc>,
     },
-    /// Whom it went to was asked to respond at `at` (issue 417) - to what `by` said or nudged -, as
-    /// the moderator decided and for `reason` (issue 439), to `message`, if it names one (issue
-    /// 649): in the system's name, to those asked. An entry recorded before it named one reads
-    /// without.
-    ResponseRequested {
-        by: ActorId,
-        reason: RequestReason,
-        message: Option<MessageId>,
-        at: DateTime<Utc>,
-    },
+    /// Whom it went to was asked to respond at `at` (issue 417) - to what
+    /// `by` said or nudged -, as the moderator decided and for `reason`
+    /// (issue 439): in the system's name, to those asked.
+    ResponseRequested { by: ActorId, reason: RequestReason, at: DateTime<Utc> },
     /// `by`, a user, asked the agent `agent` at `at` to carry out the
     /// command `command` with `args` (issues 269, 223). Like every entry
     /// that follows, recorded to be delivered again from the history - to
@@ -776,9 +770,7 @@ impl HistoryEntry {
             Self::EventRefused { to, refused, message, reason, .. } => {
                 ActorEvent::EventRefused { to, refused, message, reason }
             }
-            Self::ResponseRequested { reason, message, .. } => {
-                ActorEvent::ResponseRequested { reason, message }
-            }
+            Self::ResponseRequested { reason, .. } => ActorEvent::ResponseRequested { reason },
             Self::CommandRequested { agent, command, args, .. } => {
                 ActorEvent::CommandRequested { command, args, agent }
             }
@@ -1155,29 +1147,5 @@ mod tests {
         );
         assert_eq!(recorded_context(&loaded, id(1)), None);
         assert_eq!(loaded.digest(), history.digest());
-    }
-
-    /// Issue 649: a request to respond names the message it asks about; one recorded before it
-    /// did reads as naming none.
-    #[test]
-    fn a_request_recorded_before_it_named_its_message_reads_as_naming_none() {
-        let asked = HistoryEntry::ResponseRequested {
-            by: ActorId::User(UserId::new()),
-            reason: RequestReason::Mentioned,
-            message: Some(id(1)),
-            at: Utc::now(),
-        };
-        let mut stored = serde_json::to_value(&asked).unwrap();
-        let read: HistoryEntry = serde_json::from_value(stored.clone()).unwrap();
-        assert!(
-            matches!(read, HistoryEntry::ResponseRequested { message: Some(m), .. } if m == id(1)),
-            "as it was recorded"
-        );
-        stored["response_requested"].as_object_mut().unwrap().remove("message");
-        let old: HistoryEntry = serde_json::from_value(stored).unwrap();
-        assert!(
-            matches!(old, HistoryEntry::ResponseRequested { message: None, .. }),
-            "recorded before"
-        );
     }
 }

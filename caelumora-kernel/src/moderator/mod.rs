@@ -58,9 +58,6 @@ pub(crate) struct Routing {
     /// (issue 439): by a `ResponseRequested` in the event's context, after it, one for each reason
     /// to all asked for it. Each is asked once, for one reason.
     pub ask: BTreeMap<ActorId, RequestReason>,
-    /// The message the requests of `ask` ask a response to, which they name (issue 649): the last
-    /// heard of what the event said, or what it gave to read; none for a nudge.
-    pub message: Option<MessageId>,
     /// How many hops since the last message of a user the requests of
     /// `ask` carry (`EventContext::agent_hops`, issue 45): the moderator
     /// decides the chain, so it counts them.

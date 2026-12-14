@@ -443,10 +443,7 @@ mod tests {
                 hears(HearsFrom::Users, wait),
                 in_authority_of(
                     alice,
-                    ActorEvent::ResponseRequested {
-                        reason: RequestReason::Mentioned,
-                        message: None,
-                    },
+                    ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
                 ),
                 true,
             ),
@@ -455,10 +452,7 @@ mod tests {
                 hears(HearsFrom::All, hear),
                 in_authority_of(
                     bob,
-                    ActorEvent::ResponseRequested {
-                        reason: RequestReason::Mentioned,
-                        message: None,
-                    },
+                    ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
                 ),
                 false,
             ),
@@ -467,10 +461,7 @@ mod tests {
                 hears(HearsFrom::None, hear),
                 in_authority_of(
                     alice,
-                    ActorEvent::ResponseRequested {
-                        reason: RequestReason::Mentioned,
-                        message: None,
-                    },
+                    ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
                 ),
                 false,
             ),
@@ -556,14 +547,7 @@ mod tests {
             (
                 "her request",
                 asked,
-                at(
-                    5,
-                    alice,
-                    ActorEvent::ResponseRequested {
-                        reason: RequestReason::Mentioned,
-                        message: None,
-                    },
-                ),
+                at(5, alice, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
                 Pick::Take,
             ),
             (
@@ -571,10 +555,7 @@ mod tests {
                 asked,
                 Envelope::new(
                     EventContext { initiator_id: alice, ..EventContext::default() },
-                    ActorEvent::ResponseRequested {
-                        reason: RequestReason::Mentioned,
-                        message: None,
-                    },
+                    ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
                 ),
                 Pick::Stop,
             ),
@@ -583,14 +564,7 @@ mod tests {
             (
                 "his request",
                 asked,
-                at(
-                    5,
-                    bob,
-                    ActorEvent::ResponseRequested {
-                        reason: RequestReason::Mentioned,
-                        message: None,
-                    },
-                ),
+                at(5, bob, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
                 Pick::PassOver,
             ),
             ("an agent's words, hearing users", asked, said(5, agent, &internal), Pick::Stop),
@@ -599,14 +573,7 @@ mod tests {
             (
                 "her request, waiting",
                 wait,
-                at(
-                    5,
-                    alice,
-                    ActorEvent::ResponseRequested {
-                        reason: RequestReason::Mentioned,
-                        message: None,
-                    },
-                ),
+                at(5, alice, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
                 Pick::Stop,
             ),
         ];
@@ -623,28 +590,14 @@ mod tests {
             (
                 "his request before",
                 asked,
-                at(
-                    3,
-                    bob,
-                    ActorEvent::ResponseRequested {
-                        reason: RequestReason::Mentioned,
-                        message: None,
-                    },
-                ),
+                at(3, bob, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
                 asked_at,
                 Pick::PassOver,
             ),
             (
                 "his request after",
                 asked,
-                at(
-                    7,
-                    bob,
-                    ActorEvent::ResponseRequested {
-                        reason: RequestReason::Mentioned,
-                        message: None,
-                    },
-                ),
+                at(7, bob, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
                 asked_at,
                 Pick::Stop,
             ),

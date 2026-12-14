@@ -534,12 +534,11 @@ fn history_entry(previous: Option<&Digest>, entry: &HistoryEntry) -> Digest {
             e.json(&serde_json::json!([by, to, message, reason]));
             e.finish()
         }
-        HistoryEntry::ResponseRequested { by, reason, message, .. } => {
-            let mut e = Encoder::new("caelumora.history-response-requested.v3");
+        HistoryEntry::ResponseRequested { by, reason, .. } => {
+            let mut e = Encoder::new("caelumora.history-response-requested.v2");
             e.opt_digest(previous);
             e.json(&to_json(by));
             e.json(&to_json(reason));
-            e.json(&to_json(message));
             e.finish()
         }
         // What is recorded to be delivered again (issue 223): by what it

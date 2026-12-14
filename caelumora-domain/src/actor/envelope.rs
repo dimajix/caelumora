@@ -198,7 +198,9 @@ impl Envelope {
     /// and its end: an approval's decision, and the closing of an inquiry where it was shown to
     /// them - to every user unless sensitive -, which does not name whom it asked; but not a
     /// person's answer, which goes to who decides, nor an agent's withdrawal, which goes to the
-    /// approvers; a message heard that addresses them (`addresses`).
+    /// approvers; a message heard that addresses them (`addresses`) - by its mention, not by the
+    /// request to respond that asks them about it (issue 649), so that it agrees with the unread
+    /// mark (`Unread::addressed`), which goes by messages: why, CHANNELS.md *Its threads* says.
     pub fn concerns(&self, viewer: ActorId) -> bool {
         match &self.event {
             ActorEvent::InquiryPut { inquiry, .. } => inquiry.is_asked(viewer),
@@ -331,12 +333,9 @@ impl Envelope {
                     at,
                 }
             }
-            ActorEvent::ResponseRequested { reason, message } => HistoryEntry::ResponseRequested {
-                by: actor,
-                reason: *reason,
-                message: *message,
-                at,
-            },
+            ActorEvent::ResponseRequested { reason } => {
+                HistoryEntry::ResponseRequested { by: actor, reason: *reason, at }
+            }
             ActorEvent::ActivityFinished { turn_id, activity, output } => {
                 HistoryEntry::ActivityFinished {
                     turn_id: *turn_id,
@@ -591,10 +590,10 @@ impl Envelope {
                     ctx.sender_id, ctx.sender_name
                 ),
             },
-            ActorEvent::ResponseRequested { reason, message } => {
+            ActorEvent::ResponseRequested { reason } => {
                 format!(
-                    "ResponseRequested(sender_id={}, sender_name={}, reason={:?}, message={:?})",
-                    ctx.sender_id, ctx.sender_name, reason, message
+                    "ResponseRequested(sender_id={}, sender_name={}, reason={:?})",
+                    ctx.sender_id, ctx.sender_name, reason
                 )
             }
             ActorEvent::IntermediatePartialGenerated(m) => {
@@ -1632,7 +1631,7 @@ mod tests {
         let present = Present::new();
         let user = present.users[0];
         for event in [
-            ActorEvent::ResponseRequested { reason: RequestReason::Chosen, message: None },
+            ActorEvent::ResponseRequested { reason: RequestReason::Chosen },
             ActorEvent::WakeupRequested,
             ActorEvent::NudgeRequested { participant: present.agents[0] },
             ActorEvent::ChainCutOff {

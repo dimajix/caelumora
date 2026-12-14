@@ -1568,8 +1568,7 @@ mod tests {
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);
-        let asked =
-            ActorEvent::ResponseRequested { reason: RequestReason::default(), message: None };
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
         let taken = TakenIn::Batch(BatchTaken {
             asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
@@ -2119,8 +2118,7 @@ mod tests {
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);
-        let asked =
-            ActorEvent::ResponseRequested { reason: RequestReason::default(), message: None };
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
         let taken = TakenIn::Batch(BatchTaken {
             asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
@@ -2151,8 +2149,7 @@ mod tests {
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);
-        let asked =
-            ActorEvent::ResponseRequested { reason: RequestReason::default(), message: None };
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
         let taken = TakenIn::Batch(BatchTaken {
             asked: ToAnswer { request: Some(request), ..ToAnswer::default() },
@@ -2186,8 +2183,7 @@ mod tests {
         let control = control_of(&state);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut state);
         machine.start(&[]);
-        let asked =
-            ActorEvent::ResponseRequested { reason: RequestReason::default(), message: None };
+        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
         let request = Envelope::new(Default::default(), asked);
         let commanded = ActorEvent::CommandRequested {
             command: "unknown".to_string(),

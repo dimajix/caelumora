@@ -615,10 +615,7 @@ mod tests {
     async fn the_next_is_taken_only_if_it_may_be() {
         let history = Arc::new(History::default());
         history.record(said(0));
-        history.record(ActorEvent::ResponseRequested {
-            reason: RequestReason::Mentioned,
-            message: None,
-        });
+        history.record(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned });
         let (_inbox, mut rx) = open(&history, Heard::default());
         let heard = |e: &Envelope| {
             if matches!(e.event, ActorEvent::CompleteMessageGenerated(_)) {
@@ -660,10 +657,9 @@ mod tests {
         let (queued, read, stop) = (30, CAPACITY + 20, CAPACITY + 40);
         for n in 0..CAPACITY + 50 {
             let event = match n {
-                n if n == queued || n == read => ActorEvent::ResponseRequested {
-                    reason: RequestReason::Mentioned,
-                    message: None,
-                },
+                n if n == queued || n == read => {
+                    ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }
+                }
                 n if n == stop => command(),
                 n => said(n),
             };
@@ -706,9 +702,9 @@ mod tests {
         for event in [
             said(0),
             said(1),
-            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
             command(),
-            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
         ] {
             history.record(event);
         }

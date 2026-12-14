@@ -219,3 +219,10 @@ Each step a commit of its own, reviewed before the next.
   approval.
 - **2026-11-24** — Done, as the maintainer accepted step 2b; what is left open is taken up in a
   follow-up issue.
+- **2026-12-14** — Taken up by [649](649-users-and-agents-differ-without-a-reason.md): a user a
+  message mentions is now asked to respond, as an agent is, and the history records the request to
+  them. What concerns a user stays as D2 has it, by the message that addresses them, not by the
+  request: what a user read is marked at a message, and a request comes after its message - after
+  others' perhaps, at the end of a turn whose message that mentions them may be an early one, in
+  another thread the only one the line shows them -, so a mark by requests would stay after all
+  they can see was read. Moving it to the requests was weighed and dropped with the maintainer.

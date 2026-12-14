@@ -58,13 +58,11 @@ pub enum ActorEvent {
         shown_to: Option<Vec<ActorId>>,
     },
     /// Asks its receiver to respond to the event whose context it carries (issue 45), for `reason`
-    /// (issue 439), to `message` - the last heard of what was said, or what was given to read -,
-    /// none for a nudge (issue 649): built by the channel for each its moderator asks, a user as
-    /// an agent, and recorded in the system's name to them (`HistoryEntry::ResponseRequested`,
-    /// issue 417).
+    /// (issue 439): built by the channel for each its moderator asks, a user as an agent (issue
+    /// 649), and recorded in the system's name to them (`HistoryEntry::ResponseRequested`, issue
+    /// 417).
     ResponseRequested {
         reason: RequestReason,
-        message: Option<MessageId>,
     },
     /// An answer begins: the turn `turn_id` of the sender (issue 235) - an
     /// agent's turn or an external agent's work - whose messages carry the
@@ -809,7 +807,7 @@ impl ActorEvent {
     /// event.
     pub fn request_reason(&self) -> Option<RequestReason> {
         match self {
-            ActorEvent::ResponseRequested { reason, .. } => Some(*reason),
+            ActorEvent::ResponseRequested { reason } => Some(*reason),
             _ => None,
         }
     }
@@ -989,10 +987,7 @@ mod tests {
             (executed(Some(user), None), SentBy::Nobody),
             (executed(None, Some(TurnId::new())), SentBy::Nobody),
             (ActorEvent::ResponderUndecided { message: MessageId::new() }, SentBy::Channel),
-            (
-                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
-                SentBy::Channel,
-            ),
+            (ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }, SentBy::Channel),
             (ActorEvent::CompleteMessageGenerated(said.clone()), SentBy::Anyone),
             (ActorEvent::NudgeRequested { participant: agent }, SentBy::Anyone),
             (ActorEvent::InquiryAnswered { id: InquiryId::new(), answer: declined }, SentBy::User),

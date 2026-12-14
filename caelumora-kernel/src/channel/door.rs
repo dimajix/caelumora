@@ -1039,7 +1039,7 @@ mod tests {
                 not_asked: vec![],
             },
             ActorEvent::ResponderUndecided { message: MessageId::new() },
-            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
             said.rejection(Rejection::Invalid),
         ];
         for word in words {

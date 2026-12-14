@@ -115,3 +115,16 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
   message heard asks whom it mentions, an agent or a user, by the rule the moderator hears and
   tells of names by: no sender built in ends a turn with a mention nobody hears, so this guards
   against one breaking that contract rather than fixing what happened.
+- **2026-12-14** — Step 4c, decided with the maintainer: what concerns a user stays by the mention
+  ([594](594-a-user-is-told-of-what-concerns-them-in-no-one-way.md) D2), and steps 4c and 4d as
+  planned - the unread mark, the TUI and the web UI told by the requests - are dropped: what a user
+  read is marked at a message, and a request comes after its message, after others' perhaps, at the
+  end of a turn whose message that mentions them may be an early one - in another thread the only
+  one the line shows them -, so a mark by requests stayed after all they could see was read (found
+  by review of a first attempt, discarded). So neither loss announced above happens: old histories
+  keep the marks of their mentions, and so does a user mentioned in a thread of a closed circle
+  they are not in, as far as they see it. The `message` that step 4b gave `ResponseRequested` is
+  removed again, since nothing reads it, and the digest of its entry is back at v2. What (e) is for
+  now: a user is asked by the rule an agent is, the history records whom the moderator asked,
+  users included, and the web UI shows a nudge by the same request; the documents give the reason
+  the frontends tell what concerns a user by the mention.

@@ -251,8 +251,13 @@ another thread shows what happens in it and in the whole channel (`Envelope::is_
 approval, from its request to its end - the request names nobody who may approve it -, but a
 person's answer to it, which goes to the approver; questions put to them, and the closing of
 questions where shown to them, which does not name whom they were put to; and a message heard that
-addresses them. The TUI tells it of a channel not talked in (`Followed::concerns_user`), with what
-tells the user of what they did themselves: an answer of theirs to an approval, a call they made.
+addresses them - by its mention, not by the request to respond that asks them about it (issue 649):
+what a user has read is marked at a message (`ReadMark`, shown as `Unread::read_up_to`), and a
+request comes after its message, after others' perhaps, at the end of a turn whose message that
+mentions them may be an early one - in another thread the only one the line shows them -, so a mark
+by requests would stay after all they can see was read. The TUI tells it of a channel not talked in
+(`Followed::concerns_user`), with what tells the user of what they did themselves: an answer of
+theirs to an approval, a call they made.
 
 A thread is **opened** at a message of another thread of its channel (`ThreadOrigin`), its
 **circle** open or closed (see below), with its **founders**, as its `ThreadSpec` asks
@@ -1221,10 +1226,10 @@ Afterwards the thread - or each thread - is *quiet* until it is woken (`Thread::
 memory alone: after a restart no thread is quiet). What is said in it is still delivered, so that
 every agent's transcript keeps up with the history, but no agent is asked to respond to it. A user
 is asked still, for every reason (issue 649): a request sets an agent running after the cancel,
-while a user's starts nothing - it shows them that something asks them to respond. A brief is not
-delegated into a quiet thread (`ThreadQuiet`), so that a giver cannot undo a user's cancel, and a
-brief that waited there is given back as one its recipient could not be asked; what a delegate
-gives back into a quiet thread is delivered, and no agent there is asked.
+while a user's starts nothing - of a nudge, it shows them that someone asks them to respond. A brief
+is not delegated into a quiet thread (`ThreadQuiet`), so that a giver cannot undo a user's cancel,
+and a brief that waited there is given back as one its recipient could not be asked; what a
+delegate gives back into a quiet thread is delivered, and no agent there is asked.
 
 `ChannelLoop::cancel_actor` ends the turns of one actor alone - the one it runs and those set
 aside (issue 602) -, under the same permission, asked
@@ -1784,13 +1789,12 @@ A `Routing` also says why it asks each it asks, once and for one reason (`Reques
 [Nudging someone](#nudging-someone)), `given` something to read (see
 [Delegating into a thread](#delegating-into-a-thread)), `chosen` by the policy, or `undecided`,
 asked under `on_undecided: all` because the policy could not choose (issue 441). The channel asks by
-one request to respond for each reason, to all asked for it; the request carries its reason and
-names the message it asks a response to - the last heard of what was said, or what was given to
-read; none for a nudge (issue 649) -, and the history records both with the request. An agent
-whose personality has the component `request_reason` is told, when only chosen, that it may stay
-silent (see [AGENT-TURN.md](AGENT-TURN.md#why-the-agent-was-asked)): what a policy chooses is a
-guess whether the agent has anything to add. Asked as undecided, it is told nothing, so that what
-was said is answered as `all` intends.
+one request to respond for each reason, to all asked for it; the request carries its reason, and
+the history records it with the request. An agent whose personality has the component
+`request_reason` is told, when only chosen, that it may stay silent (see
+[AGENT-TURN.md](AGENT-TURN.md#why-the-agent-was-asked)): what a policy chooses is a guess whether
+the agent has anything to add. Asked as undecided, it is told nothing, so that what was said is
+answered as `all` intends.
 
 ### Choosing by what was said
 
@@ -1908,8 +1912,8 @@ A mention changes who is asked to respond, not who receives the message: every p
 gets it, but every moderator asks exactly the mentioned agents instead of applying its own policy -
 no agent, for a message that mentions only people, unless the `policy_moderator` is configured with
 `mentions_replace_policy: agents` (see [Moderators](#moderators)). A mentioned user is asked as a
-mentioned agent is (issue 649): the request is meant to tell a frontend that a message concerns
-them, though the frontends still go by the mention itself (`Envelope::concerns`).
+mentioned agent is (issue 649), and the history records the request to them; the frontends tell
+what concerns them by the mention itself (`Envelope::concerns`, see [Its threads](#its-threads)).
 Mentioned agents that are asleep are woken first (see [Waking](#waking)).
 
 Mentions written by agents are routed as well: an agent can hand a question to another

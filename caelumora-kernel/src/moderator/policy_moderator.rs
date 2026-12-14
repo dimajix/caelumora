@@ -267,8 +267,8 @@ impl PolicyModerator {
 
     /// Whom to ask to respond to the answer `messages` of `event` - a turn that finished, or a
     /// message said outside of any turn (issue 258) -, its sender having turns of its own if
-    /// `sender_has_turns`, naming the last heard of them: the agents `ask_agents` decides on, and
-    /// every user taking part they mention, whatever else is decided (issue 649) - beyond the
+    /// `sender_has_turns`: the agents `ask_agents` decides on, and every user taking part they
+    /// mention, whatever else is decided (issue 649) - beyond the
     /// bounds of a chain or a span too, where their requests count no hops, since a user's answer
     /// starts a chain anew.
     async fn ask(
@@ -289,7 +289,6 @@ impl PolicyModerator {
         let users = self.actors().mentioned_users(messages);
         let mut routing = self.ask_agents(event, context, messages, last, sender_has_turns).await;
         routing.ask.extend(users.into_iter().map(|user| (user, RequestReason::Mentioned)));
-        routing.message = Some(last.id);
         routing
     }
 
@@ -473,10 +472,9 @@ impl Moderator for PolicyModerator {
             }
             // Given something to read by a delegate (issue 557): the recipient alone is asked, as
             // for a nudge.
-            ActorEvent::GivenToRead { recipient, message } => Routing {
-                message: Some(message.id),
-                ..self.asking(*recipient, RequestReason::Given, event, sender_has_turns)
-            },
+            ActorEvent::GivenToRead { recipient, .. } => {
+                self.asking(*recipient, RequestReason::Given, event, sender_has_turns)
+            }
             // A change to what was said, in what the moderator keeps of
             // what was heard (issue 234).
             ActorEvent::MessageModified(_)
@@ -1662,7 +1660,6 @@ mod tests {
         moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
 
         let event = hops_from(agents[0], 2, vec![agents[2], user]);
-        let ActorEvent::TurnFinished { messages, .. } = &event.event else { unreachable!() };
         let routing =
             moderator.route(&admitted(&event, &SecurityContext::default(), HAS_TURNS)).await;
         assert_eq!(
@@ -1675,7 +1672,6 @@ mod tests {
             _ => None,
         });
         assert_eq!(not_asked, Some(vec![agents[2]]), "the cut-off names the agent alone");
-        assert_eq!(routing.message, Some(messages[0].id), "naming the message");
 
         let mut deep = message_from(agents[0], "@b and @user", vec![agents[1], user]);
         deep.context.span_depth = 5;
@@ -1718,48 +1714,6 @@ mod tests {
                 "{on_undecided:?}: she is asked beside whom it says, the users told of no agent"
             );
         }
-    }
-
-    /// Issue 649: what a request asks a response to is the last message heard of a turn -
-    /// whichever of them mentioned whom it asks -, and what was given to read.
-    #[tokio::test]
-    async fn the_request_names_the_last_message_heard_and_what_was_given_to_read() {
-        let moderator = PolicyModerator::new(
-            policy(broadcast_policy::BroadcastPolicy),
-            DEFAULT_MAX_AGENT_HOPS,
-            DEFAULT_CONTEXT_MESSAGES,
-        );
-        let agents = add_agents(&moderator);
-        let user = ActorId::User(UserId::new());
-        moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
-        let first = text_from(agents[0], "@user, look", vec![user]);
-        let last = text_from(agents[0], "here", vec![]);
-        let unheard = Message { internal: true, ..text_from(agents[0], "noted", vec![]) };
-        let turn = envelope(
-            agents[0],
-            ActorEvent::TurnFinished {
-                turn_id: TurnId::new(),
-                messages: vec![first, last.clone(), unheard],
-                deferred: false,
-            },
-        );
-        let routing =
-            moderator.route(&admitted(&turn, &SecurityContext::default(), HAS_TURNS)).await;
-        assert_eq!(routing.ask.get(&user), Some(&RequestReason::Mentioned), "asked, as mentioned");
-        assert_eq!(routing.message, Some(last.id), "about the last message heard of the turn");
-
-        let given = text_from(agents[0], "the brief", vec![]);
-        let giving = envelope(
-            ActorId::System,
-            ActorEvent::GivenToRead { recipient: agents[2], message: given.clone() },
-        );
-        let routing =
-            moderator.route(&admitted(&giving, &SecurityContext::default(), NO_TURNS)).await;
-        assert_eq!(
-            (routing.ask, routing.message),
-            (asked_for(RequestReason::Given, [agents[2]]), Some(given.id)),
-            "whom it is given, about what"
-        );
     }
 
     /// Issue 649: a mention in a message nobody hears asks nobody, an agent or a user, by the rule
@@ -2181,9 +2135,9 @@ mod tests {
                     ))
                     .await;
                 assert_eq!(
-                    (routing.ask, routing.message),
-                    (asked_for(RequestReason::Nudged, [nudged]), None),
-                    "{:?} must ask whom the nudge names, and no policy, as nudged, about no message",
+                    routing.ask,
+                    asked_for(RequestReason::Nudged, [nudged]),
+                    "{:?} must ask whom the nudge names, and no policy, as nudged",
                     moderator
                 );
                 assert!(

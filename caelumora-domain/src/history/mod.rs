@@ -308,7 +308,6 @@ mod tests {
             HistoryEntry::ResponseRequested {
                 by: other,
                 reason: RequestReason::Chosen,
-                message: None,
                 at: Utc::now(),
             },
         );
