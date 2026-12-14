@@ -494,7 +494,7 @@ async fn the_owner_changes_and_ends_the_session() {
 /// the channel is.
 #[tokio::test]
 async fn a_history_is_read_in_pages_and_by_message_as_far_as_the_readers_view_goes() {
-    use caelumora_domain::history::HistoryEntry;
+    use caelumora_domain::history::HistoryPage;
     let world = World::new().await;
     let session = world.shared_session(&[], &[]).await;
     let alice = World::as_user(world.alice);
@@ -514,21 +514,20 @@ async fn a_history_is_read_in_pages_and_by_message_as_far_as_the_readers_view_go
         let (session, channel) = (session.id(), side.id());
         async move { kernel.views(Viewer::new(World::as_user(user))).channel(session, channel).await }
     };
-    let texts = |items: &[HistoryEntry]| {
-        items
-            .iter()
-            .filter_map(HistoryEntry::said)
+    let texts = |page: &HistoryPage| {
+        page.events()
+            .filter_map(ActorEvent::said)
             .filter_map(|m| m.content.clone())
             .collect::<Vec<_>>()
     };
     let theirs = reach(world.alice).await.unwrap();
     let page = theirs.history_page(None, 1).await.unwrap();
-    assert_eq!(texts(&page.entries().cloned().collect::<Vec<_>>()), ["after bob"]);
+    assert_eq!(texts(&page), ["after bob"]);
     let page = theirs.history_page(page.earlier, 1).await.unwrap();
     assert!(
         matches!(
-            page.entries().collect::<Vec<_>>().as_slice(),
-            [HistoryEntry::ParticipantJoined { participant, .. }]
+            page.events().collect::<Vec<_>>().as_slice(),
+            [ActorEvent::ParticipantJoined { participant, .. }]
                 if *participant == ActorId::User(world.bob)
         ),
         "where bob joined (issue 408): {:?}",
@@ -536,16 +535,12 @@ async fn a_history_is_read_in_pages_and_by_message_as_far_as_the_readers_view_go
     );
     // Given nothing before his join, nothing shared with him is recorded (issue 417).
     let page = theirs.history_page(page.earlier, 1).await.unwrap();
-    assert_eq!(
-        texts(&page.entries().cloned().collect::<Vec<_>>()),
-        ["before bob"],
-        "alice reads it all, page by page"
-    );
+    assert_eq!(texts(&page), ["before bob"], "alice reads it all, page by page");
     let page = theirs.history_page(page.earlier, 1).await.unwrap();
     assert!(
         matches!(
-            page.entries().collect::<Vec<_>>().as_slice(),
-            [HistoryEntry::ParticipantJoined { participant, .. }]
+            page.events().collect::<Vec<_>>().as_slice(),
+            [ActorEvent::ParticipantJoined { participant, .. }]
                 if *participant == ActorId::User(world.alice)
         ),
         "her own join as the channel's founder (issue 420): {:?}",
@@ -570,14 +565,14 @@ async fn a_history_is_read_in_pages_and_by_message_as_far_as_the_readers_view_go
     );
     let (page, refused, read) = his;
     assert_eq!(
-        (texts(&page.entries().cloned().collect::<Vec<_>>()), page.earlier),
+        (texts(&page), page.earlier),
         (vec!["after bob".to_string()], None),
         "bob from where he was taken in"
     );
     assert!(
         matches!(
-            page.entries().collect::<Vec<_>>().as_slice(),
-            [HistoryEntry::ParticipantJoined { participant, .. }, ..]
+            page.events().collect::<Vec<_>>().as_slice(),
+            [ActorEvent::ParticipantJoined { participant, .. }, ..]
                 if *participant == ActorId::User(world.bob)
         ),
         "his own join first, given nothing before it: {:?}",
@@ -599,7 +594,7 @@ async fn a_history_is_read_in_pages_and_by_message_as_far_as_the_readers_view_go
 #[tokio::test]
 async fn the_messages_carrying_attachments_are_read_as_far_as_the_readers_view_goes() {
     use caelumora_domain::content::testing::make_content_ref;
-    use caelumora_domain::history::{HistoryEntry, HistoryPage};
+    use caelumora_domain::history::HistoryPage;
     use caelumora_domain::message::testing::make_generated;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::query::Filter;
@@ -641,7 +636,7 @@ async fn the_messages_carrying_attachments_are_read_as_far_as_the_readers_view_g
             .await
     };
     let said = |page: HistoryPage| {
-        page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect::<Vec<_>>()
+        page.events().filter_map(ActorEvent::said).map(|m| m.id).collect::<Vec<_>>()
     };
     assert_eq!(
         said(carrying(world.alice).await.unwrap()),

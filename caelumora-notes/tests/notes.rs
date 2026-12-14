@@ -18,7 +18,7 @@ use caelumora_api::command::CommandError;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::command::CommandVisibility;
@@ -26,7 +26,6 @@ use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::event::EntityChange;
-use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::ledger::Change;
 use caelumora_domain::message::testing::make_message;
@@ -648,9 +647,11 @@ async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_alone() {
                 .await
                 .unwrap();
             let page = view.history_page(None, 50).await.unwrap();
-            page.entries()
-                .filter_map(|entry| match entry {
-                    HistoryEntry::Said { message } => Some(message.tool_results.clone()),
+            page.events()
+                .filter_map(|event| match event {
+                    ActorEvent::CompleteMessageGenerated(message) => {
+                        Some(message.tool_results.clone())
+                    }
                     _ => None,
                 })
                 .flatten()

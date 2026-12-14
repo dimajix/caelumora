@@ -12,13 +12,13 @@
 
 use crate::StateStore;
 use async_trait::async_trait;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorId, Envelope};
 use caelumora_domain::chain::{Node, Order, Position};
 use caelumora_domain::channel::{ChannelId, ChannelState, ThreadId};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::history::{
-    Attendance, Attended, HistoryEntry, HistoryField, HistoryFold, HistoryPage, HistoryPageItem,
-    KeptItem, Reader, Recorded,
+    Attendance, Attended, HistoryEntry, HistoryField, HistoryFold, HistoryPage, KeptItem, Reader,
+    Recorded,
 };
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::{meeting, Filter};
@@ -122,7 +122,7 @@ fn seen(
     attended: &[Attended],
     filter: Option<&Filter<HistoryField>>,
     (seq, item): &(Position, Recorded),
-) -> StoreResult<Option<HistoryPageItem>> {
+) -> StoreResult<Option<Envelope>> {
     if !item.seen_by(*seq, reader, attended) {
         return Ok(None);
     }
@@ -132,7 +132,7 @@ fn seen(
         }
     }
     let seen = item.as_seen_by(*seq, reader, attended);
-    Ok(seen.map(|seen| HistoryPageItem { seq: *seq, thread: seen.thread(), entry: seen.entry }))
+    Ok(seen.map(|seen| seen.envelope(*seq)))
 }
 
 /// The entries of `nodes` that `reader`, with `attended` as where it took part, may see, as they
@@ -192,19 +192,19 @@ fn answer_of<'a>(
 /// # Errors
 /// The first error among the items it reads.
 fn page_of(
-    newest: impl IntoIterator<Item = StoreResult<Option<HistoryPageItem>>>,
+    newest: impl IntoIterator<Item = StoreResult<Option<Envelope>>>,
     from: Position,
     limit: usize,
     digest: Option<Digest>,
 ) -> StoreResult<HistoryPage> {
     let limit = limit.max(1);
-    let mut read: Vec<HistoryPageItem> = Vec::new();
+    let mut read: Vec<Envelope> = Vec::new();
     for item in newest {
         if read.len() > limit {
             break;
         }
         let Some(item) = item? else { continue };
-        if item.seq < from {
+        if item.context.position.is_some_and(|seq| seq < from) {
             break;
         }
         read.push(item);
@@ -212,7 +212,7 @@ fn page_of(
     let earlier = (read.len() > limit)
         .then(|| {
             read.truncate(limit);
-            read.last().map(|item| item.seq)
+            read.last().and_then(|item| item.context.position)
         })
         .flatten();
     read.reverse();
@@ -390,7 +390,7 @@ impl HistoryStore for Histories {
 mod tests {
     use super::*;
     use caelumora_domain::actor::testing::context_in;
-    use caelumora_domain::actor::RequestReason;
+    use caelumora_domain::actor::{ActorEvent, EventContext, RequestReason};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{
         Classification, Compartment, Compartments, Confidentiality, Reading,
@@ -407,7 +407,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use chrono::Utc;
 
-    fn label(item: &HistoryEntry) -> String {
+    fn label(item: &ActorEvent) -> String {
         match item.said() {
             Some(message) if message.revoked.is_some() => {
                 format!("{} revoked", message.id.0.as_u128())
@@ -442,12 +442,15 @@ mod tests {
         }
         let derived: Vec<String> = items
             .newest_before(Position::MAX)
-            .map(|(_, item)| label(&item.entry))
+            .map(|(_, item)| label(&item.entry.event()))
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
             .collect();
-        assert_eq!(derived, items_of(&history).iter().map(label).collect::<Vec<_>>());
+        assert_eq!(
+            derived,
+            items_of(&history).iter().map(|item| label(&item.event())).collect::<Vec<_>>()
+        );
         assert_eq!(
             items
                 .said(id(1))
@@ -476,11 +479,14 @@ mod tests {
 
     /// `newest` as a store gives them to `page_of`, each seen, of the whole channel.
     fn all_seen(
-        newest: impl IntoIterator<Item = (Position, HistoryEntry)>,
-    ) -> impl Iterator<Item = StoreResult<Option<HistoryPageItem>>> {
-        newest
-            .into_iter()
-            .map(|(seq, entry)| Ok(Some(HistoryPageItem { seq, thread: None, entry })))
+        newest: impl IntoIterator<Item = (Position, Envelope)>,
+    ) -> impl Iterator<Item = StoreResult<Option<Envelope>>> {
+        newest.into_iter().map(|(seq, envelope)| {
+            Ok(Some(Envelope {
+                context: EventContext { position: Some(seq), ..envelope.context },
+                ..envelope
+            }))
+        })
     }
 
     #[test]
@@ -490,16 +496,17 @@ mod tests {
             content: Some(if seq.is_multiple_of(2) { "odd" } else { "even" }.to_string()),
             ..make_message(id(seq as u128 + 1))
         };
-        let newest = |n: u64| {
-            (0..n)
-                .rev()
-                .map(move |seq| (Position::new(seq), HistoryEntry::Said { message: message(seq) }))
-        };
+        let said =
+            |message| Envelope::new(context.clone(), ActorEvent::CompleteMessageGenerated(message));
+        let newest = |n: u64| (0..n).rev().map(move |seq| (Position::new(seq), said(message(seq))));
         let page = page_of(all_seen(newest(5)), Position::START, 2, None).unwrap();
         assert_eq!(
-            (page.entries().map(label).collect::<Vec<_>>(), page.earlier),
+            (page.events().map(label).collect::<Vec<_>>(), page.earlier),
             (
-                vec![label(&newest(5).nth(1).unwrap().1), label(&newest(5).next().unwrap().1)],
+                vec![
+                    label(&newest(5).nth(1).unwrap().1.event),
+                    label(&newest(5).next().unwrap().1.event)
+                ],
                 Some(Position::new(3))
             )
         );
@@ -517,8 +524,9 @@ mod tests {
         );
         let odd = Filter::containing("odd");
         let kept: Vec<(Position, Recorded)> = newest(5)
-            .map(|(seq, entry)| {
-                (seq, Recorded::new(entry, ActorId::None, Audience::Everybody, &context))
+            .map(|(seq, said)| {
+                let recorded = Recorded::of(&said, ActorId::None, Audience::Everybody);
+                (seq, recorded.expect("a message is recorded"))
             })
             .collect();
         let page = page_of(
@@ -529,15 +537,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            (page.entries().map(label).collect::<Vec<_>>(), page.earlier),
+            (page.events().map(label).collect::<Vec<_>>(), page.earlier),
             (
-                vec![label(&newest(5).nth(2).unwrap().1), label(&newest(5).next().unwrap().1)],
+                vec![
+                    label(&newest(5).nth(2).unwrap().1.event),
+                    label(&newest(5).next().unwrap().1.event)
+                ],
                 Some(Position::new(2))
             ),
             "a page of those kept, full, and an older one kept"
         );
         assert!(
-            page.items.iter().all(|item| item.thread == Some(context.thread_id)),
+            page.items.iter().all(|item| item.thread() == Some(context.thread_id)),
             "each in the thread it happened in"
         );
     }

@@ -4,10 +4,10 @@
 //! reconciles as it is built.
 
 use super::ChannelLoop;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, HistoryAccess, HistoryStart, ThreadId};
-use caelumora_domain::history::{HistoryEntry, Reader};
+use caelumora_domain::history::Reader;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::Filter;
 use caelumora_domain::store::StoreResult;
@@ -46,7 +46,7 @@ async fn start_of(
                 Some(&Filter::said()),
             )
             .await?;
-        newest.extend(page.entries().rev().filter_map(HistoryEntry::said).cloned());
+        newest.extend(page.events().rev().filter_map(ActorEvent::said).cloned());
         match page.earlier {
             Some(earlier) => before = Some(earlier),
             None => break,

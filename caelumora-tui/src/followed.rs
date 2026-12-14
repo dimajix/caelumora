@@ -12,7 +12,7 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::approval::Approval;
 use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::command::agents_commands;
-use caelumora_domain::history::{HistoryEntry, HistoryPage, HistoryPageItem};
+use caelumora_domain::history::HistoryPage;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::mention::MentionDirectory;
 use caelumora_domain::message::{Message, MessageId};
@@ -985,17 +985,17 @@ impl Followed {
     fn history_printed(&mut self, page: &HistoryPage) -> Vec<Printed> {
         let mut printed = Vec::new();
         self.from_history.clear();
-        for HistoryPageItem { thread, entry, .. } in &page.items {
-            if let HistoryEntry::GivenToRead { message, .. } = entry {
+        for envelope in &page.items {
+            if let ActorEvent::GivenToRead { message, .. } = &envelope.event {
                 self.from_history.insert(message.id);
                 let given = self.message_printed(message, Saying::Complete);
                 printed.extend(given_printed(given));
                 continue;
             }
-            let HistoryEntry::Said { message } = entry else { continue };
+            let ActorEvent::CompleteMessageGenerated(message) = &envelope.event else { continue };
             self.from_history.insert(message.id);
             let answer = matches!(message.sender_id, ActorId::Agent(_)) && !message.internal;
-            if answer && *thread == Some(self.thread) {
+            if answer && envelope.thread() == Some(self.thread) {
                 self.last_answer = Some(message.id);
             }
             let saying = if message.internal { Saying::Step } else { Saying::Complete };
@@ -1326,7 +1326,6 @@ mod tests {
     use caelumora_domain::actor::{ActorState, EventContext, Rejection};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::{ApprovalRuleId, ApprovalStatus, ApprovalVerdict, ApproverId};
-    use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{HistoryAccess, ThreadOrigin};
     use caelumora_domain::confidentiality::Visibility;
     use caelumora_domain::content::testing::make_content_ref;
@@ -1347,7 +1346,6 @@ mod tests {
     use caelumora_kernel::view::Viewer;
     use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::SecurityContext;
-    use chrono::Utc;
     use std::time::Duration;
     use tokio::time;
 
@@ -2473,13 +2471,15 @@ mod tests {
         let step = Message { internal: true, ..message(agent, "thinking it over") };
         let answer = message(agent, "here");
         let elsewhere = message(agent, "@owner there");
-        let line = Some(ThreadId::line(channel.id()));
+        let line = ThreadId::line(channel.id());
         let said = [mine, calling, ended, step, answer.clone()].map(|message| (line, message));
-        let of_thread = (Some(ThreadId::new()), elsewhere);
-        let items = said.into_iter().chain([of_thread]).map(|(thread, message)| HistoryPageItem {
-            seq: Position::START,
-            thread,
-            entry: HistoryEntry::Said { message },
+        let of_thread = (ThreadId::new(), elsewhere);
+        let items = said.into_iter().chain([of_thread]).map(|(thread, message)| {
+            let sender = message.sender_id;
+            let said = ActorEvent::CompleteMessageGenerated(message);
+            let envelope = from(&channel, sender, said);
+            let context = EventContext { thread_id: thread, ..envelope.context };
+            Envelope { context, ..envelope }
         });
         let page = HistoryPage { items: items.collect(), earlier: None, digest: None };
         let printed = followed.history_printed(&page);
@@ -2540,11 +2540,9 @@ mod tests {
         let thread = ThreadId::new();
         let (recipient, by) = (agent, ActorId::Delegate(thread));
         let found = message(ActorId::Agent(AgentId::new()), "found it");
-        let given =
-            HistoryEntry::GivenToRead { recipient, message: found.clone(), by, at: Utc::now() };
-        let line = Some(ThreadId::line(channel.id()));
-        let item = HistoryPageItem { seq: Position::START, thread: line, entry: given };
-        let page = HistoryPage { items: vec![item], earlier: None, digest: None };
+        let given = ActorEvent::GivenToRead { recipient, message: found.clone() };
+        let envelope = from(&channel, by, given);
+        let page = HistoryPage { items: vec![envelope], earlier: None, digest: None };
         assert_eq!(
             lines(&followed.history_printed(&page)),
             ["Earlier in main", "Given back to read from a thread:", "other: found it"]

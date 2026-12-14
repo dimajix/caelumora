@@ -1427,10 +1427,13 @@ async fn an_agent_takes_note_of_who_left_without_responding() {
         TranscriptEntry::ParticipantLeft { participant, by, .. }
             if participant == context.initiator_id && by == context.initiator_id
     )));
+    let seen = channel.agent_context(agent).await.history_page_of(None, 10_000, None).await;
+    let seen = seen.expect("the history is read");
+    let last = seen.items.last().map(|item| (&item.event, item.context.sender_id));
     assert!(matches!(
-        channel.visible_entries(ActorId::Agent(agent), Takes::Threads).await.last(),
-        Some(HistoryEntry::ParticipantLeft { participant, by, .. })
-            if *participant == context.initiator_id && *by == context.initiator_id
+        last,
+        Some((ActorEvent::ParticipantLeft { participant, .. }, by))
+            if *participant == context.initiator_id && by == context.initiator_id
     ));
     time::sleep(Duration::from_millis(50)).await;
     assert_eq!(model.seen.lock().unwrap().len(), 1, "no turn begins for it");
@@ -1650,11 +1653,11 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
         "its record of what it was given: {recorded:?}"
     );
     // What it is given again from the history, as after a restart (issue 223): by name.
-    let readable = channel.visible_entries(ActorId::Agent(agent), Takes::Threads).await;
+    let readable = channel.visible_events(ActorId::Agent(agent), Takes::Threads).await;
     assert!(
-        readable.iter().any(|entry| matches!(
-            entry,
-            HistoryEntry::GivenToRead { message, .. } if message.id == brief.id
+        readable.iter().any(|event| matches!(
+            event,
+            ActorEvent::GivenToRead { message, .. } if message.id == brief.id
         )),
         "read back from the history as its recipient: {readable:?}"
     );

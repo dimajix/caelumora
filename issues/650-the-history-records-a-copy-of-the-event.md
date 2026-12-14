@@ -113,4 +113,12 @@ history is the kernel's record and should record what happened, not a translatio
   that no time is left in what is digested of any event the history records (`recorded_events`,
   now in `history::testing`, with every kind of time an event can hold). Stored digests stay as
   they were made; no stored data has to be deleted.
-
+- **2026-12-14** — Step 5 done: an item of a page of a history is the envelope the history delivers
+  again, as its reader may see it - decided with the maintainer as the item itself, its position and
+  its thread read from it, not kept beside it (`HistoryPage::items`) -, and a page gives its events
+  (`HistoryPage::events`); the REST API maps an item from the event and its head - who did it and by
+  which name its sender, who caused it its initiator, when its time - into the items it gave before,
+  whose form does not change for the web UI, and gives as items what the history counts as items
+  (`ActorEvent::is_item`), but what a newcomer was given. The terminal, the agents' tool that reads
+  a channel and the views read the events; so do the tests, through the envelope where they asked
+  who did what. No stored data changes.

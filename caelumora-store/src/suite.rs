@@ -1505,7 +1505,7 @@ async fn work_under_way_is_indexed(store: &dyn StateStore) {
 }
 /// A history's item as a test compares it: its message's id and how it
 /// stands, or what else it is.
-fn standing(item: &HistoryEntry) -> String {
+fn standing(item: &ActorEvent) -> String {
     match item.said() {
         Some(message) => format!(
             "{} {:?} {:?} {:?}",
@@ -1532,7 +1532,7 @@ async fn all_pages(
         let page =
             histories.page(key, &Reader::Channel, from, before, limit, None).await.expect("a page");
         assert!(page.items.len() <= limit, "no more than asked for");
-        pages.push(page.entries().map(standing).collect::<Vec<_>>());
+        pages.push(page.events().map(standing).collect::<Vec<_>>());
         match page.earlier {
             Some(earlier) => before = Some(earlier),
             None => break,
@@ -1565,7 +1565,13 @@ async fn a_put_sent_again_changes_nothing(
     states.put(channel, &mut state).await.expect("put");
     states.put(channel, &mut sent_again).await.expect("sent again");
     let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, None).await;
-    let items: Vec<_> = page.unwrap().items.iter().map(|item| item.seq.get()).collect();
+    let items: Vec<_> = page
+        .unwrap()
+        .items
+        .iter()
+        .filter_map(|item| item.context.position)
+        .map(Position::get)
+        .collect();
     assert_eq!(items, [0, 1, 3], "every item once: the message, the join, the next message");
     let entries = histories.entries(channel, &Reader::Channel, Position::START..Position::MAX);
     assert_eq!(entries.await.unwrap().len(), 4, "every node once");
@@ -1633,7 +1639,8 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     state.with_history(|history| history.fit_into(&context, &public));
     assert!(state.with_history(|history| history.reclassify(&context, id(599), public)));
     states.put(channel, &mut state).await.expect("put what changed");
-    let expected: Vec<String> = items_of(state.history()).iter().map(standing).collect();
+    let expected: Vec<String> =
+        items_of(state.history()).iter().map(|item| standing(&item.event())).collect();
 
     assert_eq!(
         all_pages(histories, key, Position::START, 70).await,
@@ -1642,7 +1649,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     );
     let last = histories.page(key, &Reader::Channel, Position::START, None, 3, None).await.unwrap();
     assert_eq!(
-        (last.entries().map(standing).collect::<Vec<_>>(), last.earlier),
+        (last.events().map(standing).collect::<Vec<_>>(), last.earlier),
         (expected[597..].to_vec(), Some(Position::new(597)))
     );
     let from_middle = all_pages(histories, key, Position::new(250), 100).await;
@@ -1705,7 +1712,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         .await
         .unwrap();
     assert_eq!(
-        kept.entries().map(|entry| entry.said().map(|m| m.id)).collect::<Vec<_>>(),
+        kept.events().map(|event| event.said().map(|m| m.id)).collect::<Vec<_>>(),
         [Some(id(301))],
         "a call by what its description says, as words are compared"
     );
@@ -1865,7 +1872,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     );
     assert!(!attending.contains_key(&stranger), "never was one");
     let last = |page: HistoryPage| {
-        page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect::<Vec<_>>()
+        page.events().filter_map(ActorEvent::said).map(|m| m.id).collect::<Vec<_>>()
     };
     assert_eq!(
         last(
@@ -2059,7 +2066,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     states.put(channel, &mut threads).await.expect("put");
     let as_listener = Reader::participant(listener, Takes::Threads);
     let page = histories.page(key, &as_listener, from, None, 10, None).await.unwrap();
-    let paged: Vec<_> = page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect();
+    let paged: Vec<_> = page.events().filter_map(ActorEvent::said).map(|m| m.id).collect();
     assert_eq!(paged, [id(900)], "a page: what happened in its thread, nothing of another");
     let caught_up = histories.entries(key, &as_listener, from..threads.history().end()).await;
     let caught_up: Vec<_> = caught_up
@@ -2070,7 +2077,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     assert_eq!(caught_up, [id(900)], "the chain: what happened in its thread, nothing of another");
     // Issue 595: an item of a page says the thread it happened in, none of the whole channel.
     let page = histories.page(key, &Reader::Channel, from, None, 10, None).await.unwrap();
-    let paged: Vec<_> = page.items.iter().map(|item| item.thread).collect();
+    let paged: Vec<_> = page.items.iter().map(Envelope::thread).collect();
     assert_eq!(paged, [Some(its), Some(its), Some(another), None], "each item's thread");
 
     // Issue 659: a participant's membership, identified by the join that began it, until it leaves,

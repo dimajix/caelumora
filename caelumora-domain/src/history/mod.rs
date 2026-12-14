@@ -26,7 +26,7 @@ pub use reader::{Attended, Heard, Reader, Takes, EVERY_POSITION};
 pub use recorded::{Audience, Recipients, Recorded};
 pub use standing::{Attendance, HistoryFold, StandingItems};
 
-use crate::actor::ActorId;
+use crate::actor::{ActorEvent, ActorId, Envelope};
 use crate::chain::{Chain, Node, Position};
 use crate::channel::ThreadId;
 use crate::digest;
@@ -82,11 +82,14 @@ pub const WINDOW: u64 = 200;
 
 /// A page of a history's items (issues 218, 379): the last ones before a
 /// position, as `items` gives them, where the page before it ends, and which
-/// history it was read from.
+/// history it was read from. Each item is what happened as its reader sees it: the envelope it
+/// came in, as the history delivers it again (`Recorded::envelope`) - its event, who sent it,
+/// when, where it stands (`EventContext::position`, what a client tells it by, issue 417) and
+/// where it happened (`Envelope::thread`, issue 595).
 #[derive(Debug, Clone, Default)]
 pub struct HistoryPage {
     /// The items, oldest first.
-    pub items: Vec<HistoryPageItem>,
+    pub items: Vec<Envelope>,
     /// The position of the oldest of `items`: what the page before this one
     /// is read before (`HistoryStore::page`); `None` if there is no older
     /// item to be had.
@@ -97,23 +100,10 @@ pub struct HistoryPage {
 }
 
 impl HistoryPage {
-    /// The entries of its items alone, oldest first.
-    pub fn entries(&self) -> impl DoubleEndedIterator<Item = &HistoryEntry> {
-        self.items.iter().map(|item| &item.entry)
+    /// The events of its items alone, oldest first.
+    pub fn events(&self) -> impl DoubleEndedIterator<Item = &ActorEvent> {
+        self.items.iter().map(|item| &item.event)
     }
-}
-
-/// An item of a `HistoryPage`: an entry as its reader sees it, where it stands and where it
-/// happened.
-#[derive(Debug, Clone)]
-pub struct HistoryPageItem {
-    /// The position of the entry (issue 417): what a client tells the item by, and the live event
-    /// that announced it (`EventContext::position`).
-    pub seq: Position,
-    /// The thread it happened in (issue 595); `None` for what happens in the whole channel
-    /// (`Recorded::thread`).
-    pub thread: Option<ThreadId>,
-    pub entry: HistoryEntry,
 }
 
 impl Chain<Recorded> {

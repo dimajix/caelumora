@@ -11,13 +11,12 @@ use crate::state::AppState;
 use axum::response::sse::Event;
 use axum::response::{IntoResponse, Response, Sse};
 use axum::{extract::State, http::StatusCode};
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{moderation_components, ChannelId, ThreadId, ThreadOrigin};
 use caelumora_domain::command::CommandVisibility;
 use caelumora_domain::confidentiality::{Classification, LabelCauses};
 use caelumora_domain::context::{ContextItem, KnowledgeRef, KnowledgeSource};
-use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::inquiry::{InquiryId, InquiryReply};
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
 use caelumora_domain::operation::OperationDescription;
@@ -943,9 +942,9 @@ pub(super) async fn agent_history(
     let channel = channel_view(&state, &user, session_id, channel_id).await?;
     let view = channel.participant(actor_id).await?.context().await?;
     let mut page = view.history_page_of(query.before, query.limit(), query.filter()).await?;
-    page.items.retain(|item| !matches!(item.entry, HistoryEntry::GivenToRead { .. }));
+    page.items.retain(|item| !matches!(item.event, ActorEvent::GivenToRead { .. }));
     let heard: Vec<MessageId> =
-        page.entries().filter_map(|item| item.said().map(|m| m.id)).collect();
+        page.events().filter_map(|event| event.said().map(|m| m.id)).collect();
     let passed_on = view.in_transcript(&heard).await?;
     Ok(Json(HistoryPageResponse::of(page, |message, has_context| HistoryMessageResponse {
         has_context,

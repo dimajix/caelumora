@@ -5,12 +5,12 @@ use super::*;
 use crate::channel::ChannelLoop;
 use crate::session::testing::*;
 use caelumora_api::reader::ChannelReader;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{Agent, Personality, PersonalityKind};
 use caelumora_domain::channel::testing::founded;
 use caelumora_domain::channel::Channel;
-use caelumora_domain::history::{HistoryEntry, HistoryPage};
+use caelumora_domain::history::HistoryPage;
 use caelumora_domain::message::Message;
 use caelumora_domain::session::Session;
 use caelumora_domain::user::UserId;
@@ -24,7 +24,7 @@ pub(super) async fn whole(view: &dyn ChannelReader) -> ViewResult<HistoryPage> {
 
 /// The messages of `page`.
 pub(super) fn messages(page: &HistoryPage) -> Vec<Message> {
-    page.entries().filter_map(HistoryEntry::said).cloned().collect()
+    page.events().filter_map(ActorEvent::said).cloned().collect()
 }
 
 pub(super) fn as_user(id: UserId) -> Viewer {

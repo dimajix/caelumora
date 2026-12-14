@@ -55,7 +55,6 @@ use caelumora_domain::confidentiality::{Classification, Confidentiality, Visibil
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::external_agent::{ConversationId, TaskId};
 use caelumora_domain::group::GroupId;
-use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
@@ -391,8 +390,8 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
         .unwrap();
     let page = for_bob.history_page(None, 10).await.unwrap();
     let on_his_page = page
-        .entries()
-        .filter_map(HistoryEntry::said)
+        .events()
+        .filter_map(ActorEvent::said)
         .find(|m| m.id == answered.id)
         .expect("on bob's page");
     assert_eq!(on_his_page.reasoning, None, "nor on a page");
@@ -639,7 +638,6 @@ async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
 /// part as well, is given nothing of that message, live or from the history.
 #[tokio::test]
 async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the_history_too() {
-    use caelumora_domain::history::HistoryEntry;
     let (world, session, helper) = asked_to_keep(CallVisibility::HIDDEN, Visibility::Owner).await;
     let main = Arc::clone(&session.channels()[0]);
     let alice = main.user_actor(world.alice).expect("she takes part");
@@ -696,7 +694,7 @@ async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the
     let views_of = |user| world.kernel.views(Viewer::new(World::as_user(user)));
     let for_alice = views_of(world.alice).channel(key, line).await.unwrap();
     let page = for_alice.history_page(None, 10).await.unwrap();
-    let on_her_page = page.entries().filter_map(HistoryEntry::said).find(|m| m.id == thought.id);
+    let on_her_page = page.events().filter_map(ActorEvent::said).find(|m| m.id == thought.id);
     assert_eq!(on_her_page.map(as_given), Some(hers_live.clone()), "alice, on a page");
     let by_id = for_alice.message(thought.id).await.unwrap();
     assert_eq!(as_given(&by_id), hers_live, "alice, read by its id");
@@ -704,7 +702,7 @@ async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the
     let for_bob = views_of(world.bob).channel(key, line).await.unwrap();
     let page = for_bob.history_page(None, 10).await.unwrap();
     assert!(
-        page.entries().filter_map(HistoryEntry::said).all(|m| m.id != thought.id),
+        page.events().filter_map(ActorEvent::said).all(|m| m.id != thought.id),
         "not on bob's page"
     );
     assert!(
@@ -3033,7 +3031,6 @@ async fn said_with_attachment(
     bytes: &'static [u8],
 ) -> Message {
     use caelumora_api::content::ByteStream;
-    use caelumora_domain::history::HistoryEntry;
     let hers = World::as_user(world.alice);
     let content: ByteStream = Box::pin(stream::iter([Ok(bytes.to_vec().into())]));
     let attachments = world.kernel.attachment_manager();
@@ -3053,8 +3050,8 @@ async fn said_with_attachment(
         loop {
             let page = view.history_page(None, 10).await.unwrap();
             let said = page
-                .entries()
-                .filter_map(HistoryEntry::said)
+                .events()
+                .filter_map(ActorEvent::said)
                 .find(|said| said.attachments.iter().any(|attachment| attachment.id == notes.id));
             if let Some(message) = said {
                 break message.clone();
@@ -5005,7 +5002,7 @@ async fn a_bystander_asks_an_agent_for_its_operation() {
                 .await
                 .unwrap();
             let page = view.history_page(None, 50).await.unwrap();
-            let said: Vec<_> = page.entries().filter_map(HistoryEntry::said).collect();
+            let said: Vec<_> = page.events().filter_map(ActorEvent::said).collect();
             said.iter().flat_map(|m| m.tool_results.clone()).collect::<Vec<_>>()
         }
     };

@@ -18,10 +18,11 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
+use caelumora_domain::actor::ActorEvent;
 use caelumora_domain::chain::Position;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{calls_in_words, KnowledgeRef, KnowledgeSource};
-use caelumora_domain::history::{HistoryEntry, HistoryField};
+use caelumora_domain::history::HistoryField;
 use caelumora_domain::message::Message;
 use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ValueSchema};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -113,7 +114,7 @@ impl Tool for ReadHistoryTool {
         // Read from the end, only as far back as `last` such messages lie
         // (issue 379).
         let page = channel.history_page_of(None, last, Some(wanted(query))).await?;
-        let messages: Vec<&Message> = page.entries().filter_map(HistoryEntry::said).collect();
+        let messages: Vec<&Message> = page.events().filter_map(ActorEvent::said).collect();
         let more = page.earlier.is_some();
         // What was read is classified as the messages given (issue 168), with what the calls of a
         // person in them answered (issue 587).
@@ -194,7 +195,7 @@ mod tests {
     use crate::library::AgentsLibrary;
     use crate::testing;
     use caelumora_domain::actor::testing::context_in;
-    use caelumora_domain::actor::{ActorEvent, ActorId};
+    use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
     use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::component::ComponentDescriptor;
@@ -213,13 +214,10 @@ mod tests {
 
     /// `message`, said in a channel's line, recorded as the store keeps it.
     fn recorded(message: Message) -> Value {
-        serde_json::to_value(Recorded::new(
-            HistoryEntry::Said { message },
-            ActorId::System,
-            Audience::Everybody,
-            &context_in(ChannelId::new()),
-        ))
-        .unwrap()
+        let said = ActorEvent::CompleteMessageGenerated(message);
+        let envelope = Envelope::new(context_in(ChannelId::new()), said);
+        let recorded = Recorded::of(&envelope, ActorId::System, Audience::Everybody);
+        serde_json::to_value(recorded.expect("a message is recorded")).unwrap()
     }
 
     /// A message saying `content`, recorded as the store keeps it.

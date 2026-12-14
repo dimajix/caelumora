@@ -1456,7 +1456,7 @@ mod tests {
     use crate::testing::{attributes, Script, ScriptedAgents, TestKernel, World};
     use crate::view::Viewer;
     use anyhow::Error;
-    use caelumora_domain::actor::ActorId;
+    use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::chain::Position;
@@ -1465,7 +1465,7 @@ mod tests {
     use caelumora_domain::component::{ComponentBundle, ComponentConfig, ComponentDescriptor};
     use caelumora_domain::event::{Announcing, GlobalEvent};
     use caelumora_domain::group::{Group, GroupId};
-    use caelumora_domain::history::{HistoryEntry, Reader};
+    use caelumora_domain::history::Reader;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::{AclEntry, SecurityAttributes};
     use caelumora_domain::session::testing::make_session;
@@ -1801,11 +1801,9 @@ mod tests {
         let left_by = async |participant: ActorId| -> Vec<ActorId> {
             let page = history.page(main, &Reader::Channel, Position::START, None, 1000, None);
             let page = page.await.unwrap();
-            let left = page.entries().filter_map(|entry| match entry {
-                HistoryEntry::ParticipantLeft { participant: who, by, .. }
-                    if *who == participant =>
-                {
-                    Some(*by)
+            let left = page.items.iter().filter_map(|item| match &item.event {
+                ActorEvent::ParticipantLeft { participant: who, .. } if *who == participant => {
+                    Some(item.context.sender_id)
                 }
                 _ => None,
             });
@@ -1869,17 +1867,16 @@ mod tests {
         let recorded: Vec<_> = page
             .await
             .unwrap()
-            .entries()
-            .filter_map(|entry| match entry {
-                HistoryEntry::HistoryShared { participant, from, by, .. }
+            .items
+            .iter()
+            .filter_map(|item| match &item.event {
+                ActorEvent::HistoryShared { participant, from, by, .. }
                     if *participant == carol =>
                 {
                     Some(("given", *from, *by))
                 }
-                HistoryEntry::ParticipantJoined { participant, by, .. }
-                    if *participant == carol =>
-                {
-                    Some(("joined", Position::START, *by))
+                ActorEvent::ParticipantJoined { participant, .. } if *participant == carol => {
+                    Some(("joined", Position::START, item.context.sender_id))
                 }
                 _ => None,
             })
@@ -1947,13 +1944,14 @@ mod tests {
         let recorded: Vec<_> = page
             .await
             .unwrap()
-            .entries()
-            .filter_map(|entry| match entry {
-                HistoryEntry::ParticipantLeft { participant, by, .. } if *participant == bob => {
-                    Some(("left", *by))
+            .items
+            .iter()
+            .filter_map(|item| match &item.event {
+                ActorEvent::ParticipantLeft { participant, .. } if *participant == bob => {
+                    Some(("left", item.context.sender_id))
                 }
-                HistoryEntry::ParticipantJoined { participant, by, .. } if *participant == bob => {
-                    Some(("joined", *by))
+                ActorEvent::ParticipantJoined { participant, .. } if *participant == bob => {
+                    Some(("joined", item.context.sender_id))
                 }
                 _ => None,
             })
@@ -1994,9 +1992,10 @@ mod tests {
             "his leave recorded"
         );
         let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
-        let left = page.await.unwrap().entries().find_map(|entry| match entry {
-            HistoryEntry::ParticipantLeft { participant, by, .. } if *participant == bob => {
-                Some(*by)
+        let page = page.await.unwrap();
+        let left = page.items.iter().find_map(|item| match &item.event {
+            ActorEvent::ParticipantLeft { participant, .. } if *participant == bob => {
+                Some(item.context.sender_id)
             }
             _ => None,
         });
@@ -2028,9 +2027,10 @@ mod tests {
             "his leave recorded"
         );
         let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
-        let left = page.await.unwrap().entries().find_map(|entry| match entry {
-            HistoryEntry::ParticipantLeft { participant, by, .. } if *participant == bob => {
-                Some(*by)
+        let page = page.await.unwrap();
+        let left = page.items.iter().find_map(|item| match &item.event {
+            ActorEvent::ParticipantLeft { participant, .. } if *participant == bob => {
+                Some(item.context.sender_id)
             }
             _ => None,
         });
@@ -2079,9 +2079,9 @@ mod tests {
         .expect("attending the line");
         let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
         let page = page.await.unwrap();
-        let mut joined_by = page.entries().filter_map(|entry| match entry {
-            HistoryEntry::ParticipantJoined { participant, by, .. } if *participant == bob => {
-                Some(*by)
+        let mut joined_by = page.items.iter().filter_map(|item| match &item.event {
+            ActorEvent::ParticipantJoined { participant, .. } if *participant == bob => {
+                Some(item.context.sender_id)
             }
             _ => None,
         });
@@ -2121,12 +2121,11 @@ mod tests {
             let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
             let page = page.await.unwrap();
             let left: Vec<ActorId> = page
-                .entries()
-                .filter_map(|entry| match entry {
-                    HistoryEntry::ParticipantLeft { participant, by, .. }
-                        if *participant == carol =>
-                    {
-                        Some(*by)
+                .items
+                .iter()
+                .filter_map(|item| match &item.event {
+                    ActorEvent::ParticipantLeft { participant, .. } if *participant == carol => {
+                        Some(item.context.sender_id)
                     }
                     _ => None,
                 })

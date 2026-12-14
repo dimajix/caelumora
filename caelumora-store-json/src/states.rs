@@ -942,7 +942,14 @@ mod tests {
         anew.push(&context, make_message(id(7)));
         store.put(channel, &mut anew).await.unwrap();
         let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, None);
-        let items: Vec<_> = page.await.unwrap().items.iter().map(|item| item.seq.get()).collect();
+        let items: Vec<_> = page
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .filter_map(|item| item.context.position)
+            .map(|seq| seq.get())
+            .collect();
         assert_eq!(items, [0], "only the new state's");
         let said = histories.said(channel, &Reader::Channel, id(1)).await.unwrap();
         assert!(said.is_none(), "nothing of what was left");

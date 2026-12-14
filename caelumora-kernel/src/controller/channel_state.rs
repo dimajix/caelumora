@@ -954,10 +954,11 @@ mod tests {
         let left: Vec<_> = page
             .await
             .unwrap()
-            .entries()
-            .filter_map(|entry| match entry {
-                HistoryEntry::ParticipantLeft { participant, name, by, until, .. } => {
-                    Some((*participant, name.clone(), *by, *until))
+            .items
+            .iter()
+            .filter_map(|item| match &item.event {
+                ActorEvent::ParticipantLeft { participant, name, until, .. } => {
+                    Some((*participant, name.clone(), item.context.sender_id, *until))
                 }
                 _ => None,
             })

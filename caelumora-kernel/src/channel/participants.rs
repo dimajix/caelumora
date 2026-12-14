@@ -459,8 +459,7 @@ mod tests {
     use anyhow::Error;
     use caelumora_api::actor::{agent_factory, Actor, Threads};
     use caelumora_api::library::{Library, LibraryBuilder};
-    use caelumora_domain::actor::ActorId;
-    use caelumora_domain::actor::Envelope;
+    use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
     use caelumora_domain::agent::{Personality, PersonalityKind};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{
@@ -822,10 +821,10 @@ mod tests {
         );
         for (reader, seen) in [(other, 1), (ctx.caller_id, 0), (ActorId::User(UserId::new()), 0)] {
             let shared = channel
-                .visible_entries(reader, Takes::Channel)
+                .visible_events(reader, Takes::Channel)
                 .await
                 .into_iter()
-                .filter(|e| matches!(e, HistoryEntry::HistoryShared { .. }))
+                .filter(|e| matches!(e, ActorEvent::HistoryShared { .. }))
                 .count();
             assert_eq!(shared, seen, "to the newcomer alone: {reader}");
         }
@@ -875,7 +874,6 @@ mod tests {
 
     #[tokio::test]
     async fn who_joins_or_leaves_is_recorded_where_it_happened_and_shown_also_to_who_made_it() {
-        use caelumora_domain::actor::ActorEvent;
         let kernel = test_kernel();
         let (session, ctx, other) = running_session_of_a_user(&kernel).await;
         let channel = session.create_channel(&ctx, spec("side", vec![])).await.unwrap();
@@ -936,11 +934,11 @@ mod tests {
             3,
             "granted nothing before its join, nothing shared is recorded (issue 417): {entries:?}"
         );
-        let visible = channel.visible_entries(other, Takes::Channel).await;
+        let visible = channel.visible_events(other, Takes::Channel).await;
         assert!(
             matches!(
                 visible.as_slice(),
-                [HistoryEntry::ParticipantJoined { participant, .. }] if *participant == other
+                [ActorEvent::ParticipantJoined { participant, .. }] if *participant == other
             ),
             "the newcomer sees its own join, and nothing before it: {visible:?}"
         );
@@ -1342,11 +1340,11 @@ mod tests {
             matches!(e, HistoryEntry::HistoryShared { participant, .. } if participant == newcomer)
         });
         assert!(!shared, "{case}: nothing shared is recorded");
-        let visible = channel.visible_entries(newcomer, Takes::Threads).await;
+        let visible = channel.visible_events(newcomer, Takes::Threads).await;
         assert!(
             matches!(
                 visible.first(),
-                Some(HistoryEntry::ParticipantJoined { participant, .. })
+                Some(ActorEvent::ParticipantJoined { participant, .. })
                     if *participant == newcomer
             ),
             "{case}: its own join first: {visible:?}"
@@ -1412,16 +1410,16 @@ mod tests {
         channel.add_participant(&ctx, other, more).await.expect("a user of the session joins");
 
         assert_eq!(joins_recorded(&channel, other).await, 1, "joined");
-        let visible = channel.visible_entries(other, Takes::Channel).await;
+        let visible = channel.visible_events(other, Takes::Channel).await;
         assert!(
             visible
                 .first()
-                .and_then(HistoryEntry::said)
+                .and_then(ActorEvent::said)
                 .is_some_and(|m| m.content.as_deref() == Some("one")),
             "from the message on, not the founder's join before it: {visible:?}"
         );
         assert!(
-            visible.iter().any(|e| matches!(e, HistoryEntry::HistoryShared { .. })),
+            visible.iter().any(|e| matches!(e, ActorEvent::HistoryShared { .. })),
             "what it was given is recorded, since it lies before its join: {visible:?}"
         );
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
@@ -1499,13 +1497,13 @@ mod tests {
         // Time for its run to record what it would.
         time::sleep(Duration::from_millis(100)).await;
         let page = history.page(main.id(), &Reader::Channel, Position::START, None, 1000, None);
-        let left = |entry: &&HistoryEntry| {
+        let left = |event: &&ActorEvent| {
             matches!(
-                entry,
-                HistoryEntry::ParticipantLeft { participant, .. } if *participant == helper
+                event,
+                ActorEvent::ParticipantLeft { participant, .. } if *participant == helper
             )
         };
-        assert_eq!(page.await.unwrap().entries().filter(left).count(), 0, "no leave recorded");
+        assert_eq!(page.await.unwrap().events().filter(left).count(), 0, "no leave recorded");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
     }
 
@@ -1557,13 +1555,13 @@ mod tests {
         let leaves = async || {
             let page = history.page(main.id(), &Reader::Channel, Position::START, None, 1000, None);
             let page = page.await.unwrap();
-            let left = |entry: &&HistoryEntry| {
+            let left = |event: &&ActorEvent| {
                 matches!(
-                    entry,
-                    HistoryEntry::ParticipantLeft { participant, .. } if *participant == helper
+                    event,
+                    ActorEvent::ParticipantLeft { participant, .. } if *participant == helper
                 )
             };
-            page.entries().filter(left).count()
+            page.events().filter(left).count()
         };
         assert_eq!(leaves().await, 1, "once");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();

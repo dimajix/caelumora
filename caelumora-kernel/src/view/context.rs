@@ -239,7 +239,7 @@ impl AgentContextView {
     /// dropped (issue 196). One they changed keeps its id and counts as
     /// passed on. Asked of the store once for a page of the history (issue
     /// 380). Whether what the agent saw when it produced a message can be
-    /// shown its item says (`HistoryEntry::context`).
+    /// shown its item says (`ActorEvent::produced_from`).
     ///
     /// # Errors
     /// `Failed` if the transcript cannot be read.
@@ -287,7 +287,7 @@ mod tests {
     use crate::session::testing::*;
     use crate::view::testing::*;
     use caelumora_domain::actor::testing::context_in;
-    use caelumora_domain::actor::EventContext;
+    use caelumora_domain::actor::{ActorEvent, EventContext};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::agent::{AgentChannelState, PersonalityKind};
     use caelumora_domain::channel::testing::main_channel;
@@ -297,7 +297,6 @@ mod tests {
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::context::{ContextItem, ContextRef, FrameRef, PromptAt, PromptRef};
     use caelumora_domain::digest::{self, prompt};
-    use caelumora_domain::history::HistoryEntry;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageRole};
     use caelumora_domain::session::testing::make_session;
@@ -309,9 +308,9 @@ mod tests {
     use std::collections::HashSet;
     use std::slice;
 
-    /// The items of the agent's history as the view reads them.
-    async fn items_of(view: &AgentContextView) -> Vec<HistoryEntry> {
-        view.history_page_of(None, 1000, None).await.expect("read").entries().cloned().collect()
+    /// The events of the agent's history as the view reads them.
+    async fn events_of(view: &AgentContextView) -> Vec<ActorEvent> {
+        view.history_page_of(None, 1000, None).await.expect("read").events().cloned().collect()
     }
 
     /// Issue 509: what the agent was offered and said is read by a filter, as a channel's history
@@ -336,7 +335,7 @@ mod tests {
         let page =
             view.history_page_of(None, 10, Some(Filter::with_attachments())).await.expect("read");
         let ids: Vec<MessageId> =
-            page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect();
+            page.events().filter_map(ActorEvent::said).map(|m| m.id).collect();
         assert_eq!(ids, [attached.id], "the message carrying attachments alone");
     }
 
@@ -371,18 +370,18 @@ mod tests {
 
         // Before the turn ended (issue 260).
         let view = AgentContextView::of_state(actor, channel, state, history).await;
-        let items = items_of(&view).await;
+        let events = events_of(&view).await;
         assert!(
-            items.iter().any(|item| matches!(
-                item,
-                HistoryEntry::Said { message, .. } if message.id == step.id
+            events.iter().any(|event| matches!(
+                event,
+                ActorEvent::CompleteMessageGenerated(message) if message.id == step.id
             )),
             "in its history as it was said"
         );
         assert!(
-            items.iter().any(
-                |item| item.said().is_some_and(|m| m.id == step.id) && item.context().is_some()
-            ) && view.in_transcript(&[step.id]).await.expect("read").contains(&step.id)
+            events.iter().any(|event| event.said().is_some_and(|m| m.id == step.id)
+                && event.produced_from().is_some())
+                && view.in_transcript(&[step.id]).await.expect("read").contains(&step.id)
         );
         let seen = view.context_of(step.id).await.expect("what it was produced from is recorded");
         assert!(
@@ -442,25 +441,25 @@ mod tests {
             "the label it was written with"
         );
         assert_eq!(view.classification_of(MessageId::new()).await.unwrap(), None);
-        let said = |items: Vec<HistoryEntry>| {
-            items
+        let said = |events: Vec<ActorEvent>| {
+            events
                 .into_iter()
-                .filter_map(|item| match item {
-                    HistoryEntry::Said { message, .. } => Some(message.id),
+                .filter_map(|event| match event {
+                    ActorEvent::CompleteMessageGenerated(message) => Some(message.id),
                     _ => None,
                 })
                 .collect::<Vec<MessageId>>()
         };
-        let items = items_of(&view).await;
+        let events = events_of(&view).await;
         assert_eq!(
-            said(items.clone()),
+            said(events.clone()),
             vec![question.id, answer.id],
             "all it heard and said (issue 207)"
         );
         let has_context = |id| {
-            items
-                .iter()
-                .any(|item| item.said().is_some_and(|m| m.id == id) && item.context().is_some())
+            events.iter().any(|event| {
+                event.said().is_some_and(|m| m.id == id) && event.produced_from().is_some()
+            })
         };
         assert!(has_context(answer.id) && !has_context(question.id));
         assert!(view.in_transcript(&[question.id]).await.expect("read").contains(&question.id));
@@ -471,7 +470,7 @@ mod tests {
         let dropped = text("dropped");
         heard_only.push(&context, dropped.clone());
         let view = AgentContextView::of_state(actor, channel, state.clone(), heard_only).await;
-        assert!(said(items_of(&view).await).contains(&dropped.id));
+        assert!(said(events_of(&view).await).contains(&dropped.id));
         assert_eq!(
             view.in_transcript(&[dropped.id, answer.id]).await.expect("read"),
             HashSet::from([answer.id]),
@@ -672,8 +671,8 @@ mod tests {
             .history_page_of(None, 100, None)
             .await
             .unwrap()
-            .entries()
-            .any(|item| matches!(item, HistoryEntry::TurnGivenUp { .. })));
+            .events()
+            .any(|event| matches!(event, ActorEvent::TurnGivenUp { .. })));
         let context =
             seen.context_of(answer.id).await.expect("what the call was given (issue 205)");
         assert_eq!(context.items.len(), 1, "the messages of the one call, no prompt parts");

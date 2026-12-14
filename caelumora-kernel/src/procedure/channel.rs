@@ -914,8 +914,8 @@ mod tests {
         );
         let history = kernel.history_store();
         let page = history.page(id, &Reader::Channel, Position::START, None, 100, None);
-        let entries = page.await.expect("its history is read").entries().count();
-        assert_eq!(entries, 0, "her join and leave gone with it (running: {running})");
+        let events = page.await.expect("its history is read").events().count();
+        assert_eq!(events, 0, "her join and leave gone with it (running: {running})");
         let state = kernel.state_store().get::<ChannelState>(id).await.unwrap();
         assert!(state.is_none(), "no state left (running: {running})");
         kernel.stop_session(&SecurityContext::system(), session_id).await.unwrap();

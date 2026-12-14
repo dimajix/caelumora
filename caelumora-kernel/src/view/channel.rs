@@ -10,7 +10,7 @@ use crate::session::ChannelRun;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::AttachmentError;
 use caelumora_api::reader::{ViewError, ViewResult};
-use caelumora_domain::actor::{ActorDescription, ActorId, ActorState};
+use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, ActorState};
 use caelumora_domain::agent::{Agent, AgentId, PersonalityKind};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, Participant, ThreadId};
@@ -18,7 +18,7 @@ use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::confidentiality::{Place, Reading};
 use caelumora_domain::content::{ContentId, ContentRef};
-use caelumora_domain::history::{HistoryEntry, HistoryField, HistoryPage, Reader, Takes};
+use caelumora_domain::history::{HistoryField, HistoryPage, Reader, Takes};
 use caelumora_domain::inquiry::Inquiry;
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
 use caelumora_domain::operation::OperationDescription;
@@ -721,10 +721,10 @@ impl ChannelView {
             .await
             .map_err(|e| self.failed_reading(e))?;
         // A message addressing the viewer among those not counted is looked for on its own.
-        let addresses_viewer = |item: &HistoryEntry| {
+        let addresses_viewer = |item: &ActorEvent| {
             item.said().is_some_and(|message| message.addressees.contains(&viewer))
         };
-        let addressed = counted.entries().any(addresses_viewer)
+        let addressed = counted.events().any(addresses_viewer)
             || (counted.items.len() == Unread::CAP
                 && !self
                     .views()
@@ -1690,11 +1690,11 @@ mod tests {
         assert_eq!(without.unread, None, "only where it is asked for");
         let line = kernel.views(as_user(alice.id)).channel(session.id, channel.id).await.unwrap();
         let page = line.history_page(None, 20).await.unwrap();
-        let read: Vec<_> = page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect();
+        let read: Vec<_> = page.events().filter_map(ActorEvent::said).map(|m| m.id).collect();
         assert!(read.contains(&asking.id) && !read.contains(&aside.id), "a page of the line");
         let his = kernel.views(as_user(bob.id)).channel(session.id, channel.id).await.unwrap();
         let page = his.history_page(None, 20).await.unwrap();
-        let read: Vec<_> = page.entries().filter_map(HistoryEntry::said).map(|m| m.id).collect();
+        let read: Vec<_> = page.events().filter_map(ActorEvent::said).map(|m| m.id).collect();
         assert!(read.contains(&aside.id), "with what addresses him in another thread");
 
         let controller = |user: &User| {
@@ -1855,8 +1855,8 @@ mod tests {
         );
         // In pages (issue 218), with the same limits.
         let page_texts = |page: &HistoryPage| {
-            page.entries()
-                .filter_map(HistoryEntry::said)
+            page.events()
+                .filter_map(ActorEvent::said)
                 .filter_map(|m| m.content.clone())
                 .collect::<Vec<_>>()
         };

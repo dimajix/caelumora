@@ -9,7 +9,7 @@ use crate::filter::Condition;
 use crate::plugin::PostgresStorePlugin;
 use caelumora_api::component::Services;
 use caelumora_domain::actor::testing::context_in;
-use caelumora_domain::actor::{ActorId, ActorState, EventContext};
+use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, EventContext};
 use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::approval::{Approval, ApproverId};
 use caelumora_domain::chain::Position;
@@ -378,8 +378,8 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     let page =
         histories.page(channel, &Reader::Channel, Position::START, None, 10, None).await.unwrap();
     assert_eq!(
-        page.entries()
-            .filter_map(HistoryEntry::said)
+        page.events()
+            .filter_map(ActorEvent::said)
             .filter_map(|m| m.content.clone())
             .collect::<Vec<_>>(),
         ["look it up"]

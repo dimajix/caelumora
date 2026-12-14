@@ -505,17 +505,17 @@ impl ChannelLoop {
     /// The messages `participant`, taking in the channel as `takes` says, sees of the history, read
     /// from the store as a view reads them (issues 379, 417).
     pub async fn visible_messages(&self, participant: ActorId, takes: Takes) -> Vec<Message> {
-        self.visible_entries(participant, takes)
+        self.visible_events(participant, takes)
             .await
             .iter()
-            .filter_map(HistoryEntry::said)
+            .filter_map(ActorEvent::said)
             .cloned()
             .collect()
     }
 
-    /// The entries `participant`, taking in the channel as `takes` says, sees of the history, as
+    /// The events `participant`, taking in the channel as `takes` says, sees of the history, as
     /// `visible_messages` reads them: who joined or left among them (issue 408).
-    pub async fn visible_entries(&self, participant: ActorId, takes: Takes) -> Vec<HistoryEntry> {
+    pub async fn visible_events(&self, participant: ActorId, takes: Takes) -> Vec<ActorEvent> {
         self.history_store
             .page(
                 self.id,
@@ -527,7 +527,7 @@ impl ChannelLoop {
             )
             .await
             .expect("the history is read")
-            .entries()
+            .events()
             .cloned()
             .collect()
     }

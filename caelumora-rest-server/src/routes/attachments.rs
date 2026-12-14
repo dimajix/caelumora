@@ -173,8 +173,8 @@ mod tests {
                     .await
                     .unwrap();
                 if let Some(message) = history
-                    .entries()
-                    .find_map(|entry| entry.said().filter(|said| !said.attachments.is_empty()))
+                    .events()
+                    .find_map(|event| event.said().filter(|said| !said.attachments.is_empty()))
                 {
                     break message.id;
                 }

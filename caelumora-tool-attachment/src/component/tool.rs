@@ -426,11 +426,10 @@ mod tests {
     use caelumora_agents::testing::{self, agent_runtime};
     use caelumora_agents::turn::TurnUnderWay;
     use caelumora_api::content::ByteStream;
-    use caelumora_domain::actor::ActorId;
+    use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::context::ModelProfile;
-    use caelumora_domain::history::HistoryEntry;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageRole};
     use caelumora_domain::scope::Scope;
@@ -498,8 +497,8 @@ mod tests {
             loop {
                 let page = view.history_page(None, 10).await.unwrap();
                 if let Some(message) = page
-                    .entries()
-                    .filter_map(HistoryEntry::said)
+                    .events()
+                    .filter_map(ActorEvent::said)
                     .find(|said| !said.attachments.is_empty())
                 {
                     break message.clone();

@@ -446,8 +446,8 @@ mod tests {
     use anyhow::Error;
     use caelumora_api::actor::{agent_factory, Actor, Threads};
     use caelumora_api::library::{Library, LibraryBuilder};
-    use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::ActorState;
+    use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::agent::{Agent, PersonalityKind};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{
@@ -501,9 +501,9 @@ mod tests {
             "her agent, there alone"
         );
         assert_eq!(attending.get(&his), Some(&both), "bob drawn in, his message's author");
-        let opened = |entry: &HistoryEntry| matches!(entry, HistoryEntry::ThreadOpened { .. });
+        let opened = |event: &ActorEvent| matches!(event, ActorEvent::ThreadOpened { .. });
         let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
-        assert!(page.await.unwrap().entries().any(opened), "its opening recorded");
+        assert!(page.await.unwrap().events().any(opened), "its opening recorded");
         let closed_circle = ThreadSpec { circle: Circle::Closed, ..ThreadSpec::new(origin) };
         let opening = Open::new(&alice, id, channel, closed_circle);
         let closed_circle = procedures.run(opening).await.expect("opened");
@@ -528,10 +528,9 @@ mod tests {
         assert!(!attending.contains_key(&owned), "the agent it owned let go");
         let agents = &world.kernel.entity_stores().agents;
         assert!(agents.get(&alice, helper).await.is_err(), "and deleted");
-        let closed_entry =
-            |entry: &HistoryEntry| matches!(entry, HistoryEntry::ThreadClosed { .. });
+        let closed_event = |event: &ActorEvent| matches!(event, ActorEvent::ThreadClosed { .. });
         let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
-        assert!(page.await.unwrap().entries().any(closed_entry), "its closing recorded");
+        assert!(page.await.unwrap().events().any(closed_event), "its closing recorded");
     }
 
     /// Scripted agents that answer, each taking part in one thread alone.
@@ -584,8 +583,8 @@ mod tests {
         assert_eq!(attending.get(&solo), Some(&line), "solo never came in");
         let page = history.page(channel, &Reader::Channel, Position::START, None, 1000, None);
         let page = page.await.unwrap();
-        let opened = page.entries().any(|entry| matches!(entry, HistoryEntry::ThreadOpened { .. }));
-        let closed = page.entries().any(|entry| matches!(entry, HistoryEntry::ThreadClosed { .. }));
+        let opened = page.events().any(|event| matches!(event, ActorEvent::ThreadOpened { .. }));
+        let closed = page.events().any(|event| matches!(event, ActorEvent::ThreadClosed { .. }));
         assert!(opened && closed, "opened, and closed again");
         assert!(!world.kernel.stop_session(&alice, id).await.unwrap(), "not started");
     }

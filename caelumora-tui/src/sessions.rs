@@ -7,9 +7,8 @@ use crate::id_prefix::{beginning_with, NotNamed};
 use crate::printed::beginning;
 use crate::printed::Printed;
 use crate::typeable::Typeable;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::channel::ThreadId;
-use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::Message;
 use caelumora_domain::operation::ParameterKind;
 use caelumora_domain::project::ProjectId;
@@ -386,8 +385,8 @@ async fn last_heard(channel: &ChannelView, viewer: ActorId) -> Option<Message> {
     let in_line = Filter::shown_in_line(ThreadId::line(channel.id()), viewer);
     let heard = Filter::all_of([Filter::heard(), in_line]);
     match channel.history_page_of(None, 1, Some(heard)).await {
-        Ok(page) => page.items.into_iter().find_map(|item| match item.entry {
-            HistoryEntry::Said { message } => Some(message),
+        Ok(page) => page.items.into_iter().find_map(|item| match item.event {
+            ActorEvent::CompleteMessageGenerated(message) => Some(message),
             _ => None,
         }),
         Err(e) => {

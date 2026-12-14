@@ -224,7 +224,7 @@ mod tests {
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::channel::{Channel, ChannelState, Participant};
     use caelumora_domain::confidentiality::Classification;
-    use caelumora_domain::history::{Audience, HistoryEntry, HistoryPage, Recorded};
+    use caelumora_domain::history::{Audience, HistoryPage, Recorded};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageRole;
     use caelumora_domain::security::{Grant, SecurityAttributes, Subject};
@@ -439,8 +439,8 @@ mod tests {
         assert_eq!(texts(released), ["the date"]);
         let page = secret_from_team.history_page(None, 10).await.unwrap();
         assert_eq!(
-            page.entries()
-                .filter_map(HistoryEntry::said)
+            page.events()
+                .filter_map(ActorEvent::said)
                 .filter_map(|m| m.content.as_deref())
                 .collect::<Vec<_>>(),
             ["the date"],
