@@ -150,16 +150,16 @@ pub enum ActorEvent {
         args: String,
         agent: ActorId,
     },
-    /// A user asks `participant` - an agent, another user, any actor of the
-    /// channel - to respond to the conversation as it stands (issue 278),
-    /// without saying anything: sent by the user's actor, which the
-    /// moderator turns into the `ResponseRequested` to `participant` alone -
-    /// only the moderator asks for a response. The envelope's sender is the
-    /// user, its security context theirs, so an agent's turn acts with their
-    /// authority, as after a message of theirs; a user is shown the request.
-    /// It is deliberate, as a `/wakeup` is: its thread ends being quiet
-    /// (issue 557), and an agent is woken as anyone the moderator asks is. Never written
-    /// to the history, never shown itself: what remains of it is the answer.
+    /// A participant - a user, or an agent as well (issue 649) - asks `participant` - an agent, a
+    /// user, any actor of the channel - to respond to the conversation as it stands (issue 278),
+    /// without saying anything: sent by the asker's actor, which the moderator turns into the
+    /// `ResponseRequested` to `participant` alone - only the moderator asks for a response, and of
+    /// an asker with turns of its own counts a hop of the chain between agents. The envelope's
+    /// sender is the asker, its security context theirs, so an agent's turn acts with their
+    /// authority, as after a message of theirs; a user is shown the request. A person's is
+    /// deliberate, as a `/wakeup` is: its thread ends being quiet (issue 557), and an agent is
+    /// woken as anyone the moderator asks is. Never written to the history, never shown itself:
+    /// what remains of it is the answer.
     NudgeRequested {
         participant: ActorId,
     },
@@ -356,7 +356,8 @@ pub enum ActorEvent {
     /// decide, by its own transcript. A turn is asked of the answer under
     /// way: the channel ends that turn before it delivers the request - if
     /// it is still the one under way, else it drops the request - and the
-    /// agent answers anew. It answers `RetryAccepted` or `RetryRefused`.
+    /// agent answers anew. It answers `RetryAccepted` or `RetryRefused`. A person's ends the quiet
+    /// of the thread it is made in, as a person's nudge does (issues 567, 649).
     RetryRequested {
         target: RetryTarget,
         author: ActorId,
@@ -452,7 +453,7 @@ pub enum RequestReason {
     /// Its `ResponderPolicy` could not choose, and the moderator asks every agent the policy could
     /// have chosen, so that what was said is not left unanswered (issue 441).
     Undecided,
-    /// A user nudged it to go on (issue 278).
+    /// A user or an agent nudged it to go on (issues 278, 649).
     Nudged,
     /// What it responds to mentions it, by its handle or with `@all`.
     Mentioned,
@@ -469,8 +470,8 @@ pub enum SentBy {
     /// actor did not take - and every kind not named for another (`ActorEvent::sent_by` names
     /// each).
     Anyone,
-    /// A person: an operation asked of an agent, a nudge, an answer to an inquiry, what a command
-    /// of the session they carried out said to everyone.
+    /// A person: an operation asked of an agent, an answer to an inquiry, what a command of the
+    /// session they carried out said to everyone.
     User,
     /// An actor that answers in turns of its own: the steps and the end of its turn, what it was
     /// given, a compaction of its context. Whether it does is the actor's to tell
@@ -770,12 +771,11 @@ impl ActorEvent {
             | ActorEvent::TurnFinished { .. }
             | ActorEvent::TurnGivenUp { .. }
             | ActorEvent::MessageGiven { .. } => SentBy::Turns,
-            // An operation asked of an agent (issues 269, 645), a nudge (issue 278), an answer to
-            // an inquiry (issues 165, 419): asks are answered by persons (issue 649); what a
-            // command of the session said to everyone, by the person who carried it out.
+            // An operation asked of an agent (issues 269, 645), an answer to an inquiry (issues
+            // 165, 419) - put to persons alone (issue 649) -, what a command of the session said to
+            // everyone, by the person who carried it out.
             ActorEvent::CommandRequested { .. }
             | ActorEvent::CommandExecuted { turn_id: None, to: None, .. }
-            | ActorEvent::NudgeRequested { .. }
             | ActorEvent::InquiryAnswered { .. } => SentBy::User,
             ActorEvent::InquiryDecided { .. } => SentBy::Approver,
             // Something given to read by a thread's delegate (issue 557).
@@ -797,6 +797,8 @@ impl ActorEvent {
             | ActorEvent::RetryRequested { .. }
             | ActorEvent::RetryAccepted { .. }
             | ActorEvent::RetryRefused { .. }
+            // A nudge (issue 278), of a person and an agent alike (issue 649).
+            | ActorEvent::NudgeRequested { .. }
             | ActorEvent::EventRefused { .. } => SentBy::Anyone,
         }
     }
@@ -960,7 +962,7 @@ mod tests {
 
     /// Issue 658: who may send an event into a channel is the event's: the channel's own word - an
     /// announcement, a notice of a routing, a request to respond - comes from no actor, what is
-    /// said from anyone, a nudge and what a command of the session said to everyone from a person,
+    /// said and a nudge from anyone, what a command of the session said to everyone from a person,
     /// what an agent was given from one that answers in turns of its own - as it tells, whatever
     /// its id -, and what a delegate gives from a thread's delegate; a record of old from nobody
     /// any more (issue 645).
@@ -987,7 +989,7 @@ mod tests {
             (ActorEvent::ResponderUndecided { message: MessageId::new() }, SentBy::Channel),
             (ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }, SentBy::Channel),
             (ActorEvent::CompleteMessageGenerated(said.clone()), SentBy::Anyone),
-            (ActorEvent::NudgeRequested { participant: agent }, SentBy::User),
+            (ActorEvent::NudgeRequested { participant: agent }, SentBy::Anyone),
             (ActorEvent::InquiryAnswered { id: InquiryId::new(), answer: declined }, SentBy::User),
             (ActorEvent::MessageGiven { message: said.clone() }, SentBy::Turns),
             (ActorEvent::GivenToRead { recipient: agent, message: said }, SentBy::Delegate),

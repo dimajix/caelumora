@@ -108,9 +108,10 @@ impl ChannelLoop {
     ///   to someone else in the channel;
     /// - an operation asked of an agent (issues 269, 645) comes from a user, names an agent taking
     ///   part in the thread it is sent in (issue 602) that offers it, and is one the invoker may
-    ///   invoke (`InvokeOperation`, `admit_command`, issue 516); a nudge (issue 278) comes from a
-    ///   user and names someone else taking part in the thread it is sent in; what a command of the
-    ///   session said to everyone comes from the user who carried it out;
+    ///   invoke (`InvokeOperation`, `admit_command`, issue 516); a nudge (issue 278) comes from
+    ///   anyone in the channel (issue 649) and names someone else taking part in the thread it is
+    ///   sent in; what a command of the session said to everyone comes from the user who carried
+    ///   it out;
     /// - something given to read (issue 557) comes from the delegate of a thread opened and gives
     ///   what its delegation says - the open brief into the thread, what came of it back where the
     ///   thread was opened -, in the delegating chain's name, to whom runs there; a text alone, as
@@ -639,6 +640,42 @@ mod tests {
                 let refused = channel.try_admit(&sent(sender, event.clone())).await;
                 assert_eq!(refused, Err(Rejection::Invalid), "{kind} from {sender}");
             }
+        }
+    }
+
+    /// Issue 649: anyone in the channel nudges someone else there - an agent as a user does, and
+    /// an actor without turns of its own -, never itself, nor one who takes no part.
+    #[tokio::test]
+    async fn a_nudge_comes_from_anyone_in_the_channel_for_someone_else() {
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+        let (agent, without) = (ActorId::Agent(AgentId::new()), ActorId::Agent(AgentId::new()));
+        let her = ActorId::User(alice.id);
+        let line = ThreadId::line(channel.id);
+        let participant = || ResolvedParticipant::approver(channel.session_id, channel.id);
+        let with_turns = Arc::new(StandIn::new(agent, "agent", ActorState::Idle));
+        channel.adopt(with_turns, participant(), in_thread_alone(line), None, None).await;
+        let no_turns = Arc::new(StandIn::without_turns(without, "without"));
+        channel.adopt(no_turns, participant(), in_thread_alone(line), None, None).await;
+        let nudge = |sender: ActorId, participant: ActorId| {
+            let context = EventContext { sender_id: sender, ..channel.event_context() };
+            Envelope::new(context, ActorEvent::NudgeRequested { participant })
+        };
+
+        for (sender, nudged) in [(agent, without), (without, agent), (her, agent)] {
+            assert_eq!(
+                channel.try_admit(&nudge(sender, nudged)).await,
+                Ok(()),
+                "{sender} nudges {nudged}"
+            );
+        }
+        let stranger = ActorId::Agent(AgentId::new());
+        for (sender, nudged) in [(agent, agent), (agent, stranger)] {
+            assert_eq!(
+                channel.try_admit(&nudge(sender, nudged)).await,
+                Err(Rejection::Invalid),
+                "{sender} does not nudge {nudged}"
+            );
         }
     }
 

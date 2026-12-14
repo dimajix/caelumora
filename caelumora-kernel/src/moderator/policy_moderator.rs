@@ -205,13 +205,29 @@ impl PolicyModerator {
         heard.drain(..excess);
     }
 
-    /// Asks `participant` alone to respond to `event`, for `reason`, if it takes part: no policy is
-    /// consulted, and no chain between agents counted - a nudge (issue 278), something given to
-    /// read (issue 557).
-    fn asking(&self, participant: ActorId, reason: RequestReason, event: &Envelope) -> Routing {
+    /// Asks `participant` alone to respond to `event`, for `reason`, if it takes part - a nudge
+    /// (issue 278), something given to read (issue 557): no policy is consulted, and the chain
+    /// between agents is counted as for a message (`agent_hops`), its sender having turns of its
+    /// own if `sender_has_turns`, so that agents nudging each other end at its limit (issue 649).
+    /// Beyond the limit nobody is asked, and of a nudge nobody is told: there is no message to tell
+    /// of. What a delegate gives is never cut off, since a delegate has no turns of its own.
+    fn asking(
+        &self,
+        participant: ActorId,
+        reason: RequestReason,
+        event: &Envelope,
+        sender_has_turns: bool,
+    ) -> Routing {
+        let Some(agent_hops) = self.agent_hops(event, sender_has_turns) else {
+            debug!(
+                max_agent_hops = self.max_agent_hops,
+                "Asking nobody to respond: the chain between agents has reached its limit"
+            );
+            return Routing::default();
+        };
         let ask =
             self.actors().takes_part(participant).then_some(participant).into_iter().collect();
-        Routing { ask, reason, agent_hops: event.context.agent_hops, ..Routing::default() }
+        Routing { ask, reason, agent_hops, ..Routing::default() }
     }
 
     /// Applies the change of a message `event` tells, if it is one, to the
@@ -420,15 +436,15 @@ impl Moderator for PolicyModerator {
                 self.hear(messages);
                 routing
             }
-            // A user nudges someone (issue 278): they alone are asked to
-            // respond, as if a message of the user had mentioned them.
+            // A user or an agent nudges someone (issues 278, 649): they alone are asked to
+            // respond, as if a message of the one nudging had mentioned them.
             ActorEvent::NudgeRequested { participant } => {
-                self.asking(*participant, RequestReason::Nudged, event)
+                self.asking(*participant, RequestReason::Nudged, event, sender_has_turns)
             }
             // Given something to read by a delegate (issue 557): the recipient alone is asked, as
             // for a nudge.
             ActorEvent::GivenToRead { recipient, .. } => {
-                self.asking(*recipient, RequestReason::Given, event)
+                self.asking(*recipient, RequestReason::Given, event, sender_has_turns)
             }
             // A change to what was said, in what the moderator keeps of
             // what was heard (issue 234).
@@ -1228,6 +1244,49 @@ mod tests {
             ))
             .await;
         assert_eq!(asked(&routing), (2, 0), "a user's message starts a new chain");
+    }
+
+    /// Issue 649: an agent nudges as a user does, and its nudge is a hop of its chain - agents
+    /// nudging each other end at the limit, where nobody is asked and nobody told, since there is
+    /// no message to tell of; a user's nudge starts a new chain, as their message does.
+    #[tokio::test]
+    async fn an_agents_nudge_is_a_hop_and_ends_at_the_limit_unannounced() {
+        let moderator = PolicyModerator::new(
+            policy(broadcast_policy::BroadcastPolicy),
+            2,
+            DEFAULT_CONTEXT_MESSAGES,
+        );
+        let agents = add_agents(&moderator);
+        let user = ActorId::User(UserId::new());
+        moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
+        let nudge = |sender: ActorId, agent_hops: u32| {
+            let mut event = envelope(sender, ActorEvent::NudgeRequested { participant: agents[1] });
+            event.context.agent_hops = agent_hops;
+            event
+        };
+
+        let routing = moderator
+            .route(&admitted(&nudge(agents[0], 1), &SecurityContext::default(), HAS_TURNS))
+            .await;
+        assert_eq!(routing.ask, vec![agents[1]], "an agent's nudge asks whom it names");
+        assert_eq!(routing.reason, RequestReason::Nudged);
+        assert_eq!(routing.agent_hops, 2, "one hop further");
+
+        let routing = moderator
+            .route(&admitted(&nudge(agents[0], 2), &SecurityContext::default(), HAS_TURNS))
+            .await;
+        assert!(routing.ask.is_empty(), "beyond the limit nobody is asked");
+        assert!(routing.notices.is_empty(), "and nobody told");
+        assert!(routing.audience == Audience::Everybody, "delivered as every channel does");
+
+        let routing = moderator
+            .route(&admitted(&nudge(user, 2), &SecurityContext::default(), NO_TURNS))
+            .await;
+        assert_eq!(
+            (routing.ask, routing.agent_hops),
+            (vec![agents[1]], 0),
+            "a user's nudge starts a new chain"
+        );
     }
 
     /// Issue 602: whom a message heard mentions by name but who takes no part in the thread - the

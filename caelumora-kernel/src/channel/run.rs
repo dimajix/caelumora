@@ -809,13 +809,20 @@ impl ChannelLoop {
         if matches!(event.event, ActorEvent::WakeupRequested) {
             self.wake(Some(event.context.thread_id));
         }
-        // A nudge is deliberate, as `wakeup_actor` is (issue 278), and so is a request to answer
-        // again (issue 567): the thread it names is quiet no longer (issues 557, 602), so that the
-        // request is delivered, and whom it asks is woken with it, alone (`route_event_impl`).
-        if matches!(
+        // A person's nudge is deliberate, as `wakeup_actor` is (issue 278), and so is a person's
+        // request to answer again (issue 567): the thread it names is quiet no longer (issues 557,
+        // 602), so that the request is delivered, and whom it asks is woken with it, alone
+        // (`route_event_impl`). Of a person alone, though agents nudge and ask again as persons do
+        // (issue 649): what a person cancelled only a person takes up again. In a quiet thread no
+        // agent runs - but in the call turn of a person's operation, delivered there too -, so
+        // that an agent's request there is mostly what remains of a turn the cancel raced, which
+        // asks nobody, as anything else of it; one from a call turn does not end the quiet either,
+        // where the person can nudge themselves.
+        let deliberate = matches!(
             event.event,
             ActorEvent::NudgeRequested { .. } | ActorEvent::RetryRequested { .. }
-        ) {
+        );
+        if deliberate && matches!(event.context.sender_id, ActorId::User(_)) {
             self.end_quiet(event.context.thread_id);
         }
 
@@ -3460,6 +3467,49 @@ mod tests {
             ),
             "and whom it asked to respond, after it, in the system's name, and why: {asked:?}"
         );
+    }
+
+    /// Issue 649: of a nudge and of a request to answer again, only a person's ends the quiet of
+    /// its thread; an agent's in a quiet thread asks nobody, as anything else of a turn the cancel
+    /// raced.
+    #[tokio::test]
+    async fn a_persons_nudge_or_retry_alone_ends_the_quiet_of_its_thread() {
+        use caelumora_domain::chain::Node;
+        use caelumora_domain::history::History;
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let (hers, his) = (ActorId::User(alice.id), ActorId::User(bob.id));
+        let channel = channel_moderated_by(&[&alice, &bob], Arc::new(AskBack(his))).await;
+        let line = ThreadId::line(channel.id);
+        let agent = ActorId::Agent(AgentId::new());
+        let mut running = none_running(&channel);
+        let with_turns = StandIn::new(agent, "agent", ActorState::Idle);
+        running.start(Arc::new(with_turns), Heard::default(), Position::START);
+        let from = |sender_id, event| {
+            Envelope::new(EventContext { sender_id, ..channel.event_context() }, event)
+        };
+        let nudge = || ActorEvent::NudgeRequested { participant: his };
+        let retry = || ActorEvent::RetryRequested {
+            target: RetryTarget::Message(MessageId::new()),
+            author: his,
+        };
+        let requests = |history: &History| {
+            let request = |node: &&Node<Recorded>| {
+                matches!(node.entry.entry, HistoryEntry::ResponseRequested { .. })
+            };
+            history.entries().filter(request).count()
+        };
+        channel.cancel_actors(None);
+
+        channel.let_in(from(agent, nudge()), &running).await;
+        channel.let_in(from(agent, retry()), &running).await;
+        assert!(channel.is_quiet(line), "an agent's nudge and retry leave the thread quiet");
+        assert_eq!(channel.reading_history(requests).await, 0, "and ask nobody");
+        channel.let_in(from(hers, nudge()), &running).await;
+        assert!(!channel.is_quiet(line), "a person's nudge ends the quiet");
+        assert_eq!(channel.reading_history(requests).await, 1, "and asks whom it names");
+        channel.cancel_actors(None);
+        channel.let_in(from(hers, retry()), &running).await;
+        assert!(!channel.is_quiet(line), "and so does a person's request to answer again");
     }
 
     /// Issue 417: what the channel delivers carries the position of its

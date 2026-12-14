@@ -77,3 +77,14 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
 - **2026-12-14** — Step 2 done: (f), a person opens a thread at any open thread, as an agent does;
   `ChannelError::NotAtTheLine` and its REST code `not_at_the_line` are gone, the REST API and the
   web UI keep to the line.
+- **2026-12-14** — Step 3 done: (a), a nudge is admitted from anyone (`SentBy::Anyone`), and the
+  moderator counts the hop of one with turns by the rule its messages are counted by; beyond the
+  limit a nudge asks nobody and, decided with the maintainer, tells nobody - there is no message to
+  tell of; what an agent learns of it is decided with step 3 of
+  [645](645-tools-and-commands-are-described-twice.md). Decided with the maintainer as well: only
+  a user's nudge ends the quiet of its thread - a difference by the kind of the sender, with its
+  reason: what a person cancelled only a person takes up again, and an agent's nudge in a quiet
+  thread is mostly what remains of a turn the cancel raced, which asks nobody -, and a request to
+  answer again by the same rule, checked once for both. `NudgesItself` stays checked twice: the
+  user's actor answers it at once as the command's error, the door refuses it of any sender. The
+  security suite holds an agent's nudge, its actor forged (`ChannelLoop::forge_agent`).

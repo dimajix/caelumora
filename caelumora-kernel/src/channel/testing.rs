@@ -89,8 +89,9 @@ use tokio::time;
 /// An actor that sends the envelopes it is given as it starts, as they are written - in whatever
 /// name, with whatever hops - and waits: what no actor of the kernel can, which builds its
 /// envelopes itself (`Answering`). For the tests of what the channel does with such envelopes
-/// (issue 372), and in place of a delegate until its own actor is built (issue 557). It answers
-/// in no turns of its own, unless made to send what an agent's turn sends (`answering`).
+/// (issue 372): in place of a delegate (`forge_delegate`, issue 557) or an agent (`forge_agent`,
+/// issue 649). It answers in no turns of its own, unless made to send what an agent's turn sends
+/// (`with_turns`).
 #[derive(Debug)]
 pub(crate) struct Forger {
     id: ActorId,
@@ -107,7 +108,6 @@ impl Forger {
 
     /// One that sends `envelopes` as `id` and answers in turns of its own, as an agent: the steps
     /// and the end of a turn among them.
-    #[cfg(test)]
     pub(crate) fn with_turns(id: ActorId, envelopes: Vec<Envelope>) -> Arc<Self> {
         Arc::new(Self { id, envelopes: sync::Mutex::new(envelopes), has_turns: true })
     }
@@ -377,6 +377,20 @@ impl ChannelLoop {
         let threads = Arc::new(ArcSwap::from_pointee(BTreeSet::from([thread])));
         self.adopt(forger, resolved, threads, None, None).await;
         thread
+    }
+
+    /// The agent `agent` taken into the channel's line with its actor forged (issue 649): an actor
+    /// in its place, with turns of its own, that sends `envelopes` as they are written
+    /// (`Forger`) - what the channel admits of an agent, tested without one that would send it.
+    /// Resolved as the channel resolves an agent, so that its envelopes are admitted in its own
+    /// context; listed in no document.
+    pub async fn forge_agent(&self, agent: AgentId, envelopes: Vec<Envelope>) {
+        let participant = Participant::Agent(agent);
+        let resolved =
+            self.resolve(&participant).await.expect("resolved").expect("an agent that exists");
+        let forger = Forger::with_turns(ActorId::Agent(agent), envelopes);
+        let threads = Arc::new(ArcSwap::from_pointee(BTreeSet::from([ThreadId::line(self.id)])));
+        self.adopt(forger, resolved, threads, None, None).await;
     }
 
     /// Every event the channel takes in from now on (see `observed`).

@@ -222,8 +222,9 @@ impl ChannelLoop {
         }
     }
 
-    /// Ends `thread`'s being quiet, waking nobody: what a deliberate request of one ends - a nudge,
-    /// a request to answer again, waking one actor -, whom it asks being woken alone.
+    /// Ends `thread`'s being quiet, waking nobody: what a deliberate request of one ends - a
+    /// person's nudge or request to answer again, waking one actor -, whom it asks being woken
+    /// alone.
     pub(super) fn end_quiet(&self, thread: ThreadId) {
         if let Some(held) = self.thread(thread) {
             held.set_quiet(false);

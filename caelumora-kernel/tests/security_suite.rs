@@ -1977,6 +1977,70 @@ async fn the_end_of_a_turn_is_let_in_from_an_actor_with_turns_of_its_own_alone()
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
+/// A nudge is let in from anyone in the channel, an agent as a person (issue 649,
+/// `SentBy::Anyone`), asking nothing of the policy, for someone else taking part - not the sender
+/// itself, not a stranger. An agent's nudge does not end the quiet of a thread a person cancelled:
+/// it asks nobody there. The agents' actors are forged, since no agent sends a nudge of its own
+/// yet.
+#[tokio::test]
+async fn an_agents_nudge_is_let_in_as_a_persons_but_ends_no_quiet() {
+    use caelumora_domain::actor::{Envelope, EventContext, RequestReason};
+    use caelumora_domain::history::HistoryEntry;
+    let world = World::new().await;
+    let personality = world.personality("nudging", Some(world.alice), &[]).await;
+    let nudging = world.agent("nudging", world.alice, &personality).await;
+    let later = world.agent("later", world.alice, &personality).await;
+    let session = world.shared_session(&[], &[nudging, later]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let his = ActorId::User(world.bob);
+    let stranger = ActorId::Agent(AgentId::new());
+    let nudges = |agent: AgentId, participants: Vec<ActorId>| {
+        let sender_id = ActorId::Agent(agent);
+        let nudge = |participant| {
+            let context = EventContext { sender_id, ..main.event_context() };
+            Envelope::new(context, ActorEvent::NudgeRequested { participant })
+        };
+        participants.into_iter().map(nudge).collect()
+    };
+    let requested = |entry: &HistoryEntry| {
+        matches!(entry, HistoryEntry::ResponseRequested { reason: RequestReason::Nudged, .. })
+    };
+    let rejected = |entries: &[HistoryEntry]| {
+        let nudge = |entry: &&HistoryEntry| {
+            matches!(
+                entry,
+                HistoryEntry::EventRejected { rejected, reason: Rejection::Invalid, .. }
+                    if rejected == "NudgeRequested"
+            )
+        };
+        entries.iter().filter(nudge).count()
+    };
+
+    let its = ActorId::Agent(nudging);
+    let forged = main.forge_agent(nudging, nudges(nudging, vec![his, its, stranger]));
+    let (entries, asked) = world
+        .asked(async {
+            forged.await;
+            main.history_once(|entries| entries.iter().any(requested) && rejected(entries) == 2)
+                .await
+        })
+        .await;
+    assert_eq!(entries.iter().filter(|entry| requested(entry)).count(), 1, "bob alone is asked");
+    assert_eq!(asked.permissions(), permissions(&[]), "a nudge asks nothing of the policy");
+
+    // Quiet after alice's cancel, an agent's nudge asks nobody: a self-nudge behind it tells when
+    // both were taken in.
+    main.cancel(&World::as_user(world.alice), None).await.expect("hers to cancel");
+    main.forge_agent(later, nudges(later, vec![his, ActorId::Agent(later)])).await;
+    let entries = main.history_once(|entries| rejected(entries) == 3).await;
+    assert_eq!(
+        entries.iter().filter(|entry| requested(entry)).count(),
+        1,
+        "nobody asked in the quiet thread"
+    );
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
 /// M1: a message is its author's to modify and to take back (issue 234) - not another
 /// participant's. Asked by the channel alone, as it admits the change (issue 304), with whether the
 /// modified message may enter the channel as classified; who is rejected is told why

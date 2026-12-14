@@ -682,7 +682,8 @@ names (`admit_command`) -, then whether what it carries may flow in:
 | `MessageModified`, `MessageRevoked` | the message is in the history; `UpdateMessage`, `DeleteMessage` of its author; it can be changed so; a modification may flow in |
 | `MessageReclassified` | the message is in the history; `ReclassifyMessage` of its author; never above the channel; it can be reclassified |
 | `RetryRequested` | `RetryChannel` of the channel; a message, not taken back, or a turn that can be answered again, of an agent taking part in the thread it is made in - the message's, the turn's (issue 602) |
-| `CommandRequested`, `NudgeRequested` | sent by a user, naming an agent (or, for a nudge, anyone else) taking part in the thread it is sent in (issue 602) |
+| `CommandRequested` | sent by a user, naming an agent taking part in the thread it is sent in (issue 602) |
+| `NudgeRequested` | sent by anyone, a user or an agent (issue 649), naming someone else taking part in the thread it is sent in (issue 602) |
 | `GivenToRead` | sent by the delegate of a thread opened, as its delegation says - the open brief into the thread, what came of it back where the thread was opened -, in the delegating chain's name, to whom runs there; a text, which may flow in (issue 557) |
 | `InquiryAnswered` | sent by a user (issue 649): to questions, `AnswerChannel` of the channel - whether the sender was asked is the agent's to check -; to an approval, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`), is the approver's to tell, which holds the approval (issues 312, 567) |
 | `InquiryDecided` | sent by an approver: its decision |
@@ -803,7 +804,7 @@ naming a message or a turn.
     either its turn under way or its last turn given up that may be answered again
     (`ChannelLoop::retryable_turn`), and rejects any other (`EventRejected`, issue 567) - the actor
     of the user reaches into no other actor to know. The moderator routes it to the agent alone,
-    which the channel wakes first - ending the quiet of that thread, as for a nudge; no
+    which the channel wakes first - ending the quiet of that thread, as for a person's nudge; no
     `WakeupRequested` goes ahead of it, which would wake every agent. A turn under way is ended as
     the request is delivered (`Turns::retry_turn`): the agent answers from where it stood after
     its last move, and decides the turn's end as it takes the signal (see
@@ -1254,21 +1255,25 @@ A single agent is also woken when the moderator asks it to respond: a sleeping a
 request to respond, so the channel wakes everyone a decision asks before it delivers anything of
 that decision. The policies never choose a sleeping agent, so this wakes only agents a message
 mentions; an agent that is not addressed keeps sleeping. It does not end a thread's being quiet,
-and in a quiet thread, which asks nobody, it wakes nobody - unless a user nudges the agent or asks
-it to answer again, which ends the quiet of the thread it is made in as deliberately as a nudge,
-and wakes that agent alone.
+and in a quiet thread, which asks nobody, it wakes nobody - unless a person nudges the agent or
+asks it to answer again, which ends the quiet of the thread it is made in as deliberately as a
+nudge, and wakes that agent alone.
 
 ### Nudging someone
 
-A user asks someone in the channel - an agent, another user, any participant - to respond to the
-conversation as it stands, without saying anything, with `/nudge <participant>`: what an empty
+A user asks someone else in the channel - an agent, another user, any participant - to respond to
+the conversation as it stands, without saying anything, with `/nudge <participant>`: what an empty
 `@sassy?` would do, without a message in the history. The nudge happens in the thread the user
 names - the one a `/nudge` is issued in, the line where none is named (issue 602) -; the channel
-admits it from a user, for someone else taking part in that thread, and that thread's moderator
-turns it into the request to respond to them alone, as if a message of the user had mentioned
-them - no policy consulted, no chain between agents counted.
+admits it from anyone, for someone else taking part in that thread, and that thread's moderator
+turns it into the request to respond to them alone, as if a message of the nudger had mentioned
+them - no policy consulted. The channel admits an agent's nudge alike (issue 649), though no agent
+sends one yet: its way comes with the kernel's operations offered to agents (issue
+[645](../issues/645-tools-and-commands-are-described-twice.md)). An agent's nudge is a hop of its
+chain, as its message would be: agents nudging each other end at the limit (`max_agent_hops`),
+where nobody is asked and, since there is no message to tell of, nobody told.
 
-*   **What it asks of whom.** An agent answers it in a turn, with the authority of the user who
+*   **What it asks of whom.** An agent answers it in a turn, with the authority of whoever
     nudged, as after a message of theirs. Asked while a turn of its own in that authority is under
     way, it finds the request the very next thing as the turn ends, nothing unheard ahead of it:
     the turn answered it, and it is dropped (issue 567) - whether an agent is answering already is
@@ -1278,8 +1283,13 @@ them - no policy consulted, no chain between agents counted.
     mentioning them; the nudge asks the same, so it asks nothing of the policy. Nudging oneself is
     refused: nobody would be asked.
 *   **Deliberate, like a `/wakeup` of an agent.** The channel ends the quiet of the thread it names
-    as it routes the nudge, and wakes the one it asks. No `WakeupRequested` goes ahead of it: that
-    would wake every agent of the thread.
+    as it routes a person's nudge, and wakes the one it asks. No `WakeupRequested` goes ahead of it:
+    that would wake every agent of the thread. An agent's nudge ends no quiet, nor does its request
+    to answer again: what a person cancelled only a person takes up again. In a quiet thread no
+    agent runs - but in the call turn of a person's operation, which is delivered there too (see
+    [COMMANDS.md](COMMANDS.md)) -, so that an agent's nudge there is mostly what remains of a turn
+    the cancel raced, and asks nobody, as anything else of that turn; one from a call turn asks
+    nobody either, where the person can nudge themselves.
 *   **What remains of it** is the request to respond, recorded to the one asked (issue 417), and
     the answer: nobody but the one asked is shown the request, and the command answers the issuer
     alone.
@@ -1388,11 +1398,12 @@ What a delegate gives:
     whom runs there; a text alone, of a classification the channel may hold (see
     [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)).
 *   **Whom it reaches.** It is recorded to the recipient by name and to the watchers; no other agent
-    hears it. The moderator asks the recipient alone to respond, as for a nudge - no policy
-    consulted, no chain counted (`RequestReason::Given`, the strongest reason) -, so that it is
-    woken, and the request recorded and read again from the history, as every request is. Unlike a
-    nudge it does not end its thread's being quiet: a brief into a quiet thread is refused, and what
-    is given back into one is delivered and asks nobody there.
+    hears it. The moderator asks the recipient alone to respond, as for a person's nudge - no policy
+    consulted, no hop counted, never cut off, since a delegate has no turns of its own
+    (`RequestReason::Given`, the strongest reason) -, so that it is woken, and the request
+    recorded and read again from the history, as every request is. Unlike a person's nudge it does
+    not end its thread's being quiet: a brief into a quiet thread is refused, and what is given back
+    into one is delivered and asks nobody there.
 *   **What an agent makes of it.** It takes it in as what it was given (`Given`), as a skill given
     with `/skill` is: "@alice gave you this to read:" (see
     [AGENT-TURN.md](AGENT-TURN.md#what-is-given-to-read)), recorded once as its own record
@@ -1760,8 +1771,8 @@ because nobody could be chosen, and a mention asks someone. Why the policy could
 logged, and told to nobody.
 
 A `Routing` also says why it asks (`RequestReason`, issue 439): `mentioned` - by the agent's handle
-or `@all` -, `nudged` by a user (see [Nudging someone](#nudging-someone)), `given` something to read
-(see [Delegating into a thread](#delegating-into-a-thread)), `chosen` by the policy, or
+or `@all` -, `nudged` by someone (see [Nudging someone](#nudging-someone)), `given` something to
+read (see [Delegating into a thread](#delegating-into-a-thread)), `chosen` by the policy, or
 `undecided`, asked under `on_undecided: all` because the policy could not choose (issue 441). The
 request to respond carries it, and the history records it with the request. An agent whose
 personality has the component `request_reason` is told, when only chosen, that it may stay silent
@@ -1821,7 +1832,8 @@ asks nobody - nor its policy, so a rotation is left as it is. The message is sti
 the moderator says that the chain was cut off (`ChainCutOff`, in the system's name), to the watchers
 and to the agents involved - the sender and those it mentioned -, recorded to them (issue 417).
 Since it is sent in another name, the channel delivers it to the sender too. With `max_agent_hops:
-0`, agents answer only users.
+0`, agents answer only users. An agent's nudge is a hop as its message is, and cut off alike, but
+without a `ChainCutOff`: it carries no message to tell of (see [Nudging someone](#nudging-someone)).
 
 A user's message starts a new chain. What an external agent says unasked when a long task ends
 continues the context of its answer to the request that began the task, so it is as many hops away
