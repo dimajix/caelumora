@@ -1733,10 +1733,11 @@ it, and decides:
     addressed to them, so one to people alone asks them and no agent (`mentions_replace_policy:
     anyone`, the default, issue 437). With `agents`, only a mention of an agent replaces the policy,
     and a message to people alone asks them beside whom the policy chooses. A mention of a sender of
-    the message counts for nothing. A user mentioned is asked whatever else is decided - beside the
-    agents the policy chooses or could have chosen, beyond the limits below and in a quiet thread
-    (see [Cancelling](#cancelling)) -: a request to a user starts nothing, but shows them that
-    they are asked;
+    the message counts for nothing, and so does one in a message nobody hears, by the rule every
+    agent hears by (`Message::is_heard`). A user mentioned is asked whatever else is decided -
+    beside the agents the policy chooses or could have chosen, beyond the limits below and in a
+    quiet thread (see [Cancelling](#cancelling)) -: a request to a user starts nothing, but shows
+    them that they are asked;
 *   a chain between agents ends at a limit (see below);
 *   whoever said a message heard is told whom it mentions by name but who takes no part in its
     thread - whom the channel could not draw in (`NotDrawnIn`, issue 602, see [Its

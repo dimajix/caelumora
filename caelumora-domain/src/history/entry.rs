@@ -200,20 +200,19 @@ pub enum HistoryEntry {
     /// `actor`, an agent, does not answer again instead of `target`, for
     /// `reason` (issues 234, 417), told to the users at `at`.
     RetryRefused { target: RetryTarget, reason: RetryRefused, actor: ActorId, at: DateTime<Utc> },
-    /// A chain between agents reached its limit at `at` (issues 200, 417):
-    /// the response ending in `message` asked no agent to respond, as more
-    /// than `max_agent_hops` hops since the last user's message; `not_asked`
-    /// are the agents it mentioned. Told by the moderator, in the system's
-    /// name, to whom it names.
+    /// A chain between agents reached its limit at `at` (issues 200, 417): the response whose last
+    /// message heard is `message` asked no agent to respond, as more than `max_agent_hops` hops
+    /// since the last user's message; `not_asked` are the agents it mentioned. Told by the
+    /// moderator, in the system's name, to whom it names.
     ChainCutOff {
         message: MessageId,
         max_agent_hops: u32,
         not_asked: Vec<ActorId>,
         at: DateTime<Utc>,
     },
-    /// The responder policy could not choose who responds to the response ending in `message` at
-    /// `at` (issue 441), and no agent was asked. Told by the moderator, in the system's name, to
-    /// the users.
+    /// The responder policy could not choose who responds to the response whose last message heard
+    /// is `message` at `at` (issue 441), and no agent was asked. Told by the moderator, in the
+    /// system's name, to those that take in the whole channel.
     ResponderUndecided { message: MessageId, at: DateTime<Utc> },
     /// `message` mentioned `mentioned` by name at `at`, whom its thread did not draw in (issue
     /// 602). Told by the moderator, in the system's name, to whoever said it.

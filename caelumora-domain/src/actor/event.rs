@@ -289,13 +289,12 @@ pub enum ActorEvent {
         recipient: ActorId,
         recipient_name: String,
     },
-    /// A chain between agents reached its limit (issue 200): the response
-    /// ending in `message` was delivered, but it made no agent respond, since
-    /// that would have been more than `max_agent_hops` hops since the last
-    /// user's message. `not_asked` are the agents it mentioned, empty if it
-    /// mentioned none. Sent by the moderator in the name of
-    /// `ActorId::System`, to the users of the channel and to the agents
-    /// involved: the sender of the response and those it mentioned.
+    /// A chain between agents reached its limit (issue 200): the response whose last message heard
+    /// is `message` was delivered, but it made no agent respond, since that would have been more
+    /// than `max_agent_hops` hops since the last user's message. `not_asked` are the agents it
+    /// mentioned, empty if it mentioned none. Sent by the moderator in the name of
+    /// `ActorId::System`, to those that take in the whole channel and to the agents involved: the
+    /// sender of the response and those it mentioned.
     ///
     /// Recorded by the channel to whom it was told
     /// (`HistoryEntry::ChainCutOff`, issue 417); an agent takes no note of
@@ -305,10 +304,10 @@ pub enum ActorEvent {
         max_agent_hops: u32,
         not_asked: Vec<ActorId>,
     },
-    /// The responder policy could not choose who responds to the response ending in `message`
-    /// (issue 441), and no agent was asked: the response was delivered, but no agent answers it
-    /// unless one is mentioned. Sent by the moderator in the name of `ActorId::System`, to the
-    /// users of the channel.
+    /// The responder policy could not choose who responds to the response whose last message heard
+    /// is `message` (issue 441), and no agent was asked: the response was delivered, but no agent
+    /// answers it unless one is mentioned. Sent by the moderator in the name of `ActorId::System`,
+    /// to those that take in the whole channel.
     ///
     /// Recorded by the channel to whom it was told (`HistoryEntry::ResponderUndecided`); an agent
     /// takes no note of it.

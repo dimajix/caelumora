@@ -109,3 +109,9 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
   alone; what concerns a user is still told by its mentions until 4c. Found on the way, for a
   commit of its own: a mention in a message nobody hears asks whom it mentions, and the notices of
   a chain cut off and of a policy undecided name the last message rather than the last heard.
+- **2026-12-14** — Fixed what step 4b found, decided with the maintainer: the notices of a chain
+  cut off and of a policy undecided name the last message heard of a turn, as its request does,
+  not its last - which, of a turn ending in the results of its tools, nobody hears. And only a
+  message heard asks whom it mentions, an agent or a user, by the rule the moderator hears and
+  tells of names by: no sender built in ends a turn with a mention nobody hears, so this guards
+  against one breaking that contract rather than fixing what happened.

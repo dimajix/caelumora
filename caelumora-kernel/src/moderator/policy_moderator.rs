@@ -287,21 +287,23 @@ impl PolicyModerator {
             return Routing::default();
         };
         let users = self.actors().mentioned_users(messages);
-        let mut routing = self.ask_agents(event, context, messages, sender_has_turns).await;
+        let mut routing = self.ask_agents(event, context, messages, last, sender_has_turns).await;
         routing.ask.extend(users.into_iter().map(|user| (user, RequestReason::Mentioned)));
         routing.message = Some(last.id);
         routing
     }
 
-    /// Which agents to ask to respond to the answer `messages` of `event`, of which something is
-    /// to be answered, its sender having turns of its own if `sender_has_turns`: those mentioned,
-    /// if their mention replaces the policy, else whom the policy chooses - and, at the limit of a
-    /// chain or when no agent is asked since the policy could not choose, the notice that none is.
+    /// Which agents to ask to respond to the answer `messages` of `event`, whose last heard is
+    /// `last`, its sender having turns of its own if `sender_has_turns`: those mentioned, if their
+    /// mention replaces the policy, else whom the policy chooses - and, at the limit of a chain or
+    /// when no agent is asked since the policy could not choose, the notice that none is, naming
+    /// `last`.
     async fn ask_agents(
         &self,
         event: &Envelope,
         context: &SecurityContext,
         messages: &[Message],
+        last: &Message,
         sender_has_turns: bool,
     ) -> Routing {
         let (mentioned, candidates, watchers) = {
@@ -327,7 +329,7 @@ impl PolicyModerator {
                 max_agent_hops = self.max_agent_hops,
                 "Asking no agent to respond: the chain between agents has reached its limit"
             );
-            return self.cut_off(event, messages, mentioned.unwrap_or_default(), watchers);
+            return self.cut_off(event, last, mentioned.unwrap_or_default(), watchers);
         };
 
         // Mentioned agents respond instead of those the policy would choose -
@@ -342,7 +344,7 @@ impl PolicyModerator {
                     Err(undecided) => {
                         return self.undecided(
                             &undecided,
-                            messages,
+                            last,
                             candidate_ids,
                             watchers,
                             agent_hops,
@@ -365,13 +367,14 @@ impl PolicyModerator {
         (agent_hops <= self.max_agent_hops).then_some(agent_hops)
     }
 
-    /// Whom to ask to respond to the response `messages` when the policy could not choose among
-    /// `candidates` (issue 441): whom `on_undecided` says - if nobody, the `watchers` - those that
-    /// take in the whole channel - are told so by a `ResponderUndecided`.
+    /// Whom to ask to respond to a response, of which `last` is the last message heard, when the
+    /// policy could not choose among `candidates` (issue 441): whom `on_undecided` says - if
+    /// nobody, the `watchers` - those that take in the whole channel - are told so by a
+    /// `ResponderUndecided`.
     fn undecided(
         &self,
         undecided: &Undecided,
-        messages: &[Message],
+        last: &Message,
         candidates: Vec<ActorId>,
         watchers: Vec<ActorId>,
         agent_hops: u32,
@@ -383,9 +386,10 @@ impl PolicyModerator {
             }
             OnUndecided::None => BTreeMap::new(),
         };
-        let notices = match (ask.is_empty(), messages.last()) {
-            (true, Some(last)) => vec![(watchers, Notice::ResponderUndecided { message: last.id })],
-            _ => Vec::new(),
+        let notices = if ask.is_empty() {
+            vec![(watchers, Notice::ResponderUndecided { message: last.id })]
+        } else {
+            Vec::new()
         };
         Routing { ask, agent_hops, notices, ..Routing::default() }
     }
@@ -412,20 +416,17 @@ impl PolicyModerator {
             .collect()
     }
 
-    /// Tells that the response `messages` of `event` made no agent respond,
-    /// since its chain reached the limit (issue 200): a `ChainCutOff` to the `watchers` - those
-    /// that take in the whole channel - and to the agents involved - its sender and the agents it
-    /// mentioned, `not_asked`.
+    /// Tells that the response of `event`, of which `last` is the last message heard, made no agent
+    /// respond, since its chain reached the limit (issue 200): a `ChainCutOff` to the `watchers` -
+    /// those that take in the whole channel - and to the agents involved - its sender and the
+    /// agents it mentioned, `not_asked`.
     fn cut_off(
         &self,
         event: &Envelope,
-        messages: &[Message],
+        last: &Message,
         not_asked: Vec<ActorId>,
         watchers: Vec<ActorId>,
     ) -> Routing {
-        let Some(last) = messages.last() else {
-            return Routing::default();
-        };
         let notice = Notice::ChainCutOff {
             message: last.id,
             max_agent_hops: self.max_agent_hops,
@@ -543,25 +544,27 @@ impl ModeratorActors {
             .collect()
     }
 
-    /// Whom `@`-mentions in `messages` address (`Message::addressees`), but their senders: a
-    /// mention of a sender of the messages counts for nothing.
+    /// Whom `@`-mentions in those of `messages` that are heard (`Message::is_heard`) address
+    /// (`Message::addressees`), but their senders: a mention nobody hears asks nobody, and one of
+    /// a sender of the messages counts for nothing.
     fn addressed_by<'a>(messages: &'a [Message]) -> impl Iterator<Item = ActorId> + 'a {
         let sender_ids: HashSet<ActorId> = messages.iter().map(|m| m.sender_id).collect();
         messages
             .iter()
+            .filter(|m| m.is_heard())
             .flat_map(|m| m.addressees.iter().copied())
             .filter(move |id| !sender_ids.contains(id))
     }
 
-    /// Those with turns of their own explicitly addressed by `@`-mentions in `messages` (issue 29),
-    /// if the messages are addressed by a mention that `replacing` says replaces the moderator's
-    /// policy - of one with turns, or of any participant (issue 437) -, else `None`, in which case
-    /// the moderator applies its policy. A mention overrides that policy: every one mentioned with
-    /// turns is asked to respond, and no other agent - none at all for a message to people alone,
-    /// whoever wrote it; the limit on hops between those with turns bounds the chain (issue 45). A
-    /// mention of a sender of the messages counts for nothing. Those asleep are not filtered out
-    /// here - the channel wakes whom the moderator asks to respond before it delivers anything of
-    /// the decision.
+    /// Those with turns of their own addressed by `@`-mentions in those of `messages` that are
+    /// heard (issue 29), if the messages are addressed by a mention that `replacing` says replaces
+    /// the moderator's policy - of one with turns, or of any participant (issue 437) -, else
+    /// `None`, in which case the moderator applies its policy. A mention overrides that policy:
+    /// every one mentioned with turns is asked to respond, and no other agent - none at all for a
+    /// message to people alone, whoever wrote it; the limit on hops between those with turns bounds
+    /// the chain (issue 45). A mention of a sender of the messages counts for nothing. Those asleep
+    /// are not filtered out here - the channel wakes whom the moderator asks to respond before it
+    /// delivers anything of the decision.
     fn mentioned_responders(
         &self,
         messages: &[Message],
@@ -581,9 +584,9 @@ impl ModeratorActors {
         addressed.then_some(responders)
     }
 
-    /// The users taking part whom `@`-mentions in `messages` address (issue 649), but their
-    /// senders: asked to respond whatever the moderator's policy does. An approver, without turns
-    /// and no user, is never asked.
+    /// The users taking part whom `@`-mentions in those of `messages` that are heard address
+    /// (issue 649), but their senders: asked to respond whatever the moderator's policy does. An
+    /// approver, without turns and no user, is never asked.
     fn mentioned_users(&self, messages: &[Message]) -> Vec<ActorId> {
         let mut users: Vec<ActorId> = Vec::new();
         for id in Self::addressed_by(messages) {
@@ -1757,6 +1760,83 @@ mod tests {
             (asked_for(RequestReason::Given, [agents[2]]), Some(given.id)),
             "whom it is given, about what"
         );
+    }
+
+    /// Issue 649: a mention in a message nobody hears asks nobody, an agent or a user, by the rule
+    /// every agent hears by. No sender built in ends a turn with such a mention - a turn's end
+    /// carries no internal message, and what it carries unheard says nothing -, so this holds the
+    /// moderator to the rule against one that breaks that contract.
+    #[tokio::test]
+    async fn a_mention_nobody_hears_asks_nobody() {
+        let moderator = PolicyModerator::new(
+            policy(broadcast_policy::BroadcastPolicy),
+            DEFAULT_MAX_AGENT_HOPS,
+            DEFAULT_CONTEXT_MESSAGES,
+        );
+        let agents = add_agents(&moderator);
+        let user = ActorId::User(UserId::new());
+        moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
+        let heard = text_from(agents[0], "here", vec![]);
+        let mentioning = text_from(agents[0], "@all, noted", vec![agents[2], user]);
+        let unheard = Message { internal: true, ..mentioning };
+        let messages = vec![heard, unheard];
+        let finished =
+            ActorEvent::TurnFinished { turn_id: TurnId::new(), messages, deferred: false };
+        let routing = moderator
+            .route(&admitted(
+                &envelope(agents[0], finished),
+                &SecurityContext::default(),
+                HAS_TURNS,
+            ))
+            .await;
+        assert_eq!(
+            routing.ask,
+            asked_for(RequestReason::Chosen, [agents[2]]),
+            "the policy's choice, as if nobody was mentioned"
+        );
+    }
+
+    /// Issue 649: what the moderator tells of a turn - its chain cut off, its policy undecided -
+    /// names the last message heard of it, as its request does, also of a turn that ends in what
+    /// nobody hears: the results of its tools.
+    #[tokio::test]
+    async fn what_is_told_of_a_turn_names_its_last_message_heard() {
+        let ending_in_a_tool = |sender: ActorId| {
+            let heard = text_from(sender, "here", vec![]);
+            let tool =
+                Message { role: MessageRole::Tool, content: None, ..text_from(sender, "", vec![]) };
+            let messages = vec![heard.clone(), tool];
+            let finished =
+                ActorEvent::TurnFinished { turn_id: TurnId::new(), messages, deferred: false };
+            (envelope(sender, finished), heard.id)
+        };
+
+        let moderator = PolicyModerator::new(
+            policy(broadcast_policy::BroadcastPolicy),
+            0,
+            DEFAULT_CONTEXT_MESSAGES,
+        );
+        let agents = add_agents(&moderator);
+        let (event, heard) = ending_in_a_tool(agents[0]);
+        let routing =
+            moderator.route(&admitted(&event, &SecurityContext::default(), HAS_TURNS)).await;
+        let cut_off = routing.notices.iter().find_map(|(_, notice)| match notice {
+            Notice::ChainCutOff { message, .. } => Some(*message),
+            _ => None,
+        });
+        assert_eq!(cut_off, Some(heard), "a chain cut off");
+
+        let moderator =
+            PolicyModerator::new(policy(Failing), DEFAULT_MAX_AGENT_HOPS, DEFAULT_CONTEXT_MESSAGES);
+        let agents = add_agents(&moderator);
+        let (event, heard) = ending_in_a_tool(agents[0]);
+        let routing =
+            moderator.route(&admitted(&event, &SecurityContext::default(), HAS_TURNS)).await;
+        let undecided = routing.notices.iter().find_map(|(_, notice)| match notice {
+            Notice::ResponderUndecided { message } => Some(*message),
+            _ => None,
+        });
+        assert_eq!(undecided, Some(heard), "a policy undecided");
     }
 
     /// Issue 422: routing goes on without end only by asks, so the net
