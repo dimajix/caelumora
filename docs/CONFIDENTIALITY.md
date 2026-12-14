@@ -122,8 +122,9 @@ configured compartments.
     level at most the channel's, the channel's compartments added to its audience), since the agents
     in the channel carry what they know into what they write next. Messages released further before
     keep their wider audience. This is recorded as one entry in the channel's history, which every
-    message said so far is read through; the agents' state keeps the messages as they were, whose
-    labels never exceed the channel's anyway. Raising a channel above someone in it is refused
+    message said so far is read through - the channel's own word, told to every participant
+    (`ActorEvent::ChannelFitted`) -; the agents' state keeps the messages as they were,
+    whose labels never exceed the channel's anyway. Raising a channel above someone in it is refused
     rather than anyone removed (see [Clearances](#clearances)) - anyone its document lists as a
     participant, whether their actor runs or not; an internal actor of the channel, which nothing
     clears, is not asked.

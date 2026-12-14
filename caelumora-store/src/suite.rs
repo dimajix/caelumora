@@ -1629,8 +1629,8 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     let changed = Message { content: Some("changed".to_string()), ..make_message(id(1)) };
     state.with_history(|history| history.modify(&context, changed));
     assert!(state.with_history(|history| history.revoke(&context, id(300), Utc::now())));
-    state.fit_into(&context, &Classification::general(Confidentiality::Public));
     let public = Classification::general(Confidentiality::Public);
+    state.with_history(|history| history.fit_into(&context, &public));
     assert!(state.with_history(|history| history.reclassify(&context, id(599), public)));
     states.put(channel, &mut state).await.expect("put what changed");
     let expected: Vec<String> = items_of(state.history()).iter().map(standing).collect();

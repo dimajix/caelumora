@@ -26,10 +26,9 @@ pub use reader::{Attended, Heard, Reader, Takes, EVERY_POSITION};
 pub use recorded::{Audience, Recipients, Recorded};
 pub use standing::{Attendance, HistoryFold, StandingItems};
 
-use crate::actor::{ActorId, EventContext};
+use crate::actor::ActorId;
 use crate::chain::{Chain, Node, Position};
 use crate::channel::ThreadId;
-use crate::confidentiality::Classification;
 use crate::digest;
 use crate::digest::Digest;
 use crate::message::{Message, MessageId};
@@ -168,13 +167,6 @@ impl Chain<Recorded> {
         }
     }
 
-    /// Records where `context` says that the channel is classified `channel` now, which every
-    /// message said so far fits into from now on (`Classification::fitted_into`). Recorded
-    /// whether or not it changes a message: telling which would fold the whole history.
-    pub fn fit_into(&mut self, context: &EventContext, channel: &Classification) {
-        self.enter(Recorded::delivered(HistoryEntry::Fitted { channel: channel.clone() }, context));
-    }
-
     /// Records `recorded`, as the channel records what enters it (issue 417): an item after the
     /// last; a change - a modification, a revocation, a reclassification - only if it applies to
     /// the message as it stands (`Message::modify`, `Message::revoke`, `Message::reclassify`), or
@@ -235,10 +227,10 @@ mod tests {
     use super::testing::{items_of, messages_of};
     use super::*;
     use crate::actor::testing::context_in;
-    use crate::actor::{RequestReason, RetryTarget};
+    use crate::actor::{EventContext, RequestReason, RetryTarget};
     use crate::agent::{AgentId, RetryRefused};
     use crate::channel::{ChannelId, ThreadId};
-    use crate::confidentiality::Confidentiality;
+    use crate::confidentiality::{Classification, Confidentiality};
     use crate::message::testing::{id, make_message};
     use crate::session::SessionId;
     use crate::user::UserId;

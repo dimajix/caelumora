@@ -53,8 +53,9 @@ pub enum HistoryEntry {
     /// The message `message` was taken back by its author at `at` (issue
     /// 234, `Message::revoke`).
     Revoked { message: MessageId, at: DateTime<Utc> },
-    /// The channel was classified `channel`, and every message said so far
-    /// fits into it from here on (`Classification::fitted_into`).
+    /// The channel was classified `channel`, and every message said so far fits into it from here
+    /// on (`Classification::fitted_into`): told by the channel, in the system's name
+    /// (`ActorEvent::ChannelFitted`, issue 650).
     Fitted { channel: Classification },
     /// The turn `turn_id` of `actor` ended at `at` and was taken over (issue 258) - if `deferred`,
     /// without its answer, with which `actor` ends it again later, on its own and with the same
@@ -695,10 +696,9 @@ impl HistoryEntry {
     /// The event the entry records, as it is delivered again from the history (issue 223): the
     /// inverse of `Envelope::entry`, whose envelope gives the rest - who sent it, when, who caused
     /// it. A turn's end comes without its answer, which the history holds as the messages said
-    /// before it (`HistoryStore::answer`). `None` for a fitting of the channel's, which is no
-    /// event.
-    pub fn event(&self) -> Option<ActorEvent> {
-        Some(match self.clone() {
+    /// before it (`HistoryStore::answer`).
+    pub fn event(&self) -> ActorEvent {
+        match self.clone() {
             Self::Said { message } => ActorEvent::CompleteMessageGenerated(message),
             Self::Given { message } => ActorEvent::MessageGiven { message },
             Self::GivenToRead { recipient, message, .. } => {
@@ -780,8 +780,8 @@ impl HistoryEntry {
             }
             Self::InquiryWithdrawn { id, .. } => ActorEvent::InquiryWithdrawn { id },
             Self::InquiryClosed { id, shown_to, .. } => ActorEvent::InquiryClosed { id, shown_to },
-            Self::Fitted { .. } => return None,
-        })
+            Self::Fitted { channel } => ActorEvent::ChannelFitted { channel },
+        }
     }
 
     /// Whether anything of the entry is for others than its sender
@@ -886,52 +886,6 @@ impl HistoryEntry {
         }
     }
 
-    /// Whom the entry names as having done what it records: the sender of a
-    /// message said or modified, the actor of a turn's mark, whoever added
-    /// or removed a participant; nobody known for a revocation, a
-    /// withdrawal, a reclassification or a fitting. What a holder records as
-    /// the sender of what it was told or did itself (`Recorded::delivered`).
-    pub(super) fn named_sender(&self) -> ActorId {
-        match self {
-            HistoryEntry::Said { message }
-            | HistoryEntry::Given { message }
-            | HistoryEntry::Modified { message } => message.sender_id,
-            HistoryEntry::TurnFinished { actor, .. }
-            | HistoryEntry::TurnGivenUp { actor, .. }
-            | HistoryEntry::PlanStepStarted { actor, .. }
-            | HistoryEntry::CommandExecuted { actor, .. }
-            | HistoryEntry::Compacted { actor, .. }
-            | HistoryEntry::ActivityFinished { actor, .. }
-            | HistoryEntry::CommandFailed { actor, .. }
-            | HistoryEntry::RetryAccepted { actor, .. }
-            | HistoryEntry::RetryRefused { actor, .. } => *actor,
-            HistoryEntry::ParticipantJoined { by, .. }
-            | HistoryEntry::ParticipantLeft { by, .. }
-            | HistoryEntry::HistoryShared { by, .. }
-            | HistoryEntry::ThreadOpened { by, .. }
-            | HistoryEntry::ThreadClosed { by, .. }
-            | HistoryEntry::ThreadDelegated { by, .. }
-            | HistoryEntry::GivenToRead { by, .. }
-            | HistoryEntry::CommandRequested { by, .. }
-            | HistoryEntry::RetryRequested { by, .. }
-            | HistoryEntry::InquiryPut { by, .. }
-            | HistoryEntry::InquiryAnswered { by, .. }
-            | HistoryEntry::InquiryDecided { by, .. }
-            | HistoryEntry::EventRefused { by, .. }
-            | HistoryEntry::InquiryWithdrawn { by, .. }
-            | HistoryEntry::InquiryClosed { by, .. } => *by,
-            HistoryEntry::ChainCutOff { .. }
-            | HistoryEntry::ResponderUndecided { .. }
-            | HistoryEntry::NotDrawnIn { .. }
-            | HistoryEntry::EventRejected { .. }
-            | HistoryEntry::ResponseRequested { .. } => ActorId::System,
-            HistoryEntry::Revoked { .. }
-            | HistoryEntry::Withdrawn { .. }
-            | HistoryEntry::Reclassified { .. }
-            | HistoryEntry::Fitted { .. } => ActorId::None,
-        }
-    }
-
     /// What the message it says was produced from - the digests of the
     /// transcript before it and of the frame around it (issue 426) -, and in
     /// which turn, if this is one said and both are known: whether what its
@@ -1029,7 +983,7 @@ mod tests {
         assert!(
             matches!(
                 opened.event(),
-                Some(ActorEvent::ThreadOpened { thread: t, origin: o })
+                ActorEvent::ThreadOpened { thread: t, origin: o }
                     if t == thread && o == origin
             ),
             "delivered again as it was"
@@ -1037,7 +991,7 @@ mod tests {
         assert!(
             matches!(
                 delegated.event(),
-                Some(ActorEvent::ThreadDelegated { thread: t, recipient: r, recipient_name: n })
+                ActorEvent::ThreadDelegated { thread: t, recipient: r, recipient_name: n }
                     if t == thread && r == recipient && n == recipient_name
             ),
             "delivered again as it was"
@@ -1076,7 +1030,7 @@ mod tests {
         assert!(
             matches!(
                 given.event(),
-                Some(ActorEvent::GivenToRead { recipient: r, message: m })
+                ActorEvent::GivenToRead { recipient: r, message: m }
                     if r == recipient && m.id == message.id
             ),
             "delivered again as it was"

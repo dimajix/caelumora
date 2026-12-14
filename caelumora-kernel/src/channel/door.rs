@@ -121,9 +121,10 @@ impl ChannelLoop {
     ///   come from an actor that has turns of its own, in its own name (issue 284); so do what an
     ///   agent was given to read and a compaction of its context (issue 417), what it was given
     ///   classified so that it may flow in;
-    /// - who joined or left, a thread opened, closed or delegated, what came of a routing - a chain
-    ///   cut off, a responder undecided, one not drawn in, a request to respond - and a rejection
-    ///   are the channel's own word (`SentBy::Channel`, issues 408, 658), never an actor's; what an
+    /// - who joined or left, a thread opened, closed or delegated, the history fitted into the
+    ///   channel's classification (issue 650), what came of a routing - a chain cut off, a
+    ///   responder undecided, one not drawn in, a request to respond - and a rejection are the
+    ///   channel's own word (`SentBy::Channel`, issues 408, 658), never an actor's; what an
     ///   agent told of a command it carried out, to its issuer or to everyone, is a record of old
     ///   that nobody sends any more (`SentBy::Nobody`, issue 645);
     /// - last, once everything else is admitted, a message said or changed claims its attachments

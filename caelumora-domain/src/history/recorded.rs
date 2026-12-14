@@ -205,34 +205,15 @@ impl Recorded {
         Self { entry, sender, recipients, context, timestamp }
     }
 
-    /// `entry` as every channel delivers it, sent by whom it names (`HistoryEntry::named_sender`),
-    /// where `context` says and in its chain: what a holder records of what it was told, or did
-    /// itself. Its head names the entry's sender, not the context's - as the sender and the
-    /// initiator, without a name -, so that it is delivered again from the history as from its
-    /// sender.
-    pub(super) fn delivered(entry: HistoryEntry, context: &EventContext) -> Self {
-        let sender = entry.named_sender();
-        let head = EventContext {
-            sender_id: sender,
-            initiator_id: sender,
-            sender_name: String::new(),
-            ..context.clone()
-        };
-        Self::new(entry, sender, Audience::Everybody, &head)
-    }
-
-    /// The envelope it came in, delivered again from the history at the
-    /// position `seq` (issue 223): its event (`HistoryEntry::event`), its
-    /// context with the position, and its time. `None` for an entry of no
-    /// event. What is delivered of it is the channel's to stamp, as it stamps
-    /// what it delivers live.
-    pub fn envelope(&self, seq: Position) -> Option<Envelope> {
-        let event = self.entry.event()?;
-        Some(Envelope {
+    /// The envelope it came in, delivered again from the history at the position `seq` (issue
+    /// 223): its event (`HistoryEntry::event`), its context with the position, and its time. What
+    /// is delivered of it is the channel's to stamp, as it stamps what it delivers live.
+    pub fn envelope(&self, seq: Position) -> Envelope {
+        Envelope {
             timestamp: self.timestamp,
             context: EventContext { position: Some(seq), ..self.context.clone() },
-            event,
-        })
+            event: self.entry.event(),
+        }
     }
 
     /// The thread it happened in, the one its context names (issue 557); `None` if it happened in
@@ -688,8 +669,8 @@ mod tests {
         );
     }
 
-    /// Every event the history records, each with its sender - `agent`
-    /// unless it is a user's or an approver's -, about `user`.
+    /// Every event the history records, each with its sender - `agent` unless it is a user's, an
+    /// approver's or the channel's -, about `user`.
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     fn recorded_events(agent: ActorId, user: ActorId) -> Vec<(ActorId, ActorEvent)> {
         use crate::approval::ApproverId;
@@ -858,6 +839,7 @@ mod tests {
             (approver, decided(ApprovalStatus::Denied)),
             (approver, decided(ApprovalStatus::Timeout)),
             (approver, decided(ApprovalStatus::Unapprovable)),
+            (ActorId::System, ActorEvent::ChannelFitted { channel: Classification::PUBLIC }),
         ]);
         events
     }
@@ -934,8 +916,7 @@ mod tests {
             let envelope = Envelope::new(context, event);
             let recorded = Recorded::of(&envelope, ActorId::System, Audience::Everybody)
                 .unwrap_or_else(|| panic!("{kind} is recorded"));
-            let again =
-                recorded.envelope(Position::new(7)).unwrap_or_else(|| panic!("{kind} comes back"));
+            let again = recorded.envelope(Position::new(7));
             assert_eq!(
                 serde_json::to_value(&again.event).unwrap(),
                 serde_json::to_value(&envelope.event).unwrap(),
@@ -962,25 +943,14 @@ mod tests {
                 deferred: false,
             },
         );
-        let again = Recorded::of(&ended, agent, Audience::Everybody)
-            .and_then(|recorded| recorded.envelope(Position::START));
+        let again =
+            Recorded::of(&ended, agent, Audience::Everybody).map(|r| r.envelope(Position::START));
         assert!(
             matches!(
                 again.map(|e| e.event),
                 Some(ActorEvent::TurnFinished { messages, .. }) if messages.is_empty()
             ),
             "without its answer"
-        );
-        assert!(
-            Recorded::new(
-                HistoryEntry::Fitted { channel: Classification::PUBLIC },
-                ActorId::None,
-                Audience::Everybody,
-                &context
-            )
-            .envelope(Position::START)
-            .is_none(),
-            "a fitting is no event"
         );
     }
 
@@ -1004,15 +974,17 @@ mod tests {
         );
         let delivered_alone: Vec<(ActorId, ActorEvent)> = recorded_events(agent, user)
             .into_iter()
-            .filter(|(sender, event)| {
-                Envelope::new(
-                    EventContext { sender_id: *sender, ..EventContext::default() },
-                    event.clone(),
+            .filter(|(_, event)| {
+                matches!(
+                    event,
+                    ActorEvent::CommandRequested { .. }
+                        | ActorEvent::RetryRequested { .. }
+                        | ActorEvent::InquiryPut { .. }
+                        | ActorEvent::InquiryAnswered { .. }
+                        | ActorEvent::InquiryDecided { .. }
+                        | ActorEvent::InquiryWithdrawn { .. }
+                        | ActorEvent::InquiryClosed { .. }
                 )
-                .entry()
-                .is_some_and(|entry| {
-                    !entry.is_item() && entry.changed().is_none() && entry.event().is_some()
-                })
             })
             .collect();
         assert_eq!(

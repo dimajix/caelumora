@@ -6,7 +6,7 @@ use super::ChannelController;
 use crate::actor::ChannelAnswering;
 use crate::channel::ChannelError;
 use caelumora_api::actor::Answering;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{
     ChannelState, Circle, Delegated, Delegation, Opening, Said, ThreadId, ThreadState,
@@ -561,8 +561,8 @@ impl ChannelStateController {
     }
 
     /// How the channel speaks in the kernel's name, in its line: what it records itself in it - a
-    /// leave its history missed (`join`, `reconcile_stored`) -, and what a procedure records in it
-    /// as it takes a change back.
+    /// leave its history missed (`join`, `reconcile_stored`), its history fitted into a
+    /// classification (`fit`) -, and what a procedure records in it as it takes a change back.
     pub(crate) fn in_systems_name(&self) -> Answering {
         let channel = self.channel.load();
         let name = ActorId::System.fixed_name().unwrap_or_default();
@@ -570,24 +570,25 @@ impl ChannelStateController {
         Answering::in_channel(channel.session_id, channel.id, name, &system)
     }
 
-    /// Fits every message of the history into `classification` (`History::fit_into`, issue 133),
-    /// as the channel was lowered to it, and stores it.
-    ///
-    /// # Errors
-    /// Whatever the store reports; the history stays fitted, and is stored with the next change.
-    pub(crate) async fn reclassify(&self, classification: &Classification) -> StoreResult<()> {
-        let channel = self.channel.load();
-        let own = EventContext::new(channel.session_id, channel.id, ActorId::None, String::new());
+    /// Fits every message of the history into `classification` (issue 133), as the channel was
+    /// classified so: the channel's own word in the system's name, in its line
+    /// (`ActorEvent::ChannelFitted`, issue 650), at the end of the history, stored together
+    /// (`enter_announcement`) - the announcement, carrying its position, for a running channel to
+    /// deliver, and whether it was stored: what was not stays fitted, and is stored with the next
+    /// change.
+    pub(crate) async fn fit(&self, classification: &Classification) -> Announcements {
+        let fitted = ActorEvent::ChannelFitted { channel: classification.clone() };
+        let fitted = self.in_systems_name().envelope(fitted);
         let mut state = self.state.write().await;
-        state.fit_into(&own, classification);
-        Self::store(&mut state).await
+        Self::enter_announcement(&mut state, fitted).await
     }
 
-    /// Enters `announcement` - the channel's own word of a change of a thread, which goes to whom
-    /// its recipients name (`Audience::Everybody`) - at the end of the history `state` holds, and
-    /// stores the state with the change made before it: the announcement, carrying its position,
-    /// if the history took it, and whether it was stored - what was not stays, and is stored with
-    /// the next. Such an entry follows no delegation and says nothing (`record`).
+    /// Enters `announcement` - the channel's own word of a change of a thread or of the history
+    /// fitted into its classification, which goes to whom its recipients name
+    /// (`Audience::Everybody`) - at the end of the history `state` holds, and stores the state with
+    /// the change made before it: the announcement, carrying its position, if the history took it,
+    /// and whether it was stored - what was not stays, and is stored with the next. Such an entry
+    /// follows no delegation and says nothing (`record`).
     async fn enter_announcement(
         state: &mut StateWriting<'_, ChannelState>,
         mut announcement: Envelope,
@@ -748,7 +749,7 @@ mod tests {
         assert!(held(&state).await.0.contains_key(&bob), "who joined attends");
 
         let lowered = Classification::general(Confidentiality::Public);
-        state.reclassify(&lowered).await.unwrap();
+        state.fit(&lowered).await.stored.unwrap();
         assert_eq!(held(&state).await, stored().await, "after a fitting, folded anew whole");
 
         store.fail(true);

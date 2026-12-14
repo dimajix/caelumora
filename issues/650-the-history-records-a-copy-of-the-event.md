@@ -78,3 +78,12 @@ history is the kernel's record and should record what happened, not a translatio
   internal message, the thread's delegate passes over one as no part of the answer, and the TUI
   and the web UI show it as a step, as before. Nothing stored holds a message event; no stored
   data breaks.
+- **2026-12-14** — Step 2 done: a fitting is the channel's event (`ActorEvent::ChannelFitted`),
+  recorded in the system's name in its line and - decided with the maintainer - announced by the
+  running channel as it records it (`ChannelLoop::fit`, `ChannelStateController::fit`), though no
+  frontend reads it yet: agents filter it out, the TUI prints nothing, the web UI ignores it. A
+  stopped channel, or one whose loop did not carry it out, is fitted by its state alone; the
+  fitting of a running channel that fails to store is logged and stored with the next change, as
+  an announcement of a thread is. Every entry now has an event, so a history delivers each again
+  (`Recorded::envelope`). Fittings recorded before name nobody as their sender; delivered again,
+  they reach the users, whose frontends ignore them - no stored data has to be deleted.

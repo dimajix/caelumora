@@ -321,6 +321,15 @@ pub enum ActorEvent {
         message: MessageId,
         mentioned: Vec<ActorId>,
     },
+    /// The channel is classified `channel` from now on, and every message said so far fits into it
+    /// (`Classification::fitted_into`, issue 133): lowered, it releases what was said, raised, it
+    /// changes nothing already said. Sent by the channel alone, in the system's name, in its line
+    /// once its classification changed (issue 650), and recorded in its history (`Fitted`), so
+    /// that a message is read as it stands there; told to every participant, which an agent takes
+    /// no note of - what it knows it carries into what it writes next.
+    ChannelFitted {
+        channel: Classification,
+    },
     /// The message `0.id` reads as `0` from now on (issue 234): sent by its
     /// author alone, with the id, sender and role of the message it
     /// modifies and the time it was modified as its `timestamp`. The channel
@@ -615,6 +624,7 @@ impl ActorEvent {
             | ActorEvent::ThreadOpened { .. }
             | ActorEvent::ThreadClosed { .. }
             | ActorEvent::ThreadDelegated { .. }
+            | ActorEvent::ChannelFitted { .. }
             | ActorEvent::MessageModified(_)
             | ActorEvent::MessageRevoked { .. }
             | ActorEvent::MessageReclassified { .. }
@@ -669,6 +679,7 @@ impl ActorEvent {
             | ActorEvent::ThreadOpened { .. }
             | ActorEvent::ThreadClosed { .. }
             | ActorEvent::ThreadDelegated { .. }
+            | ActorEvent::ChannelFitted { .. }
             | ActorEvent::MessageModified(_)
             | ActorEvent::MessageRevoked { .. }
             | ActorEvent::MessageReclassified { .. }
@@ -735,6 +746,8 @@ impl ActorEvent {
             | ActorEvent::ResponderUndecided { .. }
             | ActorEvent::NotDrawnIn { .. }
             | ActorEvent::ResponseRequested { .. }
+            // A classification of the channel its messages are fitted into (issue 650).
+            | ActorEvent::ChannelFitted { .. }
             // Why it did not let something in, to its sender alone (issue 304).
             | ActorEvent::EventRejected { .. } => SentBy::Channel,
             // What an agent told of a command it carried out, to its issuer or to everyone: a
@@ -824,6 +837,7 @@ impl ActorEvent {
             ActorEvent::ThreadOpened { .. } => "ThreadOpened",
             ActorEvent::ThreadClosed { .. } => "ThreadClosed",
             ActorEvent::ThreadDelegated { .. } => "ThreadDelegated",
+            ActorEvent::ChannelFitted { .. } => "ChannelFitted",
             ActorEvent::ChainCutOff { .. } => "ChainCutOff",
             ActorEvent::ResponderUndecided { .. } => "ResponderUndecided",
             ActorEvent::NotDrawnIn { .. } => "NotDrawnIn",

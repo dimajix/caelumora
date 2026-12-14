@@ -235,7 +235,8 @@ struct Request {
 /// announced once its task has ended, at once for one without an actor, and nothing to let go of
 /// one that neither runs nor attends (`Remove`); the handles built anew (`Mentions`); the tasks of
 /// every actor ended (`End`); the thread's opening announced; the thread closed and announced; the
-/// brief handed to the delegate -, or nothing, if `run` ended with the change under way or before
+/// brief handed to the delegate; the history fitted into the channel's classification and announced
+/// (`Fit`) -, or nothing, if `run` ended with the change under way or before
 /// it was handed in, or the channel is gone, or a brief was not taken (issue 598: a thread no
 /// longer open, delegated otherwise, its delegation let go). A change handed in before `run` starts
 /// waits for it.
@@ -256,8 +257,9 @@ impl Answer {
     }
 }
 
-/// A change of what a running channel runs - its actors (issue 46), its threads (issue 557) -,
-/// carried out by `run`, which owns the actors' tasks.
+/// A change of what a running channel runs - its actors (issue 46), its threads (issue 557) - or
+/// of what it announces in order with them - its history fitted (issue 650) -, carried out by
+/// `run`, which owns the actors' tasks.
 enum ChannelLoopChange {
     /// The actor to start - every actor of the channel is started so, as the channel is built and
     /// as a participant joins -, which `run` takes into the channel as it starts it but where the
@@ -307,6 +309,10 @@ enum ChannelLoopChange {
     /// none - announced in their caller's name (`ThreadDelegated`, issue 621) -, and hands them to
     /// the thread's delegate - starting it if it does not run.
     Delegate(ThreadId, Delegation, SecurityContext),
+    /// The classification the channel has now, which every message of its history is fitted into
+    /// (issues 133, 650): `run` has the channel's state record it in the system's name
+    /// (`ChannelFitted`) and announces it.
+    Fit(Classification),
     /// Every actor of the channel told to end, as the channel stops or is deleted
     /// (`ChannelLoop::end_actors`): `run` answers once their tasks have ended - what they sent
     /// until then routed - or were aborted after `STOP_GRACE` (issue 593). Nobody is taken out of
@@ -695,12 +701,19 @@ impl ChannelLoop {
 
     /// The channel's state (`ChannelStateController`, issue 658), the one writer of what it
     /// records, which its loop follows: what a procedure reads of a channel that runs. Who takes
-    /// part where, and the threads, are recorded by `run`, as `run` decides when, in order with
-    /// what runs (issue 659); fitting the history into a new classification, which waits for
-    /// nothing that runs, a procedure records (`procedure::channel::reclassify`), and the loop
-    /// follows it by ending its turns.
+    /// part where, the threads, and the history fitted into a new classification are recorded by
+    /// `run`, as `run` decides when, in order with what runs and announced as it delivers (issues
+    /// 659, 650).
     pub(crate) fn state(&self) -> &Arc<ChannelStateController> {
         &self.state
+    }
+
+    /// Has `run` record that the channel is classified `classification` now, which every message
+    /// of its history fits into, and announce it (`ChannelStateController::fit`, issue 650): for
+    /// the procedure that reclassified it (`procedure::channel::reclassify`). Whether `run`
+    /// carried it out - a channel that stopped meanwhile did not.
+    pub(crate) async fn fit(&self, classification: Classification) -> bool {
+        self.request(ChannelLoopChange::Fit(classification)).carried_out().await
     }
 
     /// The channel's controller: its document live, through which it is changed and stored - its

@@ -3,9 +3,8 @@
 //! (`ChannelStateChange`, issue 193).
 
 use super::{Channel, ChannelId, Circle, Delegation, Opening, ThreadId, ThreadState};
-use crate::actor::{ActorId, EventContext};
+use crate::actor::ActorId;
 use crate::chain::{HeldFrom, Position};
-use crate::confidentiality::Classification;
 use crate::history::{Attendance, History, HistoryEntry, HistoryFold, Recorded, WINDOW};
 use crate::store::state::{AddedNodes, ChainPart, ChainReader, Fold, Part, State, StateKind};
 use crate::store::{Journaled, StoreResult};
@@ -69,12 +68,6 @@ impl ChannelState {
     /// took into the attendance (`entering`). Whether the history took it.
     pub fn enter(&mut self, recorded: Recorded) -> bool {
         self.entering(|history| history.enter(recorded))
-    }
-
-    /// Records where `context` says that the channel is classified `channel` now
-    /// (`History::fit_into`), folded into the attendance as `enter` folds an entry.
-    pub fn fit_into(&mut self, context: &EventContext, channel: &Classification) {
-        self.entering(|history| history.fit_into(context, channel));
     }
 
     /// What `enter` enters into the history by, its entries then folded into the attendance, so

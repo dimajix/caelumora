@@ -3,9 +3,9 @@
 //! and what happened, recorded without an envelope where a context says. Nothing in production
 //! reads a history so: the items are read from the store (`HistoryStore::page`), and so is what a
 //! message was produced from (`HistoryStore::said`); and what a channel records comes in an
-//! envelope (`History::enter`, `Recorded::of`), but for a fitting (`History::fit_into`).
+//! envelope (`History::enter`, `Recorded::of`).
 
-use super::{fold, History, HistoryEntry, Recorded};
+use super::{fold, Audience, History, HistoryEntry, Recorded};
 use crate::actor::{ActorId, EventContext};
 use crate::chain::{Chain, Position};
 use crate::confidentiality::Classification;
@@ -77,7 +77,7 @@ impl Chain<Recorded> {
     /// always records.
     pub(crate) fn record(&mut self, context: &EventContext, item: HistoryEntry) {
         debug_assert!(item.is_item(), "a change is recorded by its own method");
-        self.enter(Recorded::delivered(item, context));
+        self.enter(delivered(item, context));
     }
 
     /// Records where `context` says that the message `modified.id` reads as `modified` from now
@@ -85,14 +85,14 @@ impl Chain<Recorded> {
     /// be modified so as it stands (`Message::modify`): taken back, or by another sender; one
     /// before what it holds is recorded (`is_changed`).
     pub fn modify(&mut self, context: &EventContext, modified: Message) -> bool {
-        self.enter(Recorded::delivered(HistoryEntry::Modified { message: modified }, context))
+        self.enter(delivered(HistoryEntry::Modified { message: modified }, context))
     }
 
     /// Records where `context` says that the message `id` was taken back at `at` (issue 234).
     /// `false`, and nothing is recorded, if there is no such message or it was taken back
     /// already; one before what it holds is recorded (`is_changed`).
     pub fn revoke(&mut self, context: &EventContext, id: MessageId, at: DateTime<Utc>) -> bool {
-        self.enter(Recorded::delivered(HistoryEntry::Revoked { message: id, at }, context))
+        self.enter(delivered(HistoryEntry::Revoked { message: id, at }, context))
     }
 
     /// Records where `context` says that message `id` is classified `classification` from now on
@@ -105,7 +105,14 @@ impl Chain<Recorded> {
         classification: Classification,
     ) -> bool {
         let reclassified = HistoryEntry::Reclassified { message: id, classification };
-        self.enter(Recorded::delivered(reclassified, context))
+        self.enter(delivered(reclassified, context))
+    }
+
+    /// Records where `context` says that the channel is classified `channel` now, which every
+    /// message said so far fits into from now on (`Classification::fitted_into`), in the system's
+    /// name, as the channel tells it (`ActorEvent::ChannelFitted`, issue 650).
+    pub fn fit_into(&mut self, context: &EventContext, channel: &Classification) {
+        self.enter(delivered(HistoryEntry::Fitted { channel: channel.clone() }, context));
     }
 }
 
@@ -118,5 +125,64 @@ pub fn joined(participant: ActorId) -> HistoryEntry {
         by_name: String::new(),
         at: Utc::now(),
         into_channel: false,
+    }
+}
+
+/// `entry` as every channel delivers it, sent by whom it names (`named_sender`), where `context`
+/// says and in its chain: what a test records by hand. Its head names the entry's sender, not the
+/// context's - as the sender and the initiator, without a name -, so that it is delivered again
+/// from the history as from its sender.
+fn delivered(entry: HistoryEntry, context: &EventContext) -> Recorded {
+    let sender = named_sender(&entry);
+    let head = EventContext {
+        sender_id: sender,
+        initiator_id: sender,
+        sender_name: String::new(),
+        ..context.clone()
+    };
+    Recorded::new(entry, sender, Audience::Everybody, &head)
+}
+
+/// Whom `entry` names as having done what it records: the sender of a message said or modified,
+/// the actor of a turn's mark, whoever added or removed a participant; nobody known for a
+/// revocation, a withdrawal or a reclassification; the system for a fitting, the channel's word.
+fn named_sender(entry: &HistoryEntry) -> ActorId {
+    match entry {
+        HistoryEntry::Said { message }
+        | HistoryEntry::Given { message }
+        | HistoryEntry::Modified { message } => message.sender_id,
+        HistoryEntry::TurnFinished { actor, .. }
+        | HistoryEntry::TurnGivenUp { actor, .. }
+        | HistoryEntry::PlanStepStarted { actor, .. }
+        | HistoryEntry::CommandExecuted { actor, .. }
+        | HistoryEntry::Compacted { actor, .. }
+        | HistoryEntry::ActivityFinished { actor, .. }
+        | HistoryEntry::CommandFailed { actor, .. }
+        | HistoryEntry::RetryAccepted { actor, .. }
+        | HistoryEntry::RetryRefused { actor, .. } => *actor,
+        HistoryEntry::ParticipantJoined { by, .. }
+        | HistoryEntry::ParticipantLeft { by, .. }
+        | HistoryEntry::HistoryShared { by, .. }
+        | HistoryEntry::ThreadOpened { by, .. }
+        | HistoryEntry::ThreadClosed { by, .. }
+        | HistoryEntry::ThreadDelegated { by, .. }
+        | HistoryEntry::GivenToRead { by, .. }
+        | HistoryEntry::CommandRequested { by, .. }
+        | HistoryEntry::RetryRequested { by, .. }
+        | HistoryEntry::InquiryPut { by, .. }
+        | HistoryEntry::InquiryAnswered { by, .. }
+        | HistoryEntry::InquiryDecided { by, .. }
+        | HistoryEntry::EventRefused { by, .. }
+        | HistoryEntry::InquiryWithdrawn { by, .. }
+        | HistoryEntry::InquiryClosed { by, .. } => *by,
+        HistoryEntry::ChainCutOff { .. }
+        | HistoryEntry::ResponderUndecided { .. }
+        | HistoryEntry::NotDrawnIn { .. }
+        | HistoryEntry::EventRejected { .. }
+        | HistoryEntry::ResponseRequested { .. }
+        | HistoryEntry::Fitted { .. } => ActorId::System,
+        HistoryEntry::Revoked { .. }
+        | HistoryEntry::Withdrawn { .. }
+        | HistoryEntry::Reclassified { .. } => ActorId::None,
     }
 }

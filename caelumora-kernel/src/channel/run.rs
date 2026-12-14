@@ -266,6 +266,12 @@ impl ChannelLoop {
                 }
                 let _ = carried_out.send(());
             }
+            // Of the whole channel, announced in its line (issue 650).
+            ChannelLoopChange::Fit(classification) => {
+                let fitted = self.state.fit(&classification).await;
+                self.deliver_announced(fitted, running).await;
+                let _ = carried_out.send(());
+            }
             // Answered only if the brief was taken (issue 598): the delegating caller asks why not.
             ChannelLoopChange::Delegate(thread, delegation, by) => {
                 if self.hand_to_delegate(thread, delegation, by, running).await {
@@ -1074,7 +1080,7 @@ impl Behind for ChannelLoop {
         };
         let mut delivered = Vec::new();
         for node in self.history_store.entries(self.id, &reader, from..to).await? {
-            let Some(mut envelope) = node.entry.envelope(node.seq) else { continue };
+            let mut envelope = node.entry.envelope(node.seq);
             if envelope.context.sender_id == actor && envelope.event.sent_by() != SentBy::Channel {
                 continue;
             }

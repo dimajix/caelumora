@@ -95,8 +95,8 @@ impl ChannelState {
         }
     }
 
-    /// What `record` records in the history (`history::testing`) - a change of a message, an
-    /// item -, folded into the attendance as the state enters an entry.
+    /// What `record` records in the history (`history::testing`) - a change of a message, a
+    /// fitting, an item -, folded into the attendance as the state enters an entry.
     pub fn with_history<R>(&mut self, record: impl FnOnce(&mut History) -> R) -> R {
         self.entering(record)
     }

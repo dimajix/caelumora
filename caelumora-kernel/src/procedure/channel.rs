@@ -639,9 +639,10 @@ impl InSession for Reclassify {
 /// it (issue 659) - one that no longer exists passed over, one that cannot be resolved, its
 /// personality gone, failing it, as creating and restoring a channel resolve its participants. Then
 /// stored by the controller of its document (`UpdateChannel`, asked by the store) and by that of
-/// its state, which fits every message into it (`History::fit_into`): the agents in the channel
-/// carry what they know into what they write next, so lowering it releases what is in it, and
-/// raising it changes nothing already written.
+/// its state, which fits every message into it (`ChannelStateController::fit`), announced as the
+/// channel's own word to its participants where it runs (`ChannelLoop::fit`): the agents in the
+/// channel carry what they know into what they write next, so lowering it releases what is in it,
+/// and raising it changes nothing already written.
 ///
 /// A turn that is running keeps the classification it began with. What it saw is released by
 /// nobody, so lowering a channel that runs ends it (issue 141): once stored, the channel's turns
@@ -655,7 +656,9 @@ impl InSession for Reclassify {
 /// `ChannelError::Forbidden` if `context` may not reclassify the channel,
 /// `SessionError::ClassificationRefused` if `classification` names compartments that are not
 /// configured, `ChannelError::NotCleared` if it is raised above a participant; what resolving a
-/// participant reports (`ResolvedParticipant::resolve_existing`); whatever storing it reports.
+/// participant reports (`ResolvedParticipant::resolve_existing`); whatever storing it reports - but
+/// the fitting of a running channel's history, which its loop logs and stores with the next
+/// change, as it does an announcement of a thread.
 pub(crate) async fn reclassify(
     kernel: &Kernel,
     channel: &ChannelAt,
@@ -679,7 +682,16 @@ pub(crate) async fn reclassify(
     if let (true, ChannelAt::Running(running)) = (lowered, channel) {
         running.cancel_actors(None);
     }
-    channel.state().reclassify(&classification).await?;
+    let announced = match channel {
+        ChannelAt::Running(running) => running.fit(classification.clone()).await,
+        ChannelAt::Stopped(..) => false,
+    };
+    // The document is classified anew, so the history follows it whether or not a loop announced
+    // it - one that stopped meanwhile did not. Fitted twice, should the loop end after recording
+    // and before it answered, nothing changes the second time.
+    if !announced {
+        channel.state().fit(&classification).await.stored?;
+    }
     info!(channel = %id, %classification, lowered, by = %context.caller_id, "Channel reclassified");
     Ok(())
 }
@@ -704,7 +716,7 @@ mod tests {
     use crate::session::testing::{create, history_of, owned_kernel, rejection, spec, test_kernel};
     use crate::session::{ChannelSpec, SessionError};
     use crate::testing::{TestKernel, World};
-    use caelumora_domain::actor::{ActorId, Rejection};
+    use caelumora_domain::actor::{ActorEvent, ActorId, Rejection};
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Personality;
     use caelumora_domain::chain::Position;
@@ -970,12 +982,14 @@ mod tests {
     }
 
     /// The owner of a channel reclassifies it, nobody else: what was said in it is released with
-    /// it, but for what was released already.
+    /// it, but for what was released already - announced to its participants, as the channel
+    /// records it (issue 650).
     #[tokio::test]
     async fn a_channel_is_reclassified_by_its_owner() {
         let hr = Hr::with_a_message_of_each().await;
-        let released = classified(Confidentiality::Internal, &["hr", "finance"]);
         let as_bob = hr.channel.user_actor(hr.bob).unwrap();
+        let mut watched = as_bob.watch();
+        let released = classified(Confidentiality::Internal, &["hr", "finance"]);
         as_bob.reclassify_message(hr.bobs, released.clone()).await.expect("his own");
         classified_as(&hr.channel, hr.bobs, &released).await;
 
@@ -1007,6 +1021,19 @@ mod tests {
             |id| history.iter().find(|m| m.id == id).map(|m| m.classification.clone()).unwrap();
         assert_eq!(classification_of(hr.bobs), released, "what was released stays released");
         assert_eq!(classification_of(hr.alices), lowered, "the rest is released with the channel");
+        let fitted = time::timeout(Duration::from_secs(5), async {
+            loop {
+                let shown = watched.recv().await.expect("bob follows the channel");
+                if let ActorEvent::ChannelFitted { channel } = shown.event {
+                    break (channel, shown.context.sender_id, shown.context.position.is_some());
+                }
+            }
+        });
+        assert_eq!(
+            fitted.await.expect("announced"),
+            (lowered, ActorId::System, true),
+            "to its users, in the system's name, as it is recorded"
+        );
         hr.stop().await;
     }
 

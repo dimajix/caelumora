@@ -1002,6 +1002,11 @@ export interface ActorEvent {
    */
   HistoryShared?: { participant: ActorId; from: number; by: ActorId; by_name: string };
   /**
+   * The channel is classified `channel` now, and every message said so far fits into it (issue
+   * 650): the channel's own word, in the system's name, in its line. Not shown.
+   */
+  ChannelFitted?: { channel: Classification };
+  /**
    * The thread `thread` was opened at the message `origin.message` of the thread `origin.thread`
    * (issue 557), by the act of the envelope's sender. Of the whole channel, shown in the line.
    */

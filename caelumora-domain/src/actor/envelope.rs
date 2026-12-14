@@ -214,23 +214,20 @@ impl Envelope {
         self.thread().is_none_or(|happened| happened == thread)
     }
 
-    /// What a channel's history records of this envelope (issue 417): a
-    /// message said, a step of it included (issue 258); how a turn ended;
-    /// where a step of its plan began (issue 263); a command carried out,
-    /// with its answer, or not (issue 269) - who asked is the initiator;
-    /// what came of what an agent did of its own accord (issue 284); who
-    /// joined or left, by its sender (issue 408); a change of a message
-    /// (issue 234); what an agent was given, where it stopped reading a part
-    /// given (issue 537), and a compaction of its context;
-    /// the answer to a request to answer again, a chain cut off, a rejection, a refusal
-    /// and a request to respond (issue 417); what an actor's state depends
-    /// on receiving, to be delivered again from the history (issue 223) - a
-    /// command and a request to answer again asked of an agent, approvals,
-    /// questions asked and closed. Every mark in the name of its sender,
-    /// when it was sent. `None` for what the history does not record: what
-    /// streams, a beginning whose end is recorded, where an actor stands, a
-    /// nudge - recorded as the request it becomes -, and the answers to
-    /// questions, which go to the tool alone (issue 165).
+    /// What a channel's history records of this envelope (issue 417): a message said, a step of it
+    /// included (issue 258); how a turn ended; where a step of its plan began (issue 263); a
+    /// command carried out, with its answer, or not (issue 269) - who asked is the initiator; what
+    /// came of what an agent did of its own accord (issue 284); who joined or left, by its sender
+    /// (issue 408); a change of a message (issue 234), and the channel's classification its
+    /// messages are fitted into (issue 650); what an agent was given, where it stopped reading a
+    /// part given (issue 537), and a compaction of its context; the answer to a request to answer
+    /// again, a chain cut off, a rejection, a refusal and a request to respond (issue 417); what an
+    /// actor's state depends on receiving, to be delivered again from the history (issue 223) - a
+    /// command and a request to answer again asked of an agent, approvals, questions asked and
+    /// closed. Every mark in the name of its sender, when it was sent. `None` for what the history
+    /// does not record: what streams, a beginning whose end is recorded, where an actor stands, a
+    /// nudge - recorded as the request it becomes -, and the answers to questions, which go to the
+    /// tool alone (issue 165).
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     pub fn entry(&self) -> Option<HistoryEntry> {
         let actor = self.context.sender_id;
@@ -391,6 +388,9 @@ impl Envelope {
                     by_name: self.context.sender_name.clone(),
                     at,
                 }
+            }
+            ActorEvent::ChannelFitted { channel } => {
+                HistoryEntry::Fitted { channel: channel.clone() }
             }
             ActorEvent::MessageModified(modified) => {
                 HistoryEntry::Modified { message: modified.clone() }
@@ -689,6 +689,9 @@ impl Envelope {
                     "ThreadDelegated(sender_id={}, sender_name={}, thread={}, recipient={})",
                     ctx.sender_id, ctx.sender_name, thread, recipient
                 )
+            }
+            ActorEvent::ChannelFitted { channel } => {
+                format!("ChannelFitted(sender_id={}, channel={:?})", ctx.sender_id, channel)
             }
             ActorEvent::GivenToRead { recipient, message } => {
                 format!(
