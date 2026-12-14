@@ -376,11 +376,11 @@ brings a replacement, it is written by one path before the rest is taken over
 
 **The turn's id** is given when it begins and stored with it, so that a turn resumed after a restart
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
-belong to one turn can be told from the messages alone. It is not covered by the digest, and a
-modification does not take it over: a changed message stays in the turn it was produced in. What
-the turn's calls gave so far (`Turn::tool_results`, issue 616) is read by it: the results of its
-earlier steps from its messages in the transcript, those of the current step from its calls - a
-step a compaction replaced in the middle of the turn is not among them.
+belong to one turn can be told from the messages alone. It is not covered by the transcript's
+digest, and a modification does not take it over: a changed message stays in the turn it was
+produced in. What the turn's calls gave so far (`Turn::tool_results`, issue 616) is read by it: the
+results of its earlier steps from its messages in the transcript, those of the current step from its
+calls - a step a compaction replaced in the middle of the turn is not among them.
 
 Beside its state, a turn reaches its session through its readers (`Situation::session`), from which
 components read other channels as the confidentiality rules allow - at the classification the turn
@@ -548,15 +548,16 @@ For every message an agent produced, it can be told what its model saw when it w
 ### The transcript as a tree
 
 The `Transcript` is what the agent's context is built from: its own messages in full, with tool
-calls and internal steps, and what others said as it received them. The `History` is all that
-was offered to the agent and what it said, with how its turns ended. The history is informational:
-it is the record of what was said and what it was produced from, for people to read, and it is never
-read to build what the model is given - that is built from the transcript alone (issue 387). The
-history is a `caelumora_domain::chain::Chain` of entries, the transcript a tree of the same nodes
-with a head for every thread (`Transcript`, issue 602); each entry has a `Digest` over its content
-and the digest before it, so one digest names everything up to that point by content. What a
-message's digest covers is what the model sees of it, not what only describes it afterwards
-(`digest::message_chain`). A message does not name its predecessor: the same message is in several
+calls and internal steps, and what others said as it received them. The `History` is all that was
+offered to the agent and what it said, with how its turns ended. The history is informational: it is
+the record of what was said and what it was produced from, for people to read, and it is never read
+to build what the model is given - that is built from the transcript alone (issue 387). The history
+is a `caelumora_domain::chain::Chain` of entries, the transcript a tree of the same nodes with a
+head for every thread (`Transcript`, issue 602); each entry has a `Digest` over its content and the
+digest before it, so one digest names everything up to that point by content. What a message's
+digest in the transcript covers is what the model sees of it, not what only describes it afterwards
+(`digest::message_chain`); the history's covers the event it records whole, but for the times in it
+(`digest::history_chain`). A message does not name its predecessor: the same message is in several
 chains with a different one in each, so the predecessor belongs to the chain.
 
 Each chain holds one entry type, an enum of what can happen; what stands is read from the entries.

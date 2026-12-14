@@ -631,10 +631,13 @@ participant (issue 417), and is kept apart from the channel state's document (is
     participant at the time that takes in the channel as it names - its watchers, its hearers -,
     the channel's approvers, and some by name (`Recipients`), by the rule every channel delivers
     by. It is recorded with the head
-    of the envelope it came in too - its context and when it was sent (issue 223) -, which no digest
-    covers: what it is delivered again from (`Recorded::envelope`) to an actor whose inbox fell
-    behind. What an actor depends on receiving is recorded for that alone - a command or a request
-    to answer again asked of an agent, approvals, questions asked and closed -: entries that are
+    of the envelope it came in too - its context and when it was sent (issue 223) -: what it is
+    delivered again from (`Recorded::envelope`) to an actor whose inbox fell behind. Its digest
+    covers what happened, in one scheme for every entry (`digest::history_chain`, issue 650): the
+    event without the times in it, who sent it, their name and who caused it, whose word it is,
+    whom it went to and in which thread - not when, nor in which chain of events. What an actor
+    depends on receiving is recorded for that alone - a command or a request to answer again asked
+    of an agent, approvals, questions asked and closed -: entries that are
     neither items nor changes, in the chain alone, never in a page.
 *   **The items are folded as the chain is written.** Beside the chain the store keeps the items
     as they stand - every message with every change since folded into it by the one rule of folding

@@ -101,4 +101,16 @@ history is the kernel's record and should record what happened, not a translatio
   context, as what it was given -, which changes nobody's view, since it goes to nobody; the
   items kept of new compactions say so, those of old ones keep theirs, and no stored data has to
   be deleted.
+- **2026-12-14** — Step 4 done: a history's entries are digested in one scheme
+  (`caelumora.history-recorded.v4`, `digest::history_chain`) - the event it records, without the
+  times in it (`timeless`: a field named as a time and holding one, replaced by `null`, but in
+  what was written freely - a call's arguments, a message's metadata -, kept whole), the
+  sender, their name and the initiator of its head, whose word it is, whom it went to and - decided
+  with the maintainer, as it decides with them whom it reached - the thread it happened in -,
+  in place of the 37 schemes by kind of entry. A digest is now of the whole event, not of a
+  choice of its fields as a message's was (`message_chain`): what describes a message beside what
+  a model sees - its resolved mentions, what it was produced from - is covered too. A test holds
+  that no time is left in what is digested of any event the history records (`recorded_events`,
+  now in `history::testing`, with every kind of time an event can hold). Stored digests stay as
+  they were made; no stored data has to be deleted.
 

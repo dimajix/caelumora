@@ -4,19 +4,22 @@
 //! A `Digest` is written as 64 lowercase hex digits, in JSON as well, so that
 //! stored state stays readable. What goes into a digest is defined here, in
 //! one place, with a version tag in front of it, so that the scheme can
-//! change without old and new digests ever being mistaken for each other.
+//! change without old and new digests ever being mistaken for each other -
+//! but for a history's, which covers the serde form of the events it records
+//! (`history_chain`), and changes with it.
 
 use crate::actor::ActorId;
 use crate::confidentiality::Classification;
 use crate::content::ContentRef;
 use crate::context::FrameRef;
-use crate::history::{HistoryEntry, Recorded};
+use crate::history::Recorded;
 use crate::ledger::{Change, LedgerKind};
 use crate::message::{Message, MessageId};
 use crate::tool::{ToolCallResult, ToolSet};
 use crate::transcript::TranscriptEntry;
 use crate::turn::GivenUpReason;
 use crate::work::TurnId;
+use chrono::{DateTime, Utc};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
@@ -215,10 +218,10 @@ pub fn message_chain(previous: Option<&Digest>, message: &Message) -> Digest {
 }
 
 /// The digest of a chain of messages ending in the modification of one of them to `modified` (issue
-/// 234) - the same in a history and a transcript - whose predecessor chain has the digest
-/// `previous`. It covers the message and what the modification takes over that a model sees or that
-/// decides where it may go - content, reasoning, what each attachment is and how it is classified,
-/// the classification - not when it was made.
+/// 234) - in a transcript; a history's older entries were digested so too - whose predecessor chain
+/// has the digest `previous`. It covers the message and what the modification takes over that a
+/// model sees or that decides where it may go - content, reasoning, what each attachment is and how
+/// it is classified, the classification - not when it was made.
 pub fn message_modified(previous: Option<&Digest>, modified: &Message) -> Digest {
     let mut e = Encoder::new("caelumora.message-modified.v3");
     e.opt_digest(previous);
@@ -271,11 +274,10 @@ pub fn message_revoked(previous: Option<&Digest>, message: MessageId) -> Digest 
     e.finish()
 }
 
-/// The digest of a chain of messages ending in the reclassification of
-/// `message` as `classification` (issue 133) - the same in a history and a
-/// transcript (issue 239) - whose predecessor chain has the digest
-/// `previous`: in the scheme the history's entry had first, so that every
-/// digest recorded names what it named.
+/// The digest of a chain of messages ending in the reclassification of `message` as
+/// `classification` (issue 133) - in a transcript, as a history's older entries were digested
+/// (issue 239) - whose predecessor chain has the digest `previous`: in the scheme the history's
+/// entry had first, so that every digest recorded names what it named.
 pub fn message_reclassified(
     previous: Option<&Digest>,
     message: MessageId,
@@ -308,15 +310,11 @@ pub fn transcript_chain(previous: Option<&Digest>, entry: &TranscriptEntry) -> D
             message_reclassified(previous, *message, classification)
         }
         TranscriptEntry::TurnFinished { turn_id, .. } => {
-            turn_ended("caelumora.transcript-turn-finished.v1", previous, *turn_id, None, None)
+            turn_ended("caelumora.transcript-turn-finished.v1", previous, *turn_id, None)
         }
-        TranscriptEntry::TurnGivenUp { turn_id, reason, .. } => turn_ended(
-            "caelumora.transcript-turn-given-up.v1",
-            previous,
-            *turn_id,
-            None,
-            Some(reason),
-        ),
+        TranscriptEntry::TurnGivenUp { turn_id, reason, .. } => {
+            turn_ended("caelumora.transcript-turn-given-up.v1", previous, *turn_id, Some(reason))
+        }
         TranscriptEntry::Compacted { .. } => {
             let mut e = Encoder::new("caelumora.transcript-compacted.v1");
             e.opt_digest(previous);
@@ -341,22 +339,17 @@ pub fn transcript_chain(previous: Option<&Digest>, entry: &TranscriptEntry) -> D
     }
 }
 
-/// The digest of a chain ending in the end of the turn `turn` (issue 258),
-/// in `scheme`: the turn, whose it was if the chain records it, and, if it
-/// was given up, the `reason` - not the time.
+/// The digest of a transcript ending in the end of the turn `turn` (issue 258), in `scheme`: the
+/// turn and, if it was given up, the `reason` - not the time.
 fn turn_ended(
     scheme: &str,
     previous: Option<&Digest>,
     turn: TurnId,
-    actor: Option<&ActorId>,
     reason: Option<&GivenUpReason>,
 ) -> Digest {
     let mut e = Encoder::new(scheme);
     e.opt_digest(previous);
     e.bytes(turn.0.as_bytes());
-    if let Some(actor) = actor {
-        e.json(&to_json(actor));
-    }
     if let Some(reason) = reason {
         e.json(&to_json(reason));
     }
@@ -384,284 +377,64 @@ fn taking_part(
 }
 
 /// The digest of a history (issue 06) ending in `recorded`, whose predecessor chain has the digest
-/// `previous`: of what the entry says, who sent it and whom it went to, as recorded (issue 417) -
-/// not the head of the envelope it came in (issue 223), which says when and in which chain of
-/// events, not what. What an entry says is digested by its kind: a message said as
-/// `message_chain`; the channel's classification fitted into (issue 133), a turn's end (issue 258),
-/// deferred or not (issue 591), and the start of a step of its plan (issue 263) in schemes of their
-/// own - the step by what it says, not when -, a command carried out (issue 269), a context
-/// compacted (issue 16), a change of who takes part (issue 408), a thread opened or closed (issue
-/// 557) and a message given withdrawn (issue 537) likewise - by what they say, not when; a message
-/// modified, taken back or reclassified as `message_modified`, `message_revoked` and
-/// `message_reclassified`.
+/// `previous`, in one scheme for every kind of entry (issue 650): of the event it records, as it is
+/// recorded (`HistoryEntry::event`) and without the times in it (`timeless`), of who sent it as the
+/// head of its envelope names them - the sender, their name then, and who caused it - and of whose
+/// word it is and whom it went to, as recorded (issue 417), and the thread it happened in
+/// (`Recorded::thread`), which decides with them whom it reached; not of the rest of the head
+/// (issue 223), which says when it happened and in which chain of events. A history keeps the
+/// digests of its entries as they were made, in the schemes of their time: what goes into this one
+/// is the serde form of the event and of every type in it, so that a field added there changes the
+/// digests made from then on, without a new tag - nothing compares a digest with one made anew.
 pub fn history_chain(previous: Option<&Digest>, recorded: &Recorded) -> Digest {
-    let mut e = Encoder::new("caelumora.history-recorded.v3");
+    let head = &recorded.context;
+    let mut e = Encoder::new("caelumora.history-recorded.v4");
     e.opt_digest(previous);
-    e.opt_digest(Some(&history_entry(None, &recorded.entry)));
+    e.json(&timeless(to_json(&recorded.entry.event())));
+    e.json(&to_json(&head.sender_id));
+    e.str(&head.sender_name);
+    e.json(&to_json(&head.initiator_id));
     e.json(&to_json(&recorded.sender));
     e.json(&to_json(&recorded.recipients));
+    e.json(&to_json(&recorded.thread()));
     e.finish()
 }
 
-/// The digest of `entry` after `previous`, by what it says: the part of a
-/// history's digest (`history_chain`) that the entry itself contributes.
-#[expect(clippy::too_many_lines, reason = "to be simplified; older than the lint (issue 452)")]
-fn history_entry(previous: Option<&Digest>, entry: &HistoryEntry) -> Digest {
-    match entry {
-        HistoryEntry::Said { message } => message_chain(previous, message),
-        HistoryEntry::Given { message } => {
-            let mut e = Encoder::new("caelumora.history-given.v1");
-            e.opt_digest(previous);
-            e.opt_digest(Some(&message_chain(None, message)));
-            e.finish()
-        }
-        HistoryEntry::GivenToRead { recipient, message, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-given-to-read.v1");
-            e.opt_digest(previous);
-            e.opt_digest(Some(&message_chain(None, message)));
-            e.json(&serde_json::json!([recipient, by]));
-            e.finish()
-        }
-        HistoryEntry::Withdrawn { message, .. } => {
-            let mut e = Encoder::new("caelumora.history-withdrawn.v1");
-            e.opt_digest(previous);
-            e.bytes(message.0.as_bytes());
-            e.finish()
-        }
-        HistoryEntry::Modified { message } => message_modified(previous, message),
-        HistoryEntry::Revoked { message, .. } => message_revoked(previous, *message),
-        HistoryEntry::Reclassified { message, classification } => {
-            message_reclassified(previous, *message, classification)
-        }
-        HistoryEntry::Fitted { channel } => {
-            let mut e = Encoder::new("caelumora.history-fitted.v1");
-            e.opt_digest(previous);
-            e.json(&to_json(channel));
-            e.finish()
-        }
-        // A deferred end in a scheme of its own (issue 591), which leaves the others' as they were.
-        HistoryEntry::TurnFinished { turn_id, actor, deferred, .. } => {
-            let scheme = if *deferred {
-                "caelumora.history-turn-deferred.v1"
-            } else {
-                "caelumora.history-turn-finished.v1"
-            };
-            turn_ended(scheme, previous, *turn_id, Some(actor), None)
-        }
-        HistoryEntry::TurnGivenUp { turn_id, actor, reason, .. } => turn_ended(
-            "caelumora.history-turn-given-up.v1",
-            previous,
-            *turn_id,
-            Some(actor),
-            Some(reason),
-        ),
-        HistoryEntry::PlanStepStarted {
-            turn_id,
-            actor,
-            step_index,
-            total_steps,
-            description,
-            ..
-        } => {
-            let mut e = Encoder::new("caelumora.history-plan-step-started.v1");
-            e.opt_digest(previous);
-            e.bytes(turn_id.0.as_bytes());
-            e.json(&to_json(actor));
-            e.json(&serde_json::json!([step_index, total_steps]));
-            e.str(description);
-            e.finish()
-        }
-        HistoryEntry::CommandExecuted {
-            turn_id, actor, issuer, command, args, output, to, ..
-        } => {
-            let mut e = Encoder::new("caelumora.history-command-executed.v2");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([turn_id, actor, issuer, to]));
-            e.str(command);
-            e.str(args);
-            e.str(output);
-            e.finish()
-        }
-        HistoryEntry::CommandFailed { turn_id, actor, command, reason, to, .. } => {
-            let mut e = Encoder::new("caelumora.history-command-failed.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([turn_id, actor, to]));
-            e.str(command);
-            e.str(reason);
-            e.finish()
-        }
-        HistoryEntry::RetryAccepted { target, actor, .. } => {
-            let mut e = Encoder::new("caelumora.history-retry-accepted.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([target, actor]));
-            e.finish()
-        }
-        HistoryEntry::RetryRefused { target, reason, actor, .. } => {
-            let mut e = Encoder::new("caelumora.history-retry-refused.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([target, reason, actor]));
-            e.finish()
-        }
-        HistoryEntry::ChainCutOff { message, max_agent_hops, not_asked, .. } => {
-            let mut e = Encoder::new("caelumora.history-chain-cut-off.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([message, max_agent_hops, not_asked]));
-            e.finish()
-        }
-        HistoryEntry::ResponderUndecided { message, .. } => {
-            let mut e = Encoder::new("caelumora.history-responder-undecided.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([message]));
-            e.finish()
-        }
-        HistoryEntry::NotDrawnIn { message, mentioned, .. } => {
-            let mut e = Encoder::new("caelumora.history-not-drawn-in.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([message, mentioned]));
-            e.finish()
-        }
-        HistoryEntry::EventRejected { rejected, message, reason, .. } => {
-            let mut e = Encoder::new("caelumora.history-event-rejected.v1");
-            e.opt_digest(previous);
-            e.str(rejected);
-            e.json(&serde_json::json!([message, reason]));
-            e.finish()
-        }
-        HistoryEntry::EventRefused { by, to, refused, message, reason, .. } => {
-            let mut e = Encoder::new("caelumora.history-event-refused.v1");
-            e.opt_digest(previous);
-            e.str(refused);
-            e.json(&serde_json::json!([by, to, message, reason]));
-            e.finish()
-        }
-        HistoryEntry::ResponseRequested { by, reason, .. } => {
-            let mut e = Encoder::new("caelumora.history-response-requested.v2");
-            e.opt_digest(previous);
-            e.json(&to_json(by));
-            e.json(&to_json(reason));
-            e.finish()
-        }
-        // What is recorded to be delivered again (issue 223): by what it
-        // says, not when.
-        HistoryEntry::CommandRequested { agent, command, args, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-command-requested.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([agent, by]));
-            e.str(command);
-            e.str(args);
-            e.finish()
-        }
-        HistoryEntry::RetryRequested { target, author, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-retry-requested.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([target, author, by]));
-            e.finish()
-        }
-        HistoryEntry::InquiryPut { inquiry, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-inquiry-put.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([inquiry, by]));
-            e.finish()
-        }
-        HistoryEntry::InquiryAnswered { id, approved, decision, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-inquiry-answered.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([id, approved, decision, by]));
-            e.finish()
-        }
-        HistoryEntry::InquiryDecided { verdict, status, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-inquiry-decided.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([verdict, status, by]));
-            e.finish()
-        }
-        HistoryEntry::InquiryWithdrawn { id, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-inquiry-withdrawn.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([id, by]));
-            e.finish()
-        }
-        HistoryEntry::InquiryClosed { id, shown_to, by, .. } => {
-            let mut e = Encoder::new("caelumora.history-inquiry-closed.v1");
-            e.opt_digest(previous);
-            e.json(&serde_json::json!([id, shown_to, by]));
-            e.finish()
-        }
-        HistoryEntry::ActivityFinished { turn_id, actor, activity, output, .. } => {
-            let mut e = Encoder::new("caelumora.history-activity-finished.v1");
-            e.opt_digest(previous);
-            e.bytes(turn_id.0.as_bytes());
-            e.json(&to_json(actor));
-            e.str(activity);
-            e.str(output);
-            e.finish()
-        }
-        HistoryEntry::Compacted { turn_id, actor, from, to, .. } => {
-            let mut e = Encoder::new("caelumora.history-compacted.v1");
-            e.opt_digest(previous);
-            e.bytes(turn_id.0.as_bytes());
-            e.json(&to_json(actor));
-            e.opt_digest(Some(from));
-            e.opt_digest(Some(to));
-            e.finish()
-        }
-        HistoryEntry::ParticipantJoined { participant, name, by, by_name, .. } => taking_part(
-            "caelumora.history-participant-joined.v1",
-            previous,
-            participant,
-            name,
-            by,
-            by_name,
-        ),
-        HistoryEntry::ParticipantLeft { participant, name, by, by_name, until, .. } => {
-            let mut e = Encoder::new("caelumora.history-participant-left.v2");
-            e.opt_digest(previous);
-            e.json(&to_json(participant));
-            e.str(name);
-            e.json(&to_json(by));
-            e.str(by_name);
-            e.json(&serde_json::json!(until));
-            e.finish()
-        }
-        HistoryEntry::HistoryShared { participant, from, by, by_name, .. } => {
-            let mut e = Encoder::new("caelumora.history-shared.v1");
-            e.opt_digest(previous);
-            e.json(&to_json(participant));
-            e.json(&serde_json::json!(from));
-            e.json(&to_json(by));
-            e.str(by_name);
-            e.finish()
-        }
-        HistoryEntry::ThreadOpened { thread, origin, by, by_name, .. } => {
-            let mut e = Encoder::new("caelumora.history-thread-opened.v1");
-            e.opt_digest(previous);
-            e.json(&to_json(thread));
-            e.json(&to_json(origin));
-            e.json(&to_json(by));
-            e.str(by_name);
-            e.finish()
-        }
-        HistoryEntry::ThreadClosed { thread, by, by_name, .. } => {
-            let mut e = Encoder::new("caelumora.history-thread-closed.v1");
-            e.opt_digest(previous);
-            e.json(&to_json(thread));
-            e.json(&to_json(by));
-            e.str(by_name);
-            e.finish()
-        }
-        HistoryEntry::ThreadDelegated {
-            thread, recipient, recipient_name, by, by_name, ..
-        } => {
-            let mut e = Encoder::new("caelumora.history-thread-delegated.v1");
-            e.opt_digest(previous);
-            e.json(&to_json(thread));
-            e.json(&to_json(recipient));
-            e.str(recipient_name);
-            e.json(&to_json(by));
-            e.str(by_name);
-            e.finish()
+/// The fields of the events a history records that say when something happened - when a message
+/// was said, changed or taken back, when a part given stopped being read, when a person answered
+/// an approval, when a tool ran: what a digest of a history leaves out (`timeless`). A time a
+/// recorded event gains is named here, or the digest covers it (`no_time_is_left_in_a_digest`).
+const TIMES: [&str; 6] = ["timestamp", "modified", "revoked", "at", "started_at", "finished_at"];
+
+/// The fields of the events a history records that hold what their author wrote freely - a
+/// call's arguments, a message's metadata -, kept whole by `timeless`, whatever field names they
+/// use.
+const FREE: [&str; 2] = ["arguments", "metadata"];
+
+/// `value` with every time in it replaced by `null` - a field named in `TIMES` whose value is a
+/// time -, kept where it is, so that whether there was one stays covered: what happened, not
+/// when. What was written freely (`FREE`) is left as it is, times in it too.
+fn timeless(mut value: Value) -> Value {
+    fn strip(value: &mut Value) {
+        let is_time = |field: &Value| {
+            field.as_str().is_some_and(|text| text.parse::<DateTime<Utc>>().is_ok())
+        };
+        match value {
+            Value::Object(map) => {
+                for (key, field) in map.iter_mut() {
+                    if TIMES.contains(&key.as_str()) && is_time(field) {
+                        *field = Value::Null;
+                    } else if !FREE.contains(&key.as_str()) {
+                        strip(field);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
         }
     }
+    strip(&mut value);
+    value
 }
 
 /// The digest of a ledger's chain (issue 92) ending in `change`, made at
@@ -883,19 +656,90 @@ mod tests {
         assert_ne!(message_chain(None, &given), message_chain(None, &other));
     }
 
-    /// Issue 591: whether a turn's answer is deferred is part of the digest of its end.
+    /// Issue 650: an entry of a history is digested by what it records - a turn's end deferred
+    /// or not among it (issue 591) -, who sent it and whom it went to, not by when it happened nor
+    /// by the rest of the head of its envelope.
     #[test]
-    fn a_deferred_end_of_a_turn_has_a_digest_of_its_own() {
-        use crate::history::HistoryEntry;
-        use chrono::Utc;
-
-        let ended = |deferred| HistoryEntry::TurnFinished {
+    fn an_entry_of_a_history_is_digested_by_what_happened_not_when() {
+        use crate::actor::{ActorEvent, Envelope, EventContext, EventId};
+        use crate::channel::ThreadId;
+        use crate::history::Audience;
+        let digest = |event, context: &EventContext| {
+            let envelope = Envelope::new(context.clone(), event);
+            let recorded = Recorded::of(&envelope, ActorId::System, Audience::Everybody);
+            history_chain(None, &recorded.expect("recorded"))
+        };
+        let context = EventContext { sender_name: "bob".to_string(), ..EventContext::default() };
+        let said = |message: &Message| ActorEvent::CompleteMessageGenerated(message.clone());
+        let hello = message("hello");
+        let later = Message { timestamp: hello.timestamp + Duration::seconds(5), ..hello.clone() };
+        let other_envelope = EventContext { event_id: EventId::new(), ..context.clone() };
+        assert_eq!(
+            digest(said(&hello), &context),
+            digest(said(&later), &other_envelope),
+            "not when, nor in which envelope"
+        );
+        let louder = Message { content: Some("hello!".to_string()), ..hello.clone() };
+        assert_ne!(digest(said(&hello), &context), digest(said(&louder), &context), "what");
+        let renamed = EventContext { sender_name: "robert".to_string(), ..context.clone() };
+        assert_ne!(digest(said(&hello), &context), digest(said(&hello), &renamed), "by whom");
+        let elsewhere = EventContext { thread_id: ThreadId::new(), ..context.clone() };
+        assert_ne!(digest(said(&hello), &context), digest(said(&hello), &elsewhere), "where");
+        let ended = |deferred| ActorEvent::TurnFinished {
             turn_id: TurnId::default(),
-            actor: ActorId::default(),
-            at: Utc::now(),
+            messages: Vec::new(),
             deferred,
         };
-        assert_ne!(history_entry(None, &ended(true)), history_entry(None, &ended(false)));
+        assert_ne!(digest(ended(true), &context), digest(ended(false), &context), "deferred");
+    }
+
+    /// Issue 650: what a digest of a history leaves out are the times in it alone - a field of a
+    /// name of `TIMES` holding something else is kept, and so is what was written freely, a time
+    /// in a tool's arguments too.
+    #[test]
+    fn only_a_time_is_left_out() {
+        let value = json!({
+            "at": "2026-12-14T10:00:00Z",
+            "revoked": "never",
+            "arguments": {"at": "2026-12-15T10:00:00Z"},
+            "n": 1
+        });
+        let left = json!({
+            "at": null,
+            "revoked": "never",
+            "arguments": {"at": "2026-12-15T10:00:00Z"},
+            "n": 1
+        });
+        assert_eq!(timeless(value), left);
+    }
+
+    /// Issue 650: no time is left in what a digest of a history covers of any event the history
+    /// records, with every kind of time an event can hold (`recorded_events`) - but in what was
+    /// written freely: a time a recorded event gains is named in `TIMES`.
+    #[test]
+    fn no_time_is_left_in_a_digest() {
+        use crate::agent::AgentId;
+        use crate::history::testing::recorded_events;
+        use crate::user::UserId;
+        fn times(value: &Value, found: &mut Vec<String>) {
+            match value {
+                Value::String(text) if text.parse::<DateTime<Utc>>().is_ok() => {
+                    found.push(text.clone())
+                }
+                Value::Object(map) => map
+                    .iter()
+                    .filter(|(key, _)| !FREE.contains(&key.as_str()))
+                    .for_each(|(_, field)| times(field, found)),
+                Value::Array(items) => items.iter().for_each(|item| times(item, found)),
+                _ => {}
+            }
+        }
+        let (agent, user) = (ActorId::Agent(AgentId::new()), ActorId::User(UserId::new()));
+        for (_, event) in recorded_events(agent, user) {
+            let mut found = Vec::new();
+            times(&timeless(to_json(&event)), &mut found);
+            assert!(found.is_empty(), "{}: {found:?}", event.kind());
+        }
     }
 
     #[test]
