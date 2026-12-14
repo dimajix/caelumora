@@ -278,17 +278,15 @@ impl PolicyModerator {
             return Routing::default();
         }
 
-        // A message of one without turns of its own - a user's - starts a chain; whoever responds
-        // to one with turns is one hop further from it. Beyond the limit nobody is asked, and the
-        // policy is not consulted either, so a rotation is left as it is.
-        let agent_hops = if sender_has_turns { event.context.agent_hops + 1 } else { 0 };
-        if agent_hops > self.max_agent_hops {
+        // Beyond the limit of the chain nobody is asked, and the policy is not consulted either, so
+        // a rotation is left as it is.
+        let Some(agent_hops) = self.agent_hops(event, sender_has_turns) else {
             debug!(
-                agent_hops,
+                max_agent_hops = self.max_agent_hops,
                 "Asking nobody to respond: the chain between agents has reached its limit"
             );
             return self.cut_off(event, messages, mentioned.unwrap_or_default(), watchers);
-        }
+        };
 
         // Mentioned agents respond instead of those the policy would choose -
         // nobody, if the message is addressed to people alone; the policy is
@@ -312,6 +310,16 @@ impl PolicyModerator {
             }
         };
         Routing { ask, reason, agent_hops, ..Routing::default() }
+    }
+
+    /// How many hops between those with turns whoever is asked to respond to `event` is from the
+    /// start of its chain (`EventContext::agent_hops`, issue 45), its sender having turns of its
+    /// own if `sender_has_turns`; `None` beyond `max_agent_hops`, where nobody is to be asked. What
+    /// one without turns of its own - a user - sends starts a chain; whoever responds to one with
+    /// turns is one hop further from it.
+    fn agent_hops(&self, event: &Envelope, sender_has_turns: bool) -> Option<u32> {
+        let agent_hops = if sender_has_turns { event.context.agent_hops + 1 } else { 0 };
+        (agent_hops <= self.max_agent_hops).then_some(agent_hops)
     }
 
     /// Whom to ask to respond to the response `messages` when the policy could not choose among
