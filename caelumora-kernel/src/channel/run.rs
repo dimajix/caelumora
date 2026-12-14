@@ -517,8 +517,7 @@ impl ChannelLoop {
     async fn process_envelope(&self, event: Envelope, running: &RunningActors) {
         match event.event {
             // One per streamed chunk: far finer than per message.
-            ActorEvent::PartialMessageGenerated(_)
-            | ActorEvent::IntermediatePartialGenerated(_) => {
+            ActorEvent::PartialMessageGenerated(_) => {
                 trace!("Received {}", event.describe())
             }
             _ => debug!("Received {}", event.describe()),
@@ -546,9 +545,7 @@ impl ChannelLoop {
         // message of a turn draws in no speaker: the turn runs where its agent takes part, or is
         // what remains of a turn cancelled as it was let go from the thread, which would draw it
         // back. Whom it mentions by name it draws in, not everyone a group handle addresses.
-        if let ActorEvent::CompleteMessageGenerated(said)
-        | ActorEvent::IntermediateMessageGenerated(said) = &event.event
-        {
+        if let ActorEvent::CompleteMessageGenerated(said) = &event.event {
             if said.is_heard() {
                 let speaker = said.turn_id.is_none().then_some(event.context.sender_id);
                 let drawn = speaker.into_iter().chain(said.mentions.iter().copied()).collect();

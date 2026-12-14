@@ -258,8 +258,8 @@ tools, not a step of a plan, with words or without - carries what the turn put a
 is only *shown* (`TurnUnderWay::show`), sent at once through the actor's output, and never stored.
 Only the actor speaks in the agent's name, no component working in the turn.
 
-While a plan runs, the messages of its steps are *internal*: kept like every message and published
-as intermediate, but heard by no other participant and not the answer. The answer after the last
+While a plan runs, the messages of its steps are *internal* (`Message::internal`): kept and said
+like every message, but heard by no other participant and not the answer. The answer after the last
 step is. The instructions for the steps are prompt parts, not messages (see [Instructions within a
 turn](#instructions-within-a-turn)).
 

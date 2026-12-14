@@ -1961,7 +1961,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         record(history, ActorEvent::CompleteMessageGenerated(by_speaker(701, turn, false)))
     });
     turns.with_history(|history| {
-        record(history, ActorEvent::IntermediateMessageGenerated(by_speaker(702, turn, true)))
+        record(history, ActorEvent::CompleteMessageGenerated(by_speaker(702, turn, true)))
     });
     for n in 0..300 {
         turns.push(&context, Message { sender_id: user, ..make_message(id(800 + n)) });

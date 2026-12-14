@@ -14,7 +14,6 @@
 //! without the agent's state lent to it, but for the branch of the transcript an activity works on,
 //! lent to its operation alone (`Turn::branch`, issue 645).
 
-use super::event_for;
 use super::snapshot::TurnSnapshot;
 use crate::situation::Situation;
 use anyhow::Result;
@@ -23,7 +22,7 @@ use caelumora_api::error::AttachmentResult;
 use caelumora_api::reader::ViewResult;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_api::transport::EventSender;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentId, Branch};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::{ContentId, ContentRef};
@@ -229,7 +228,9 @@ impl<'a> Turn<'a> {
     /// # Errors
     /// If it cannot be sent.
     pub(crate) async fn show(&self, partial: Message, output: &dyn EventSender) -> Result<()> {
-        Answering::continuing(&self.turn().work).send(event_for(partial, true), output).await
+        Answering::continuing(&self.turn().work)
+            .send(ActorEvent::PartialMessageGenerated(partial), output)
+            .await
     }
 }
 

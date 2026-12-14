@@ -241,7 +241,8 @@ impl DelegateActor {
                 info!("Delegate of thread {}: its recipient left", self.thread);
             }
             _ if envelope.context.sender_id != recipient => {}
-            ActorEvent::CompleteMessageGenerated(message) => {
+            // A step of a plan (`Message::internal`) is no part of its answer.
+            ActorEvent::CompleteMessageGenerated(message) if !message.internal => {
                 if let Some(turn) = message.turn_id {
                     carrying.said.insert(turn, message);
                 }
@@ -545,14 +546,15 @@ mod tests {
     }
 
     /// Issue 619: of the turn answering a brief only its answer is given back - not the remarks
-    /// before its tool calls -, classified as it is, cut after `MAX_ANSWER` characters with a
-    /// notice; a turn whose last message is no answer ended without one, classified as the brief.
-    /// What the channel publishes of a remark whose calls only its sender sees - the remark without
-    /// them - is taken for the answer where nothing follows it.
+    /// before its tool calls, nor a step of its plan (`Message::internal`, issue 650) -, classified
+    /// as it is, cut after `MAX_ANSWER` characters with a notice; a turn whose last message is no
+    /// answer ended without one, classified as the brief. What the channel publishes of a remark
+    /// whose calls only its sender sees - the remark without them - is taken for the answer where
+    /// nothing follows it.
     #[tokio::test]
     async fn a_delegate_gives_back_the_turns_answer_alone_and_bounded() {
         let mut delegate = running(|giver| {
-            let briefs = ["look it up", "and this", "and that", "and more"];
+            let briefs = ["look it up", "and this", "and that", "and more", "and last"];
             briefs.into_iter().map(|text| brief(giver, text, BriefStage::Waiting)).collect()
         });
         let remark = Message {
@@ -588,6 +590,11 @@ mod tests {
         let published = Message { tool_calls: Vec::new(), ..remark };
         let back = delegate.gives_back(vec![published], 400).await;
         assert_eq!(back.content.as_deref(), Some("First I look."), "taken for the answer");
+
+        let step = Message { internal: true, ..said(MessageRole::Assistant, "Next I plan.") };
+        let back =
+            delegate.gives_back(vec![said(MessageRole::Assistant, "Done."), step], 500).await;
+        assert_eq!(back.content.as_deref(), Some("Done."), "a step of a plan is no part of it");
         delegate.run.abort();
     }
 

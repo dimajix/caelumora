@@ -1682,9 +1682,9 @@ whole channel - a user's frontend -, and the *hearers*, given their threads - an
     (issue 587) -, each hearer takes it in itself;
 *   a change of a message, and who joined or left, go to every watcher and hearer, who left to them
     as well (issue 602), and who joined or left to the approvers too (issue 603);
-*   how an answer comes about - its start, partial and intermediate messages, plan steps - where an
-    agent stands, how a turn ended and what an agent does of its own accord go to the watchers, not
-    to the hearers;
+*   how an answer comes about - its start, partial messages, the steps of a plan (internal messages)
+    and where they begin and end -, where an agent stands, how a turn ended and what an agent does
+    of its own accord go to the watchers, not to the hearers;
 *   approvals, questions and requests go to whom they concern: a request of an agent's operation to
     the agent it names, which answers it as a call; an approval through the approvers - their
     request to every watcher, or to the one person it names (issue 603); questions to the persons

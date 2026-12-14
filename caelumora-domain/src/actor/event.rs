@@ -77,7 +77,14 @@ pub enum ActorEvent {
     /// waits for an approval. Sent in the agent's own context, not a
     /// turn's: the state is the agent's, not part of an answer.
     StateChanged(ActorState),
+    /// A piece of a message as it is written, streamed (issue 626): the next pieces of the same
+    /// message are taken into it on their way (`Envelope::absorb`). Neither recorded nor heard.
     PartialMessageGenerated(Message),
+    /// A message said, whole: what the channel keeps and its hearers hear. An internal one
+    /// (`Message::internal`) is a step of a plan - produced while deliberating or carrying out an
+    /// approved plan, carrying tool calls or proposing a plan -, never the final answer: kept in
+    /// the transcript and the history like every message (issues 258, 260), but heard by no other
+    /// participant and no part of the answer.
     CompleteMessageGenerated(Message),
     /// The turn `turn_id` ended and was taken over, with its answer, `messages` - those that are
     /// not internal (issue 258). The channel records the turn's end from it, and the moderator
@@ -98,14 +105,6 @@ pub enum ActorEvent {
         deferred: bool,
     },
     WakeupRequested,
-    /// Streaming text produced by the agent while it is not yet ready to give
-    /// its final answer - still deliberating (researching, proposing a plan)
-    /// or executing an already-approved plan. Never the final response.
-    IntermediatePartialGenerated(Message),
-    /// A completed message that still carries tool calls (or proposes a
-    /// plan), produced while deliberating or executing an approved plan -
-    /// not the final answer.
-    IntermediateMessageGenerated(Message),
     /// A plan step of the turn `turn_id` has just begun execution. Emitted
     /// directly by `AgentActor` whenever it pushes that step's instruction,
     /// so observers (e.g. the web UI) can show which step of the plan is in
@@ -527,21 +526,15 @@ impl fmt::Display for RetryTarget {
 }
 
 impl ActorEvent {
-    /// The event with every message it says made by `apart` - a message streaming, complete,
-    /// intermediate, or among the answer of a turn that finished -: what some readers are given of
-    /// it apart from everybody, and what everybody is (`published`). `None` for any other event,
-    /// a modified message among them, and for one of a single message `apart` leaves nothing of.
+    /// The event with every message it says made by `apart` - a message streaming, complete, or
+    /// among the answer of a turn that finished -: what some readers are given of it apart from
+    /// everybody, and what everybody is (`published`). `None` for any other event, a modified
+    /// message among them, and for one of a single message `apart` leaves nothing of.
     fn said_apart(&self, apart: impl Fn(&Message) -> Option<Message>) -> Option<ActorEvent> {
         let one = |message: &Message, wrap: fn(Message) -> ActorEvent| apart(message).map(wrap);
         match self {
             ActorEvent::PartialMessageGenerated(m) => one(m, ActorEvent::PartialMessageGenerated),
             ActorEvent::CompleteMessageGenerated(m) => one(m, ActorEvent::CompleteMessageGenerated),
-            ActorEvent::IntermediatePartialGenerated(m) => {
-                one(m, ActorEvent::IntermediatePartialGenerated)
-            }
-            ActorEvent::IntermediateMessageGenerated(m) => {
-                one(m, ActorEvent::IntermediateMessageGenerated)
-            }
             ActorEvent::TurnFinished { turn_id, messages, deferred } => {
                 Some(ActorEvent::TurnFinished {
                     turn_id: *turn_id,
@@ -578,8 +571,6 @@ impl ActorEvent {
         match self {
             said @ (ActorEvent::PartialMessageGenerated(_)
             | ActorEvent::CompleteMessageGenerated(_)
-            | ActorEvent::IntermediatePartialGenerated(_)
-            | ActorEvent::IntermediateMessageGenerated(_)
             | ActorEvent::TurnFinished { .. }) => said.said_apart(Message::published),
             ActorEvent::MessageModified(m) => m.published().map(ActorEvent::MessageModified),
             ActorEvent::GivenToRead { recipient, message } => {
@@ -603,7 +594,6 @@ impl ActorEvent {
             | ActorEvent::InquiryWithdrawn { .. }
             | ActorEvent::InquiryClosed { .. } => true,
             ActorEvent::PartialMessageGenerated(_)
-            | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::StateChanged(_)
             | ActorEvent::ResponseStarted { .. }
             | ActorEvent::ActivityStarted { .. }
@@ -613,7 +603,6 @@ impl ActorEvent {
             | ActorEvent::ResponseRequested { .. }
             | ActorEvent::CompleteMessageGenerated(_)
             | ActorEvent::TurnFinished { .. }
-            | ActorEvent::IntermediateMessageGenerated(_)
             | ActorEvent::PlanStepStarted { .. }
             | ActorEvent::TurnGivenUp { .. }
             | ActorEvent::CommandRequested { .. }
@@ -654,7 +643,6 @@ impl ActorEvent {
     pub fn is_transient(&self) -> bool {
         match self {
             ActorEvent::PartialMessageGenerated(_)
-            | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::StateChanged(_)
             | ActorEvent::ResponseStarted { .. }
             | ActorEvent::ActivityStarted { .. }
@@ -669,7 +657,6 @@ impl ActorEvent {
             | ActorEvent::ResponseRequested { .. }
             | ActorEvent::CompleteMessageGenerated(_)
             | ActorEvent::TurnFinished { .. }
-            | ActorEvent::IntermediateMessageGenerated(_)
             | ActorEvent::PlanStepStarted { .. }
             | ActorEvent::TurnGivenUp { .. }
             | ActorEvent::CommandRequested { .. }
@@ -707,8 +694,6 @@ impl ActorEvent {
         match self {
             ActorEvent::PartialMessageGenerated(m)
             | ActorEvent::CompleteMessageGenerated(m)
-            | ActorEvent::IntermediatePartialGenerated(m)
-            | ActorEvent::IntermediateMessageGenerated(m)
             | ActorEvent::MessageModified(m) => Some(m.id),
             ActorEvent::MessageRevoked { message, .. }
             | ActorEvent::MessageReclassified { message, .. } => Some(*message),
@@ -726,8 +711,6 @@ impl ActorEvent {
         match self {
             ActorEvent::PartialMessageGenerated(m)
             | ActorEvent::CompleteMessageGenerated(m)
-            | ActorEvent::IntermediatePartialGenerated(m)
-            | ActorEvent::IntermediateMessageGenerated(m)
             | ActorEvent::MessageModified(m) => vec![m],
             ActorEvent::TurnFinished { messages, .. } => messages.iter().collect(),
             _ => Vec::new(),
@@ -789,8 +772,6 @@ impl ActorEvent {
             | ActorEvent::PartialMessageGenerated(_)
             | ActorEvent::CompleteMessageGenerated(_)
             | ActorEvent::WakeupRequested
-            | ActorEvent::IntermediatePartialGenerated(_)
-            | ActorEvent::IntermediateMessageGenerated(_)
             | ActorEvent::MessageModified(_)
             | ActorEvent::MessageRevoked { .. }
             | ActorEvent::MessageReclassified { .. }
@@ -828,8 +809,6 @@ impl ActorEvent {
             ActorEvent::CompleteMessageGenerated(_) => "CompleteMessageGenerated",
             ActorEvent::TurnFinished { .. } => "TurnFinished",
             ActorEvent::WakeupRequested => "WakeupRequested",
-            ActorEvent::IntermediatePartialGenerated(_) => "IntermediatePartialGenerated",
-            ActorEvent::IntermediateMessageGenerated(_) => "IntermediateMessageGenerated",
             ActorEvent::PlanStepStarted { .. } => "PlanStepStarted",
             ActorEvent::PlanStepFinished { .. } => "PlanStepFinished",
             ActorEvent::TurnGivenUp { .. } => "TurnGivenUp",

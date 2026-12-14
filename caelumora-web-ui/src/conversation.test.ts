@@ -68,7 +68,7 @@ describe('withEvent', () => {
       envelope({ResponseStarted: {turn_id: 'turn-a'}}),
       envelope({ResponseStarted: {turn_id: 'turn-b'}}, OTHER_AGENT),
       envelope({PartialMessageGenerated: {role: 'Assistant', content: 'one'}}),
-      envelope({IntermediatePartialGenerated: {role: 'Assistant', content: 'two'}}, OTHER_AGENT),
+      envelope({PartialMessageGenerated: {role: 'Assistant', content: 'two', internal: true}}, OTHER_AGENT),
     );
     expect(both.answers).toMatchObject([
       {turnId: 'turn-a', content: 'one', internal: false},

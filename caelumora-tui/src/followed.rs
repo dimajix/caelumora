@@ -633,22 +633,21 @@ impl Followed {
             ActorEvent::StateChanged(_) | ActorEvent::TurnFinished { .. } => Vec::new(),
             // What streams of the message being written, shown as the answer under way until the
             // message is complete.
-            ActorEvent::PartialMessageGenerated(partial)
-            | ActorEvent::IntermediatePartialGenerated(partial) => {
+            ActorEvent::PartialMessageGenerated(partial) => {
                 if let Some(answer) = self.answer_of(sender_id) {
                     answer.stream(partial);
                 }
                 Vec::new()
             }
-            ActorEvent::CompleteMessageGenerated(message) => {
-                self.take_in_complete(envelope, message)
-            }
             // A step of a plan under way, with the calls it made and their results.
-            ActorEvent::IntermediateMessageGenerated(message) => {
+            ActorEvent::CompleteMessageGenerated(message) if message.internal => {
                 if let Some(answer) = self.answer_of(sender_id) {
                     answer.complete();
                 }
                 self.shown_message(message, Saying::Step)
+            }
+            ActorEvent::CompleteMessageGenerated(message) => {
+                self.take_in_complete(envelope, message)
             }
             ActorEvent::TurnGivenUp { turn_id, reason } => {
                 self.given_up =
@@ -2102,7 +2101,7 @@ mod tests {
             result(&failing, ToolResultStatus::Failed),
         ];
         let ended = Message { content: None, tool_results: results, ..message(agent, "") };
-        let step = ActorEvent::IntermediateMessageGenerated(ended);
+        let step = ActorEvent::CompleteMessageGenerated(Message { internal: true, ..ended });
         assert_eq!(
             lines(&followed.take_in(&from(&channel, agent, step)).await),
             [

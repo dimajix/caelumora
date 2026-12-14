@@ -183,8 +183,7 @@ impl ChannelLoop {
         }
         // The message said or changed, with what it carried before: what claims attachments.
         let said = match &event.event {
-            ActorEvent::CompleteMessageGenerated(message)
-            | ActorEvent::IntermediateMessageGenerated(message) => Some((message, Vec::new())),
+            ActorEvent::CompleteMessageGenerated(message) => Some((message, Vec::new())),
             ActorEvent::MessageModified(modified) => Some((modified, kept)),
             _ => None,
         };
@@ -233,8 +232,7 @@ impl ChannelLoop {
         match &event.event {
             // One outside it runs and takes no part there; one leaving still says what it says
             // until its task has ended (issue 262).
-            ActorEvent::CompleteMessageGenerated(_)
-            | ActorEvent::IntermediateMessageGenerated(_) => {
+            ActorEvent::CompleteMessageGenerated(_) => {
                 let outside =
                     self.actors.get(sender).is_some_and(|actor| !actor.takes_part_in(thread));
                 (there.circle() == Circle::Open || !outside)
@@ -436,8 +434,7 @@ impl ChannelLoop {
         let directory = self.mentions();
         let thread = event.context.thread_id;
         match &mut event.event {
-            ActorEvent::CompleteMessageGenerated(m)
-            | ActorEvent::IntermediateMessageGenerated(m) => {
+            ActorEvent::CompleteMessageGenerated(m) => {
                 m.resolve_mentions(&directory, &self.taking_part_in(thread));
             }
             ActorEvent::MessageModified(m) => {

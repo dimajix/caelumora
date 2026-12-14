@@ -1761,8 +1761,8 @@ async fn a_step_whose_message_is_dropped_ends_and_the_plan_goes_on() {
             }
             match envelope.event {
                 ActorEvent::TurnFinished { .. } => break,
-                ActorEvent::IntermediateMessageGenerated(m) => {
-                    seen.push(format!("intermediate:{}", m.content.unwrap_or_default()))
+                ActorEvent::CompleteMessageGenerated(m) if m.internal => {
+                    seen.push(format!("step:{}", m.content.unwrap_or_default()))
                 }
                 ActorEvent::PlanStepStarted { step_index, .. } => {
                     seen.push(format!("started:{step_index}"))
@@ -1778,7 +1778,7 @@ async fn a_step_whose_message_is_dropped_ends_and_the_plan_goes_on() {
     .expect("the turn ends");
     assert_eq!(
         seen,
-        ["started:0", "finished:0", "started:1", "intermediate:second done", "finished:1"],
+        ["started:0", "finished:0", "started:1", "step:second done", "finished:1"],
         "the first step ended with nothing said, the second went on"
     );
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
@@ -2184,7 +2184,7 @@ async fn a_plan_whose_steps_need_more_calls_than_a_turn_runs_to_its_end() {
 
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-async fn a_plan_runs_its_steps_as_intermediate_messages_and_ends_with_the_final_answer() {
+async fn a_plan_runs_its_steps_as_internal_messages_and_ends_with_the_final_answer() {
     use caelumora_domain::tool::ToolCall;
 
     let said = |content: &str| Message {
@@ -2225,8 +2225,8 @@ async fn a_plan_runs_its_steps_as_intermediate_messages_and_ends_with_the_final_
             }
             match envelope.event {
                 ActorEvent::TurnFinished { messages, .. } => break messages,
-                ActorEvent::IntermediateMessageGenerated(m) => {
-                    seen.push(format!("intermediate:{}", m.content.unwrap_or_default()))
+                ActorEvent::CompleteMessageGenerated(m) if m.internal => {
+                    seen.push(format!("step:{}", m.content.unwrap_or_default()))
                 }
                 // Not the plan's call nor the tool's result: they say nothing.
                 ActorEvent::CompleteMessageGenerated(m) => {
@@ -2248,10 +2248,10 @@ async fn a_plan_runs_its_steps_as_intermediate_messages_and_ends_with_the_final_
         seen,
         [
             "started:0",
-            "intermediate:first done",
+            "step:first done",
             "finished:0",
             "started:1",
-            "intermediate:second done",
+            "step:second done",
             "finished:1",
             "complete:all done",
         ]
@@ -2362,8 +2362,7 @@ async fn every_message_of_a_turn_carries_the_turn_its_start_announced() {
             match envelope.event {
                 ActorEvent::ResponseStarted { turn_id } => started = Some(turn_id),
                 ActorEvent::TurnFinished { messages, .. } => break messages,
-                ActorEvent::CompleteMessageGenerated(m)
-                | ActorEvent::IntermediateMessageGenerated(m) => shown.push(m.turn_id),
+                ActorEvent::CompleteMessageGenerated(m) => shown.push(m.turn_id),
                 _ => {}
             }
         }

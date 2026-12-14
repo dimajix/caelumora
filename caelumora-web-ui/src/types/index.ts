@@ -958,8 +958,6 @@ export interface ActorEvent {
    * any turn - a user's - has no end.
    */
   TurnFinished?: { turn_id: string; messages: Message[] };
-  IntermediatePartialGenerated?: Message;
-  IntermediateMessageGenerated?: Message;
   PlanStepStarted?: PlanStepEvent;
   PlanStepFinished?: PlanStepEvent;
   /** An agent's turn was aborted by an error; the agent is idle again. */

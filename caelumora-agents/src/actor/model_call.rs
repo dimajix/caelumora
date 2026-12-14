@@ -62,9 +62,9 @@ impl ModelCall {
     /// executing an in-progress plan (`Turn::internal`: not yet at the final answer) -
     /// ordinary tool calls, pre-plan research, and the `create_plan` call itself are all shown like
     /// any other message, same as a personality with no planning capability at all. Anything
-    /// internal instead gets `IntermediatePartialGenerated`/`IntermediateMessageGenerated` instead
-    /// of the `Partial`/`Complete` variants: kept in the transcript and the history like every
-    /// message (issues 258, 260), but heard by no other participant and not part of the answer.
+    /// internal is marked so (`Message::internal`): kept in the transcript and the history like
+    /// every message (issues 258, 260), but heard by no other participant and not part of the
+    /// answer.
     pub(super) async fn run(
         &self,
         request: ModelRequest,

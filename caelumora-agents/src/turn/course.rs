@@ -28,8 +28,8 @@ impl TurnUnderWay<'_> {
     }
 
     /// Whether what the model produces now is internal (`Course::internal`): a step of a plan
-    /// under way, not the final answer after the last one - kept in the transcript, not in the
-    /// history, and published as intermediate.
+    /// under way, not the final answer after the last one - kept in the transcript and the history,
+    /// and said marked so (`Message::internal`).
     pub(crate) fn internal(&self) -> bool {
         self.course().internal()
     }

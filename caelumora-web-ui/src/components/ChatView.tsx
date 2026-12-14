@@ -625,8 +625,8 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
         .catch(error => reportError('Failed to load the channel', error));
       // Where an agent stands and answers, the threads open (issues 243, 595).
       setChannel(prev => prev && withChannelEvent(prev, envelope, me));
-      if (actorEvent.CompleteMessageGenerated || actorEvent.IntermediateMessageGenerated) {
-        const said = (actorEvent.CompleteMessageGenerated ?? actorEvent.IntermediateMessageGenerated)!;
+      if (actorEvent.CompleteMessageGenerated) {
+        const said = actorEvent.CompleteMessageGenerated;
         // A tool call that ended may have changed the files.
         if (said.tool_results?.length) setWorkspaceVersion(v => v + 1);
         if (said.attachments?.length) setAttachmentsVersion(v => v + 1);

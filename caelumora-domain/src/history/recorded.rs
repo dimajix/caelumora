@@ -718,7 +718,7 @@ mod tests {
         };
         let by_agent = [
             ActorEvent::CompleteMessageGenerated(heard.clone()),
-            ActorEvent::IntermediateMessageGenerated(step),
+            ActorEvent::CompleteMessageGenerated(step),
             ActorEvent::MessageGiven { message: heard.clone() },
             ActorEvent::ContextCompacted { turn_id, from: transcript, to: transcript },
             ActorEvent::TurnFinished { turn_id, messages: Vec::new(), deferred: false },

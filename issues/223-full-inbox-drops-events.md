@@ -363,3 +363,9 @@ channel (`ChannelLoop::open_inbox`) and shared by its two halves under one lock,
   before the newcomer's inbox opens; what is delivered is stamped once, in `deliveries`; founders
   of a channel built with its joins recorded read those joins from the history, as a founder
   joining live hears them. **Every stored state is to be deleted.**
+- **2026-12-14** — The decision that `Envelope::entry` and `HistoryEntry::event` round-trip is
+  reopened by [650](650-the-history-records-a-copy-of-the-event.md), with the maintainer: the
+  history records the envelope itself (`Recorded { envelope, sender, recipients }`), and
+  `HistoryEntry` with its two mappings goes; what the mapping decided stays - what streams and the
+  answers to questions are not recorded, a turn's end is recorded without its answer, which
+  `HistoryStore::answer` gives back.

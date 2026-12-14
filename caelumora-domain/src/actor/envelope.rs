@@ -142,10 +142,9 @@ impl Envelope {
     }
 
     /// Takes `next` in if it is the next piece of the same partial message (issue 626), and
-    /// returns whether it did: of the same kind - both a `PartialMessageGenerated` or both an
-    /// `IntermediatePartialGenerated` -, in the same context but for its id, and of the same
-    /// message (`Message::append`). It keeps its id and the time it was sent: a partial is neither
-    /// recorded nor referred to.
+    /// returns whether it did: both a `PartialMessageGenerated`, in the same context but for its
+    /// id, and of the same message (`Message::append`: a step of a plan only into a step). It keeps
+    /// its id and the time it was sent: a partial is neither recorded nor referred to.
     pub fn absorb(&mut self, next: &Envelope) -> bool {
         let context = EventContext { event_id: self.context.event_id, ..next.context.clone() };
         context == self.context
@@ -153,10 +152,6 @@ impl Envelope {
                 (
                     ActorEvent::PartialMessageGenerated(message),
                     ActorEvent::PartialMessageGenerated(piece),
-                )
-                | (
-                    ActorEvent::IntermediatePartialGenerated(message),
-                    ActorEvent::IntermediatePartialGenerated(piece),
                 ) => message.append(piece),
                 _ => false,
             }
@@ -241,8 +236,7 @@ impl Envelope {
         let actor = self.context.sender_id;
         let at = self.timestamp;
         Some(match &self.event {
-            ActorEvent::CompleteMessageGenerated(message)
-            | ActorEvent::IntermediateMessageGenerated(message) => {
+            ActorEvent::CompleteMessageGenerated(message) => {
                 HistoryEntry::Said { message: message.clone() }
             }
             ActorEvent::MessageGiven { message } => {
@@ -458,7 +452,6 @@ impl Envelope {
             | ActorEvent::ResponseStarted { .. }
             | ActorEvent::StateChanged(_)
             | ActorEvent::PartialMessageGenerated(_)
-            | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::WakeupRequested
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::NudgeRequested { .. }
@@ -551,7 +544,6 @@ impl Envelope {
             ActorEvent::ResponseStarted { .. }
             | ActorEvent::StateChanged(_)
             | ActorEvent::PartialMessageGenerated(_)
-            | ActorEvent::IntermediatePartialGenerated(_)
             | ActorEvent::PlanStepFinished { .. }
             | ActorEvent::ActivityStarted { .. } => Recipients::participants(false),
             ActorEvent::InquiryAnswered { answer, .. } if sender.as_user_id().is_some() => {
@@ -594,18 +586,6 @@ impl Envelope {
                 format!(
                     "ResponseRequested(sender_id={}, sender_name={}, reason={:?})",
                     ctx.sender_id, ctx.sender_name, reason
-                )
-            }
-            ActorEvent::IntermediatePartialGenerated(m) => {
-                format!(
-                    "IntermediatePartial(sender_id={}, sender_name={}, role={:?}, mid={})",
-                    ctx.sender_id, ctx.sender_name, m.role, m.id
-                )
-            }
-            ActorEvent::IntermediateMessageGenerated(m) => {
-                format!(
-                    "IntermediateMessage(sender_id={}, sender_name={}, role={:?}, mid={})",
-                    ctx.sender_id, ctx.sender_name, m.role, m.id
                 )
             }
             ActorEvent::PlanStepStarted { step_index, total_steps, .. } => {
@@ -970,10 +950,7 @@ mod tests {
         };
         let partial = |text| sent(ActorEvent::PartialMessageGenerated(piece(text)));
         let content = |envelope: &Envelope| match &envelope.event {
-            ActorEvent::PartialMessageGenerated(message)
-            | ActorEvent::IntermediatePartialGenerated(message) => {
-                (message.id, message.content.clone())
-            }
+            ActorEvent::PartialMessageGenerated(message) => (message.id, message.content.clone()),
             other => panic!("a partial, got {}", other.kind()),
         };
 
@@ -984,8 +961,9 @@ mod tests {
         assert_eq!(content(&first), (id, Some("Hello".to_string())), "its own message goes on");
         assert_eq!((first.context.event_id, first.timestamp), own, "its own id and time");
 
-        let mut step = sent(ActorEvent::IntermediatePartialGenerated(piece("one")));
-        let next_step = sent(ActorEvent::IntermediatePartialGenerated(piece(", two")));
+        let step_piece = |text| Message { internal: true, ..piece(text) };
+        let mut step = sent(ActorEvent::PartialMessageGenerated(step_piece("one")));
+        let next_step = sent(ActorEvent::PartialMessageGenerated(step_piece(", two")));
         assert!(step.absorb(&next_step), "a step of a plan streams in as the answer does");
         assert_eq!(content(&step).1.as_deref(), Some("one, two"));
 
@@ -1043,7 +1021,7 @@ mod tests {
         assert!(shown(&in_other, mentioning), "addressing the viewer");
         let step =
             Message { internal: true, addressees: vec![viewer], ..make_message(MessageId::new()) };
-        let step = ActorEvent::IntermediateMessageGenerated(step);
+        let step = ActorEvent::CompleteMessageGenerated(step);
         assert!(!shown(&in_other, step), "a step of a plan is not heard");
         let origin = ThreadOrigin { thread: ThreadId::line(channel), message: MessageId::new() };
         let opened = ActorEvent::ThreadOpened { thread: other, origin };
@@ -1179,10 +1157,7 @@ mod tests {
                     mentions,
                     ..make_message(MessageId::new())
                 };
-                let event = match internal {
-                    true => ActorEvent::IntermediateMessageGenerated(message),
-                    false => ActorEvent::CompleteMessageGenerated(message),
-                };
+                let event = ActorEvent::CompleteMessageGenerated(message);
                 let context = EventContext {
                     thread_id,
                     ..EventContext::new(session, channel, sender, "bob")
@@ -1372,8 +1347,8 @@ mod tests {
             ActorEvent::ResponseStarted { turn_id },
             ActorEvent::StateChanged(ActorState::Planning),
             ActorEvent::PartialMessageGenerated(message.clone()),
-            ActorEvent::IntermediatePartialGenerated(message.clone()),
-            ActorEvent::IntermediateMessageGenerated(message.clone()),
+            ActorEvent::PartialMessageGenerated(Message { internal: true, ..message.clone() }),
+            ActorEvent::CompleteMessageGenerated(Message { internal: true, ..message.clone() }),
             ActorEvent::PlanStepStarted {
                 turn_id,
                 step_index: step(0).0,
@@ -1674,7 +1649,7 @@ mod tests {
                 false,
             ),
             (ActorEvent::PartialMessageGenerated(message.clone()), true),
-            (ActorEvent::IntermediatePartialGenerated(message), true),
+            (ActorEvent::PartialMessageGenerated(Message { internal: true, ..message }), true),
             (ActorEvent::StateChanged(ActorState::Idle), true),
             (ActorEvent::ResponseStarted { turn_id }, true),
             (ActorEvent::ActivityStarted { turn_id, activity: "compacting".to_string() }, true),

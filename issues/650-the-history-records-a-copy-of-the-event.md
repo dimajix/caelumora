@@ -1,6 +1,6 @@
 # 650 — The history records a copy of each event, mapped there and back, instead of the event
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Sessions and channels
@@ -54,3 +54,27 @@ history is the kernel's record and should record what happened, not a translatio
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T5.1,
   T5.5).
+- **2026-12-14** — Work begun on `issue-650-history-records-a-copy`. Of the smaller points, the
+  approvals were made one already: [648](648-approvals-and-questions-are-implemented-twice.md)
+  records an approval decided as one `InquiryDecided` with its `ApprovalStatus`. Decided with the
+  maintainer, in six steps, each reviewed and committed on its own: 1, the `Intermediate*`
+  variants into `PartialMessageGenerated` and `CompleteMessageGenerated`, whether a message is
+  internal its own flag alone (`Message::internal`) - first, since a message said is then found
+  under one variant of the event, as a store's filter paths need; 2, a fitting an event of the
+  channel (`ActorEvent::ChannelFitted`), recorded and delivered by the one rule, of which the
+  agents take no note; 3, the classifiers on the event, or on the envelope where they need its
+  head - whom an inquiry goes to by the kind of its sender, whose turn ended -, `HistoryEntry`
+  asking them, a test holding both to agree for every event recorded; 4, one digest scheme for new
+  entries: the event recorded without the times in it, the sender, their name and the initiator
+  of its head, and whom it went to - stored digests stay; 5, the readers given the envelope as
+  seen (`HistoryPageItem`), and REST mapping the event and its head into the items it gives as
+  today; 6, `Recorded` holding the envelope (`Recorded { envelope, sender, recipients }`), and
+  `HistoryEntry`, `Envelope::entry` and `HistoryEntry::event` gone. Reopens the decision of
+  [223](223-full-inbox-drops-events.md) that the two round-trip. Where the two enums answer a
+  classifier differently today, the difference is put before the maintainer.
+- **2026-12-14** — Step 1 done: `IntermediatePartialGenerated` and `IntermediateMessageGenerated`
+  are gone, a step of a plan is a `PartialMessageGenerated` or `CompleteMessageGenerated` marked
+  internal (`Message::internal`). Without a change of behaviour: agents are never given an
+  internal message, the thread's delegate passes over one as no part of the answer, and the TUI
+  and the web UI show it as a step, as before. Nothing stored holds a message event; no stored
+  data breaks.

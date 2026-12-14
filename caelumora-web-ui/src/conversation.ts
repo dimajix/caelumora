@@ -214,10 +214,10 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
     const turnId = event.ResponseStarted.turn_id;
     return under(prev => withAnswer(ended(prev), answerer, answererName, a => ({...a, turnId})));
   }
-  if (event.PartialMessageGenerated || event.IntermediatePartialGenerated) {
-    // A step of a plan streams in as the answer does (issue 258).
-    const partial = (event.PartialMessageGenerated ?? event.IntermediatePartialGenerated)!;
-    const internal = !!event.IntermediatePartialGenerated;
+  if (event.PartialMessageGenerated) {
+    // A step of a plan (`internal`) streams in as the answer does (issue 258).
+    const partial = event.PartialMessageGenerated;
+    const internal = !!partial.internal;
     return under(prev => withAnswer(prev, answerer, answererName, a => ({
       ...a,
       turnId: a.turnId ?? partial.turn_id ?? null,
@@ -227,11 +227,11 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
       content: a.content + (partial.content ?? ''),
     })));
   }
-  if (event.CompleteMessageGenerated || event.IntermediateMessageGenerated) {
+  if (event.CompleteMessageGenerated) {
     // A step of a plan is shown as any message, folded with the other steps of its turn (issue
     // 258). A message can arrive twice: in the snapshot and as an event. Kept as it came, as the
     // snapshot's are; a call and its result are shown together as the chat is drawn.
-    const said = {...(event.CompleteMessageGenerated ?? event.IntermediateMessageGenerated)!, thread: envelope.context.thread_id};
+    const said = {...event.CompleteMessageGenerated, thread: envelope.context.thread_id};
     const turnId = said.turn_id ?? null;
     const going = answers.some(a => a.sender === answerer);
     return as(

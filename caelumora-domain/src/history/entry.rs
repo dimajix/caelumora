@@ -692,19 +692,13 @@ impl HistoryEntry {
         }
     }
 
-    /// The event the entry records, as it is delivered again from the
-    /// history (issue 223): the inverse of `Envelope::entry`, whose
-    /// envelope gives the rest - who sent it, when, who caused it. A message
-    /// said is an intermediate one if it is internal, a step of a plan, as
-    /// an agent sends it, and a complete one otherwise; a turn's end comes
-    /// without its answer, which the history holds as the messages said
-    /// before it (`HistoryStore::answer`). `None` for a fitting of the
-    /// channel's, which is no event.
+    /// The event the entry records, as it is delivered again from the history (issue 223): the
+    /// inverse of `Envelope::entry`, whose envelope gives the rest - who sent it, when, who caused
+    /// it. A turn's end comes without its answer, which the history holds as the messages said
+    /// before it (`HistoryStore::answer`). `None` for a fitting of the channel's, which is no
+    /// event.
     pub fn event(&self) -> Option<ActorEvent> {
         Some(match self.clone() {
-            Self::Said { message } if message.internal => {
-                ActorEvent::IntermediateMessageGenerated(message)
-            }
             Self::Said { message } => ActorEvent::CompleteMessageGenerated(message),
             Self::Given { message } => ActorEvent::MessageGiven { message },
             Self::GivenToRead { recipient, message, .. } => {
