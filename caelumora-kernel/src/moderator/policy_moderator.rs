@@ -37,7 +37,7 @@ use caelumora_domain::history::Takes;
 use caelumora_domain::message::Message;
 use caelumora_security::SecurityContext;
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::slice;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tracing::{debug, warn};
@@ -225,9 +225,9 @@ impl PolicyModerator {
             );
             return Routing::default();
         };
-        let ask =
-            self.actors().takes_part(participant).then_some(participant).into_iter().collect();
-        Routing { ask, reason, agent_hops, ..Routing::default() }
+        let taking_part = self.actors().takes_part(participant);
+        let ask = taking_part.then_some((participant, reason)).into_iter().collect();
+        Routing { ask, agent_hops, ..Routing::default() }
     }
 
     /// Applies the change of a message `event` tells, if it is one, to the
@@ -325,7 +325,8 @@ impl PolicyModerator {
                 }
             }
         };
-        Routing { ask, reason, agent_hops, ..Routing::default() }
+        let ask = ask.into_iter().map(|id| (id, reason)).collect();
+        Routing { ask, agent_hops, ..Routing::default() }
     }
 
     /// How many hops between those with turns whoever is asked to respond to `event` is from the
@@ -350,15 +351,17 @@ impl PolicyModerator {
         agent_hops: u32,
     ) -> Routing {
         warn!(candidates = candidates.len(), on_undecided = ?self.on_undecided, "The responder policy could not choose who responds: {undecided}");
-        let ask = match self.on_undecided {
-            OnUndecided::All => candidates,
-            OnUndecided::None => Vec::new(),
+        let ask: BTreeMap<_, _> = match self.on_undecided {
+            OnUndecided::All => {
+                candidates.into_iter().map(|id| (id, RequestReason::Undecided)).collect()
+            }
+            OnUndecided::None => BTreeMap::new(),
         };
         let notices = match (ask.is_empty(), messages.last()) {
             (true, Some(last)) => vec![(watchers, Notice::ResponderUndecided { message: last.id })],
             _ => Vec::new(),
         };
-        Routing { ask, reason: RequestReason::Undecided, agent_hops, notices, ..Routing::default() }
+        Routing { ask, agent_hops, notices, ..Routing::default() }
     }
 
     /// What tells whoever said `messages` - the answer of a turn, or a message of no turn - of
@@ -678,6 +681,14 @@ mod tests {
         )
     }
 
+    /// Whom a routing asks: each of `ids`, for `reason`.
+    fn asked_for(
+        reason: RequestReason,
+        ids: impl IntoIterator<Item = ActorId>,
+    ) -> BTreeMap<ActorId, RequestReason> {
+        ids.into_iter().map(|id| (id, reason)).collect()
+    }
+
     /// Whether `routing` delivers its event as every channel does, asks
     /// nobody and tells nothing of its own.
     fn as_every_channel(routing: &Routing) -> bool {
@@ -918,8 +929,8 @@ mod tests {
             .await
             .ask;
         assert_eq!(
-            asked.into_iter().collect::<HashSet<_>>(),
-            HashSet::from([agents[0], agents[2]]),
+            asked,
+            asked_for(RequestReason::Chosen, [agents[0], agents[2]]),
             "every awake agent"
         );
 
@@ -944,7 +955,7 @@ mod tests {
         assert_eq!(first.len(), 1, "one agent at a time");
         assert_ne!(first, second, "round robin by default");
         assert!(
-            !first.contains(&agents[1]) && !second.contains(&agents[1]),
+            !first.contains_key(&agents[1]) && !second.contains_key(&agents[1]),
             "not the sleeping one"
         );
     }
@@ -961,14 +972,8 @@ mod tests {
 
             assert_eq!(
                 routing.ask,
-                vec![agents[1], agents[2]],
-                "{:?} must ask the mentioned agents, the sleeping one included",
-                moderator
-            );
-            assert_eq!(
-                routing.reason,
-                RequestReason::Mentioned,
-                "{:?} must say they were mentioned",
+                asked_for(RequestReason::Mentioned, [agents[1], agents[2]]),
+                "{:?} must ask the mentioned agents, the sleeping one included, as mentioned",
                 moderator
             );
             assert!(
@@ -1004,13 +1009,12 @@ mod tests {
 
             assert!(!routing.ask.is_empty(), "{:?} must apply its own policy", moderator);
             assert!(
-                !routing.ask.contains(&agents[1]),
+                !routing.ask.contains_key(&agents[1]),
                 "{:?} must not ask the sleeping agent without a mention",
                 moderator
             );
-            assert_eq!(
-                routing.reason,
-                RequestReason::Chosen,
+            assert!(
+                routing.ask.values().all(|reason| *reason == RequestReason::Chosen),
                 "{:?} must say its policy chose them",
                 moderator
             );
@@ -1050,11 +1054,10 @@ mod tests {
                 .await;
             assert_eq!(
                 to_both.ask,
-                vec![agents[2]],
+                asked_for(RequestReason::Mentioned, [agents[2]]),
                 "{:?} must ask the agent mentioned beside her",
                 moderator
             );
-            assert_eq!(to_both.reason, RequestReason::Mentioned);
             let to_himself = moderator
                 .route(&admitted(
                     &message_from(user, "@user, note to self", vec![user]),
@@ -1082,11 +1085,11 @@ mod tests {
                 ))
                 .await;
             assert!(
-                !to_her.ask.is_empty() && !to_her.ask.contains(&agents[1]),
+                !to_her.ask.is_empty() && !to_her.ask.contains_key(&agents[1]),
                 "{:?} must apply its policy, with only agents replacing it",
                 moderator
             );
-            assert_eq!(to_her.reason, RequestReason::Chosen);
+            assert!(to_her.ask.values().all(|reason| *reason == RequestReason::Chosen));
         }
     }
 
@@ -1148,7 +1151,7 @@ mod tests {
 
             assert_eq!(
                 routing.ask,
-                vec![agents[1]],
+                asked_for(RequestReason::Mentioned, [agents[1]]),
                 "{:?} must ask the agent an agent mentioned",
                 moderator
             );
@@ -1174,14 +1177,8 @@ mod tests {
 
             assert_eq!(
                 routing.ask,
-                vec![agents[1], agents[2]],
-                "{:?} must ask every other agent, the sleeping one included",
-                moderator
-            );
-            assert_eq!(
-                routing.reason,
-                RequestReason::Mentioned,
-                "{:?} must say they were mentioned, as everyone",
+                asked_for(RequestReason::Mentioned, [agents[1], agents[2]]),
+                "{:?} must ask every other agent, the sleeping one included, as mentioned",
                 moderator
             );
         }
@@ -1268,8 +1265,11 @@ mod tests {
         let routing = moderator
             .route(&admitted(&nudge(agents[0], 1), &SecurityContext::default(), HAS_TURNS))
             .await;
-        assert_eq!(routing.ask, vec![agents[1]], "an agent's nudge asks whom it names");
-        assert_eq!(routing.reason, RequestReason::Nudged);
+        assert_eq!(
+            routing.ask,
+            asked_for(RequestReason::Nudged, [agents[1]]),
+            "an agent's nudge asks whom it names"
+        );
         assert_eq!(routing.agent_hops, 2, "one hop further");
 
         let routing = moderator
@@ -1284,7 +1284,7 @@ mod tests {
             .await;
         assert_eq!(
             (routing.ask, routing.agent_hops),
-            (vec![agents[1]], 0),
+            (asked_for(RequestReason::Nudged, [agents[1]]), 0),
             "a user's nudge starts a new chain"
         );
     }
@@ -1400,7 +1400,11 @@ mod tests {
         let of_no_turns = hops_from(agents[0], 2, vec![agents[2]]);
         let routing = moderator.route(&admitted(&of_no_turns, &context, NO_TURNS)).await;
         assert!(routing.notices.is_empty(), "an agent's id without turns starts a chain anew");
-        assert_eq!(routing.ask, vec![agents[2]], "and whom it mentions is asked");
+        assert_eq!(
+            routing.ask,
+            asked_for(RequestReason::Mentioned, [agents[2]]),
+            "and whom it mentions is asked"
+        );
 
         let of_turns = hops_from(user, 2, vec![agents[2]]);
         let routing = moderator.route(&admitted(&of_turns, &context, HAS_TURNS)).await;
@@ -1491,14 +1495,9 @@ mod tests {
             ))
             .await;
         assert_eq!(
-            routing.ask.into_iter().collect::<HashSet<_>>(),
-            HashSet::from([agents[0], agents[2]]),
-            "every candidate, as configured"
-        );
-        assert_eq!(
-            routing.reason,
-            RequestReason::Undecided,
-            "not chosen: none of them may stay silent"
+            routing.ask,
+            asked_for(RequestReason::Undecided, [agents[0], agents[2]]),
+            "every candidate, as configured, not chosen: none of them may stay silent"
         );
         assert!(routing.notices.is_empty(), "somebody is asked: nothing to tell");
     }
@@ -1589,7 +1588,7 @@ mod tests {
                 ))
                 .await
                 .ask,
-            vec![agents[1]],
+            asked_for(RequestReason::Mentioned, [agents[1]]),
             "beneath the bound, as ever"
         );
         let deep = moderator
@@ -1703,8 +1702,8 @@ mod tests {
             .await
             .ask;
         assert_eq!(
-            asked.into_iter().collect::<HashSet<_>>(),
-            HashSet::from([agents[0], agents[2]]),
+            asked,
+            asked_for(RequestReason::Chosen, [agents[0], agents[2]]),
             "every awake agent answers a user"
         );
 
@@ -1716,7 +1715,11 @@ mod tests {
             ))
             .await
             .ask;
-        assert_eq!(asked, vec![agents[1]], "a user's mention asks only the mentioned agent");
+        assert_eq!(
+            asked,
+            asked_for(RequestReason::Mentioned, [agents[1]]),
+            "a user's mention asks only the mentioned agent"
+        );
 
         let asked = moderator
             .route(&admitted(
@@ -1782,10 +1785,14 @@ mod tests {
             .await
             .ask;
 
-        assert_eq!(first, vec![awake[0]]);
-        assert_eq!(mentioned, vec![agents[1]]);
-        assert_eq!(second, vec![awake[1]], "the mention must not have taken a turn");
-        assert_eq!(third, vec![awake[0]]);
+        assert_eq!(first, asked_for(RequestReason::Chosen, [awake[0]]));
+        assert_eq!(mentioned, asked_for(RequestReason::Mentioned, [agents[1]]));
+        assert_eq!(
+            second,
+            asked_for(RequestReason::Chosen, [awake[1]]),
+            "the mention must not have taken a turn"
+        );
+        assert_eq!(third, asked_for(RequestReason::Chosen, [awake[0]]));
     }
 
     /// What does not ask anyone to respond is delivered as every channel
@@ -1896,14 +1903,8 @@ mod tests {
                     .await;
                 assert_eq!(
                     routing.ask,
-                    vec![nudged],
-                    "{:?} must ask whom the nudge names, and no policy",
-                    moderator
-                );
-                assert_eq!(
-                    routing.reason,
-                    RequestReason::Nudged,
-                    "{:?} must say they were nudged",
+                    asked_for(RequestReason::Nudged, [nudged]),
+                    "{:?} must ask whom the nudge names, and no policy, as nudged",
                     moderator
                 );
                 assert!(
@@ -1944,7 +1945,7 @@ mod tests {
                     .ask;
                 assert_eq!(
                     asked,
-                    vec![agents[2]],
+                    asked_for(RequestReason::Mentioned, [agents[2]]),
                     "{:?}: {sender:?} said it outside of a turn",
                     moderator
                 );
@@ -1977,7 +1978,12 @@ mod tests {
                 ))
                 .await
                 .ask;
-            assert_eq!(asked, vec![agents[2]], "{:?}: at its end", moderator);
+            assert_eq!(
+                asked,
+                asked_for(RequestReason::Mentioned, [agents[2]]),
+                "{:?}: at its end",
+                moderator
+            );
         }
     }
 

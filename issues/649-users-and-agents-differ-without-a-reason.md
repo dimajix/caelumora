@@ -88,3 +88,12 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
   answer again by the same rule, checked once for both. `NudgesItself` stays checked twice: the
   user's actor answers it at once as the command's error, the door refuses it of any sender. The
   security suite holds an agent's nudge, its actor forged (`ChannelLoop::forge_agent`).
+- **2026-12-14** — Step 4 cut in four, decided with the maintainer: 4a, the moderator's `Routing`
+  says the reason for each it asks (`ask: BTreeMap<ActorId, RequestReason>`), and the channel
+  records one request to respond for each reason, to all asked for it - so that 4b can ask users
+  beside agents for other reasons; 4b, the kernel asks a mentioned user, also beyond the bound of
+  span depth, and `ResponseRequested` names the message it asks about; 4c, what the server tells
+  the frontends; 4d, the web UI. A user mentioned in a thread of a closed circle they are not in
+  is not asked, as an agent is not, and loses the mark of the mention in what concerns them there.
+  Step 4a done, without behaviour change but one: a `ResponderPolicy` that chooses an agent twice
+  asks it once - none of the built-in policies does.

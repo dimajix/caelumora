@@ -38,7 +38,7 @@ use caelumora_store::testing::record_users;
 use caelumora_store::EntityStores;
 use caelumora_store::Persistence;
 use std::any::Any;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Weak};
 
 /// A channel of `users`, who are recorded in the store its actors are
@@ -143,19 +143,25 @@ async fn every_user_has_their_own_actor_and_a_stranger_has_none() {
     );
 }
 
-/// Answers every event with the same decision: tell `to` what was said,
-/// and ask it to respond.
+/// Answers every event with the same decision: tell those it asks what was said, and ask each to
+/// respond, for its reason.
 #[derive(Debug)]
-pub(super) struct AskBack(pub(super) ActorId);
+pub(super) struct AskBack(pub(super) BTreeMap<ActorId, RequestReason>);
+
+impl AskBack {
+    /// Asks `asked` alone, as mentioned.
+    pub(super) fn mentioned(asked: ActorId) -> Self {
+        Self(BTreeMap::from([(asked, RequestReason::Mentioned)]))
+    }
+}
 
 #[async_trait::async_trait]
 impl Moderator for AskBack {
     async fn route(&self, admitted: &Admitted) -> Routing {
         let event = admitted.envelope();
         Routing {
-            audience: Audience::Only(vec![self.0]),
-            ask: vec![self.0],
-            reason: RequestReason::Mentioned,
+            audience: Audience::Only(self.0.keys().copied().collect()),
+            ask: self.0.clone(),
             agent_hops: event.context.agent_hops,
             ..Routing::default()
         }

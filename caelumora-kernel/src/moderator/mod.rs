@@ -24,6 +24,7 @@ use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, Envelope, R
 use caelumora_domain::history::Audience;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_security::SecurityContext;
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -54,12 +55,10 @@ pub(crate) struct Routing {
     /// back to its sender, unless the channel announces it in their name.
     /// What its entry in the history records (issue 417).
     pub audience: Audience,
-    /// Whom to ask to respond to what the event said, each by a
-    /// `ResponseRequested` in the event's context, after it.
-    pub ask: Vec<ActorId>,
-    /// Why those of `ask` are asked (issue 439), which their requests
-    /// carry: all of them for the same reason.
-    pub reason: RequestReason,
+    /// Whom to ask to respond to what the event said, each for the reason their request carries
+    /// (issue 439): by a `ResponseRequested` in the event's context, after it, one for each reason
+    /// to all asked for it. Each is asked once, for one reason.
+    pub ask: BTreeMap<ActorId, RequestReason>,
     /// How many hops since the last message of a user the requests of
     /// `ask` carry (`EventContext::agent_hops`, issue 45): the moderator
     /// decides the chain, so it counts them.

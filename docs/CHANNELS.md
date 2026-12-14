@@ -1770,15 +1770,17 @@ system's name), recorded to them, after a user's message and an agent's alike: t
 because nobody could be chosen, and a mention asks someone. Why the policy could not choose is
 logged, and told to nobody.
 
-A `Routing` also says why it asks (`RequestReason`, issue 439): `mentioned` - by the agent's handle
-or `@all` -, `nudged` by someone (see [Nudging someone](#nudging-someone)), `given` something to
-read (see [Delegating into a thread](#delegating-into-a-thread)), `chosen` by the policy, or
-`undecided`, asked under `on_undecided: all` because the policy could not choose (issue 441). The
-request to respond carries it, and the history records it with the request. An agent whose
-personality has the component `request_reason` is told, when only chosen, that it may stay silent
-(see [AGENT-TURN.md](AGENT-TURN.md#why-the-agent-was-asked)): what a policy chooses is a guess
-whether the agent has anything to add. Asked as undecided, it is told nothing, so that what was said
-is answered as `all` intends.
+A `Routing` also says why it asks each it asks, once and for one reason (`RequestReason`, issue
+439): `mentioned` - by the agent's handle or `@all` -, `nudged` by someone (see
+[Nudging someone](#nudging-someone)), `given` something to read (see
+[Delegating into a thread](#delegating-into-a-thread)), `chosen` by the policy, or `undecided`,
+asked under `on_undecided: all` because the policy could not choose (issue 441). The channel asks by
+one request to respond for each reason, to all asked for it; the request carries its reason, and
+the history records it with the request. An agent whose personality has the component
+`request_reason` is told, when only chosen, that it may stay silent (see
+[AGENT-TURN.md](AGENT-TURN.md#why-the-agent-was-asked)): what a policy chooses is a guess whether
+the agent has anything to add. Asked as undecided, it is told nothing, so that what was said is
+answered as `all` intends.
 
 ### Choosing by what was said
 

@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
 use caelumora_domain::actor::{
-    ActorEvent, ActorId, Apart, Envelope, Rejection, RetryTarget, SentBy,
+    ActorEvent, ActorId, Apart, Envelope, Rejection, RequestReason, RetryTarget, SentBy,
 };
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::chain::Position;
@@ -26,7 +26,7 @@ use caelumora_domain::user::UserId;
 use caelumora_security::{
     AccessQuestions, ActionType, Enforcement, SecurityContext, Verb, APPROVE, READ_CONTEXT,
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::{self, Arc, Weak};
 use tokio::sync::mpsc;
@@ -915,20 +915,18 @@ impl ChannelLoop {
         running.deliver(decision.into_iter().filter(to_others));
     }
 
-    /// What the channel delivers of `event`, recorded at `position`, as
-    /// `routing` decided (issue 418), each envelope built here, stamped
-    /// with the position of its entry (issue 417) and as everything is that
-    /// the channel delivers (`stamp`, issue 223): the event as it entered,
-    /// to whom it goes among the actors (`Envelope::recipients`) or whom
-    /// the moderator named; each notice of the moderator's to whom it names,
-    /// in the system's name; a request to respond to each it asks, in the
-    /// event's context, with the hops it counted - unless its thread is
-    /// `quiet` after a cancel: what was said still reaches everyone, so that
-    /// every transcript keeps up with the history, but nobody is asked to
-    /// answer it. Each notice and request is recorded, in the system's name,
-    /// to whom it goes, before it is stamped and delivered: the history keeps
-    /// it as it entered, to be stamped again as it is read from there. Whom
-    /// none of it goes back to is `route_event_impl`'s to see to.
+    /// What the channel delivers of `event`, recorded at `position`, as `routing` decided (issue
+    /// 418), each envelope built here, stamped with the position of its entry (issue 417) and as
+    /// everything is that the channel delivers (`stamp`, issue 223): the event as it entered, to
+    /// whom it goes among the actors (`Envelope::recipients`) or whom the moderator named; each
+    /// notice of the moderator's to whom it names, in the system's name; and the requests to
+    /// respond, in the event's context, with the hops it counted: one for each reason, to all asked
+    /// for it, in the order of `RequestReason`, the weakest first - unless its thread is `quiet`
+    /// after a cancel: what was said still reaches everyone, so that every transcript keeps up with
+    /// the history, but nobody is asked to answer it. Each notice and request is recorded, in the
+    /// system's name, to whom it goes, before it is stamped and delivered: the history keeps it as
+    /// it entered, to be stamped again as it is read from there. Whom none of it goes back to is
+    /// `route_event_impl`'s to see to.
     async fn deliveries(
         &self,
         event: &Envelope,
@@ -937,7 +935,7 @@ impl ChannelLoop {
         quiet: bool,
         readers: Option<(&Envelope, &HashSet<ActorId>)>,
     ) -> Vec<(ActorId, Envelope)> {
-        let Routing { audience, ask, reason, agent_hops, notices } = routing;
+        let Routing { audience, ask, agent_hops, notices } = routing;
         let deliver_to = match audience {
             Audience::Everybody => {
                 // Of what happens in a thread, one that takes in its threads is delivered what
@@ -981,16 +979,22 @@ impl ChannelLoop {
             if !ask.is_empty() {
                 debug!("Not asking for a response: the thread is quiet after a cancel");
             }
-        } else if !ask.is_empty() {
-            let mut request = event.forward(ActorEvent::ResponseRequested { reason });
-            request.context.agent_hops = agent_hops;
-            request.context.position =
-                match Recorded::of(&request, ActorId::System, Audience::Only(ask.clone())) {
-                    Some(recorded) => self.record(recorded).await,
-                    None => None,
-                };
-            self.stamp(&mut request);
-            deliveries.extend(ask.into_iter().map(|id| (id, request.clone())));
+        } else {
+            let mut asked_for: BTreeMap<RequestReason, Vec<ActorId>> = BTreeMap::new();
+            for (id, reason) in ask {
+                asked_for.entry(reason).or_default().push(id);
+            }
+            for (reason, asked) in asked_for {
+                let mut request = event.forward(ActorEvent::ResponseRequested { reason });
+                request.context.agent_hops = agent_hops;
+                request.context.position =
+                    match Recorded::of(&request, ActorId::System, Audience::Only(asked.clone())) {
+                        Some(recorded) => self.record(recorded).await,
+                        None => None,
+                    };
+                self.stamp(&mut request);
+                deliveries.extend(asked.into_iter().map(|id| (id, request.clone())));
+            }
         }
         deliveries
     }
@@ -1966,7 +1970,8 @@ mod tests {
         let context =
             SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
         let (asked, other) = (sleeper(), sleeper());
-        let channel = channel_moderated_by(&[&alice], Arc::new(AskBack(asked.id()))).await;
+        let channel =
+            channel_moderated_by(&[&alice], Arc::new(AskBack::mentioned(asked.id()))).await;
         for actor in [&asked, &other] {
             // Who it is does not matter to routing: the channel only looks it up.
             channel
@@ -3053,7 +3058,7 @@ mod tests {
         let context =
             SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
         let bob = ActorId::Agent(AgentId::new());
-        let channel = channel_moderated_by(&[&alice], Arc::new(AskBack(bob))).await;
+        let channel = channel_moderated_by(&[&alice], Arc::new(AskBack::mentioned(bob))).await;
         let mut actors = none_running(&channel);
         let mut rx = handing(&mut actors, bob, Takes::Threads).await;
         let from_alice = |event| {
@@ -3103,7 +3108,8 @@ mod tests {
         let context =
             SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
         let (cancelled, other) = (sleeper(), sleeper());
-        let channel = channel_moderated_by(&[&alice], Arc::new(AskBack(other.id()))).await;
+        let channel =
+            channel_moderated_by(&[&alice], Arc::new(AskBack::mentioned(other.id()))).await;
         for actor in [&cancelled, &other] {
             channel
                 .adopt(
@@ -3440,8 +3446,11 @@ mod tests {
             "as every channel delivers: to every participant"
         );
 
-        let to_bob =
-            channel_moderated_by(&[&alice, &bob], Arc::new(AskBack(ActorId::User(bob.id)))).await;
+        let to_bob = channel_moderated_by(
+            &[&alice, &bob],
+            Arc::new(AskBack::mentioned(ActorId::User(bob.id))),
+        )
+        .await;
         to_bob.let_in(said(&to_bob, "psst"), &none_running(&to_bob)).await;
         assert_eq!(
             recorded(Arc::clone(&to_bob)).await,
@@ -3478,7 +3487,8 @@ mod tests {
         use caelumora_domain::history::History;
         let (alice, bob) = (make_user("alice"), make_user("bob"));
         let (hers, his) = (ActorId::User(alice.id), ActorId::User(bob.id));
-        let channel = channel_moderated_by(&[&alice, &bob], Arc::new(AskBack(his))).await;
+        let channel =
+            channel_moderated_by(&[&alice, &bob], Arc::new(AskBack::mentioned(his))).await;
         let line = ThreadId::line(channel.id);
         let agent = ActorId::Agent(AgentId::new());
         let mut running = none_running(&channel);
@@ -3519,8 +3529,11 @@ mod tests {
     #[tokio::test]
     async fn what_is_delivered_carries_the_position_of_its_entry() {
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let channel =
-            channel_moderated_by(&[&alice, &bob], Arc::new(AskBack(ActorId::User(bob.id)))).await;
+        let channel = channel_moderated_by(
+            &[&alice, &bob],
+            Arc::new(AskBack::mentioned(ActorId::User(bob.id))),
+        )
+        .await;
         let his = ActorId::User(bob.id);
         let mut running = none_running(&channel);
         let mut rx = handing(&mut running, his, Takes::Channel).await;
@@ -3567,6 +3580,69 @@ mod tests {
             asked.event
         );
         assert!(asked.context.position > delivered.context.position, "recorded after it");
+    }
+
+    /// Issue 649: whom the moderator asks for different reasons is asked by a request of each
+    /// reason, recorded in the order of the reasons, to all asked for it and to them alone.
+    #[tokio::test]
+    async fn whom_the_moderator_asks_for_two_reasons_is_asked_by_a_request_of_each() {
+        use caelumora_domain::chain::Node;
+        let (alice, bob, carol) = (make_user("alice"), make_user("bob"), make_user("carol"));
+        let dave = make_user("dave");
+        let (his, theirs) = (ActorId::User(bob.id), ActorId::User(carol.id));
+        let daves = ActorId::User(dave.id);
+        let asking = BTreeMap::from([
+            (his, RequestReason::Mentioned),
+            (daves, RequestReason::Mentioned),
+            (theirs, RequestReason::Chosen),
+        ]);
+        let users = [&alice, &bob, &carol, &dave];
+        let channel = channel_moderated_by(&users, Arc::new(AskBack(asking))).await;
+        let mut running = none_running(&channel);
+        let mut to_him = handing(&mut running, his, Takes::Channel).await;
+        let mut to_them = handing(&mut running, theirs, Takes::Channel).await;
+        let mut to_dave = handing(&mut running, daves, Takes::Channel).await;
+        let hers = ActorId::User(alice.id);
+        let said = Message { sender_id: hers, ..make_message(MessageId::new()) };
+        channel
+            .let_in(
+                Envelope::new(
+                    EventContext { sender_id: hers, ..channel.event_context() },
+                    ActorEvent::CompleteMessageGenerated(said),
+                ),
+                &running,
+            )
+            .await;
+
+        let requests = channel
+            .reading_history(|history| {
+                let request = |node: &Node<Recorded>| match node.entry.entry {
+                    HistoryEntry::ResponseRequested { reason, .. } => {
+                        Some((reason, node.entry.recipients.named.iter().copied().collect()))
+                    }
+                    _ => None,
+                };
+                history.entries().filter_map(request).collect::<Vec<(_, BTreeSet<_>)>>()
+            })
+            .await;
+        assert_eq!(
+            requests,
+            [
+                (RequestReason::Chosen, BTreeSet::from([theirs])),
+                (RequestReason::Mentioned, BTreeSet::from([his, daves]))
+            ],
+            "a request of each reason, the weaker first, each to all it asks"
+        );
+        for (inbox, reason) in [
+            (&mut to_him, RequestReason::Mentioned),
+            (&mut to_dave, RequestReason::Mentioned),
+            (&mut to_them, RequestReason::Chosen),
+        ] {
+            inbox.try_recv().await.expect("what was said");
+            let asked = inbox.try_recv().await.expect("and the request");
+            assert_eq!(asked.event.request_reason(), Some(reason), "for their reason");
+            assert!(inbox.try_recv().await.is_none(), "and no other");
+        }
     }
 
     /// Asks nobody, and keeps what it was given.
