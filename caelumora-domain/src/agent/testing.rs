@@ -71,7 +71,7 @@ pub fn waiting_for_approval(
 /// What one turn is asked in `thread`: a request to respond, for a mention.
 pub fn asked_in(thread: ThreadId) -> ToAnswer {
     let context = EventContext { thread_id: thread, ..EventContext::default() };
-    let asked = ActorEvent::ResponseRequested { reason: RequestReason::Mentioned };
+    let asked = ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None };
     ToAnswer { request: Some(Envelope::new(context, asked)), retries: Vec::new() }
 }
 

@@ -2,11 +2,10 @@
 //! to, whom to ask to respond and what to tell of its own - a [`Routing`] - and never what anyone
 //! is told (issue 418): the channel delivers by the rule every channel delivers by
 //! (`Envelope::recipients`, `Recipients::goes_to`) unless the moderator names whom, and builds
-//! every envelope. The built-in one, [`policy_moderator`], asks every agent a message
-//! `@`-mentions and leaves whom to ask when nobody was mentioned to its slot, a
+//! every envelope. The built-in one, [`policy_moderator`], asks every agent and every user a
+//! message `@`-mentions (issue 649) and leaves whom to ask when nobody was mentioned to its slot, a
 //! [`ResponderPolicy`] (issue 44), and whom to ask when the policy could not choose to its own
-//! rule (issue 441). The policies are components of their own,
-//! one file per kind.
+//! rule (issue 441). The policies are components of their own, one file per kind.
 
 pub mod broadcast_policy;
 pub mod mentions_only_policy;
@@ -59,6 +58,9 @@ pub(crate) struct Routing {
     /// (issue 439): by a `ResponseRequested` in the event's context, after it, one for each reason
     /// to all asked for it. Each is asked once, for one reason.
     pub ask: BTreeMap<ActorId, RequestReason>,
+    /// The message the requests of `ask` ask a response to, which they name (issue 649): the last
+    /// heard of what the event said, or what it gave to read; none for a nudge.
+    pub message: Option<MessageId>,
     /// How many hops since the last message of a user the requests of
     /// `ask` carry (`EventContext::agent_hops`, issue 45): the moderator
     /// decides the chain, so it counts them.
@@ -73,9 +75,9 @@ pub(crate) struct Routing {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Notice {
     /// A chain between agents reached its limit (issue 200): `message` made
-    /// nobody respond, not even the agents `not_asked` it mentioned.
+    /// no agent respond, not even the agents `not_asked` it mentioned.
     ChainCutOff { message: MessageId, max_agent_hops: u32, not_asked: Vec<ActorId> },
-    /// The policy could not choose who responds to `message` (issue 441), and nobody was asked.
+    /// The policy could not choose who responds to `message` (issue 441), and no agent was asked.
     ResponderUndecided { message: MessageId },
     /// `message` mentioned `mentioned` by name, who take no part in the thread: it did not draw
     /// them in (issue 602).

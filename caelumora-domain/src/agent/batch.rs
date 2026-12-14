@@ -149,7 +149,8 @@ fn answered(earlier: Option<Envelope>, later: Option<Envelope>) -> Option<Envelo
         return earlier;
     };
     let before = earlier.and_then(|earlier| earlier.event.request_reason());
-    if let (Some(before), ActorEvent::ResponseRequested { reason }) = (before, &mut later.event) {
+    if let (Some(before), ActorEvent::ResponseRequested { reason, .. }) = (before, &mut later.event)
+    {
         *reason = (*reason).max(before);
     }
     Some(later)
@@ -204,7 +205,8 @@ mod tests {
             retries: &[&str],
             command: Option<&str>,
         ) -> BatchTaken {
-            let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
+            let asked =
+                ActorEvent::ResponseRequested { reason: RequestReason::default(), message: None };
             let retried = || ActorEvent::RetryRequested {
                 target: RetryTarget::Message(MessageId::new()),
                 author: ActorId::None,

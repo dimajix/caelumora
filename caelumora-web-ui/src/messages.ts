@@ -600,8 +600,9 @@ export function chatMessages(items: HistoryItem<Message>[], nameOf: (actor: Acto
       return [eventRefusedNotice(refused, reason, nameOf(by), at, item.seq)];
     }
     if ('response_requested' in item) {
-      const {by, at} = item.response_requested;
-      return [nudgeNotice(nameOf(by), at, item.seq)];
+      // A nudge alone shows a notice; a request for a mention has the message that made it.
+      const {by, reason, at} = item.response_requested;
+      return reason === 'nudged' ? [nudgeNotice(nameOf(by), at, item.seq)] : [];
     }
     if ('activity_finished' in item) {
       const {turn_id, actor, activity, output, at} = item.activity_finished;

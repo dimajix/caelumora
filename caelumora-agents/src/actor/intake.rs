@@ -616,10 +616,16 @@ mod tests {
         let intake = Intake::detached(Vec::new());
 
         let heard = |text: &str| envelope(ActorEvent::CompleteMessageGenerated(said(text)));
-        let mut last = envelope(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned });
+        let mut last = envelope(ActorEvent::ResponseRequested {
+            reason: RequestReason::Mentioned,
+            message: None,
+        });
         last.context.initiator_id = ActorId::System;
         for event in [
-            envelope(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
+            envelope(ActorEvent::ResponseRequested {
+                reason: RequestReason::Mentioned,
+                message: None,
+            }),
             heard("two"),
             envelope(ActorEvent::ResponseStarted { turn_id: TurnId::new() }),
             last,
@@ -668,9 +674,9 @@ mod tests {
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
         let mut state = AgentChannelState::default();
         let intake = Intake::detached(Vec::new());
-        let asked = |reason| envelope(ActorEvent::ResponseRequested { reason });
+        let asked = |reason| envelope(ActorEvent::ResponseRequested { reason, message: None });
         let reason = |taken: &ToAnswer| match taken.request.as_ref().map(|r| &r.event) {
-            Some(ActorEvent::ResponseRequested { reason }) => Some(*reason),
+            Some(ActorEvent::ResponseRequested { reason, .. }) => Some(*reason),
             _ => None,
         };
 
@@ -739,7 +745,10 @@ mod tests {
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
         let asked = |thread| {
-            in_thread(thread, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned })
+            in_thread(
+                thread,
+                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+            )
         };
         for event in [asked(taking_part), asked(elsewhere)] {
             tx.try_send(event).expect("room");
@@ -815,7 +824,10 @@ mod tests {
             Envelope::new(EventContext { thread_id, ..EventContext::default() }, event)
         };
         let asked = |thread| {
-            in_thread(thread, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned })
+            in_thread(
+                thread,
+                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+            )
         };
         let heard = |thread, text: &str| {
             let message = Message { sender_id: ActorId::User(UserId::new()), ..said(text) };
@@ -854,7 +866,10 @@ mod tests {
             Envelope::new(EventContext { thread_id, ..EventContext::default() }, event)
         };
         let asked = |thread| {
-            in_thread(thread, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned })
+            in_thread(
+                thread,
+                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+            )
         };
         let retried = |thread| {
             let target = RetryTarget::Message(MessageId::new());
@@ -892,7 +907,8 @@ mod tests {
         let alice = ActorId::User(UserId::new());
         let hers = EventContext { initiator_id: alice, ..EventContext::default() };
         let aside = Message { sender_id: alice, ..said("aside") };
-        let asked = ActorEvent::ResponseRequested { reason: RequestReason::Mentioned };
+        let asked =
+            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None };
         for (thread, takes) in [(ThreadId::default(), true), (ThreadId::new(), false)] {
             let (tx, rx) = mpsc::channel(8);
             let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
@@ -973,7 +989,7 @@ mod tests {
         let command = Some(requested_operation(in_there(its_join()).context, ActorId::None));
         let held = BatchTaken { asked: asked_in(there), command };
         assert!(matches!(state.batch.take(held, &BTreeSet::new()), Taking::Command(_)));
-        let asked = |reason| in_there(ActorEvent::ResponseRequested { reason });
+        let asked = |reason| in_there(ActorEvent::ResponseRequested { reason, message: None });
         let none = BTreeSet::new();
         tx.try_send(in_there(its_leave())).expect("room");
         let taken = intake.take_in(&mut state, asked(RequestReason::Mentioned), &mut rx, &none);
@@ -995,7 +1011,7 @@ mod tests {
         tx.try_send(in_there(its_leave())).expect("room");
         let in_the_line = Envelope::new(
             EventContext { thread_id: joined, initiator_id: alice, ..Default::default() },
-            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
+            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
         );
         let taken = intake.take_in(&mut state, in_the_line, &mut rx, &none).await.batch();
         assert_eq!(taken.asked.thread(), Some(joined), "asked in the line, it answers there");
@@ -1034,7 +1050,10 @@ mod tests {
             )
         };
         let asked = |initiator| {
-            in_authority(initiator, ActorEvent::ResponseRequested { reason: RequestReason::Nudged })
+            in_authority(
+                initiator,
+                ActorEvent::ResponseRequested { reason: RequestReason::Nudged, message: None },
+            )
         };
         let left_after = |events: Vec<Envelope>| async move {
             let (tx, rx) = mpsc::channel(8);
@@ -1092,7 +1111,10 @@ mod tests {
         });
         for event in [
             of_alice("one"),
-            in_her_authority(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
+            in_her_authority(ActorEvent::ResponseRequested {
+                reason: RequestReason::Mentioned,
+                message: None,
+            }),
             of_alice("two"),
             command,
             of_alice("three"),
@@ -1149,11 +1171,23 @@ mod tests {
         };
         vec![
             of(0, bob, "his first"),
-            at(1, bob, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
+            at(
+                1,
+                bob,
+                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+            ),
             of(2, alice, "hers"),
-            at(3, alice, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
+            at(
+                3,
+                alice,
+                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+            ),
             of(4, bob, "his second"),
-            at(5, bob, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
+            at(
+                5,
+                bob,
+                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+            ),
         ]
     }
 
@@ -1298,11 +1332,17 @@ mod tests {
             agent: ActorId::None,
         });
         for event in [
-            envelope(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
+            envelope(ActorEvent::ResponseRequested {
+                reason: RequestReason::Mentioned,
+                message: None,
+            }),
             heard("two"),
             command,
             heard("three"),
-            envelope(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
+            envelope(ActorEvent::ResponseRequested {
+                reason: RequestReason::Mentioned,
+                message: None,
+            }),
         ] {
             tx.try_send(event).expect("room");
         }

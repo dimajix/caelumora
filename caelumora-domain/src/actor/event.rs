@@ -57,12 +57,14 @@ pub enum ActorEvent {
         id: InquiryId,
         shown_to: Option<Vec<ActorId>>,
     },
-    /// Asks its receiver to respond to the event whose context it carries
-    /// (issue 45), for `reason` (issue 439): built by the channel for each
-    /// its moderator asks, and recorded in the system's name to them
-    /// (`HistoryEntry::ResponseRequested`, issue 417).
+    /// Asks its receiver to respond to the event whose context it carries (issue 45), for `reason`
+    /// (issue 439), to `message` - the last heard of what was said, or what was given to read -,
+    /// none for a nudge (issue 649): built by the channel for each its moderator asks, a user as
+    /// an agent, and recorded in the system's name to them (`HistoryEntry::ResponseRequested`,
+    /// issue 417).
     ResponseRequested {
         reason: RequestReason,
+        message: Option<MessageId>,
     },
     /// An answer begins: the turn `turn_id` of the sender (issue 235) - an
     /// agent's turn or an external agent's work - whose messages carry the
@@ -288,7 +290,7 @@ pub enum ActorEvent {
         recipient_name: String,
     },
     /// A chain between agents reached its limit (issue 200): the response
-    /// ending in `message` was delivered, but it made nobody respond, since
+    /// ending in `message` was delivered, but it made no agent respond, since
     /// that would have been more than `max_agent_hops` hops since the last
     /// user's message. `not_asked` are the agents it mentioned, empty if it
     /// mentioned none. Sent by the moderator in the name of
@@ -304,9 +306,9 @@ pub enum ActorEvent {
         not_asked: Vec<ActorId>,
     },
     /// The responder policy could not choose who responds to the response ending in `message`
-    /// (issue 441), and nobody was asked: the response was delivered, but nobody answers it unless
-    /// someone is mentioned. Sent by the moderator in the name of `ActorId::System`, to the users
-    /// of the channel.
+    /// (issue 441), and no agent was asked: the response was delivered, but no agent answers it
+    /// unless one is mentioned. Sent by the moderator in the name of `ActorId::System`, to the
+    /// users of the channel.
     ///
     /// Recorded by the channel to whom it was told (`HistoryEntry::ResponderUndecided`); an agent
     /// takes no note of it.
@@ -455,7 +457,8 @@ pub enum RequestReason {
     Undecided,
     /// A user or an agent nudged it to go on (issues 278, 649).
     Nudged,
-    /// What it responds to mentions it, by its handle or with `@all`.
+    /// What it responds to mentions it, by its handle or with `@all` - an agent or a user alike
+    /// (issue 649).
     Mentioned,
     /// It was given something to read (`GivenToRead`, issue 557): the strongest reason, since a
     /// delegate asks it for what came of a brief, and waits for nothing else.
@@ -807,7 +810,7 @@ impl ActorEvent {
     /// event.
     pub fn request_reason(&self) -> Option<RequestReason> {
         match self {
-            ActorEvent::ResponseRequested { reason } => Some(*reason),
+            ActorEvent::ResponseRequested { reason, .. } => Some(*reason),
             _ => None,
         }
     }
@@ -987,7 +990,10 @@ mod tests {
             (executed(Some(user), None), SentBy::Nobody),
             (executed(None, Some(TurnId::new())), SentBy::Nobody),
             (ActorEvent::ResponderUndecided { message: MessageId::new() }, SentBy::Channel),
-            (ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }, SentBy::Channel),
+            (
+                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+                SentBy::Channel,
+            ),
             (ActorEvent::CompleteMessageGenerated(said.clone()), SentBy::Anyone),
             (ActorEvent::NudgeRequested { participant: agent }, SentBy::Anyone),
             (ActorEvent::InquiryAnswered { id: InquiryId::new(), answer: declined }, SentBy::User),

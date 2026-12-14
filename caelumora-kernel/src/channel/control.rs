@@ -14,9 +14,10 @@ use tracing::warn;
 
 impl ChannelLoop {
     /// Ends the turns that run in `thread` - in every thread of the channel if `None` (issue
-    /// 602) -, on behalf of `context`'s initiator, and keeps the thread quiet - nobody
-    /// is asked to respond in it - until it is woken again, usually by the next message said in it
-    /// (issue 557). Returns the names of the actors whose turn it ended (issue 611).
+    /// 602) -, on behalf of `context`'s initiator, and keeps the thread quiet - no agent is asked
+    /// to respond in it, only its users (issue 649) - until it is woken again, usually by the next
+    /// message said in it (issue 557). Returns the names of the actors whose turn it ended (issue
+    /// 611).
     ///
     /// # Errors
     /// `ChannelError::Forbidden` if the `AccessPolicy` refuses `CancelChannel` - a thread is part
@@ -231,7 +232,8 @@ impl ChannelLoop {
         }
     }
 
-    /// Whether `thread` is quiet after a cancel: nobody is asked to respond in it.
+    /// Whether `thread` is quiet after a cancel: no agent is asked to respond in it, only its
+    /// users (issue 649).
     pub(super) fn is_quiet(&self, thread: ThreadId) -> bool {
         self.thread(thread).is_some_and(|held| held.is_quiet())
     }

@@ -144,7 +144,7 @@ async fn every_user_has_their_own_actor_and_a_stranger_has_none() {
 }
 
 /// Answers every event with the same decision: tell those it asks what was said, and ask each to
-/// respond, for its reason.
+/// respond, for its reason, to the message said, if it is one.
 #[derive(Debug)]
 pub(super) struct AskBack(pub(super) BTreeMap<ActorId, RequestReason>);
 
@@ -159,9 +159,14 @@ impl AskBack {
 impl Moderator for AskBack {
     async fn route(&self, admitted: &Admitted) -> Routing {
         let event = admitted.envelope();
+        let message = match &event.event {
+            ActorEvent::CompleteMessageGenerated(said) => Some(said.id),
+            _ => None,
+        };
         Routing {
             audience: Audience::Only(self.0.keys().copied().collect()),
             ask: self.0.clone(),
+            message,
             agent_hops: event.context.agent_hops,
             ..Routing::default()
         }

@@ -796,7 +796,7 @@ mod tests {
                 message: Some(heard.id),
                 reason: Rejection::Invalid,
             },
-            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
+            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
             ActorEvent::HistoryShared {
                 participant: user,
                 from: Position::new(3),

@@ -1,21 +1,22 @@
 //! The `policy_moderator` component: the moderator every channel has unless it is configured with
 //! another (issue 174). It lets every event go where every channel delivers it (issue 418), asks
-//! every agent a message `@`-mentions to respond, and asks the `ResponderPolicy` of its channel,
-//! its slot, whom to ask when nobody was mentioned (issue 44). Whose mention replaces the policy is
-//! `mentions_replace_policy` (parameter, default `anyone`; issue 437): a mention of any
-//! participant, so that a message to a person asks no agent the policy would choose, or of an agent
-//! alone. Whom it asks when the policy could not choose is `on_undecided` (parameter, default
-//! `none`; issue 441): nobody, and those that take in the whole channel - its users - are told
-//! so, or every agent the policy could have chosen.
+//! every agent and every user a message `@`-mentions to respond (issue 649), and asks the
+//! `ResponderPolicy` of its channel, its slot, whom to ask when nobody was mentioned (issue 44).
+//! Whose mention replaces the policy is `mentions_replace_policy` (parameter, default `anyone`;
+//! issue 437): a mention of any participant, so that a message to a person asks no agent the
+//! policy would choose, or of an agent alone. Whom it asks when the policy could not choose is
+//! `on_undecided` (parameter, default `none`; issue 441): no agent, and those that take in the
+//! whole channel - its users - are told so, or every agent the policy could have chosen.
 //!
 //! A message that makes others respond, of one that has turns of its own (`Actor::turns`) - an
 //! agent's -, is a hop of a chain between agents, whether they were mentioned or chosen by the
 //! policy. The moderator counts the hops since the last message of one without turns - a user's -
-//! (`EventContext::agent_hops`) and asks nobody once they would exceed `max_agent_hops`
-//! (parameter, default `DEFAULT_MAX_AGENT_HOPS`; issue 45). Beneath that, it asks nobody to respond
-//! to an event as deep in its span as `max_span_depth` (parameter, default
+//! (`EventContext::agent_hops`) and asks no agent once they would exceed `max_agent_hops`
+//! (parameter, default `DEFAULT_MAX_AGENT_HOPS`; issue 45). Beneath that, it asks no agent to
+//! respond to an event as deep in its span as `max_span_depth` (parameter, default
 //! `DEFAULT_MAX_SPAN_DEPTH`; issue 422): the net against routing that goes on without end, as only
-//! an ask makes anyone respond. Past either bound, what was said is delivered as ever.
+//! an ask makes an agent respond. Past either bound, what was said is delivered as ever, and a
+//! user it mentions is still asked: a user's answer goes on no chain.
 //!
 //! It keeps the last `context_messages` messages heard (parameter, default
 //! `DEFAULT_CONTEXT_MESSAGES`; issue 414) as they stand after every change,
@@ -49,25 +50,25 @@ pub const POLICY_MODERATOR_KIND: &str = "policy_moderator";
 pub const DEFAULT_MAX_AGENT_HOPS: u32 = 3;
 
 /// How deep in its span (`EventContext::span_depth`) an event may be for the
-/// moderator to ask anyone to respond to it, unless it is configured
-/// otherwise.
+/// moderator to ask an agent to respond to it, unless it is configured
+/// otherwise; a user it mentions is asked at any depth (issue 649).
 pub const DEFAULT_MAX_SPAN_DEPTH: i32 = 100;
 
 /// How many messages heard the moderator keeps to tell its policy, unless
 /// it is configured otherwise.
 pub const DEFAULT_CONTEXT_MESSAGES: usize = 10;
 
-/// Whose `@`-mention replaces the moderator's policy (issue 437): a message
-/// that mentions them is addressed to them, and of those only the agents are
-/// asked to respond. A mention of a sender of the message never counts.
+/// Whose `@`-mention replaces the moderator's policy (issue 437): a message that mentions them is
+/// addressed to them, and of those the agents and the users are asked to respond (issue 649). A
+/// mention of a sender of the message never counts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MentionsReplacePolicy {
-    /// Any participant: a message to a person asks nobody.
+    /// Any participant: a message to a person asks them, and no agent.
     #[default]
     Anyone,
-    /// An agent alone: a message that mentions only people is answered by
-    /// whom the policy chooses.
+    /// An agent alone: a message that mentions only people asks them, and beside them whom the
+    /// policy chooses.
     Agents,
 }
 
@@ -75,7 +76,7 @@ pub enum MentionsReplacePolicy {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum OnUndecided {
-    /// Nobody, and the watchers are told so: a policy that is slow or failing leaves the agents
+    /// No agent, and the watchers are told so: a policy that is slow or failing leaves the agents
     /// quiet rather than makes every one of them answer (issue 437).
     #[default]
     None,
@@ -174,7 +175,7 @@ impl PolicyModerator {
         Self { on_undecided, ..self }
     }
 
-    /// This moderator, asking nobody to respond to an event `max_span_depth`
+    /// This moderator, asking no agent to respond to an event `max_span_depth`
     /// deep in its span.
     pub fn with_max_span_depth(self, max_span_depth: i32) -> Self {
         Self { max_span_depth, ..self }
@@ -209,8 +210,9 @@ impl PolicyModerator {
     /// (issue 278), something given to read (issue 557): no policy is consulted, and the chain
     /// between agents is counted as for a message (`agent_hops`), its sender having turns of its
     /// own if `sender_has_turns`, so that agents nudging each other end at its limit (issue 649).
-    /// Beyond the limit nobody is asked, and of a nudge nobody is told: there is no message to tell
-    /// of. What a delegate gives is never cut off, since a delegate has no turns of its own.
+    /// Beyond the limit no agent is asked, and of a nudge nobody is told: there is no message to
+    /// tell of; a user is asked still, by a request that counts no hop, as a user mentioned is.
+    /// What a delegate gives is never cut off, since a delegate has no turns of its own.
     fn asking(
         &self,
         participant: ActorId,
@@ -218,12 +220,17 @@ impl PolicyModerator {
         event: &Envelope,
         sender_has_turns: bool,
     ) -> Routing {
-        let Some(agent_hops) = self.agent_hops(event, sender_has_turns) else {
-            debug!(
-                max_agent_hops = self.max_agent_hops,
-                "Asking nobody to respond: the chain between agents has reached its limit"
-            );
-            return Routing::default();
+        let agent_hops = match self.agent_hops(event, sender_has_turns) {
+            Some(agent_hops) => agent_hops,
+            // A user's answer starts a chain anew: the limit holds for agents alone.
+            None if matches!(participant, ActorId::User(_)) => 0,
+            None => {
+                debug!(
+                    max_agent_hops = self.max_agent_hops,
+                    "Asking no agent to respond: the chain between agents has reached its limit"
+                );
+                return Routing::default();
+            }
         };
         let taking_part = self.actors().takes_part(participant);
         let ask = taking_part.then_some((participant, reason)).into_iter().collect();
@@ -260,8 +267,10 @@ impl PolicyModerator {
 
     /// Whom to ask to respond to the answer `messages` of `event` - a turn that finished, or a
     /// message said outside of any turn (issue 258) -, its sender having turns of its own if
-    /// `sender_has_turns`, and, at the limit of a chain or when nobody is asked since the policy
-    /// could not choose, the notice that nobody is.
+    /// `sender_has_turns`, naming the last heard of them: the agents `ask_agents` decides on, and
+    /// every user taking part they mention, whatever else is decided (issue 649) - beyond the
+    /// bounds of a chain or a span too, where their requests count no hops, since a user's answer
+    /// starts a chain anew.
     async fn ask(
         &self,
         event: &Envelope,
@@ -269,11 +278,32 @@ impl PolicyModerator {
         messages: &[Message],
         sender_has_turns: bool,
     ) -> Routing {
-        // What there is to answer of it: what is heard, by the rule every
-        // agent hears by (issue 224), and says something - nothing, e.g. of
-        // a response of tool calls only, of a turn cancelled before it said
-        // anything, or of a person's call alone (issue 587).
-        let heard = messages.iter().any(|m| m.is_heard() && m.says_something());
+        // What there is to answer of it: what is heard, by the rule every agent hears by (issue
+        // 224), and says something - nothing, e.g. of a response of tool calls only, of a turn
+        // cancelled before it said anything, or of a person's call alone (issue 587). Nobody is
+        // asked to answer nothing.
+        let answerable = |message: &&Message| message.is_heard() && message.says_something();
+        let Some(last) = messages.iter().rev().find(answerable) else {
+            return Routing::default();
+        };
+        let users = self.actors().mentioned_users(messages);
+        let mut routing = self.ask_agents(event, context, messages, sender_has_turns).await;
+        routing.ask.extend(users.into_iter().map(|user| (user, RequestReason::Mentioned)));
+        routing.message = Some(last.id);
+        routing
+    }
+
+    /// Which agents to ask to respond to the answer `messages` of `event`, of which something is
+    /// to be answered, its sender having turns of its own if `sender_has_turns`: those mentioned,
+    /// if their mention replaces the policy, else whom the policy chooses - and, at the limit of a
+    /// chain or when no agent is asked since the policy could not choose, the notice that none is.
+    async fn ask_agents(
+        &self,
+        event: &Envelope,
+        context: &SecurityContext,
+        messages: &[Message],
+        sender_has_turns: bool,
+    ) -> Routing {
         let (mentioned, candidates, watchers) = {
             let actors = self.actors();
             (
@@ -283,29 +313,25 @@ impl PolicyModerator {
             )
         };
         let conversation: Vec<Message> = self.heard().iter().chain(messages).cloned().collect();
-        if !heard {
-            // Nothing anyone could answer: nobody is asked.
-            return Routing::default();
-        }
-        // Routed that deep, something goes on without end: nobody is asked,
+        // Routed that deep, something goes on without end: no agent is asked,
         // whatever the chain between agents.
         if event.context.span_depth >= self.max_span_depth {
-            warn!(span_depth = event.context.span_depth, "Asking nobody to respond: the event is as deep in its span as the moderator allows");
+            warn!(span_depth = event.context.span_depth, "Asking no agent to respond: the event is as deep in its span as the moderator allows");
             return Routing::default();
         }
 
-        // Beyond the limit of the chain nobody is asked, and the policy is not consulted either, so
-        // a rotation is left as it is.
+        // Beyond the limit of the chain no agent is asked, and the policy is not consulted either,
+        // so a rotation is left as it is.
         let Some(agent_hops) = self.agent_hops(event, sender_has_turns) else {
             debug!(
                 max_agent_hops = self.max_agent_hops,
-                "Asking nobody to respond: the chain between agents has reached its limit"
+                "Asking no agent to respond: the chain between agents has reached its limit"
             );
             return self.cut_off(event, messages, mentioned.unwrap_or_default(), watchers);
         };
 
         // Mentioned agents respond instead of those the policy would choose -
-        // nobody, if the message is addressed to people alone; the policy is
+        // none, if the message is addressed to people alone; the policy is
         // not consulted, so a rotation is left as it is.
         let (ask, reason) = match mentioned {
             Some(mentioned) => (mentioned, RequestReason::Mentioned),
@@ -331,9 +357,9 @@ impl PolicyModerator {
 
     /// How many hops between those with turns whoever is asked to respond to `event` is from the
     /// start of its chain (`EventContext::agent_hops`, issue 45), its sender having turns of its
-    /// own if `sender_has_turns`; `None` beyond `max_agent_hops`, where nobody is to be asked. What
-    /// one without turns of its own - a user - sends starts a chain; whoever responds to one with
-    /// turns is one hop further from it.
+    /// own if `sender_has_turns`; `None` beyond `max_agent_hops`, where no agent is to be asked.
+    /// What one without turns of its own - a user - sends starts a chain; whoever responds to one
+    /// with turns is one hop further from it.
     fn agent_hops(&self, event: &Envelope, sender_has_turns: bool) -> Option<u32> {
         let agent_hops = if sender_has_turns { event.context.agent_hops + 1 } else { 0 };
         (agent_hops <= self.max_agent_hops).then_some(agent_hops)
@@ -386,7 +412,7 @@ impl PolicyModerator {
             .collect()
     }
 
-    /// Tells that the response `messages` of `event` made nobody respond,
+    /// Tells that the response `messages` of `event` made no agent respond,
     /// since its chain reached the limit (issue 200): a `ChainCutOff` to the `watchers` - those
     /// that take in the whole channel - and to the agents involved - its sender and the agents it
     /// mentioned, `not_asked`.
@@ -446,9 +472,10 @@ impl Moderator for PolicyModerator {
             }
             // Given something to read by a delegate (issue 557): the recipient alone is asked, as
             // for a nudge.
-            ActorEvent::GivenToRead { recipient, .. } => {
-                self.asking(*recipient, RequestReason::Given, event, sender_has_turns)
-            }
+            ActorEvent::GivenToRead { recipient, message } => Routing {
+                message: Some(message.id),
+                ..self.asking(*recipient, RequestReason::Given, event, sender_has_turns)
+            },
             // A change to what was said, in what the moderator keeps of
             // what was heard (issue 234).
             ActorEvent::MessageModified(_)
@@ -516,11 +543,21 @@ impl ModeratorActors {
             .collect()
     }
 
+    /// Whom `@`-mentions in `messages` address (`Message::addressees`), but their senders: a
+    /// mention of a sender of the messages counts for nothing.
+    fn addressed_by<'a>(messages: &'a [Message]) -> impl Iterator<Item = ActorId> + 'a {
+        let sender_ids: HashSet<ActorId> = messages.iter().map(|m| m.sender_id).collect();
+        messages
+            .iter()
+            .flat_map(|m| m.addressees.iter().copied())
+            .filter(move |id| !sender_ids.contains(id))
+    }
+
     /// Those with turns of their own explicitly addressed by `@`-mentions in `messages` (issue 29),
     /// if the messages are addressed by a mention that `replacing` says replaces the moderator's
     /// policy - of one with turns, or of any participant (issue 437) -, else `None`, in which case
     /// the moderator applies its policy. A mention overrides that policy: every one mentioned with
-    /// turns is asked to respond, and nobody else - nobody at all for a message to people alone -,
+    /// turns is asked to respond, and no other agent - none at all for a message to people alone,
     /// whoever wrote it; the limit on hops between those with turns bounds the chain (issue 45). A
     /// mention of a sender of the messages counts for nothing. Those asleep are not filtered out
     /// here - the channel wakes whom the moderator asks to respond before it delivers anything of
@@ -530,21 +567,31 @@ impl ModeratorActors {
         messages: &[Message],
         replacing: MentionsReplacePolicy,
     ) -> Option<Vec<ActorId>> {
-        let sender_ids: HashSet<ActorId> = messages.iter().map(|m| m.sender_id).collect();
         let mut addressed = false;
         let mut responders: Vec<ActorId> = Vec::new();
-        for id in
-            messages.iter().flat_map(|m| m.addressees.iter()).filter(|id| !sender_ids.contains(id))
-        {
-            let has_turns = self.has_turns(*id);
+        for id in Self::addressed_by(messages) {
+            let has_turns = self.has_turns(id);
             addressed |=
-                has_turns || (replacing == MentionsReplacePolicy::Anyone && self.takes_part(*id));
-            if has_turns && !responders.contains(id) {
-                responders.push(*id);
+                has_turns || (replacing == MentionsReplacePolicy::Anyone && self.takes_part(id));
+            if has_turns && !responders.contains(&id) {
+                responders.push(id);
             }
         }
 
         addressed.then_some(responders)
+    }
+
+    /// The users taking part whom `@`-mentions in `messages` address (issue 649), but their
+    /// senders: asked to respond whatever the moderator's policy does. An approver, without turns
+    /// and no user, is never asked.
+    fn mentioned_users(&self, messages: &[Message]) -> Vec<ActorId> {
+        let mut users: Vec<ActorId> = Vec::new();
+        for id in Self::addressed_by(messages) {
+            if matches!(id, ActorId::User(_)) && self.takes_part(id) && !users.contains(&id) {
+                users.push(id);
+            }
+        }
+        users
     }
 
     /// Those in the channel that take in the whole channel (`Actor::takes`): who follows it all
@@ -597,6 +644,7 @@ mod tests {
     use crate::testing::StandIn;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::AgentId;
+    use caelumora_domain::approval::ApproverId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::history::Audience;
@@ -1021,17 +1069,20 @@ mod tests {
         }
     }
 
-    /// Issue 437: a message to a person is addressed to them - it asks no
-    /// agent the policy would choose -, unless only a mention of an agent
-    /// replaces the policy; mentioned beside them, an agent is asked, and a
-    /// mention of the message's own sender counts for nothing.
+    /// Issues 437, 649: a message to a person is addressed to them - it asks them, and no agent
+    /// the policy would choose -, unless only a mention of an agent replaces the policy, where it
+    /// asks them beside whom the policy chooses; mentioned beside them, an agent is asked too. A
+    /// mention of the message's own sender counts for nothing, and one of an approver, without
+    /// turns and no user, asks nobody.
     #[tokio::test]
-    async fn a_message_to_a_person_asks_nobody_unless_only_agents_replace_the_policy() {
+    async fn a_message_to_a_person_asks_them_and_no_agent_unless_only_agents_replace_the_policy() {
         for moderator in answering_moderators() {
             let agents = add_agents(&moderator);
             let (user, other) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-            moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
-            moderator.add_actor(Arc::new(StandIn::watching(other, "test")));
+            let approver = ActorId::Approver(ApproverId::new());
+            for id in [user, other, approver] {
+                moderator.add_actor(Arc::new(StandIn::watching(id, "test")));
+            }
 
             let to_her = moderator
                 .route(&admitted(
@@ -1040,9 +1091,10 @@ mod tests {
                     NO_TURNS,
                 ))
                 .await;
-            assert!(
-                to_her.ask.is_empty(),
-                "{:?} must ask nobody for a message to a person",
+            assert_eq!(
+                to_her.ask,
+                asked_for(RequestReason::Mentioned, [other]),
+                "{:?} must ask the person, and no agent, for a message to her",
                 moderator
             );
             let to_both = moderator
@@ -1054,8 +1106,8 @@ mod tests {
                 .await;
             assert_eq!(
                 to_both.ask,
-                asked_for(RequestReason::Mentioned, [agents[2]]),
-                "{:?} must ask the agent mentioned beside her",
+                asked_for(RequestReason::Mentioned, [other, agents[2]]),
+                "{:?} must ask her and the agent mentioned beside her",
                 moderator
             );
             let to_himself = moderator
@@ -1066,10 +1118,18 @@ mod tests {
                 ))
                 .await;
             assert!(
-                !to_himself.ask.is_empty(),
-                "{:?} must apply its policy to a mention of the sender alone",
+                !to_himself.ask.is_empty() && !to_himself.ask.contains_key(&user),
+                "{:?} must apply its policy to a mention of the sender alone, and not ask him",
                 moderator
             );
+            let to_approver = moderator
+                .route(&admitted(
+                    &message_from(user, "@approver, look", vec![approver]),
+                    &SecurityContext::default(),
+                    NO_TURNS,
+                ))
+                .await;
+            assert!(to_approver.ask.is_empty(), "{:?} must ask no approver", moderator);
         }
         for moderator in answering_moderators() {
             let moderator = moderator.with_mentions_replace_policy(MentionsReplacePolicy::Agents);
@@ -1084,12 +1144,21 @@ mod tests {
                     NO_TURNS,
                 ))
                 .await;
-            assert!(
-                !to_her.ask.is_empty() && !to_her.ask.contains_key(&agents[1]),
-                "{:?} must apply its policy, with only agents replacing it",
+            let (mentioned, chosen): (BTreeMap<_, _>, BTreeMap<_, _>) =
+                to_her.ask.into_iter().partition(|(id, _)| *id == other);
+            assert_eq!(
+                mentioned,
+                asked_for(RequestReason::Mentioned, [other]),
+                "{:?} must ask her as mentioned",
                 moderator
             );
-            assert!(to_her.ask.values().all(|reason| *reason == RequestReason::Chosen));
+            assert!(
+                !chosen.is_empty()
+                    && !chosen.contains_key(&agents[1])
+                    && chosen.values().all(|reason| *reason == RequestReason::Chosen),
+                "{:?} must apply its policy beside, with only agents replacing it",
+                moderator
+            );
         }
     }
 
@@ -1159,11 +1228,13 @@ mod tests {
         }
     }
 
+    /// Issues 401, 649: `@all` asks everyone taking part but the sender, the users as the agents.
     #[tokio::test]
-    async fn every_moderator_asks_every_agent_but_the_sender_when_everyone_is_mentioned() {
+    async fn every_moderator_asks_everyone_but_the_sender_when_everyone_is_mentioned() {
         for moderator in moderators() {
             let agents = add_agents(&moderator);
             let user = ActorId::User(UserId::new());
+            moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
             // `@all`, as the channel resolves it (issues 401, 594): every participant taking part
             // in the thread but the sender.
             let event = message_from(
@@ -1177,8 +1248,9 @@ mod tests {
 
             assert_eq!(
                 routing.ask,
-                asked_for(RequestReason::Mentioned, [agents[1], agents[2]]),
-                "{:?} must ask every other agent, the sleeping one included, as mentioned",
+                asked_for(RequestReason::Mentioned, [user, agents[1], agents[2]]),
+                "{:?} must ask the user and every other agent, the sleeping one included, as \
+                 mentioned",
                 moderator
             );
         }
@@ -1218,7 +1290,7 @@ mod tests {
                 HAS_TURNS,
             ))
             .await;
-        assert!(routing.ask.is_empty(), "beyond the limit nobody is asked, mentioned or not");
+        assert!(routing.ask.is_empty(), "beyond the limit no agent is asked, mentioned or not");
         assert!(
             routing.audience == Audience::Everybody,
             "but the end of the turn is delivered as ever"
@@ -1244,8 +1316,9 @@ mod tests {
     }
 
     /// Issue 649: an agent nudges as a user does, and its nudge is a hop of its chain - agents
-    /// nudging each other end at the limit, where nobody is asked and nobody told, since there is
-    /// no message to tell of; a user's nudge starts a new chain, as their message does.
+    /// nudging each other end at the limit, where no agent is asked and nobody told, since there is
+    /// no message to tell of, while a user nudged is asked still, counting no hop, as a user
+    /// mentioned is; a user's nudge starts a new chain, as their message does.
     #[tokio::test]
     async fn an_agents_nudge_is_a_hop_and_ends_at_the_limit_unannounced() {
         let moderator = PolicyModerator::new(
@@ -1256,11 +1329,12 @@ mod tests {
         let agents = add_agents(&moderator);
         let user = ActorId::User(UserId::new());
         moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
-        let nudge = |sender: ActorId, agent_hops: u32| {
-            let mut event = envelope(sender, ActorEvent::NudgeRequested { participant: agents[1] });
+        let nudging = |sender: ActorId, participant: ActorId, agent_hops: u32| {
+            let mut event = envelope(sender, ActorEvent::NudgeRequested { participant });
             event.context.agent_hops = agent_hops;
             event
         };
+        let nudge = |sender: ActorId, agent_hops: u32| nudging(sender, agents[1], agent_hops);
 
         let routing = moderator
             .route(&admitted(&nudge(agents[0], 1), &SecurityContext::default(), HAS_TURNS))
@@ -1275,9 +1349,17 @@ mod tests {
         let routing = moderator
             .route(&admitted(&nudge(agents[0], 2), &SecurityContext::default(), HAS_TURNS))
             .await;
-        assert!(routing.ask.is_empty(), "beyond the limit nobody is asked");
+        assert!(routing.ask.is_empty(), "beyond the limit no agent is asked");
         assert!(routing.notices.is_empty(), "and nobody told");
         assert!(routing.audience == Audience::Everybody, "delivered as every channel does");
+        let routing = moderator
+            .route(&admitted(&nudging(agents[0], user, 2), &SecurityContext::default(), HAS_TURNS))
+            .await;
+        assert_eq!(
+            (routing.ask, routing.agent_hops, routing.notices.is_empty()),
+            (asked_for(RequestReason::Nudged, [user]), 0, true),
+            "but a user is, counting no hop, and nobody told"
+        );
 
         let routing = moderator
             .route(&admitted(&nudge(user, 2), &SecurityContext::default(), NO_TURNS))
@@ -1408,7 +1490,7 @@ mod tests {
 
         let of_turns = hops_from(user, 2, vec![agents[2]]);
         let routing = moderator.route(&admitted(&of_turns, &context, HAS_TURNS)).await;
-        assert!(routing.ask.is_empty(), "one hop further, past the limit: nobody is asked");
+        assert!(routing.ask.is_empty(), "one hop further, past the limit: no agent is asked");
         assert!(
             matches!(&routing.notices[..], [(_, Notice::ChainCutOff { .. })]),
             "a user's id with turns counts a hop, and the chain is cut off: {:?}",
@@ -1560,11 +1642,128 @@ mod tests {
         assert!(misspelt.to_string().contains("invalid parameter 'max_agent_hop'"), "{misspelt}");
     }
 
+    /// Issue 649: a user a message mentions is asked whatever else the moderator decides - beyond
+    /// the limit of a chain, where the chain's cut-off names the agents alone as not asked, and
+    /// beyond the bound of a span, their requests counting no hops; beside the candidates of an
+    /// undecided policy, and where nobody else is asked, whom the users are told of.
+    #[tokio::test]
+    async fn a_mentioned_user_is_asked_whatever_else_the_moderator_decides() {
+        let moderator = PolicyModerator::new(
+            policy(broadcast_policy::BroadcastPolicy),
+            2,
+            DEFAULT_CONTEXT_MESSAGES,
+        )
+        .with_max_span_depth(5);
+        let agents = add_agents(&moderator);
+        let user = ActorId::User(UserId::new());
+        moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
+
+        let event = hops_from(agents[0], 2, vec![agents[2], user]);
+        let ActorEvent::TurnFinished { messages, .. } = &event.event else { unreachable!() };
+        let routing =
+            moderator.route(&admitted(&event, &SecurityContext::default(), HAS_TURNS)).await;
+        assert_eq!(
+            (routing.ask, routing.agent_hops),
+            (asked_for(RequestReason::Mentioned, [user]), 0),
+            "beyond the limit of the chain, the user alone, counting no hop"
+        );
+        let not_asked = routing.notices.iter().find_map(|(_, notice)| match notice {
+            Notice::ChainCutOff { not_asked, .. } => Some(not_asked.clone()),
+            _ => None,
+        });
+        assert_eq!(not_asked, Some(vec![agents[2]]), "the cut-off names the agent alone");
+        assert_eq!(routing.message, Some(messages[0].id), "naming the message");
+
+        let mut deep = message_from(agents[0], "@b and @user", vec![agents[1], user]);
+        deep.context.span_depth = 5;
+        let routing =
+            moderator.route(&admitted(&deep, &SecurityContext::default(), HAS_TURNS)).await;
+        assert_eq!(
+            (routing.ask, routing.agent_hops),
+            (asked_for(RequestReason::Mentioned, [user]), 0),
+            "beyond the bound of the span, the user alone, counting no hop"
+        );
+
+        for on_undecided in [OnUndecided::None, OnUndecided::All] {
+            let moderator = PolicyModerator::new(
+                policy(Failing),
+                DEFAULT_MAX_AGENT_HOPS,
+                DEFAULT_CONTEXT_MESSAGES,
+            )
+            .with_mentions_replace_policy(MentionsReplacePolicy::Agents)
+            .with_on_undecided(on_undecided);
+            let agents = add_agents(&moderator);
+            let other = ActorId::User(UserId::new());
+            moderator.add_actor(Arc::new(StandIn::watching(other, "test")));
+            let event = message_from(user, "@other?", vec![other]);
+            let ActorEvent::TurnFinished { messages, .. } = &event.event else { unreachable!() };
+            let routing =
+                moderator.route(&admitted(&event, &SecurityContext::default(), NO_TURNS)).await;
+            let mut asked = asked_for(RequestReason::Mentioned, [other]);
+            let told = match on_undecided {
+                OnUndecided::None => {
+                    vec![(vec![other], Notice::ResponderUndecided { message: messages[0].id })]
+                }
+                OnUndecided::All => {
+                    asked.extend(asked_for(RequestReason::Undecided, [agents[0], agents[2]]));
+                    Vec::new()
+                }
+            };
+            assert_eq!(
+                (routing.ask, routing.notices),
+                (asked, told),
+                "{on_undecided:?}: she is asked beside whom it says, the users told of no agent"
+            );
+        }
+    }
+
+    /// Issue 649: what a request asks a response to is the last message heard of a turn -
+    /// whichever of them mentioned whom it asks -, and what was given to read.
+    #[tokio::test]
+    async fn the_request_names_the_last_message_heard_and_what_was_given_to_read() {
+        let moderator = PolicyModerator::new(
+            policy(broadcast_policy::BroadcastPolicy),
+            DEFAULT_MAX_AGENT_HOPS,
+            DEFAULT_CONTEXT_MESSAGES,
+        );
+        let agents = add_agents(&moderator);
+        let user = ActorId::User(UserId::new());
+        moderator.add_actor(Arc::new(StandIn::watching(user, "test")));
+        let first = text_from(agents[0], "@user, look", vec![user]);
+        let last = text_from(agents[0], "here", vec![]);
+        let unheard = Message { internal: true, ..text_from(agents[0], "noted", vec![]) };
+        let turn = envelope(
+            agents[0],
+            ActorEvent::TurnFinished {
+                turn_id: TurnId::new(),
+                messages: vec![first, last.clone(), unheard],
+                deferred: false,
+            },
+        );
+        let routing =
+            moderator.route(&admitted(&turn, &SecurityContext::default(), HAS_TURNS)).await;
+        assert_eq!(routing.ask.get(&user), Some(&RequestReason::Mentioned), "asked, as mentioned");
+        assert_eq!(routing.message, Some(last.id), "about the last message heard of the turn");
+
+        let given = text_from(agents[0], "the brief", vec![]);
+        let giving = envelope(
+            ActorId::System,
+            ActorEvent::GivenToRead { recipient: agents[2], message: given.clone() },
+        );
+        let routing =
+            moderator.route(&admitted(&giving, &SecurityContext::default(), NO_TURNS)).await;
+        assert_eq!(
+            (routing.ask, routing.message),
+            (asked_for(RequestReason::Given, [agents[2]]), Some(given.id)),
+            "whom it is given, about what"
+        );
+    }
+
     /// Issue 422: routing goes on without end only by asks, so the net
-    /// against it is the moderator's - past it nobody is asked, mentioned
+    /// against it is the moderator's - past it no agent is asked, mentioned
     /// or chosen, and what was said is delivered as ever.
     #[tokio::test]
-    async fn an_event_as_deep_as_the_moderator_allows_is_delivered_and_nobody_asked() {
+    async fn an_event_as_deep_as_the_moderator_allows_is_delivered_and_no_agent_asked() {
         let moderator = PolicyModerator::new(
             policy(broadcast_policy::BroadcastPolicy),
             DEFAULT_MAX_AGENT_HOPS,
@@ -1594,7 +1793,7 @@ mod tests {
         let deep = moderator
             .route(&admitted(&at_depth(5, vec![agents[1]]), &SecurityContext::default(), HAS_TURNS))
             .await;
-        assert!(deep.ask.is_empty(), "at the bound nobody is asked, mentioned or not");
+        assert!(deep.ask.is_empty(), "at the bound no agent is asked, mentioned or not");
         assert!(deep.audience == Audience::Everybody, "but what was said is delivered");
         assert!(
             moderator
@@ -1633,7 +1832,7 @@ mod tests {
             ))
             .await
             .ask;
-        assert!(asked.is_empty(), "with no depth allowed, nobody is asked");
+        assert!(asked.is_empty(), "with no depth allowed, no agent is asked");
 
         let invalid = builder
             .build(&configured(serde_json::json!(-1)), ChannelLoop::COMPONENT_FACETS, &context)
@@ -1902,9 +2101,9 @@ mod tests {
                     ))
                     .await;
                 assert_eq!(
-                    routing.ask,
-                    asked_for(RequestReason::Nudged, [nudged]),
-                    "{:?} must ask whom the nudge names, and no policy, as nudged",
+                    (routing.ask, routing.message),
+                    (asked_for(RequestReason::Nudged, [nudged]), None),
+                    "{:?} must ask whom the nudge names, and no policy, as nudged, about no message",
                     moderator
                 );
                 assert!(

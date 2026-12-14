@@ -97,3 +97,15 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
   is not asked, as an agent is not, and loses the mark of the mention in what concerns them there.
   Step 4a done, without behaviour change but one: a `ResponderPolicy` that chooses an agent twice
   asks it once - none of the built-in policies does.
+- **2026-12-14** — Step 4b done: the moderator asks every user taking part whom a message
+  mentions, as mentioned, whatever else it decides - beside the agents the policy chose or could
+  not choose, beyond the limit of hops and the bound of span depth, where their requests count no
+  hops, since a user's answer starts a chain anew -, and a nudge of a user beyond the limit asks
+  them as well (decided with the maintainer). `ResponseRequested` names the message it asks about
+  (`message`; none for a nudge, none in an entry recorded before). Decided with the maintainer as
+  well: a quiet thread asks its users still, for every reason, and no agent - a request sets an
+  agent running after the cancel, while a user's starts nothing; this changes what step 3 recorded
+  of an agent's nudge of a user in a quiet thread. The web UI shows a nudge's notice for a nudge
+  alone; what concerns a user is still told by its mentions until 4c. Found on the way, for a
+  commit of its own: a mention in a message nobody hears asks whom it mentions, and the notices of
+  a chain cut off and of a policy undecided name the last message rather than the last heard.

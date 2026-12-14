@@ -372,8 +372,9 @@ impl ChannelLoop {
         let as_delegated = |state: &ChannelState| {
             let held = state.threads.get(&delegated).and_then(|held| held.delegation.as_ref());
             held.is_some_and(|delegation| {
-                // A brief into a quiet thread would ask nobody, not even once it is woken: refused,
-                // its delegate gives back that the recipient could not be asked (issue 557).
+                // A brief into a quiet thread would ask no agent, not even once it is woken:
+                // refused, its delegate gives back that the recipient could not be asked (issue
+                // 557).
                 let gives = if event.is_brief() {
                     delegation.gives_brief(recipient, message) && !self.is_quiet(thread)
                 } else {
@@ -1038,7 +1039,7 @@ mod tests {
                 not_asked: vec![],
             },
             ActorEvent::ResponderUndecided { message: MessageId::new() },
-            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
+            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
             said.rejection(Rejection::Invalid),
         ];
         for word in words {

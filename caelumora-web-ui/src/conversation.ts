@@ -204,8 +204,9 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
     answers.some(a => a.sender === whose) ? answers.filter(a => a.sender !== whose) : answers;
   const ended = (answers: Answer[]) => endedOf(answerer, answers);
   if (event.ResponseRequested) {
-    // Someone asks you to respond (issue 278) - an agent is asked so, too, but a user only by a
-    // nudge.
+    // Someone nudged you to respond (issue 278). You are asked as well when a message mentions
+    // you (issue 649), which the message shows itself: only a nudge has no message of its own.
+    if (event.ResponseRequested.reason !== 'nudged') return conversation;
     return chat(prev => once(prev, nudgeNotice(answererName ?? undefined, at, position)));
   }
   if (event.ResponseStarted) {

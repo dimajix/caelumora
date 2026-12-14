@@ -1219,10 +1219,12 @@ turn up instead of taking it over (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md))
 
 Afterwards the thread - or each thread - is *quiet* until it is woken (`Thread::is_quiet`, held in
 memory alone: after a restart no thread is quiet). What is said in it is still delivered, so that
-every agent's transcript keeps up with the history, but nobody is asked to respond to it. A brief
-is not delegated into a quiet thread (`ThreadQuiet`), so that a giver cannot undo a user's cancel,
-and a brief that waited there is given back as one its recipient could not be asked; what a
-delegate gives back into a quiet thread is delivered, and nobody there is asked.
+every agent's transcript keeps up with the history, but no agent is asked to respond to it. A user
+is asked still, for every reason (issue 649): a request sets an agent running after the cancel,
+while a user's starts nothing - it shows them that something asks them to respond. A brief is not
+delegated into a quiet thread (`ThreadQuiet`), so that a giver cannot undo a user's cancel, and a
+brief that waited there is given back as one its recipient could not be asked; what a delegate
+gives back into a quiet thread is delivered, and no agent there is asked.
 
 `ChannelLoop::cancel_actor` ends the turns of one actor alone - the one it runs and those set
 aside (issue 602) -, under the same permission, asked
@@ -1255,7 +1257,7 @@ A single agent is also woken when the moderator asks it to respond: a sleeping a
 request to respond, so the channel wakes everyone a decision asks before it delivers anything of
 that decision. The policies never choose a sleeping agent, so this wakes only agents a message
 mentions; an agent that is not addressed keeps sleeping. It does not end a thread's being quiet,
-and in a quiet thread, which asks nobody, it wakes nobody - unless a person nudges the agent or
+and in a quiet thread, which asks no agent, it wakes nobody - unless a person nudges the agent or
 asks it to answer again, which ends the quiet of the thread it is made in as deliberately as a
 nudge, and wakes that agent alone.
 
@@ -1271,14 +1273,15 @@ them - no policy consulted. The channel admits an agent's nudge alike (issue 649
 sends one yet: its way comes with the kernel's operations offered to agents (issue
 [645](../issues/645-tools-and-commands-are-described-twice.md)). An agent's nudge is a hop of its
 chain, as its message would be: agents nudging each other end at the limit (`max_agent_hops`),
-where nobody is asked and, since there is no message to tell of, nobody told.
+where no agent is asked and, since there is no message to tell of, nobody told. A user nudged is
+asked beyond the limit too, as a user mentioned is: a user's answer starts a new chain.
 
 *   **What it asks of whom.** An agent answers it in a turn, with the authority of whoever
     nudged, as after a message of theirs. Asked while a turn of its own in that authority is under
     way, it finds the request the very next thing as the turn ends, nothing unheard ahead of it:
     the turn answered it, and it is dropped (issue 567) - whether an agent is answering already is
-    its own to tell, not the nudger's. A user is shown who asks them to respond - the only way a
-    user is asked. An approver takes no such request in.
+    its own to tell, not the nudger's. A user is shown who asks them to respond - as one is asked
+    when mentioned (issue 649). An approver takes no such request in.
 *   **No permission of its own.** Whoever may write in the channel can ask anyone to respond by
     mentioning them; the nudge asks the same, so it asks nothing of the policy. Nudging oneself is
     refused: nobody would be asked.
@@ -1288,8 +1291,9 @@ where nobody is asked and, since there is no message to tell of, nobody told.
     to answer again: what a person cancelled only a person takes up again. In a quiet thread no
     agent runs - but in the call turn of a person's operation, which is delivered there too (see
     [COMMANDS.md](COMMANDS.md)) -, so that an agent's nudge there is mostly what remains of a turn
-    the cancel raced, and asks nobody, as anything else of that turn; one from a call turn asks
-    nobody either, where the person can nudge themselves.
+    the cancel raced, and asks no agent, as anything else of that turn; one from a call turn asks
+    no agent either, where the person can nudge themselves. Of a user it asks, a quiet thread asks
+    them all the same, as for every reason.
 *   **What remains of it** is the request to respond, recorded to the one asked (issue 417), and
     the answer: nobody but the one asked is shown the request, and the command answers the issuer
     alone.
@@ -1403,7 +1407,7 @@ What a delegate gives:
     (`RequestReason::Given`, the strongest reason) -, so that it is woken, and the request
     recorded and read again from the history, as every request is. Unlike a person's nudge it does
     not end its thread's being quiet: a brief into a quiet thread is refused, and what is given back
-    into one is delivered and asks nobody there.
+    into one is delivered and asks no agent there.
 *   **What an agent makes of it.** It takes it in as what it was given (`Given`), as a skill given
     with `/skill` is: "@alice gave you this to read:" (see
     [AGENT-TURN.md](AGENT-TURN.md#what-is-given-to-read)), recorded once as its own record
@@ -1724,11 +1728,15 @@ it, and decides:
     a turn is theirs - never from the kind of their sender. A message that says nothing in words or
     attachments asks nobody (`Message::says_something`): a person's call alone - a command they ran
     in the workspace (issue 587) - is taken in with what is said next, as a command in a shell is;
-*   every agent a message `@`-mentions is asked to respond, and nobody else: a message that mentions
-    anyone is addressed to them, so one to people alone asks no agent (`mentions_replace_policy:
+*   everyone taking part whom a message `@`-mentions is asked to respond, an agent and a user alike
+    (issue 649) - an approver never -, and no other agent: a message that mentions anyone is
+    addressed to them, so one to people alone asks them and no agent (`mentions_replace_policy:
     anyone`, the default, issue 437). With `agents`, only a mention of an agent replaces the policy,
-    and a message to people alone is answered by whom the policy chooses. A mention of a sender of
-    the message counts for nothing;
+    and a message to people alone asks them beside whom the policy chooses. A mention of a sender of
+    the message counts for nothing. A user mentioned is asked whatever else is decided - beside the
+    agents the policy chooses or could have chosen, beyond the limits below and in a quiet thread
+    (see [Cancelling](#cancelling)) -: a request to a user starts nothing, but shows them that
+    they are asked;
 *   a chain between agents ends at a limit (see below);
 *   whoever said a message heard is told whom it mentions by name but who takes no part in its
     thread - whom the channel could not draw in (`NotDrawnIn`, issue 602, see [Its
@@ -1762,25 +1770,26 @@ between: an agent's message is still delivered to the other agents, but starts n
 from asking to respond, not from delivering.
 
 A policy that could not choose says so (`Undecided`, issue 441) - of those above, only
-`decision_policy` can -, and the moderator asks whom its `on_undecided` says: nobody (`none`, the
+`decision_policy` can -, and the moderator asks whom its `on_undecided` says: no agent (`none`, the
 default), so that a policy that is slow or failing leaves the agents quiet rather than makes every
 one of them answer, or every agent the policy could have chosen (`all`), so that nothing said is
-left unanswered. When nobody is asked, it tells the watchers so (`ResponderUndecided`, in the
-system's name), recorded to them, after a user's message and an agent's alike: the channel is silent
+left unanswered. When no agent is asked, it tells the watchers so (`ResponderUndecided`, in the
+system's name), recorded to them, after a user's message and an agent's alike: the agents are silent
 because nobody could be chosen, and a mention asks someone. Why the policy could not choose is
 logged, and told to nobody.
 
 A `Routing` also says why it asks each it asks, once and for one reason (`RequestReason`, issue
-439): `mentioned` - by the agent's handle or `@all` -, `nudged` by someone (see
+439): `mentioned` - by their handle or `@all` -, `nudged` by someone (see
 [Nudging someone](#nudging-someone)), `given` something to read (see
 [Delegating into a thread](#delegating-into-a-thread)), `chosen` by the policy, or `undecided`,
 asked under `on_undecided: all` because the policy could not choose (issue 441). The channel asks by
-one request to respond for each reason, to all asked for it; the request carries its reason, and
-the history records it with the request. An agent whose personality has the component
-`request_reason` is told, when only chosen, that it may stay silent (see
-[AGENT-TURN.md](AGENT-TURN.md#why-the-agent-was-asked)): what a policy chooses is a guess whether
-the agent has anything to add. Asked as undecided, it is told nothing, so that what was said is
-answered as `all` intends.
+one request to respond for each reason, to all asked for it; the request carries its reason and
+names the message it asks a response to - the last heard of what was said, or what was given to
+read; none for a nudge (issue 649) -, and the history records both with the request. An agent
+whose personality has the component `request_reason` is told, when only chosen, that it may stay
+silent (see [AGENT-TURN.md](AGENT-TURN.md#why-the-agent-was-asked)): what a policy chooses is a
+guess whether the agent has anything to add. Asked as undecided, it is told nothing, so that what
+was said is answered as `all` intends.
 
 ### Choosing by what was said
 
@@ -1830,9 +1839,11 @@ one that answers in turns of its own (`Actor::turns`), as the channel knows it f
 task, also while it leaves. The hops since the last message of one without turns - a user's - are
 counted with the envelope (`EventContext::agent_hops`); an agent's answer carries the count of the
 request it answers. Once a request would exceed the moderator's `max_agent_hops` (default 3), it
-asks nobody - nor its policy, so a rotation is left as it is. The message is still delivered, and
+asks no agent - nor its policy, so a rotation is left as it is. The message is still delivered, and
 the moderator says that the chain was cut off (`ChainCutOff`, in the system's name), to the watchers
-and to the agents involved - the sender and those it mentioned -, recorded to them (issue 417).
+and to the agents involved - the sender and those it mentioned -, recorded to them (issue 417). A
+user it mentions is asked all the same, by a request that counts no hop: a user's answer starts a
+new chain.
 Since it is sent in another name, the channel delivers it to the sender too. With `max_agent_hops:
 0`, agents answer only users. An agent's nudge is a hop as its message is, and cut off alike, but
 without a `ChainCutOff`: it carries no message to tell of (see [Nudging someone](#nudging-someone)).
@@ -1845,10 +1856,11 @@ Routing is bounded by the moderator alone; the channel asks it about every event
 the channel admits (issue 422), and what the channel says itself asks nobody. Only an ask makes
 anyone respond to what was delivered - a turn speaks on in the context of the request it answers, an
 approval or a question is answered once -, so a moderator that bounds its asks bounds every chain.
-Beneath the hops, the `policy_moderator` asks nobody to respond to an event as deep in its span as
+Beneath the hops, the `policy_moderator` asks no agent to respond to an event as deep in its span as
 `max_span_depth` (`EventContext::span_depth`, default 100): a net against routing that goes on
-without end, not a rule for users. What was said is delivered all the same, and nothing is told but
-whom it mentioned by name and its thread did not draw in. A moderator of a plugin bounds its asks
+without end, not a rule for users - a user it mentions is asked, as beyond the hops. What was said
+is delivered all the same, and nothing is told but whom it mentioned by name and its thread did not
+draw in. A moderator of a plugin bounds its asks
 itself.
 
 The REST API returns each channel's `moderator` and `responder_policy`, and the web UI explains the
@@ -1893,8 +1905,10 @@ highlighted, though the message still addresses them.
 
 A mention changes who is asked to respond, not who receives the message: every participant still
 gets it, but every moderator asks exactly the mentioned agents instead of applying its own policy -
-nobody, for a message that mentions only people, unless the `policy_moderator` is configured with
-`mentions_replace_policy: agents` (see [Moderators](#moderators)).
+no agent, for a message that mentions only people, unless the `policy_moderator` is configured with
+`mentions_replace_policy: agents` (see [Moderators](#moderators)). A mentioned user is asked as a
+mentioned agent is (issue 649): the request is meant to tell a frontend that a message concerns
+them, though the frontends still go by the mention itself (`Envelope::concerns`).
 Mentioned agents that are asleep are woken first (see [Waking](#waking)).
 
 Mentions written by agents are routed as well: an agent can hand a question to another
@@ -1905,7 +1919,8 @@ name - a handle only for an answer or an action needed from that participant now
 greeting, thanks or praise -, in the roster and again before every turn's input (issue 442, see
 [AGENT-TURN.md](AGENT-TURN.md#when-to-mention)): models take a handle for a form of address, and
 agents that greet each other with `@` keep asking the next one to answer.
-An `@all` asks every agent but the author, whoever wrote it, and needs no permission of its own: it
+An `@all` asks everyone taking part but the author, the users as the agents, whoever wrote it, and
+needs no permission of its own: it
 asks nothing that mentioning each participant would not. What it fans out to is bounded by the same
 limit, as under `broadcast_policy`. An agent's question to `@all` (`ask_user`) is put to every user
 of the channel, in whichever thread it is asked, as it is answered from any

@@ -816,8 +816,9 @@ impl ChannelLoop {
         // (issue 649): what a person cancelled only a person takes up again. In a quiet thread no
         // agent runs - but in the call turn of a person's operation, delivered there too -, so
         // that an agent's request there is mostly what remains of a turn the cancel raced, which
-        // asks nobody, as anything else of it; one from a call turn does not end the quiet either,
-        // where the person can nudge themselves.
+        // asks no agent, as anything else of it - a user it names is asked, as in any quiet thread;
+        // one from a call turn does not end the quiet either, where the person can nudge
+        // themselves.
         let deliberate = matches!(
             event.event,
             ActorEvent::NudgeRequested { .. } | ActorEvent::RetryRequested { .. }
@@ -885,7 +886,7 @@ impl ChannelLoop {
         // would ignore the request that follows it. Since the policies never
         // choose a sleeping agent (`actor_candidates`), only the agents a
         // message mentions are woken this way (issue 45). A quiet thread
-        // asks nobody, and so wakes nobody.
+        // asks no agent, and so wakes nobody.
         if !quiet {
             let actors = self.actors.snapshot();
             let asked = decision.iter().filter(|(target_id, route)| {
@@ -920,13 +921,14 @@ impl ChannelLoop {
     /// everything is that the channel delivers (`stamp`, issue 223): the event as it entered, to
     /// whom it goes among the actors (`Envelope::recipients`) or whom the moderator named; each
     /// notice of the moderator's to whom it names, in the system's name; and the requests to
-    /// respond, in the event's context, with the hops it counted: one for each reason, to all asked
-    /// for it, in the order of `RequestReason`, the weakest first - unless its thread is `quiet`
-    /// after a cancel: what was said still reaches everyone, so that every transcript keeps up with
-    /// the history, but nobody is asked to answer it. Each notice and request is recorded, in the
-    /// system's name, to whom it goes, before it is stamped and delivered: the history keeps it as
-    /// it entered, to be stamped again as it is read from there. Whom none of it goes back to is
-    /// `route_event_impl`'s to see to.
+    /// respond, in the event's context, with the hops it counted and naming the message they ask
+    /// about: one for each reason, to all asked for it, in the order of `RequestReason`, the
+    /// weakest first - to its users alone if its thread is `quiet` after a cancel: what was said
+    /// still reaches everyone, so that every transcript keeps up with the history, but no agent is
+    /// asked to answer it. Each notice and request is recorded, in the system's name, to whom it
+    /// goes, before it is stamped and delivered: the history keeps it as it entered, to be stamped
+    /// again as it is read from there. Whom none of it goes back to is `route_event_impl`'s to see
+    /// to.
     async fn deliveries(
         &self,
         event: &Envelope,
@@ -935,7 +937,7 @@ impl ChannelLoop {
         quiet: bool,
         readers: Option<(&Envelope, &HashSet<ActorId>)>,
     ) -> Vec<(ActorId, Envelope)> {
-        let Routing { audience, ask, agent_hops, notices } = routing;
+        let Routing { audience, ask, message, agent_hops, notices } = routing;
         let deliver_to = match audience {
             Audience::Everybody => {
                 // Of what happens in a thread, one that takes in its threads is delivered what
@@ -975,26 +977,27 @@ impl ChannelLoop {
             self.stamp(&mut told);
             deliveries.extend(recipients.into_iter().map(|id| (id, told.clone())));
         }
-        if quiet {
-            if !ask.is_empty() {
-                debug!("Not asking for a response: the thread is quiet after a cancel");
-            }
-        } else {
-            let mut asked_for: BTreeMap<RequestReason, Vec<ActorId>> = BTreeMap::new();
-            for (id, reason) in ask {
-                asked_for.entry(reason).or_default().push(id);
-            }
-            for (reason, asked) in asked_for {
-                let mut request = event.forward(ActorEvent::ResponseRequested { reason });
-                request.context.agent_hops = agent_hops;
-                request.context.position =
-                    match Recorded::of(&request, ActorId::System, Audience::Only(asked.clone())) {
-                        Some(recorded) => self.record(recorded).await,
-                        None => None,
-                    };
-                self.stamp(&mut request);
-                deliveries.extend(asked.into_iter().map(|id| (id, request.clone())));
-            }
+        // A quiet thread asks only its users (issue 649): a request sets an agent running after
+        // the cancel, while a user's starts nothing - it only shows them what concerns them.
+        let (ask, not_asked): (Vec<_>, Vec<_>) =
+            ask.into_iter().partition(|(id, _)| !quiet || matches!(id, ActorId::User(_)));
+        if !not_asked.is_empty() {
+            debug!("Asking no agent for a response: the thread is quiet after a cancel");
+        }
+        let mut asked_for: BTreeMap<RequestReason, Vec<ActorId>> = BTreeMap::new();
+        for (id, reason) in ask {
+            asked_for.entry(reason).or_default().push(id);
+        }
+        for (reason, asked) in asked_for {
+            let mut request = event.forward(ActorEvent::ResponseRequested { reason, message });
+            request.context.agent_hops = agent_hops;
+            request.context.position =
+                match Recorded::of(&request, ActorId::System, Audience::Only(asked.clone())) {
+                    Some(recorded) => self.record(recorded).await,
+                    None => None,
+                };
+            self.stamp(&mut request);
+            deliveries.extend(asked.into_iter().map(|id| (id, request.clone())));
         }
         deliveries
     }
@@ -1999,11 +2002,11 @@ mod tests {
         assert!(asked.woken(), "asked to respond, it is woken to do so");
         assert!(!other.woken(), "not addressed, it sleeps on");
 
-        // A quiet channel asks nobody, and wakes nobody.
+        // A quiet channel asks no agent, and wakes nobody.
         asked.sleep();
         channel.cancel(&context, None).await.expect("permitted");
         routed(&channel, &none_running(&channel), said()).await;
-        assert!(!asked.woken(), "nobody is asked in a quiet channel");
+        assert!(!asked.woken(), "no agent is asked in a quiet channel");
     }
 
     #[tokio::test]
@@ -3053,7 +3056,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_cancelled_channel_delivers_what_is_said_but_asks_nobody_until_it_is_asked_to_wake() {
+    async fn a_cancelled_channel_delivers_what_is_said_but_asks_no_agent_until_asked_to_wake() {
         let alice = make_user("alice");
         let context =
             SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
@@ -3087,7 +3090,7 @@ mod tests {
         assert_eq!(
             delivered(&mut rx).await,
             ["TurnFinished"],
-            "what was said still arrives, but nobody is asked"
+            "what was said still arrives, but no agent is asked"
         );
 
         // A message alone does not wake it: its sender asks for that, as a
@@ -3479,28 +3482,31 @@ mod tests {
     }
 
     /// Issue 649: of a nudge and of a request to answer again, only a person's ends the quiet of
-    /// its thread; an agent's in a quiet thread asks nobody, as anything else of a turn the cancel
-    /// raced.
+    /// its thread; an agent's of an agent in a quiet thread asks nobody, as anything else of a turn
+    /// the cancel raced.
     #[tokio::test]
     async fn a_persons_nudge_or_retry_alone_ends_the_quiet_of_its_thread() {
         use caelumora_domain::chain::Node;
         use caelumora_domain::history::History;
-        let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let (hers, his) = (ActorId::User(alice.id), ActorId::User(bob.id));
-        let channel =
-            channel_moderated_by(&[&alice, &bob], Arc::new(AskBack::mentioned(his))).await;
+        let alice = make_user("alice");
+        let hers = ActorId::User(alice.id);
+        let (agent, other) = (ActorId::Agent(AgentId::new()), ActorId::Agent(AgentId::new()));
+        // Asks the other agent, as a nudge of it does: a quiet thread asks its users still (see
+        // the security suite for an agent's nudge of a user there).
+        let channel = channel_moderated_by(&[&alice], Arc::new(AskBack::mentioned(other))).await;
         let line = ThreadId::line(channel.id);
-        let agent = ActorId::Agent(AgentId::new());
         let mut running = none_running(&channel);
-        let with_turns = StandIn::new(agent, "agent", ActorState::Idle);
-        running.start(Arc::new(with_turns), Heard::default(), Position::START);
+        for id in [agent, other] {
+            let with_turns = StandIn::new(id, "agent", ActorState::Idle);
+            running.start(Arc::new(with_turns), Heard::default(), Position::START);
+        }
         let from = |sender_id, event| {
             Envelope::new(EventContext { sender_id, ..channel.event_context() }, event)
         };
-        let nudge = || ActorEvent::NudgeRequested { participant: his };
+        let nudge = || ActorEvent::NudgeRequested { participant: other };
         let retry = || ActorEvent::RetryRequested {
             target: RetryTarget::Message(MessageId::new()),
-            author: his,
+            author: other,
         };
         let requests = |history: &History| {
             let request = |node: &&Node<Recorded>| {
@@ -3513,13 +3519,56 @@ mod tests {
         channel.let_in(from(agent, nudge()), &running).await;
         channel.let_in(from(agent, retry()), &running).await;
         assert!(channel.is_quiet(line), "an agent's nudge and retry leave the thread quiet");
-        assert_eq!(channel.reading_history(requests).await, 0, "and ask nobody");
+        assert_eq!(channel.reading_history(requests).await, 0, "and ask no agent");
         channel.let_in(from(hers, nudge()), &running).await;
         assert!(!channel.is_quiet(line), "a person's nudge ends the quiet");
         assert_eq!(channel.reading_history(requests).await, 1, "and asks whom it names");
         channel.cancel_actors(None);
         channel.let_in(from(hers, retry()), &running).await;
         assert!(!channel.is_quiet(line), "and so does a person's request to answer again");
+    }
+
+    /// Issue 649: a quiet thread asks its users still - a request starts nothing of theirs -, and
+    /// no agent, which it would set running after the cancel; what it asks names the message.
+    #[tokio::test]
+    async fn a_quiet_thread_asks_its_users_and_no_agent() {
+        use caelumora_domain::chain::Node;
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let (hers, his) = (ActorId::User(alice.id), ActorId::User(bob.id));
+        let agent = ActorId::Agent(AgentId::new());
+        let asking =
+            BTreeMap::from([(his, RequestReason::Mentioned), (agent, RequestReason::Mentioned)]);
+        let channel = channel_moderated_by(&[&alice, &bob], Arc::new(AskBack(asking))).await;
+        let line = ThreadId::line(channel.id);
+        let mut running = none_running(&channel);
+        let with_turns = StandIn::new(agent, "agent", ActorState::Idle);
+        running.start(Arc::new(with_turns), Heard::default(), Position::START);
+        channel.cancel_actors(None);
+        let said = Message { sender_id: hers, ..make_message(MessageId::new()) };
+        let said_id = said.id;
+        channel
+            .let_in(
+                Envelope::new(
+                    EventContext { sender_id: hers, ..channel.event_context() },
+                    ActorEvent::CompleteMessageGenerated(said),
+                ),
+                &running,
+            )
+            .await;
+
+        assert!(channel.is_quiet(line), "what is said leaves the thread quiet");
+        let requests = channel
+            .reading_history(|history| {
+                let request = |node: &Node<Recorded>| match node.entry.entry {
+                    HistoryEntry::ResponseRequested { message, .. } => {
+                        Some((message, node.entry.recipients.named.clone()))
+                    }
+                    _ => None,
+                };
+                history.entries().filter_map(request).collect::<Vec<_>>()
+            })
+            .await;
+        assert_eq!(requests, [(Some(said_id), vec![his])], "bob alone, asked about what was said");
     }
 
     /// Issue 417: what the channel delivers carries the position of its
@@ -3539,6 +3588,7 @@ mod tests {
         let mut rx = handing(&mut running, his, Takes::Channel).await;
         let hers = ActorId::User(alice.id);
         let said = Message { sender_id: hers, ..make_message(MessageId::new()) };
+        let said_id = said.id;
         channel
             .let_in(
                 Envelope::new(
@@ -3574,9 +3624,10 @@ mod tests {
         assert!(
             matches!(
                 asked.event,
-                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }
+                ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message }
+                    if message == Some(said_id)
             ),
-            "for the reason the moderator gave: {:?}",
+            "for the reason the moderator gave, about what was said: {:?}",
             asked.event
         );
         assert!(asked.context.position > delivered.context.position, "recorded after it");

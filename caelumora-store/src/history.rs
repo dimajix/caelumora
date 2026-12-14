@@ -585,6 +585,7 @@ mod tests {
         let other = HistoryEntry::ResponseRequested {
             by: alice,
             reason: RequestReason::Mentioned,
+            message: None,
             at: Utc::now(),
         };
 
@@ -730,6 +731,7 @@ mod tests {
         let other = HistoryEntry::ResponseRequested {
             by: ActorId::System,
             reason: RequestReason::Chosen,
+            message: None,
             at: Utc::now(),
         };
         assert!(
@@ -783,6 +785,7 @@ mod tests {
             HistoryEntry::ResponseRequested {
                 by: ActorId::System,
                 reason: RequestReason::Chosen,
+                message: None,
                 at: Utc::now(),
             },
             // Of the whole channel, wherever its context is (issue 557).

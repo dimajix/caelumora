@@ -1046,7 +1046,8 @@ mod tests {
 
     /// A batch of a request to respond.
     fn asked() -> Box<TakenIn> {
-        let asked = ActorEvent::ResponseRequested { reason: RequestReason::default() };
+        let asked =
+            ActorEvent::ResponseRequested { reason: RequestReason::default(), message: None };
         let request = Envelope::new(Default::default(), asked);
         Box::new(TakenIn::Batch(BatchTaken {
             asked: ToAnswer { request: Some(request), ..ToAnswer::default() },

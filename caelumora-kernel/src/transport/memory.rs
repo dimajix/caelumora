@@ -186,8 +186,11 @@ mod tests {
         let mut receiver = InMemoryEventReceiver::new(rx);
         assert!(receiver.try_recv().await.is_none(), "nothing queued, nothing waited for");
 
-        tx.try_send(at(0, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }))
-            .expect("room");
+        tx.try_send(at(
+            0,
+            ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None },
+        ))
+        .expect("room");
         tx.try_send(at(
             1,
             ActorEvent::TurnFinished {
@@ -245,12 +248,18 @@ mod tests {
             "nothing queued, nothing waited for"
         );
 
-        tx.try_send(envelope(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }))
-            .expect("room");
+        tx.try_send(envelope(ActorEvent::ResponseRequested {
+            reason: RequestReason::Mentioned,
+            message: None,
+        }))
+        .expect("room");
         tx.try_send(envelope(ActorEvent::ResponseStarted { turn_id: TurnId::new() }))
             .expect("room");
-        tx.try_send(envelope(ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }))
-            .expect("room");
+        tx.try_send(envelope(ActorEvent::ResponseRequested {
+            reason: RequestReason::Mentioned,
+            message: None,
+        }))
+        .expect("room");
 
         assert!(receiver.try_recv_if(&requested).await.is_some(), "the next event fulfils it");
         assert!(
@@ -280,10 +289,10 @@ mod tests {
         let started = || ActorEvent::ResponseStarted { turn_id: TurnId::new() };
         for (seq, event) in [
             (0, started()),
-            (1, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
+            (1, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None }),
             (2, started()),
             (3, ActorEvent::WakeupRequested),
-            (4, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned }),
+            (4, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned, message: None }),
         ] {
             tx.try_send(at(seq, event)).expect("room");
         }

@@ -1980,12 +1980,13 @@ async fn the_end_of_a_turn_is_let_in_from_an_actor_with_turns_of_its_own_alone()
 /// A nudge is let in from anyone in the channel, an agent as a person (issue 649,
 /// `SentBy::Anyone`), asking nothing of the policy, for someone else taking part - not the sender
 /// itself, not a stranger. An agent's nudge does not end the quiet of a thread a person cancelled:
-/// it asks nobody there. The agents' actors are forged, since no agent sends a nudge of its own
-/// yet.
+/// it asks no agent there, and a user still, as a quiet thread asks its users. The agents' actors
+/// are forged, since no agent sends a nudge of its own yet.
 #[tokio::test]
 async fn an_agents_nudge_is_let_in_as_a_persons_but_ends_no_quiet() {
     use caelumora_domain::actor::{Envelope, EventContext, RequestReason};
-    use caelumora_domain::history::HistoryEntry;
+    use caelumora_domain::chain::Node;
+    use caelumora_domain::history::{HistoryEntry, Recorded};
     let world = World::new().await;
     let personality = world.personality("nudging", Some(world.alice), &[]).await;
     let nudging = world.agent("nudging", world.alice, &personality).await;
@@ -2028,16 +2029,21 @@ async fn an_agents_nudge_is_let_in_as_a_persons_but_ends_no_quiet() {
     assert_eq!(entries.iter().filter(|entry| requested(entry)).count(), 1, "bob alone is asked");
     assert_eq!(asked.permissions(), permissions(&[]), "a nudge asks nothing of the policy");
 
-    // Quiet after alice's cancel, an agent's nudge asks nobody: a self-nudge behind it tells when
-    // both were taken in.
+    // Quiet after alice's cancel, an agent's nudge of another agent asks nobody, and its nudge of
+    // bob asks him, the thread staying quiet: a self-nudge behind them tells when all were taken
+    // in.
     main.cancel(&World::as_user(world.alice), None).await.expect("hers to cancel");
-    main.forge_agent(later, nudges(later, vec![his, ActorId::Agent(later)])).await;
-    let entries = main.history_once(|entries| rejected(entries) == 3).await;
-    assert_eq!(
-        entries.iter().filter(|entry| requested(entry)).count(),
-        1,
-        "nobody asked in the quiet thread"
-    );
+    main.forge_agent(later, nudges(later, vec![its, his, ActorId::Agent(later)])).await;
+    main.history_once(|entries| rejected(entries) == 3).await;
+    let asked = main
+        .reading_history(|history| {
+            let asked = |node: &Node<Recorded>| {
+                requested(&node.entry.entry).then(|| node.entry.recipients.named.clone())
+            };
+            history.entries().filter_map(asked).collect::<Vec<_>>()
+        })
+        .await;
+    assert_eq!(asked, [vec![his], vec![his]], "bob again, and no agent in the quiet thread");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

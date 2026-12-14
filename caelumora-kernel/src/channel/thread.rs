@@ -22,7 +22,7 @@ pub(crate) struct Thread {
     /// How it was opened; `None` for the line.
     opening: Option<Opening>,
     /// Set by a cancel, cleared as it is woken: while set, what is said in it is still delivered,
-    /// but nobody is asked to respond to it (issue 557, as the channel was before). Held in memory
+    /// but no agent is asked to respond to it, only its users (issues 557, 649). Held in memory
     /// alone: after a restart no thread is quiet.
     quiet: AtomicBool,
 }
@@ -34,7 +34,7 @@ impl Thread {
         Self { moderator, opening, quiet: AtomicBool::new(false) }
     }
 
-    /// Whether nobody is asked to respond in it, after a cancel, until it is woken.
+    /// Whether no agent is asked to respond in it, after a cancel, until it is woken.
     pub(crate) fn is_quiet(&self) -> bool {
         self.quiet.load(Ordering::SeqCst)
     }

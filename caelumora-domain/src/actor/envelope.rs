@@ -331,9 +331,12 @@ impl Envelope {
                     at,
                 }
             }
-            ActorEvent::ResponseRequested { reason } => {
-                HistoryEntry::ResponseRequested { by: actor, reason: *reason, at }
-            }
+            ActorEvent::ResponseRequested { reason, message } => HistoryEntry::ResponseRequested {
+                by: actor,
+                reason: *reason,
+                message: *message,
+                at,
+            },
             ActorEvent::ActivityFinished { turn_id, activity, output } => {
                 HistoryEntry::ActivityFinished {
                     turn_id: *turn_id,
@@ -588,10 +591,10 @@ impl Envelope {
                     ctx.sender_id, ctx.sender_name
                 ),
             },
-            ActorEvent::ResponseRequested { reason } => {
+            ActorEvent::ResponseRequested { reason, message } => {
                 format!(
-                    "ResponseRequested(sender_id={}, sender_name={}, reason={:?})",
-                    ctx.sender_id, ctx.sender_name, reason
+                    "ResponseRequested(sender_id={}, sender_name={}, reason={:?}, message={:?})",
+                    ctx.sender_id, ctx.sender_name, reason, message
                 )
             }
             ActorEvent::IntermediatePartialGenerated(m) => {
@@ -1629,7 +1632,7 @@ mod tests {
         let present = Present::new();
         let user = present.users[0];
         for event in [
-            ActorEvent::ResponseRequested { reason: RequestReason::Chosen },
+            ActorEvent::ResponseRequested { reason: RequestReason::Chosen, message: None },
             ActorEvent::WakeupRequested,
             ActorEvent::NudgeRequested { participant: present.agents[0] },
             ActorEvent::ChainCutOff {

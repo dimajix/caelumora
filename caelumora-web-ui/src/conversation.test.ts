@@ -156,6 +156,20 @@ describe('withEvent', () => {
     const said = withEvent(nudged, envelope({CompleteMessageGenerated: message('m2')}));
     expect(withEvent(said, envelope({CompleteMessageGenerated: message('m2')}))).toBe(said);
   });
+
+  it('shows a notice of a nudge, and none of a request for a mention, live or read', () => {
+    // Issue 649: a user mentioned is asked to respond too; the message shows the mention itself.
+    const asked = (reason: 'nudged' | 'mentioned', position: number) => {
+      const live = envelope({ResponseRequested: {reason}}, OTHER_AGENT);
+      return {...live, context: {...live.context, position}};
+    };
+    expect(withEvent(NO_CONVERSATION, asked('mentioned', 5))).toBe(NO_CONVERSATION);
+    expect(withEvent(NO_CONVERSATION, asked('nudged', 6)).messages).toHaveLength(1);
+    const read = (reason: 'nudged' | 'mentioned', seq: number) =>
+      conversationOf({items: [{seq, response_requested: {by: OTHER_AGENT, reason, at: '2026-11-23T12:00:00Z'}}], earlier: null}, nameOf);
+    expect(read('mentioned', 7).messages).toHaveLength(0);
+    expect(read('nudged', 8).messages).toHaveLength(1);
+  });
 });
 
 describe('pages of the history', () => {

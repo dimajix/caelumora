@@ -303,7 +303,7 @@ impl<M> HistoryItemResponse<M> {
             HistoryEntry::EventRefused { by, refused, message, reason, at, .. } => {
                 Some(Self::EventRefused { by, refused, message, reason, at })
             }
-            HistoryEntry::ResponseRequested { by, reason, at } => {
+            HistoryEntry::ResponseRequested { by, reason, at, .. } => {
                 Some(Self::ResponseRequested { by, reason, at })
             }
             // What a newcomer was given of the history records a delivery;

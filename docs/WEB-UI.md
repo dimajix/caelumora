@@ -393,8 +393,9 @@ A channel that does not run, its components unreadable, says so and why above th
     aborted without a word left - its partial answer, the stop button, calls without a result - goes
     or is shown as abandoned once the channel says it was removed. A chain between agents cut off at
     its limit says so, naming the agents that were not asked, and that a message of a user starts a
-    new chain. A user someone nudges is shown that they are asked to respond. A user whose mention
-    could not bring someone into the thread - its circle closed, or they cannot take part there -
+    new chain. A user someone nudges is shown that they are asked to respond - not a user asked
+    for a mention (issue 649), which the message shows itself. A user whose mention could not bring
+    someone into the thread - its circle closed, or they cannot take part there -
     is told so, alone (`not_drawn_in`, issue 602).
 *   **Who joined or left** is a line of its own where it happened, live and from the history alike:
     "@alice has added @bob to the channel", "@bob has joined the channel", "@bob was removed from
