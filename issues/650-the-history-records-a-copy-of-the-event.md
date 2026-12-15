@@ -1,6 +1,6 @@
 # 650 — The history records a copy of each event, mapped there and back, instead of the event
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Sessions and channels
@@ -140,3 +140,10 @@ history is the kernel's record and should record what happened, not a translatio
   [395](395-message-change-applied-twice.md) found a change of a message applied by `HistoryEntry`
   and `TranscriptEntry` alike; with the first gone, the event and `TranscriptEntry` are the two.
 
+- **2026-12-15** — Done. The history records the envelopes the events came in, and `HistoryEntry`
+  with `Envelope::entry` and `HistoryEntry::event` is gone; a new kind of event adds a variant to
+  `ActorEvent` alone, and the event says whether and how the history records it
+  (`ActorEvent::as_recorded`). Its entries are digested in one scheme
+  (`caelumora.history-recorded.v4`), which holds the event without its times, and the REST API maps
+  the event and its head into the items it gave before. A plan's step is a message marked
+  internal (step 1), and a fitting the channel's event (step 2).
