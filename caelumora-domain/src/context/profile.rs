@@ -107,7 +107,9 @@ const TIME_EXAMPLE: &str = "Sun 18 Oct 2026, 14:32";
 impl ModelProfile {
     /// `message`, said or heard, as the model of `agent` is given it - what was given to it to
     /// read is given by `given_to_read` -; `in_turn` says whether the turn under way produced the
-    /// message, `time_zone` is the one its time is written in.
+    /// message, `time_zone` is the one its time is written in. A message another participant said
+    /// is given as a `user` message, whatever role it was said in (issue 652): to a model, what
+    /// it hears of others is what it is asked by.
     pub fn as_said(
         &self,
         message: Message,
@@ -115,7 +117,10 @@ impl ModelProfile {
         in_turn: bool,
         time_zone: TimeZone,
     ) -> Message {
-        let message = self.reasoning_history.given(message, agent, in_turn);
+        let mut message = self.reasoning_history.given(message, agent, in_turn);
+        if another_participant(message.sender_id, agent) {
+            message.role = MessageRole::User;
+        }
         self.marked(self.with_notes(message), agent, time_zone)
     }
 
@@ -222,8 +227,7 @@ impl ModelProfile {
     /// was written in `time_zone` where `message_times` says so - if another participant, a user
     /// or agent, said it.
     fn marked(&self, mut message: Message, agent: ActorId, time_zone: TimeZone) -> Message {
-        let said_by_another =
-            another_participant(message.sender_id, agent) && message.role == MessageRole::User;
+        let said_by_another = another_participant(message.sender_id, agent);
         if self.sender_format == SenderFormat::None || !said_by_another {
             return message;
         }
@@ -402,7 +406,7 @@ fn with_note(text: String, note: String) -> String {
 }
 
 /// Whether `sender` is a participant other than `agent`: a user, or another agent.
-fn another_participant(sender: ActorId, agent: ActorId) -> bool {
+pub(super) fn another_participant(sender: ActorId, agent: ActorId) -> bool {
     sender != agent && matches!(sender, ActorId::User(_) | ActorId::Agent(_))
 }
 
@@ -620,12 +624,13 @@ mod tests {
             "mine",
             "never the agent's own: it would imitate the marker"
         );
-        let answer =
-            said(ActorId::Agent(AgentId::new()), "Sassy", MessageRole::Assistant, "tool talk");
+        let answer = said(ActorId::Agent(AgentId::new()), "Sassy", MessageRole::Assistant, "hi");
+        let heard = ModelProfile { sender_format: SenderFormat::Prefix, ..ModelProfile::default() }
+            .as_said(answer, agent, false, Default::default());
         assert_eq!(
-            given(SenderFormat::Prefix, SenderStyle::Handle, answer),
-            "tool talk",
-            "only what was said to the agent as a user"
+            (heard.role, heard.content.as_deref()),
+            (MessageRole::User, Some("@sassy: hi")),
+            "another agent's answer as a user's, in whatever role it was said (issue 652)"
         );
         let system = said(ActorId::System, "system", MessageRole::User, "notice");
         assert_eq!(

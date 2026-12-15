@@ -3,6 +3,7 @@
 //! produced earlier, the conversation alone for a model to work on, and the transcript's messages
 //! for a remote agent that keeps its own conversation.
 
+use super::profile::another_participant;
 use super::{ContextItem, ContextRef, FrameRef, ModelProfile, PromptAt, SenderStyle};
 use crate::actor::ActorId;
 use crate::agent::AgentChannelState;
@@ -445,7 +446,8 @@ impl<'a> ContextResolver<'a> {
 /// `message`, which `entry` records, as `profile` gives it to the model of `agent` in `time_zone`,
 /// `in_turn` if the turn under way produced it: what was given to read as such
 /// (`ModelProfile::given_to_read`, worded by `texts`, issue 539), what was said as said
-/// (`ModelProfile::as_said`) - a person's calls in words first (`calls_in_words`, issue 587).
+/// (`ModelProfile::as_said`) - the calls of others in words first (`calls_in_words`, issues 587,
+/// 652).
 ///
 /// # Errors
 /// `PromptError` if a text cannot be had.
@@ -462,30 +464,40 @@ fn framed(
         TranscriptEntry::Given { source, .. } => {
             profile.given_to_read(message, source.as_ref(), agent, in_turn, texts)
         }
-        _ => Ok(profile.as_said(calls_in_words(texts, message)?, agent, in_turn, time_zone)),
+        _ => {
+            let message = calls_in_words(texts, message, agent)?;
+            Ok(profile.as_said(message, agent, in_turn, time_zone))
+        }
     }
 }
 
-/// `message` with the calls it carries that its model did not make told in words instead - and
-/// the results of such calls, which a call turn's tool message carries apart from the call -, a
-/// model taking calls only from itself, and results only of its own calls (issues 587, 645): who
-/// invoked a call says it (`ToolCall::invoker`, `ToolCallResult::invoker`). A person's own
-/// message - a call they made themselves, heard with its result - is worded as theirs
-/// (`kernel.calls_made`); what the agent's own turn carried out on a person's word is worded as
-/// such (`kernel.calls_invoked`) and given as a system message, never as what the agent said. Any
-/// other message as it is. The one wording of such calls in a model's context, and of a person's
-/// own in what it reads of another channel, which gives no agent's call turn.
+/// `message` with the calls it carries that the model of `agent` did not make told in words
+/// instead - and the results of such calls, which a tool message carries apart from the call -, a
+/// model taking calls only from itself, and results only of its own calls (issues 587, 645, 652).
+/// Another participant's message - a person's or an agent's - has the calls heard in it, public
+/// acts as their operations declared them, worded as theirs with their results
+/// (`kernel.calls_made`), which its model is given as another's message
+/// (`ModelProfile::as_said`); the agent's own message has what its turn carried out on a person's
+/// word (`ToolCall::invoker`, `ToolCallResult::invoker`) worded as such (`kernel.calls_invoked`)
+/// and given as a system message, never as what the agent said. Any other call - the agent's own,
+/// or another's work, which a history read from elsewhere still holds - as it is. The one wording
+/// of such calls in a model's context, and in what it reads of another channel.
 ///
 /// # Errors
 /// `PromptError` if the text cannot be had.
-pub fn calls_in_words(texts: &PromptTexts, mut message: Message) -> Result<Message, PromptError> {
-    // A person's message carries their calls alone, whatever they are marked as.
-    let persons = message.role == MessageRole::User;
-    let others = |invoker: &Invoker| persons || !invoker.is_model();
-    let (theirs, own): (Vec<_>, Vec<_>) =
-        mem::take(&mut message.tool_calls).into_iter().partition(|call| others(&call.invoker));
-    let (their_results, own_results): (Vec<_>, Vec<_>) =
-        mem::take(&mut message.tool_results).into_iter().partition(|r| others(&r.invoker));
+pub fn calls_in_words(
+    texts: &PromptTexts,
+    mut message: Message,
+    agent: ActorId,
+) -> Result<Message, PromptError> {
+    let another = another_participant(message.sender_id, agent);
+    let told = |heard: bool, invoker: &Invoker| if another { heard } else { !invoker.is_model() };
+    let (theirs, own): (Vec<_>, Vec<_>) = mem::take(&mut message.tool_calls)
+        .into_iter()
+        .partition(|call| told(call.heard, &call.invoker));
+    let (their_results, own_results): (Vec<_>, Vec<_>) = mem::take(&mut message.tool_results)
+        .into_iter()
+        .partition(|result| told(result.heard, &result.invoker));
     message.tool_calls = own;
     message.tool_results = own_results;
     if theirs.is_empty() && their_results.is_empty() {
@@ -510,12 +522,11 @@ pub fn calls_in_words(texts: &PromptTexts, mut message: Message) -> Result<Messa
         apart.map(|r| context! { name => r.tool_name.clone(), result => r.content.clone() }),
     );
     let text = message.content.take();
-    let key = match message.role {
-        MessageRole::User => "calls_made",
-        _ => {
-            message.role = MessageRole::System;
-            "calls_invoked"
-        }
+    let key = if another {
+        "calls_made"
+    } else {
+        message.role = MessageRole::System;
+        "calls_invoked"
     };
     message.content = Some(texts.render(&format!("{KERNEL}.{key}"), context! { text, calls })?);
     Ok(message)
@@ -909,15 +920,18 @@ mod tests {
         assert_eq!(ids(&seen.items), ids(&again.items), "the same each time it is resolved");
     }
 
-    /// Issue 587: a person's call, heard with its result, is given in their words, marked as
-    /// theirs - a model takes calls and results only of its own.
+    /// Issues 587, 652: a call heard - a person's own, with its result, an agent's, its result
+    /// in the tool message apart - is given in its maker's words, marked as theirs, as a user
+    /// message: a model takes calls and results only of its own.
     #[test]
-    fn a_person_s_call_is_given_in_words_as_their_message() {
+    fn a_heard_call_is_given_in_words_as_its_makers_message() {
         let agent = ActorId::Agent(AgentId::new());
         let alice = ActorId::User(UserId::new());
+        let helper = ActorId::Agent(AgentId::new());
         let call = ToolCall {
             id: Some("c1".to_string()),
             arguments: serde_json::json!({ "command": "ls" }),
+            heard: true,
             ..make_tool_call("run_command")
         };
         let result = ToolCallResult::of(
@@ -927,20 +941,31 @@ mod tests {
             Classification::PUBLIC,
         );
         let mut state = AgentChannelState::default();
+        let thread = ThreadId::default();
         state.transcript.push(
-            ThreadId::default(),
+            thread,
             Message {
                 sender_id: alice,
                 sender_name: "Alice".to_string(),
                 role: MessageRole::User,
                 content: None,
-                tool_calls: vec![call],
-                tool_results: vec![result],
+                tool_calls: vec![call.clone()],
+                tool_results: vec![result.clone()],
                 ..text("")
             },
         );
+        let by_helper = |message: Message| Message {
+            sender_id: helper,
+            sender_name: "Helper".to_string(),
+            content: None,
+            ..message
+        };
+        let calling = Message { role: MessageRole::Assistant, tool_calls: vec![call], ..text("") };
+        let answered = Message { role: MessageRole::Tool, tool_results: vec![result], ..text("") };
+        state.transcript.push(thread, by_helper(calling));
+        state.transcript.push(thread, by_helper(answered));
         let reference = ContextRef {
-            transcript: state.transcript.digest(ThreadId::default()),
+            transcript: state.transcript.digest(thread),
             frame: FrameRef {
                 profile: ModelProfile {
                     sender_format: SenderFormat::Prefix,
@@ -949,19 +974,76 @@ mod tests {
                 ..FrameRef::default()
             },
         };
-        let seen = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue())
+        let seen = ContextResolver::of(&state, thread, kernel_catalogue())
             .resolve(&reference, TurnId::new(), agent)
             .unwrap()
             .expect("resolved");
         assert_eq!(
             contents(&seen.items),
-            [concat!(
-                "@alice: I called `run_command` with {\"command\":\"ls\"}, and it answered:\n",
-                r#"{"output":"notes.md\n"}"#
-            )]
+            [
+                concat!(
+                    "@alice: I called `run_command` with {\"command\":\"ls\"}, and it answered:\n",
+                    r#"{"output":"notes.md\n"}"#
+                ),
+                "@helper: I called `run_command` with {\"command\":\"ls\"}.",
+                concat!(
+                    "@helper: `run_command`, which I called, answered:\n",
+                    r#"{"output":"notes.md\n"}"#
+                ),
+            ]
         );
-        let ContextItem::Conversation { message } = &seen.items[0] else { panic!("a message") };
-        assert!(message.tool_calls.is_empty() && message.tool_results.is_empty(), "in words alone");
+        for item in &seen.items {
+            let ContextItem::Conversation { message } = item else { panic!("a message") };
+            assert!(message.tool_calls.is_empty() && message.tool_results.is_empty(), "in words");
+            assert_eq!(message.role, MessageRole::User, "as a user message");
+        }
+    }
+
+    /// Issue 652: what a history read from elsewhere gives - read by no participant of it
+    /// (`ActorId::None`) - has every heard call in words, a person's or an agent's, and an agent's
+    /// result apart; another's work stays a call, not told as an act of theirs, nor is a call a
+    /// person invoked of an agent's operation not declared heard.
+    #[test]
+    fn a_history_read_from_elsewhere_tells_every_heard_call_in_words() {
+        use crate::operation::Invoker;
+        let helper = ActorId::Agent(AgentId::new());
+        let texts = PromptTexts::new(Arc::clone(kernel_catalogue()), None);
+        let heard =
+            ToolCall { id: Some("1".to_string()), heard: true, ..make_tool_call("announce") };
+        let work = ToolCall { id: Some("2".to_string()), ..make_tool_call("noop") };
+        let invoked =
+            ToolCall { invoker: Invoker::Person(UserId::new()), ..make_tool_call("load_skill") };
+        let calling = Message {
+            sender_id: helper,
+            role: MessageRole::Assistant,
+            content: None,
+            tool_calls: vec![heard.clone(), work, invoked],
+            ..text("")
+        };
+        let told = calls_in_words(&texts, calling, ActorId::None).unwrap();
+        let content = told.content.as_deref().unwrap_or_default();
+        assert!(content.starts_with("I called `announce`"), "the heard call in words: {content}");
+        let kept: Vec<_> = told.tool_calls.iter().map(|c| c.function_name.as_str()).collect();
+        assert_eq!(kept, ["noop", "load_skill"], "the work and the call invoked as they are");
+        let result = ToolCallResult::of(
+            &heard,
+            ToolResultStatus::Ok,
+            "done".to_string(),
+            Default::default(),
+        );
+        let answered = Message {
+            sender_id: helper,
+            role: MessageRole::Tool,
+            content: None,
+            tool_results: vec![result],
+            ..text("")
+        };
+        let told = calls_in_words(&texts, answered, ActorId::None).unwrap();
+        assert_eq!(
+            told.content.as_deref(),
+            Some("`announce`, which I called, answered:\ndone"),
+            "its result apart"
+        );
     }
 
     /// Issue 645: what the agent's own call turn carried out on a person's word - its message

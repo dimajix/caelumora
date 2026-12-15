@@ -90,3 +90,22 @@ is left out until a case needs it.
   theirs that carries calls, whether heard or not. The resolver still tells a person's calls by
   the role (`calls_in_words`), and `as_heard` still gives a `user` message - step 2. **The stored
   channel states are to be deleted**: a person's call stored before is no longer heard.
+- **2026-12-15** — Step 2 done: the `ContextResolver` derives the chat role. `Message::as_heard`
+  keeps the role a message was said in, and the transcript keeps it so; a model is given what
+  another participant said as a `user` message (`ModelProfile::as_said`), marked with its sender
+  whatever role it was said in (`marked`). `calls_in_words` tells the calls in words that are
+  another participant's and heard, and those the agent's own turn carried out on a person's word -
+  by the stamp, the invoker and the sender, no longer by the role -; another's calls are worded as
+  theirs (`kernel.calls_made`), now also a result alone, which an agent's tool message carries
+  apart from its call; `read_history` reads every heard call of another channel in words, its
+  reader's own among them, as no participant of it (`ActorId::None`), as the decision policy
+  does. An agent's call that its operation declares heard is so heard by the other agents with
+  its result (`an_agent_hears_another_agents_heard_call_with_its_result`). A heard call an agent
+  makes in a step of a plan stays unheard with the step, which is work until the plan answers, as
+  the maintainer agreed. The web UI's `threadOrigins` and `readUpTo` keep their test
+  of the role: it tells the UI's own notices, all `System`, and the tool messages whose results
+  the chat shows with their calls, from the messages it shows - no rule of the record; the read
+  mark reaches the newest message a shown one holds, so that an agent's tool message carrying a
+  heard result, which the server counts as new, is read with its call. **The stored agent channel
+  states are to be deleted**: what an agent heard before is kept as a `user` message, which a
+  change of it, heard in its own role now, no longer applies to (`Message::modify`).

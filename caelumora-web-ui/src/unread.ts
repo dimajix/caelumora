@@ -37,17 +37,24 @@ export function isOthers(message: Message, me: ActorId): boolean {
  * chat shows - not one of quiet calls alone (`withoutQuietCalls`). Never one of `me`'s own, which
  * is shown before the channel takes it in; nor a notice of the UI's, which is in no history; nor
  * one of nothing but what the agent's owner sees (`isOwnersAlone`), which the server reads no mark
- * by (issues 630, 651), told before the chat leaves anything out of it (issue 631). `null` if
- * there is none.
+ * by (issues 630, 651), told before the chat leaves anything out of it (issue 631) - or the
+ * newest message whose results it shows with its calls (issue 652). `null` if there is none.
  */
 export function readUpTo(messages: Message[], me: ActorId): string | null {
   const ownersAlone = new Set(messages.filter(m => isOwnersAlone(m, me)).map(m => m.id));
   const shown = withoutQuietCalls(mergeToolResults(messages));
-  return shown.findLast(m =>
+  const read = shown.findLast(m =>
     m.id && (m.role === 'User' || m.role === 'Assistant') && isOthers(m, me)
     && !m.givenUp && !m.commandOutput && !m.activity && !m.chainCutOff && !m.nudged
     && !ownersAlone.has(m.id)
-  )?.id ?? null;
+  );
+  if (!read?.id) return null;
+  // The newest of the messages it holds: an agent's results, which its tool message carries apart
+  // from the call they are shown with (`mergeToolResults`), are read with it - a heard one the
+  // server counts as new (issue 652).
+  const at = new Map(messages.map((m, index) => [m.id, index]));
+  const held = (read.tool_results ?? []).flatMap(r => r.message_id && !ownersAlone.has(r.message_id) ? [r.message_id] : []);
+  return held.reduce((newest, id) => (at.get(id) ?? -1) > (at.get(newest) ?? -1) ? id : newest, read.id);
 }
 
 /**

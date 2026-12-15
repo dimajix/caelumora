@@ -44,6 +44,12 @@ describe('readUpTo', () => {
     expect(readUpTo([message('m1'), thought, noting], ME)).toBe('m3');
   });
 
+  it('reads up to the tool message whose heard results are shown with their call (issue 652)', () => {
+    const calling: Message = {...message('m2'), content: null, tool_calls: [{...call('c1'), heard: true}]};
+    const answered: Message = {id: 'm3', role: 'Tool', sender_id: calling.sender_id, content: null, tool_results: [{...result('c1'), heard: true}]};
+    expect(readUpTo([message('m1'), calling, answered], ME)).toBe('m3');
+  });
+
   it('passes over a call hidden from the channel alone, but one the reader invoked (issue 651)', () => {
     const visibility = {call: 'owner', arguments: 'owner', result: 'owner'} as const;
     const hidden: Message = {...message('m2'), content: null, tool_calls: [{...call('c1'), visibility}]};

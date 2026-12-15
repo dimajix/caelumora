@@ -48,17 +48,20 @@ delegation_deferred: |-
 delegation_cut: |-
   [Cut here: the answer was longer than {{ limit }} characters.]
 
-# What a person did themselves in the channel (issue 587) - a command they ran in the workspace -,
-# as the others are given it in words: what they said with it, `text`, if anything, then each of
-# their `calls`, by its tool's `name`, its `arguments` as JSON, and what it answered, `result`, if
-# it did. Marked as the person's message, as what they say is.
+# What another participant did in the channel (issues 587, 652) - a command a person ran in the
+# workspace, a call an agent made that is heard -, as the others are given it in words: what they
+# said with it, `text`, if anything, then each of their `calls`, by its tool's `name`, its
+# `arguments` as JSON where the message carries the call, and what it answered, `result`, where it
+# carries that - an agent's call and its result come in two of its messages, each given so. Marked
+# as the participant's message, as what they say is.
 calls_made: |-
   {% if text %}{{ text }}
 
   {% endif %}{% for call in calls %}{% if not loop.first %}
 
-  {% endif %}I called `{{ call.name }}` with {{ call.arguments }}{% if call.result is not none %}, and it answered:
-  {{ call.result }}{% else %}.{% endif %}{% endfor %}
+  {% endif %}{% if call.arguments is defined %}I called `{{ call.name }}` with {{ call.arguments }}{% if call.result is not none %}, and it answered:
+  {{ call.result }}{% else %}.{% endif %}{% else %}`{{ call.name }}`, which I called, answered:
+  {{ call.result }}{% endif %}{% endfor %}
 
 # What the agent's own turn carried out on a person's word (issue 645), as its model is given it in
 # words, never as its own calls: each of the `calls` by its tool's `name`, its `arguments` as JSON

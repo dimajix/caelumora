@@ -1,8 +1,9 @@
 //! The `channel_history` component (issue 17): an agent reads the history of another channel of its
 //! session - the latest messages, or those that contain a text, in their words or in the
-//! description of a call a person made -, each with what it says and the attachments it carries
-//! (issue 282), and the calls a person made in it, in the words a model is given them in its own
-//! channel (`calls_in_words`, issue 587). Only channels the agent's channel may read by their
+//! description of a call heard there -, each with what it says and the attachments it carries
+//! (issue 282), and the calls heard in it - a command a person ran, a call an agent's operation
+//! declares heard -, in the words a model is given them in its own channel (`calls_in_words`,
+//! issues 587, 652), whoever made them. Only channels the agent's channel may read by their
 //! classifications can be read - as the turn's views answer (`Situation::session`, issues 133,
 //! 163); every read is recorded as a `KnowledgeRef` with the turn's messages. When a message was
 //! said is written as the model is given the times of its own channel's (issue 424): in the turn's
@@ -18,7 +19,7 @@ use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
-use caelumora_domain::actor::ActorEvent;
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{calls_in_words, KnowledgeRef, KnowledgeSource};
@@ -116,8 +117,8 @@ impl Tool for ReadHistoryTool {
         let page = channel.history_page_of(None, last, Some(wanted(query))).await?;
         let messages: Vec<&Message> = page.events().filter_map(ActorEvent::said).collect();
         let more = page.earlier.is_some();
-        // What was read is classified as the messages given (issue 168), with what the calls of a
-        // person in them answered (issue 587).
+        // What was read is classified as the messages given (issue 168), with what the heard calls
+        // in them answered (issues 587, 652).
         let classification = messages
             .iter()
             .map(|m| m.classification_with_results())
@@ -137,9 +138,11 @@ impl Tool for ReadHistoryTool {
 
         let time_zone = turn.situation().time_zone();
         let texts = turn.situation().texts();
+        // Every heard call in words, the reader's own among them: what is read is data, each
+        // message with whom it is from, not the reader's context (issue 652).
         let messages: Vec<Message> = messages
             .into_iter()
-            .map(|m| calls_in_words(&texts, m.clone()))
+            .map(|m| calls_in_words(&texts, m.clone(), ActorId::None))
             .collect::<Result<_, _>>()
             .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
         let value = serde_json::json!({

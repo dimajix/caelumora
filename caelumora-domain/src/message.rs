@@ -371,15 +371,16 @@ impl Message {
     }
 
     /// What a participant hears of the message when someone else said it (`is_heard`), the same
-    /// live and on catching up, for every kind of agent: as a `user` message, its words and
-    /// attachments - and its calls and results that are heard, which are what was done in the
-    /// channel (issues 587, 652), where the others are the work its answer tells of. `None` if
-    /// there is nothing to hear.
+    /// live and on catching up, for every kind of agent: its words and attachments - and its calls
+    /// and results that are heard, which are what was done in the channel (issues 587, 652), where
+    /// the others are the work its answer tells of -, in the role it was said in: the role a model
+    /// is given it in is the `ContextResolver`'s to say (`ModelProfile::as_said`). `None` if there
+    /// is nothing to hear.
     pub fn as_heard(&self) -> Option<Message> {
         if !self.is_heard() {
             return None;
         }
-        let mut heard = Message { role: MessageRole::User, ..self.clone() };
+        let mut heard = self.clone();
         heard.tool_calls.retain(|call| call.heard);
         heard.tool_results.retain(|result| result.heard);
         Some(heard)
@@ -929,8 +930,8 @@ pub(crate) mod tests {
         let heard = answer.as_heard().expect("an answer in words is heard");
         assert_eq!(
             (heard.role, heard.content.as_deref()),
-            (MessageRole::User, Some("Let me check.")),
-            "as a user's"
+            (MessageRole::Assistant, Some("Let me check.")),
+            "in the role it was said in, which the resolver gives a model as a user's (issue 652)"
         );
         assert!(heard.tool_calls.is_empty(), "without the sender's call");
         assert_eq!(

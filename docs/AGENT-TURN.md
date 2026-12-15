@@ -71,8 +71,10 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     read from the history, which records it as gone to it (issue 417) - is heard as the sender's
     words (`Message::as_heard`): a message with text or attachments, or with calls or results that
     are heard - a public act, as their operation declares it (`ToolCall::heard`, issue 652), a
-    person's own call among them (issue 587) -, as a `user` message with those calls and results
-    alone; the others are the sender's work, which its answer tells of. Nothing of a message that
+    person's own call among them (issue 587) -, with those calls and results alone, in the role
+    it was said in; the others are the sender's work, which its answer tells of. Which role the
+    model is given it in is the `ContextResolver`'s (see
+    [Who said what](#who-said-what)). Nothing of a message that
     says nothing and carries nothing heard - a tool message of the sender's work, an empty one -,
     nor of a step of a plan. That is offered to the agent's `PerceiveInProcessor`s,
     which may drop, change or add messages; what passes is appended to the transcript. A failing
@@ -753,9 +755,10 @@ stored transcript keeps all reasoning, and the digests name it, not a filtered c
 
 ### Who said what
 
-What others say reaches an agent as `user` messages, and a model's input has no place for their
-sender. So the sender is marked in the content, as the profile says (`sender_format`,
-`sender_style`; which suits which model is in [LLM-MODELS.md](LLM-MODELS.md)):
+What others say is given to an agent's model as `user` messages, whatever role it was said in
+(`ModelProfile::as_said`, issue 652) - the transcript keeps it as heard -, and a model's input has
+no place for their sender. So the sender is marked in the content, as the profile says
+(`sender_format`, `sender_style`; which suits which model is in [LLM-MODELS.md](LLM-MODELS.md)):
 
 | `sender_format` | A message of another participant is given as |
 |---|---|
@@ -780,11 +783,13 @@ answers with one of its own. Without the times, a model takes a message of days 
 context beside the profile (`FrameRef::time_zone`), so that what the model was given is told the
 same after the session's changed. `read_history` writes the times of what it reads alike.
 
-A person's calls, heard with their results (a command they ran, issue 587), are given in their
-words, marked as their message is: a model takes calls only from itself, and results only of its
-own calls. The `ContextResolver` writes each call - its tool, its arguments, what it answered -
-after what the person said with it, as the profile's variant words it (`kernel.calls_made`); the
-transcript keeps the calls as heard. What the agent's own call turn carried out on a person's word
+The calls heard in what another participant said - a command a person ran (issue 587), a call of
+an agent's whose operation declares it heard (issue 652) -, with their results, are given in their
+maker's words, marked as their message is: a model takes calls only from itself,
+and results only of its own calls. The `ContextResolver` writes each call - its tool, its
+arguments, what it answered - after what was said with it, an agent's result, which its tool message
+carries apart, by itself, as the profile's variant words it (`kernel.calls_made`); the transcript
+keeps the calls as heard. What the agent's own call turn carried out on a person's word
 is worded alike, as a system message, never as the agent's own calls (`kernel.calls_invoked`).
 
 A marker is a claim like any text: a participant can write another's into their own message, and

@@ -4292,8 +4292,9 @@ async fn an_agent_that_starts_hears_another_agents_answer_as_its_words_without_t
     assert_eq!(heard.len(), 1, "nothing of the tool message: {heard:?}");
     assert_eq!(
         (heard[0].id, heard[0].role, heard[0].content.as_deref()),
-        (answer.id, MessageRole::User, Some("Let me check.")),
-        "the other's words, as another's"
+        (answer.id, MessageRole::Assistant, Some("Let me check.")),
+        "the other's words, in the role it said them in, which its model is given as another's \
+         (issue 652)"
     );
     assert!(heard[0].tool_calls.is_empty(), "not the other's call, as if its own");
     let kept: Vec<_> = channel
@@ -4345,6 +4346,61 @@ async fn an_agent_hears_a_person_s_call_with_its_result() {
         (heard[0].id, heard[0].tool_calls.len(), heard[0].tool_results.len()),
         (made.id, 1, 1),
         "the call with its result, as the person's"
+    );
+}
+
+/// Issue 652: another agent's call that its operation declares heard - a public act - is heard
+/// with its result, which its tool message carries apart, as a person's is; a call of the same
+/// message that is work is not, nor its result.
+#[tokio::test]
+async fn an_agent_hears_another_agents_heard_call_with_its_result() {
+    use caelumora_domain::message::MessageId;
+    use caelumora_domain::tool::{ToolCall, ToolCallResult};
+    let (channel, _, agent, _) =
+        agent_channel(Arc::new(AllowAllPolicy::new()), Arc::new(NeverAnswers), Default::default())
+            .await;
+    let line = ThreadId::line(channel.id());
+    let other = ActorId::Agent(AgentId::new());
+    let heard = ToolCall {
+        id: Some("1".to_string()),
+        arguments: serde_json::json!({ "topic": "release" }),
+        heard: true,
+        ..make_tool_call("announce")
+    };
+    let work = ToolCall { id: Some("2".to_string()), ..make_tool_call("noop") };
+    let result_of = |call: &ToolCall| {
+        let done = "done".to_string();
+        ToolCallResult::of(call, Default::default(), done, Classification::CHANNEL_DEFAULT)
+    };
+    let calling = Message {
+        sender_id: other,
+        sender_name: "hermes".to_string(),
+        role: MessageRole::Assistant,
+        content: None,
+        tool_calls: vec![heard.clone(), work.clone()],
+        ..make_message(MessageId::new())
+    };
+    let answered = Message {
+        role: MessageRole::Tool,
+        tool_calls: Vec::new(),
+        tool_results: vec![result_of(&heard), result_of(&work)],
+        ..calling.clone()
+    };
+    let answered = Message { id: MessageId::new(), ..answered };
+
+    channel.record_said(vec![calling.clone(), answered.clone()]).await;
+    let state = channel.run_until(agent, |state| state.last_message == Some(answered.id)).await;
+
+    let given: Vec<_> = state
+        .transcript
+        .messages(line)
+        .iter()
+        .map(|m| (m.id, m.tool_calls.len(), m.tool_results.len()))
+        .collect();
+    assert_eq!(
+        given,
+        [(calling.id, 1, 0), (answered.id, 0, 1)],
+        "the heard call, then its result apart, without the work beside them"
     );
 }
 

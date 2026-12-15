@@ -238,12 +238,13 @@ const NOTICE_QUOTE: usize = 200;
 /// The notice to the remote agent that the message it was given as `was`
 /// reads as `now` from `at` on - `None`: was taken back then (issue 236). A
 /// message of its own (`Message::notice_of`), in the name and role of the
-/// message's sender, so that it is marked as every message is and names
-/// nobody itself; it names the message by what it said, shortened, and is
-/// classified as what it quotes and what it says together - without the
-/// quote where the two have no audience in common. Worded so that it only
-/// tells: the remote agent decides what to make of it, and a filter may
-/// take an instruction to disregard something for an injection.
+/// message's sender, so that it is marked as every message of its sender is
+/// (`ModelProfile::as_said`) and names nobody itself; it names the message
+/// by what it said, shortened, and is classified as what it quotes and what
+/// it says together - without the quote where the two have no audience in
+/// common. Worded so that it only tells: the remote agent decides what to
+/// make of it, and a filter may take an instruction to disregard something
+/// for an injection.
 fn notice(was: &Message, now: Option<&Message>, at: DateTime<Utc>) -> Message {
     let said = was.content.as_deref().unwrap_or_default();
     let quoted = shortened(said, NOTICE_QUOTE, "…");
