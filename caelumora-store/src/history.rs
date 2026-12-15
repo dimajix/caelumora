@@ -868,9 +868,10 @@ mod tests {
                 reasoning_visibility: Visibility::Owner,
                 ..bobs_call(5)
             }),
-            // A change of it, and one given to read, as their message (issue 651).
+            // A change of bob's message, as his message; a message given to read, which holds no
+            // call (issue 651).
             ActorEvent::MessageModified(bobs_call(4)),
-            ActorEvent::GivenToRead { recipient: ActorId::System, message: bobs_call(6) },
+            ActorEvent::GivenToRead { recipient: ActorId::System, message: make_message(id(6)) },
         ]
     }
 

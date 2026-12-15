@@ -1,8 +1,9 @@
-//! Who reads a history and where they stand in it (issues 223, 417): the reader, who is given what
-//! of an entry they may see (`Reader`), how a participant takes in its channel (`Takes`), the
-//! positions delivered to them (`Heard`), and where they took part (`Attended`, issue 557).
+//! Who reads a channel's record and where they stand in it (issues 223, 417, 651): the reader,
+//! who is given what of an envelope they may see, from the history or live (`Reader`), how a
+//! participant takes in its channel (`Takes`), the positions delivered to them (`Heard`), and where
+//! they took part (`Attended`, issue 557).
 
-use crate::actor::ActorId;
+use crate::actor::{ActorId, Envelope};
 use crate::agent::AgentId;
 use crate::chain::Position;
 use crate::channel::ThreadId;
@@ -101,9 +102,9 @@ impl Heard {
     }
 }
 
-/// Who reads a history, and so what of an entry they are given
-/// (`Recorded::as_seen_by`, issue 417). There is no read of a history
-/// without one.
+/// Who reads a history, and so what of an entry they are given (`Recorded::as_seen_by`, issue
+/// 417) - and what of an envelope a recipient is given live, by the same rule (`given`, issue
+/// 651). There is no read of a history without one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reader {
     /// A participant, now or formerly - or whom may read what an agent saw, reading as that agent:
@@ -145,6 +146,18 @@ impl Reader {
         }
     }
 
+    /// What the reader is given of `envelope`, which `sender` sent (issues 417, 651): what was
+    /// recorded where it is `sender` or the channel, otherwise the envelope as far as it sees into
+    /// what `sender` sent (`visibility_of`), with the calls it invoked whole
+    /// (`Envelope::as_seen_by`); `None` where nothing of it is left to show. What it is given of an
+    /// entry of the history (`Recorded::as_seen_by`), and what the channel delivers it live.
+    pub fn given(&self, envelope: &Envelope, sender: ActorId) -> Option<Envelope> {
+        match self.visibility_of(sender) {
+            None => Some(envelope.clone()),
+            Some(visibility) => envelope.as_seen_by(self.actor(), visibility),
+        }
+    }
+
     /// Who reads, as whom a reader is given what they invoked (`Message::as_seen_by`): the
     /// participant; nobody in particular for an outsider and the channel.
     pub(super) fn actor(&self) -> ActorId {
@@ -158,6 +171,76 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actor::{ActorEvent, EventContext};
+    use crate::channel::ChannelId;
+    use crate::message::testing::make_message;
+    use crate::message::{Message, MessageId};
+    use crate::operation::{CallVisibility, Invoker};
+    use crate::session::SessionId;
+    use crate::tool::testing::make_tool_call;
+    use crate::tool::ToolCall;
+    use crate::user::UserId;
+    use crate::work::TurnId;
+
+    /// Issues 628, 630, 645, 651: of what an agent sends - a piece streaming, a complete message,
+    /// the answer of a turn that finished, each message as they are given it -, a reader of its
+    /// context is given the owner's reasoning, the person who invoked a call of it that call whole,
+    /// one who is both both, anybody else what is published; the agent itself and the channel
+    /// what was recorded.
+    #[test]
+    fn a_reader_is_given_what_it_sees_of_what_an_agent_sent() {
+        let agent_id = AgentId::new();
+        let helper = ActorId::Agent(agent_id);
+        let alice = UserId::new();
+        let context = EventContext::new(SessionId::new(), ChannelId::new(), helper, "helper");
+        let message = Message {
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            tool_calls: vec![ToolCall {
+                visibility: CallVisibility::HIDDEN,
+                invoker: Invoker::Person(alice),
+                ..make_tool_call("recall")
+            }],
+            ..make_message(MessageId::new())
+        };
+        let words = make_message(MessageId::new());
+        let reading =
+            |actor, contexts| Reader::Participant { actor, contexts, takes: Takes::Channel };
+        let of_helper = BTreeSet::from([agent_id]);
+        let readers = [
+            (reading(ActorId::User(alice), of_helper.clone()), (true, 1)),
+            (reading(ActorId::User(alice), BTreeSet::new()), (false, 1)),
+            (reading(ActorId::User(UserId::new()), of_helper), (true, 0)),
+            (reading(ActorId::User(UserId::new()), BTreeSet::new()), (false, 0)),
+            (Reader::Outsider, (false, 0)),
+            (Reader::participant(helper, Takes::Threads), (true, 1)),
+            (Reader::Channel, (true, 1)),
+        ];
+        let events = [
+            ActorEvent::PartialMessageGenerated(message.clone()),
+            ActorEvent::CompleteMessageGenerated(message.clone()),
+            ActorEvent::TurnFinished {
+                turn_id: TurnId::new(),
+                messages: vec![words, message],
+                deferred: false,
+            },
+        ];
+        for event in events {
+            let envelope = Envelope::new(context.clone(), event);
+            for (reader, expected) in &readers {
+                let given = reader.given(&envelope, helper).expect("its words for everybody");
+                assert_eq!(given.context, envelope.context, "{reader:?}: in its context");
+                let seen: Vec<_> = given
+                    .event
+                    .messages()
+                    .iter()
+                    .map(|m| (m.reasoning.is_some(), m.tool_calls.len()))
+                    .collect();
+                assert_eq!(seen.last(), Some(expected), "{reader:?} of {}", envelope.describe());
+                assert!(seen.len() == 1 || seen[0] == (false, 0), "each message as given");
+            }
+        }
+    }
 
     /// Issue 223: where a reader stands - what was delivered in order, and
     /// what ahead of it, forgotten once passed.

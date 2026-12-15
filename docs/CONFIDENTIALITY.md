@@ -420,8 +420,8 @@ Reasoning that is the owner's reaches, through the channel, whoever may read the
 (`ReadContextAgent`, the rule of the context panel) and takes part: the channel gives them each
 message of the agent's that carries such reasoning - a piece streaming, the complete message, the
 answer of a turn that finished - as published with that reasoning, marked as the owner's
-(`ActorEvent::for_context_readers`, through `Envelope::apart`), also one of which nothing else is
-published, and everybody else the message as published (issues 628, 630). Who that is the channel
+(`Reader::given`, issue 651), also one of which nothing else is published, and everybody else the
+message as published (issues 628, 630). Who that is the channel
 asks at the first such message of a turn of the agent, in each user's own context, and keeps for the
 turn: a right withdrawn holds from the next turn on. Every read of the history gives them the same,
 by the one rule of what a reader is given (`Recorded::as_seen_by`): a participant reads with the
@@ -455,17 +455,16 @@ it whole (issue 417). What anyone else is given of it is redacted by one rule
 The person who invoked a call (`Invoker::Person`) is given it whole - its arguments and its
 result - though its visibility withholds it from everybody else (`Message::as_seen_by`):
 who asked for an operation sees what it did, as the agent's model does; what its tool read is
-dropped for them too. The channel gives it them in place of the message as published
-(`Envelope::apart`), and every read of the history gives them the same, by the person the store
-keeps with the entry (`ActorEvent::invoked_by`). Until the channel delivers by the rule the history
-is read by (issue 651), the two differ in two cases: a person who invoked the call and may read the
-agent's context is given live their call alone, from the history the owner's reasoning with it; a
-change of a message, and a message given to read, are given them live as published, from the
-history as they see the message.
+dropped for them too. The channel gives it them in place of the message as published, also of a
+change of the message, and every read of the history gives them the same (`Reader::given`, issue
+651), by the person the store keeps with the entry (`ActorEvent::invoked_by`); one who may read
+the agent's context too is given the owner's reasoning with it.
 
-The channel applies it as the event enters: the moderator decides on the published form, and that
-is what is delivered and announced. Every read of the history applies it too, for a reader who is
-not the sender (`Recorded::as_seen_by`, see [STORAGE.md](STORAGE.md#histories)): REST, the
+The channel applies it as the event enters: the moderator decides on the published form, and each
+recipient is delivered what it sees of the event (`Reader::given`) - everybody the published form,
+but those named above -, as a reader of the history is. Every read of the history applies it too,
+for a reader who is not the sender (`Recorded::as_seen_by`, see
+[STORAGE.md](STORAGE.md#histories)): REST, the
 snapshot, `read_history` and an agent catching up are given the published form - with reasoning
 that is the owner's for a user who may read the agent's context (see [Reasoning](#reasoning)), with
 their call whole for the person who invoked it. The

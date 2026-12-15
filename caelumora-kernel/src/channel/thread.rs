@@ -5,7 +5,7 @@ use super::door::Admitted;
 use crate::moderator::{Moderator, Routing};
 use caelumora_api::actor::Actor;
 use caelumora_api::component::ComponentImpl;
-use caelumora_domain::actor::{ActorId, Envelope};
+use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Circle, Opening};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -54,15 +54,13 @@ impl Thread {
         self.opening.as_ref().map_or(Circle::Open, |opening| opening.circle)
     }
 
-    /// What becomes of `admitted`, which happens in this thread (`Moderator::route`): what
-    /// everybody may see of it (`Envelope::published`) and its routing - whom it is delivered to,
-    /// whom to ask to respond, and what the moderator tells of its own -; `None` where nothing of
-    /// it is published, and the moderator is not asked. Only what the channel admitted is routed so
-    /// (issue 658).
-    pub(super) async fn route(&self, admitted: &Admitted) -> Option<(Envelope, Routing)> {
+    /// How `admitted`, which happens in this thread, is routed (`Moderator::route`), asked of what
+    /// everybody may see of it (`Envelope::published`): whom it is delivered to, whom to ask to
+    /// respond, and what the moderator tells of its own; `None` where nothing of it is published,
+    /// and the moderator is not asked. Only what the channel admitted is routed so (issue 658).
+    pub(super) async fn route(&self, admitted: &Admitted) -> Option<Routing> {
         let shown = admitted.published()?;
-        let routing = self.moderator.route(&shown).await;
-        Some((shown.into_envelope(), routing))
+        Some(self.moderator.route(&shown).await)
     }
 
     /// `actor` takes part in the thread: its moderator may deliver to it and ask it.

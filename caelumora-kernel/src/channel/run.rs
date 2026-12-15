@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::envelope_span;
 use caelumora_domain::actor::{
-    ActorEvent, ActorId, Apart, Envelope, Rejection, RequestReason, RetryTarget, SentBy,
+    ActorEvent, ActorId, Envelope, Rejection, RequestReason, RetryTarget, SentBy,
 };
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::chain::Position;
@@ -503,8 +503,7 @@ impl ChannelLoop {
         running: &RunningActors,
     ) {
         let position = announcement.context.position;
-        let decided = announcement.published().map(|shown| (shown, Routing::default()));
-        self.route_event(running, announcement, decided, None, position).await;
+        self.route_event(running, announcement, Routing::default(), position).await;
     }
 
     async fn handle_actor_event(&self, event: Envelope, running: &RunningActors) {
@@ -566,12 +565,13 @@ impl ChannelLoop {
     /// context of its sender, as the channel built it to admit the event (issue 516). What the
     /// channel says itself is never admitted, and goes without a moderator
     /// (`deliver_announcement`). What its sender's owner alone sees is recorded with it, and given
-    /// to nobody else (issue 417): the moderator decides on what everybody may see of it, and that
-    /// is what is delivered; of an event with nothing left to show, nothing is, and its entry went
-    /// to nobody - but where it carries reasoning that is the owner's, which whoever may read the
-    /// sender's context is given (`route_event`, issues 628, 630): then it went where the rule
-    /// sends it, no moderator asked, so that a read of the history gives them what was delivered
-    /// live (`Recorded::seen_by`).
+    /// to nobody else (issue 417): the moderator decides on what everybody may see of it, and each
+    /// recipient is given it as a reader of the history would be (`route_event`, issue 651); of an
+    /// event with nothing left to show, its entry went to nobody - but where someone is given
+    /// something of it all the same (`ActorEvent::is_seen_by_others`) - whoever may read the
+    /// sender's context, the person whose call it carries (issues 628, 630, 645) -: then it went
+    /// where the rule sends it, no moderator asked, so that a read of the history gives them what
+    /// was delivered live (`Recorded::seen_by`).
     ///
     /// An answer under way asked for again (issue 235) has its turn ended first, so that the agent
     /// finds it given up as it takes the request in, and only if it is still the turn under way. A
@@ -601,25 +601,29 @@ impl ChannelLoop {
                 return;
             }
         }
-        let decided = thread.route(&admitted).await;
+        let routing = thread.route(&admitted).await;
         let event = admitted.into_envelope();
-        let piece = event.apart();
-        let audience = match (&decided, &piece) {
-            (Some((_, routing)), _) => routing.audience.clone(),
-            (None, Some(_)) => Routing::default().audience,
-            (None, None) => Audience::Only(Vec::new()),
+        let audience = match &routing {
+            Some(routing) => routing.audience.clone(),
+            None if event.event.is_seen_by_others() => Routing::default().audience,
+            None => Audience::Only(Vec::new()),
         };
         let position = self.append_history(&event, audience).await;
-        self.route_event(running, event, decided, piece, position).await;
+        self.route_event(running, event, routing.unwrap_or_default(), position).await;
     }
 
-    /// The users taking part who may read the context of the sender of `piece`, a message of its
-    /// answer (`ReadContextAgent`, issues 628, 630), each asked in their own context as
-    /// the channel knows it: as asked at the first such piece of the same turn (`context_readers`),
-    /// else asked now and kept for the turn. None for a sender that is no agent, or not read.
-    async fn context_readers_of(&self, piece: &Envelope) -> HashSet<ActorId> {
-        let sender = piece.context.sender_id;
-        let turn = piece.event.messages().first().and_then(|message| message.turn_id);
+    /// The users taking part who may read the context of the sender of `event`, where it says a
+    /// message whose reasoning is the owner's (`ReadContextAgent`, issues 628, 630), each asked in
+    /// their own context as the channel knows it: as asked at the first such message of the same
+    /// turn (`context_readers`), else asked now and kept for the turn. None for an event without
+    /// such a message, a sender that is no agent, or one not read.
+    async fn context_readers_of(&self, event: &Envelope) -> HashSet<ActorId> {
+        let messages = event.event.messages();
+        if !messages.iter().any(|message| message.has_owners_reasoning()) {
+            return HashSet::new();
+        }
+        let sender = event.context.sender_id;
+        let turn = messages.first().and_then(|message| message.turn_id);
         if let Some((asked_in, readers)) = self.context_readers.load().get(&sender) {
             if *asked_in == turn {
                 return readers.clone();
@@ -790,21 +794,19 @@ impl ChannelLoop {
         running.deliver([(sender, envelope)]);
     }
 
-    /// Delivers `event`, recorded at `position`, as `decided`: the event as published and its
-    /// routing - the moderator's of what an actor sent, the rule's of what the channel says itself
-    /// (`deliver_announcement`) -, `None` where nothing of it is published (`route_event_impl`).
-    /// Everybody is given the event as published, but those given `piece` in its place
-    /// (`Envelope::apart`): the person whose call it carries, their call whole (issue 645), else
-    /// whoever may read its sender's context, a message with its reasoning that is the owner's
-    /// (issues 628, 630) - also where nothing else of it is published: then where the rule sends
-    /// it (`Routing::default`, `Envelope::recipients`), no moderator asked, which decides on what
-    /// everybody may see alone.
+    /// Delivers `event`, as it was recorded at `position`, as `routing` decided - the moderator's
+    /// of what an actor sent, the rule's (`Routing::default`, `Envelope::recipients`) of what the
+    /// channel says itself (`deliver_announcement`) and of what an actor sent of which nothing is
+    /// published, no moderator asked, which decides on what everybody may see alone. Each recipient
+    /// is given what it sees of it (`deliveries`): the readers of its sender's context as far as
+    /// the owner sees (`context_readers_of`, issues 628, 630), the person whose call it carries
+    /// that call whole (issue 645), everybody else what is published - nothing where nothing of it
+    /// is theirs.
     async fn route_event(
         &self,
         running: &RunningActors,
         event: Envelope,
-        decided: Option<(Envelope, Routing)>,
-        piece: Option<Apart>,
+        routing: Routing,
         position: Option<Position>,
     ) {
         // Asked for by an actor - a user's actor asks with every message it
@@ -830,58 +832,28 @@ impl ChannelLoop {
             self.end_quiet(event.context.thread_id);
         }
 
-        let readers = match piece {
-            Some(Apart::Invoker(invoker, piece)) => {
-                Some((piece, HashSet::from([ActorId::User(invoker)])))
-            }
-            Some(Apart::ContextReaders(piece)) => {
-                let readers = self.context_readers_of(&piece).await;
-                Some((piece, readers))
-            }
-            None => None,
-        };
-        match decided {
-            Some((shown, routing)) => {
-                let readers = readers.as_ref().map(|(piece, readers)| (piece, readers));
-                self.route_event_impl(running, &shown, routing, position, readers).await;
-                #[cfg(any(test, feature = "test-support"))]
-                let _ = self.observed.send(shown);
-            }
-            None => {
-                if let Some((piece, readers)) = &readers {
-                    let decision = self
-                        .deliveries(
-                            piece,
-                            Routing::default(),
-                            position,
-                            false,
-                            Some((piece, readers)),
-                        )
-                        .await;
-                    let only = |(id, _): &(ActorId, Envelope)| readers.contains(id);
-                    running.deliver(decision.into_iter().filter(only));
-                }
-            }
+        self.route_event_impl(running, &event, routing, position).await;
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(shown) = event.published() {
+            let _ = self.observed.send(shown);
         }
     }
 
-    /// Delivers `event`, as published, recorded at `position`, as `routing` decided, and to each
-    /// of the `readers` given a piece apart (`Envelope::apart`) their piece in its place
-    /// (`deliveries`).
+    /// Delivers `event`, as it was recorded at `position`, as `routing` decided, each recipient
+    /// given what it sees of it (`deliveries`).
     async fn route_event_impl(
         &self,
         running: &RunningActors,
         event: &Envelope,
         routing: Routing,
         position: Option<Position>,
-        readers: Option<(&Envelope, &HashSet<ActorId>)>,
     ) {
         // Whether its thread is quiet after a cancel (issue 557). A brief was let in only into a
         // thread that was not, and asks its recipient as decided then: a cancel meanwhile would
         // leave it given and never asked, its giver waiting for nothing.
         let thread = event.context.thread_id;
         let quiet = !event.is_brief() && self.is_quiet(thread);
-        let decision = self.deliveries(event, routing, position, quiet, readers).await;
+        let decision = self.deliveries(event, routing, position, quiet).await;
 
         // Whom the moderator asks to respond is woken first, before anything
         // of the decision is delivered: a sleeping agent ignores a
@@ -921,8 +893,11 @@ impl ChannelLoop {
 
     /// What the channel delivers of `event`, recorded at `position`, as `routing` decided (issue
     /// 418), each envelope built here, stamped with the position of its entry (issue 417) and as
-    /// everything is that the channel delivers (`stamp`, issue 223): the event as it entered, to
-    /// whom it goes among the actors (`Envelope::recipients`) or whom the moderator named; each
+    /// everything is that the channel delivers (`stamp`, issue 223): the event as each is given it
+    /// (`Reader::given`, issue 651), those that may read its sender's context
+    /// (`context_readers_of`) as its readers, to
+    /// whom it goes among the actors (`Envelope::recipients`) or whom the moderator named - none
+    /// that is given nothing of it -; each
     /// notice of the moderator's to whom it names, in the system's name; and the requests to
     /// respond, in the event's context, with the hops it counted: one for each reason, to all asked
     /// for it, in the order of `RequestReason`, the weakest first - to its users alone if its
@@ -937,7 +912,6 @@ impl ChannelLoop {
         routing: Routing,
         position: Option<Position>,
         quiet: bool,
-        readers: Option<(&Envelope, &HashSet<ActorId>)>,
     ) -> Vec<(ActorId, Envelope)> {
         let Routing { audience, ask, agent_hops, notices } = routing;
         let deliver_to = match audience {
@@ -960,16 +934,20 @@ impl ChannelLoop {
         let mut delivered = event.clone();
         delivered.context.position = position;
         self.stamp(&mut delivered);
-        // Whoever is given a piece apart (`Envelope::apart`) is given it in place of the event.
-        let theirs = readers.map(|(piece, readers)| {
-            (Envelope { context: delivered.context.clone(), ..piece.clone() }, readers)
-        });
-        let given = |id: &ActorId| match &theirs {
-            Some((piece, readers)) if readers.contains(id) => piece.clone(),
-            _ => delivered.clone(),
+        // Each as it reads the history, of the sender's context if it is one of its readers: what
+        // it is given of an envelope is the same however it takes in the channel.
+        let readers = self.context_readers_of(event).await;
+        let sender = event.context.sender_id;
+        let given = |id: ActorId| {
+            let contexts = match sender {
+                ActorId::Agent(agent) if readers.contains(&id) => BTreeSet::from([agent]),
+                _ => BTreeSet::new(),
+            };
+            let reader = Reader::Participant { actor: id, contexts, takes: Takes::Channel };
+            reader.given(&delivered, sender).map(|envelope| (id, envelope))
         };
         let mut deliveries: Vec<(ActorId, Envelope)> =
-            deliver_to.into_iter().map(|id| (id, given(&id))).collect();
+            deliver_to.into_iter().filter_map(given).collect();
         for (recipients, notice) in notices {
             let mut told = event.forward(notice.into());
             told.context.sender_id = ActorId::System;
@@ -1128,6 +1106,7 @@ mod tests {
         ActorEvent, ActorId, ActorState, Envelope, EventContext, Rejection, RequestReason,
         RetryTarget, SpanId,
     };
+    use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::ApprovalStatus;
     use caelumora_domain::channel::{
@@ -1143,11 +1122,14 @@ mod tests {
     use caelumora_domain::tool::{ToolCall, ToolCallResult};
     use caelumora_domain::turn::GivenUpReason;
     use caelumora_domain::user::testing::make_user;
+    use caelumora_domain::user::User;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::TurnId;
     use caelumora_security::SecurityContext;
-    use caelumora_security::{AccessPolicy, AllowAllPolicy};
+    use caelumora_security::{AccessPolicy, AllowAllPolicy, Policies};
+    use caelumora_store::testing::{record_users, stored_agent};
+    use caelumora_store::{EntityStores, Persistence};
     use chrono::Utc;
     use std::collections::VecDeque;
     use std::fmt;
@@ -1242,10 +1224,8 @@ mod tests {
         let thread = channel.thread(event.context.thread_id).expect("its thread");
         let has_turns = running.has_turns(event.context.sender_id);
         let admitted = channel.admitted_unchecked(event, has_turns).await;
-        let decided = thread.route(&admitted).await;
-        let event = admitted.into_envelope();
-        let piece = event.apart();
-        channel.route_event(running, event, decided, piece, None).await;
+        let routing = thread.route(&admitted).await.unwrap_or_default();
+        channel.route_event(running, admitted.into_envelope(), routing, None).await;
     }
 
     #[tokio::test]
@@ -1331,18 +1311,50 @@ mod tests {
         );
     }
 
-    /// Issue 628: whoever may read the sender's context is given a piece of its message streaming
-    /// with its reasoning that is the owner's, in place of the piece as published, which everybody
-    /// else is given.
+    /// Grants reading an agent's context (`READ_CONTEXT`) to its readers alone, everything else to
+    /// everybody: who of a channel's users may read whose context.
+    #[derive(Debug)]
+    struct ReadingContexts(Vec<ActorId>);
+
+    #[async_trait]
+    impl AccessPolicy for ReadingContexts {
+        async fn check(&self, context: &SecurityContext, action: ActionType<'_>) -> bool {
+            match action {
+                ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == READ_CONTEXT => {
+                    self.0.contains(&context.caller_id)
+                }
+                _ => true,
+            }
+        }
+    }
+
+    /// A channel of `users` and of an agent of the first of them, whose context `readers` may read:
+    /// the channel and the agent's id, by which it sends.
+    async fn channel_with_an_agent(
+        users: &[&User],
+        readers: &[&User],
+    ) -> (Arc<ChannelLoop>, ActorId) {
+        let store = Persistence::in_memory();
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let participants = record_users(&stores, users).await;
+        let owner = ActorId::User(users[0].id);
+        let agent = stored_agent(&stores, "helper", make_personality("helper"), owner).await;
+        let readers = readers.iter().map(|reader| ActorId::User(reader.id)).collect();
+        let channel = channel_of(store, participants, Arc::new(ReadingContexts(readers))).await;
+        (channel, ActorId::Agent(agent.id))
+    }
+
+    /// Issues 628, 651: whoever may read the sender's context is given a piece of its message
+    /// streaming with its reasoning that is the owner's, in place of the piece as published, which
+    /// everybody else is given.
     #[tokio::test]
     async fn whoever_may_read_the_senders_context_is_given_its_piece_in_place_of_the_published() {
         use caelumora_domain::confidentiality::Visibility;
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let channel = channel_with(&[&alice, &bob], Arc::new(AllowAllPolicy::new())).await;
+        let (channel, helper) = channel_with_an_agent(&[&alice, &bob], &[&alice]).await;
         let mut running = none_running(&channel);
         let mut her_inbox = handing(&mut running, ActorId::User(alice.id), Takes::Channel).await;
         let mut his_inbox = handing(&mut running, ActorId::User(bob.id), Takes::Channel).await;
-        let helper = ActorId::Agent(AgentId::new());
         let piece = Message {
             reasoning: Some("weighing".to_string()),
             reasoning_visibility: Visibility::Owner,
@@ -1352,14 +1364,8 @@ mod tests {
             EventContext { sender_id: helper, ..channel.event_context() },
             ActorEvent::PartialMessageGenerated(piece),
         );
-        let shown = streaming.published().expect("its words for everybody");
-        let Some(Apart::ContextReaders(theirs)) = streaming.apart() else {
-            panic!("its reasoning for its readers")
-        };
-        let readers = (theirs, HashSet::from([ActorId::User(alice.id)]));
 
-        let readers = Some((&readers.0, &readers.1));
-        channel.route_event_impl(&running, &shown, Routing::default(), None, readers).await;
+        channel.route_event_impl(&running, &streaming, Routing::default(), None).await;
         let given = |envelope: Option<Envelope>| match envelope.map(|envelope| envelope.event) {
             Some(ActorEvent::PartialMessageGenerated(m)) => (m.content, m.reasoning),
             other => panic!("a piece, not {other:?}"),
@@ -1371,6 +1377,50 @@ mod tests {
         );
         assert_eq!(given(his_inbox.try_recv().await), (words, None), "bob, as published");
         assert!(her_inbox.try_recv().await.is_none(), "once, in its place");
+    }
+
+    /// Issue 651: each recipient is given live what it sees of a message, as from the history - a
+    /// person who invoked a call of it and may read its sender's context both their call whole
+    /// and the owner's reasoning, a reader of the context that reasoning alone, anybody else what
+    /// is published.
+    #[tokio::test]
+    async fn each_is_given_live_all_it_sees_of_a_message() {
+        use caelumora_domain::confidentiality::Visibility;
+        use caelumora_domain::operation::{CallVisibility, Invoker};
+        let (alice, bob, carol) = (make_user("alice"), make_user("bob"), make_user("carol"));
+        let (channel, helper) =
+            channel_with_an_agent(&[&alice, &bob, &carol], &[&alice, &bob]).await;
+        let mut running = none_running(&channel);
+        let mut inboxes = Vec::new();
+        for user in [&alice, &bob, &carol] {
+            inboxes.push(handing(&mut running, ActorId::User(user.id), Takes::Channel).await);
+        }
+        let message = Message {
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            tool_calls: vec![ToolCall {
+                visibility: CallVisibility::HIDDEN,
+                invoker: Invoker::Person(alice.id),
+                ..make_tool_call("recall")
+            }],
+            ..make_message(MessageId::new())
+        };
+        let said = Envelope::new(
+            EventContext { sender_id: helper, ..channel.event_context() },
+            ActorEvent::CompleteMessageGenerated(message),
+        );
+
+        channel.route_event_impl(&running, &said, Routing::default(), None).await;
+        let mut given = Vec::new();
+        for inbox in &mut inboxes {
+            given.push(match inbox.try_recv().await.map(|envelope| envelope.event) {
+                Some(ActorEvent::CompleteMessageGenerated(m)) => {
+                    (m.reasoning.is_some(), m.tool_calls.len())
+                }
+                other => panic!("the message, not {other:?}"),
+            });
+        }
+        assert_eq!(given, [(true, 1), (true, 0), (false, 0)], "alice, bob and carol");
     }
 
     /// What an actor leaving says still counts as it would have: one with turns of its own sends
@@ -3178,7 +3228,7 @@ mod tests {
         };
         let in_line = said_in(ThreadId::line(channel.id));
         let in_line: Vec<ActorId> = channel
-            .deliveries(&in_line, Routing::default(), None, false, None)
+            .deliveries(&in_line, Routing::default(), None, false)
             .await
             .into_iter()
             .map(|(to, _)| to)
@@ -3186,7 +3236,7 @@ mod tests {
         assert!(in_line.contains(&agent), "an agent, what is said in its thread");
         let elsewhere = said_in(ThreadId::new());
         let elsewhere: Vec<ActorId> = channel
-            .deliveries(&elsewhere, Routing::default(), None, false, None)
+            .deliveries(&elsewhere, Routing::default(), None, false)
             .await
             .into_iter()
             .map(|(to, _)| to)
@@ -3232,7 +3282,7 @@ mod tests {
             }),
         );
         let delivered: Vec<ActorId> = channel
-            .deliveries(&elsewhere, Routing::default(), None, false, None)
+            .deliveries(&elsewhere, Routing::default(), None, false)
             .await
             .into_iter()
             .map(|(to, _)| to)

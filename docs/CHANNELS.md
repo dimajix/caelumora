@@ -1695,17 +1695,15 @@ whole channel - a user's frontend -, and the *hearers*, given their threads - an
     happens in the whole channel (see [Its threads](#its-threads)); a watcher is given it wherever
     it happens.
 
-Everybody is given an event as published (`Envelope::published`, see
-[CONFIDENTIALITY.md](CONFIDENTIALITY.md#redaction)), and so is the moderator, which decides on that
-alone. The two exceptions (`Envelope::apart`): a message carrying a person's call, which that
-person is given with their call whole; and a message of an agent's whose reasoning is
-the owner's, which the users who may read the agent's context are given with that reasoning - each
-in place of the message as published, and also where nothing else of it is published, without a
-moderator, where the rule sends it, and recorded so (`ChannelLoop::route_event`, issues 628, 630;
-see [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)). An event is one exception or the other: one
-carrying a person's call goes to them, and the readers of the context are given it as published,
-live, though they read the owner's reasoning in it from the history - no event carries both today,
-since a person's call turn asks no model.
+The moderator is given an event as published (`Envelope::published`, see
+[CONFIDENTIALITY.md](CONFIDENTIALITY.md#redaction)), and decides on that alone. Each recipient is
+given it as a reader of the history is (`Reader::given`, issue 651) - everybody as published, but a
+message carrying a person's call that person with their call whole, a message of an
+agent's whose reasoning is the owner's the users who may read the agent's context with that
+reasoning, one who is both with both - each in place of the message as published, and also where
+nothing else of it is published, without a moderator, where the rule sends it, and recorded so
+(`ChannelLoop::route_event`, issues 628, 630, 645; see
+[CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
 
 A moderator answers each event with a `Routing`: whether it goes where the rule sends it or to some
 participants alone, whom to ask to respond, and which of its own notices to tell whom - of a fixed

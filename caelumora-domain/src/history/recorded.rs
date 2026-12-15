@@ -234,10 +234,9 @@ impl Recorded {
     }
 
     /// What `reader` may see of it at the position `seq`, with `attended` as `seen_by` takes it:
-    /// nothing unless it sees it; then its envelope as it was recorded for its sender and the
-    /// channel, and for anyone else as they are given it, seeing as far as they see into what its
-    /// sender sent (`Reader::visibility_of`, `Envelope::as_seen_by`, issue 651), with what else
-    /// was recorded of it.
+    /// nothing unless it sees it; then its envelope as the reader is given it (`Reader::given`,
+    /// issue 651) - as it was recorded for its sender and the channel -, with what else was
+    /// recorded of it.
     pub fn as_seen_by(
         &self,
         seq: Position,
@@ -247,10 +246,7 @@ impl Recorded {
         if !self.seen_by(seq, reader, attended) {
             return None;
         }
-        let envelope = match reader.visibility_of(self.sender) {
-            None => self.envelope.clone(),
-            Some(visibility) => self.envelope.as_seen_by(reader.actor(), visibility)?,
-        };
+        let envelope = reader.given(&self.envelope, self.sender)?;
         Some(Self { envelope, sender: self.sender, recipients: self.recipients.clone() })
     }
 }
@@ -625,8 +621,8 @@ mod tests {
     /// Issue 651: what a reader is given of an entry is decided by one rule, how far they see
     /// into what its sender sent - a person who invoked a call of it and may read its sender's
     /// context is given both their call whole and the owner's reasoning, a reader of the context
-    /// that reasoning also of a message that carries another's call, and a change of a message,
-    /// and one given to read, as they see the message.
+    /// that reasoning also of a message that carries another's call, and a change of a message as
+    /// they see the message.
     #[test]
     fn a_reader_is_given_all_they_see_of_an_entry_by_one_rule() {
         use crate::confidentiality::Visibility;
@@ -685,24 +681,6 @@ mod tests {
             );
             assert_eq!(given(event, &reading(bob, BTreeSet::new())), None, "{kind}: nothing");
         }
-        // A message given to read, sent by a delegate, which no reader reads the context of.
-        let given_to_read = ActorEvent::GivenToRead { recipient: agent, message: message.clone() };
-        let item = Recorded::new(
-            given_to_read,
-            ActorId::Delegate(context.thread_id),
-            Audience::Everybody,
-            &context,
-        );
-        let calls = |person| {
-            item.as_seen_by(Position::START, &reading(person, BTreeSet::new()), all).map(|seen| {
-                match seen.event() {
-                    ActorEvent::GivenToRead { message, .. } => message.tool_calls.len(),
-                    other => panic!("given to read, not {other:?}"),
-                }
-            })
-        };
-        assert_eq!(calls(alice), Some(1), "given to read: her call");
-        assert_eq!(calls(bob), None, "given to read: nothing of it for him");
     }
 
     /// Issues 417, 223: what the history records of an envelope goes to

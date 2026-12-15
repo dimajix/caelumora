@@ -104,3 +104,18 @@ parts, which stays within the exception 628 made to issue 61's principle.
   and a message given to read comes from a delegate, whose context nobody reads. CONFIDENTIALITY.md
   names where the live path differs until then. **The stored channel states are to be
   deleted.**
+- **2026-12-15** — Step 2 done: the channel gives each recipient live what a reader of the history
+  is given (`Reader::given`, which `Recorded::as_seen_by` uses too): the readers of the sender's
+  context are found as before, once per turn (`ChannelLoop::context_readers_of`), and each read as
+  a participant reading with that context. `Envelope::apart`, `Apart`,
+  `ActorEvent::for_context_readers` and `for_invoker` are gone, and so is what served them alone
+  (`said_apart`); the moderator is asked of what is published, and no longer hands it back
+  (`Thread::route`); the channel asks the readers of a context where it builds what it delivers
+  (`deliveries`), instead of passing them on. What changes live: one who
+  invoked a call and may read its sender's context is given both, the readers of a context the
+  owner's reasoning also of a message carrying a person's call, and a change of a message as each
+  sees it - recorded, where nothing of it is published but someone sees something of it, where
+  the rule sends it (`ActorEvent::is_seen_by_others`), as a message is. With the maintainer:
+  `ActorEvent::messages` stays without the message given to read, which the transport does not
+  count as the sender's (`speaks_as`) and the door lets in as text alone, so that it holds no call;
+  `invoked_by` no longer looks at it.

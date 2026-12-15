@@ -519,55 +519,36 @@ impl fmt::Display for RetryTarget {
 }
 
 impl ActorEvent {
-    /// The event with every message it says made by `apart` - a message streaming, complete, or
-    /// among the answer of a turn that finished -: what a reader is given of it (`as_seen_by`).
-    /// `None` for any other event, a modified message among them, and for one of a single message
-    /// `apart` leaves nothing of.
-    fn said_apart(&self, apart: impl Fn(&Message) -> Option<Message>) -> Option<ActorEvent> {
-        let one = |message: &Message, wrap: fn(Message) -> ActorEvent| apart(message).map(wrap);
-        match self {
-            ActorEvent::PartialMessageGenerated(m) => one(m, ActorEvent::PartialMessageGenerated),
-            ActorEvent::CompleteMessageGenerated(m) => one(m, ActorEvent::CompleteMessageGenerated),
-            ActorEvent::TurnFinished { turn_id, messages, deferred } => {
-                Some(ActorEvent::TurnFinished {
-                    turn_id: *turn_id,
-                    messages: messages.iter().filter_map(apart).collect(),
-                    deferred: *deferred,
-                })
-            }
-            _ => None,
-        }
-    }
-
     /// The event as `reader` is given it, who sees as far as `visibility` (issues 54, 133, 630,
-    /// 645, 651): every message it says, changes or gives to read as they are given it
-    /// (`Message::as_seen_by`), `None` if nothing of a single one is left; nothing of the agent's
-    /// record of what it read and did to its context, which is its sender's alone; any other
-    /// event as it is. Asks are left as they are: the approvers see the arguments of a call they
-    /// are asked to decide.
+    /// 645, 651): every message it says - streaming, complete, or among the answer of a turn that
+    /// finished -, changes or gives to read as they are given it (`Message::as_seen_by`), `None`
+    /// if nothing of a single one is left; nothing of the agent's record of what it read and did
+    /// to its context, which is its sender's alone; any other event as it is. Asks are left as
+    /// they are: the approvers see the arguments of a call they are asked to decide.
     pub(crate) fn as_seen_by(&self, reader: ActorId, visibility: Visibility) -> Option<ActorEvent> {
         let seen = |message: &Message| message.as_seen_by(reader, visibility);
         match self {
+            ActorEvent::PartialMessageGenerated(m) => {
+                seen(m).map(ActorEvent::PartialMessageGenerated)
+            }
+            ActorEvent::CompleteMessageGenerated(m) => {
+                seen(m).map(ActorEvent::CompleteMessageGenerated)
+            }
             ActorEvent::MessageModified(m) => seen(m).map(ActorEvent::MessageModified),
+            ActorEvent::TurnFinished { turn_id, messages, deferred } => {
+                Some(ActorEvent::TurnFinished {
+                    turn_id: *turn_id,
+                    messages: messages.iter().filter_map(seen).collect(),
+                    deferred: *deferred,
+                })
+            }
             ActorEvent::GivenToRead { recipient, message } => seen(message)
                 .map(|message| ActorEvent::GivenToRead { recipient: *recipient, message }),
             ActorEvent::MessageGiven { .. }
             | ActorEvent::MessageWithdrawn { .. }
             | ActorEvent::ContextCompacted { .. } => None,
-            said if said.says_messages() => said.said_apart(seen),
             other => Some(other.clone()),
         }
-    }
-
-    /// Whether it says messages, as `said_apart` makes them: a message streaming, complete, or the
-    /// answer of a turn that finished.
-    fn says_messages(&self) -> bool {
-        matches!(
-            self,
-            ActorEvent::PartialMessageGenerated(_)
-                | ActorEvent::CompleteMessageGenerated(_)
-                | ActorEvent::TurnFinished { .. }
-        )
     }
 
     /// The event as it leaves its sender for the channel (issues 54, 133): as everybody is given
@@ -586,22 +567,12 @@ impl ActorEvent {
         [Visibility::Channel, Visibility::Owner].into_iter().find(shown)
     }
 
-    /// What whoever may read its sender's context is given of the event apart from everybody
-    /// (issues 628, 630): of an event saying a message whose reasoning is the owner's, the messages
-    /// it says as they see them (`Message::as_seen_by`); `None` for anything else, of which they
-    /// are given what everybody is (`published`).
-    pub(crate) fn for_context_readers(&self) -> Option<ActorEvent> {
-        let owners = self.messages().into_iter().any(Message::has_owners_reasoning);
-        let seen = |message: &Message| message.as_seen_by(ActorId::None, Visibility::Owner);
-        owners.then(|| self.said_apart(seen)).flatten()
-    }
-
-    /// What `invoker` is given of the event apart from everybody (issue 645): every message it says
-    /// as they are given it - their own calls whole, all else as published (`Message::as_seen_by`).
-    /// Asked only of an event that carries their call (`Envelope::apart`); `None` for an event
-    /// that says no message.
-    pub(crate) fn for_invoker(&self, invoker: UserId) -> Option<ActorEvent> {
-        self.said_apart(|message| message.as_seen_by(ActorId::User(invoker), Visibility::Channel))
+    /// Whether anybody but its sender is given anything of it (issue 651): something published,
+    /// something whoever may read its sender's context sees (`visibility`), or the call of the
+    /// person it carries (`invoked_by`). What the channel records where nothing of it is published:
+    /// to whom the rule sends it, so that a read of the history finds it, or to nobody.
+    pub fn is_seen_by_others(&self) -> bool {
+        self.visibility().is_some() || self.invoked_by().is_some()
     }
 
     /// The event as a channel's history records it (issues 223, 417): a message said, a step of a
@@ -1083,14 +1054,11 @@ impl ActorEvent {
     }
 
     /// The person whose call one of the messages it carries holds (`Message::invoked_by`, issue
-    /// 645) - a message said, changed or given to read, as a reader is given them (`as_seen_by`):
-    /// what a store keeps of it, and filters by; `None` for every other event.
+    /// 645) - a message said or changed (`messages`); a message given to read holds no call, as the
+    /// channel's door lets it in only as text (issue 557): what a store keeps of it, and filters
+    /// by; `None` for every other event.
     pub(crate) fn invoked_by(&self) -> Option<UserId> {
-        let given = match self {
-            ActorEvent::GivenToRead { message, .. } => Some(message),
-            _ => None,
-        };
-        self.messages().into_iter().chain(given).find_map(Message::invoked_by)
+        self.messages().into_iter().find_map(Message::invoked_by)
     }
 
     /// What the message it says was produced from - the digests of the transcript before it and of
@@ -1307,6 +1275,40 @@ mod tests {
             (None, Some(person)),
             "a person's hidden call alone: seen by nobody but them, whom the store keeps"
         );
+    }
+
+    /// Issue 651: what is seen by anybody but its sender - what the channel records where the rule
+    /// sends it, where nothing of it is published: a change of nothing but the owner's reasoning,
+    /// or of a person's hidden call; not the agent's record of its context, nor a message with
+    /// nothing in it for anybody.
+    #[test]
+    fn what_is_seen_by_others_is_recorded_for_them() {
+        use crate::operation::{CallVisibility, Invoker};
+        use crate::tool::ToolCall;
+        let owners = Message {
+            content: None,
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            ..make_message(MessageId::new())
+        };
+        let hidden = |invoker| Message {
+            content: None,
+            tool_calls: vec![ToolCall {
+                visibility: CallVisibility::HIDDEN,
+                invoker,
+                ..make_tool_call("recall")
+            }],
+            ..make_message(MessageId::new())
+        };
+        assert!(ActorEvent::MessageModified(owners).is_seen_by_others(), "the owner's reasoning");
+        let persons = ActorEvent::MessageModified(hidden(Invoker::Person(UserId::new())));
+        assert!(persons.is_seen_by_others(), "a person's hidden call");
+        assert!(
+            !ActorEvent::CompleteMessageGenerated(hidden(Invoker::Model)).is_seen_by_others(),
+            "a model's hidden call alone"
+        );
+        let given = ActorEvent::MessageGiven { message: make_message(MessageId::new()) };
+        assert!(!given.is_seen_by_others(), "the agent's record of its context");
     }
 
     /// Issue 658: who may send an event into a channel is the event's: the channel's own word - an

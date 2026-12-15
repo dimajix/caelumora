@@ -9,7 +9,7 @@ mod state;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-pub use envelope::{Apart, Envelope, EventContext, EventId, Pick, SpanId};
+pub use envelope::{Envelope, EventContext, EventId, Pick, SpanId};
 pub use event::{ActorEvent, Rejection, RequestReason, RetryTarget, SentBy};
 pub use state::{ActorState, ProcessingStateHolder};
 
