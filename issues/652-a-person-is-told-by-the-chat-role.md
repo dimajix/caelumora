@@ -1,6 +1,6 @@
 # 652 — Whether a call is a person's public act is told by the chat role of a model
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** Sessions and channels
@@ -109,3 +109,9 @@ is left out until a case needs it.
   heard result, which the server counts as new, is read with its call. **The stored agent channel
   states are to be deleted**: what an agent heard before is kept as a `user` message, which a
   change of it, heard in its own role now, no longer applies to (`Message::modify`).
+- **2026-12-15** — Done. Whether a call is heard by the other agents follows from what its
+  operation declares (`OperationDescription::heard`, stamped by `OperationDescription::stamp`); no
+  rule of the record tests the chat role, which the `ContextResolver` derives for a model. A call
+  a person invokes of an agent's operation that is declared heard reaches the others in the
+  agent's words, without saying on whose word it was made, as before - left until an operation
+  needs it.
