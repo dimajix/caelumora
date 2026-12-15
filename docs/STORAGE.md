@@ -682,8 +682,9 @@ participant (issue 417), and is kept apart from the channel state's document (is
     which a test holds to `seen_by`; a database adds it to the `WHERE` of a page. A page counts what
     its reader sees.
     The filter is data too (issue 421): a `Filter` of the entity stores' queries over the fields of
-    an item as it is kept (`HistoryField`) - a message said, its sender, role and words, what it
-    carries, whom it addresses, its level and compartments -, made by the reader's needs
+    an item as it is kept (`HistoryField`) - a message said, its sender and words, what it
+    carries and whether its calls and results are heard, whom it addresses, its level and
+    compartments -, made by the reader's needs
     (`Filter::said_by`, `heard`, `containing`, `with_attachments`, `readable` for what a reader from
     another channel may read) and judged on the item before its form is chosen, so that a database
     adds it to the same `WHERE`. In which form is `Recorded::as_seen_by`: as it was recorded for its

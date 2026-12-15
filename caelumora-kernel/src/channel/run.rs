@@ -3990,12 +3990,14 @@ mod tests {
     }
 
     /// Issue 404: what others hear of a message is announced with the message once it is stored, as
-    /// news of the channel, with its thread; a step of a plan, a notice of the kernel or what is
-    /// said in another thread than the line without mentioning a user (issue 557) is not.
+    /// news of the channel, with its thread; a step of a plan, the results of an agent's work
+    /// (issue 652) or what is said in another thread than the line without mentioning a user
+    /// (issue 557) is not.
     #[tokio::test]
     async fn what_others_hear_is_announced_once_it_is_stored() {
         use crate::session::testing::{running_session_of_a_user, spec, test_kernel};
         use caelumora_domain::channel::{Channel, Said, SAID};
+        use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
         let kernel = test_kernel();
         let (session, ctx, _) = running_session_of_a_user(&kernel).await;
         let channel = session.create_channel(&ctx, spec("side", vec![])).await.unwrap();
@@ -4008,14 +4010,26 @@ mod tests {
         };
         let heard = Message { sender_id: owner, ..make_message(MessageId::new()) };
         let step = Message { id: MessageId::new(), internal: true, ..heard.clone() };
-        let notice = Message { id: MessageId::new(), role: MessageRole::System, ..heard.clone() };
+        let work = ToolCallResult::of(
+            &make_tool_call("search"),
+            ToolResultStatus::Ok,
+            "found".to_string(),
+            Classification::CHANNEL_DEFAULT,
+        );
+        let results = Message {
+            id: MessageId::new(),
+            role: MessageRole::Tool,
+            content: None,
+            tool_results: vec![work],
+            ..heard.clone()
+        };
         let aside = Message { id: MessageId::new(), ..heard.clone() };
         let mentioning = Message { id: MessageId::new(), addressees: vec![owner], ..heard.clone() };
         let agent = ActorId::Agent(AgentId::new());
         let addressing = Message { id: MessageId::new(), addressees: vec![agent], ..heard.clone() };
         let mut rx = kernel.event_bus().subscribe_all();
 
-        for message in [&heard, &step, &notice] {
+        for message in [&heard, &step, &results] {
             channel.append_history(&said(message), Audience::Everybody).await;
         }
         let thread_id = ThreadId::new();

@@ -350,6 +350,11 @@ export interface ToolCall {
    * nothing beyond its arguments, or they are withheld.
    */
   description?: string;
+  /**
+   * Whether the channel's participants hear it with its result - a public act, as its operation
+   * declares it (issue 652); absent: the work of whoever made it.
+   */
+  heard?: boolean;
 }
 
 /** How a tool call ended; absent means `ok`. */
@@ -366,6 +371,8 @@ export interface ToolResult {
   visibility?: CallVisibility;
   /** How the result is presented: its call's (issue 586); absent means `default`. */
   presentation?: CallPresentation;
+  /** Whether it is heard with its call: its call's (issue 652); absent: work. */
+  heard?: boolean;
   /** How sensitive `content` is and for whom (issue 133). */
   classification: Classification;
   /** When the tool started and finished running; absent for a call that did not run. */
@@ -1142,6 +1149,8 @@ export interface OperationDescription {
   classification?: Classification;
   /** How its calls are shown; absent: `default`. */
   presentation?: CallPresentation;
+  /** Whether its calls are heard with their results, a public act (issue 652); absent: work. */
+  heard?: boolean;
   /** Who may invoke it (issue 645); absent: anyone. */
   invokers?: 'model' | 'person';
 }

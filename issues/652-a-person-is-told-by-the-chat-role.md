@@ -1,6 +1,6 @@
 # 652 — Whether a call is a person's public act is told by the chat role of a model
 
-**Status:** open
+**Status:** in progress
 **Type:** feature
 **Priority:** medium
 **Area:** Sessions and channels
@@ -53,3 +53,40 @@ is left out until a case needs it.
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T5.3),
   with the maintainer's answer to its question 3.
+- **2026-12-15** — Planned with the maintainer. Whether a call is a public act is said by the word
+  the record has for it already: whether it is heard (`Message::is_heard`, `Recipients::hearers`).
+  The operation declares it (`OperationDescription::heard`, work unless declared), and the call
+  carries it as it carries its visibility and presentation (`ToolCall::heard`, taken over by its
+  result), stamped where those are: a model's call by the tool it was offered, a person's call of an
+  agent's operation (issue 645) by that operation - heard only where it declares it, as today -,
+  and a person's own call (`/workspace run`, issue 587) by its operation, which declares it. The
+  record's rules decide by it instead of the role: `Message::is_heard`, `as_heard`, `is_answer`,
+  `carries_heard` in place of `is_a_persons_call`; the store keeps whether an item is heard
+  (`KeptItem::heard`, `HistoryField::Heard`), by which `Filter::heard` decides, and
+  `Filter::called_by_a_person` goes; the frontends alike. `modify` and `append` compare the role as
+  what identifies a message, deciding nothing of its kind. Steps: (1) the declaration, the stamp
+  and the record's rules, behaviour unchanged; (2) the `ContextResolver` derives the chat role -
+  `as_heard` rewrites none, a heard call is told in words by being heard, not by the role -, and an
+  agent's declared call is heard by the other agents with its result. Grouping a message's
+  provenance and an utterance kind in place of the role are left out.
+- **2026-12-15** — Step 1 done: an operation declares whether its calls are heard
+  (`OperationDescription::heard`, work unless declared), and each call carries it as it carries
+  its visibility (`ToolCall::heard`, taken over by its result, written only where it is heard, so
+  that what is stored of earlier calls reads and digests as before), stamped by the tool a model
+  was offered (`label`), by the operation a person invokes of an agent (`ToolExecutor::invoked`)
+  and by `/workspace run`, whose description declares it, as it now declares its presentation -
+  each by one method, `OperationDescription::stamp`, with the visibility and the presentation,
+  which `/workspace run` stamped apart before, its visibility not at all.
+  `Message::is_heard`, `as_heard` and `is_answer` decide by it and no longer by the role;
+  `carries_heard` takes the place of `is_a_persons_call`. Unlike the plan, the store keeps no flag
+  of its own: `Filter::heard` mirrors the rule over the calls and results as kept, by a field of
+  each (`HistoryField::Heard`, `ToolResults`, `Filter::carrying_heard`), as
+  `with_a_heard_call_containing` reads a heard call's description - for the tool that reads
+  another channel wants what says something, a step of a plan included, or carries a heard call,
+  which a flag of what is heard could not say. `Filter::called_by_a_person`, `HistoryField::Role`
+  and the role as a value of a query are gone. Behaviour kept: no channel holds a tool or a system
+  message with words, nor a person's call but `/workspace run`'s; tests that built such messages
+  now build them as they are sent. The terminal shows the user their own calls as every message of
+  theirs that carries calls, whether heard or not. The resolver still tells a person's calls by
+  the role (`calls_in_words`), and `as_heard` still gives a `user` message - step 2. **The stored
+  channel states are to be deleted**: a person's call stored before is no longer heard.

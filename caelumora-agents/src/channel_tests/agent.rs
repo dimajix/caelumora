@@ -4280,7 +4280,7 @@ async fn an_agent_that_starts_hears_another_agents_answer_as_its_words_without_t
     let tool = Message {
         sender_id: other,
         role: MessageRole::Tool,
-        content: Some("done".to_string()),
+        content: None,
         tool_results: vec![result],
         ..make_message(MessageId::new())
     };
@@ -4305,8 +4305,9 @@ async fn an_agent_that_starts_hears_another_agents_answer_as_its_words_without_t
     assert_eq!(kept, [(answer.id, MessageRole::Assistant)], "the channel's history gives it what it heard as it was said; the tool traffic, which it would not have heard live, is not its (issues 258, 417)");
 }
 
-/// Issue 587: a person's call - a command they ran in the workspace - is what they did in the
-/// channel, and heard with its result, though it says nothing in words.
+/// Issues 587, 652: a person's call - a command they ran in the workspace, whose operation
+/// declares it heard - is what they did in the channel, and heard with its result, though it says
+/// nothing in words.
 #[tokio::test]
 async fn an_agent_hears_a_person_s_call_with_its_result() {
     use caelumora_domain::message::MessageId;
@@ -4318,6 +4319,7 @@ async fn an_agent_hears_a_person_s_call_with_its_result() {
     let call = ToolCall {
         id: Some("1".to_string()),
         arguments: serde_json::json!({ "command": "ls" }),
+        heard: true,
         ..make_tool_call("run_command")
     };
     let result = ToolCallResult::of(

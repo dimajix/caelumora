@@ -402,7 +402,7 @@ mod tests {
     use caelumora_domain::message::testing::{id, make_generated, make_message};
     use caelumora_domain::message::{Message, MessageRole};
     use caelumora_domain::tool::testing::make_tool_call;
-    use caelumora_domain::tool::ToolCall;
+    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_domain::user::UserId;
     use chrono::Utc;
 
@@ -567,23 +567,25 @@ mod tests {
         seen(&Reader::Channel, &[], Some(filter), &item).unwrap().is_some()
     }
 
-    /// Issue 587: a call is found by what its description says, as words are compared.
+    /// Issues 587, 652: a heard call is found by what its description says, as words are
+    /// compared; a call that is work is not.
     #[test]
-    fn a_call_is_found_by_its_description() {
-        let call = make_tool_call("run_command");
+    fn a_heard_call_is_found_by_its_description() {
+        let call = ToolCall { heard: true, ..make_tool_call("run_command") };
         let called =
             Message { content: None, tool_calls: vec![call.clone()], ..make_message(id(1)) };
         let described =
             ToolCall { description: Some("Run in the workspace:\nls -la".into()), ..call };
+        let work = ToolCall { heard: false, ..described.clone() };
+        let work = Message { tool_calls: vec![work], ..called.clone() };
         let described = Message { tool_calls: vec![described], ..called.clone() };
+        let containing = Filter::with_a_heard_call_containing;
         assert!(
-            keeps(&Filter::with_a_call_containing("LS -la"), said(described.clone()))
-                && !keeps(&Filter::with_a_call_containing("coffee"), said(described))
+            keeps(&containing("LS -la"), said(described.clone()))
+                && !keeps(&containing("coffee"), said(described))
         );
-        assert!(
-            !keeps(&Filter::with_a_call_containing("run_command"), said(called)),
-            "none without one"
-        );
+        assert!(!keeps(&containing("run_command"), said(called)), "none without one");
+        assert!(!keeps(&containing("LS -la"), said(work)), "nor of a call that is work");
     }
 
     /// Issue 421: what a page keeps is a condition over the message as it
@@ -647,29 +649,58 @@ mod tests {
                 && !keeps(&Filter::with_attachments(), said(given)),
             "what a message carries as attachments, not what its tool results gave"
         );
-        // A person's call (issue 587), and an agent's in its own role.
-        let called = Message {
+    }
+
+    /// Issues 587, 652: whether a message is heard, and whether it carries a call or a result that
+    /// is heard, are read as the message tells them - by the calls and results it carries, a
+    /// person's or an agent's alike, never by its role -, as is whether it says something.
+    #[test]
+    fn a_heard_call_is_read_as_the_message_carries_it() {
+        let alice = ActorId::User(UserId::new());
+        let by_alice = Message {
+            sender_id: alice,
+            content: Some("Zoë likes tea".to_string()),
+            ..make_message(id(1))
+        };
+        let attached = Message {
             content: None,
-            tool_calls: vec![make_tool_call("run_command")],
+            attachments: vec![make_content_ref("screen.png", b"png")],
             ..by_alice.clone()
         };
-        // Whether each is a person's call (`Message::is_a_persons_call`, which its tests hold).
-        for (message, persons_call) in [
+        let called = Message {
+            content: None,
+            tool_calls: vec![ToolCall { heard: true, ..make_tool_call("run_command") }],
+            ..by_alice.clone()
+        };
+        let work = Message { tool_calls: vec![make_tool_call("recall")], ..called.clone() };
+        let results = Message {
+            role: MessageRole::Tool,
+            tool_calls: Vec::new(),
+            tool_results: vec![ToolCallResult::of(
+                &called.tool_calls[0],
+                ToolResultStatus::Ok,
+                "done".to_string(),
+                Default::default(),
+            )],
+            ..called.clone()
+        };
+        // Whether each carries a heard call (`Message::carries_heard`, which its tests hold).
+        for (message, carries_heard) in [
             (by_alice.clone(), false),
             (attached, false),
             (Message { role: MessageRole::Assistant, ..by_alice.clone() }, false),
             (Message { role: MessageRole::Tool, ..by_alice.clone() }, false),
             (Message { internal: true, ..by_alice.clone() }, false),
+            (Message { internal: true, ..called.clone() }, true),
             (called.clone(), true),
-            (Message { role: MessageRole::Assistant, ..called }, false),
+            (Message { role: MessageRole::Assistant, ..called }, true),
+            (work.clone(), false),
+            (Message { role: MessageRole::Assistant, ..work }, false),
+            (results, true),
         ] {
-            assert_eq!(
-                keeps(&Filter::called_by_a_person(), said(message.clone())),
-                persons_call,
-                "a person's call as {:?}, calls {}",
-                message.role,
-                message.tool_calls.len()
-            );
+            assert_eq!(message.carries_heard(), carries_heard, "{message:?}");
+            let carrying = keeps(&Filter::carrying_heard(), said(message.clone()));
+            assert_eq!(carrying, carries_heard, "carrying_heard as carries_heard: {message:?}");
             assert_eq!(
                 keeps(&Filter::heard(), said(message.clone())),
                 message.is_heard(),
@@ -840,7 +871,6 @@ mod tests {
     /// person who invoked the calls among them.
     fn kinds_of_entry(bob: UserId) -> [ActorEvent; 10] {
         use caelumora_domain::operation::{CallVisibility, Invoker};
-        use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
         let bobs_call = |at| Message {
             content: None,
             tool_calls: vec![ToolCall {

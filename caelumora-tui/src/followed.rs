@@ -484,7 +484,7 @@ impl Followed {
                 envelope.context.sender_id == self.me()
             }
             ActorEvent::CompleteMessageGenerated(message) => {
-                message.sender_id == self.me() && message.is_a_persons_call()
+                message.sender_id == self.me() && !message.tool_calls.is_empty()
             }
             _ => false,
         };
@@ -495,8 +495,8 @@ impl Followed {
     /// nothing, since what they typed is on the screen already, as typed - but for an answer of
     /// theirs to an approval, after which it is theirs to give no longer, as on the web UI, and
     /// which is told where a rule of theirs gave it (issue 13); and for a call they made
-    /// (`Message::is_a_persons_call`, issue 587), which they typed as a command and whose result
-    /// they see only now.
+    /// themselves (issue 587) - every message of theirs that carries calls -, which they typed as a
+    /// command and whose result they see only now, whether the others hear it or not.
     fn take_in_own(&mut self, event: &ActorEvent) -> Vec<Printed> {
         match event {
             ActorEvent::InquiryAnswered { id, answer: Answer::Approval { decision, .. } } => {
@@ -507,7 +507,7 @@ impl Followed {
                     .into_iter()
                     .collect()
             }
-            ActorEvent::CompleteMessageGenerated(message) if message.is_a_persons_call() => {
+            ActorEvent::CompleteMessageGenerated(message) if !message.tool_calls.is_empty() => {
                 self.shown_message(message, Saying::Complete)
             }
             _ => Vec::new(),
@@ -1509,12 +1509,12 @@ mod tests {
         );
     }
 
-    /// Issue 587: a call the user made, which they typed as a command, is printed with its result
-    /// as the channel tells it - wherever they talk.
+    /// Issues 587, 652: a call the user made, which they typed as a command and which is heard in
+    /// the channel, is printed with its result as the channel tells it - wherever they talk.
     #[tokio::test]
     async fn a_call_the_user_made_is_printed_with_its_result() {
         let (mut followed, channel, me) = followed().await;
-        let call = make_tool_call("run_command");
+        let call = ToolCall { heard: true, ..make_tool_call("run_command") };
         let result =
             ToolCallResult::of(&call, ToolResultStatus::Ok, "hi".to_string(), Default::default());
         let called = Message {

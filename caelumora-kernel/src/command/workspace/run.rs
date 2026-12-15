@@ -34,7 +34,8 @@ const FOLLOW_FOR: Duration = Duration::from_secs(30);
 pub(super) struct RunCommand(OperationDescription);
 
 impl RunCommand {
-    /// The command, as `/help` tells it.
+    /// The command, as `/help` tells it: its call heard by the channel's participants with its
+    /// result, the issuer's act in the channel (issues 587, 652), and shown as a shell's.
     pub(super) fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
@@ -43,6 +44,8 @@ impl RunCommand {
                     .to_string(),
             ),
             parameters: Parameters::new([Parameter::required("command")]),
+            presentation: SHELL_PRESENTATION,
+            heard: true,
             ..OperationDescription::new(OperationName::fixed(RUN_COMMAND_NAME))
         })
     }
@@ -96,8 +99,7 @@ impl ChannelCommand for RunCommand {
         guard.disarm();
         let state = state.map_err(|e| failed(e.into()))?;
         let ended = ended(&state);
-        let call = ToolCall {
-            presentation: SHELL_PRESENTATION,
+        let mut call = ToolCall {
             description: Some(run_description(command)),
             ..ToolCall::new(
                 Some(Uuid::new_v4().to_string()),
@@ -105,6 +107,7 @@ impl ChannelCommand for RunCommand {
                 json!({ "command": command }),
             )
         };
+        self.description().stamp(&mut call);
         let content = json!(state).to_string();
         let result = ToolCallResult {
             started_at: Some(started_at),
@@ -202,6 +205,8 @@ mod tests {
         assert_eq!(result.id, call.id, "the call's result");
         let theirs = Invoker::Person(owner);
         assert_eq!((call.invoker, result.invoker), (theirs, theirs), "both marked as theirs");
+        assert!(call.heard && result.heard, "heard with its result, as declared (issue 652)");
+        assert!(message.is_heard(), "and so the message, though it says nothing in words");
         assert_eq!(
             result.classification, world.workspace.classification,
             "classified as the workspace"

@@ -2252,7 +2252,7 @@ mod tests {
             let tool = Message {
                 sender_id: sender,
                 role: MessageRole::Tool,
-                content: Some("done".to_string()),
+                content: None,
                 tool_results: vec![result.clone()],
                 classification: classified.clone(),
                 ..make_message(MessageId::new())

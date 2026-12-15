@@ -4,9 +4,11 @@
 
 use super::{Accesses, CallPresentation, CallVisibility, Invokers, Parameters};
 use crate::confidentiality::Classification;
+use crate::tool::ToolCall;
 use crate::value::operation_name::OperationName;
 use serde::{Deserialize, Serialize};
 use std::iter;
+use std::ops::Not;
 
 /// An operation as it is offered (issue 645): to a model as a tool - by `tool_name`, told
 /// `told_a_model` -, to a person as a command - by its name and its short forms, told its `summary`
@@ -51,6 +53,11 @@ pub struct OperationDescription {
     /// How frontends show its calls.
     #[serde(default, skip_serializing_if = "CallPresentation::is_default")]
     pub presentation: CallPresentation,
+    /// Whether its calls are heard by the channel's participants with their results - a public
+    /// act, its effect in the channel - or are the work of whoever made them (issue 652): work
+    /// unless declared. Stamped on each call as `visibility` is (`ToolCall::heard`).
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub heard: bool,
     /// What its calls read and write (issue 667), unless the tool says better of a call
     /// (`Tool::accesses`): nothing known by default, so that a call conflicts with every other.
     #[serde(default, skip_serializing_if = "Accesses::is_unknown")]
@@ -63,8 +70,8 @@ pub struct OperationDescription {
 impl OperationDescription {
     /// The operation `name`, which says nothing yet and takes nothing: no short forms, no texts,
     /// no parameters, asking nobody, shown, classified as its channel, presented and accessing as
-    /// by default, for everyone and invoked by anyone - each to be set where it differs
-    /// (`OperationDescription { summary, ..OperationDescription::new(name) }`).
+    /// by default, its calls work, for everyone and invoked by anyone - each to be set where it
+    /// differs (`OperationDescription { summary, ..OperationDescription::new(name) }`).
     pub fn new(name: OperationName) -> Self {
         Self {
             name,
@@ -76,9 +83,19 @@ impl OperationDescription {
             visibility: CallVisibility::SHOWN,
             classification: None,
             presentation: CallPresentation::DEFAULT,
+            heard: false,
             accesses: Accesses::Unknown,
             invokers: Invokers::Anyone,
         }
+    }
+
+    /// Stamps `call` as it declares its calls (issues 54, 133, 652): who sees them, how they are
+    /// shown and whether they are heard - what its call and the call's result are published by,
+    /// as applied at the time of the call.
+    pub fn stamp(&self, call: &mut ToolCall) {
+        call.visibility = self.visibility;
+        call.presentation = self.presentation;
+        call.heard = self.heard;
     }
 
     /// The name a model is offered it by, and gives its calls: its words joined by `_` -

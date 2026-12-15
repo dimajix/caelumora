@@ -1592,6 +1592,7 @@ mod tests {
         use caelumora_domain::message::{Message, MessageId, MessageRole};
         use caelumora_domain::snapshot::Unread;
         use caelumora_domain::store::StoreError;
+        use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
         use caelumora_domain::user::User;
 
         let kernel = owned_kernel(Default::default());
@@ -1619,7 +1620,18 @@ mod tests {
         let hello = said(&dave, "hello");
         let hers = said(&alice, "hi");
         let step = Message { internal: true, ..said(&bob, "a step") };
-        let notice = Message { role: MessageRole::System, ..said(&bob, "a notice") };
+        let found = ToolCallResult::of(
+            &make_tool_call("search"),
+            ToolResultStatus::Ok,
+            "found".to_string(),
+            Default::default(),
+        );
+        let work = Message {
+            role: MessageRole::Tool,
+            content: None,
+            tool_results: vec![found],
+            ..said(&bob, "")
+        };
         let asking = Message {
             addressees: vec![ActorId::User(alice.id)],
             ..said(&bob, "@alice, a question")
@@ -1649,7 +1661,7 @@ mod tests {
         state.enter(joined(&dave));
         state.push(&context, hello.clone());
         state.enter(joined(&bob));
-        for message in [&hers, &step, &notice, &asking] {
+        for message in [&hers, &step, &work, &asking] {
             state.push(&context, message.clone());
         }
         // Said in another thread (issue 557): left out of the line's view but where it addresses
@@ -1673,8 +1685,8 @@ mod tests {
         assert_eq!(
             unread_of(&alice).await,
             unread(2, true, None),
-            "the others' words in the line, not her own, bob's steps, the kernel's notices or what \
-             was said in another thread"
+            "the others' words in the line, not her own, bob's steps, the results of his work or \
+             what was said in another thread"
         );
         assert_eq!(
             unread_of(&bob).await,

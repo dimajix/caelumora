@@ -8,7 +8,6 @@ use crate::content::ContentRef;
 use crate::digest::Digest;
 use crate::mention::MentionDirectory;
 use crate::operation::{CallVisibility, Invoker};
-use crate::query::FieldValue;
 use crate::tool::{ToolCall, ToolCallResult};
 use crate::user::UserId;
 use crate::work::TurnId;
@@ -25,18 +24,6 @@ pub enum MessageRole {
     Assistant,
     System,
     Tool,
-}
-
-/// A role as a query compares it: as serde writes it, `"User"`.
-impl From<MessageRole> for FieldValue {
-    fn from(role: MessageRole) -> Self {
-        FieldValue::from(match role {
-            MessageRole::User => "User",
-            MessageRole::Assistant => "Assistant",
-            MessageRole::System => "System",
-            MessageRole::Tool => "Tool",
-        })
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -368,44 +355,41 @@ impl Message {
     }
 
     /// Whether a participant hears anything of the message when someone else said it (issue 224):
-    /// whether it was said or answered in words or attachments (issue 282), or a person made calls
-    /// in it themselves (`is_a_persons_call`, issue 587) - not a tool message, not an inner step of
-    /// a plan, not a message without any of them. That nobody hears their own message is the
-    /// channel's to see to: it delivers nothing back to its sender. `Filter::heard` as a condition.
+    /// whether it was said or answered in words or attachments (issue 282), or carries a call or a
+    /// result that is heard - a public act, as its operation declares it (`carries_heard`, issues
+    /// 587, 652) -, and is no inner step of a plan. Not a tool message of an agent's work, nor a
+    /// message without any of them. That nobody hears their own message is the channel's to see
+    /// to: it delivers nothing back to its sender. `Filter::heard` as a condition.
     pub fn is_heard(&self) -> bool {
-        matches!(self.role, MessageRole::User | MessageRole::Assistant)
-            && !self.internal
-            && (self.says_something() || self.is_a_persons_call())
+        !self.internal && (self.says_something() || self.carries_heard())
     }
 
-    /// Whether it is a turn's answer (AGENT-TURN.md *What leaves the agent*, issue 619): a message
-    /// of the model, not a step of a plan, calling no tool.
+    /// Whether it is a turn's answer (AGENT-TURN.md *What leaves the agent*, issue 619): not a step
+    /// of a plan, calling no tool and carrying no result.
     pub fn is_answer(&self) -> bool {
-        self.role == MessageRole::Assistant && !self.internal && self.tool_calls.is_empty()
+        !self.internal && self.tool_calls.is_empty() && self.tool_results.is_empty()
     }
 
     /// What a participant hears of the message when someone else said it (`is_heard`), the same
     /// live and on catching up, for every kind of agent: as a `user` message, its words and
-    /// attachments - and a person's calls with their results, which are what they did in the
-    /// channel (issue 587), where an agent's are the work its answer tells of. `None` if there is
-    /// nothing to hear.
+    /// attachments - and its calls and results that are heard, which are what was done in the
+    /// channel (issues 587, 652), where the others are the work its answer tells of. `None` if
+    /// there is nothing to hear.
     pub fn as_heard(&self) -> Option<Message> {
         if !self.is_heard() {
             return None;
         }
         let mut heard = Message { role: MessageRole::User, ..self.clone() };
-        if !self.is_a_persons_call() {
-            heard.tool_calls.clear();
-            heard.tool_results.clear();
-        }
+        heard.tool_calls.retain(|call| call.heard);
+        heard.tool_results.retain(|result| result.heard);
         Some(heard)
     }
 
-    /// Whether the message carries calls in the role of a user (issue 587): a person's, who called
-    /// themselves - an agent's calls are in its own role, its results in a tool's.
-    /// `Filter::called_by_a_person` as a condition.
-    pub fn is_a_persons_call(&self) -> bool {
-        self.role == MessageRole::User && !self.tool_calls.is_empty()
+    /// Whether the message carries a call or a result that is heard (issue 652): a public act, as
+    /// its operation declared it (`ToolCall::heard`) - a person's own call (issue 587) among them.
+    pub fn carries_heard(&self) -> bool {
+        self.tool_calls.iter().any(|call| call.heard)
+            || self.tool_results.iter().any(|result| result.heard)
     }
 
     /// Modifies the message as it stands by `modified`, the same message as it reads from now on
@@ -720,9 +704,9 @@ pub(crate) mod tests {
     use crate::confidentiality::Confidentiality;
     use crate::content::testing::make_content_ref;
     use crate::context::{KnowledgeRef, KnowledgeSource};
-    use crate::query::testing::meets_exactly_its_equals;
     use crate::session::SessionId;
     use crate::tool::testing::make_tool_call;
+    use crate::tool::ToolResultStatus;
     use crate::user::UserId;
     use chrono::Duration;
     use serde_json::Value;
@@ -818,16 +802,6 @@ pub(crate) mod tests {
         assert_eq!(usage(2048, Some(0)).filled(), None, "no size reported");
     }
 
-    #[test]
-    fn a_role_meets_exactly_its_serialized_form() {
-        meets_exactly_its_equals(&[
-            MessageRole::User,
-            MessageRole::Assistant,
-            MessageRole::System,
-            MessageRole::Tool,
-        ]);
-    }
-
     fn call(id: &str, visibility: CallVisibility) -> ToolCall {
         ToolCall {
             id: Some(id.to_string()),
@@ -848,6 +822,7 @@ pub(crate) mod tests {
             visibility,
             presentation: Default::default(),
             invoker: Default::default(),
+            heard: false,
             classification: Classification::CHANNEL_DEFAULT,
             started_at: Some(started_at),
             finished_at: Some(started_at + Duration::milliseconds(250)),
@@ -966,7 +941,7 @@ pub(crate) mod tests {
 
         let tool = Message {
             tool_results: vec![result("1", CallVisibility::SHOWN)],
-            ..text(MessageRole::Tool, Some("done"))
+            ..text(MessageRole::Tool, None)
         };
         let internal = Message { internal: true, ..text(MessageRole::Assistant, Some("step")) };
         for unheard in [
@@ -974,7 +949,6 @@ pub(crate) mod tests {
             internal,
             text(MessageRole::Assistant, Some("")),
             text(MessageRole::Assistant, None),
-            text(MessageRole::System, Some("note")),
         ] {
             assert!(
                 !unheard.is_heard() && unheard.as_heard().is_none(),
@@ -984,49 +958,71 @@ pub(crate) mod tests {
         }
     }
 
-    /// Issue 619: a turn's answer is a message of the model calling no tool, with words or
-    /// without, not a step of a plan, a tool's message or a person's.
+    /// Issues 619, 652: a turn's answer is a message calling no tool and carrying no result, with
+    /// words or without, not a step of a plan - told without its role.
     #[test]
-    fn a_turns_answer_is_the_models_message_that_calls_no_tool() {
-        let said = |role| Message { role, ..make_message(MessageId::new()) };
-        assert!(said(MessageRole::Assistant).is_answer());
-        let empty = Message { content: None, ..said(MessageRole::Assistant) };
+    fn a_turns_answer_is_a_message_that_calls_no_tool() {
+        let said = || Message { role: MessageRole::Assistant, ..make_message(MessageId::new()) };
+        assert!(said().is_answer());
+        let empty = Message { content: None, ..said() };
         assert!(empty.is_answer(), "with words or without");
 
-        let calling = Message {
-            tool_calls: vec![call("1", CallVisibility::SHOWN)],
-            ..said(MessageRole::Assistant)
+        let calling = Message { tool_calls: vec![call("1", CallVisibility::SHOWN)], ..said() };
+        let step = Message { internal: true, ..said() };
+        let results = Message {
+            role: MessageRole::Tool,
+            content: None,
+            tool_results: vec![result("1", CallVisibility::SHOWN)],
+            ..said()
         };
-        let step = Message { internal: true, ..said(MessageRole::Assistant) };
-        for not_one in [calling, step, said(MessageRole::Tool), said(MessageRole::User)] {
+        for not_one in [calling, step, results] {
             assert!(!not_one.is_answer(), "no answer: {not_one:?}");
         }
     }
 
-    /// Issue 587: a person's calls are what they did in the channel - heard by the others with
-    /// their results, though they say nothing, and so ask nobody to respond.
+    /// Issues 587, 652: a call heard - a public act, as its operation declares it - is what was
+    /// done in the channel, heard by the others with its result though it says nothing, and so
+    /// asks nobody to respond; whoever made it, a person or an agent, told by the call and not by
+    /// the role. A call not heard is the work its maker's answer tells of.
     #[test]
-    fn a_person_s_call_is_heard_with_its_result_but_says_nothing() {
+    fn a_heard_call_is_heard_with_its_result_but_says_nothing() {
+        let heard_call = ToolCall { heard: true, ..call("1", CallVisibility::SHOWN) };
         let made = Message {
             sender_id: ActorId::User(UserId::new()),
             content: None,
-            tool_calls: vec![call("1", CallVisibility::SHOWN)],
-            tool_results: vec![result("1", CallVisibility::SHOWN)],
+            tool_results: vec![ToolCallResult::of(
+                &heard_call,
+                ToolResultStatus::Ok,
+                "done".to_string(),
+                Classification::CHANNEL_DEFAULT,
+            )],
+            tool_calls: vec![heard_call, call("2", CallVisibility::SHOWN)],
             ..make_message(MessageId::new())
         };
         assert!(!made.says_something(), "no words, no attachments");
-        let heard = made.as_heard().expect("a person's call is heard");
+        assert!(made.carries_heard() && made.is_heard());
+        let heard = made.as_heard().expect("a heard call is heard");
         assert_eq!(
             (heard.tool_calls.len(), heard.tool_results.len()),
             (1, 1),
-            "with the call and its result"
+            "with the call and its result, without the call that is work"
         );
         let of_an_agent = Message {
             sender_id: ActorId::Agent(AgentId::new()),
             role: MessageRole::Assistant,
+            ..made.clone()
+        };
+        assert!(of_an_agent.is_heard(), "an agent's heard call alike");
+        let results =
+            Message { role: MessageRole::Tool, tool_calls: Vec::new(), ..of_an_agent.clone() };
+        let heard = results.as_heard().expect("its result, heard in the tool message apart");
+        assert_eq!(heard.tool_results.len(), 1);
+        let work = Message {
+            tool_calls: vec![call("1", CallVisibility::SHOWN)],
+            tool_results: vec![result("1", CallVisibility::SHOWN)],
             ..made
         };
-        assert!(of_an_agent.as_heard().is_none(), "an agent's call alone is its own work");
+        assert!(!work.carries_heard() && work.as_heard().is_none(), "a person's work alike");
     }
 
     /// Issue 587: whoever is given a message with results has seen the join of all of it - as a

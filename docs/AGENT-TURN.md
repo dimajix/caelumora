@@ -69,10 +69,12 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
 
 *   **Perceive.** A complete message of another participant - all that was offered to it, live or
     read from the history, which records it as gone to it (issue 417) - is heard as the sender's
-    words (`Message::as_heard`): a `user` or `assistant` message with text or attachments, as a
-    `user` message without its tool calls and results, which were the sender's - but a person's
-    calls, with their results, which are what they did in the channel (issue 587); nothing of a tool
-    message, an empty one or a `system` one. That is offered to the agent's `PerceiveInProcessor`s,
+    words (`Message::as_heard`): a message with text or attachments, or with calls or results that
+    are heard - a public act, as their operation declares it (`ToolCall::heard`, issue 652), a
+    person's own call among them (issue 587) -, as a `user` message with those calls and results
+    alone; the others are the sender's work, which its answer tells of. Nothing of a message that
+    says nothing and carries nothing heard - a tool message of the sender's work, an empty one -,
+    nor of a step of a plan. That is offered to the agent's `PerceiveInProcessor`s,
     which may drop, change or add messages; what passes is appended to the transcript. A failing
     stage is logged; what was heard stays in the channel's history and is not offered again.
     Perceiving begins no turn and asks nothing of the policy. An external agent perceives by the

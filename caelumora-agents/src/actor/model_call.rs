@@ -14,6 +14,7 @@ use caelumora_api::transport::EventSender;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Visibility;
 use caelumora_domain::message::{Message, MessageEvent};
+use caelumora_domain::operation::{CallPresentation, CallVisibility};
 use std::future::Future;
 use std::sync::Arc;
 use tracing::info;
@@ -152,9 +153,9 @@ fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
 /// Labels `message` and its parts (issues 54, 61, 133). The message is
 /// classified as the turn's channel - every message of the agent's
 /// model passes here, partial and complete, before it goes anywhere.
-/// Every tool call gets the labels its tool declares now, so that the call
-/// and its result are published by what applied at the time of the call; a
-/// call of an unknown tool is public: it fails, and its failure hides
+/// Every tool call gets the labels its tool declares now - who sees it, how it is shown, whether
+/// it is heard (issue 652) -, so that the call and its result are published by what applied at the
+/// time of the call; a call of an unknown tool is public and work: it fails, and its failure hides
 /// nothing.
 ///
 /// The reasoning is the owner's (`Visibility::Owner`) if the personality says so
@@ -166,9 +167,14 @@ fn stamp(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
 /// (issue 137).
 fn label(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
     for call in &mut message.tool_calls {
-        let declared = turn.situation().tools().find(|t| t.is_tool_named(&call.function_name));
-        call.visibility = declared.map(|t| t.visibility).unwrap_or_default();
-        call.presentation = declared.map(|t| t.presentation).unwrap_or_default();
+        match turn.situation().tools().find(|t| t.is_tool_named(&call.function_name)) {
+            Some(declared) => declared.stamp(call),
+            None => {
+                call.visibility = CallVisibility::default();
+                call.presentation = CallPresentation::default();
+                call.heard = false;
+            }
+        }
     }
     // What the model produces is derived from what the turn has seen - what its call was given
     // along included, which the call's copy of the turn has seen -: it carries the turn's label, at
@@ -248,6 +254,7 @@ mod tests {
                 vec![
                     tool("shown", CallVisibility::SHOWN),
                     tool("call_only", CallVisibility::CALL_ONLY),
+                    OperationDescription { heard: true, ..tool("heard", CallVisibility::SHOWN) },
                 ],
             )],
         );
@@ -260,7 +267,7 @@ mod tests {
             Some(turn.turn_id()),
             "a partial message too, which the turn never keeps"
         );
-        let mut message = answer(&["shown", "call_only", "unknown"]);
+        let mut message = answer(&["shown", "call_only", "unknown", "heard"]);
         stamp(&mut message, &turn.view(), Visibility::Channel);
 
         assert_eq!(
@@ -283,9 +290,16 @@ mod tests {
         let labels: Vec<_> = message.tool_calls.iter().map(|c| c.visibility).collect();
         assert_eq!(
             labels,
-            [CallVisibility::SHOWN, CallVisibility::CALL_ONLY, CallVisibility::SHOWN],
+            [
+                CallVisibility::SHOWN,
+                CallVisibility::CALL_ONLY,
+                CallVisibility::SHOWN,
+                CallVisibility::SHOWN
+            ],
             "as their tools declare; an unknown tool's call fails and hides nothing"
         );
+        let heard: Vec<_> = message.tool_calls.iter().map(|c| c.heard).collect();
+        assert_eq!(heard, [false, false, false, true], "heard where its tool declares it (652)");
     }
 
     /// Issues 61, 628: the reasoning is the owner's where the personality or what the turn saw

@@ -15,6 +15,7 @@ use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::ops::Not;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
@@ -42,13 +43,18 @@ pub struct ToolCall {
     /// (`calls_in_words`).
     #[serde(default, skip_serializing_if = "Invoker::is_model")]
     pub invoker: Invoker,
+    /// Whether it is heard by the channel's participants with its result - a public act - or is
+    /// the work of whoever made it (issue 652): as its operation declares it
+    /// (`OperationDescription::heard`), stamped where its visibility is.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub heard: bool,
 }
 
 impl ToolCall {
     /// A call of `function_name` with `arguments`, under `id` if it has one, invoked by its model:
-    /// shown and presented as by default until it is stamped by what it is made with - an agent's
-    /// call as the agent admits it, with what its tool declares; a person's by the command they
-    /// make it with (`/workspace run`).
+    /// shown, presented as by default and work until it is stamped by what it is made with - an
+    /// agent's call as the agent admits it, with what its tool declares; a person's by the command
+    /// they make it with (`/workspace run`).
     pub fn new(id: Option<String>, function_name: impl Into<String>, arguments: Value) -> Self {
         Self {
             id,
@@ -58,6 +64,7 @@ impl ToolCall {
             presentation: CallPresentation::default(),
             description: None,
             invoker: Invoker::Model,
+            heard: false,
         }
     }
 
@@ -147,6 +154,10 @@ pub struct ToolCallResult {
     /// result is told a model as its call is where they are kept apart (`calls_in_words`).
     #[serde(default, skip_serializing_if = "Invoker::is_model")]
     pub invoker: Invoker,
+    /// Whether it is heard with its call (issue 652): its call's, stamped by `of` as `visibility`
+    /// is.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub heard: bool,
     /// How sensitive `content` is and for whom (issue 133): as the tool
     /// classified its result, else as the tool is configured, else as the
     /// channel. Never above the channel: what may not flow into it is
@@ -217,6 +228,7 @@ impl ToolCallResult {
             visibility: call.visibility,
             presentation: call.presentation,
             invoker: call.invoker,
+            heard: call.heard,
             classification,
             started_at: None,
             finished_at: None,

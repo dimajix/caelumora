@@ -162,16 +162,16 @@ impl Tool for ReadHistoryTool {
 }
 
 /// Which messages the tool returns: those that say something - words or attachments (issue 282) -
-/// or carry the calls a person made (issue 587); if `query` is given, those whose words contain it,
-/// or that carry a call of a person whose description does - as names are compared
-/// (`Filter::Contains`).
+/// or carry a call or a result that is heard, a person's own call among them (issues 587, 652); if
+/// `query` is given, those whose words contain it, or that carry a heard call whose description
+/// does - as names are compared (`Filter::Contains`).
 fn wanted(query: Option<&str>) -> Filter<HistoryField> {
     match query {
         Some(query) => Filter::any_of([
             Filter::all_of([Filter::written(), Filter::containing(query)]),
-            Filter::all_of([Filter::called_by_a_person(), Filter::with_a_call_containing(query)]),
+            Filter::with_a_heard_call_containing(query),
         ]),
-        None => Filter::any_of([Filter::saying(), Filter::called_by_a_person()]),
+        None => Filter::any_of([Filter::saying(), Filter::carrying_heard()]),
     }
 }
 
@@ -242,27 +242,31 @@ mod tests {
         let attached = recorded(attached);
         assert!(wanted(None).matches(&attached), "unless it has attachments (issue 282)");
         assert!(!wanted(Some("tea")).matches(&attached), "which no query finds");
+        let heard = ToolCall { heard: true, ..make_tool_call("run_command") };
         let called = Message {
-            tool_calls: vec![make_tool_call("run_command")],
+            tool_calls: vec![heard.clone()],
             content: None,
             ..make_message(MessageId::new())
         };
-        assert!(wanted(None).matches(&recorded(called.clone())), "a person's call (issue 587)");
-        let of_an_agent = Message { role: MessageRole::Assistant, ..called.clone() };
-        assert!(!wanted(None).matches(&recorded(of_an_agent)), "not an agent's, its own work");
-        let described = ToolCall {
-            description: Some("Run in the workspace:\nls -la".to_string()),
-            ..make_tool_call("run_command")
+        assert!(wanted(None).matches(&recorded(called.clone())), "a heard call (issues 587, 652)");
+        let working = Message {
+            role: MessageRole::Assistant,
+            tool_calls: vec![make_tool_call("run_command")],
+            ..called.clone()
         };
+        assert!(!wanted(None).matches(&recorded(working)), "not a call that is work");
+        let described =
+            ToolCall { description: Some("Run in the workspace:\nls -la".to_string()), ..heard };
         let described = Message { tool_calls: vec![described], ..called.clone() };
         assert!(
             wanted(Some("LS -la")).matches(&recorded(described.clone()))
                 && !wanted(Some("tea")).matches(&recorded(described.clone())),
-            "a person's call by its description"
+            "a heard call by its description"
         );
         assert!(!wanted(Some("run_command")).matches(&recorded(called)), "none without one");
-        let of_an_agent = Message { role: MessageRole::Assistant, ..described };
-        assert!(!wanted(Some("ls")).matches(&recorded(of_an_agent)), "nor an agent's call");
+        let work = ToolCall { heard: false, ..described.tool_calls[0].clone() };
+        let working = Message { role: MessageRole::Assistant, tool_calls: vec![work], ..described };
+        assert!(!wanted(Some("ls")).matches(&recorded(working)), "nor a call that is work");
     }
 
     /// Issue 587: a person's call - a command they ran - is read in the words a model is given it

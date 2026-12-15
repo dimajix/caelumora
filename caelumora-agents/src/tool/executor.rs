@@ -149,8 +149,8 @@ impl ToolExecutor {
     /// rest of their line, as it is admitted in `turn` (issue 645), whose call turn is offered
     /// `offered` - what `tool_sets` offers the person there: made with the arguments the
     /// parameters of the very tool that runs it read of the line (`read_arguments`), found as the
-    /// tool of every call is (`offering`), marked as theirs (`Invoker::Person`), shown and
-    /// presented as that tool declares - and admitted as every call is (`admit`), with that tool.
+    /// tool of every call is (`offering`), marked as theirs (`Invoker::Person`), shown, presented
+    /// and heard as that tool declares - and admitted as every call is (`admit`), with that tool.
     /// One of no operation offered to the person - or of a name no words of an operation make -
     /// is answered at once as one of an unknown tool, one whose line its parameters cannot read as
     /// one with invalid arguments, saying why: what the person asked for is recorded either way,
@@ -180,12 +180,9 @@ impl ToolExecutor {
             return ToolCallState::answered(call, result);
         };
         let described = tool.description();
-        let call = ToolCall {
-            visibility: described.visibility,
-            presentation: described.presentation,
-            invoker,
-            ..ToolCall::new(id, described.tool_name(), Value::Null)
-        };
+        let mut call =
+            ToolCall { invoker, ..ToolCall::new(id, described.tool_name(), Value::Null) };
+        described.stamp(&mut call);
         let arguments = match read_arguments(described, line) {
             Ok(arguments) => arguments,
             Err(e) => {
@@ -1574,6 +1571,34 @@ mod tests {
         let invoked =
             guarded.executor.invoked("test tool", "", person, &offered, &turn.view()).await;
         assert!(unknown(&invoked), "a person's: {invoked:?}");
+    }
+
+    /// Issue 652: a person's call of an agent's operation is heard by the channel's participants
+    /// where its operation declares it, and is the agent's work where not - not heard for being a
+    /// person's.
+    #[tokio::test]
+    async fn a_persons_call_is_heard_where_its_operation_declares_it() {
+        for declared in [true, false] {
+            let telling = Answering {
+                description: OperationDescription {
+                    heard: declared,
+                    ..tool("telling", false, None)
+                },
+                answer: |_| json!({ "done": true }).into(),
+            };
+            let provider: Arc<dyn ToolProvider> =
+                Arc::new(FixedTools::new("tools".to_string(), vec![Arc::new(telling)]));
+            let policy = Arc::new(AllowAllPolicy::new());
+            let guarded = guarding(policy, vec![("tools", provider)], Places::default()).await;
+            let mut persons_turn = guarded.persons_turn().await;
+            let turn = guarded.turn(&mut persons_turn);
+            let person = UserId::new();
+            let invoker = Invoker::Person(person);
+            let offered = guarded.executor.tool_sets(&turn.situation(), &invoker).await;
+            let invoked =
+                guarded.executor.invoked("telling", "", person, &offered, &turn.view()).await;
+            assert_eq!(invoked.tool_call.heard, declared, "as declared: {invoked:?}");
+        }
     }
 
     /// Issue 645: a person names an operation by its words alone: what no words name is answered

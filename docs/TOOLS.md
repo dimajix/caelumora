@@ -106,6 +106,14 @@ person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by a
     [COMMANDS.md](COMMANDS.md#commands-are-components)).
 *   **How its calls are treated**: whether they need approval, who sees them, how their results are
     classified and shown, and what they read and write.
+*   **Whether its calls are heard** (`heard`, issue 652): heard by the channel's participants with
+    their results, a public act whose effect lies in the channel, or the work of whoever made them,
+    which their answer tells of - work unless declared. Each call carries it as it carries who sees
+    it (`ToolCall::heard`, its result too), stamped where the call is made: a model's by the tool
+    it was offered, a person's call of an agent's operation by that operation - heard only where it
+    declares it, as a model's call of it would be -, a person's own call by the command it is made
+    with (`/workspace run`, see [CHANNELS.md](CHANNELS.md#acting-in-a-channel)). What reaches
+    another agent is still decided by who sees it and by its recipients.
 
 What a tool, its parameters and its tool set say to the model are texts of the prompt catalogue
 (issue 57, see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), kept apart from the tool's

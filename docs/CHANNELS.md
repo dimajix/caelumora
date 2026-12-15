@@ -561,9 +561,10 @@ their positions in the history order them as the user sees them.
     only moves forward, so that two frontends of the user cannot move it back, and nobody else
     reads it.
 *   **Counted by the views.** What is new in a thread (`ChannelView::unread_in`) is what others
-    said that a participant hears in its view (`Message::is_heard`: no steps of a plan, no notices
-    of the kernel, nothing taken back; `Filter::shown_in`: of the line `Filter::shown_in_line`, of
-    another `Filter::in_thread`), of what the user may read, after its mark and from where their
+    said that a participant hears in its view (`Message::is_heard`: words, attachments or calls
+    that are heard, no steps of a plan, no tool message of an agent's work, nothing taken back;
+    `Filter::shown_in`: of the line `Filter::shown_in_line`, of another `Filter::in_thread`), of
+    what the user may read, after its mark and from where their
     view begins - counted up to a cap, and whether one of these messages addresses them, `@all`
     included (`Message::addressees`). The channel's (`ChannelView::unread`, `Detail::UNREAD`) is
     its line's, what addresses the user elsewhere included; each thread open beside it gives its
@@ -718,8 +719,10 @@ A person can make a call themselves, as an agent calls a tool: `/workspace run` 
 the workspace and sends it as theirs (`UserActor::send_call`, issue 587) - a message of the person
 without words, carrying the call of `run_command` and its result. It is admitted as every message,
 its result as a tool's (`may_publish`), wakes nobody and asks nobody to respond (see
-[Moderators](#moderators)). Unlike an agent's calls, which are the work its answer tells of, the
-others hear a person's call with its result: it is what the person did in the channel.
+[Moderators](#moderators)). The others hear it with its result: it is what the person did in the
+channel, a public act, as the command declares its call (`OperationDescription::heard`, issue
+652) - where an agent's calls are the work its answer tells of, unless their operation declares
+them heard (see [TOOLS.md](TOOLS.md#one-description-of-an-operation)).
 
 ## What a message carries
 

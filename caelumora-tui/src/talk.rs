@@ -1707,7 +1707,9 @@ mod tests {
     async fn holds_a_call(channel: &ChannelLoop) -> bool {
         let entries = channel.history_entries().await;
         let message = |entry: &Envelope| match &entry.event {
-            ActorEvent::CompleteMessageGenerated(message) => message.is_a_persons_call(),
+            ActorEvent::CompleteMessageGenerated(message) => {
+                matches!(message.sender_id, ActorId::User(_)) && !message.tool_calls.is_empty()
+            }
             _ => false,
         };
         entries.iter().any(message)

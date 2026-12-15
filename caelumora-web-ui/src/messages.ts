@@ -26,13 +26,15 @@ export function onWordOf(call: ToolCall, message: Message, participants: Channel
 
 /**
  * Whether a participant hears `message` when someone else said it, as the kernel's
- * `Message::is_heard` says: said or answered in words or attachments, or calls a person made
- * themselves - not a tool message, not a step of a plan.
+ * `Message::is_heard` says: said or answered in words or attachments, or carrying a call or a
+ * result that is heard - a public act, as its operation declares it (issues 587, 652) -, not a
+ * step of a plan.
  */
 export function isHeard(message: Message): boolean {
   const saysSomething = Boolean(message.content) || (message.attachments?.length ?? 0) > 0;
-  const personsCall = message.role === 'User' && (message.tool_calls?.length ?? 0) > 0;
-  return (message.role === 'User' || message.role === 'Assistant') && !message.internal && (saysSomething || personsCall);
+  const carriesHeard = (message.tool_calls ?? []).some(call => call.heard)
+    || (message.tool_results ?? []).some(result => result.heard);
+  return !message.internal && (saysSomething || carriesHeard);
 }
 
 /** Whether `message` addresses `me` - by name or as one of everyone (`addressees`). */

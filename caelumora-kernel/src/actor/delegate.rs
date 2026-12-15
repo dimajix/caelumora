@@ -362,6 +362,7 @@ mod tests {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::prompt_catalogue::{KERNEL, KERNEL_PROMPTS};
     use caelumora_domain::tool::testing::make_tool_call;
+    use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
     use caelumora_domain::turn::GivenUpReason;
     use caelumora_domain::user::UserId;
     use std::collections::VecDeque;
@@ -479,10 +480,22 @@ mod tests {
             self.hears(recipient, at, finished).await;
         }
 
-        /// The recipient answering `text` in its turn `turn` after a tool's message, from `at` on.
+        /// The recipient answering `text` in its turn `turn` after a tool's message with the result
+        /// of its work, from `at` on.
         async fn answers(&self, turn: TurnId, text: &str, at: u64) {
-            let steps = vec![said(MessageRole::Tool, text), said(MessageRole::Assistant, text)];
-            self.says(turn, steps, at).await;
+            let call = make_tool_call("look");
+            let results = Message {
+                role: MessageRole::Tool,
+                content: None,
+                tool_results: vec![ToolCallResult::of(
+                    &call,
+                    ToolResultStatus::Ok,
+                    text.to_string(),
+                    Default::default(),
+                )],
+                ..make_message(MessageId::new())
+            };
+            self.says(turn, vec![results, said(MessageRole::Assistant, text)], at).await;
         }
 
         /// What it gives back of the next brief, given and answered by `messages` from `at` on, the
@@ -561,7 +574,14 @@ mod tests {
             tool_calls: vec![make_tool_call("search")],
             ..said(MessageRole::Assistant, "First I look.")
         };
-        let result = said(MessageRole::Tool, "what it found");
+        let found = ToolCallResult::of(
+            &remark.tool_calls[0],
+            ToolResultStatus::Ok,
+            "what it found".to_string(),
+            Classification::CHANNEL_DEFAULT,
+        );
+        let result =
+            Message { content: None, tool_results: vec![found], ..said(MessageRole::Tool, "") };
 
         let confidential = Classification::general(Confidentiality::Confidential);
         let answer = Message {

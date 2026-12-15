@@ -1,6 +1,6 @@
 //! What a page of a history is filtered by (issues 421, 451): an item as it is kept to be judged
-//! (`KeptItem`) - the item as it is recorded, its position, whether it is published and the thread
-//! it happened in -, the fields of it a filter names (`HistoryField`), and the conditions over them
+//! (`KeptItem`) - the item as it is recorded, its position, how far it is seen and the thread it
+//! happened in -, the fields of it a filter names (`HistoryField`), and the conditions over them
 //! (`Filter<HistoryField>`): what a reader may be given of each entry (`Filter::seen_by`, as
 //! `Recorded::as_seen_by` decides it, issue 417), the messages of one sender, those heard, those of
 //! a classification the reader may copy - conditions as data, so that a database answers them as a
@@ -11,7 +11,6 @@ use crate::actor::ActorId;
 use crate::chain::Position;
 use crate::channel::ThreadId;
 use crate::confidentiality::{Classification, Compartments, Confidentiality, Reading, Visibility};
-use crate::message::MessageRole;
 use crate::query::{Field, Filter};
 use crate::user::UserId;
 use serde::{Deserialize, Serialize};
@@ -25,7 +24,6 @@ pub enum HistoryField {
     /// The message said; absent for every other entry.
     Message,
     Sender,
-    Role,
     Internal,
     Content,
     /// What the message carries besides its words (issue 282); absent
@@ -33,8 +31,13 @@ pub enum HistoryField {
     Attachments,
     /// The calls the message carries (issue 587); absent where it carries none.
     ToolCalls,
+    /// The results the message carries; absent where it carries none.
+    ToolResults,
     /// What a call says it does (`ToolCall::description`), inside `Filter::Any` over `ToolCalls`.
     CallDescription,
+    /// Whether a call or a result is heard (`ToolCall::heard`, issue 652), inside `Filter::Any`
+    /// over `ToolCalls` or `ToolResults`; absent where it is work.
+    Heard,
     /// Whom the message addresses (`Message::addressees`), by name or as one of everyone.
     Addressees,
     Level,
@@ -68,7 +71,6 @@ impl Field for HistoryField {
         match self {
             HistoryField::Message => &["envelope", "event", "CompleteMessageGenerated"],
             HistoryField::Sender => &["envelope", "event", "CompleteMessageGenerated", "sender_id"],
-            HistoryField::Role => &["envelope", "event", "CompleteMessageGenerated", "role"],
             HistoryField::Internal => {
                 &["envelope", "event", "CompleteMessageGenerated", "internal"]
             }
@@ -79,7 +81,11 @@ impl Field for HistoryField {
             HistoryField::ToolCalls => {
                 &["envelope", "event", "CompleteMessageGenerated", "tool_calls"]
             }
+            HistoryField::ToolResults => {
+                &["envelope", "event", "CompleteMessageGenerated", "tool_results"]
+            }
             HistoryField::CallDescription => &["description"],
+            HistoryField::Heard => &["heard"],
             HistoryField::Addressees => {
                 &["envelope", "event", "CompleteMessageGenerated", "addressees"]
             }
@@ -140,30 +146,34 @@ impl Filter<HistoryField> {
         Filter::contains(HistoryField::Content, words)
     }
 
-    /// A message the other participants hear (`Message::is_heard`): words
-    /// or attachments of a person or an agent, or the calls a person made
-    /// (issue 587), not a step of a plan under way.
+    /// A message the other participants hear (`Message::is_heard`, issue 652): words or
+    /// attachments, or a call or a result that is heard (`carrying_heard`), not a step of a plan
+    /// under way.
     pub fn heard() -> Self {
         Filter::all_of([
-            Filter::is_in(HistoryField::Role, [MessageRole::User, MessageRole::Assistant]),
             Filter::eq(HistoryField::Internal, false),
-            Filter::any_of([Filter::saying(), Filter::called_by_a_person()]),
+            Filter::any_of([Filter::saying(), Filter::carrying_heard()]),
         ])
     }
 
-    /// A message carrying calls a person made themselves (issue 587): calls in the role of a user -
-    /// `Message::is_a_persons_call`, which `Message::is_heard` counts.
-    pub fn called_by_a_person() -> Self {
-        Filter::all_of([
-            Filter::eq(HistoryField::Role, MessageRole::User),
-            Filter::negated(Filter::IsNull(HistoryField::ToolCalls)),
+    /// A message carrying a call or a result that is heard (issues 587, 652): a public act, as its
+    /// operation declared it - `Message::carries_heard`.
+    pub fn carrying_heard() -> Self {
+        let heard = || Filter::eq(HistoryField::Heard, true);
+        Filter::any_of([
+            Filter::any(HistoryField::ToolCalls, heard()),
+            Filter::any(HistoryField::ToolResults, heard()),
         ])
     }
 
-    /// A message carrying a call whose description contains `words` (`Filter::Contains`, issue
-    /// 587): what a call says it does, in words for a person.
-    pub fn with_a_call_containing(words: &str) -> Self {
-        Filter::any(HistoryField::ToolCalls, Filter::contains(HistoryField::CallDescription, words))
+    /// A message carrying a heard call whose description contains `words` (`Filter::Contains`,
+    /// issues 587, 652): what a public act says it does, in words for a person.
+    pub fn with_a_heard_call_containing(words: &str) -> Self {
+        let described = Filter::all_of([
+            Filter::eq(HistoryField::Heard, true),
+            Filter::contains(HistoryField::CallDescription, words),
+        ]);
+        Filter::any(HistoryField::ToolCalls, described)
     }
 
     /// What happened in `thread` or in the whole channel (issue 557): a page of one thread -

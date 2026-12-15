@@ -1116,6 +1116,7 @@ pub async fn states_behave(states: Arc<dyn StateStore>) {
     a_state_put_anew_after_its_deletion_reads_whole(store).await;
     a_kind_of_its_own_is_kept_as_any(store).await;
     history_store_behaves(store, &histories).await;
+    heard_calls_are_found_in_a_history(store, &histories).await;
     transcript_store_behaves(store, &transcripts).await;
     transcripts_keep_a_branch_per_thread(store).await;
     given_store_behaves(store, &transcripts).await;
@@ -1592,6 +1593,41 @@ async fn a_put_sent_again_changes_nothing(
     assert_eq!(read.unwrap().into_values().collect::<Vec<_>>(), ["told"], "kept once");
 }
 
+/// Issue 652: a page of what is heard (`Filter::heard`, by which what is new is counted) keeps a
+/// message heard by a call or by a result alone, as its operation declared them, and leaves out
+/// one whose call is work - as a backend judges it, without a second look in memory.
+async fn heard_calls_are_found_in_a_history(states: &dyn StateStore, histories: &dyn HistoryStore) {
+    use caelumora_domain::message::testing::id;
+    use caelumora_domain::tool::testing::make_tool_call;
+    use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
+    let channel = ChannelId::new();
+    let context = context_in(channel);
+    let heard = ToolCall { heard: true, ..make_tool_call("run_command") };
+    let result =
+        ToolCallResult::of(&heard, ToolResultStatus::Ok, "done".to_string(), Default::default());
+    let called = Message { content: None, tool_calls: vec![heard], ..make_message(id(1)) };
+    let answered = Message {
+        role: MessageRole::Tool,
+        content: None,
+        tool_results: vec![result],
+        ..make_message(id(2))
+    };
+    let work = Message {
+        content: None,
+        tool_calls: vec![make_tool_call("recall")],
+        ..make_message(id(3))
+    };
+    let mut state = ChannelState::new(channel);
+    for message in [called, answered, work] {
+        state.push(&context, message);
+    }
+    states.put(channel, &mut state).await.expect("put");
+    let heard = Filter::heard();
+    let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, Some(&heard));
+    let kept: Vec<_> = page.await.unwrap().events().map(|e| e.said().map(|m| m.id)).collect();
+    assert_eq!(kept, [Some(id(1)), Some(id(2))], "the heard call and the heard result alone");
+}
+
 /// The histories a store keeps with the states (issue 379): written by the
 /// puts, read as they stand, in pages, by message, by position; the items
 /// derived from the chain, after changes, after a fitting, after a rebuild;
@@ -1620,9 +1656,10 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     for n in 1..=300 {
         state.push(&context, make_message(id(n)));
     }
-    // A message carrying a call described (issue 587), as a person's call is.
+    // A message carrying a heard call described (issues 587, 652), as a person's own call is.
     let described = ToolCall {
         description: Some("Run in the workspace:\nls -la".to_string()),
+        heard: true,
         ..make_tool_call("run_command")
     };
     state.push(&context, Message { tool_calls: vec![described], ..make_message(id(301)) });
@@ -1704,7 +1741,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         (2, None),
         "a page of those kept, read back as far as there are any"
     );
-    let called = Filter::with_a_call_containing("LS -la");
+    let called = Filter::with_a_heard_call_containing("LS -la");
     let kept = histories
         .page(key, &Reader::Channel, Position::START, None, 5, Some(&called))
         .await
@@ -1712,7 +1749,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     assert_eq!(
         kept.events().map(|event| event.said().map(|m| m.id)).collect::<Vec<_>>(),
         [Some(id(301))],
-        "a call by what its description says, as words are compared"
+        "a heard call by what its description says, as words are compared"
     );
 
     histories.rebuild(key).await.expect("rebuild");

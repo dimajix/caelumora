@@ -4,7 +4,7 @@
 
 import {describe, expect, it} from 'vitest';
 import type {Message} from './types';
-import {isOwnersAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
+import {isHeard, isOwnersAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
 import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, call, envelope, message, participant, result} from './testing';
 
 describe('isShownInLine', () => {
@@ -46,6 +46,20 @@ describe('isSaidInLine', () => {
     expect(isSaidInLine(said, ME)).toBe(true);
     expect(isSaidInLine({...said, thread: THREAD}, ME)).toBe(false);
     expect(isSaidInLine({...said, thread: THREAD, message: {...said.message, addressees: [ME]}}, ME)).toBe(true);
+  });
+});
+
+describe('isHeard', () => {
+  it('hears words and calls that are heard, whoever made them, not work (issue 652)', () => {
+    expect(isHeard(message('m1'))).toBe(true);
+    expect(isHeard({...message('m1'), internal: true})).toBe(false);
+    const working: Message = {...message('m1'), content: null, tool_calls: [call('c1')]};
+    expect(isHeard(working)).toBe(false);
+    expect(isHeard({...working, tool_calls: [{...call('c1'), heard: true}]})).toBe(true);
+    expect(isHeard({...working, role: 'User', sender_id: ME})).toBe(false);
+    const results: Message = {id: 'm2', role: 'Tool', content: null, tool_results: [{...result('c1'), heard: true}]};
+    expect(isHeard(results)).toBe(true);
+    expect(isHeard({...results, tool_results: [result('c1')]})).toBe(false);
   });
 });
 

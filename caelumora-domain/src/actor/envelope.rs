@@ -1000,7 +1000,7 @@ mod tests {
                 "done".to_string(),
                 Classification::CHANNEL_DEFAULT,
             )],
-            ..said(Some("done"), MessageRole::Tool)
+            ..said(None, MessageRole::Tool)
         };
 
         assert_eq!(
