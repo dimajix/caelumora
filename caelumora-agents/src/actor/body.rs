@@ -232,7 +232,7 @@ impl AgentBody {
         thread: ThreadId,
         state: &'a AgentChannelState,
     ) -> Situation<'a> {
-        let tool_sets = state.tool_sets(work);
+        let tool_sets = state.record.tool_sets(work);
         Situation::new(work, work_runtime, thread, tool_sets, &*self.runtime)
     }
 

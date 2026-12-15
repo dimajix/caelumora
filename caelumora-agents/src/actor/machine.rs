@@ -1699,7 +1699,7 @@ mod tests {
         machine.step_ended(StepId::Call(0), ran("a"));
         machine.advance();
         assert_eq!(machine.standing(), ActorState::Planning, "the step collected after the last");
-        let messages = machine.state().transcript.messages(ThreadId::default());
+        let messages = machine.state().record.transcript.messages(ThreadId::default());
         let results = &messages.last().unwrap().tool_results;
         let ids: Vec<&str> = results.iter().map(|r| r.tool_name.as_str()).collect();
         assert_eq!(ids, ["a", "b"], "the results in the order the model made the calls");
@@ -1746,7 +1746,7 @@ mod tests {
         assert!(work.context.frame.knowledge.is_empty(), "nor recorded with the turn");
         machine.advance();
         assert_eq!(machine.standing(), ActorState::Planning, "the turn goes on");
-        let given = machine.state().transcript.messages(ThreadId::default());
+        let given = machine.state().record.transcript.messages(ThreadId::default());
         assert!(given.iter().all(|m| m.content.as_deref() != Some("of a")), "nothing taken over");
     }
 
@@ -1776,7 +1776,7 @@ mod tests {
         let step = machine.under_way().and_then(TurnState::tool_step).expect("a tool step");
         assert!(step.calls().iter().all(|call| call.result().is_some()), "both taken over");
         machine.advance();
-        let messages = machine.state().transcript.messages(ThreadId::default());
+        let messages = machine.state().record.transcript.messages(ThreadId::default());
         let [.., tool, of_a, of_b] = messages.as_slice() else { panic!("{messages:?}") };
         assert_eq!(tool.role, MessageRole::Tool, "written after the step's tool message");
         let given = [of_a, of_b].map(|m| m.content.as_deref());
@@ -1874,7 +1874,7 @@ mod tests {
         let moved = machine.step_ended(StepId::Call(1), ran("b"));
         assert!(kinds(&moved).iter().any(|k| k.contains("TurnGivenUp")), "given up once it ended");
         assert!(machine.under_way().is_none());
-        let messages = machine.state().transcript.messages(ThreadId::default());
+        let messages = machine.state().record.transcript.messages(ThreadId::default());
         let results = &messages.last().unwrap().tool_results;
         let statuses: Vec<ToolResultStatus> = results.iter().map(|r| r.status).collect();
         let ran_and_not =
@@ -1985,7 +1985,7 @@ mod tests {
         let told = "tell [\"CompleteMessageGenerated\", \"StateChanged\"]";
         assert_eq!(kinds(&moved), ["store", told]);
         assert_eq!(machine.standing(), ActorState::Planning, "the step collected");
-        let messages = machine.state().transcript.messages(ThreadId::default());
+        let messages = machine.state().record.transcript.messages(ThreadId::default());
         let results = &messages.last().unwrap().tool_results;
         assert_eq!(
             results.iter().map(|r| r.status).collect::<Vec<_>>(),

@@ -413,6 +413,7 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
                 .unwrap()
                 .unwrap_or_default();
             if let Some(message) = state
+                .record
                 .transcript
                 .messages(ThreadId::line(main.id()))
                 .into_iter()

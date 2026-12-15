@@ -1,44 +1,44 @@
-//! An agent in one channel as it is kept: its `AgentChannelState` - its transcript, its part of
-//! each thread - and the changes by which a store records it (`AgentChannelStateChange`).
+//! An agent in one channel as it is kept: its `AgentChannelState` - its record
+//! (`AgentChannelRecord`), its part of each thread - and the changes by which a store records it
+//! (`AgentChannelStateChange`).
 
 use super::known::alike;
-use super::{AgentId, AgentThreadState, AttachmentIndex, Batch, Branch, BranchReplacement, Known};
+use super::{
+    AgentChannelRecord, AgentId, AgentThreadState, Batch, Branch, BranchReplacement, Known,
+};
 use crate::actor::{ActorEvent, ActorId, Envelope};
 use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
 use crate::content::ContentId;
-use crate::context::{
-    ContextRef, ContextResolver, FrameRef, KnowledgeRef, KnowledgeSource, PromptAt, PromptRef,
-};
+use crate::context::{ContextResolver, FrameRef, KnowledgeRef, KnowledgeSource, PromptAt};
 use crate::course::{AfterStep, Course, ToolStep, UnrunResults};
-use crate::digest;
 use crate::digest::Digest;
 use crate::external_agent::RemoteState;
 use crate::history::Heard;
 use crate::inquiry::Inquiry;
-use crate::kept::{Kept, KeptKind};
+use crate::kept::KeptKind;
 use crate::message::{executed_calls, Message, MessageId, MessageRole, TokenUsage};
 use crate::prompt_catalogue::PromptCatalogue;
 use crate::store::state::{Part, State, StateKind};
 use crate::store::Journaled;
 use crate::tool::ToolSet;
-use crate::transcript::{as_they_stand, parts_as_given, GivenSource, Transcript, TranscriptEntry};
+use crate::transcript::{as_they_stand, parts_as_given, GivenSource, TranscriptEntry};
 use crate::turn::GivenUpReason;
 use crate::turn::TurnState;
 use crate::work::{TurnId, Work};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::ops::Not;
 use std::sync::Arc;
 use tracing::warn;
 
-/// An agent in one channel, of either kind (issue 206): what it heard and said, what it was given,
-/// its part of each thread it took part in (issue 602), and the part only its kind keeps - the
-/// turns under way of an agent run here, what an external agent keeps of the remote side. What an
-/// external agent cannot have - prompt parts, tool sets, a turn - stays empty.
+/// An agent in one channel, of either kind (issue 206): what it heard and said and was given - its
+/// record (issue 653) -, its part of each thread it took part in (issue 602), and the part only its
+/// kind keeps - the turns under way of an agent run here, what an external agent keeps of the
+/// remote side. What an external agent cannot have - prompt parts, tool sets, a turn - stays empty.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AgentChannelState {
     /// The agent's part of each thread it took part in (issue 602): its turn there, where it stands
@@ -56,35 +56,6 @@ pub struct AgentChannelState {
     /// next run answers it.
     #[serde(default, skip_serializing_if = "Batch::is_empty")]
     pub batch: Batch,
-    /// What the agent's model is given of the conversation: its own
-    /// messages in full, internal steps included, and what others said
-    /// (issue 50). Of an external agent, what the remote agent was given,
-    /// in the order it was given (issue 179). A branch for every thread it
-    /// takes part in (issue 602), each as a store loads it: not part of the
-    /// state's document, but a tree a store keeps apart (issue 380), written
-    /// with the state and read on its own (`TranscriptStore`).
-    #[serde(skip)]
-    pub transcript: Transcript,
-    /// The prompt parts the agent was given in this channel - the system
-    /// prompt, notes, ... - by digest, each kept once: what the `FrameRef`s
-    /// of its contexts point to (issues 06, 47). Written by the store apart
-    /// from the document, before everything that names them, and read by
-    /// digest (`TranscriptStore::prompts`, issue 383); a state loaded holds
-    /// those its turns under way name.
-    #[serde(skip)]
-    pub prompts: Kept<String>,
-    /// The tool sets the agent's model was offered in this channel, by
-    /// digest, each offer kept once: what the `FrameRef`s of its contexts
-    /// point to (issues 137, 194). Kept as the prompt parts are.
-    #[serde(skip)]
-    pub offered_tools: Kept<Vec<ToolSet>>,
-    /// The frames of the contexts the agent's messages in this channel were
-    /// produced from (`FrameRef`), by digest, each kept once: what the
-    /// messages in the history point to beside their transcript (issue
-    /// 426). Kept as the prompt parts are, but held only until stored: the
-    /// turn under way holds its own whole (`Work::context`).
-    #[serde(skip)]
-    pub frames: Kept<FrameRef>,
     /// What an external agent keeps of the remote side (issue 179), empty
     /// for an agent run here.
     #[serde(default, skip_serializing_if = "RemoteState::is_empty")]
@@ -109,18 +80,20 @@ pub struct AgentChannelState {
     /// delivers on from after a restart - what the stored state lacks,
     /// nothing twice.
     pub heard: Heard,
-    /// The numbers its transcript gives the attachments it holds (issue
-    /// 282): how its model names them.
-    #[serde(default, skip_serializing_if = "AttachmentIndex::is_empty")]
-    pub attachments: AttachmentIndex,
+    /// What it saw and was given (issue 653): its transcript, a branch per thread, what its
+    /// contexts name by digest, and the numbers it gave attachments - what the kernel reads of it.
+    /// Flattened into the document, where only the numbers of its attachments stand.
+    #[serde(flatten)]
+    pub record: AgentChannelRecord,
 }
 
 impl AgentChannelState {
-    /// The kind of its prompt texts (`prompts`), as a store keeps them (issue 657).
+    /// The kind of its prompt texts (`AgentChannelRecord::prompts`), as a store keeps them (issue
+    /// 657).
     pub const PROMPTS: KeptKind<String> = KeptKind::new("prompts");
-    /// The kind of the tool sets offered to it (`offered_tools`).
+    /// The kind of the tool sets offered to it (`AgentChannelRecord::offered_tools`).
     pub const OFFERED_TOOLS: KeptKind<Vec<ToolSet>> = KeptKind::new("offered_tools");
-    /// The kind of the frames of its contexts (`frames`).
+    /// The kind of the frames of its contexts (`AgentChannelRecord::frames`).
     pub const FRAMES: KeptKind<FrameRef> = KeptKind::new("frames");
     /// The name of its transcript among its parts, as a store keeps it.
     pub const TRANSCRIPT: &'static str = "transcript";
@@ -137,7 +110,7 @@ impl AgentChannelState {
 
     /// The threads it holds a part or a branch of (issue 602).
     pub fn threads_held(&self) -> BTreeSet<ThreadId> {
-        self.threads.keys().copied().chain(self.transcript.threads()).collect()
+        self.threads.keys().copied().chain(self.record.transcript.threads()).collect()
     }
 
     /// Takes in that it was taken into `thread` (issue 602), in the membership `membership` (issue
@@ -155,7 +128,7 @@ impl AgentChannelState {
     ) {
         if !self.threads_held().contains(&thread) {
             if let Some(origin) = origin {
-                self.transcript.fork(thread, origin);
+                self.record.transcript.fork(thread, origin);
             }
         }
         if let Some(membership) = membership {
@@ -202,15 +175,7 @@ impl AgentChannelState {
     pub fn leave_thread(&mut self, thread: ThreadId) {
         self.threads.remove(&thread);
         self.batch.let_go(thread);
-        self.transcript.start_anew(thread);
-    }
-
-    /// The tool sets `work` was offered - its model, or the person whose call it carries out
-    /// (issues 194, 645) -: kept by the digest its context names (`offered_tools`). None for work
-    /// that offers no tools, an external agent's.
-    pub fn tool_sets(&self, work: &Work) -> &[ToolSet] {
-        let offered = work.context.frame.tools.and_then(|digest| self.offered_tools.get(&digest));
-        offered.map(Vec::as_slice).unwrap_or_default()
+        self.record.transcript.start_anew(thread);
     }
 
     /// The branch of `thread` in its transcript, as `work` of the agent `agent` reads it, its
@@ -281,28 +246,11 @@ impl AgentChannelState {
         })
     }
 
-    /// Lets go of what it holds only for its store, once it is stored
-    /// (issue 380).
-    ///
-    /// Of the transcript, what no head reaches (`Transcript::keep_window`):
-    /// every reader in memory reads the branch of a thread, and what lies
-    /// elsewhere is read from the store (`TranscriptStore`). Of the prompt
-    /// texts and the tool sets those its turns under way name (issue 383):
-    /// their calls read them, and between turns nothing does; what an older
-    /// message's context names is read from the store. Of the frames none
-    /// (issue 426): a turn under way holds its own.
+    /// Lets go of what it holds only for its store, once it is stored (issue 380): of its record
+    /// what its turns under way do not name (`AgentChannelRecord::keep_window`).
     pub fn keep_window(&mut self) {
-        self.transcript.keep_window();
-        let contexts: Vec<_> = self.turns().map(|turn| &turn.work.context).collect();
-        let named: HashSet<Digest> = contexts
-            .iter()
-            .flat_map(|context| context.frame.prompts.iter().map(|prompt| prompt.text))
-            .collect();
-        let offered: HashSet<Digest> =
-            contexts.iter().filter_map(|context| context.frame.tools).collect();
-        self.prompts.keep_only(|digest| named.contains(digest));
-        self.offered_tools.keep_only(|digest| offered.contains(digest));
-        self.frames.keep_only(|_| false);
+        let under_way = self.threads.values().filter_map(|part| part.turn.as_ref());
+        self.record.keep_window(under_way.map(|turn| &turn.work.context));
     }
 
     /// Makes a loaded state fit to run from (issue 75): its part of every thread
@@ -317,15 +265,14 @@ impl AgentChannelState {
     /// under way there has then seen (issue 168), their attachments numbered (issue 282). What was
     /// offered to it is in its channel's history.
     pub fn perceive(&mut self, thread: ThreadId, mut perceived: Vec<Message>) {
-        perceived.iter_mut().for_each(|message| self.attachments.number(message));
-        self.transcript.extend(thread, perceived.clone());
+        perceived.iter_mut().for_each(|message| self.record.attachments.number(message));
+        self.record.transcript.extend(thread, perceived.clone());
         // A turn under way in the thread has seen it, and its next message
         // is produced from the transcript with it (issue 260).
-        let head = self.transcript.digest(thread);
         if let Some(turn) = self.turn_mut(thread) {
             perceived.iter().for_each(|m| turn.work.see_message(m));
-            turn.work.context.transcript = head;
         }
+        self.move_to_head(thread);
     }
 
     /// Takes in `modified`, a change of a message it heard or said, into its
@@ -334,10 +281,10 @@ impl AgentChannelState {
     /// takes it: what it does not take is given no number. `false` as for
     /// `Transcript::modify`.
     pub fn modify(&mut self, mut modified: Message) -> bool {
-        if !self.transcript.takes(&modified) {
+        if !self.record.transcript.takes(&modified) {
             return false;
         }
-        self.attachments.number(&mut modified);
+        self.record.attachments.number(&mut modified);
         self.record_change(TranscriptEntry::Modified { message: modified })
     }
 
@@ -347,11 +294,11 @@ impl AgentChannelState {
     /// for a person (issue 602) - after the step's tool message, since nothing may stand between
     /// calls and their results. `false`, and nothing is recorded, if no branch holds it.
     pub fn record_change(&mut self, change: TranscriptEntry) -> bool {
-        let holding = self.transcript.holding(&change);
+        let holding = self.record.transcript.holding(&change);
         for &thread in &holding {
             match self.in_step(thread) {
                 Some(step) => step.after_step.push(AfterStep::Noted { entry: change.clone() }),
-                None => self.transcript.record_change(thread, change.clone()),
+                None => self.record.transcript.record_change(thread, change.clone()),
             }
         }
         !holding.is_empty()
@@ -381,14 +328,11 @@ impl AgentChannelState {
     /// the branch of `thread`, and moves the turn under way there, if any, on past it.
     fn note(&mut self, thread: ThreadId, told: TranscriptEntry) {
         if told.changed().is_some() {
-            self.transcript.record_change(thread, told);
+            self.record.transcript.record_change(thread, told);
         } else {
-            self.transcript.record(thread, told);
+            self.record.transcript.record(thread, told);
         }
-        let head = self.transcript.digest(thread);
-        if let Some(turn) = self.turn_mut(thread) {
-            turn.work.context.transcript = head;
-        }
+        self.move_to_head(thread);
     }
 
     /// Records `message`, said by the turn under way in `thread` (issues 136, 260): the
@@ -414,9 +358,8 @@ impl AgentChannelState {
         }
         self.last_message = Some(message.id);
         let mut numbered = message.clone();
-        self.attachments.number(&mut numbered);
-        self.transcript.push(thread, numbered);
-        let head = self.transcript.digest(thread);
+        self.record.attachments.number(&mut numbered);
+        self.record.transcript.push(thread, numbered);
         let Some(turn) = self.turn_mut(thread) else {
             tracing::warn!("A message was said by an agent without a turn under way");
             return message;
@@ -425,8 +368,8 @@ impl AgentChannelState {
         if !message.internal {
             turn.answer.push(message.clone());
         }
-        turn.work.context.transcript = head;
-        let frame = self.keep_frame(&context.frame);
+        self.move_to_head(thread);
+        let frame = self.record.keep_frame(&context.frame);
         message.produced_from_context(context.transcript, frame)
     }
 
@@ -508,7 +451,7 @@ impl AgentChannelState {
     /// What the agent knows on the branch of `thread` (`Known`, issue 667): what it was given and
     /// what it holds whole, as its model sees it.
     pub fn known(&self, thread: ThreadId) -> Known {
-        Known::of(self.transcript.entries(thread))
+        Known::of(self.record.transcript.entries(thread))
     }
 
     /// Whether `message`, giving the knowledge `source`, is given already on the branch of
@@ -533,10 +476,11 @@ impl AgentChannelState {
     /// what no longer holds, for its channel to be told as withdrawn
     /// (`ActorEvent::MessageWithdrawn`).
     pub fn give_parts(&mut self, thread: ThreadId, parts: Vec<(String, Message)>) {
-        let standing: Vec<(String, Message)> = parts_as_given(self.transcript.entries(thread))
-            .into_iter()
-            .filter_map(|(node, message)| Some((node.entry.part_of()?.to_string(), message)))
-            .collect();
+        let standing: Vec<(String, Message)> =
+            parts_as_given(self.record.transcript.entries(thread))
+                .into_iter()
+                .filter_map(|(node, message)| Some((node.entry.part_of()?.to_string(), message)))
+                .collect();
         let among = |(component, message): &(String, Message), others: &[(String, Message)]| {
             others.iter().any(|(c, other)| c == component && alike(message, other))
         };
@@ -555,10 +499,8 @@ impl AgentChannelState {
                 self.give_as(thread, message, Some(GivenSource::Part(component)));
             }
         }
-        let head = self.transcript.digest(thread);
-        if let Some(turn) = self.turn_mut(thread) {
-            turn.work.context.transcript = head;
-        }
+        // Moved on also where it was only taken back.
+        self.move_to_head(thread);
     }
 
     /// Records `message`, given to the agent as `source`, as `given` describes: the turn's, seen
@@ -568,10 +510,17 @@ impl AgentChannelState {
             message.turn_id = Some(turn.work.turn_id);
             turn.work.see_message(&message);
         }
-        self.transcript.give(thread, message.clone(), source);
+        self.record.transcript.give(thread, message.clone(), source);
         self.last_message = Some(message.id);
         self.to_tell.push((thread, ActorEvent::MessageGiven { message }));
-        let head = self.transcript.digest(thread);
+        self.move_to_head(thread);
+    }
+
+    /// Moves the context of the turn under way in `thread`, if any, on to the head of the
+    /// thread's branch (issue 260): what the turn produces next is produced from all its branch
+    /// holds. The one place a rule moves it, after it recorded on the branch.
+    fn move_to_head(&mut self, thread: ThreadId) {
+        let head = self.record.transcript.digest(thread);
         if let Some(turn) = self.turn_mut(thread) {
             turn.work.context.transcript = head;
         }
@@ -617,7 +566,7 @@ impl AgentChannelState {
         // turn (issue 645), whose step holds no other call: what is put aside to be given during a
         // step (issue 389) waits in the step, and is written after the replacement.
         debug_assert!(turn.tool_step().is_none_or(|step| step.calls().len() == 1));
-        let from = self.transcript.digest(thread)?;
+        let from = self.record.transcript.digest(thread)?;
         let given = replacement
             .iter()
             .map(|(message, knowledge)| {
@@ -625,8 +574,8 @@ impl AgentChannelState {
                 (message.clone(), source.map(GivenSource::Knowledge))
             })
             .collect();
-        let moved = self.transcript.compact(thread, given, keep_from)?;
-        let to = self.transcript.digest(thread)?;
+        let moved = self.record.transcript.compact(thread, given, keep_from)?;
+        let to = self.record.transcript.digest(thread)?;
         let compacted = ActorEvent::ContextCompacted { turn_id: turn.work.turn_id, from, to };
         self.to_tell.push((thread, compacted));
         for (message, knowledge) in replacement {
@@ -643,20 +592,20 @@ impl AgentChannelState {
         for measures in &further_calls {
             part.used = TokenUsage::counted(part.used, measures);
         }
-        turn.work.context.transcript = Some(to);
         turn.work.context.frame.prompts.retain_mut(|prompt| match prompt.at {
             PromptAt::Start | PromptAt::End => true,
             PromptAt::After(after) => {
                 moved.get(&after).map(|now| prompt.at = PromptAt::after(*now)).is_some()
             }
         });
+        self.move_to_head(thread);
         // How full the new branch is: no call measured it yet, and those counted above measured the
         // old one. Estimated once, here, with what the turn's model is given next (issue 390) - a
         // text that cannot be had leaves it unestimated, and fails the next call of the model.
         let estimated = self
             .turn(thread)
             .and_then(|turn| {
-                ContextResolver::of(self, thread, catalogue)
+                ContextResolver::of(&self.record, thread, catalogue)
                     .token_positions(&turn.work.context, turn.work.turn_id, actor)
                     .ok()
                     .flatten()
@@ -689,7 +638,7 @@ impl AgentChannelState {
         id: MessageId,
         own: ActorId,
     ) -> Result<Vec<MessageId>, RetryRefused> {
-        let mut path = as_they_stand(self.transcript.entries(thread))
+        let mut path = as_they_stand(self.record.transcript.entries(thread))
             .skip_while(|(_, m)| m.as_ref().is_none_or(|m| m.id != id));
         let Some((_, Some(message))) = path.next() else { return Err(RetryRefused::NotItsAnswer) };
         let Some(turn) = message
@@ -745,46 +694,11 @@ impl AgentChannelState {
     /// already, and only the branch is read (issue 376).
     pub fn classifications_given(&mut self, thread: ThreadId) -> &[Classification] {
         for classification in
-            self.transcript.entries(thread).filter_map(|node| node.entry.classification())
+            self.record.transcript.entries(thread).filter_map(|node| node.entry.classification())
         {
             self.remote.give_classified(classification);
         }
         &self.remote.given_classifications
-    }
-
-    /// Keeps the text of a prompt part the agent was given once by digest
-    /// (issue 47), and returns the reference to it: given in `role` at `at`,
-    /// its text classified `classification`.
-    pub fn keep_prompt(
-        &mut self,
-        role: MessageRole,
-        text: String,
-        at: PromptAt,
-        classification: Option<Classification>,
-    ) -> PromptRef {
-        let digest = digest::prompt(&text);
-        self.prompts.keep(digest, || text);
-        PromptRef { text: digest, role, at, classification }
-    }
-
-    /// Keeps the tool sets the agent's model is offered once by digest
-    /// (issues 137, 194), and returns the digest that names the offer:
-    /// what a `FrameRef` records; `None` for no sets, an offer of nothing.
-    pub fn keep_offer(&mut self, tool_sets: Vec<ToolSet>) -> Option<Digest> {
-        (!tool_sets.is_empty()).then(|| {
-            let digest = digest::tool_sets(&tool_sets);
-            self.offered_tools.keep(digest, || tool_sets);
-            digest
-        })
-    }
-
-    /// Keeps the frame of a context a message was produced from once by
-    /// digest (issue 426), and returns the digest that names it: what the
-    /// message records beside the digest of its transcript.
-    pub fn keep_frame(&mut self, frame: &FrameRef) -> Digest {
-        let digest = digest::frame(frame);
-        self.frames.keep(digest, || frame.clone());
-        digest
     }
 
     /// Begins a turn (issue 85) in `thread` that does `work` - begun by whoever answers
@@ -799,8 +713,8 @@ impl AgentChannelState {
     /// model is given too. Whatever a previous turn left behind in `thread` is gone. Returns the
     /// turn's id (issue 235).
     pub fn begin_turn(&mut self, thread: ThreadId, mut work: Work) -> TurnId {
-        work.context.transcript = self.transcript.digest(thread);
-        self.transcript.messages(thread).iter().for_each(|m| work.see_message(m));
+        work.context.transcript = self.record.transcript.digest(thread);
+        self.record.transcript.messages(thread).iter().for_each(|m| work.see_message(m));
         let turn_id = work.turn_id;
         let turn = TurnState { work, ..TurnState::default() };
         if self.thread_mut(thread).turn.replace(turn).is_some() {
@@ -821,7 +735,7 @@ impl AgentChannelState {
             tracing::warn!("Tools were offered with no turn under way, or to a turn offered tools already; nothing is offered");
             return;
         }
-        let offered = self.keep_offer(tool_sets);
+        let offered = self.record.keep_offer(tool_sets);
         if let Some(turn) = self.turn_mut(thread) {
             turn.work.context.frame.tools = offered;
         }
@@ -851,7 +765,7 @@ impl AgentChannelState {
     /// transcript holds no end of that turn.
     pub fn answers_again_after(&self, thread: ThreadId, turn: TurnId) -> Result<(), RetryRefused> {
         let ended = |entry: &TranscriptEntry| entry.ended_turn() == Some(turn);
-        match self.transcript.last(thread).map(|node| &node.entry) {
+        match self.record.transcript.last(thread).map(|node| &node.entry) {
             Some(TranscriptEntry::TurnGivenUp { turn_id, reason, .. }) if *turn_id == turn => {
                 if reason.may_be_answered_again() {
                     Ok(())
@@ -860,7 +774,7 @@ impl AgentChannelState {
                 }
             }
             Some(entry) if ended(entry) => Err(RetryRefused::Ended),
-            _ if self.transcript.entries(thread).any(|node| ended(&node.entry)) => {
+            _ if self.record.transcript.entries(thread).any(|node| ended(&node.entry)) => {
                 Err(RetryRefused::NotLast)
             }
             _ => Err(RetryRefused::NotItsAnswer),
@@ -872,7 +786,9 @@ impl AgentChannelState {
     /// turn carried out, and how it ended, the channel's history records from what the agent sends;
     /// what it staged for a system service, its notes among it, the kernel commits.
     pub fn finish_turn(&mut self, thread: ThreadId, turn_id: TurnId) {
-        self.transcript.record(thread, TranscriptEntry::TurnFinished { turn_id, at: Utc::now() });
+        self.record
+            .transcript
+            .record(thread, TranscriptEntry::TurnFinished { turn_id, at: Utc::now() });
     }
 
     /// Records that the turn `turn_id` was given up for `reason` (issue
@@ -881,7 +797,7 @@ impl AgentChannelState {
     /// for a turn that said nothing. What it staged is not applied.
     pub fn give_up_turn(&mut self, thread: ThreadId, turn_id: TurnId, reason: GivenUpReason) {
         let given_up = TranscriptEntry::TurnGivenUp { turn_id, reason, at: Utc::now() };
-        self.transcript.record(thread, given_up);
+        self.record.transcript.record(thread, given_up);
     }
 
     /// What the agent recorded that its channel is to be told of, each in its thread (`to_tell`),
@@ -963,16 +879,18 @@ impl Journaled for AgentChannelState {
             AgentChannelStateChange::LastMessage(self.last_message),
             AgentChannelStateChange::Heard(self.heard.clone()),
         ];
-        if !self.attachments.changes().is_empty() {
-            changes.push(AgentChannelStateChange::Attachments(self.attachments.changes().to_vec()));
+        if !self.record.attachments.changes().is_empty() {
+            changes.push(AgentChannelStateChange::Attachments(
+                self.record.attachments.changes().to_vec(),
+            ));
         }
         changes
     }
 
-    /// The transcript, the prompt parts and the tool sets are marked stored
-    /// by the store that wrote them.
+    /// The transcript, the prompt parts, the tool sets and the frames are marked stored by the
+    /// store that wrote them.
     fn mark_stored(&mut self) {
-        self.attachments.mark_stored();
+        self.record.attachments.mark_stored();
     }
 
     fn apply(&mut self, change: Self::Change) -> Result<(), String> {
@@ -983,7 +901,7 @@ impl Journaled for AgentChannelState {
             AgentChannelStateChange::Remote(remote) => self.remote = remote,
             AgentChannelStateChange::LastMessage(message) => self.last_message = message,
             AgentChannelStateChange::Heard(heard) => self.heard = heard,
-            AgentChannelStateChange::Attachments(given) => self.attachments.apply(given),
+            AgentChannelStateChange::Attachments(given) => self.record.attachments.apply(given),
         }
         Ok(())
     }
@@ -998,19 +916,9 @@ impl State for AgentChannelState {
     type Key = (AgentId, ChannelId);
 
     fn parts(&mut self) -> Vec<Part<'_>> {
-        let contexts: Vec<&ContextRef> = self.turns().map(|turn| &turn.work.context).collect();
-        let texts: Vec<Digest> = contexts
-            .iter()
-            .flat_map(|context| context.frame.prompts.iter().map(|prompt| prompt.text))
-            .collect();
-        let offers: Vec<Digest> =
-            contexts.iter().filter_map(|context| context.frame.tools).collect();
-        vec![
-            Part::kept(Self::PROMPTS, &mut self.prompts, texts),
-            Part::kept(Self::OFFERED_TOOLS, &mut self.offered_tools, offers),
-            Part::kept(Self::FRAMES, &mut self.frames, Vec::new()),
-            Part::chain(Self::TRANSCRIPT, &mut self.transcript),
-        ]
+        // Its turns' contexts beside its record, borrowed apart: `turns` would borrow it whole.
+        let under_way = self.threads.values().filter_map(|part| part.turn.as_ref());
+        self.record.parts(under_way.map(|turn| &turn.work.context))
     }
 
     /// Whether the agent has work under way that goes on by itself once its channel runs again
@@ -1034,7 +942,7 @@ mod tests {
     use crate::agent::{BatchTaken, Taking};
     use crate::approval::Approval;
     use crate::confidentiality::Confidentiality;
-    use crate::context::{ContextResolver, KnowledgeSource};
+    use crate::context::{ContextResolver, KnowledgeSource, PromptRef};
     use crate::course::testing::in_tools;
     use crate::digest;
     use crate::message::testing::{id, make_message};
@@ -1143,8 +1051,15 @@ mod tests {
 
         let revoked = TranscriptEntry::Revoked { message: id(1), at: Utc::now() };
         assert!(state.record_change(revoked));
-        assert!(state.transcript.messages(line).is_empty(), "taken back on the line at once");
-        assert_eq!(state.transcript.messages(there).len(), 1, "not yet where the turn waits");
+        assert!(
+            state.record.transcript.messages(line).is_empty(),
+            "taken back on the line at once"
+        );
+        assert_eq!(
+            state.record.transcript.messages(there).len(),
+            1,
+            "not yet where the turn waits"
+        );
         let put_aside =
             state.turn(there).and_then(TurnState::tool_step).map(|s| s.after_step.len());
         assert_eq!(put_aside, Some(1), "but after its step");
@@ -1194,18 +1109,22 @@ mod tests {
         let line = ThreadId::default();
         let (side, fresh, left) = (ThreadId::new(), ThreadId::new(), ThreadId::new());
         let mut state = in_thread(left, None);
-        state.transcript.push(line, make_message(id(1)));
-        state.transcript.push(left, make_message(id(2)));
+        state.record.transcript.push(line, make_message(id(1)));
+        state.record.transcript.push(left, make_message(id(2)));
         hold_asked_in(&mut state, left);
         hold_asked_in(&mut state, line);
         let at_the_line = Some(ThreadOrigin { thread: line, message: id(1) });
         state.join_thread(side, at_the_line, None);
         state.join_thread(fresh, None, None);
-        assert_eq!(state.transcript.digest(side), state.transcript.digest(line), "forked");
-        assert_eq!(state.transcript.digest(fresh), None, "begun empty");
+        assert_eq!(
+            state.record.transcript.digest(side),
+            state.record.transcript.digest(line),
+            "forked"
+        );
+        assert_eq!(state.record.transcript.digest(fresh), None, "begun empty");
         state.leave_thread(left);
         assert!(state.thread(left).is_none(), "its part of the thread it left gone");
-        assert_eq!(state.transcript.digest(left), None, "and its branch");
+        assert_eq!(state.record.transcript.digest(left), None, "and its branch");
         assert_eq!(state.threads_held(), BTreeSet::from([line, side]), "what it holds");
         let Taking::Whole(asked) = state.batch.take(BatchTaken::default(), &BTreeSet::new()) else {
             panic!("nothing ended it");
@@ -1213,10 +1132,14 @@ mod tests {
         assert_eq!(asked.thread(), Some(line), "what it was asked there gone, not elsewhere");
         assert!(state.batch.is_empty());
 
-        state.transcript.push(side, make_message(id(3)));
-        let before = state.transcript.digest(side);
+        state.record.transcript.push(side, make_message(id(3)));
+        let before = state.record.transcript.digest(side);
         state.join_thread(side, at_the_line, None);
-        assert_eq!(state.transcript.digest(side), before, "a thread it holds is not forked again");
+        assert_eq!(
+            state.record.transcript.digest(side),
+            before,
+            "a thread it holds is not forked again"
+        );
     }
 
     #[test]
@@ -1269,10 +1192,10 @@ mod tests {
         let json = serde_json::to_string(&waiting).unwrap();
         let mut decoded: AgentChannelState = serde_json::from_str(&json).unwrap();
         assert!(
-            decoded.transcript.digest(thread).is_none(),
+            decoded.record.transcript.digest(thread).is_none(),
             "the transcript is a store's to keep apart (issue 380)"
         );
-        decoded.transcript = waiting.transcript.clone();
+        decoded.record.transcript = waiting.record.transcript.clone();
         assert_eq!(
             decoded.turn(thread).map(TurnState::standing),
             Some(ActorState::WaitingForUser),
@@ -1283,19 +1206,19 @@ mod tests {
             .map(|t| t.work.turn_id)
             .expect("the turn is resumed from what was stored");
         assert_eq!(
-            decoded.transcript.messages(thread).len(),
+            decoded.record.transcript.messages(thread).len(),
             1,
             "with what it said, in the transcript (issue 260)"
         );
         assert_eq!(
             decoded.turn(ThreadId::default()).map(|t| t.work.context.transcript),
-            Some(decoded.transcript.digest(thread)),
+            Some(decoded.record.transcript.digest(thread)),
             "its context names the transcript's head"
         );
         let context =
             decoded.turn(ThreadId::default()).map(|t| t.work.context.clone()).unwrap_or_default();
         assert!(
-            ContextResolver::of(&decoded, thread, kernel_catalogue())
+            ContextResolver::of(&decoded.record, thread, kernel_catalogue())
                 .resolve(&context, turn_id, ActorId::default())
                 .unwrap()
                 .is_some(),
@@ -1404,11 +1327,11 @@ mod tests {
         assert_eq!(turn.work.label(), internal, "it has seen the transcript");
         assert_eq!(
             turn.work.context.transcript,
-            state.transcript.digest(ThreadId::default()),
+            state.record.transcript.digest(ThreadId::default()),
             "it continues the transcript"
         );
         assert!(
-            turn.work.context.frame.tools.is_some() && state.offered_tools.len() == 1,
+            turn.work.context.frame.tools.is_some() && state.record.offered_tools.len() == 1,
             "the set offered is kept once"
         );
         let offered = turn.work.context.frame.tools;
@@ -1447,12 +1370,12 @@ mod tests {
         let sent = state.said(ThreadId::default(), answer.clone());
         assert_eq!(
             produced_from.transcript,
-            state.transcript.entries(ThreadId::default()).nth(1).map(|n| n.digest),
+            state.record.transcript.entries(ThreadId::default()).nth(1).map(|n| n.digest),
             "said after the step, from the transcript with it"
         );
         assert_eq!(
             state.turn(ThreadId::default()).unwrap().work.context.transcript,
-            state.transcript.digest(ThreadId::default()),
+            state.record.transcript.digest(ThreadId::default()),
             "the context moved on to the head"
         );
         assert_eq!(
@@ -1461,9 +1384,10 @@ mod tests {
             "sent as the turn's, with what it was produced from (issue 417)"
         );
         assert!(step.produced_from().is_some(), "a step too");
-        assert_eq!(state.frames.len(), 1, "the frame they share kept once (issue 426)");
+        assert_eq!(state.record.frames.len(), 1, "the frame they share kept once (issue 426)");
         assert!(
             state
+                .record
                 .transcript
                 .messages(ThreadId::default())
                 .iter()
@@ -1484,16 +1408,21 @@ mod tests {
         *turn_slot(&mut state) = None;
         state.finish_turn(ThreadId::default(), turn_id);
         assert_eq!(
-            state.transcript.entries(ThreadId::default()).count(),
+            state.record.transcript.entries(ThreadId::default()).count(),
             4,
             "the turn's messages, followed by its end"
         );
         assert!(matches!(
-            state.transcript.last(ThreadId::default()).map(|n| &n.entry),
+            state.record.transcript.last(ThreadId::default()).map(|n| &n.entry),
             Some(TranscriptEntry::TurnFinished { turn_id: t, .. }) if *t == turn_id
         ));
-        let turns: Vec<_> =
-            state.transcript.messages(ThreadId::default()).iter().map(|m| m.turn_id).collect();
+        let turns: Vec<_> = state
+            .record
+            .transcript
+            .messages(ThreadId::default())
+            .iter()
+            .map(|m| m.turn_id)
+            .collect();
         assert_eq!(
             turns,
             [None, Some(turn_id), Some(turn_id)],
@@ -1508,7 +1437,7 @@ mod tests {
     fn a_part_is_given_where_it_changed_and_taken_back_where_it_no_longer_holds() {
         let part = |text: &str| given(text, Classification::PUBLIC);
         let standing = |state: &AgentChannelState| -> Vec<(String, String)> {
-            parts_as_given(state.transcript.entries(ThreadId::default()))
+            parts_as_given(state.record.transcript.entries(ThreadId::default()))
                 .into_iter()
                 .filter_map(|(node, message)| {
                     Some((node.entry.part_of()?.to_string(), message.content.unwrap_or_default()))
@@ -1532,14 +1461,14 @@ mod tests {
             "given after what was heard"
         );
         assert_eq!(
-            state.transcript.messages(ThreadId::default()).last().map(|m| m.turn_id),
+            state.record.transcript.messages(ThreadId::default()).last().map(|m| m.turn_id),
             Some(Some(turn_id)),
             "the turn's"
         );
         assert_eq!(state.take_told().len(), 2, "each told the channel as given");
         state.finish_turn(ThreadId::default(), turn_id);
 
-        let before = state.transcript.end();
+        let before = state.record.transcript.end();
         state.perceive(ThreadId::default(), vec![said("again", Classification::PUBLIC)]);
         begin(&mut state, Vec::new());
         state.give_parts(
@@ -1549,12 +1478,13 @@ mod tests {
                 ("language".to_string(), part("[Language]\nde")),
             ],
         );
-        assert_eq!(state.transcript.end(), before.after(1), "nothing given again unchanged");
+        assert_eq!(state.record.transcript.end(), before.after(1), "nothing given again unchanged");
 
-        let stood: Vec<MessageId> = parts_as_given(state.transcript.entries(ThreadId::default()))
-            .into_iter()
-            .map(|(_, m)| m.id)
-            .collect();
+        let stood: Vec<MessageId> =
+            parts_as_given(state.record.transcript.entries(ThreadId::default()))
+                .into_iter()
+                .map(|(_, m)| m.id)
+                .collect();
         state.give_parts(
             ThreadId::default(),
             vec![("roster".to_string(), part("[Roster]\nalice, bob"))],
@@ -1578,6 +1508,7 @@ mod tests {
             .collect();
         assert_eq!(withdrawn, stood, "each taken back told the channel as withdrawn");
         let given: Vec<_> = state
+            .record
             .transcript
             .messages(ThreadId::default())
             .iter()
@@ -1608,7 +1539,7 @@ mod tests {
 
         begin(&mut state, Vec::new());
         state.give_parts(ThreadId::default(), vec![rules()]);
-        let given: Vec<_> = parts_as_given(state.transcript.entries(ThreadId::default()))
+        let given: Vec<_> = parts_as_given(state.record.transcript.entries(ThreadId::default()))
             .into_iter()
             .map(|(_, message)| message.turn_id)
             .collect();
@@ -1657,12 +1588,12 @@ mod tests {
 
         state.given(ThreadId::default(), skill.clone(), Some(knowledge.clone()));
         assert_eq!(
-            state.transcript.messages(ThreadId::default()).last().map(|m| (m.id, m.turn_id)),
+            state.record.transcript.messages(ThreadId::default()).last().map(|m| (m.id, m.turn_id)),
             Some((skill.id, Some(turn_id))),
             "into the transcript, the turn's"
         );
         assert!(
-            state.transcript.last(ThreadId::default()).and_then(|n| n.entry.knowledge())
+            state.record.transcript.last(ThreadId::default()).and_then(|n| n.entry.knowledge())
                 == Some(&source),
             "as what it was given (issue 16)"
         );
@@ -1675,7 +1606,7 @@ mod tests {
         assert_eq!(work.label(), Classification::CHANNEL_DEFAULT, "which has seen it");
         assert_eq!(
             state.turn(ThreadId::default()).unwrap().work.context.transcript,
-            state.transcript.digest(ThreadId::default()),
+            state.record.transcript.digest(ThreadId::default()),
             "what the turn says next is produced from it"
         );
         assert!(
@@ -1704,7 +1635,7 @@ mod tests {
         state.given(ThreadId::default(), summary.clone(), None);
         state.given_brief(ThreadId::default(), brief.clone());
         assert_eq!(
-            state.transcript.messages(ThreadId::default()).len(),
+            state.record.transcript.messages(ThreadId::default()).len(),
             2,
             "nothing between the calls and their results"
         );
@@ -1725,13 +1656,14 @@ mod tests {
         state.said(ThreadId::default(), results.clone());
         state.write_after_step(ThreadId::default(), after_step);
         let order: Vec<_> =
-            state.transcript.messages(ThreadId::default()).iter().map(|m| m.id).collect();
+            state.record.transcript.messages(ThreadId::default()).iter().map(|m| m.id).collect();
         assert_eq!(
             order[2..],
             [results.id, skill.id, summary.id, brief.id],
             "after the results, in the order given"
         );
         let sources: Vec<_> = state
+            .record
             .transcript
             .entries(ThreadId::default())
             .skip(3)
@@ -1746,7 +1678,7 @@ mod tests {
         assert!(state.turn(ThreadId::default()).unwrap().tool_step().is_none());
         assert_eq!(
             state.turn(ThreadId::default()).unwrap().work.context.transcript,
-            state.transcript.digest(ThreadId::default()),
+            state.record.transcript.digest(ThreadId::default()),
             "what the turn says next is produced from it"
         );
         let told: Vec<_> = state
@@ -1780,7 +1712,11 @@ mod tests {
             !state.given(ThreadId::default(), public("Collect."), Some(skill.clone())),
             "not given again"
         );
-        assert_eq!(state.transcript.messages(ThreadId::default()).len(), 2, "it stands once");
+        assert_eq!(
+            state.record.transcript.messages(ThreadId::default()).len(),
+            2,
+            "it stands once"
+        );
         assert!(state.take_told().is_empty(), "nothing to tell");
         assert_eq!(
             state.turn(ThreadId::default()).unwrap().work.context.frame.knowledge,
@@ -1839,6 +1775,7 @@ mod tests {
         );
         state.write_after_step(ThreadId::default(), after_step);
         let given = state
+            .record
             .transcript
             .messages(ThreadId::default())
             .iter()
@@ -1950,6 +1887,7 @@ mod tests {
         state.note_announced(&left);
         assert!(
             !state
+                .record
                 .transcript
                 .entries(ThreadId::default())
                 .any(|n| matches!(n.entry, TranscriptEntry::ParticipantLeft { .. })),
@@ -1974,7 +1912,7 @@ mod tests {
         state.write_after_step(ThreadId::default(), after_step);
         assert!(
             matches!(
-                state.transcript.last(ThreadId::default()).map(|n| &n.entry),
+                state.record.transcript.last(ThreadId::default()).map(|n| &n.entry),
                 Some(TranscriptEntry::ParticipantLeft { participant, .. }) if *participant == alice
             ),
             "after the results"
@@ -1982,7 +1920,7 @@ mod tests {
         assert!(state.turn(ThreadId::default()).unwrap().tool_step().is_none());
         assert_eq!(
             state.turn(ThreadId::default()).unwrap().work.context.transcript,
-            state.transcript.digest(ThreadId::default()),
+            state.record.transcript.digest(ThreadId::default()),
             "what the turn says next is produced from it"
         );
     }
@@ -2007,6 +1945,7 @@ mod tests {
         let first = turn_slot(&mut state).take().unwrap().work.turn_id;
         state.finish_turn(ThreadId::default(), first);
         let answered = state
+            .record
             .transcript
             .entries(ThreadId::default())
             .find(|n| n.entry.message().is_some_and(|m| m.id == answer.id))
@@ -2015,14 +1954,14 @@ mod tests {
         let recorded = state.context_of(&sent).expect("sent with the answer");
         let turn = first;
         let resolve = |state: &AgentChannelState| {
-            ContextResolver::of(state, ThreadId::default(), kernel_catalogue())
+            ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue())
                 .resolve(&recorded, turn, agent)
                 .unwrap()
                 .map(|r| r.items.len())
         };
         let before = resolve(&state);
         state.perceive(ThreadId::default(), vec![said("again", Classification::PUBLIC)]);
-        let head = state.transcript.digest(ThreadId::default());
+        let head = state.record.transcript.digest(ThreadId::default());
         state.take_told();
 
         assert_eq!(
@@ -2059,7 +1998,7 @@ mod tests {
             None,
             "nor if the transcript is not compacted"
         );
-        assert_eq!(state.transcript.digest(ThreadId::default()), head, "nothing changed");
+        assert_eq!(state.record.transcript.digest(ThreadId::default()), head, "nothing changed");
         assert!(
             state.take_told().is_empty()
                 && state.turn(ThreadId::default()).unwrap().work.context.transcript == head,
@@ -2087,7 +2026,7 @@ mod tests {
             .expect("compacted");
 
         assert_eq!(Some(from), head, "from what stood");
-        assert_eq!(state.transcript.digest(ThreadId::default()), Some(to));
+        assert_eq!(state.record.transcript.digest(ThreadId::default()), Some(to));
         let turn_under_way = &state.turn(ThreadId::default()).unwrap().work;
         assert_eq!(
             turn_under_way.context.transcript,
@@ -2101,6 +2040,7 @@ mod tests {
         );
         assert!(
             state
+                .record
                 .transcript
                 .messages(ThreadId::default())
                 .iter()
@@ -2161,6 +2101,7 @@ mod tests {
         };
         state.said(ThreadId::default(), first.clone());
         let kept_from = state
+            .record
             .transcript
             .entries(ThreadId::default())
             .find(|n| n.entry.message().is_some_and(|m| m.id == first.id))
@@ -2216,18 +2157,19 @@ mod tests {
     fn a_compaction_carries_the_prompt_parts_of_the_turn_over() {
         let agent = ActorId::Agent(AgentId::new());
         let mut state = a_state_that_heard("older", Classification::PUBLIC);
-        let older = state.transcript.digest(ThreadId::default());
+        let older = state.record.transcript.digest(ThreadId::default());
         let kept = said("kept", Classification::PUBLIC);
         let changed = said("changed", Classification::PUBLIC);
         state.perceive(ThreadId::default(), vec![kept.clone(), changed.clone()]);
         let kept_at = state
+            .record
             .transcript
             .entries(ThreadId::default())
             .find(|n| n.entry.message().is_some_and(|m| m.id == kept.id))
             .map(|n| n.digest);
         let changed_now = Message { content: Some("changed!".to_string()), ..changed.clone() };
         state.record_change(TranscriptEntry::Modified { message: changed_now });
-        let change_at = state.transcript.digest(ThreadId::default());
+        let change_at = state.record.transcript.digest(ThreadId::default());
         begin(&mut state, Vec::new());
         let parts = [
             ("first", PromptAt::Start),
@@ -2236,7 +2178,9 @@ mod tests {
             ("on a change", PromptAt::after(change_at)),
             ("at the end", PromptAt::End),
         ]
-        .map(|(text, at)| state.keep_prompt(MessageRole::System, text.to_string(), at, None));
+        .map(|(text, at)| {
+            state.record.keep_prompt(MessageRole::System, text.to_string(), at, None)
+        });
         turn_slot(&mut state).as_mut().unwrap().work.context.frame.prompts = parts.to_vec();
 
         state
@@ -2253,6 +2197,7 @@ mod tests {
             .expect("compacted");
 
         let on_new: Vec<Option<String>> = state
+            .record
             .transcript
             .entries(ThreadId::default())
             .map(|n| n.entry.message().and_then(|m| m.content.clone()))
@@ -2260,6 +2205,7 @@ mod tests {
         let anchor = |prompt: &PromptRef| match prompt.at {
             PromptAt::After(after) => Some(
                 state
+                    .record
                     .transcript
                     .entries(ThreadId::default())
                     .position(|n| n.digest == after)
@@ -2291,7 +2237,7 @@ mod tests {
         );
         let context = state.turn(ThreadId::default()).unwrap().work.context.clone();
         assert!(
-            ContextResolver::of(&state, ThreadId::default(), kernel_catalogue())
+            ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue())
                 .resolve(&context, TurnId::new(), agent)
                 .unwrap()
                 .is_some(),
@@ -2315,17 +2261,17 @@ mod tests {
             messages.iter().map(|m| m.content.clone().unwrap_or_default()).collect::<Vec<_>>()
         };
         assert_eq!(
-            contents(state.transcript.messages(ThreadId::default())),
+            contents(state.record.transcript.messages(ThreadId::default())),
             ["mail bob", "mailing"],
             "what it said is not unsaid"
         );
         assert_eq!(
-            state.transcript.changes().map_or(0, |changes| changes.entries.len()),
-            state.transcript.entries(ThreadId::default()).count(),
+            state.record.transcript.changes().map_or(0, |changes| changes.entries.len()),
+            state.record.transcript.entries(ThreadId::default()).count(),
             "nothing branches"
         );
         assert!(matches!(
-            state.transcript.last(ThreadId::default()).map(|n| &n.entry),
+            state.record.transcript.last(ThreadId::default()).map(|n| &n.entry),
             Some(TranscriptEntry::TurnGivenUp { turn_id: t, reason: GivenUpReason::Left, .. })
                 if *t == turn_id
         ));
@@ -2334,7 +2280,7 @@ mod tests {
         state.give_up_turn(ThreadId::default(), silent, GivenUpReason::Left);
         assert!(
             matches!(
-                state.transcript.last(ThreadId::default()).map(|n| &n.entry),
+                state.record.transcript.last(ThreadId::default()).map(|n| &n.entry),
                 Some(TranscriptEntry::TurnGivenUp { turn_id: t, .. }) if *t == silent
             ),
             "a turn that said nothing leaves its end too"
@@ -2420,10 +2366,11 @@ mod tests {
                 kernel_catalogue(),
             )
             .expect("compacted");
-        state.transcript.mark_stored();
+        state.record.transcript.mark_stored();
         state.keep_window();
         assert!(
             state
+                .record
                 .transcript
                 .messages(ThreadId::default())
                 .iter()
@@ -2459,20 +2406,30 @@ mod tests {
     fn an_agent_keeps_what_the_heads_of_its_transcript_reach() {
         let line = ThreadId::default();
         let mut state = AgentChannelState::default();
-        state.transcript.extend(line, (1..=3).map(|n| make_message(id(n))).collect());
-        let given = state.transcript.start_anew(line).expect("a branch");
-        state.transcript.extend(line, vec![make_message(id(4))]);
+        state.record.transcript.extend(line, (1..=3).map(|n| make_message(id(n))).collect());
+        let given = state.record.transcript.start_anew(line).expect("a branch");
+        state.record.transcript.extend(line, vec![make_message(id(4))]);
         state.keep_window();
-        assert!(state.transcript.prefix(&given).is_some(), "nothing goes before it is stored");
-        state.transcript.mark_stored();
-        state.keep_window();
-        assert_eq!(state.transcript.messages(line).len(), 1, "the branch of its thread stays");
-        assert!(state.transcript.prefix(&given).is_none(), "what no head reaches is the store's");
-        state.transcript.start_anew(line);
-        state.transcript.mark_stored();
+        assert!(
+            state.record.transcript.prefix(&given).is_some(),
+            "nothing goes before it is stored"
+        );
+        state.record.transcript.mark_stored();
         state.keep_window();
         assert_eq!(
-            (state.transcript.digest(line), state.transcript.end().get()),
+            state.record.transcript.messages(line).len(),
+            1,
+            "the branch of its thread stays"
+        );
+        assert!(
+            state.record.transcript.prefix(&given).is_none(),
+            "what no head reaches is the store's"
+        );
+        state.record.transcript.start_anew(line);
+        state.record.transcript.mark_stored();
+        state.keep_window();
+        assert_eq!(
+            (state.record.transcript.digest(line), state.record.transcript.end().get()),
             (None, 4),
             "right after it began anew, nothing, and the next entry goes on after the last"
         );
@@ -2481,8 +2438,12 @@ mod tests {
     #[test]
     fn an_agent_keeps_the_texts_and_tools_its_turn_under_way_names() {
         let mut state = AgentChannelState::default();
-        let earlier =
-            state.keep_prompt(MessageRole::System, "earlier".to_string(), PromptAt::Start, None);
+        let earlier = state.record.keep_prompt(
+            MessageRole::System,
+            "earlier".to_string(),
+            PromptAt::Start,
+            None,
+        );
         let sets = vec![ToolSet::new("calc", "calculates", Vec::new())];
         state.begin_turn(
             ThreadId::default(),
@@ -2494,41 +2455,51 @@ mod tests {
             ),
         );
         state.offer_tools(ThreadId::default(), sets);
-        let system =
-            state.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
+        let system = state.record.keep_prompt(
+            MessageRole::System,
+            "system".to_string(),
+            PromptAt::Start,
+            None,
+        );
         turn_slot(&mut state).as_mut().unwrap().work.context.frame.prompts.push(system.clone());
         let offer =
             state.turn(ThreadId::default()).unwrap().work.context.frame.tools.expect("an offer");
-        let frame =
-            state.keep_frame(&state.turn(ThreadId::default()).unwrap().work.context.frame.clone());
+        let frame = state
+            .record
+            .keep_frame(&state.turn(ThreadId::default()).unwrap().work.context.frame.clone());
         state.keep_window();
         assert_eq!(
-            (state.prompts.len(), state.offered_tools.len(), state.frames.len()),
+            (
+                state.record.prompts.len(),
+                state.record.offered_tools.len(),
+                state.record.frames.len()
+            ),
             (2, 1, 1),
             "nothing goes before it is stored"
         );
 
-        state.prompts.mark_stored();
-        state.offered_tools.mark_stored();
-        state.frames.mark_stored();
+        state.record.prompts.mark_stored();
+        state.record.offered_tools.mark_stored();
+        state.record.frames.mark_stored();
         state.keep_window();
         assert!(
-            state.prompts.get(&earlier.text).is_none(),
+            state.record.prompts.get(&earlier.text).is_none(),
             "what no turn under way names is the store's"
         );
         assert!(
-            state.prompts.get(&system.text).is_some() && state.offered_tools.get(&offer).is_some(),
+            state.record.prompts.get(&system.text).is_some()
+                && state.record.offered_tools.get(&offer).is_some(),
             "what it names stays"
         );
         assert!(
-            state.frames.get(&frame).is_none(),
+            state.record.frames.get(&frame).is_none(),
             "a frame is the store's at once: the turn holds its own (issue 426)"
         );
 
         *turn_slot(&mut state) = None;
         state.keep_window();
         assert!(
-            state.prompts.is_empty() && state.offered_tools.is_empty(),
+            state.record.prompts.is_empty() && state.record.offered_tools.is_empty(),
             "between turns, nothing"
         );
     }
@@ -2559,7 +2530,7 @@ mod tests {
         state.give_up_turn(other, second, GivenUpReason::Retried);
         assert_eq!(turn_in(&state, one), Some(first), "giving up one leaves the other");
         assert!(
-            state.transcript.entries(one).all(|node| node.entry.ended_turn().is_none()),
+            state.record.transcript.entries(one).all(|node| node.entry.ended_turn().is_none()),
             "nor is its end recorded on the other branch"
         );
     }
@@ -2581,10 +2552,11 @@ mod tests {
         let mut state = AgentChannelState::default();
         let one = offer_in(&mut state, ThreadId::default(), "one");
         let other = offer_in(&mut state, ThreadId::new(), "other");
-        state.offered_tools.mark_stored();
+        state.record.offered_tools.mark_stored();
         state.keep_window();
         assert!(
-            state.offered_tools.get(&one).is_some() && state.offered_tools.get(&other).is_some(),
+            state.record.offered_tools.get(&one).is_some()
+                && state.record.offered_tools.get(&other).is_some(),
             "what either turn names stays"
         );
     }
@@ -2593,7 +2565,7 @@ mod tests {
     fn what_changed_in_an_agents_channel_state_replays_onto_what_was_stored() {
         use crate::content::testing::make_content_ref;
         let mut state = AgentChannelState::default();
-        state.transcript.push(ThreadId::default(), make_message(id(1)));
+        state.record.transcript.push(ThreadId::default(), make_message(id(1)));
         let mut copy = stored(&mut state);
 
         state.perceive(
@@ -2631,7 +2603,7 @@ mod tests {
         assert_eq!(parts, ["threads", "asleep", "batch", "remote", "last_message", "heard", "attachments"], "the small parts whole, then what was added; the transcript, the prompt parts and the tool sets are the store's to write");
         replayed(&state, &mut copy);
         assert!(
-            !copy.attachments.is_empty(),
+            !copy.record.attachments.is_empty(),
             "the numbers its transcript gave attachments (issue 282)"
         );
         assert_eq!(
@@ -2667,7 +2639,13 @@ mod tests {
         let mut state = AgentChannelState::default();
         state.perceive(ThreadId::default(), vec![make_message(id(1))]);
         assert_eq!(
-            state.transcript.messages(ThreadId::default()).iter().map(|m| m.id).collect::<Vec<_>>(),
+            state
+                .record
+                .transcript
+                .messages(ThreadId::default())
+                .iter()
+                .map(|m| m.id)
+                .collect::<Vec<_>>(),
             [id(1)],
             "what was perceived"
         );
@@ -2686,7 +2664,7 @@ mod tests {
         );
         assert_eq!(
             state.turn(ThreadId::default()).map(|t| t.work.context.transcript),
-            Some(state.transcript.digest(ThreadId::default())),
+            Some(state.record.transcript.digest(ThreadId::default())),
             "and its next message follows it (issue 260)"
         );
     }
@@ -2710,7 +2688,7 @@ mod tests {
             "nor is what was said there its answer"
         );
         assert_eq!(
-            state.transcript.messages(other).iter().map(|m| m.id).collect::<Vec<_>>(),
+            state.record.transcript.messages(other).iter().map(|m| m.id).collect::<Vec<_>>(),
             [id(1), id(2), id(3)],
             "it is all on the other thread's branch"
         );
@@ -2819,6 +2797,26 @@ mod tests {
         }
     }
 
+    /// Issue 653: the document of the state keeps its form with its record a part of it - the
+    /// numbers of its attachments where they stood, nothing of the record's own, what is kept
+    /// apart left out - and reads back with them.
+    #[test]
+    fn its_document_keeps_its_form_with_the_record_a_part_of_it() {
+        use crate::content::testing::make_content_ref;
+        let mut state = AgentChannelState::default();
+        let heard =
+            Message { attachments: vec![make_content_ref("a.png", b"a")], ..make_message(id(1)) };
+        state.perceive(ThreadId::default(), vec![heard]);
+        let document = serde_json::to_value(&state).expect("serialized");
+        let keys: BTreeSet<&str> =
+            document.as_object().expect("an object").keys().map(String::as_str).collect();
+        assert_eq!(keys, BTreeSet::from(["attachments", "heard", "last_message", "threads"]));
+        assert_eq!(document["attachments"].as_array().map(Vec::len), Some(1), "as numbered");
+        let read: AgentChannelState = serde_json::from_value(document).expect("read back");
+        assert_eq!(read.record.attachments.named("a1").map(|(m, _)| m), Some(id(1)));
+        assert!(read.record.transcript.messages(ThreadId::default()).is_empty(), "kept apart");
+    }
+
     #[test]
     fn the_attachments_of_its_transcript_are_numbered_on_its_copy_alone() {
         use crate::content::testing::make_content_ref;
@@ -2843,7 +2841,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            numbers(state.transcript.messages(ThreadId::default())),
+            numbers(state.record.transcript.messages(ThreadId::default())),
             [vec!["a3", "a1"], vec!["a2"]],
             "heard, said, then one a modification added - one it kept keeps its number"
         );
@@ -2862,7 +2860,7 @@ mod tests {
             }],
         );
         assert_eq!(
-            numbers(state.transcript.messages(ThreadId::default()))[2],
+            numbers(state.record.transcript.messages(ThreadId::default()))[2],
             ["a4"],
             "what it did not take was given no number"
         );
@@ -2875,7 +2873,7 @@ mod tests {
             ..make_message(id(n))
         };
         let mut state = AgentChannelState::default();
-        state.transcript.extend(
+        state.record.transcript.extend(
             ThreadId::default(),
             vec![
                 classified(1, Confidentiality::Confidential),
@@ -2888,8 +2886,9 @@ mod tests {
             "what it is given now"
         );
         // The call is made: the transcript starts anew.
-        state.transcript.start_anew(ThreadId::default());
+        state.record.transcript.start_anew(ThreadId::default());
         state
+            .record
             .transcript
             .extend(ThreadId::default(), vec![classified(3, Confidentiality::Internal)]);
         state.record_change(TranscriptEntry::Reclassified {
@@ -2915,11 +2914,11 @@ mod tests {
     fn what_changed_in_an_external_agents_state_replays_onto_what_was_stored() {
         use crate::external_agent::{ConversationId, OpenTask, OpenTaskState, TaskId};
         let mut state = AgentChannelState::default();
-        state.transcript.extend(ThreadId::default(), vec![make_message(id(1))]);
+        state.record.transcript.extend(ThreadId::default(), vec![make_message(id(1))]);
         let mut copy = stored(&mut state);
         assert!(copy.remote.is_empty(), "nothing kept of the remote side yet");
 
-        state.transcript.extend(ThreadId::default(), vec![make_message(id(2))]);
+        state.record.transcript.extend(ThreadId::default(), vec![make_message(id(2))]);
         let remote = &mut state.remote;
         remote.conversation = Some(ConversationId("c-1".to_string()));
         remote.open_tasks.push(OpenTask {
@@ -2942,7 +2941,7 @@ mod tests {
     #[test]
     fn a_turn_begun_after_a_release_is_labelled_by_the_message_as_it_stands() {
         let mut state = a_state_that_heard("the numbers", Classification::CHANNEL_DEFAULT);
-        let heard = state.transcript.messages(ThreadId::default())[0].id;
+        let heard = state.record.transcript.messages(ThreadId::default())[0].id;
         assert!(state.record_change(TranscriptEntry::Reclassified {
             message: heard,
             classification: Classification::PUBLIC
@@ -2962,7 +2961,7 @@ mod tests {
             turn_id: Some(TurnId::new()),
             ..said("hi", Classification::CHANNEL_DEFAULT)
         };
-        state.transcript.push(ThreadId::default(), answer.clone());
+        state.record.transcript.push(ThreadId::default(), answer.clone());
         state.record_change(TranscriptEntry::Reclassified {
             message: answer.id,
             classification: Classification::PUBLIC,
@@ -2987,9 +2986,9 @@ mod tests {
             ..said(content, Classification::CHANNEL_DEFAULT)
         };
         let mut state = a_state_that_heard("hello", Classification::CHANNEL_DEFAULT);
-        let question = state.transcript.messages(ThreadId::default())[0].clone();
+        let question = state.record.transcript.messages(ThreadId::default())[0].clone();
         let first = answer("hi");
-        state.transcript.push(ThreadId::default(), first.clone());
+        state.record.transcript.push(ThreadId::default(), first.clone());
 
         assert_eq!(
             state.retried(ThreadId::default(), first.id, agent),
@@ -3019,7 +3018,7 @@ mod tests {
         // Its turn ended: taken over, it is still its last answer; given up,
         // what it said stands and nothing is taken back.
         let mut finished = state.clone();
-        finished.transcript.record(
+        finished.record.transcript.record(
             ThreadId::default(),
             TranscriptEntry::TurnFinished { turn_id: turn, at: Utc::now() },
         );
@@ -3029,7 +3028,7 @@ mod tests {
             "its own turn's end"
         );
         let mut given_up = state.clone();
-        given_up.transcript.record(
+        given_up.record.transcript.record(
             ThreadId::default(),
             TranscriptEntry::TurnGivenUp {
                 turn_id: turn,
@@ -3044,6 +3043,7 @@ mod tests {
         );
         let mut compacted = state.clone();
         compacted
+            .record
             .transcript
             .record(ThreadId::default(), TranscriptEntry::Compacted { at: Utc::now() });
         assert_eq!(
@@ -3057,7 +3057,7 @@ mod tests {
         let later_turn =
             Message { internal: true, turn_id: Some(TurnId::new()), ..answer("later") };
         let mut later = state.clone();
-        later.transcript.push(ThreadId::default(), later_turn);
+        later.record.transcript.push(ThreadId::default(), later_turn);
         assert_eq!(
             later.retried(ThreadId::default(), first.id, agent),
             Err(RetryRefused::NotLast),
@@ -3075,13 +3075,13 @@ mod tests {
             Classification::CHANNEL_DEFAULT,
         );
         let step = Message { internal: true, ..answer("thinking") };
-        state.transcript.push(ThreadId::default(), step.clone());
+        state.record.transcript.push(ThreadId::default(), step.clone());
         assert_eq!(
             state.retried(ThreadId::default(), first.id, agent),
             Ok(vec![first.id, step.id])
         );
         result.started_at = Some(Utc::now());
-        state.transcript.push(
+        state.record.transcript.push(
             ThreadId::default(),
             Message {
                 internal: true,
@@ -3096,7 +3096,7 @@ mod tests {
         );
 
         let mut state = a_state_that_heard("hello", Classification::CHANNEL_DEFAULT);
-        state.transcript.push(ThreadId::default(), first.clone());
+        state.record.transcript.push(ThreadId::default(), first.clone());
         let later = said("and now?", Classification::CHANNEL_DEFAULT);
         state.perceive(ThreadId::default(), vec![later]);
         assert_eq!(
@@ -3106,7 +3106,7 @@ mod tests {
         );
 
         let mut state = a_state_that_heard("hello", Classification::CHANNEL_DEFAULT);
-        state.transcript.push(ThreadId::default(), first.clone());
+        state.record.transcript.push(ThreadId::default(), first.clone());
         state.record_change(TranscriptEntry::Revoked { message: first.id, at: Utc::now() });
         assert_eq!(
             state.retried(ThreadId::default(), first.id, agent),

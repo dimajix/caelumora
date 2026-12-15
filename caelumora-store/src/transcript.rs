@@ -130,12 +130,8 @@ impl dyn TranscriptStore + '_ {
         channel: ChannelId,
         references: &[&ContextRef],
     ) -> StoreResult<(Kept<String>, Kept<Vec<ToolSet>>)> {
-        let texts: Vec<Digest> = references
-            .iter()
-            .flat_map(|reference| reference.frame.prompts.iter().map(|prompt| prompt.text))
-            .collect();
-        let offers: Vec<Digest> =
-            references.iter().filter_map(|reference| reference.frame.tools).collect();
+        let texts: Vec<Digest> = references.iter().flat_map(|r| r.prompt_texts()).collect();
+        let offers: Vec<Digest> = references.iter().filter_map(|r| r.tool_offer()).collect();
         let prompts = self.kept(agent, channel, AgentChannelState::PROMPTS, &texts).await?;
         let offered = self.kept(agent, channel, AgentChannelState::OFFERED_TOOLS, &offers).await?;
         Ok((Kept::stored(prompts), Kept::stored(offered)))

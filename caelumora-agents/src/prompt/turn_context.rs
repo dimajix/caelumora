@@ -100,7 +100,7 @@ fn framed(
 /// own words (issue 537): it is passed over in looking for the input, as a
 /// turn answering anew finds one after it.
 fn before_the_input(situation: &Situation<'_>, state: &AgentChannelState) -> PromptAt {
-    let transcript = &state.transcript;
+    let transcript = &state.record.transcript;
     let mut messages = transcript
         .entries(situation.branch_thread_id())
         .rev()
@@ -281,7 +281,7 @@ mod tests {
             "the system prompt first, the notes before the turn's input"
         );
         assert_eq!(
-            turn.agent_channel_state().transcript.messages(ThreadId::default()).len(),
+            turn.agent_channel_state().record.transcript.messages(ThreadId::default()).len(),
             2,
             "prompt parts are never stored in the context"
         );
@@ -345,7 +345,7 @@ mod tests {
             prompt_providers: vec![at_end("[Time]\nnow"), at_end("[Why]\nasked")],
         };
         let mut agent_channel_state = AgentChannelState::default();
-        agent_channel_state.transcript.push(ThreadId::default(), message("hello"));
+        agent_channel_state.record.transcript.push(ThreadId::default(), message("hello"));
         let turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel_state);
         let (parts, _) =
             provider.current_context(&turn.situation(), turn.agent_channel_state()).await.unwrap();
@@ -398,7 +398,7 @@ mod tests {
                 },
             ],
         };
-        let before = agent_channel_state.transcript.end();
+        let before = agent_channel_state.record.transcript.end();
         let mut turn = TurnUnderWay::begun(agent_id, &mut agent_channel_state);
         assemble(&provider, &mut turn).await.unwrap();
         let contents: Vec<_> = turn
@@ -414,6 +414,10 @@ mod tests {
             "the notes before the input, not after the part"
         );
         drop(turn);
-        assert_eq!(agent_channel_state.transcript.end(), before, "the part stands as it was");
+        assert_eq!(
+            agent_channel_state.record.transcript.end(),
+            before,
+            "the part stands as it was"
+        );
     }
 }

@@ -3,18 +3,22 @@
 //! tests of this crate and of others; agents stored with a personality of their own are
 //! `caelumora_store::testing::stored_agent`.
 
-use super::{AgentChannelState, AgentId, AgentThreadState, Personality, PersonalityId, ToAnswer};
+use super::{
+    AgentChannelRecord, AgentChannelState, AgentId, AgentThreadState, Personality, PersonalityId,
+    ToAnswer,
+};
 use crate::actor::{ActorEvent, ActorId, Envelope, EventContext, RequestReason};
 use crate::approval::Approval;
 use crate::channel::{ChannelId, ThreadId};
-use crate::context::ContextRef;
+use crate::context::{ContextRef, FrameRef};
 use crate::course::testing::in_tools;
+use crate::kept::Kept;
 use crate::message::Message;
 use crate::scope::Scope;
 use crate::security::SecurityAttributes;
 use crate::session::SessionId;
 use crate::store::StoreRecord;
-use crate::tool::{ToolCall, ToolCallState};
+use crate::tool::{ToolCall, ToolCallState, ToolSet};
 use crate::turn::TurnState;
 use crate::value::name::ScopedName;
 use std::collections::BTreeMap;
@@ -92,6 +96,25 @@ impl AgentChannelState {
     /// let go (`keep_window`).
     pub fn context_of(&self, message: &Message) -> Option<ContextRef> {
         let (transcript, frame) = message.produced_from()?;
-        Some(ContextRef { transcript, frame: self.frames.get(&frame)?.clone() })
+        Some(ContextRef { transcript, frame: self.record.frames().get(&frame)?.clone() })
+    }
+}
+
+/// What the tests read of an agent's record past its own API: what it keeps by digest, which a
+/// store writes and reads apart and the resolver reads within the crate.
+impl AgentChannelRecord {
+    /// The prompt texts it holds, by digest (`keep_prompt`).
+    pub fn prompts(&self) -> &Kept<String> {
+        &self.prompts
+    }
+
+    /// The tool sets it holds, by the digest of each offer (`keep_offer`).
+    pub fn offered_tools(&self) -> &Kept<Vec<ToolSet>> {
+        &self.offered_tools
+    }
+
+    /// The frames of contexts it holds, by digest, until stored (`keep_frame`).
+    pub fn frames(&self) -> &Kept<FrameRef> {
+        &self.frames
     }
 }

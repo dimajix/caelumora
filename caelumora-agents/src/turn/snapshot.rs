@@ -18,7 +18,7 @@ pub(crate) struct TurnSnapshot {
     pub(super) thread: ThreadId,
     /// The turn's working state.
     pub(super) turn: TurnState,
-    /// The tool sets the turn was offered (`AgentChannelState::tool_sets`).
+    /// The tool sets the turn was offered (`AgentChannelRecord::tool_sets`).
     pub(super) tool_sets: Vec<ToolSet>,
     /// The results of the calls of the turn's earlier steps, as its transcript holds them.
     pub(super) earlier_results: Vec<ToolCallResult>,

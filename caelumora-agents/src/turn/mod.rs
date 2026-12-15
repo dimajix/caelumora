@@ -123,7 +123,7 @@ impl<'a> TurnUnderWay<'a> {
     /// work gives it too.
     pub fn situation(&self) -> Situation<'_> {
         let work = &self.current().work;
-        let tool_sets = self.agent_channel_state.tool_sets(work);
+        let tool_sets = self.agent_channel_state.record.tool_sets(work);
         Situation::new(work, &*self.work_runtime, self.thread, tool_sets, &*self.runtime)
     }
 
@@ -162,16 +162,16 @@ impl<'a> TurnUnderWay<'a> {
         let state = &*self.agent_channel_state;
         let turn = self.current();
         let turn_id = Some(turn.work.turn_id);
-        let messages = state.transcript.messages(self.thread).into_iter();
+        let messages = state.record.transcript.messages(self.thread).into_iter();
         let earlier = messages.filter(|message| message.turn_id == turn_id);
         TurnSnapshot {
             agent_name: self.agent_name.clone(),
             thread: self.thread,
             turn: turn.clone(),
-            tool_sets: state.tool_sets(&turn.work).to_vec(),
+            tool_sets: state.record.tool_sets(&turn.work).to_vec(),
             earlier_results: earlier.flat_map(|message| message.tool_results).collect(),
             known: state.known(self.thread),
-            attachments: state.attachments.clone(),
+            attachments: state.record.attachments.clone(),
         }
     }
 
@@ -242,7 +242,9 @@ impl<'a> TurnUnderWay<'a> {
             .context("nothing of its context could be replaced")?;
         let replacement_end = replaced
             .checked_sub(1)
-            .and_then(|last| self.agent_channel_state.transcript.entries(self.thread).nth(last))
+            .and_then(|last| {
+                self.agent_channel_state.record.transcript.entries(self.thread).nth(last)
+            })
             .map(|node| node.digest);
         self.name_plan_again(replacement_end, wording);
         Ok(())
@@ -435,7 +437,7 @@ mod testing {
     ) -> Option<Vec<ContextItem>> {
         let reference = state.context_of(said)?;
         Some(
-            ContextResolver::of(state, ThreadId::default(), &catalogue())
+            ContextResolver::of(&state.record, ThreadId::default(), &catalogue())
                 .resolve(&reference, said.turn_id?, ActorId::Agent(agent))
                 .expect("worded")?
                 .items,
@@ -471,8 +473,8 @@ mod tests {
         assert_eq!(turn.situation().branch_thread_id(), elsewhere);
         turn.push_message(Message { sender_id: ActorId::Agent(agent), ..message("said") });
         drop(turn);
-        assert_eq!(state.transcript.messages(elsewhere).len(), 1, "on its branch");
-        assert!(state.transcript.messages(ThreadId::default()).is_empty(), "on no other");
+        assert_eq!(state.record.transcript.messages(elsewhere).len(), 1, "on its branch");
+        assert!(state.record.transcript.messages(ThreadId::default()).is_empty(), "on no other");
         assert!(TurnUnderWay::of(
             &mut state,
             ThreadId::default(),
@@ -542,6 +544,7 @@ mod tests {
         );
         turn.say(said(MessageRole::Assistant, false), &mut Telling::default());
         let carried: Vec<usize> = state
+            .record
             .transcript
             .messages(ThreadId::default())
             .iter()
@@ -582,7 +585,7 @@ mod tests {
             changes
         };
         let texts = |turn: &TurnUnderWay<'_>| -> Vec<String> {
-            let said = turn.agent_channel_state().transcript.messages(ThreadId::default());
+            let said = turn.agent_channel_state().record.transcript.messages(ThreadId::default());
             said.into_iter().filter_map(|m| m.content).collect()
         };
 
@@ -656,6 +659,7 @@ mod tests {
         }
         assert_eq!(
             turn.agent_channel_state()
+                .record
                 .transcript
                 .messages(ThreadId::default())
                 .last()
@@ -674,7 +678,10 @@ mod tests {
             ..message_classified(classification)
         };
         let mut state = AgentChannelState::default();
-        state.transcript.extend(ThreadId::default(), vec![said(&Classification::PUBLIC, "Hello.")]);
+        state
+            .record
+            .transcript
+            .extend(ThreadId::default(), vec![said(&Classification::PUBLIC, "Hello.")]);
         state.begin_turn(
             ThreadId::default(),
             Work::new(EventContext::default(), None, confidential.clone(), Default::default()),

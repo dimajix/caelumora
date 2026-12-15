@@ -85,7 +85,7 @@ async fn a_persons_call_is_carried_out_in_a_turn_of_its_own_and_recorded_as_a_ca
     assert!(state.turns().next().is_none(), "the turn is over");
     assert!(
         matches!(
-            state.transcript.last(line).map(|node| &node.entry),
+            state.record.transcript.last(line).map(|node| &node.entry),
             Some(TranscriptEntry::TurnFinished { .. })
         ),
         "its transcript records the turn's end"

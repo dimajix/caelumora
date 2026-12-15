@@ -103,6 +103,7 @@ async fn a_call_waits_for_the_answers_and_the_turn_goes_on_with_them() {
     settled(&helper, ActorState::Idle).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     let result = stored
+        .record
         .transcript
         .messages(line)
         .into_iter()
@@ -162,6 +163,7 @@ async fn a_message_instead_of_the_answers_declines_them_and_is_heard_after_the_t
     assert_eq!(said, ["Done."], "the turn goes on without the answers");
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     let result = stored
+        .record
         .transcript
         .messages(line)
         .into_iter()
@@ -174,6 +176,7 @@ async fn a_message_instead_of_the_answers_declines_them_and_is_heard_after_the_t
             .stored_agent_channel_state(agent)
             .await
             .unwrap()
+            .record
             .transcript
             .messages(line)
             .iter()
@@ -267,7 +270,7 @@ async fn ask_user_asks_whom_it_names_and_gives_the_model_the_answers() {
 
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     let results: Vec<_> =
-        stored.transcript.messages(line).into_iter().flat_map(|m| m.tool_results).collect();
+        stored.record.transcript.messages(line).into_iter().flat_map(|m| m.tool_results).collect();
     let [unknown, answer] = results.as_slice() else { panic!("two calls: {results:?}") };
     assert_eq!(unknown.status, ToolResultStatus::InvalidArguments);
     assert!(
@@ -307,6 +310,7 @@ async fn questions_nobody_asked_is_left_to_answer_go_unanswered_and_the_turn_goe
     assert_eq!(said, ["Done."], "the turn goes on without the answers");
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     let result = stored
+        .record
         .transcript
         .messages(line)
         .into_iter()
@@ -316,7 +320,8 @@ async fn questions_nobody_asked_is_left_to_answer_go_unanswered_and_the_turn_goe
     assert_eq!(result.status, ToolResultStatus::NotExecuted);
     assert!(result.answers.is_none(), "unanswered, not declined by anyone");
     // Noted where it may stand: after the results, never between the call and them (issue 389).
-    let entries: Vec<_> = stored.transcript.entries(line).map(|node| node.entry.clone()).collect();
+    let entries: Vec<_> =
+        stored.record.transcript.entries(line).map(|node| node.entry.clone()).collect();
     let results = entries
         .iter()
         .position(|e| matches!(e, TranscriptEntry::Message(m) if !m.tool_results.is_empty()))

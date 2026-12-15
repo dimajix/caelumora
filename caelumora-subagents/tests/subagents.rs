@@ -274,7 +274,7 @@ async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_le
     assert!(name.ends_with("-researcher"), "an adjective and the personality: {name}");
     assert!(!main.channel().lists(ActorId::Agent(sub_agent)), "let go");
     let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
-    let messages = state.unwrap().unwrap().transcript.messages(ThreadId::line(main.id()));
+    let messages = state.unwrap().unwrap().record.transcript.messages(ThreadId::line(main.id()));
     let prompts = prompts_with(NAMESPACE, PROMPTS);
     let told = |key| tool_text(&prompts, NAMESPACE, SUBAGENTS_KIND, key, ()).unwrap();
     let start = result_of(&messages, START_SUBAGENT);
@@ -1035,7 +1035,7 @@ async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
     assert!(given_back.is_some(), "given back to the lead: {entries:?}");
     assert_eq!(main.thread_said_in("thanks").await, line, "the lead responded in the line");
     let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
-    let messages = state.unwrap().unwrap().transcript.messages(line);
+    let messages = state.unwrap().unwrap().record.transcript.messages(line);
     let calling =
         messages.iter().find(|m| m.id == origin.message).expect("hung at the call's message");
     let [call] = calling.tool_calls.as_slice() else { panic!("her call: {calling:?}") };
@@ -1141,7 +1141,7 @@ async fn a_sub_agent_is_started_by_command_on_a_listed_personality_alone() {
     let opened = entries.iter().any(|e| matches!(&e.event, ActorEvent::ThreadOpened { .. }));
     assert!(!opened, "no thread opened: {entries:?}");
     let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
-    let transcript = state.unwrap().unwrap().transcript;
+    let transcript = state.unwrap().unwrap().record.transcript;
     let given = transcript.messages(ThreadId::line(main.id()));
     assert!(given.iter().all(|m| m.sender_id != ActorId::User(world.alice)), "{given:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();

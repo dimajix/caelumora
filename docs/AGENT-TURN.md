@@ -307,12 +307,15 @@ tells where the agent stands then.
 
 ## The `TurnUnderWay`
 
-The agent's state in its channel is its `AgentChannelState` - history, transcript, the texts of its
-prompt parts; its notes and its memory across channels plugins keep, system services the turn
-reaches through their readers and writers (see [MEMORY.md](MEMORY.md)). A `TurnUnderWay` is what the
-actor works on the state in its channel through while a turn is under way, and only then: between
-turns the actor works on the state itself, and taking a turn over or giving it up uses it up. No
-component is handed it: a step of the turn reads the turn's view (`Turn`, issue 667).
+The agent's state in its channel is its `AgentChannelState` - its record (`AgentChannelRecord`:
+transcript, the texts of its prompt parts, the tools offered, the frames of its contexts, the
+numbers of its attachments) and
+its part of each thread; its notes and its memory across channels plugins keep, system services
+the turn reaches through their readers and writers (see [MEMORY.md](MEMORY.md)). A `TurnUnderWay`
+is what the actor works on the state in its channel through while a turn is under way, and only
+then: between turns the actor works on the state itself, and taking a turn over or giving it up
+uses it up. No component is handed it: a step of the turn reads the turn's view (`Turn`, issue
+667).
 
 What a turn does to the state - beginning, saying something, finishing, giving up - is a rule of the
 state, kept with it in the domain (`AgentChannelState::begin_turn`, `offer_tools`, `said`,
@@ -829,7 +832,7 @@ of the agent's transcript.
     another. What a tool's result gave its model is numbered as an attachment and noted after the
     result's text, what it showed again keeps the number it had. The number lies on the
     transcript's copy (`ContentRef::number`), covered by its digest, and the translation in the
-    agent's state (`AgentChannelState::attachments`, an `AttachmentIndex`) - each number with the
+    agent's record (`AgentChannelRecord::attachments`, an `AttachmentIndex`) - each number with the
     message that carries the attachment, through which a tool reads it as it stands -, since a
     number has to resolve beyond the window of the transcript the actor holds and beyond a
     compaction. A number is never given again: an attachment a modification keeps keeps its number
@@ -1238,7 +1241,7 @@ What the model is given is not stored; it is resolved from what is (`caelumora_d
     no copy of the transcript.
 *   **What a turn says** goes into the transcript at once, and to the channel with the digests of
     the context it was produced from (`Message::produced_from`), which its history records - its
-    frame kept once by digest (`AgentChannelState::keep_frame`); the context moves on to the
+    frame kept once by digest (`AgentChannelRecord::keep_frame`); the context moves on to the
     transcript's new head (`AgentChannelState::said`). Nothing waits for the turn's end, a turn
     given up included.
 *   **Prompt parts** placed into the frame are kept once per digest; their references go into the
@@ -1249,7 +1252,7 @@ What the model is given is not stored; it is resolved from what is (`caelumora_d
     attachments alone, whose content the turn has put on what its model is given along before each
     call ([attachments](#attachments)). The turn's next call and every later
     question about a message go through it: the turn against the branch it reads, the texts
-    and the tool sets the agent's state holds (`ContextResolver::of`), a question about an older
+    and the tool sets the agent's record holds (`ContextResolver::of`), a question about an older
     message against the path, the texts and the tool sets its reference names, loaded from the
     store (`ContextResolver::on_path`). An external agent's remote agent is given the transcript's
     messages through it as well, each framed as the profile says

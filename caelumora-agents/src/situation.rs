@@ -39,7 +39,7 @@ pub struct Situation<'a> {
     work: &'a Work,
     /// The thread whose branch of the agent's transcript the work reads and extends (issue 602).
     branch_thread_id: ThreadId,
-    /// The tool sets the work began with (`AgentChannelState::tool_sets`).
+    /// The tool sets the work began with (`AgentChannelRecord::tool_sets`).
     tool_sets: &'a [ToolSet],
     /// The work as the kernel serves it (`ActorRuntime::work`, issue 644): what it reads and what
     /// it asks the kernel to decide.

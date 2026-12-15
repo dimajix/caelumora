@@ -221,13 +221,13 @@ fn give_notice(
     };
     let Some(was) = was.filter(|was| was.revoked.is_none()) else { return };
     let mut told = notice(&was, now.as_ref(), at);
-    match state.transcript.messages(thread).into_iter().find(|m| m.notice_of == Some(id)) {
+    match state.record.transcript.messages(thread).into_iter().find(|m| m.notice_of == Some(id)) {
         Some(pending) => {
             told.id = pending.id;
             state.modify(told);
         }
         None => {
-            state.transcript.push(thread, told);
+            state.record.transcript.push(thread, told);
         }
     }
 }
@@ -527,6 +527,7 @@ mod tests {
         };
         let told = |state: &AgentChannelState| {
             state
+                .record
                 .transcript
                 .messages(ThreadId::default())
                 .into_iter()
@@ -535,12 +536,12 @@ mod tests {
         };
         let store = Arc::new(MemoryStore::new());
         let mut state = AgentChannelState::default();
-        state.transcript.extend(ThreadId::default(), vec![first.clone(), second.clone()]);
-        state.transcript.start_anew(ThreadId::default());
+        state.record.transcript.extend(ThreadId::default(), vec![first.clone(), second.clone()]);
+        state.record.transcript.start_anew(ThreadId::default());
 
         tell_from(&store, &mut state, modified("first, corrected")).await;
         assert!(
-            state.transcript.messages(ThreadId::default()).is_empty(),
+            state.record.transcript.messages(ThreadId::default()).is_empty(),
             "no conversation that holds it: nothing to tell"
         );
 
@@ -568,7 +569,7 @@ mod tests {
             ],
             "each once, where it was first told, as it stands; nothing of what it never held"
         );
-        let notice = &state.transcript.messages(ThreadId::default())[0];
+        let notice = &state.record.transcript.messages(ThreadId::default())[0];
         assert_ne!(notice.id, first.id, "an id of its own");
         assert_eq!(
             (notice.sender_id, notice.role, notice.sender_name.as_str()),
@@ -576,7 +577,7 @@ mod tests {
             "in the name of the message's sender"
         );
 
-        state.transcript.start_anew(ThreadId::default());
+        state.record.transcript.start_anew(ThreadId::default());
         tell_from(&store, &mut state, modified("once more")).await;
         assert_eq!(
             told(&state),
@@ -589,12 +590,12 @@ mod tests {
 
         let mut revoked = AgentChannelState::default();
         revoked.remote.conversation = Some(ConversationId("c-1".to_string()));
-        revoked.transcript.push(ThreadId::default(), first.clone());
+        revoked.record.transcript.push(ThreadId::default(), first.clone());
         revoked.record_change(TranscriptEntry::Revoked { message: first.id, at });
-        revoked.transcript.start_anew(ThreadId::default());
+        revoked.record.transcript.start_anew(ThreadId::default());
         tell_from(&Arc::new(MemoryStore::new()), &mut revoked, modified("again")).await;
         assert!(
-            revoked.transcript.messages(ThreadId::default()).is_empty(),
+            revoked.record.transcript.messages(ThreadId::default()).is_empty(),
             "taken back where it was given"
         );
     }

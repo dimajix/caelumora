@@ -269,6 +269,20 @@ pub struct ContextRef {
     pub frame: FrameRef,
 }
 
+impl ContextRef {
+    /// The texts of the prompt parts its frame names, by digest (issue 383): what is kept of them
+    /// for it.
+    pub fn prompt_texts(&self) -> impl Iterator<Item = Digest> + '_ {
+        self.frame.prompts.iter().map(|prompt| prompt.text)
+    }
+
+    /// The offer of tool sets its frame names, by digest (issue 194); `None` where it was offered
+    /// none.
+    pub fn tool_offer(&self) -> Option<Digest> {
+        self.frame.tools
+    }
+}
+
 /// What an agent's model was given around its transcript (issue 426): the
 /// prompt parts of the turn, each where it was placed (issue 47), the tools
 /// it was offered (issue 137), the knowledge from other places read before

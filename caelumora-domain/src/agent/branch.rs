@@ -48,14 +48,14 @@ impl<'a> Branch<'a> {
         &self,
     ) -> impl DoubleEndedIterator<Item = &'a Node<TranscriptEntry>> + ExactSizeIterator + Clone
     {
-        self.agent_channel_state.transcript.entries(self.thread)
+        self.agent_channel_state.record.transcript.entries(self.thread)
     }
 
     /// The entries a compaction carries over rather than replacing them: the parts of prompt
     /// components given into it, the brief under way (`Transcript::carried_over`, issues 537,
     /// 622).
     pub fn carried_over(&self) -> HashSet<Digest> {
-        self.agent_channel_state.transcript.carried_over(self.thread)
+        self.agent_channel_state.record.transcript.carried_over(self.thread)
     }
 
     /// The size of its model's context, as the last call on it measured it
@@ -92,7 +92,7 @@ impl<'a> Branch<'a> {
 
     /// What resolves what the work's model is given of the branch.
     fn resolver(&self) -> ContextResolver<'a> {
-        ContextResolver::of(self.agent_channel_state, self.thread, self.catalogue)
+        ContextResolver::of(&self.agent_channel_state.record, self.thread, self.catalogue)
     }
 }
 

@@ -118,7 +118,7 @@ mod tests {
         };
         let runtime = detached_actor_runtime(AgentId::new());
         let work_runtime = runtime.work(&work);
-        let tool_sets = state.tool_sets(&work);
+        let tool_sets = state.record.tool_sets(&work);
         let prompt = provider
             .get_prompt(&Situation::new(
                 &work,

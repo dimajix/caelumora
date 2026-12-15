@@ -359,7 +359,7 @@ mod tests {
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        kept.transcript.push(ThreadId::default(), heard);
+        kept.record.transcript.push(ThreadId::default(), heard);
         kernel.state_store().put((helper.id, channel.id), &mut kept).await.unwrap();
         assert!(stores
             .personalities

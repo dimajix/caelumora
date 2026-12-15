@@ -604,8 +604,12 @@ mod tests {
         state.begin_turn(thread, work);
         let sets = vec![ToolSet::new("calc", "calculates", Vec::new())];
         state.offer_tools(thread, sets.clone());
-        let system =
-            state.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
+        let system = state.record.keep_prompt(
+            MessageRole::System,
+            "system".to_string(),
+            PromptAt::Start,
+            None,
+        );
         let turn = state.thread_mut(thread).turn.as_mut().expect("a turn");
         turn.work.context.frame.prompts.push(system.clone());
         let loads: Vec<(&str, Vec<Digest>)> = state
@@ -638,18 +642,21 @@ mod tests {
     #[test]
     fn kept_values_are_loaded_as_they_were_written() {
         let mut state = AgentChannelState::default();
-        state.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
-        let written = KeptPart::added(&state.prompts).unwrap();
+        state.record.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
+        let written = KeptPart::added(&state.record.prompts).unwrap();
         assert_eq!(written.len(), 1);
-        KeptPart::mark_stored(&mut state.prompts);
-        assert!(KeptPart::added(&state.prompts).unwrap().is_empty(), "marked stored");
+        KeptPart::mark_stored(&mut state.record.prompts);
+        assert!(KeptPart::added(&state.record.prompts).unwrap().is_empty(), "marked stored");
 
         let mut loaded = AgentChannelState::default();
-        KeptPart::load(&mut loaded.prompts, written.iter().cloned().collect()).unwrap();
+        KeptPart::load(&mut loaded.record.prompts, written.iter().cloned().collect()).unwrap();
         let (digest, _) = &written[0];
-        assert_eq!(loaded.prompts.get(digest).map(String::as_str), Some("system"));
-        assert!(loaded.prompts.changes().is_empty(), "nothing to store");
+        assert_eq!(loaded.record.prompts.get(digest).map(String::as_str), Some("system"));
+        assert!(loaded.record.prompts.changes().is_empty(), "nothing to store");
         let not_tools = written.into_iter().collect();
-        assert!(KeptPart::load(&mut loaded.offered_tools, not_tools).is_err(), "not of its kind");
+        assert!(
+            KeptPart::load(&mut loaded.record.offered_tools, not_tools).is_err(),
+            "not of its kind"
+        );
     }
 }

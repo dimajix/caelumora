@@ -89,7 +89,7 @@ pub(crate) mod testing {
         state: &AgentChannelState,
         thread: ThreadId,
     ) -> Vec<(TurnId, GivenUpReason, Vec<Message>)> {
-        let path: Vec<_> = as_they_stand(state.transcript.entries(thread)).collect();
+        let path: Vec<_> = as_they_stand(state.record.transcript.entries(thread)).collect();
         path.iter()
             .enumerate()
             .filter_map(|(at, (node, _))| {

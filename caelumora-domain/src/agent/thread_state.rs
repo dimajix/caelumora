@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 /// What an agent keeps of one thread of its channel (issue 602): its turn there, at the step it
 /// stands at, what its model calls there used, and the membership of its participant it belongs to
 /// (issue 659). Its branch of the conversation is the head of
-/// the thread in its transcript, which holds every thread's (`AgentChannelState::transcript`).
+/// the thread in its transcript, which holds every thread's (`AgentChannelRecord::transcript`).
 /// Where the agent stands outside a turn is its own as a whole (`AgentChannelState::asleep`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AgentThreadState {

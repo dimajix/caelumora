@@ -129,7 +129,7 @@ impl AgentContextView {
     /// what its model is given next (issue 50); of an external agent, what
     /// the remote agent is given with the next call (issue 205).
     pub fn transcript(&self) -> &Transcript {
-        &self.state.transcript
+        &self.state.record.transcript
     }
 
     /// What the agent's model saw when it produced the message `message`:
@@ -410,13 +410,15 @@ mod tests {
         let mut state = AgentChannelState::default();
         let mut history = History::default();
         let question = text("question");
-        state.transcript.push(ThreadId::default(), question.clone());
+        state.record.transcript.push(ThreadId::default(), question.clone());
         history.push(&context, question.clone());
         let answer = produced("answer");
-        let before = state.transcript.push(ThreadId::default(), answer.clone());
+        let before = state.record.transcript.push(ThreadId::default(), answer.clone());
         history.push(
             &context,
-            answer.clone().produced_from_context(before, state.keep_frame(&FrameRef::default())),
+            answer
+                .clone()
+                .produced_from_context(before, state.record.keep_frame(&FrameRef::default())),
         );
         let view = AgentContextView::of_state(actor, channel, state.clone(), history.clone()).await;
 
@@ -481,19 +483,18 @@ mod tests {
 
         // A prompt part is told with how it was classified (issue 170).
         let confidential = Classification::general(Confidentiality::Confidential);
-        let system = PromptRef {
-            text: prompt("system"),
-            role: MessageRole::System,
-            at: PromptAt::Start,
-            classification: Some(confidential.clone()),
-        };
-        state.prompts.keep(system.text, || "system".to_string());
+        let system = state.record.keep_prompt(
+            MessageRole::System,
+            "system".to_string(),
+            PromptAt::Start,
+            Some(confidential.clone()),
+        );
         let told = produced("told");
         history.push(
             &context,
             told.clone().produced_from_context(
                 before,
-                state.keep_frame(&FrameRef { prompts: vec![system], ..FrameRef::default() }),
+                state.record.keep_frame(&FrameRef { prompts: vec![system], ..FrameRef::default() }),
             ),
         );
         let seen = AgentContextView::of_state(actor, channel, state.clone(), history.clone())
@@ -518,7 +519,7 @@ mod tests {
             &context,
             lost.clone().produced_from_context(
                 before,
-                state.keep_frame(&FrameRef { prompts: vec![gone], ..FrameRef::default() }),
+                state.record.keep_frame(&FrameRef { prompts: vec![gone], ..FrameRef::default() }),
             ),
         );
         // Nor one whose frame was never kept (issue 426).
@@ -559,28 +560,30 @@ mod tests {
         let mut state = AgentChannelState::default();
         let mut history = ChannelState::new(channel);
         let question = text("question");
-        state.transcript.push(ThreadId::default(), question.clone());
+        state.record.transcript.push(ThreadId::default(), question.clone());
         history.push(&context, question.clone());
         let answer = Message {
             turn_id: Some(TurnId::new()),
             sender_id: ActorId::Agent(agent),
             ..text("answer")
         };
-        let before = state.transcript.push(ThreadId::default(), answer.clone());
+        let before = state.record.transcript.push(ThreadId::default(), answer.clone());
         history.push(
             &context,
-            answer.clone().produced_from_context(before, state.keep_frame(&FrameRef::default())),
+            answer
+                .clone()
+                .produced_from_context(before, state.record.keep_frame(&FrameRef::default())),
         );
         // A branch begun anew, which the state holds alone.
-        state.transcript.start_anew(ThreadId::default());
-        state.transcript.push(ThreadId::default(), text("later"));
+        state.record.transcript.start_anew(ThreadId::default());
+        state.record.transcript.push(ThreadId::default(), text("later"));
         let store = Arc::new(MemoryStore::new());
         let states: &dyn StateStore = &*store;
         states.put((agent, channel), &mut state).await.expect("put");
         states.put(channel, &mut history).await.expect("put");
         let held = states.get::<AgentChannelState>((agent, channel)).await.expect("get");
         let held = held.expect("stored");
-        assert!(held.transcript.prefix(&before.expect("a digest")).is_none(), "not held");
+        assert!(held.record.transcript.prefix(&before.expect("a digest")).is_none(), "not held");
 
         let view = AgentContextView::of(
             agent,
@@ -635,14 +638,14 @@ mod tests {
         let mut state = AgentChannelState::default();
         // One call: the question was given, the transcript started anew,
         // and the answer came of it.
-        state.transcript.extend(ThreadId::default(), vec![question.clone()]);
+        state.record.transcript.extend(ThreadId::default(), vec![question.clone()]);
         let given = ContextRef {
-            transcript: state.transcript.start_anew(ThreadId::default()),
+            transcript: state.record.transcript.start_anew(ThreadId::default()),
             ..Default::default()
         };
-        let frame = state.keep_frame(&given.frame);
+        let frame = state.record.keep_frame(&given.frame);
         let later = said("later");
-        state.transcript.extend(ThreadId::default(), vec![later.clone()]);
+        state.record.transcript.extend(ThreadId::default(), vec![later.clone()]);
         kernel.state_store().put((remote.id, channel.id), &mut state).await.unwrap();
         // Its channel's history, as it records what was said (issue 417).
         let mut channel_state =

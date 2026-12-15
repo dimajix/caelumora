@@ -169,7 +169,7 @@ async fn an_external_agent_that_starts_takes_in_what_it_missed_without_its_own()
         .await;
     let state = channel.run_until(agent, |state| state.last_message == Some(three.id)).await;
     let kept: Vec<_> =
-        state.transcript.messages(line).into_iter().map(|m| m.content.unwrap()).collect();
+        state.record.transcript.messages(line).into_iter().map(|m| m.content.unwrap()).collect();
     assert_eq!(kept, ["one", "two", "three"], "what it missed, without its own");
 }
 
@@ -412,7 +412,10 @@ async fn an_external_agent_is_given_what_was_said_since_it_was_last_asked_and_an
         vec!["hello", "How are you?"],
         "what the remote agent was given, on whichever branch"
     );
-    assert!(state.transcript.messages(line).is_empty(), "all of it sent: nothing to give next");
+    assert!(
+        state.record.transcript.messages(line).is_empty(),
+        "all of it sent: nothing to give next"
+    );
     // The context of each answer is what was given in its call (issue 205).
     assert_eq!(
         given_for(&channel, agent, &first[0]).await,
@@ -1143,7 +1146,7 @@ async fn after_a_restart_an_external_agent_sends_what_it_heard_but_had_not_sent(
         let line = ThreadId::line(channel);
         let mut stored = AgentChannelState::default();
         stored.perceive(line, vec![said("sent before")]);
-        stored.transcript.start_anew(line);
+        stored.record.transcript.start_anew(line);
         stored.perceive(line, vec![said("heard, then the crash")]);
         stored.heard = after_founding();
         Some(stored)
@@ -2048,7 +2051,7 @@ async fn a_task_is_stored_as_soon_as_it_is_begun() {
         vec![(task("t-1"), OpenTaskState::Working)]
     );
     assert!(
-        state.transcript.messages(line).is_empty(),
+        state.record.transcript.messages(line).is_empty(),
         "what it was given for it is sent: a restart gives nothing twice"
     );
     let work = state.remote.work_of(&task("t-1")).expect("with the work it is");

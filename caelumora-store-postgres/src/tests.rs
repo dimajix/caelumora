@@ -324,8 +324,8 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     let sets = vec![ToolSet::new("search", "searches", Vec::new())];
     state.offer_tools(ThreadId::default(), sets.clone());
     let system =
-        state.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
-    state.transcript.push(ThreadId::default(), said("look it up"));
+        state.record.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
+    state.record.transcript.push(ThreadId::default(), said("look it up"));
     let call =
         ToolCall { id: Some("1".to_string()), arguments: json!({}), ..make_tool_call("search") };
     let turn = state.thread_mut(ThreadId::default()).turn.as_mut().expect("a turn");
@@ -361,17 +361,17 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     assert_eq!(
         (
             loaded.turn(ThreadId::default()).map(TurnState::standing),
-            loaded.transcript.digest(ThreadId::default())
+            loaded.record.transcript.digest(ThreadId::default())
         ),
-        (Some(ActorState::WaitingForUser), state.transcript.digest(ThreadId::default())),
+        (Some(ActorState::WaitingForUser), state.record.transcript.digest(ThreadId::default())),
         "with its transcript"
     );
     assert_eq!(
-        loaded.prompts.get(&system.text).map(String::as_str),
+        loaded.record.prompts().get(&system.text).map(String::as_str),
         Some("system"),
         "what its turn names of what was given"
     );
-    assert_eq!(loaded.offered_tools.get(&digest::tool_sets(&sets)), Some(&sets));
+    assert_eq!(loaded.record.offered_tools().get(&digest::tool_sets(&sets)), Some(&sets));
     let stored = states.get::<ChannelState>(channel).await.unwrap().unwrap();
     let digest = stored.history().digest();
     assert_eq!(digest, channel_state.history().digest(), "the channel's history");

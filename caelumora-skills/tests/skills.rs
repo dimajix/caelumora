@@ -209,8 +209,8 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
         matches!(read.as_slice(), [KnowledgeRef { source, .. }] if as_read(source)),
         "{read:?}"
     );
-    let given =
-        state.transcript.last(ThreadId::line(session.channels()[0].id())).map(|node| &node.entry);
+    let line = ThreadId::line(session.channels()[0].id());
+    let given = state.record.transcript.last(line).map(|node| &node.entry);
     assert!(
         matches!(
             given,
@@ -488,6 +488,7 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
     assert_eq!(changed.value["status"], "loaded", "changed, it is given");
     drop(turn);
     let given = state
+        .record
         .transcript
         .entries(ThreadId::line(session.channels()[0].id()))
         .filter(|node| node.entry.knowledge().is_some())
@@ -595,6 +596,7 @@ async fn a_compaction_gives_again_the_skills_given_in_the_part_it_replaces_that_
         .unwrap()
         .unwrap();
     let texts: Vec<_> = state
+        .record
         .transcript
         .messages(ThreadId::line(main.id()))
         .into_iter()
@@ -863,8 +865,13 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
         .await
         .unwrap()
         .unwrap();
-    let given =
-        state.transcript.messages(ThreadId::line(main.id())).into_iter().last().expect("given");
+    let given = state
+        .record
+        .transcript
+        .messages(ThreadId::line(main.id()))
+        .into_iter()
+        .last()
+        .expect("given");
     assert!(
         given
             .content

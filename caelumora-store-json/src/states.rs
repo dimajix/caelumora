@@ -648,7 +648,7 @@ mod tests {
         // Read from the files, by a store opened anew, as after a restart.
         let loaded = read(&states(dir.path()), agent, channel).await;
         assert!(same(&loaded, &state), "{loaded:?}");
-        assert_eq!(loaded.transcript.messages(ThreadId::default()).len(), 4);
+        assert_eq!(loaded.record.transcript.messages(ThreadId::default()).len(), 4);
         assert_eq!(
             (loaded.last_message, loaded.heard.next()),
             (Some(id(4)), Position::new(5)),
@@ -927,7 +927,7 @@ mod tests {
         store.put((agent, channel), &mut anew).await.unwrap();
         let read = read(&states, agent, channel).await;
         let held: Vec<_> =
-            read.transcript.messages(ThreadId::default()).iter().map(|m| m.id).collect();
+            read.record.transcript.messages(ThreadId::default()).iter().map(|m| m.id).collect();
         assert_eq!(held, [id(7)], "nothing of what was left");
 
         // A chain folded as it is written: what is folded of it is not read before.

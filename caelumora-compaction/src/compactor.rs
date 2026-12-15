@@ -335,6 +335,7 @@ mod tests {
     /// The texts of the branch of `thread` in the transcript, as they stand.
     fn texts(state: &AgentChannelState, thread: ThreadId) -> Vec<String> {
         state
+            .record
             .transcript
             .messages(thread)
             .into_iter()
@@ -485,7 +486,8 @@ mod tests {
             "each by its place; the one gone lost"
         );
         let given: Vec<_> =
-            state.transcript.messages(ThreadId::line(world.session.channels()[0].id()))[1..3]
+            state.record.transcript.messages(ThreadId::line(world.session.channels()[0].id()))
+                [1..3]
                 .iter()
                 .map(|m| m.sender_id)
                 .collect();
@@ -545,8 +547,11 @@ mod tests {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
         let skill = an_agent_with_a_skill_given(&world, &mut state).await;
-        let before =
-            state.transcript.digest(ThreadId::line(world.session.channels()[0].id())).unwrap();
+        let before = state
+            .record
+            .transcript
+            .digest(ThreadId::line(world.session.channels()[0].id()))
+            .unwrap();
         let strategy = Arc::new(Scripted::default());
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(skill)))]);
 
@@ -581,6 +586,7 @@ mod tests {
         );
         assert!(
             state
+                .record
                 .transcript
                 .entries(ThreadId::line(world.session.channels()[0].id()))
                 .nth(1)
@@ -589,9 +595,9 @@ mod tests {
                 .is_some_and(|(s, _)| s == skill),
             "the skill as given"
         );
-        assert!(state.transcript.prefix(&before).is_some(), "what it saw before stays");
+        assert!(state.record.transcript.prefix(&before).is_some(), "what it saw before stays");
         let replacement =
-            state.transcript.messages(ThreadId::line(world.session.channels()[0].id()));
+            state.record.transcript.messages(ThreadId::line(world.session.channels()[0].id()));
         let under_way =
             state.turn(ThreadId::line(world.session.channels()[0].id())).map(|t| t.work.turn_id);
         assert_eq!(
@@ -803,7 +809,8 @@ mod tests {
             ..make_message(MessageId::new())
         };
         state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
-        let before = state.transcript.digest(ThreadId::line(world.session.channels()[0].id()));
+        let before =
+            state.record.transcript.digest(ThreadId::line(world.session.channels()[0].id()));
         let strategy = Arc::new(Scripted::default());
         let compactor = Compactor::new(Arc::<Scripted>::clone(&strategy), Vec::new(), 0.25, 0.25);
 
@@ -815,7 +822,7 @@ mod tests {
         assert_eq!(compaction, None);
         assert_eq!(strategy.times_asked(), 0, "its strategy was not asked");
         assert_eq!(
-            state.transcript.digest(ThreadId::line(world.session.channels()[0].id())),
+            state.record.transcript.digest(ThreadId::line(world.session.channels()[0].id())),
             before
         );
     }
@@ -825,7 +832,8 @@ mod tests {
         let world = session_with_workspace().await;
         let mut state = AgentChannelState::default();
         let skill = an_agent_with_a_skill_given(&world, &mut state).await;
-        let before = state.transcript.digest(ThreadId::line(world.session.channels()[0].id()));
+        let before =
+            state.record.transcript.digest(ThreadId::line(world.session.channels()[0].id()));
         let strategy = Arc::new(Scripted::failing(|| CompactionError::NoSummary));
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(skill)))]);
 
@@ -835,7 +843,7 @@ mod tests {
 
         assert!(matches!(failed, Err(CompactionError::NoSummary)), "{failed:?}");
         assert_eq!(
-            state.transcript.digest(ThreadId::line(world.session.channels()[0].id())),
+            state.record.transcript.digest(ThreadId::line(world.session.channels()[0].id())),
             before,
             "nothing was changed"
         );
@@ -865,7 +873,7 @@ mod tests {
             "the turn's input and first call replaced, its newest call kept with its result"
         );
         let replacement =
-            &state.transcript.messages(ThreadId::line(world.session.channels()[0].id()))[0];
+            &state.record.transcript.messages(ThreadId::line(world.session.channels()[0].id()))[0];
         assert_eq!(
             replacement.turn_id,
             Some(under_way),
@@ -976,7 +984,7 @@ mod tests {
             "after the replacement"
         );
         assert_eq!(
-            state.transcript.messages(ThreadId::line(world.session.channels()[0].id()))[1]
+            state.record.transcript.messages(ThreadId::line(world.session.channels()[0].id()))[1]
                 .sender_id,
             ActorId::Agent(world.agent),
             "as the agent's, which loaded it"

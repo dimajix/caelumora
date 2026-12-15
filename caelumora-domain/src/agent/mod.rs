@@ -5,10 +5,11 @@
 //!   and how it hears during a turn, read through the agent so that a change
 //!   of the personality reaches it (issue 176).
 //! - An `AgentChannelState` (`channel_state`) is the agent in one channel:
-//!   its transcript, its notes, its part of each thread - the turn under way
-//!   there (`AgentThreadState`, issue 602) -, and the numbers its transcript
-//!   gives attachments (`AttachmentIndex`, issue 282). What it remembers
-//!   across its channels is the memory plugin's (issue 518).
+//!   its record (`AgentChannelRecord`, `record`, issue 653) - its transcript,
+//!   what its contexts name by digest, the numbers its transcript gives
+//!   attachments (`AttachmentIndex`, issue 282) -, and its part of each
+//!   thread, the turn under way there (`AgentThreadState`, issue 602). What it
+//!   remembers across its channels is the memory plugin's (issue 518).
 //! - A `Batch` (`batch`) is what it was asked there and is yet to answer,
 //!   held where a person's request ended what it took in (issues 269, 645).
 //! - A `Branch` (`branch`) is a branch of its transcript as a piece of its work
@@ -24,6 +25,7 @@ mod branch;
 mod channel_state;
 mod known;
 mod personality;
+mod record;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 mod thread_state;
@@ -34,6 +36,7 @@ pub use branch::{Branch, BranchReplacement};
 pub use channel_state::{AgentChannelState, AgentChannelStateChange, RetryRefused};
 pub use known::Known;
 pub use personality::{HearsDuringTurn, HearsFrom, OthersWords, Personality, PersonalityKind};
+pub use record::AgentChannelRecord;
 pub use thread_state::AgentThreadState;
 
 use crate::actor::ActorId;

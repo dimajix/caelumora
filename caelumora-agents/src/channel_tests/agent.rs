@@ -13,7 +13,8 @@ use anyhow::Result;
 use caelumora_api::model::{LanguageModelClient, ModelError, ModelProfileProvider, ModelResult};
 use caelumora_domain::agent::testing::{asked_in, requested_operation};
 use caelumora_domain::agent::{
-    AgentChannelState, AgentId, BatchTaken, HearsDuringTurn, HearsFrom, RetryRefused, Taking,
+    AgentChannelRecord, AgentChannelState, AgentId, BatchTaken, HearsDuringTurn, HearsFrom,
+    RetryRefused, Taking,
 };
 use caelumora_domain::approval::{Approval, ApprovalStatus, ApprovalStrategy};
 use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
@@ -116,7 +117,12 @@ async fn an_agent_takes_a_change_in_after_its_turn_and_is_given_what_stands_from
     until(
         "the agent's transcript holds the modification",
         Box::new(move |state| {
-            state.transcript.messages(line).iter().any(|m| m.id == hello && m.modified.is_some())
+            state
+                .record
+                .transcript
+                .messages(line)
+                .iter()
+                .any(|m| m.id == hello && m.modified.is_some())
         }),
     )
     .await;
@@ -131,7 +137,9 @@ async fn an_agent_takes_a_change_in_after_its_turn_and_is_given_what_stands_from
     alice.revoke_message(question).await.expect("hers to take back");
     until(
         "the agent takes it back",
-        Box::new(move |state| !state.transcript.messages(line).iter().any(|m| m.id == question)),
+        Box::new(move |state| {
+            !state.record.transcript.messages(line).iter().any(|m| m.id == question)
+        }),
     )
     .await;
     assert!(
@@ -153,6 +161,7 @@ async fn an_agent_takes_a_change_in_after_its_turn_and_is_given_what_stands_from
         "the agent takes the release in",
         Box::new(move |state| {
             state
+                .record
                 .transcript
                 .messages(line)
                 .iter()
@@ -293,6 +302,7 @@ async fn stored_once_answered(
 /// order.
 fn contents_of(state: &AgentChannelState, thread: ThreadId, role: MessageRole) -> Vec<String> {
     state
+        .record
         .transcript
         .messages(thread)
         .into_iter()
@@ -684,6 +694,7 @@ async fn what_an_agent_was_delivered_and_did_not_store_before_a_restart_is_deliv
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert!(
         stored
+            .record
             .transcript
             .messages(line)
             .iter()
@@ -705,6 +716,7 @@ async fn what_an_agent_was_delivered_and_did_not_store_before_a_restart_is_deliv
     );
     let state = channel.stored_agent_channel_state(agent).await.unwrap();
     let heard: Vec<String> = state
+        .record
         .transcript
         .messages(line)
         .into_iter()
@@ -1411,6 +1423,7 @@ async fn an_agent_takes_note_of_who_left_without_responding() {
         loop {
             let state = channel.stored_agent_channel_state(agent).await.unwrap();
             if state
+                .record
                 .transcript
                 .entries(line)
                 .any(|node| matches!(node.entry, TranscriptEntry::ParticipantLeft { .. }))
@@ -1422,7 +1435,7 @@ async fn an_agent_takes_note_of_who_left_without_responding() {
     })
     .await
     .expect("the agent takes note of it");
-    assert!(state.transcript.entries(line).any(|node| matches!(
+    assert!(state.record.transcript.entries(line).any(|node| matches!(
         node.entry,
         TranscriptEntry::ParticipantLeft { participant, by, .. }
             if participant == context.initiator_id && by == context.initiator_id
@@ -1635,6 +1648,7 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
     while said(answered(&mut events, agent).await) != ["Found it."] {}
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     let given: Vec<_> = stored
+        .record
         .transcript
         .entries(line)
         .filter_map(|node| match &node.entry {
@@ -1715,7 +1729,7 @@ async fn the_calls_of_a_message_dropped_on_its_way_out_are_not_run() {
     let line = ThreadId::line(channel.id());
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     assert!(stored.turns().next().is_none(), "the turn ended");
-    let said = stored.transcript.messages(line);
+    let said = stored.record.transcript.messages(line);
     assert!(
         said.iter().all(|m| m.tool_calls.is_empty() && m.role != MessageRole::Tool),
         "neither the calls nor their results: {said:?}"
@@ -1785,7 +1799,7 @@ async fn a_step_whose_message_is_dropped_ends_and_the_plan_goes_on() {
         "the first step ended with nothing said, the second went on"
     );
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-    let said = stored.transcript.messages(line);
+    let said = stored.record.transcript.messages(line);
     let dropped = |m: &Message| {
         m.tool_calls.iter().any(|c| c.function_name == "dropped")
             || m.tool_results.iter().any(|r| r.tool_name == "dropped")
@@ -1826,7 +1840,7 @@ async fn a_call_an_emit_processor_changes_runs_as_it_changed_it() {
     answered(&mut events, agent).await;
     let line = ThreadId::line(channel.id());
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-    let said = stored.transcript.messages(line);
+    let said = stored.record.transcript.messages(line);
     let called: Vec<_> = said
         .iter()
         .flat_map(|m| m.tool_calls.iter().map(|c| (c.function_name.clone(), c.visibility)))
@@ -1875,7 +1889,7 @@ async fn a_call_reads_the_message_that_carries_it_as_its_calling_message() {
 
     answered(&mut events, agent).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-    let said = stored.transcript.messages(ThreadId::line(channel.id()));
+    let said = stored.record.transcript.messages(ThreadId::line(channel.id()));
     let carrying: Vec<_> = said.iter().filter(|m| !m.tool_calls.is_empty()).map(|m| m.id).collect();
     assert_eq!(carrying, [calling.id], "said with the id the model gave it");
     let results: Vec<Value> = said
@@ -1919,7 +1933,7 @@ async fn calls_that_do_not_conflict_run_at_once_and_one_that_does_after_them() {
 
     answered(&mut events, agent).await;
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-    let said = stored.transcript.messages(ThreadId::line(channel.id()));
+    let said = stored.record.transcript.messages(ThreadId::line(channel.id()));
     let results: Vec<(String, Value)> = said
         .iter()
         .flat_map(|m| m.tool_results.iter())
@@ -2396,6 +2410,7 @@ async fn every_message_of_a_turn_carries_the_turn_its_start_announced() {
 
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
     let (own, heard): (Vec<_>, Vec<_>) = stored
+        .record
         .transcript
         .messages(line)
         .into_iter()
@@ -2439,28 +2454,28 @@ async fn a_turn_is_stored_with_the_step_that_comes_next() {
     // What a crash now would leave: `Planning`, with the tool's result
     // in the turn - so that a resume asks the model about the result
     // instead of asking again for the call or running the tool twice.
-    let stored = time::timeout(Duration::from_secs(5), async {
-        loop {
-            let state = channel.stored_agent_channel_state(agent).await.unwrap();
-            let has_result = state.turn(ThreadId::line(channel.id())).is_some_and(|t| {
-                state
-                    .transcript
-                    .messages(line)
-                    .iter()
-                    .any(|m| m.turn_id == Some(t.work.turn_id) && !m.tool_results.is_empty())
-            });
-            if has_result
-                && state
-                    .turn(ThreadId::line(channel.id()))
-                    .is_some_and(|turn| turn.standing() == ActorState::Planning)
-            {
-                break state;
+    let stored =
+        time::timeout(Duration::from_secs(5), async {
+            loop {
+                let state = channel.stored_agent_channel_state(agent).await.unwrap();
+                let has_result =
+                    state.turn(ThreadId::line(channel.id())).is_some_and(|t| {
+                        state.record.transcript.messages(line).iter().any(|m| {
+                            m.turn_id == Some(t.work.turn_id) && !m.tool_results.is_empty()
+                        })
+                    });
+                if has_result
+                    && state
+                        .turn(ThreadId::line(channel.id()))
+                        .is_some_and(|turn| turn.standing() == ActorState::Planning)
+                {
+                    break state;
+                }
+                time::sleep(Duration::from_millis(10)).await;
             }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("stored in Planning, with the tool's result");
+        })
+        .await
+        .expect("stored in Planning, with the tool's result");
     assert!(
         stored.turn(ThreadId::line(channel.id())).is_some_and(|t| t.tool_step().is_none()),
         "the calls of the step are done"
@@ -2621,7 +2636,7 @@ async fn a_turn_that_reaches_the_limit_of_model_calls_is_given_up_and_may_be_ans
     );
     let results = turns[0].2.iter().filter(|m| m.role == MessageRole::Tool).count();
     assert_eq!(results, MAX_MODEL_CALLS as usize, "a result for every call");
-    let told = given_next(&stored, ThreadId::line(channel.id()), agent)
+    let told = given_next(&stored.record, ThreadId::line(channel.id()), agent)
         .last()
         .and_then(|m| m.content.clone())
         .unwrap_or_default();
@@ -2732,7 +2747,7 @@ async fn a_turn_that_fails_after_a_tool_ran_keeps_what_it_said_and_the_agent_is_
     assert_eq!(roles, [MessageRole::Assistant, MessageRole::Tool], "the call and its result");
     assert!(seen.context_of(calculate.id).await.is_ok(), "the call's context is resolved");
     assert!(
-        stored.transcript.messages(line).iter().any(|m| m.id == calculate.id),
+        stored.record.transcript.messages(line).iter().any(|m| m.id == calculate.id),
         "in the transcript"
     );
     assert!(
@@ -2745,7 +2760,7 @@ async fn a_turn_that_fails_after_a_tool_ran_keeps_what_it_said_and_the_agent_is_
     );
 
     // Its model is given the call in full, and told why the turn ended.
-    let given = given_next(&stored, ThreadId::line(channel.id()), agent);
+    let given = given_next(&stored.record, ThreadId::line(channel.id()), agent);
     assert!(
         given.iter().any(|m| m
             .tool_calls
@@ -2789,6 +2804,7 @@ async fn an_agent_removed_during_a_turn_gives_it_up() {
             let line = ThreadId::line(channel.id());
             if state.turn(ThreadId::line(channel.id())).is_some_and(|t| {
                 state
+                    .record
                     .transcript
                     .messages(line)
                     .iter()
@@ -2822,9 +2838,9 @@ async fn an_agent_removed_during_a_turn_gives_it_up() {
     running.abort();
 }
 
-/// What the model of the agent whose state is `stored` is given next in `thread`:
+/// What the model of the agent whose record is `stored` is given next in `thread`:
 /// the branch of its transcript as it stands, resolved as a turn's context is.
-fn given_next(stored: &AgentChannelState, thread: ThreadId, agent: AgentId) -> Vec<Message> {
+fn given_next(stored: &AgentChannelRecord, thread: ThreadId, agent: AgentId) -> Vec<Message> {
     use crate::testing::catalogue;
     use caelumora_domain::context::{ContextItem, ContextRef, ContextResolver};
     let reference =
@@ -2884,6 +2900,7 @@ async fn lowering_the_channel_gives_up_a_running_turn() {
             let line = ThreadId::line(channel.id());
             if state.turn(ThreadId::line(channel.id())).is_some_and(|t| {
                 state
+                    .record
                     .transcript
                     .messages(line)
                     .iter()
@@ -2923,13 +2940,14 @@ async fn lowering_the_channel_gives_up_a_running_turn() {
     // tool ran and not what it saw (issues 141, 258).
     assert!(
         stored
+            .record
             .transcript
             .messages(ThreadId::line(channel.id()))
             .iter()
             .any(|m| m.id == calculate.id),
         "the record keeps it"
     );
-    let given = given_next(&stored, ThreadId::line(channel.id()), agent);
+    let given = given_next(&stored.record, ThreadId::line(channel.id()), agent);
     let call = given.iter().find(|m| m.id == calculate.id).expect("the call is given");
     assert_eq!(
         (call.tool_calls[0].function_name.as_str(), &call.tool_calls[0].arguments),
@@ -3043,7 +3061,7 @@ async fn a_cancel_ends_a_turn_waiting_for_approval_at_once() {
 
     // The call is answered as not executed (issue 148).
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-    let last = stored.transcript.messages(line).pop().expect("the turn was taken over");
+    let last = stored.record.transcript.messages(line).pop().expect("the turn was taken over");
     let answered: Vec<_> = last.tool_results.iter().map(|r| r.status).collect();
     assert_eq!(answered, [ToolResultStatus::NotExecuted]);
 }
@@ -3136,7 +3154,7 @@ async fn a_turn_set_aside_ends_with_its_thread_and_what_was_said_there_waits_for
     running.abort();
 
     let stored = channel.stored_agent_channel_state(agent).await.unwrap();
-    let messages = stored.transcript.messages(thread);
+    let messages = stored.record.transcript.messages(thread);
     let results = messages.iter().position(|m| !m.tool_results.is_empty());
     let meanwhile = messages.iter().position(|m| m.content.as_deref() == Some("meanwhile"));
     assert!(results.is_some() && meanwhile > results, "heard after the results: {messages:?}");
@@ -3648,7 +3666,7 @@ async fn a_turn_asked_for_again_while_a_tool_runs_tells_the_next_one_of_the_call
         given_up[0].2.iter().any(|m| m.tool_calls.iter().any(|c| c.function_name == "sleep")),
         "the call that ran stays"
     );
-    let told: Vec<_> = given_next(&state, ThreadId::line(channel.id()), agent)
+    let told: Vec<_> = given_next(&state.record, ThreadId::line(channel.id()), agent)
         .into_iter()
         .filter_map(|m| m.content)
         .filter(|c| c.contains("given up"))
@@ -3776,6 +3794,7 @@ async fn an_agent_removed_while_a_tool_runs_gives_up_its_turn_and_keeps_the_call
     .expect("the turn is given up before the grace runs out");
     assert_eq!(given_up_turns(&stored, ThreadId::line(channel.id()))[0].1, GivenUpReason::Left);
     let interrupted = stored
+        .record
         .transcript
         .messages(line)
         .iter()
@@ -4224,7 +4243,12 @@ async fn a_removed_agent_gives_its_turn_up_says_so_and_leaves_an_idle_state_behi
     .expect("the idle state is stored");
     assert!(stored.turns().next().is_none(), "the turn was abandoned, not stored");
     assert!(
-        stored.transcript.messages(line).iter().all(|m| m.sender_id != ActorId::Agent(agent)),
+        stored
+            .record
+            .transcript
+            .messages(line)
+            .iter()
+            .all(|m| m.sender_id != ActorId::Agent(agent)),
         "nothing of it was recorded"
     );
     let farewell = time::timeout(Duration::from_secs(5), async {
@@ -4288,7 +4312,7 @@ async fn an_agent_that_starts_hears_another_agents_answer_as_its_words_without_t
     channel.record_said(vec![answer.clone(), tool.clone()]).await;
     let state = channel.run_until(agent, |state| state.last_message == Some(answer.id)).await;
 
-    let heard = state.transcript.messages(line);
+    let heard = state.record.transcript.messages(line);
     assert_eq!(heard.len(), 1, "nothing of the tool message: {heard:?}");
     assert_eq!(
         (heard[0].id, heard[0].role, heard[0].content.as_deref()),
@@ -4340,7 +4364,7 @@ async fn an_agent_hears_a_person_s_call_with_its_result() {
     channel.record_said(vec![made.clone()]).await;
     let state = channel.run_until(agent, |state| state.last_message == Some(made.id)).await;
 
-    let heard = state.transcript.messages(line);
+    let heard = state.record.transcript.messages(line);
     assert_eq!(heard.len(), 1, "{heard:?}");
     assert_eq!(
         (heard[0].id, heard[0].tool_calls.len(), heard[0].tool_results.len()),
@@ -4392,6 +4416,7 @@ async fn an_agent_hears_another_agents_heard_call_with_its_result() {
     let state = channel.run_until(agent, |state| state.last_message == Some(answered.id)).await;
 
     let given: Vec<_> = state
+        .record
         .transcript
         .messages(line)
         .iter()
@@ -4431,7 +4456,7 @@ async fn an_agent_that_starts_takes_in_what_it_missed_as_what_it_hears() {
         "the channel's history holds all it missed, for it"
     );
     assert_eq!(
-        contents(state.transcript.messages(line)),
+        contents(state.record.transcript.messages(line)),
         ["hello"],
         "its transcript what passed its processors"
     );
@@ -4473,10 +4498,10 @@ async fn all_an_agent_was_offered_is_in_its_channels_history_and_what_passes_its
         "the channel's history holds all it was offered, for it"
     );
     assert!(
-        !contents(state.transcript.messages(line)).contains(&"the secret is 42".to_string()),
+        !contents(state.record.transcript.messages(line)).contains(&"the secret is 42".to_string()),
         "its transcript only what passed"
     );
-    assert!(contents(state.transcript.messages(line)).contains(&"hello".to_string()));
+    assert!(contents(state.record.transcript.messages(line)).contains(&"hello".to_string()));
     running.abort();
 }
 
@@ -4704,17 +4729,22 @@ async fn an_agent_taken_into_a_thread_forks_its_branch_at_the_message_the_thread
     let helper = ActorId::Agent(agent);
     channel.take_into_thread_by_procedure(&context, thread, helper).await.expect("taken in");
     let joined = move |state: &AgentChannelState| {
-        state.transcript.entries(thread).any(|node| joined_entry(&node.entry, helper))
+        state.record.transcript.entries(thread).any(|node| joined_entry(&node.entry, helper))
     };
     let state = stored_once(Box::new(joined)).await;
 
     let contents = |thread| -> Vec<String> {
-        state.transcript.messages(thread).into_iter().filter_map(|m| m.content).collect()
+        state.record.transcript.messages(thread).into_iter().filter_map(|m| m.content).collect()
     };
     assert_eq!(contents(thread), ["said before"], "what it heard up to the thread's message");
     assert_eq!(contents(line), ["said before", "said after"], "the line went on");
     let joins = |thread| {
-        state.transcript.entries(thread).filter(|node| joined_entry(&node.entry, helper)).count()
+        state
+            .record
+            .transcript
+            .entries(thread)
+            .filter(|node| joined_entry(&node.entry, helper))
+            .count()
     };
     assert_eq!(joins(thread), joins(line) + 1, "its join of the thread on that branch alone");
     running.abort();
@@ -4772,7 +4802,7 @@ async fn an_agent_mentioned_in_a_thread_is_drawn_in_and_answers_there() {
     let state = time::timeout(Duration::from_secs(5), async {
         loop {
             if let Ok(state) = channel.stored_agent_channel_state(agent).await {
-                if state.transcript.messages(thread).len() == 3 {
+                if state.record.transcript.messages(thread).len() == 3 {
                     break state;
                 }
             }
@@ -4782,7 +4812,7 @@ async fn an_agent_mentioned_in_a_thread_is_drawn_in_and_answers_there() {
     .await
     .expect("its branch of the thread holds its answer");
     let contents: Vec<String> =
-        state.transcript.messages(thread).into_iter().filter_map(|m| m.content).collect();
+        state.record.transcript.messages(thread).into_iter().filter_map(|m| m.content).collect();
     assert_eq!(contents, ["said before", question, "It is the plan."], "forked, asked, answered");
     running.abort();
 }

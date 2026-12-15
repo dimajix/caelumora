@@ -148,7 +148,7 @@ impl Exchange {
         }
         work.see(&brings);
         state.classifications_given(self.thread).iter().for_each(|c| work.see(c));
-        let given = ContextResolver::of(state, self.thread, body.runtime.prompts())
+        let given = ContextResolver::of(&state.record, self.thread, body.runtime.prompts())
             .given_messages(&work.context.frame.profile, body.id(), work.context.frame.time_zone)?;
         // A task that asked back before the channel was lowered is not taken up: it is cancelled,
         // and the request begins a new one.
@@ -220,7 +220,7 @@ impl Exchange {
                 Placement::Given { .. } => (PromptAt::Start, MessageRole::System),
             };
             let reference =
-                state.keep_prompt(role, part.text.clone(), at, part.classification.clone());
+                state.record.keep_prompt(role, part.text.clone(), at, part.classification.clone());
             self.work.context.frame.prompts.push(reference);
             parts.push(part.text.clone());
         }
@@ -240,7 +240,7 @@ impl Exchange {
         for (key, part) in prompts {
             state.remote.give(key, digest::prompt(&part.text));
         }
-        self.work.context.transcript = state.transcript.start_anew(self.thread);
+        self.work.context.transcript = state.record.transcript.start_anew(self.thread);
         let Some(asked) = &self.task else { return false };
         state.remote.begin(asked, &self.work);
         true
@@ -411,8 +411,10 @@ pub(super) fn record(
 ) -> Option<Message> {
     let message = message(body, Some(answer.finish()?), classification, work.map(|w| w.turn_id));
     let message = match work {
-        Some(work) => message
-            .produced_from_context(work.context.transcript, state.keep_frame(&work.context.frame)),
+        Some(work) => message.produced_from_context(
+            work.context.transcript,
+            state.record.keep_frame(&work.context.frame),
+        ),
         None => message,
     };
     trace!("External agent {} answers {:?}", body.id(), message.content);

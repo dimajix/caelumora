@@ -206,7 +206,7 @@ mod tests {
         let mut state = AgentChannelState::default();
         let message =
             Message { content: Some(content.to_string()), ..make_message(MessageId::new()) };
-        state.transcript.push(ThreadId::default(), message);
+        state.record.transcript.push(ThreadId::default(), message);
         state
     }
 
@@ -218,12 +218,12 @@ mod tests {
 
         assert!(state.turn(ThreadId::default()).is_none(), "the turn is over");
         assert_eq!(
-            state.transcript.messages(ThreadId::default()).len(),
+            state.record.transcript.messages(ThreadId::default()).len(),
             3,
             "what it said is not unsaid (issue 258)"
         );
         assert_eq!(
-            state.transcript.changes().map_or(0, |changes| changes.entries.len()),
+            state.record.transcript.changes().map_or(0, |changes| changes.entries.len()),
             4,
             "followed by its end, and nothing branches"
         );
@@ -279,7 +279,7 @@ mod tests {
         let told = given.last().and_then(|m| m.content.clone()).unwrap_or_default();
         assert!(told.contains("withheld"), "{told}");
         assert_eq!(
-            state.transcript.messages(ThreadId::default())[1].tool_calls[0].arguments,
+            state.record.transcript.messages(ThreadId::default())[1].tool_calls[0].arguments,
             serde_json::json!({ "to": "bob" }),
             "the record keeps it all"
         );
@@ -338,7 +338,7 @@ mod tests {
         let committed = turn.commit(true, &mut told);
         told.send(&InMemoryEventSender::new(tx)).await.unwrap();
 
-        let messages = state.transcript.messages(ThreadId::default());
+        let messages = state.record.transcript.messages(ThreadId::default());
         let roles: Vec<MessageRole> = messages.iter().map(|m| m.role).collect();
         assert_eq!(
             roles,
@@ -408,7 +408,7 @@ mod tests {
             "one rule for every turn (issue 258)"
         );
         assert!(given_up_turns(&state, ThreadId::default())[0].2.is_empty());
-        assert_eq!(state.transcript.entries(ThreadId::default()).len(), 2);
+        assert_eq!(state.record.transcript.entries(ThreadId::default()).len(), 2);
     }
 
     #[tokio::test]
@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(committed.final_messages.len(), 1, "internal steps are not part of the answer");
         assert_eq!(committed.final_messages[0].id, final_answer.id);
         assert_eq!(
-            agent_channel_state.transcript.messages(ThreadId::default()).len(),
+            agent_channel_state.record.transcript.messages(ThreadId::default()).len(),
             2,
             "but of the transcript"
         );
@@ -446,7 +446,7 @@ mod tests {
         let second = message("second");
         turn.push_message(first.clone());
         turn.push_message(second.clone());
-        let kept_from = turn.agent_channel_state().transcript.digest(ThreadId::default());
+        let kept_from = turn.agent_channel_state().record.transcript.digest(ThreadId::default());
         turn.compact(BranchReplacement {
             messages: vec![(message("summary of first"), None)],
             further_calls: Vec::new(),

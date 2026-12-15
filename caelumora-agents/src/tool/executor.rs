@@ -1329,7 +1329,7 @@ mod tests {
     /// began with them.
     fn offered_state(work: Work, tool_sets: Vec<ToolSet>) -> AgentChannelState {
         let mut state = AgentChannelState::default();
-        let tools = state.keep_offer(tool_sets);
+        let tools = state.record.keep_offer(tool_sets);
         state.thread_mut(ThreadId::default()).turn = Some(TurnState {
             work: Work {
                 context: ContextRef {
@@ -1908,7 +1908,7 @@ mod tests {
         let state = agent_channel_state.turn(ThreadId::default()).unwrap();
         assert_eq!(state.staged.of::<Noted>().unwrap(), [Noted("noted".to_string())], "once");
         assert_eq!(state.attachments.len(), 1, "put aside once");
-        let given = agent_channel_state.transcript.messages(ThreadId::default());
+        let given = agent_channel_state.record.transcript.messages(ThreadId::default());
         let given: Vec<_> = given.iter().filter_map(|m| m.content.as_deref()).collect();
         assert_eq!(given, ["given"], "given once");
     }
@@ -1967,7 +1967,7 @@ mod tests {
             let turn = testing::turn(&session, helper, world.alice, &mut state);
             executor.tool_sets(&turn.situation(), &Invoker::Model).await
         };
-        let tools = state.keep_offer(tool_sets);
+        let tools = state.record.keep_offer(tool_sets);
         let line = ThreadId::line(session.channels()[0].id());
         state.thread_mut(line).turn.as_mut().unwrap().work.context.frame.tools = tools;
         let mut turn = TurnUnderWay::of(

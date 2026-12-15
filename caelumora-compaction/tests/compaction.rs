@@ -152,6 +152,7 @@ async fn an_agent_whose_context_fills_up_compacts_it_on_its_own_before_its_next_
     assert!(recorded, "the channel records it where it happened");
     let stored = main.stored_agent_channel_state(helper).await.unwrap();
     let now: Vec<_> = stored
+        .record
         .transcript
         .messages(ThreadId::line(main.id()))
         .into_iter()
@@ -186,6 +187,7 @@ async fn a_compaction_that_fails_ends_the_turn() {
     let stored = main.stored_agent_channel_state(helper).await.unwrap();
     assert!(
         stored
+            .record
             .transcript
             .messages(ThreadId::line(main.id()))
             .iter()
@@ -205,6 +207,7 @@ async fn an_agent_whose_personality_does_not_list_compaction_does_not_compact() 
     let stored = main.stored_agent_channel_state(helper).await.unwrap();
     assert!(
         stored
+            .record
             .transcript
             .messages(ThreadId::line(main.id()))
             .iter()

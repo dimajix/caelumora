@@ -132,7 +132,7 @@ mod tests {
 
     /// The message `turn` said last, as its model is given it.
     fn said_last(turn: &TurnUnderWay<'_>) -> Message {
-        let messages = turn.agent_channel_state().transcript.messages(ThreadId::default());
+        let messages = turn.agent_channel_state().record.transcript.messages(ThreadId::default());
         messages.last().cloned().expect("a message said")
     }
 

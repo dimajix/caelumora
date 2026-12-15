@@ -1839,7 +1839,7 @@ mod tests {
         kernel.state_store().put(channel.id, &mut state).await.unwrap();
         // What the agent saw.
         let mut agent_state = AgentChannelState::default();
-        agent_state.transcript.push(ThreadId::default(), first.clone());
+        agent_state.record.transcript.push(ThreadId::default(), first.clone());
         kernel.state_store().put((helper.id, channel.id), &mut agent_state).await.unwrap();
 
         let reach = |viewer: Viewer| {
@@ -2150,7 +2150,7 @@ mod tests {
         let calls = vec![make_tool_call("delete")];
         let mut state = waiting_for_approval(session.id, channel.id, helper.id, calls);
         state.thread_mut(ThreadId::line(channel.id)).used = TokenUsage::counted(None, &measures);
-        state.transcript.push(ThreadId::default(), answer);
+        state.record.transcript.push(ThreadId::default(), answer);
         kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
 
         let views = kernel.views(as_user(alice.id));

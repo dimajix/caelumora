@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn a_plan_adopted_begins_with_its_first_step_and_a_converged_one_moves_to_the_next() {
         let mut state = AgentChannelState::default();
-        state.transcript.push(
+        state.record.transcript.push(
             ThreadId::default(),
             Message { content: Some("do it".to_string()), ..make_message(MessageId::new()) },
         );
@@ -317,6 +317,7 @@ mod tests {
         assert!(turn.ending().is_none(), "the turn goes on");
         assert!(
             turn.agent_channel_state()
+                .record
                 .transcript
                 .messages(ThreadId::default())
                 .iter()
@@ -392,7 +393,7 @@ mod tests {
             ..make_message(MessageId::new())
         };
         let mut state = AgentChannelState::default();
-        state.transcript.push(
+        state.record.transcript.push(
             ThreadId::default(),
             Message { sender_id: ActorId::None, ..text(MessageRole::User, "do it") },
         );
@@ -464,7 +465,7 @@ mod tests {
             "each instruction where it was given"
         );
         assert_eq!(
-            state.transcript.messages(ThreadId::default()).len(),
+            state.record.transcript.messages(ThreadId::default()).len(),
             3,
             "the instructions are not in the transcript"
         );
@@ -493,7 +494,7 @@ mod tests {
     #[test]
     fn a_plan_whose_instructions_were_replaced_is_named_again_where_its_step_stood() {
         let mut state = AgentChannelState::default();
-        state.transcript.push(
+        state.record.transcript.push(
             ThreadId::default(),
             Message { content: Some("do it".to_string()), ..make_message(MessageId::new()) },
         );
@@ -505,6 +506,7 @@ mod tests {
         turn.push_message(message("working on the second"));
         let at_first = turn
             .agent_channel_state()
+            .record
             .transcript
             .entries(ThreadId::default())
             .next()
@@ -525,6 +527,7 @@ mod tests {
         // From its last message: the head is where the compaction's part ends.
         let kept_from = turn
             .agent_channel_state()
+            .record
             .transcript
             .entries(ThreadId::default())
             .rev()

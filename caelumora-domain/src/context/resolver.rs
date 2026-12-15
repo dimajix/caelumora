@@ -6,7 +6,7 @@
 use super::profile::another_participant;
 use super::{ContextItem, ContextRef, FrameRef, ModelProfile, PromptAt, SenderStyle};
 use crate::actor::ActorId;
-use crate::agent::AgentChannelState;
+use crate::agent::AgentChannelRecord;
 use crate::chain::Node;
 use crate::channel::ThreadId;
 use crate::confidentiality::Classification;
@@ -111,19 +111,18 @@ impl GivenPath<'_> {
 }
 
 impl<'a> ContextResolver<'a> {
-    /// The resolver over the data of `state` in `thread`, its transcript as
-    /// the state holds it: what the next call of its model and how full its
-    /// context is are resolved against - the head of the thread's branch.
-    /// Its notices are worded by `catalogue`.
+    /// The resolver over an agent's `record` in `thread` (issue 653), its transcript as the record
+    /// holds it: what the next call of its model and how full its context is are resolved against -
+    /// the head of the thread's branch. Its notices are worded by `catalogue`.
     pub fn of(
-        state: &'a AgentChannelState,
+        record: &'a AgentChannelRecord,
         thread: ThreadId,
         catalogue: &'a Arc<PromptCatalogue>,
     ) -> Self {
         Self {
-            transcript: TranscriptSource::Held(&state.transcript, thread),
-            prompts: &state.prompts,
-            offered_tools: &state.offered_tools,
+            transcript: TranscriptSource::Held(&record.transcript, thread),
+            prompts: &record.prompts,
+            offered_tools: &record.offered_tools,
             catalogue,
         }
     }
@@ -602,7 +601,7 @@ fn participant_notice(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{AgentId, BranchReplacement};
+    use crate::agent::{AgentChannelRecord, AgentChannelState, AgentId, BranchReplacement};
     use crate::content::testing::make_content_ref;
     use crate::content::ContentRef;
     use crate::context::testing::text;
@@ -642,21 +641,21 @@ mod tests {
             role: MessageRole::User,
             ..text("question")
         };
-        let mut state = AgentChannelState::default();
-        state.transcript.push(ThreadId::default(), alice.clone());
-        state.transcript.push(
+        let mut record = AgentChannelRecord::default();
+        record.transcript.push(ThreadId::default(), alice.clone());
+        record.transcript.push(
             ThreadId::default(),
             Message { sender_id: agent, role: MessageRole::Assistant, ..text("answer") },
         );
         let reference = |sender_format| ContextRef {
-            transcript: state.transcript.digest(ThreadId::default()),
+            transcript: record.transcript.digest(ThreadId::default()),
             frame: FrameRef {
                 profile: ModelProfile { sender_format, ..ModelProfile::default() },
                 ..FrameRef::default()
             },
         };
 
-        let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+        let resolver = ContextResolver::of(&record, ThreadId::default(), kernel_catalogue());
         let seen = resolver
             .resolve(&reference(SenderFormat::Prefix), TurnId::new(), agent)
             .unwrap()
@@ -667,7 +666,7 @@ mod tests {
             "what the model is given, and the context panel shows"
         );
         assert_eq!(
-            state.transcript.messages(ThreadId::default())[0].content,
+            record.transcript.messages(ThreadId::default())[0].content,
             alice.content,
             "the transcript keeps it as received"
         );
@@ -694,11 +693,12 @@ mod tests {
         let call = ToolCall { id: None, ..make_tool_call("draw") };
         let lowered = TurnId::new();
         let mut state = AgentChannelState::default();
-        state.transcript.push(ThreadId::default(), said(vec![image("first.png")]));
+        state.record.transcript.push(ThreadId::default(), said(vec![image("first.png")]));
         state
+            .record
             .transcript
             .push(ThreadId::default(), said(vec![image("second.png"), image("third.png")]));
-        state.transcript.push(
+        state.record.transcript.push(
             ThreadId::default(),
             Message {
                 role: MessageRole::Tool,
@@ -715,7 +715,7 @@ mod tests {
                 ..text("")
             },
         );
-        state.transcript.record(
+        state.record.transcript.record(
             ThreadId::default(),
             TranscriptEntry::TurnGivenUp {
                 turn_id: lowered,
@@ -723,9 +723,9 @@ mod tests {
                 at: Utc::now(),
             },
         );
-        let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+        let resolver = ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue());
         let reference = |max_images| ContextRef {
-            transcript: state.transcript.digest(ThreadId::default()),
+            transcript: state.record.transcript.digest(ThreadId::default()),
             frame: FrameRef {
                 profile: ModelProfile { max_images, ..ModelProfile::default() },
                 ..FrameRef::default()
@@ -773,6 +773,7 @@ mod tests {
         );
         assert!(
             state
+                .record
                 .transcript
                 .messages(ThreadId::default())
                 .iter()
@@ -794,10 +795,10 @@ mod tests {
             ..text("look")
         };
         let call = ToolCall { id: None, ..make_tool_call("view_attachment") };
-        let mut state = AgentChannelState::default();
-        state.transcript.push(ThreadId::default(), said(&old));
-        state.transcript.push(ThreadId::default(), said(&later));
-        state.transcript.push(
+        let mut record = AgentChannelRecord::default();
+        record.transcript.push(ThreadId::default(), said(&old));
+        record.transcript.push(ThreadId::default(), said(&later));
+        record.transcript.push(
             ThreadId::default(),
             Message {
                 role: MessageRole::Tool,
@@ -815,10 +816,10 @@ mod tests {
         );
         let profile = ModelProfile { max_images: 1, ..ModelProfile::default() };
         let reference = ContextRef {
-            transcript: state.transcript.digest(ThreadId::default()),
+            transcript: record.transcript.digest(ThreadId::default()),
             frame: FrameRef { profile, ..FrameRef::default() },
         };
-        let resolved = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue())
+        let resolved = ContextResolver::of(&record, ThreadId::default(), kernel_catalogue())
             .resolve(&reference, TurnId::new(), agent)
             .unwrap()
             .unwrap();
@@ -849,7 +850,7 @@ mod tests {
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let at = Utc::now();
         let mut state = AgentChannelState::default();
-        state.transcript.push(
+        state.record.transcript.push(
             ThreadId::default(),
             Message {
                 sender_id: alice,
@@ -876,17 +877,24 @@ mod tests {
                 at,
             }
         };
-        state.transcript.record(ThreadId::default(), joined(bob, "Bob", alice, "Alice"));
-        state.transcript.record(ThreadId::default(), joined(agent, "Helper", alice, "Alice"));
-        state.transcript.record(ThreadId::default(), joined(bob, "Bob", bob, "Bob"));
+        state.record.transcript.record(ThreadId::default(), joined(bob, "Bob", alice, "Alice"));
         state
+            .record
+            .transcript
+            .record(ThreadId::default(), joined(agent, "Helper", alice, "Alice"));
+        state.record.transcript.record(ThreadId::default(), joined(bob, "Bob", bob, "Bob"));
+        state
+            .record
             .transcript
             .record(ThreadId::default(), joined(agent, "Helper", ActorId::System, "system"));
-        state.transcript.record(ThreadId::default(), left(bob, "Bob", alice, "Alice"));
-        state.transcript.record(ThreadId::default(), left(bob, "Bob", bob, "Bob"));
-        state.transcript.record(ThreadId::default(), left(bob, "Bob", ActorId::System, "system"));
+        state.record.transcript.record(ThreadId::default(), left(bob, "Bob", alice, "Alice"));
+        state.record.transcript.record(ThreadId::default(), left(bob, "Bob", bob, "Bob"));
+        state
+            .record
+            .transcript
+            .record(ThreadId::default(), left(bob, "Bob", ActorId::System, "system"));
         let reference = ContextRef {
-            transcript: state.transcript.digest(ThreadId::default()),
+            transcript: state.record.transcript.digest(ThreadId::default()),
             frame: FrameRef {
                 profile: ModelProfile {
                     sender_format: SenderFormat::Prefix,
@@ -896,7 +904,7 @@ mod tests {
             },
         };
 
-        let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+        let resolver = ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue());
         let seen = resolver.resolve(&reference, TurnId::new(), agent).unwrap().expect("resolved");
         assert_eq!(
             contents(&seen.items),
@@ -940,9 +948,9 @@ mod tests {
             r#"{"output":"notes.md\n"}"#.to_string(),
             Classification::PUBLIC,
         );
-        let mut state = AgentChannelState::default();
+        let mut record = AgentChannelRecord::default();
         let thread = ThreadId::default();
-        state.transcript.push(
+        record.transcript.push(
             thread,
             Message {
                 sender_id: alice,
@@ -962,10 +970,10 @@ mod tests {
         };
         let calling = Message { role: MessageRole::Assistant, tool_calls: vec![call], ..text("") };
         let answered = Message { role: MessageRole::Tool, tool_results: vec![result], ..text("") };
-        state.transcript.push(thread, by_helper(calling));
-        state.transcript.push(thread, by_helper(answered));
+        record.transcript.push(thread, by_helper(calling));
+        record.transcript.push(thread, by_helper(answered));
         let reference = ContextRef {
-            transcript: state.transcript.digest(thread),
+            transcript: record.transcript.digest(thread),
             frame: FrameRef {
                 profile: ModelProfile {
                     sender_format: SenderFormat::Prefix,
@@ -974,7 +982,7 @@ mod tests {
                 ..FrameRef::default()
             },
         };
-        let seen = ContextResolver::of(&state, thread, kernel_catalogue())
+        let seen = ContextResolver::of(&record, thread, kernel_catalogue())
             .resolve(&reference, TurnId::new(), agent)
             .unwrap()
             .expect("resolved");
@@ -1066,14 +1074,14 @@ mod tests {
             "loaded".to_string(),
             Classification::PUBLIC,
         );
-        let mut state = AgentChannelState::default();
+        let mut record = AgentChannelRecord::default();
         let thread = ThreadId::default();
         let by_agent = |message: Message| Message {
             sender_id: agent,
             sender_name: "Helper".to_string(),
             ..message
         };
-        state.transcript.push(
+        record.transcript.push(
             thread,
             by_agent(Message {
                 role: MessageRole::Assistant,
@@ -1082,7 +1090,7 @@ mod tests {
                 ..text("")
             }),
         );
-        state.transcript.push(
+        record.transcript.push(
             thread,
             by_agent(Message {
                 role: MessageRole::Tool,
@@ -1092,8 +1100,8 @@ mod tests {
             }),
         );
         let reference =
-            ContextRef { transcript: state.transcript.digest(thread), frame: FrameRef::default() };
-        let seen = ContextResolver::of(&state, thread, kernel_catalogue())
+            ContextRef { transcript: record.transcript.digest(thread), frame: FrameRef::default() };
+        let seen = ContextResolver::of(&record, thread, kernel_catalogue())
             .resolve(&reference, TurnId::new(), agent)
             .unwrap()
             .expect("resolved");
@@ -1117,8 +1125,8 @@ mod tests {
     fn a_remote_agent_is_given_the_messages_framed_and_the_notices_as_system_messages() {
         let agent = ActorId::Agent(AgentId::new());
         let alice = ActorId::User(UserId::new());
-        let mut state = AgentChannelState::default();
-        state.transcript.push(
+        let mut record = AgentChannelRecord::default();
+        record.transcript.push(
             ThreadId::default(),
             Message {
                 sender_id: alice,
@@ -1127,7 +1135,7 @@ mod tests {
                 ..text("hello")
             },
         );
-        state.transcript.record(
+        record.transcript.record(
             ThreadId::default(),
             TranscriptEntry::ParticipantJoined {
                 participant: agent,
@@ -1137,14 +1145,14 @@ mod tests {
                 at: Utc::now(),
             },
         );
-        state.transcript.push(
+        record.transcript.push(
             ThreadId::default(),
             Message { sender_id: agent, role: MessageRole::Assistant, ..text("hi") },
         );
         let profile =
             ModelProfile { sender_format: SenderFormat::Prefix, ..ModelProfile::default() };
 
-        let told: Vec<_> = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue())
+        let told: Vec<_> = ContextResolver::of(&record, ThreadId::default(), kernel_catalogue())
             .given_messages(&profile, agent, Default::default())
             .unwrap()
             .into_iter()
@@ -1172,8 +1180,8 @@ mod tests {
     fn what_is_given_to_read_is_framed_as_given_whoever_gave_it() {
         let agent = ActorId::Agent(AgentId::new());
         let alice = ActorId::User(UserId::new());
-        let mut state = AgentChannelState::default();
-        state.transcript.push(
+        let mut record = AgentChannelRecord::default();
+        record.transcript.push(
             ThreadId::default(),
             Message {
                 sender_id: alice,
@@ -1183,7 +1191,7 @@ mod tests {
             },
         );
         // A skill alice gave with `/skill`, one the agent loaded itself, written as a user's.
-        state.transcript.give(
+        record.transcript.give(
             ThreadId::default(),
             Message {
                 sender_id: alice,
@@ -1193,13 +1201,13 @@ mod tests {
             },
             None,
         );
-        state.transcript.give(
+        record.transcript.give(
             ThreadId::default(),
             Message { sender_id: agent, role: MessageRole::User, ..text("[Skill: plan]\nOrder.") },
             None,
         );
         // A brief alice delegated to it (issue 619).
-        state.transcript.give(
+        record.transcript.give(
             ThreadId::default(),
             Message {
                 sender_id: alice,
@@ -1216,10 +1224,10 @@ mod tests {
         };
         let resolved = |system_messages| {
             let reference = ContextRef {
-                transcript: state.transcript.digest(ThreadId::default()),
+                transcript: record.transcript.digest(ThreadId::default()),
                 frame: FrameRef { profile: profile(system_messages), ..FrameRef::default() },
             };
-            let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+            let resolver = ContextResolver::of(&record, ThreadId::default(), kernel_catalogue());
             let items = resolver
                 .resolve(&reference, TurnId::new(), agent)
                 .unwrap()
@@ -1253,7 +1261,7 @@ mod tests {
             "as a user message where the model keeps no system message there"
         );
 
-        let told: Vec<_> = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue())
+        let told: Vec<_> = ContextResolver::of(&record, ThreadId::default(), kernel_catalogue())
             .given_messages(&profile(SystemMessages::OnlyAtStart), agent, Default::default())
             .unwrap()
             .into_iter()
@@ -1279,14 +1287,14 @@ mod tests {
 
     #[test]
     fn prompt_parts_are_resolved_where_they_were_placed() {
-        let mut state = AgentChannelState::default();
+        let mut record = AgentChannelRecord::default();
         let (earlier, question) = (text("earlier"), text("question"));
-        let after_earlier = state.transcript.push(ThreadId::default(), earlier.clone());
+        let after_earlier = record.transcript.push(ThreadId::default(), earlier.clone());
         assert_eq!(after_earlier, None);
-        let before_question = state.transcript.push(ThreadId::default(), question.clone());
-        let whole = state.transcript.digest(ThreadId::default());
+        let before_question = record.transcript.push(ThreadId::default(), question.clone());
+        let whole = record.transcript.digest(ThreadId::default());
         for part in ["system", "notes"] {
-            state.prompts.keep(prompt(part), || part.to_string());
+            record.prompts.keep(prompt(part), || part.to_string());
         }
         let reference = ContextRef {
             transcript: whole,
@@ -1312,7 +1320,7 @@ mod tests {
             },
         };
 
-        let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+        let resolver = ContextResolver::of(&record, ThreadId::default(), kernel_catalogue());
         let turn = TurnId::new();
         let seen = resolver
             .resolve(&reference, turn, ActorId::None)
@@ -1339,7 +1347,7 @@ mod tests {
         let agent = ActorId::Agent(AgentId::new());
         let measure = |state: &AgentChannelState| {
             let turn = state.turn(ThreadId::default()).unwrap();
-            ContextResolver::of(state, ThreadId::default(), kernel_catalogue())
+            ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue())
                 .token_positions(&turn.work.context, turn.work.turn_id, agent)
                 .unwrap()
                 .unwrap()
@@ -1357,7 +1365,7 @@ mod tests {
             ..text(content)
         };
         let mut state = AgentChannelState::default();
-        state.transcript.push(ThreadId::default(), text("hello"));
+        state.record.transcript.push(ThreadId::default(), text("hello"));
         begin(
             &mut state,
             ModelProfile { reasoning_history: ReasoningHistory::Never, ..ModelProfile::default() },
@@ -1385,6 +1393,7 @@ mod tests {
         assert_eq!(measure(&state).0[2], 201, "with it where it is given back");
 
         let kept_from = state
+            .record
             .transcript
             .entries(ThreadId::default())
             .find(|n| n.entry.message().is_some_and(|m| m.id == first.id))
@@ -1422,14 +1431,14 @@ mod tests {
         );
 
         let mut others = AgentChannelState::default();
-        others.transcript.push(ThreadId::default(), text("hello"));
+        others.record.transcript.push(ThreadId::default(), text("hello"));
         begin(&mut others, ModelProfile::default());
-        others.transcript.push(
+        others.record.transcript.push(
             ThreadId::default(),
             Message { sender_id: ActorId::Agent(AgentId::new()), ..call(70, "theirs") },
         );
         others.thread_mut(ThreadId::default()).turn.as_mut().unwrap().work.context.transcript =
-            others.transcript.digest(ThreadId::default());
+            others.record.transcript.digest(ThreadId::default());
         assert!(
             !measure(&others).1,
             "a call of another agent's model does not measure this one's context"
@@ -1439,7 +1448,7 @@ mod tests {
     /// A turn of `state` begun on its transcript as it stands.
     fn begin(state: &mut AgentChannelState, profile: ModelProfile) {
         let context = ContextRef {
-            transcript: state.transcript.digest(ThreadId::default()),
+            transcript: state.record.transcript.digest(ThreadId::default()),
             frame: FrameRef { profile, ..FrameRef::default() },
         };
         let work = Work { turn_id: TurnId::new(), context, ..Default::default() };
@@ -1450,7 +1459,7 @@ mod tests {
     /// A prompt part `text` in `role` after the end of `state`'s turn so
     /// far, its text kept.
     fn place(state: &mut AgentChannelState, role: MessageRole, text: &str) {
-        state.prompts.keep(prompt(text), || text.to_string());
+        state.record.prompts.keep(prompt(text), || text.to_string());
         let turn = state.thread_mut(ThreadId::default()).turn.as_mut().unwrap();
         turn.work.context.frame.prompts.push(PromptRef {
             text: prompt(text),
@@ -1467,9 +1476,9 @@ mod tests {
     fn a_part_at_the_end_is_given_last_in_every_call() {
         let agent = ActorId::Agent(AgentId::new());
         let mut state = AgentChannelState::default();
-        state.transcript.push(ThreadId::default(), text("question"));
+        state.record.transcript.push(ThreadId::default(), text("question"));
         begin(&mut state, ModelProfile::default());
-        state.prompts.keep(prompt("[Time]"), || "[Time]".to_string());
+        state.record.prompts.keep(prompt("[Time]"), || "[Time]".to_string());
         state
             .thread_mut(ThreadId::default())
             .turn
@@ -1488,7 +1497,8 @@ mod tests {
         place(&mut state, MessageRole::User, "step 1");
         let resolved = |state: &AgentChannelState, context: &ContextRef| {
             let turn_id = state.turn(ThreadId::default()).unwrap().work.turn_id;
-            let resolver = ContextResolver::of(state, ThreadId::default(), kernel_catalogue());
+            let resolver =
+                ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue());
             contents(&resolver.resolve(context, turn_id, agent).unwrap().expect("resolved").items)
         };
         let next = |state: &AgentChannelState| {
@@ -1515,7 +1525,8 @@ mod tests {
 
         let turn_id = state.turn(ThreadId::default()).unwrap().work.turn_id;
         let positions = |context: &ContextRef| {
-            let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+            let resolver =
+                ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue());
             resolver.token_positions(context, turn_id, agent).unwrap().expect("measured").0
         };
         let with = positions(&next(&state));
@@ -1536,8 +1547,8 @@ mod tests {
             ..text(content)
         };
         let mut state = AgentChannelState::default();
-        state.transcript.push(ThreadId::default(), own("earlier"));
-        state.transcript.push(ThreadId::default(), text("question"));
+        state.record.transcript.push(ThreadId::default(), own("earlier"));
+        state.record.transcript.push(ThreadId::default(), text("question"));
 
         begin(&mut state, ModelProfile::default());
         // Instructions of the kernel among the turn's messages: one before them, one after the
@@ -1551,7 +1562,7 @@ mod tests {
             .turn(ThreadId::default())
             .map(|t| (t.work.context.clone(), t.work.turn_id))
             .unwrap();
-        let current = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue())
+        let current = ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue())
             .resolve(&next, turn_id, agent)
             .unwrap()
             .expect("the transcript holds the turn's messages");
@@ -1578,7 +1589,7 @@ mod tests {
         let seen = |state: &AgentChannelState, message: &Message| {
             let context = state.context_of(message).expect("sent with what it was produced from");
             contents(
-                &ContextResolver::of(state, ThreadId::default(), kernel_catalogue())
+                &ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue())
                     .resolve(&context, turn_id, agent)
                     .unwrap()
                     .expect("everything it names is here")
@@ -1590,7 +1601,7 @@ mod tests {
             ["earlier", "question", "prompt:step 1", "first", "prompt:step 2"]
         );
         assert_eq!(
-            state.transcript.digest(ThreadId::default()),
+            state.record.transcript.digest(ThreadId::default()),
             next.transcript,
             "the turn's context names the transcript's head"
         );
@@ -1628,7 +1639,7 @@ mod tests {
         let heard = call(ActorId::Agent(AgentId::new()), 5000, 500, Some(8192));
         state.perceive(ThreadId::default(), vec![heard]);
         state.said(ThreadId::default(), call(agent, 200, 20, Some(4096)));
-        state.transcript.record(
+        state.record.transcript.record(
             ThreadId::default(),
             TranscriptEntry::TurnGivenUp {
                 turn_id: TurnId::new(),
@@ -1638,7 +1649,7 @@ mod tests {
         );
         // A branch no longer active - as an external agent's earlier calls
         // are (`start_anew`) - counts as well.
-        state.transcript.start_anew(ThreadId::default());
+        state.record.transcript.start_anew(ThreadId::default());
         begin(&mut state, ModelProfile::default());
         state.said(ThreadId::default(), call(agent, 300, 30, None));
 
@@ -1663,8 +1674,8 @@ mod tests {
         catalogue.add(KERNEL, KERNEL_PROMPTS).unwrap();
         catalogue.add_variant("gemma4", dir.path()).unwrap();
         let catalogue = Arc::new(catalogue);
-        let mut state = AgentChannelState::default();
-        state.transcript.record(
+        let mut record = AgentChannelRecord::default();
+        record.transcript.record(
             ThreadId::default(),
             TranscriptEntry::TurnGivenUp {
                 turn_id: TurnId::new(),
@@ -1674,11 +1685,11 @@ mod tests {
         );
         let worded = |profile| {
             let reference = ContextRef {
-                transcript: state.transcript.digest(ThreadId::default()),
+                transcript: record.transcript.digest(ThreadId::default()),
                 frame: FrameRef { profile, ..FrameRef::default() },
             };
             contents(
-                &ContextResolver::of(&state, ThreadId::default(), &catalogue)
+                &ContextResolver::of(&record, ThreadId::default(), &catalogue)
                     .resolve(&reference, TurnId::new(), ActorId::None)
                     .unwrap()
                     .expect("resolved")
@@ -1699,7 +1710,7 @@ mod tests {
     #[test]
     fn the_tools_offered_are_resolved_from_their_set() {
         use crate::operation::{Parameter, Parameters};
-        let mut state = AgentChannelState::default();
+        let mut record = AgentChannelRecord::default();
         let echo = OperationDescription {
             instructions: Some("echoes".to_string()),
             parameters: Parameters::new([Parameter::required("text").described("what")]),
@@ -1708,9 +1719,9 @@ mod tests {
         };
         let offered = vec![ToolSet::new("echo", "echoes", vec![echo])];
         let digest = digest::tool_sets(&offered);
-        state.offered_tools.keep(digest, || offered.clone());
+        record.offered_tools.keep(digest, || offered.clone());
 
-        let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+        let resolver = ContextResolver::of(&record, ThreadId::default(), kernel_catalogue());
         let with = |tools| ContextRef {
             frame: FrameRef { tools, ..FrameRef::default() },
             ..ContextRef::default()
@@ -1743,16 +1754,17 @@ mod tests {
         use MessageRole::{System, User};
         let mut state = AgentChannelState::default();
         state
+            .record
             .transcript
             .push(ThreadId::default(), Message { role: MessageRole::User, ..text("question") });
-        state.transcript.push(
+        state.record.transcript.push(
             ThreadId::default(),
             Message { role: MessageRole::System, ..text("an old instruction") },
         );
 
         let roles = |system_messages| {
             let mut state = state.clone();
-            state.prompts.keep(prompt("system prompt"), || "system prompt".to_string());
+            state.record.prompts.keep(prompt("system prompt"), || "system prompt".to_string());
             begin(&mut state, ModelProfile { system_messages, ..ModelProfile::default() });
             state
                 .thread_mut(ThreadId::default())
@@ -1771,7 +1783,7 @@ mod tests {
                 });
             place(&mut state, MessageRole::System, "instruction");
             let next = state.turn(ThreadId::default()).unwrap().work.context.clone();
-            ContextResolver::of(&state, ThreadId::default(), kernel_catalogue())
+            ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue())
                 .resolve(&next, TurnId::new(), ActorId::None)
                 .unwrap()
                 .expect("everything it names is here")
@@ -1798,7 +1810,7 @@ mod tests {
         use MessageRole::{System, User};
         let agent = ActorId::Agent(AgentId::new());
         let mut state = AgentChannelState::default();
-        state.transcript.record(
+        state.record.transcript.record(
             ThreadId::default(),
             TranscriptEntry::ParticipantJoined {
                 participant: agent,
@@ -1808,14 +1820,14 @@ mod tests {
                 at: Utc::now(),
             },
         );
-        state.transcript.give(
+        state.record.transcript.give(
             ThreadId::default(),
             text("[Summary of the conversation so far]\nAsked."),
             None,
         );
         let roles = |system_messages| {
             let mut state = state.clone();
-            state.prompts.keep(prompt("system prompt"), || "system prompt".to_string());
+            state.record.prompts.keep(prompt("system prompt"), || "system prompt".to_string());
             begin(&mut state, ModelProfile { system_messages, ..ModelProfile::default() });
             state
                 .thread_mut(ThreadId::default())
@@ -1834,7 +1846,8 @@ mod tests {
                 });
             place(&mut state, MessageRole::System, "the plan");
             let next = state.turn(ThreadId::default()).unwrap().work.context.clone();
-            let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+            let resolver =
+                ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue());
             let items = resolver.resolve(&next, TurnId::new(), agent).unwrap().expect("resolved");
             items.items.iter().map(ContextItem::role).collect::<Vec<_>>()
         };
@@ -1853,20 +1866,20 @@ mod tests {
     fn the_conversation_alone_has_no_system_prompt() {
         use MessageRole::{Assistant, System, User};
         let agent = ActorId::Agent(AgentId::new());
-        let mut state = AgentChannelState::default();
-        state.transcript.give(
+        let mut record = AgentChannelRecord::default();
+        record.transcript.give(
             ThreadId::default(),
             text("[Summary of the conversation so far]\nAsked."),
             None,
         );
-        state.transcript.push(
+        record.transcript.push(
             ThreadId::default(),
             Message { sender_id: agent, role: MessageRole::Assistant, ..text("ok") },
         );
-        let last = state.transcript.digest(ThreadId::default()).expect("an entry");
+        let last = record.transcript.digest(ThreadId::default()).expect("an entry");
         let roles = |system_messages| {
             let profile = ModelProfile { system_messages, ..ModelProfile::default() };
-            let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+            let resolver = ContextResolver::of(&record, ThreadId::default(), kernel_catalogue());
             let items = resolver
                 .conversation_until(last, profile, TimeZone::UTC, TurnId::new(), agent)
                 .unwrap()
@@ -1879,18 +1892,18 @@ mod tests {
 
     #[test]
     fn a_context_is_resolved_with_the_messages_as_they_stood_when_it_was_taken() {
-        let mut state = AgentChannelState::default();
+        let mut record = AgentChannelRecord::default();
         let question = text("question");
         let after_question = {
-            state.transcript.push(ThreadId::default(), question.clone());
-            state.transcript.digest(ThreadId::default())
+            record.transcript.push(ThreadId::default(), question.clone());
+            record.transcript.digest(ThreadId::default())
         };
-        state.transcript.push(ThreadId::default(), text("aside"));
+        record.transcript.push(ThreadId::default(), text("aside"));
         let then = ContextRef {
-            transcript: state.transcript.digest(ThreadId::default()),
+            transcript: record.transcript.digest(ThreadId::default()),
             ..ContextRef::default()
         };
-        state.prompts.keep(prompt("notes"), || "notes".to_string());
+        record.prompts.keep(prompt("notes"), || "notes".to_string());
 
         let at = Utc::now();
         let corrected = Message {
@@ -1898,9 +1911,13 @@ mod tests {
             timestamp: at,
             ..question.clone()
         };
-        state.record_change(TranscriptEntry::Modified { message: corrected });
-        let aside = state.transcript.messages(ThreadId::default())[1].id;
-        state.record_change(TranscriptEntry::Revoked { message: aside, at });
+        record
+            .transcript
+            .record_change(ThreadId::default(), TranscriptEntry::Modified { message: corrected });
+        let aside = record.transcript.messages(ThreadId::default())[1].id;
+        record
+            .transcript
+            .record_change(ThreadId::default(), TranscriptEntry::Revoked { message: aside, at });
         let notes = PromptRef {
             text: prompt("notes"),
             role: MessageRole::User,
@@ -1908,11 +1925,11 @@ mod tests {
             classification: None,
         };
         let now = ContextRef {
-            transcript: state.transcript.digest(ThreadId::default()),
+            transcript: record.transcript.digest(ThreadId::default()),
             frame: FrameRef { prompts: vec![notes], ..FrameRef::default() },
         };
 
-        let resolver = ContextResolver::of(&state, ThreadId::default(), kernel_catalogue());
+        let resolver = ContextResolver::of(&record, ThreadId::default(), kernel_catalogue());
         assert_eq!(
             contents(
                 &resolver

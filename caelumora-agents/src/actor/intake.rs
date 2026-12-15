@@ -590,20 +590,20 @@ mod tests {
         let mut state = AgentChannelState::default();
         intake.perceive(&mut state, ThreadId::default(), vec![first.clone()]).await;
         assert_eq!(
-            ids(state.transcript.messages(ThreadId::default())),
+            ids(state.record.transcript.messages(ThreadId::default())),
             vec![first.id],
             "never sent anything: what others said"
         );
-        state.transcript.start_anew(ThreadId::default());
+        state.record.transcript.start_anew(ThreadId::default());
         let heard = vec![empty.clone(), step.clone(), second.clone()];
         intake.perceive(&mut state, ThreadId::default(), heard).await;
         assert_eq!(
-            ids(state.transcript.messages(ThreadId::default())),
+            ids(state.record.transcript.messages(ThreadId::default())),
             vec![second.id],
             "after what was sent, with text"
         );
-        state.transcript.start_anew(ThreadId::default());
-        assert!(state.transcript.messages(ThreadId::default()).is_empty(), "nothing new");
+        state.record.transcript.start_anew(ThreadId::default());
+        assert!(state.record.transcript.messages(ThreadId::default()).is_empty(), "nothing new");
     }
 
     #[tokio::test]
@@ -633,7 +633,7 @@ mod tests {
             .asked
             .request;
         assert_eq!(
-            texts(&state.transcript.messages(ThreadId::default())),
+            texts(&state.record.transcript.messages(ThreadId::default())),
             ["one", "two", "three"],
             "all of it, in order, also what came after the last request"
         );
@@ -652,7 +652,7 @@ mod tests {
             .request;
         assert!(request.is_none(), "heard, but nobody asked");
         assert_eq!(
-            texts(&state.transcript.messages(ThreadId::default())),
+            texts(&state.record.transcript.messages(ThreadId::default())),
             ["one", "two", "three", "four"]
         );
     }
@@ -745,8 +745,11 @@ mod tests {
         let mut state = AgentChannelState::default();
         let taken =
             intake.take_in(&mut state, from_elsewhere, &mut rx, &BTreeSet::new()).await.batch();
-        assert!(state.transcript.messages(taking_part).is_empty(), "nothing of it on its branch");
-        assert!(state.transcript.digest(elsewhere).is_none(), "nor on one of its own");
+        assert!(
+            state.record.transcript.messages(taking_part).is_empty(),
+            "nothing of it on its branch"
+        );
+        assert!(state.record.transcript.digest(elsewhere).is_none(), "nor on one of its own");
         assert!(state.thread(elsewhere).is_none(), "nor a part");
         let answered = taken.asked.request.map(|request| request.context.thread_id);
         assert_eq!(answered, Some(taking_part), "the request of its own thread alone");
@@ -787,19 +790,29 @@ mod tests {
 
         let mut state = AgentChannelState::default();
         intake.take_in(&mut state, in_thread(there, its_join), &mut rx, &BTreeSet::new()).await;
-        assert_eq!(texts(&state.transcript.messages(there)), ["in there"], "on its branch there");
-        assert!(state.transcript.messages(joined).is_empty(), "nothing on the other");
+        assert_eq!(
+            texts(&state.record.transcript.messages(there)),
+            ["in there"],
+            "on its branch there"
+        );
+        assert!(state.record.transcript.messages(joined).is_empty(), "nothing on the other");
 
         tx.try_send(in_thread(there, its_leave)).expect("room");
         intake.take_in(&mut state, heard("before it left"), &mut rx, &BTreeSet::new()).await;
-        assert!(state.transcript.messages(joined).is_empty(), "nothing of the thread it left");
+        assert!(
+            state.record.transcript.messages(joined).is_empty(),
+            "nothing of the thread it left"
+        );
         assert!(!state.threads_held().contains(&there), "and nothing held there any more");
         intake.take_in(&mut state, heard("later"), &mut rx, &BTreeSet::new()).await;
         assert!(
-            state.transcript.messages(there).is_empty(),
+            state.record.transcript.messages(there).is_empty(),
             "no longer followed: taken in nowhere"
         );
-        assert!(state.transcript.messages(joined).is_empty(), "not on another branch either");
+        assert!(
+            state.record.transcript.messages(joined).is_empty(),
+            "not on another branch either"
+        );
     }
 
     /// Issue 602: a request to respond on another branch than the one to be answered ends the
@@ -830,8 +843,11 @@ mod tests {
             intake.take_in(&mut state, asked(joined), &mut rx, &BTreeSet::new()).await.batch();
         let answered = taken.asked.request.map(|request| request.context.thread_id);
         assert_eq!(answered, Some(joined), "the oldest request");
-        assert_eq!(texts(&state.transcript.messages(joined)), ["here"], "up to the other's");
-        assert!(state.transcript.digest(there).is_none(), "nothing heard on the other branch");
+        assert_eq!(texts(&state.record.transcript.messages(joined)), ["here"], "up to the other's");
+        assert!(
+            state.record.transcript.digest(there).is_none(),
+            "nothing heard on the other branch"
+        );
         let waiting: Vec<_> = left_in(&mut rx).await.into_iter().map(|(kind, _)| kind).collect();
         assert_eq!(
             waiting,
@@ -963,7 +979,10 @@ mod tests {
         );
         let first = rx.try_recv().await.expect("what waited");
         intake.take_in(&mut state, first, &mut rx, &BTreeSet::new()).await;
-        assert!(texts(&state.transcript.messages(joined)).is_empty(), "not on the turn's branch");
+        assert!(
+            texts(&state.record.transcript.messages(joined)).is_empty(),
+            "not on the turn's branch"
+        );
         assert!(!state.threads_held().contains(&there), "the thread left after it");
 
         intake.take_in_said(&mut state, in_there(its_join())).await;
@@ -1103,14 +1122,14 @@ mod tests {
             "it took something in"
         );
         assert_eq!(
-            texts(&state.transcript.messages(ThreadId::default())),
+            texts(&state.record.transcript.messages(ThreadId::default())),
             ["one", "two"],
             "what was said before the command"
         );
         let turn = state.turn(ThreadId::default()).expect("still under way");
         assert_eq!(
             turn.work.context.transcript,
-            state.transcript.digest(ThreadId::default()),
+            state.record.transcript.digest(ThreadId::default()),
             "the turn's next call is given it"
         );
         let mut left = Vec::new();
@@ -1189,7 +1208,7 @@ mod tests {
             "it took something in"
         );
         assert_eq!(
-            texts(&state.transcript.messages(ThreadId::default())),
+            texts(&state.record.transcript.messages(ThreadId::default())),
             ["his first", "hers"],
             "what was said before her request, in order"
         );
@@ -1308,7 +1327,7 @@ mod tests {
         let first =
             intake.take_in(&mut state, heard("one"), &mut rx, &BTreeSet::new()).await.batch();
         assert_eq!(
-            texts(&state.transcript.messages(ThreadId::default())),
+            texts(&state.record.transcript.messages(ThreadId::default())),
             ["one", "two"],
             "what was said before the command"
         );
@@ -1325,7 +1344,7 @@ mod tests {
         let next = rx.try_recv().await.expect("what follows the command stays queued");
         let rest = intake.take_in(&mut state, next, &mut rx, &BTreeSet::new()).await.batch();
         assert_eq!(
-            texts(&state.transcript.messages(ThreadId::default())),
+            texts(&state.record.transcript.messages(ThreadId::default())),
             ["one", "two", "three"],
             "in the order it was said"
         );
@@ -1346,7 +1365,7 @@ mod tests {
             TranscriptEntry::Revoked { .. } => "taken back".to_string(),
             _ => "something else".to_string(),
         };
-        state.transcript.push(ThreadId::default(), said(&text));
+        state.record.transcript.push(ThreadId::default(), said(&text));
         Box::pin(ready(()))
     }
 
@@ -1359,7 +1378,7 @@ mod tests {
         let given = said("given");
         let kept = said("kept");
         state.perceive(ThreadId::default(), vec![given.clone()]);
-        state.transcript.start_anew(ThreadId::default());
+        state.record.transcript.start_anew(ThreadId::default());
         state.perceive(ThreadId::default(), vec![kept.clone()]);
         let modified = |message: &Message, text: &str| {
             envelope(ActorEvent::MessageModified(Message {
@@ -1382,7 +1401,7 @@ mod tests {
             .take_in(&mut state, modified(&kept, "kept, corrected"), &mut rx, &BTreeSet::new())
             .await;
 
-        assert_eq!(texts(&state.transcript.messages(ThreadId::default())), ["kept, corrected", "modified: given, corrected", "and then", "taken back", "taken back"],
+        assert_eq!(texts(&state.record.transcript.messages(ThreadId::default())), ["kept, corrected", "modified: given, corrected", "and then", "taken back", "taken back"],
             "on a branch the transcript takes it; off it, it is handed over where it came - also what the agent never held: whether that is anything to tell is the actor's to see");
 
         // A modification of which nothing passes the processors takes the
@@ -1398,7 +1417,7 @@ mod tests {
             .take_in(&mut state, modified(&kept, "kept, spam"), &mut rx, &BTreeSet::new())
             .await;
         assert_eq!(
-            texts(&state.transcript.messages(ThreadId::default())),
+            texts(&state.record.transcript.messages(ThreadId::default())),
             ["modified: given, corrected", "and then", "taken back", "taken back"],
             "no longer given, and nothing handed over"
         );
@@ -1415,9 +1434,9 @@ mod tests {
         let noting = Intake::detached(Vec::new()).handing_over(noted);
         let earlier = said("earlier");
         state.perceive(ThreadId::default(), vec![earlier.clone()]);
-        state.transcript.start_anew(ThreadId::default());
+        state.record.transcript.start_anew(ThreadId::default());
         let public = Classification::PUBLIC;
-        let before = state.transcript.end();
+        let before = state.record.transcript.end();
         noting
             .take_in(
                 &mut state,
@@ -1430,7 +1449,7 @@ mod tests {
             )
             .await;
         assert_eq!(
-            state.transcript.end(),
+            state.record.transcript.end(),
             before,
             "off the transcript's path: nothing recorded, nothing handed over"
         );
@@ -1449,6 +1468,7 @@ mod tests {
             .await;
         assert_eq!(
             on_path
+                .record
                 .transcript
                 .messages(ThreadId::default())
                 .first()
