@@ -1230,8 +1230,8 @@ mod tests {
 
     /// Issue 651: how far anything of an event is seen - what a store keeps of it: by the channel
     /// what is published, by whoever may read its sender's context alone what is nothing but the
-    /// owner's reasoning, by nobody but its sender the agent's record of its context, and by
-    /// nobody but them a person's hidden call.
+    /// owner's reasoning or a person's hidden call, which the store keeps that person beside, and
+    /// by nobody but its sender the agent's record of its context.
     #[test]
     fn an_event_is_seen_as_far_as_anything_of_it_is() {
         use crate::operation::{CallVisibility, Invoker};
@@ -1272,15 +1272,15 @@ mod tests {
         });
         assert_eq!(
             (theirs.visibility(), theirs.invoked_by()),
-            (None, Some(person)),
-            "a person's hidden call alone: seen by nobody but them, whom the store keeps"
+            (Some(Visibility::Owner), Some(person)),
+            "a person's hidden call alone: the owner's, and theirs, whom the store keeps beside"
         );
     }
 
     /// Issue 651: what is seen by anybody but its sender - what the channel records where the rule
     /// sends it, where nothing of it is published: a change of nothing but the owner's reasoning,
-    /// or of a person's hidden call; not the agent's record of its context, nor a message with
-    /// nothing in it for anybody.
+    /// a hidden call of the model's or of a person's; not the agent's record of its context, nor a
+    /// message with nothing in it.
     #[test]
     fn what_is_seen_by_others_is_recorded_for_them() {
         use crate::operation::{CallVisibility, Invoker};
@@ -1303,10 +1303,10 @@ mod tests {
         assert!(ActorEvent::MessageModified(owners).is_seen_by_others(), "the owner's reasoning");
         let persons = ActorEvent::MessageModified(hidden(Invoker::Person(UserId::new())));
         assert!(persons.is_seen_by_others(), "a person's hidden call");
-        assert!(
-            !ActorEvent::CompleteMessageGenerated(hidden(Invoker::Model)).is_seen_by_others(),
-            "a model's hidden call alone"
-        );
+        let models = ActorEvent::CompleteMessageGenerated(hidden(Invoker::Model));
+        assert!(models.is_seen_by_others(), "a model's hidden call, by the owner's readers");
+        let empty = Message { content: None, ..make_message(MessageId::new()) };
+        assert!(!ActorEvent::CompleteMessageGenerated(empty).is_seen_by_others(), "nothing in it");
         let given = ActorEvent::MessageGiven { message: make_message(MessageId::new()) };
         assert!(!given.is_seen_by_others(), "the agent's record of its context");
     }

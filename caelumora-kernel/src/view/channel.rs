@@ -491,8 +491,8 @@ impl ChannelView {
 
     /// As whom the viewer reads the history (issue 417): as the participant
     /// they are or were, given what went to them and what they sent - and of
-    /// the agents whose context they may read, their reasoning that is the
-    /// owner's (`contexts_read`, issue 630); as an outsider, given what went
+    /// the agents whose context they may read, what only their owner sees
+    /// (`contexts_read`, issues 630, 651); as an outsider, given what went
     /// to everybody, if they take no part in the channel or read it from
     /// elsewhere, entry by entry.
     async fn reading_as(&self) -> Reader {

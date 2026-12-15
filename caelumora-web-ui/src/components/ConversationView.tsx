@@ -184,8 +184,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   // The messages a thread may be opened at (issue 595).
   const line = channel?.id;
   const origins = useMemo(
-    () => line ? threadOrigins(conversation.messages, line) : new Set<string>(),
-    [conversation.messages, line],
+    () => line ? threadOrigins(conversation.messages, line, me) : new Set<string>(),
+    [conversation.messages, line, me],
   );
   // Read through a ref, so that a caller's new function on every render marks nothing again.
   const read = useRef(onRead);

@@ -4,7 +4,7 @@
 
 import {describe, expect, it} from 'vitest';
 import type {Message} from './types';
-import {isOwnersReasoningAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
+import {isOwnersAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
 import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, call, envelope, message, participant, result} from './testing';
 
 describe('isShownInLine', () => {
@@ -49,13 +49,26 @@ describe('isSaidInLine', () => {
   });
 });
 
-describe('isOwnersReasoningAlone', () => {
+describe('isOwnersAlone', () => {
+  const HIDDEN = {call: 'owner', arguments: 'owner', result: 'owner'} as const;
+
   it('tells a message of nothing but the owner\'s reasoning (issue 630)', () => {
     const thought: Message = {...message('m1'), content: null, reasoning: 'weighing', reasoning_visibility: 'owner'};
-    expect(isOwnersReasoningAlone(thought)).toBe(true);
-    expect(isOwnersReasoningAlone({...thought, content: 'and said'})).toBe(false);
-    expect(isOwnersReasoningAlone({...thought, reasoning_visibility: 'channel'})).toBe(false);
-    expect(isOwnersReasoningAlone({...thought, reasoning: undefined})).toBe(false);
+    expect(isOwnersAlone(thought, ME)).toBe(true);
+    expect(isOwnersAlone({...thought, content: 'and said'}, ME)).toBe(false);
+    expect(isOwnersAlone({...thought, reasoning_visibility: 'channel'}, ME)).toBe(false);
+    expect(isOwnersAlone({...thought, reasoning: undefined}, ME)).toBe(false);
+  });
+
+  it('tells a message of nothing but calls hidden from the channel, but one the reader invoked (issue 651)', () => {
+    const hidden: Message = {...message('m1'), content: null, tool_calls: [{...call('c1'), visibility: HIDDEN}]};
+    expect(isOwnersAlone(hidden, ME)).toBe(true);
+    const results: Message = {id: 'm2', role: 'Tool', content: null, tool_results: [{...result('c1'), visibility: HIDDEN}]};
+    expect(isOwnersAlone(results, ME)).toBe(true);
+    const published: Message = {...hidden, tool_calls: [...hidden.tool_calls ?? [], call('c2')]};
+    expect(isOwnersAlone(published, ME)).toBe(false);
+    const mine: Message = {...hidden, tool_calls: [{...call('c1'), visibility: HIDDEN, invoker: {person: 'user-1'}}]};
+    expect(isOwnersAlone(mine, ME)).toBe(false);
   });
 });
 
@@ -68,7 +81,7 @@ describe('threadOrigins', () => {
       {...message('m4'), thread: CHANNEL, internal: true},
       {id: 'm5', role: 'Tool', thread: CHANNEL, content: null, tool_results: [result('c1')]},
     ];
-    expect(threadOrigins([said, ...others], CHANNEL)).toEqual(new Set(['m1']));
+    expect(threadOrigins([said, ...others], CHANNEL, ME)).toEqual(new Set(['m1']));
   });
 
   it('leaves out the owner\'s reasoning alone, told as the server sent it (issues 630, 631)', () => {
@@ -78,7 +91,7 @@ describe('threadOrigins', () => {
     const noting: Message = {
       ...thought, id: 'm2', tool_calls: [call('c1', 'quiet')], tool_results: [result('c1', 'ok', 'quiet')],
     };
-    expect(threadOrigins([thought, noting], CHANNEL)).toEqual(new Set(['m2']));
+    expect(threadOrigins([thought, noting], CHANNEL, ME)).toEqual(new Set(['m2']));
   });
 });
 

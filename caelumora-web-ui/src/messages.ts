@@ -57,28 +57,45 @@ export function ownerOnly(visibility: CallVisibility | undefined): string | null
 }
 
 /**
- * Whether nothing of `msg` but its reasoning that is the agent's owner's is shown (issue 630): what
- * only whoever may read the agent's context is given of a message of which nothing else is
- * published. The server reads the history for a read mark or a thread without it, so that such a
- * message marks nothing read and opens no thread. Asked of `msg` as the server sent it, before the
- * chat leaves anything out of it (`withoutQuietCalls`, issue 631).
+ * Whether `call` is shown to `me` only as whoever may read the agent's context is given it (issue
+ * 651): hidden from the channel, and not invoked by them - a call `me` invoked is theirs to see
+ * (issue 645).
  */
-export function isOwnersReasoningAlone(msg: Message): boolean {
-  return !!msg.reasoning && msg.reasoning_visibility === 'owner' && !msg.content
-    && (msg.attachments ?? []).length === 0 && (msg.tool_calls ?? []).length === 0
-    && (msg.tool_results ?? []).length === 0;
+export function isOwnersCall(call: ToolCall, me: ActorId): boolean {
+  const invoked = typeof call.invoker === 'object' && sameActor({User: call.invoker.person}, me);
+  return call.visibility?.call === 'owner' && !invoked;
 }
 
 /**
- * The ids of the messages among `messages`, as the server sent them, at which a person may open a
- * thread (issue 595): stored messages of a person or an agent said in the line `line` - not of
- * another thread that addresses them -, not taken back, no step of a plan, nor of nothing but
- * reasoning that is the agent's owner's (issues 630, 631).
+ * Whether nothing of `msg` is shown to `me` but what only the agent's owner sees (issues 630, 651):
+ * its reasoning, its calls (`isOwnersCall`) and results hidden from the channel - what only
+ * whoever may read the agent's context is given of a message of which nothing is published. A
+ * result is told by its visibility alone: it carries no invoker here, and the result of a call
+ * `me` invoked stands with that call in a person's message, or in a tool message, which neither
+ * a read mark nor a thread is taken at. The server reads the history for a read mark or a thread
+ * without such a message, so that it marks nothing read and opens no thread. Asked of `msg` as the
+ * server sent it, before the chat leaves anything out of it (`withoutQuietCalls`, issue 631).
  */
-export function threadOrigins(messages: Message[], line: string): Set<string> {
+export function isOwnersAlone(msg: Message, me: ActorId): boolean {
+  const calls = msg.tool_calls ?? [];
+  const results = msg.tool_results ?? [];
+  const owners = !!msg.reasoning || calls.length > 0 || results.length > 0;
+  return owners && !msg.content && (msg.attachments ?? []).length === 0
+    && (!msg.reasoning || msg.reasoning_visibility === 'owner')
+    && calls.every(call => isOwnersCall(call, me))
+    && results.every(result => result.visibility?.call === 'owner');
+}
+
+/**
+ * The ids of the messages among `messages`, as the server sent them, at which `me` may open a
+ * thread (issue 595): stored messages of a person or an agent said in the line `line` - not of
+ * another thread that addresses them -, not taken back, no step of a plan, nor of nothing but what
+ * the agent's owner sees (`isOwnersAlone`, issues 630, 631, 651).
+ */
+export function threadOrigins(messages: Message[], line: string, me: ActorId): Set<string> {
   const origins = messages.filter(m =>
     !m.revoked && !m.internal && (m.role === 'User' || m.role === 'Assistant') && m.thread === line
-    && !isOwnersReasoningAlone(m));
+    && !isOwnersAlone(m, me));
   return new Set(origins.flatMap(m => m.id ? [m.id] : []));
 }
 

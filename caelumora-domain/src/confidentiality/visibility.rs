@@ -6,11 +6,11 @@ use serde::{Deserialize, Serialize};
 
 /// Who sees a part of what an actor produces - an ownership flag beside the
 /// classification (issue 133). `Owner` is what is never published to a channel: the actor sees
-/// it, and whoever may see what the actor saw - in the context panel, and reasoning as it streams
-/// (issue 628). The same scale says how far a reader sees (issue 651), as a classification says
-/// both what a message is and what a destination may read: a part is shown to a reader who sees at
-/// least as far as it is visible (`shown_to`) - of a message, so far its reasoning
-/// (`Message::as_seen_by`).
+/// it, and whoever may see what the actor saw - in the context panel, and in the channel
+/// (issues 628, 651). The same scale says how far a reader sees (issue 651), as a classification
+/// says both what a message is and what a destination may read: a part is shown to a reader who
+/// sees at least as far as it is visible (`shown_to`) - of a message, its reasoning, its calls,
+/// their arguments and their results (`Message::as_seen_by`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Visibility {

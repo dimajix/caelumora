@@ -7,7 +7,7 @@
 //! came, and one of `shell` whose result is no such state, one that failed or was refused.
 
 use super::styled::{of_channel, Look, Voice};
-use crate::screen::words::{arguments, operation, outcome, Called};
+use crate::screen::words::{arguments, operation, outcome, owner_only, Called};
 use caelumora_api::workspace::shell::{process_state, SHELL_PRESENTATION};
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::operation::CallPresentation;
@@ -135,7 +135,8 @@ impl ShownCall {
     }
 
     /// The line that tells that its sender, in their voice, calls its tool - by what the tool says
-    /// the call does, else by what it is called with -, led by `marker`.
+    /// the call does, else by what it is called with -, and what of it only the agent's owner sees
+    /// (`owner_only`, issue 651), led by `marker`.
     fn head(&self, marker: &str) -> Line<'static> {
         let mut spans = vec![
             Span::styled(marker.to_string(), Look::Secondary),
@@ -155,6 +156,9 @@ impl ShownCall {
             Called::With(arguments) => {
                 spans.push(Span::styled(format!(" {arguments}"), Look::Secondary));
             }
+        }
+        if let Some(owners) = owner_only(&self.call) {
+            spans.push(Span::styled(format!(" ({owners}: owner only)"), Look::Secondary));
         }
         Line::from(spans)
     }
@@ -259,6 +263,23 @@ mod tests {
     /// The result of `call` that says `content`, ended as `status`.
     fn ended(call: &ToolCall, status: ToolResultStatus, content: &str) -> ToolCallResult {
         ToolCallResult::of(call, status, content.to_string(), Default::default())
+    }
+
+    /// Issue 651: a call is headed with what of it only its agent's owner sees, which whoever may
+    /// read the agent's context is given - and with nothing more where the channel sees all of it.
+    #[test]
+    fn a_call_is_headed_with_what_of_it_only_the_owner_sees() {
+        use caelumora_domain::operation::CallVisibility;
+        let head = |visibility| {
+            let call = ToolCall { visibility, arguments: json!({}), ..make_tool_call("recall") };
+            texts(called(ChannelId::new(), call).lines())
+        };
+        assert_eq!(head(CallVisibility::SHOWN), ["  helper → recall"]);
+        assert_eq!(head(CallVisibility::HIDDEN), ["  helper → recall (call: owner only)"]);
+        assert_eq!(
+            head(CallVisibility::WITHOUT_RESULT),
+            ["  helper → recall (result: owner only)"]
+        );
     }
 
     /// A call of `shell` is headed by its command, ends by where its process stands and how much it

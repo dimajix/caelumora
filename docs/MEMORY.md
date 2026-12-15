@@ -109,15 +109,17 @@ public notes.
     [the turn's label](CONFIDENTIALITY.md#what-a-turn-writes-as), stamped when it is written, and is
     read note by note; `reclassify_private_note` changes it (see
     [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reclassification)).
-*   **Hidden calls.** The tools are hidden, so their calls never reach the channel. "Private" means
-    private from other agents and other users, not from the agent's owner, who sees them in the
-    context panel and - from every channel of the session they may read - in the private notes
+*   **Hidden calls.** The tools are hidden, so their calls are never published to the channel.
+    "Private" means private from other agents and other users, not from the agent's owner, who
+    sees them in the context panel, in the chat as whoever may read the agent's context does
+    (issue 651), and - from every channel of the session they may read - in the private notes
     panel (see [WEB-UI.md](WEB-UI.md)). `/private-notes @agent`, an operation of the agent a
-    person invokes, shows whoever invoked it alone what the prompt part shows the model - one who
+    person invokes, shows whoever invoked it what the prompt part shows the model - one who
     does not answer for the agent once one who does approved it by their own click, never by a
     rule (see [APPROVALS.md](APPROVALS.md#rules-of-a-person)) -, read through the agent, as the
     agent reads them, so also of a channel it left that the owner may not read, which the panel,
-    reading through the channels, leaves out.
+    reading through the channels, leaves out; whoever may read the agent's context is shown it
+    too, as every hidden call.
 
 ## Agent memory
 
@@ -133,11 +135,12 @@ skills.
     in the agent's name, each read and write asked of the policy as for any document, and removed
     when the agent is purged.
 *   **Tools.** `remember(text)`, `update_memory(id, text)` and `forget(id)`, all hidden: like
-    private notes, memory is the agent's own, seen by its owner in the context panel, and through
-    `/memory @agent`, an operation of the agent a person invokes, which shows whoever invoked it
-    alone what may be recalled where it is invoked, as the prompt part shows it - one who does not
-    answer for the agent once one who does approved it by their own click, never by a rule (see
-    [APPROVALS.md](APPROVALS.md#rules-of-a-person)).
+    private notes, memory is the agent's own, seen by its owner in the context panel and in the
+    chat as whoever may read the agent's context (issue 651), and through `/memory @agent`, an
+    operation of the agent a person invokes, which shows whoever invoked it what may be recalled
+    where it is invoked, as the prompt part shows it - one who does not answer for the agent once
+    one who does approved it by their own click, never by a rule (see
+    [APPROVALS.md](APPROVALS.md#rules-of-a-person)) -, and whoever may read the agent's context.
 *   **Reached as a system service.** A work reads what it may recall through the `MemoryReader` of
     its situation, and a turn reserves numbers through the `MemoryWriter` it is given and stages its
     changes, which the plugin commits when the turn completes (see

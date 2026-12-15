@@ -184,9 +184,9 @@ mod tests {
 
     /// Issues 628, 630, 645, 651: of what an agent sends - a piece streaming, a complete message,
     /// the answer of a turn that finished, each message as they are given it -, a reader of its
-    /// context is given the owner's reasoning, the person who invoked a call of it that call whole,
-    /// one who is both both, anybody else what is published; the agent itself and the channel
-    /// what was recorded.
+    /// context is given what only its owner sees - the reasoning and a hidden call -, the person
+    /// who invoked a call of it that call whole, anybody else what is published; the agent itself
+    /// and the channel what was recorded.
     #[test]
     fn a_reader_is_given_what_it_sees_of_what_an_agent_sent() {
         let agent_id = AgentId::new();
@@ -210,7 +210,7 @@ mod tests {
         let readers = [
             (reading(ActorId::User(alice), of_helper.clone()), (true, 1)),
             (reading(ActorId::User(alice), BTreeSet::new()), (false, 1)),
-            (reading(ActorId::User(UserId::new()), of_helper), (true, 0)),
+            (reading(ActorId::User(UserId::new()), of_helper), (true, 1)),
             (reading(ActorId::User(UserId::new()), BTreeSet::new()), (false, 0)),
             (Reader::Outsider, (false, 0)),
             (Reader::participant(helper, Takes::Threads), (true, 1)),

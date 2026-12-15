@@ -166,7 +166,7 @@ sees it whole besides, live and in the history, whatever it withholds from the o
 *   `SHOWN`, the default: others see the call in full.
 *   `WITHOUT_RESULT`: others see that the tool was called and with what, but not what it returned.
 *   `CALL_ONLY`: others see that the tool was called, but not with what.
-*   `HIDDEN`: the whole call stays with the agent.
+*   `HIDDEN`: the whole call stays with the agent and whoever may read its context.
 
 How published messages are redacted, and what the model is told about results it must not quote, is
 described in [CONFIDENTIALITY.md](CONFIDENTIALITY.md).

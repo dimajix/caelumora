@@ -545,12 +545,12 @@ mod tests {
         );
     }
 
-    /// Issue 630: whoever may read an agent's context is given its entries as published with its
-    /// reasoning that is the owner's, marked so - its hidden calls and what it was produced from
-    /// left out -, also where nothing else of it is published, but only where it went; nobody
-    /// else is given that reasoning.
+    /// Issues 630, 651: whoever may read an agent's context is given its entries as published with
+    /// what only the owner sees - its reasoning and its hidden calls, marked so -, without what it
+    /// was produced from, also where nothing else of it is published, but only where it went;
+    /// nobody else is given what is the owner's.
     #[test]
-    fn a_reader_of_an_agents_context_is_given_its_reasoning_besides_what_is_published() {
+    fn a_reader_of_an_agents_context_is_given_what_only_its_owner_sees() {
         use crate::confidentiality::Visibility;
         use crate::operation::CallVisibility;
         use crate::tool::ToolCall;
@@ -598,15 +598,15 @@ mod tests {
             let given = said(seen).expect("given to the reader of its context");
             assert_eq!(
                 (given.reasoning.as_deref(), given.content.as_deref(), given.tool_calls.len()),
-                (Some("weighing"), content, 0),
-                "with its reasoning, without its hidden call"
+                (Some("weighing"), content, 1),
+                "with its reasoning and its hidden call"
             );
             assert_eq!(given.reasoning_visibility, Visibility::Owner, "marked as the owner's");
             for other in [Reader::participant(user, Takes::Channel), Reader::Outsider] {
                 let given = said(item.as_seen_by(Position::START, &other, all));
                 assert_eq!(
-                    given.map(|given| given.reasoning),
-                    content.map(|_| None),
+                    given.map(|given| (given.reasoning, given.tool_calls.len())),
+                    content.map(|_| (None, 0)),
                     "{other:?}: what is published alone"
                 );
             }
@@ -619,10 +619,9 @@ mod tests {
     }
 
     /// Issue 651: what a reader is given of an entry is decided by one rule, how far they see
-    /// into what its sender sent - a person who invoked a call of it and may read its sender's
-    /// context is given both their call whole and the owner's reasoning, a reader of the context
-    /// that reasoning also of a message that carries another's call, and a change of a message as
-    /// they see the message.
+    /// into what its sender sent - a person who invoked a call of it is given it whole, a reader of
+    /// its sender's context what only the owner sees, the reasoning and a call another invoked,
+    /// one who is both all of it -, and a change of a message as they see the message.
     #[test]
     fn a_reader_is_given_all_they_see_of_an_entry_by_one_rule() {
         use crate::confidentiality::Visibility;
@@ -667,7 +666,7 @@ mod tests {
             assert_eq!(
                 given(event.clone(), &reading(alice, of_context.clone())),
                 Some((true, 1)),
-                "{kind}: her call and the owner's reasoning"
+                "{kind}: her call and the owner's reasoning, both"
             );
             assert_eq!(
                 given(event.clone(), &reading(alice, BTreeSet::new())),
@@ -676,8 +675,8 @@ mod tests {
             );
             assert_eq!(
                 given(event.clone(), &reading(bob, of_context)),
-                Some((true, 0)),
-                "{kind}: the owner's reasoning, not her call"
+                Some((true, 1)),
+                "{kind}: the owner's reasoning and her call, as the owner's"
             );
             assert_eq!(given(event, &reading(bob, BTreeSet::new())), None, "{kind}: nothing");
         }

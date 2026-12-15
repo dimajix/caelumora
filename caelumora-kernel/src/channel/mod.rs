@@ -378,11 +378,11 @@ pub struct ChannelLoop {
     /// (`threads`), each with the actors that take part in it (issue 602); replaced as a whole
     /// when one is opened or closed, as `actors` is.
     threads: ArcSwap<HashMap<ThreadId, Arc<Thread>>>,
-    /// The users taking part who may read the context of each agent (issue 628), with the turn of
-    /// the agent they were asked in: at the first piece of that turn's answer that streamed
-    /// reasoning that is the owner's - whom such pieces are given with that reasoning. Asked anew
-    /// in each turn, so that a right withdrawn holds from the next one on, and a user who joins
-    /// during a turn is given it from the next one on.
+    /// The users taking part who may read the context of each agent (issues 628, 651), with the
+    /// turn of the agent they were asked in: at the first message of that turn that carries a part
+    /// only the owner sees (`Message::has_owners_parts`) - whom such messages are given with those
+    /// parts. Asked anew in each turn, so that a right withdrawn holds from the next one on, and a
+    /// user who joins during a turn is given them from the next one on.
     context_readers: ArcSwap<ContextReaders>,
     /// The changes handed to `run` (`request`) - actors to start or let go, threads to open or
     /// close, briefs to hand to a delegate -, each with its answer. `run` takes the receiver as it

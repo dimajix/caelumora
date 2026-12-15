@@ -5,6 +5,7 @@ use crate::asking::{Asking, Offered};
 use crate::printed::ErrorKind;
 use caelumora_api::workspace::shell::process_state;
 use caelumora_domain::approval::{Approval, ArgumentMatcher, Reach, ToolMatcher};
+use caelumora_domain::confidentiality::Visibility;
 use caelumora_domain::content::ContentRef;
 use caelumora_domain::inquiry::Asked;
 use caelumora_domain::question::{Choice, Question, Questions};
@@ -59,6 +60,22 @@ impl Called {
             Called::With(arguments) => Called::With(shortened(&arguments, SHORTENED, "…")),
             whole => whole,
         }
+    }
+}
+
+/// What of `call` only its agent's owner sees (issues 133, 651), in the words that lead
+/// `: owner only` as the web UI tells it: `call`, `arguments and result`, `arguments` or `result`;
+/// `None` where the channel sees all of it. Everybody else is shown such a call without what is
+/// the owner's, whoever may read the agent's context all of it.
+pub(super) fn owner_only(call: &ToolCall) -> Option<&'static str> {
+    let owners = |part: Visibility| !part.is_channel();
+    let visibility = call.visibility;
+    match (owners(visibility.call), owners(visibility.arguments), owners(visibility.result)) {
+        (true, _, _) => Some("call"),
+        (false, true, true) => Some("arguments and result"),
+        (false, true, false) => Some("arguments"),
+        (false, false, true) => Some("result"),
+        (false, false, false) => None,
     }
 }
 

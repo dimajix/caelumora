@@ -142,8 +142,8 @@ fn knowledge_of(
 /// `/private-notes @agent` (issues 574, 645): the private notes the agent recalls where it is
 /// invoked, as its prompt part gives them (`recalled`), classified as the notes it shows and
 /// recording them as the prompt part does (`ToolOutput::of_knowledge`). A person's, never its
-/// model's, which is given them anyway; seen by whoever invoked it alone
-/// (`CallVisibility::HIDDEN`).
+/// model's, which is given them anyway; seen by whoever invoked it and whoever may read the agent's
+/// context (`CallVisibility::HIDDEN`, issue 651).
 #[derive(Debug)]
 struct PrivateNotesOperation(OperationDescription);
 

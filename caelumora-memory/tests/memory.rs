@@ -131,11 +131,12 @@ async fn what_an_agent_remembers_is_committed_in_its_owners_name_where_it_reads(
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// `/memory` (issues 574, 645) is a person's operation, whose result its invoker alone sees, as
-/// what the agent saw: alice, who answers for her `helper`, has it run unasked, read in the agent's
-/// name - with her rights - as its turns read it; bob, who asked it to remember and does not answer
-/// for it, has his put to her, and is shown what it recalls once she approved it - she, live,
-/// nothing of it -, and nothing once she declined it.
+/// `/memory` (issues 574, 645, 651) is a person's operation, whose result its invoker sees, as
+/// what the agent saw, and whoever may read the agent's context: alice, who answers for her
+/// `helper`, has it run unasked, read in the agent's name - with her rights - as its turns read it;
+/// bob, who asked it to remember and does not answer for it, has his put to her, and is shown what
+/// it recalls once she approved it - she, live, too, as she may read helper's context -, and
+/// nothing once she declined it.
 #[tokio::test]
 async fn an_agents_memory_is_shown_to_whoever_invoked_it() {
     let world = world_remembering("bob likes tea").await;
@@ -170,14 +171,9 @@ async fn an_agents_memory_is_shown_to_whoever_invoked_it() {
     let his_answered = call_answered(&mut his).await;
     assert_eq!(his_answered.invoker, Invoker::Person(world.bob), "his own: {his_answered:?}");
     assert!(his_answered.content.contains(recalled), "shown to him: {his_answered:?}");
-    // Live she was given nothing of his: what she was shown meanwhile has none of it whole.
-    time::sleep(Duration::from_millis(100)).await;
-    while let Some(envelope) = hers.try_recv().unwrap() {
-        let results = envelope.event.messages().into_iter().flat_map(|m| &m.tool_results);
-        for result in results.filter(|result| result.invoker == Invoker::Person(world.bob)) {
-            assert!(result.content.is_empty(), "nothing of his shown to her: {result:?}");
-        }
-    }
+    let hers_of_his = call_answered(&mut hers).await;
+    assert_eq!(hers_of_his.invoker, Invoker::Person(world.bob), "his: {hers_of_his:?}");
+    assert!(hers_of_his.content.contains(recalled), "shown to her live: {hers_of_his:?}");
 
     bob.execute_command(None, "memory @helper").await.expect("his to ask for again");
     let approval = approval_put(&mut hers).await;

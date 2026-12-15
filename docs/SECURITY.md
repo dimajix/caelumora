@@ -562,11 +562,16 @@ asks what, in whose name and by which reason is mapped, check by check, in
     its writer in the turn's context.
 5.  **Offering is not permitting.** The views, a snapshot's flags, the filters of lists, the
     approver's choice of whom to wait for, the visible commands, the event bus and the channel's
-    choice of whom it gives an agent's reasoning that is the owner's (issues 628, 630) ask
+    choice of whom it gives what only an agent's owner sees (issues 628, 630, 651) ask
     to decide what to show or whom to wait for, never to permit; the act asks again when it is
     done, and that is no double. The form tells them apart: enforcing asks with
     `Enforcement::require` and `ConfidentialityQuestions::require_*`, offering with
-    `AccessQuestions` and `ConfidentialityQuestions::may_*`.
+    `AccessQuestions` and `ConfidentialityQuestions::may_*`. What the kernel offers of its own
+    accord, no act of the person's - whom the approver counts, whom the channel delivers what
+    only the owner sees -, it asks in the person's context on the system's word
+    (`ChannelLoop::may_approve`, `context_readers_of`), so that it never counts as a refusal of
+    their own after what was asked on their word (see *The order* in
+    [Acts that check themselves](#acts-that-check-themselves), rule 3).
 
 Who enforces is who acts; one place decides (issue 593). What an object does itself it enforces
 itself, in the method that does it: a channel its `cancel`. An act across objects - taking

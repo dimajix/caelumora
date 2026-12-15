@@ -613,13 +613,15 @@ impl ChannelLoop {
     }
 
     /// The users taking part who may read the context of the sender of `event`, where it says a
-    /// message whose reasoning is the owner's (`ReadContextAgent`, issues 628, 630), each asked in
-    /// their own context as the channel knows it: as asked at the first such message of the same
-    /// turn (`context_readers`), else asked now and kept for the turn. None for an event without
-    /// such a message, a sender that is no agent, or one not read.
+    /// message with a part only its owner sees (`Message::has_owners_parts`, `ReadContextAgent`,
+    /// issues 628, 630, 651), each asked in their own context as the channel knows it, on the
+    /// system's word - the channel asks whom to deliver to on its own, as the approver asks whom to
+    /// count (`may_approve`): as asked at the first such message of the same turn
+    /// (`context_readers`), else asked now and kept for the turn. None for an event without such a
+    /// message, a sender that is no agent, or one not read.
     async fn context_readers_of(&self, event: &Envelope) -> HashSet<ActorId> {
         let messages = event.event.messages();
-        if !messages.iter().any(|message| message.has_owners_reasoning()) {
+        if !messages.iter().any(|message| message.has_owners_parts()) {
             return HashSet::new();
         }
         let sender = event.context.sender_id;
@@ -642,10 +644,8 @@ impl ChannelLoop {
         let policy = self.policies.access_policy();
         let mut readers = HashSet::new();
         for user in self.participant_ids().into_iter().filter(|id| matches!(id, ActorId::User(_))) {
-            if policy
-                .may::<Agent>(&self.context_of(user), Verb::Custom(&READ_CONTEXT), &attributes)
-                .await
-            {
+            let context = self.security_context_of(user, ActorId::System);
+            if policy.may::<Agent>(&context, Verb::Custom(&READ_CONTEXT), &attributes).await {
                 readers.insert(user);
             }
         }
@@ -658,16 +658,19 @@ impl ChannelLoop {
     }
 
     /// The agents among `agents` whose context the user `reader` may read
-    /// (`ReadContextAgent`, issue 630), asked in its context as the channel knows it, with
-    /// the rights as they are now: what it reads the history with (`Reader::Participant`). None of
-    /// an agent whose attributes cannot be read - a deleted one among them.
+    /// (`ReadContextAgent`, issue 630), asked in its context as the channel knows it, on the
+    /// system's word as `context_readers_of` asks it, with the rights as they are now: what it
+    /// reads the history with (`Reader::Participant`). On the system's word, unlike a read of the
+    /// history (`ChannelView::contexts_read`), which is the viewer's own act: what the inbox is
+    /// delivered the channel decides on its own. None of an agent whose attributes cannot be read -
+    /// a deleted one among them.
     async fn contexts_read_by(
         &self,
         reader: ActorId,
         agents: BTreeSet<AgentId>,
     ) -> BTreeSet<AgentId> {
         let mut contexts = BTreeSet::new();
-        let context = self.context_of(reader);
+        let context = self.security_context_of(reader, ActorId::System);
         let policy = self.policies.access_policy();
         for agent in agents {
             let system = SecurityContext::system();
@@ -731,9 +734,8 @@ impl ChannelLoop {
     }
 
     /// The context of `participant` acting for itself, as the channel knows it now
-    /// (`security_context_of`), as the channel admits what they send: what is asked in what they
-    /// read of the channel's participants, and whether an answer of theirs to an approval counts
-    /// (`require_approver`, issue 567).
+    /// (`security_context_of`), as the channel admits what they send: whether an answer of theirs
+    /// to an approval counts (`require_approver`, issue 567).
     fn context_of(&self, participant: ActorId) -> SecurityContext {
         self.security_context_of(participant, participant)
     }
@@ -1023,9 +1025,9 @@ impl ChannelLoop {
 }
 
 /// What an actor is delivered of the channel's history where its inbox fell short (issue 223): read
-/// as the actor, so that it is given what went to it, as it went to it - a user with the reasoning
-/// that is the owner's of the agents whose context it may read now (`contexts_read_by`, issue
-/// 630), asked of those that sent something of what it reads alone, so that reading on from its
+/// as the actor, so that it is given what went to it, as it went to it - a user with what only
+/// their owner sees of the agents whose context it may read now (`contexts_read_by`, issues 630,
+/// 651), asked of those that sent something of what it reads alone, so that reading on from its
 /// own join asks nothing; without what it sent itself, as `route_event_impl` delivers nothing back
 /// to its sender but what the channel announced in its name; a command asked of the actor admitted
 /// again, with the issuer's rights as they are now (issue 516), a turn's end with its answer,
@@ -1311,7 +1313,8 @@ mod tests {
         );
     }
 
-    /// Grants reading an agent's context (`READ_CONTEXT`) to its readers alone, everything else to
+    /// Grants reading an agent's context (`READ_CONTEXT`) to its readers alone, and only as the
+    /// channel asks it on its own, on the system's word (issue 651) - everything else to
     /// everybody: who of a channel's users may read whose context.
     #[derive(Debug)]
     struct ReadingContexts(Vec<ActorId>);
@@ -1321,7 +1324,7 @@ mod tests {
         async fn check(&self, context: &SecurityContext, action: ActionType<'_>) -> bool {
             match action {
                 ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == READ_CONTEXT => {
-                    self.0.contains(&context.caller_id)
+                    context.initiator_id == ActorId::System && self.0.contains(&context.caller_id)
                 }
                 _ => true,
             }
@@ -1381,8 +1384,8 @@ mod tests {
 
     /// Issue 651: each recipient is given live what it sees of a message, as from the history - a
     /// person who invoked a call of it and may read its sender's context both their call whole
-    /// and the owner's reasoning, a reader of the context that reasoning alone, anybody else what
-    /// is published.
+    /// and the owner's reasoning, a reader of the context what only the owner sees, the reasoning
+    /// and the call as well, anybody else what is published.
     #[tokio::test]
     async fn each_is_given_live_all_it_sees_of_a_message() {
         use caelumora_domain::confidentiality::Visibility;
@@ -1420,7 +1423,55 @@ mod tests {
                 other => panic!("the message, not {other:?}"),
             });
         }
-        assert_eq!(given, [(true, 1), (true, 0), (false, 0)], "alice, bob and carol");
+        assert_eq!(given, [(true, 1), (true, 1), (false, 0)], "alice, bob and carol");
+    }
+
+    /// Issue 651: a result only the owner sees, of a message of nothing else, is given live to
+    /// whoever may read its sender's context, whole but for what its tool read, and to nobody
+    /// else - the readers asked for it as for the owner's reasoning.
+    #[tokio::test]
+    async fn a_result_only_the_owner_sees_is_given_live_to_the_readers_of_the_context() {
+        use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
+        use caelumora_domain::operation::CallVisibility;
+        use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let (channel, helper) = channel_with_an_agent(&[&alice, &bob], &[&alice]).await;
+        let mut running = none_running(&channel);
+        let mut her_inbox = handing(&mut running, ActorId::User(alice.id), Takes::Channel).await;
+        let mut his_inbox = handing(&mut running, ActorId::User(bob.id), Takes::Channel).await;
+        let call = ToolCall { visibility: CallVisibility::HIDDEN, ..make_tool_call("recall") };
+        let read = KnowledgeRef {
+            channel: channel.id,
+            session: channel.session_id,
+            source: KnowledgeSource::History { digest: None, from: None },
+            classification: None,
+            private: true,
+        };
+        let teal = || "teal".to_string();
+        let recalled = ToolCallResult {
+            knowledge: vec![read],
+            ..ToolCallResult::of(&call, ToolResultStatus::Ok, teal(), Classification::PUBLIC)
+        };
+        let results = Message {
+            role: MessageRole::Tool,
+            content: None,
+            tool_results: vec![recalled],
+            turn_id: Some(TurnId::new()),
+            ..make_message(MessageId::new())
+        };
+        let said = Envelope::new(
+            EventContext { sender_id: helper, ..channel.event_context() },
+            ActorEvent::CompleteMessageGenerated(results),
+        );
+
+        channel.route_event_impl(&running, &said, Routing::default(), None).await;
+        let result = match her_inbox.try_recv().await.map(|envelope| envelope.event) {
+            Some(ActorEvent::CompleteMessageGenerated(m)) => m.tool_results[0].clone(),
+            other => panic!("the result, not {other:?}"),
+        };
+        assert_eq!(result.content, "teal", "alice reads the agent's context");
+        assert!(result.knowledge.is_empty(), "not what its tool read");
+        assert!(his_inbox.try_recv().await.is_none(), "bob is given nothing of it");
     }
 
     /// What an actor leaving says still counts as it would have: one with turns of its own sends
@@ -1626,28 +1677,18 @@ mod tests {
         assert!(!replayed(Takes::Threads).await, "hearing its threads, nothing of another");
     }
 
-    /// Issue 630: a user's inbox that reads on from the history is given an agent's message with
-    /// its reasoning that is the owner's where the user may read the agent's context now - also one
-    /// of which nothing else is published, its hidden call left out -; a user who may not, and the
-    /// agent's own inbox, which is given nothing of what it sent, are given nothing of it.
+    /// Issues 630, 651: a user's inbox that reads on from the history is given an agent's message
+    /// with what only its owner sees - its reasoning and its hidden call - where the user may read
+    /// the agent's context now, also one of which nothing is published; a user who may not, and
+    /// the agent's own inbox, which is given nothing of what it sent, are given nothing of it -
+    /// asked on the system's word, as the channel decides on its own what an inbox is delivered.
     #[tokio::test]
-    async fn an_inbox_reading_on_from_the_history_is_given_the_owners_reasoning_by_its_rights() {
-        use caelumora_domain::agent::testing::make_personality;
-        use caelumora_domain::channel::Participant;
+    async fn an_inbox_reading_on_is_given_what_only_the_owner_sees_by_its_rights() {
         use caelumora_domain::confidentiality::Visibility;
         use caelumora_domain::operation::CallVisibility;
-        use caelumora_security::{OwnershipPolicy, Policies};
-        use caelumora_store::testing::{record_users, stored_agent};
-        use caelumora_store::{EntityStores, Persistence};
-        let store = Persistence::in_memory();
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let mut participants = record_users(&stores, &[&alice, &bob]).await;
+        let (channel, its) = channel_with_an_agent(&[&alice, &bob], &[&alice]).await;
         let her = ActorId::User(alice.id);
-        let agent = stored_agent(&stores, "helper", make_personality("plain"), her).await.id;
-        participants.push(Participant::Agent(agent));
-        let channel = channel_of(store, participants, Arc::new(OwnershipPolicy::new())).await;
-        let its = ActorId::Agent(agent);
         let hidden = ToolCall {
             id: Some("1".to_string()),
             arguments: serde_json::json!({}),
@@ -1686,8 +1727,8 @@ mod tests {
             .collect();
         assert_eq!(
             given,
-            [(Some("weighing".to_string()), Visibility::Owner, 0)],
-            "alice, who may read its context: its reasoning, marked as hers, without the call"
+            [(Some("weighing".to_string()), Visibility::Owner, 1)],
+            "alice, who may read its context: its reasoning, marked as hers, and the call"
         );
         let readers = [
             (ActorId::User(bob.id), Takes::Channel, "bob, who may not"),
@@ -3849,14 +3890,13 @@ mod tests {
         running.abort();
     }
 
-    /// Issue 417: what only its sender's owner sees enters the channel and is
-    /// recorded with it, and reaches nobody else - neither the moderator,
-    /// which decides on what everybody may see, nor a participant; a message
-    /// of which nothing is left to show is recorded as gone to nobody - but
-    /// where it carries reasoning that is the owner's, which whoever may read
-    /// its sender's context finds where the rule sends it (issue 630).
+    /// Issue 417: what only its sender's owner sees enters the channel and is recorded with it, and
+    /// reaches nobody else - neither the moderator, which decides on what everybody may see, nor a
+    /// participant who may not read its sender's context; a message of which nothing is published
+    /// is recorded where the rule sends it, for whoever may read that context to find - its hidden
+    /// call (issue 651) as its reasoning that is the owner's (issue 630).
     #[tokio::test]
-    async fn what_only_its_owner_sees_is_recorded_and_given_to_nobody_else() {
+    async fn what_only_its_owner_sees_is_recorded_and_given_to_its_context_readers_alone() {
         use caelumora_domain::confidentiality::Visibility;
         use caelumora_domain::operation::CallVisibility;
         let alice = make_user("alice");
@@ -3931,12 +3971,12 @@ mod tests {
         );
 
         channel.let_in(said(Message { reasoning: None, ..thinking.clone() }), &running).await;
-        assert!(rx.try_recv().await.is_none(), "nothing of it is left to show");
+        assert!(rx.try_recv().await.is_none(), "nothing of its hidden call for alice");
         assert_eq!(told.0.lock().unwrap().len(), 1, "nor to decide on");
         assert_eq!(
             recorded().await,
-            (Some((None, None, 1)), Recipients::NOBODY),
-            "recorded whole, as gone to nobody"
+            (Some((None, None, 1)), Recipients::participants(false)),
+            "recorded whole, where the rule sends it, for whoever may read its sender's context"
         );
 
         channel.let_in(said(thinking), &running).await;

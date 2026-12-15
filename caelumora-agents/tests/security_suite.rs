@@ -55,6 +55,7 @@ use caelumora_domain::confidentiality::{Classification, Confidentiality, Visibil
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::external_agent::{ConversationId, TaskId};
 use caelumora_domain::group::GroupId;
+use caelumora_domain::history::HistoryPage;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
@@ -576,10 +577,10 @@ async fn the_owners_reasoning_streams_to_whoever_may_read_the_agents_context_alo
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// C4 (issue 628): who is given an agent's reasoning that is the owner's as
-/// it streams is asked of the policy anew in each of its turns, in each
-/// user's own name: alice, helper's owner, may read its context, bob may
-/// not - asked as its first answer streams, and again as its second does.
+/// C4 (issues 628, 651): who is given an agent's reasoning that is the owner's as it streams is
+/// asked of the policy anew in each of its turns, in each user's own name, on the system's word -
+/// the channel asks it on its own, no action of theirs: alice, helper's owner, may read its
+/// context, bob may not - asked as its first answer streams, and again as its second does.
 #[tokio::test]
 async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
     use caelumora_domain::message::MessageRole;
@@ -614,12 +615,14 @@ async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
         asked.sort();
         asked
     };
-    let both =
-        lines(&["alice: ReadContextAgent(alice's) yes", "bob: ReadContextAgent(alice's) no"]);
+    let both = lines(&[
+        "alice, asked by system: ReadContextAgent(alice's) yes",
+        "bob, asked by system: ReadContextAgent(alice's) no",
+    ]);
 
     for (said, reasoning) in [("@helper hello", "first"), ("@helper again", "second")] {
         let (streamed, asked) = world
-            .asked(async {
+            .recorded(async {
                 alice.send_message(None, Some(said.to_string()), None, Vec::new()).await.unwrap();
                 streamed_by(&mut hers, helper).await
             })
@@ -631,13 +634,14 @@ async fn who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// C5 (issue 630): whoever may read an agent's context is given its reasoning that is the owner's
-/// with the complete message too, and every read of the history gives them the same - also of a
-/// message of which nothing else is published, its call the owner's whole: alice, helper's owner,
-/// is given it live, on a page and by its id, marked as hers, without the call; bob, who takes
-/// part as well, is given nothing of that message, live or from the history.
+/// C5 (issues 630, 651): whoever may read an agent's context is given what only its owner sees -
+/// its reasoning with the complete message, and a call that is the owner's whole with its result -,
+/// and every read of the history gives them the same, also of a message of which nothing is
+/// published: alice, helper's owner, is given it live, on a page and by its id, marked as hers,
+/// with the call and its result; bob, who takes part as well, is given nothing of them, live or
+/// from the history.
 #[tokio::test]
-async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the_history_too() {
+async fn what_only_the_owner_sees_reaches_whoever_may_read_the_agents_context_in_the_history_too() {
     let (world, session, helper) = asked_to_keep(CallVisibility::HIDDEN, Visibility::Owner).await;
     let main = Arc::clone(&session.channels()[0]);
     let alice = main.user_actor(world.alice).expect("she takes part");
@@ -659,8 +663,8 @@ async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the
     let hers_live = as_given(&thought);
     assert_eq!(
         hers_live,
-        (Some("weighing".to_string()), Visibility::Owner, 0),
-        "alice, live, marked as hers, without the call"
+        (Some("weighing".to_string()), Visibility::Owner, 1),
+        "alice, live, marked as hers, with the call"
     );
     // What the channel delivered of the call goes before what helper tells of its state after:
     // that it carried out the call, and plans again.
@@ -686,7 +690,10 @@ async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the
     .await
     .expect("helper carries out the call");
     assert!(
-        given_him.iter().all(|m| m.id != thought.id && m.reasoning.is_none()),
+        given_him.iter().all(|m| m.id != thought.id
+            && m.reasoning.is_none()
+            && m.tool_calls.is_empty()
+            && m.tool_results.is_empty()),
         "nothing of it for bob, live: {given_him:?}"
     );
 
@@ -698,6 +705,11 @@ async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the
     assert_eq!(on_her_page.map(as_given), Some(hers_live.clone()), "alice, on a page");
     let by_id = for_alice.message(thought.id).await.unwrap();
     assert_eq!(as_given(&by_id), hers_live, "alice, read by its id");
+    let results = |page: &HistoryPage| -> Vec<CallVisibility> {
+        let said = page.events().filter_map(ActorEvent::said);
+        said.flat_map(|m| m.tool_results.iter().map(|r| r.visibility)).collect()
+    };
+    assert_eq!(results(&page), [CallVisibility::HIDDEN], "and the call's result, on her page");
 
     let for_bob = views_of(world.bob).channel(key, line).await.unwrap();
     let page = for_bob.history_page(None, 10).await.unwrap();
@@ -705,6 +717,7 @@ async fn the_owners_reasoning_reaches_whoever_may_read_the_agents_context_in_the
         page.events().filter_map(ActorEvent::said).all(|m| m.id != thought.id),
         "not on bob's page"
     );
+    assert!(results(&page).is_empty(), "nor its result");
     assert!(
         matches!(for_bob.message(thought.id).await, Err(ViewError::MessageNotFound { .. })),
         "nor read by its id"
@@ -4809,7 +4822,8 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
 // --- Operations a person invokes of an agent (issues 269, 645) ---------------
 
 /// An operation of an agent anyone may invoke - `/mark` -, a tool that does nothing, of which
-/// nothing is shown to others (`CallVisibility::HIDDEN`): the whole call to its invoker alone.
+/// nothing is published (`CallVisibility::HIDDEN`): the whole call to its invoker, and to whoever
+/// may read the agent's context (issue 651).
 #[derive(Debug)]
 struct Marking {
     description: OperationDescription,
@@ -4963,7 +4977,8 @@ async fn an_agent_a_bystander_may_not_read_is_neither_listed_nor_deleted_by_him(
 /// and asks nothing more; the channel asks again, once, as it admits the request - in the context
 /// it builds for him, never the agent (issue 516). His call is the agent's to make, put to alice,
 /// who answers for it; once she approved, it is made in her name on his word (`CallTool`), and
-/// its result, which nobody else is shown, is his alone - on his page, not on hers.
+/// its result, which the channel is not shown, is his - on his page -, and on hers only as she
+/// may read helper's context, as its owner (issue 651).
 #[tokio::test]
 async fn a_bystander_asks_an_agent_for_its_operation() {
     let (world, session, main, mut his) = with_an_agent_marking().await;
@@ -5010,7 +5025,7 @@ async fn a_bystander_asks_an_agent_for_its_operation() {
     let marked = |r: &ToolCallResult| r.content.starts_with("mark: done");
     assert!(on_his.iter().any(marked), "on his page: {on_his:?}");
     let on_hers = results(world.alice).await;
-    assert!(on_hers.is_empty(), "nothing of it on hers, though she approved: {on_hers:?}");
+    assert!(on_hers.iter().any(marked), "on hers, who reads helper's context: {on_hers:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

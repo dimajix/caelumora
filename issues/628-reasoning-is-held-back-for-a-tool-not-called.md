@@ -162,3 +162,10 @@ Decided by the maintainer on 2026-11-28, step by step, each a commit of its own:
   it and bob is not, and that both are asked anew in each turn
   (`the_owners_reasoning_streams_to_whoever_may_read_the_agents_context_alone`,
   `who_is_given_the_owners_reasoning_is_asked_anew_in_each_turn`).
+- **2026-12-15** — Reopened in one point by
+  [651](651-who-sees-what-is-decided-by-method-pairs.md), step 3, as the maintainer decided there on
+  2026-11-29: "hidden calls stay hidden" no longer holds. Every part only the owner sees - the
+  reasoning, a call that is the owner's, arguments and results withheld from everybody else - goes
+  to whoever may read the agent's context, live and in the history, by the same rule; the readers
+  are asked at the first message of a turn that carries any such part
+  (`Message::has_owners_parts`), on the system's word, and kept for the turn.

@@ -118,8 +118,8 @@ pub(super) fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
 /// as its prompt part gives it - the entries the plugin hands the work through its
 /// `MemoryReader` -, each with its number, as it changes them here, classified as the entries it
 /// shows and recording them as the prompt part does (`ToolOutput::of_knowledge`). A person's, never
-/// its model's, which is given them anyway; seen by whoever invoked it alone
-/// (`CallVisibility::HIDDEN`).
+/// its model's, which is given them anyway; seen by whoever invoked it and whoever may read the
+/// agent's context (`CallVisibility::HIDDEN`, issue 651).
 #[derive(Debug)]
 struct MemoryOperation {
     description: OperationDescription,

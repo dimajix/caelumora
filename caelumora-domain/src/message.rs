@@ -7,7 +7,7 @@ use crate::confidentiality::{Classification, Visibility};
 use crate::content::ContentRef;
 use crate::digest::Digest;
 use crate::mention::MentionDirectory;
-use crate::operation::Invoker;
+use crate::operation::{CallVisibility, Invoker};
 use crate::query::FieldValue;
 use crate::tool::{ToolCall, ToolCallResult};
 use crate::user::UserId;
@@ -243,34 +243,35 @@ impl Message {
     }
 
     /// The message as `reader` is given it, who sees as far as `visibility` (issues 54, 133, 628,
-    /// 645, 651): its reasoning if it is shown to them (`Visibility::shown_to`), still marked as
-    /// it is; a tool call or result whose call is the owner's left out, a call whose arguments
-    /// are has them withheld with the description made of them (`ToolCall::withhold_arguments`),
-    /// a result that is emptied - with the record of the answers to its questions and what it
-    /// gave and showed its model -, but the calls `reader` invoked, and their results, whole: who
-    /// asked for a call sees what it did, as its owner's model does. What it was produced from
-    /// and what its tools read or wrote (`ToolCallResult::knowledge`, issue 538) are dropped for
-    /// every reader: whoever may read what the agent saw reads them. `None` if nothing is left to
-    /// show.
+    /// 645, 651): each part as far as it is shown to them (`Visibility::shown_to`), still marked
+    /// as it is - its reasoning; a tool call or result whose call is not shown left out, a call
+    /// whose arguments are not has them withheld with the description made of them
+    /// (`ToolCall::withhold_arguments`), a result whose result is not emptied - with the record of
+    /// the answers to its questions and what it gave and showed its model -, but the calls
+    /// `reader` invoked, and their results, whole: who asked for a call sees what it did, as its
+    /// owner's model does. What it was produced from and what its tools read or wrote
+    /// (`ToolCallResult::knowledge`, issue 538) are dropped for every reader: whoever may read
+    /// what the agent saw reads them. `None` if nothing is left to show.
     pub(crate) fn as_seen_by(&self, reader: ActorId, visibility: Visibility) -> Option<Message> {
         let theirs = |of: &Invoker| match (reader, of) {
             (ActorId::User(user), Invoker::Person(person)) => user == *person,
             _ => false,
         };
+        let shown = |part: Visibility, of: &Invoker| part.shown_to(visibility) || theirs(of);
         let mut message = Message { context_transcript: None, context_frame: None, ..self.clone() };
         if !message.reasoning_visibility.shown_to(visibility) {
             message.reasoning = None;
         }
-        message.tool_calls.retain(|c| c.visibility.call.is_channel() || theirs(&c.invoker));
+        message.tool_calls.retain(|c| shown(c.visibility.call, &c.invoker));
         for call in &mut message.tool_calls {
-            if !call.visibility.arguments.is_channel() && !theirs(&call.invoker) {
+            if !shown(call.visibility.arguments, &call.invoker) {
                 call.withhold_arguments();
             }
         }
-        message.tool_results.retain(|r| r.visibility.call.is_channel() || theirs(&r.invoker));
+        message.tool_results.retain(|r| shown(r.visibility.call, &r.invoker));
         for result in &mut message.tool_results {
             result.knowledge.clear();
-            if !result.visibility.result.is_channel() && !theirs(&result.invoker) {
+            if !shown(result.visibility.result, &result.invoker) {
                 result.content.clear();
                 result.answers = None;
                 result.files.clear();
@@ -290,6 +291,15 @@ impl Message {
     pub fn has_owners_reasoning(&self) -> bool {
         let reasoning = self.reasoning.as_deref().is_some_and(|r| !r.is_empty());
         reasoning && !self.reasoning_visibility.is_channel()
+    }
+
+    /// Whether it carries a part only its owner sees (issue 651) - its reasoning, or a call,
+    /// arguments or a result not published -, which whoever may read its sender's context is given
+    /// beside what is published (`as_seen_by`).
+    pub fn has_owners_parts(&self) -> bool {
+        let calls = self.tool_calls.iter().map(|call| call.visibility);
+        let results = self.tool_results.iter().map(|result| result.visibility);
+        self.has_owners_reasoning() || calls.chain(results).any(|v| v != CallVisibility::SHOWN)
     }
 
     /// What a model is given of the message where what it said may not be given (issue 258): which
@@ -710,7 +720,6 @@ pub(crate) mod tests {
     use crate::confidentiality::Confidentiality;
     use crate::content::testing::make_content_ref;
     use crate::context::{KnowledgeRef, KnowledgeSource};
-    use crate::operation::CallVisibility;
     use crate::query::testing::meets_exactly_its_equals;
     use crate::session::SessionId;
     use crate::tool::testing::make_tool_call;
@@ -1244,26 +1253,87 @@ pub(crate) mod tests {
         assert_eq!(published.content.as_deref(), Some("hello"));
     }
 
-    /// Issue 628: whoever may read its sender's context is given a message as published with its
-    /// reasoning that is the owner's, marked as theirs still - also one of which nothing else is
-    /// left to show; a call that is the owner's stays withheld.
+    /// Issues 628, 651: whoever may read its sender's context is given every part of a message
+    /// only its owner sees, marked as theirs still - its reasoning, a hidden call with its
+    /// arguments, the arguments and result of a call published -; but not what its tools read,
+    /// which nobody is given.
     #[test]
-    fn the_owners_reasoning_is_kept_for_whoever_may_read_its_senders_context() {
-        let private_reasoning = Message {
+    fn whoever_may_read_its_senders_context_is_given_what_only_its_owner_sees() {
+        let read = KnowledgeRef {
+            channel: ChannelId::new(),
+            session: SessionId::new(),
+            source: KnowledgeSource::History { digest: None, from: None },
+            classification: None,
+            private: true,
+        };
+        let message = Message {
             content: None,
             reasoning: Some("the note says teal".to_string()),
             reasoning_visibility: Visibility::Owner,
-            tool_calls: vec![call("1", CallVisibility::HIDDEN)],
+            tool_calls: vec![
+                call("1", CallVisibility::HIDDEN),
+                call("2", CallVisibility::CALL_ONLY),
+            ],
+            tool_results: vec![
+                ToolCallResult { knowledge: vec![read], ..result("1", CallVisibility::HIDDEN) },
+                result("2", CallVisibility::CALL_ONLY),
+            ],
             ..make_message(MessageId::new())
         };
-        let seen_by_owner =
-            |message: &Message| message.as_seen_by(ActorId::None, Visibility::Owner);
-        let theirs = seen_by_owner(&private_reasoning).expect("its reasoning to show");
+        let published = message.published().expect("the call-only call is published");
+        assert_eq!(published.tool_calls[0].arguments, Value::Null, "without its arguments");
+        assert_eq!(published.tool_results[0].content, "", "and its result");
+        let theirs = message.as_seen_by(ActorId::None, Visibility::Owner).expect("all of it");
         assert_eq!(theirs.reasoning.as_deref(), Some("the note says teal"));
         assert_eq!(theirs.reasoning_visibility, Visibility::Owner, "marked as the owner's");
-        assert!(theirs.tool_calls.is_empty(), "a call that is the owner's stays withheld");
+        assert_eq!(theirs.tool_calls, message.tool_calls, "the calls with their arguments");
+        let contents: Vec<_> = theirs.tool_results.iter().map(|r| r.content.as_str()).collect();
+        assert_eq!(contents, ["secret", "secret"], "and their results");
+        assert_eq!(theirs.tool_results[0].visibility, CallVisibility::HIDDEN, "marked so");
+        assert!(theirs.tool_results[0].knowledge.is_empty(), "not what its tools read");
         let nothing = Message { content: None, ..make_message(MessageId::new()) };
-        assert!(seen_by_owner(&nothing).is_none(), "nothing to show");
+        assert!(nothing.as_seen_by(ActorId::None, Visibility::Owner).is_none(), "nothing to show");
+    }
+
+    /// Issue 651: a message carries a part only its owner sees (`has_owners_parts`) wherever
+    /// whoever may read its sender's context is given more of it than everybody, so that the
+    /// channel asks for those readers whenever they are given something apart - and none where
+    /// all of it is published.
+    #[test]
+    fn a_part_only_its_owner_sees_is_found_wherever_its_readers_are_given_more() {
+        let visibilities = [
+            CallVisibility::SHOWN,
+            CallVisibility::WITHOUT_RESULT,
+            CallVisibility::CALL_ONLY,
+            CallVisibility::HIDDEN,
+        ];
+        let mut messages = vec![
+            Message {
+                reasoning: Some("hm".to_string()),
+                reasoning_visibility: Visibility::Owner,
+                ..make_message(MessageId::new())
+            },
+            Message { reasoning: Some("hm".to_string()), ..make_message(MessageId::new()) },
+        ];
+        for visibility in visibilities {
+            messages.push(Message {
+                tool_calls: vec![call("1", visibility)],
+                ..make_message(MessageId::new())
+            });
+            messages.push(Message {
+                role: MessageRole::Tool,
+                tool_results: vec![result("1", visibility)],
+                ..make_message(MessageId::new())
+            });
+        }
+        let json = |seen: Option<Message>| serde_json::to_value(seen).expect("serialized");
+        for message in &messages {
+            let more = json(message.as_seen_by(ActorId::None, Visibility::Owner))
+                != json(message.published());
+            assert!(!more || message.has_owners_parts(), "{message:?}");
+        }
+        let published = [&messages[1], &messages[2], &messages[3]];
+        assert!(published.iter().all(|m| !m.has_owners_parts()), "none in what is published");
     }
 
     #[test]

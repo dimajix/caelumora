@@ -562,8 +562,8 @@ mod tests {
 
     /// `/memory` (issue 574) shows what the prompt part shows the model: what may be recalled
     /// where it is invoked, each entry with its number - nothing where nothing may be recalled. A
-    /// person's, seen by whoever invoked it alone, and classified as what it shows, above what its
-    /// turn had seen (issue 645).
+    /// person's, seen by whoever invoked it and whoever may read the agent's context (issue 651),
+    /// and classified as what it shows, above what its turn had seen (issue 645).
     #[tokio::test]
     async fn the_memory_operation_shows_what_is_recalled_where_it_is_invoked() {
         let mut sessions = Sessions::under(Default::default());
@@ -583,7 +583,11 @@ mod tests {
         let operation = memory.tool(MEMORY_OPERATION_NAME);
         let described = operation.description();
         assert_eq!(described.invokers, Invokers::Person, "a person's");
-        assert_eq!(described.visibility, CallVisibility::HIDDEN, "seen by its invoker alone");
+        assert_eq!(
+            described.visibility,
+            CallVisibility::HIDDEN,
+            "seen by its invoker and the agent's readers"
+        );
         let (answer, classification) = shown(&memory, &sessions, agent, team).await;
         assert_eq!(
             answer,

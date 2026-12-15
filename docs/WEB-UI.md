@@ -333,8 +333,9 @@ A channel that does not run, its components unreadable, says so and why above th
 *   **What was read.** The chat marks the line read up to the newest message of someone else it
     shows, while the tab is visible - as the channel is opened, as messages arrive and as the tab
     comes back. Never up to one of the user's own, which is shown before the channel takes it in,
-    nor to a notice of the UI's, nor to a message of nothing but reasoning that is the agent's
-    owner's, which the server reads no mark by - nor is a thread opened at it (issue 630). A line
+    nor to a notice of the UI's, nor to a message of nothing but what the agent's owner sees - its
+    reasoning, calls hidden from the channel, but one the user invoked (`isOwnersAlone`) -, which
+    the server reads no mark by - nor is a thread opened at it (issues 630, 651). A line
     marks where the new messages began as the channel was opened, and stays there while the user
     reads; where the message last read lies before the pages shown, or nothing was read, it stands
     at the top.
@@ -364,7 +365,10 @@ A channel that does not run, its components unreadable, says so and why above th
     result's (`presentationOf`, see [TOOLS.md](TOOLS.md)).
     `ToolCallView` draws the frame every call has - its operation, in its words (`operationOf`),
     who sees it, its status and duration, the record of questions it asked - and leaves what is
-    inside to the handler of the presentation (`PRESENTATIONS`); a call without one, or with one
+    inside to the handler of the presentation (`PRESENTATIONS`); a call the user is given only as
+    one who may read the agent's context - hidden from the channel, not invoked by them
+    (`isOwnersCall`, issue 651) - is folded under its frame's head until opened, as the owner's
+    reasoning is, in the chat and the context panel alike. A call without one, or with one
     this client does not know, shows what its tool says it does (`description`), its arguments and
     its result as they are; the approval card shows the description above the arguments. What each
     handler shows is described with it in `ToolCallView.tsx`. A call presented `quiet` is left out
@@ -378,10 +382,11 @@ A channel that does not run, its components unreadable, says so and why above th
     at once each have an answer of their own, in the order they began, below every complete
     message: a message joins the history when it is complete, so an answer that ends first moves up
     past those still under way - as a reload shows the history. Each answer under way knows its
-    turn, from its start or from the snapshot. Reasoning that is the owner's reaches the chat of
-    whoever may read the agent's context, and nobody else's, marked "owner only" - while it streams
-    and once the message is complete, live and from the history alike (issue 630, see
-    [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
+    turn, from its start or from the snapshot. What only the agent's owner sees - its reasoning,
+    and calls, arguments and results hidden from the channel - reaches the chat of whoever may read
+    the agent's context, and nobody else's, marked "owner only" - while it streams and once the
+    message is complete, live and from the history alike (issues 630, 651, see
+    [CONFIDENTIALITY.md](CONFIDENTIALITY.md#redaction)).
 *   **What ends without an answer.** A turn given up is shown with why: a failure as an alert naming
     what failed, any other reason as a notice. A person's call of an agent's operation is shown as
     every call, its operation followed by "on alice's word" (`ToolCall.invoker`, `onWordOf`) -

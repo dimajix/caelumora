@@ -752,8 +752,9 @@ mod tests {
     /// participant's ranges or out of them; a reader of an agent's context
     /// among them, a message of nothing but its owner's reasoning
     /// (issue 630), one of nothing but a call a person invoked (issue 645), one of both, read
-    /// by that person as a reader of its sender's context, and a change of a message and one given
-    /// to read (issue 651); and a reader given an entry is given something of it.
+    /// by that person as a reader of its sender's context, one of nothing but a result only the
+    /// owner sees, and a change of a message and one given to read (issue 651); and a reader given
+    /// an entry is given something of it.
     #[test]
     fn what_a_reader_is_given_is_the_same_as_a_filter() {
         use caelumora_domain::actor::EventContext;
@@ -837,8 +838,9 @@ mod tests {
 
     /// Every kind of entry `what_a_reader_is_given_is_the_same_as_a_filter` judges, `bob` the
     /// person who invoked the calls among them.
-    fn kinds_of_entry(bob: UserId) -> [ActorEvent; 9] {
+    fn kinds_of_entry(bob: UserId) -> [ActorEvent; 10] {
         use caelumora_domain::operation::{CallVisibility, Invoker};
+        use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
         let bobs_call = |at| Message {
             content: None,
             tool_calls: vec![ToolCall {
@@ -860,8 +862,20 @@ mod tests {
             ActorEvent::ResponseRequested { reason: RequestReason::Chosen },
             // Of the whole channel, wherever its context is (issue 557).
             ActorEvent::MessageRevoked { message: id(1), at: Utc::now() },
-            // A call bob invoked, which nobody but him is given (issue 645).
+            // A call bob invoked, which nobody but him and the readers of its sender's context is
+            // given (issues 645, 651).
             ActorEvent::CompleteMessageGenerated(bobs_call(4)),
+            // A result of the model's call that only the owner sees (issue 651).
+            ActorEvent::CompleteMessageGenerated(Message {
+                content: None,
+                tool_results: vec![ToolCallResult::of(
+                    &ToolCall { visibility: CallVisibility::HIDDEN, ..make_tool_call("recall") },
+                    ToolResultStatus::Ok,
+                    "teal".to_string(),
+                    Default::default(),
+                )],
+                ..make_message(id(7))
+            }),
             // The owner's reasoning, and a call bob invoked (issue 651).
             ActorEvent::CompleteMessageGenerated(Message {
                 reasoning: Some("weighing".to_string()),

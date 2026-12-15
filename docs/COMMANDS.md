@@ -233,7 +233,7 @@ out, the channel tells everyone anyway. A channel-wide answer is announced by th
 back from `execute_command` either way, since the channel never routes an envelope back to its
 sender; the REST response carries it only when it is private, since the web UI receives the
 announcement on its stream. An operation of an agent answers later, on the stream, as the call's
-result; what only its invoker sees is routed to them alone.
+result; what only its invoker sees is routed to them, and to whoever may read the agent's context.
 
 ### Naming an agent
 
@@ -292,11 +292,12 @@ itself, as the person's call of one of its operations (issue 645).
 
 An operation of the agent's tools a person may invoke (`Invokers`) - `/skill` gives it a skill,
 `/compact` compresses its context, `/subagent` has it start a sub-agent, `/memory` and
-`/private-notes` show what it recalls, to whoever invoked them alone - is one of its commands, by
-its name and its short forms. A request for it is carried out as the person's call of the
-operation, in a call turn of its own ([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)): made with the
-arguments its parameters read of the line, admitted, approved, run, classified and withheld as a
-model's call is, the person who answers for the agent agreeing by invoking it
+`/private-notes` show what it recalls, to whoever invoked them and whoever may read its context -
+is one of its commands, by its name and its short forms. A request for it is carried out as the
+person's call of the operation, in a call turn of its own
+([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)): made with the arguments its parameters read of the
+line, admitted, approved, run, classified and withheld as a model's call is, the person who
+answers for the agent agreeing by invoking it
 ([APPROVALS.md](APPROVALS.md#the-policy-of-calls)), and recorded as the agent's message carrying
 the call and its result.
 
@@ -377,8 +378,8 @@ the call and its result.
 | `/workspace run` | `!` in the terminal | the channel | `shell` | `<command>` | private | Runs a shell command in the session's workspace until it ends, and puts it with its output into the channel as the user's call ([above](#a-command-run-in-the-workspace)). In no default but the terminal's. |
 | `/load skill` | `/skill` | the agent | `skills` | `@agent <name>` | channel-wide | A person's call of `load_skill`: gives the agent a skill, its text into the agent's transcript in the issuer's name ([SKILLS.md](SKILLS.md)). |
 | `/list skills` | `/skills` | the agent | `skills` | `@agent` | channel-wide | A person's call of `list_skills`: lists the skills the agent may load here. |
-| `/private-notes` | - | the agent | `private_notes` | `@agent` | the invoker alone | A person's call of `private-notes`: shows the private notes it recalls here - of this channel, and of the session's other channels as far as they may be told here ([MEMORY.md](MEMORY.md#private-notes)). |
-| `/memory` | - | the agent | `agent_memory` | `@agent` | the invoker alone | A person's call of `memory`: shows what it recalls of its memory here, as far as it may be told here ([MEMORY.md](MEMORY.md#agent-memory)). |
+| `/private-notes` | - | the agent | `private_notes` | `@agent` | the invoker, and whoever may read the agent's context | A person's call of `private-notes`: shows the private notes it recalls here - of this channel, and of the session's other channels as far as they may be told here ([MEMORY.md](MEMORY.md#private-notes)). |
+| `/memory` | - | the agent | `agent_memory` | `@agent` | the invoker, and whoever may read the agent's context | A person's call of `memory`: shows what it recalls of its memory here, as far as it may be told here ([MEMORY.md](MEMORY.md#agent-memory)). |
 | `/compact` | - | the agent | `compaction` | `@agent` | channel-wide | A person's call of the operation `compact`: compacts the agent's context now rather than when it is too full, as the agent does on its own ([AGENT-TURN.md](AGENT-TURN.md#compaction)). |
 | `/start subagent` | `/subagent` | the agent | `subagents` | `@agent <personality> <brief>` | channel-wide | A person's call of `start_subagent`: has the agent start a sub-agent of a personality its component lists on the brief, its thread hung at the call; what the sub-agent answers is given back where it was issued ([TOOLS.md](TOOLS.md#sub-agents)). |
 | `/exit` | `/quit` | the terminal | - | - | - | Ends the program, the session shut down in order. |

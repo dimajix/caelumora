@@ -599,13 +599,14 @@ async fn channel_notes_asks_what_reading_the_channel_asks() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// `/private-notes` (issues 574, 645) is a person's operation, whose result its invoker alone sees,
-/// as what the agent saw: alice, who answers for her `helper`, has it run unasked and is shown its
-/// private notes; bob, who takes part but does not answer for it, has his put to her, and is shown
-/// them once she approved it - and nothing of hers. Reading the history, each finds their own call
-/// whole, and nothing of the other's.
+/// `/private-notes` (issues 574, 645, 651) is a person's operation, whose result its invoker sees,
+/// as what the agent saw, and whoever may read the agent's context: alice, who answers for her
+/// `helper`, has it run unasked and is shown its private notes; bob, who takes part but does not
+/// answer for it, has his put to her, and is shown them once she approved it - and nothing of
+/// hers. Reading the history, each finds their own call whole, alice his as well, as she may read
+/// helper's context, and he nothing of hers.
 #[tokio::test]
-async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_alone() {
+async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_and_reads_its_context() {
     let world = World::with(&[&NotesPlugin], &[&AgentsLibrary, &NotesLibrary], |registry| {
         register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
         Ok(())
@@ -659,18 +660,19 @@ async fn an_agents_private_notes_are_shown_to_whoever_invoked_them_alone() {
                 .collect::<Vec<_>>()
         }
     };
-    for (user, other) in [(world.alice, world.bob), (world.bob, world.alice)] {
-        let seen = results(user).await;
-        assert!(
-            seen.iter()
-                .any(|(by, content)| *by == Invoker::Person(user) && content.contains(listed)),
-            "their own call whole on their page: {seen:?}"
-        );
-        assert!(
-            seen.iter().all(|(by, _)| *by != Invoker::Person(other)),
-            "nothing of the other's: {seen:?}"
-        );
-    }
+    let whole_of = |seen: &[(Invoker, String)], user| {
+        let by = Invoker::Person(user);
+        seen.iter().any(|(invoker, content)| *invoker == by && content.contains(listed))
+    };
+    let on_hers = results(world.alice).await;
+    assert!(whole_of(&on_hers, world.alice), "her own call whole on her page: {on_hers:?}");
+    assert!(whole_of(&on_hers, world.bob), "and his, as she reads helper's context: {on_hers:?}");
+    let on_his = results(world.bob).await;
+    assert!(whole_of(&on_his, world.bob), "his own call whole on his page: {on_his:?}");
+    assert!(
+        on_his.iter().all(|(by, _)| *by != Invoker::Person(world.alice)),
+        "nothing of hers: {on_his:?}"
+    );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

@@ -688,10 +688,10 @@ participant (issue 417), and is kept apart from the channel state's document (is
     another channel may read) and judged on the item before its form is chosen, so that a database
     adds it to the same `WHERE`. In which form is `Recorded::as_seen_by`: as it was recorded for its
     sender and the channel, and for anyone else as far as they see into what its sender sent
-    (`Reader::visibility_of`, `Message::as_seen_by`) - with the owner's reasoning for a participant
-    that reads with its sender among the agents whose context it may read (`Reader::Participant`,
-    issue 630), as everybody was given it for anyone else -, with their calls whole for the person
-    who invoked them. Whatever reads a
+    (`Reader::visibility_of`, `Message::as_seen_by`) - with what only the owner sees for a
+    participant that reads with its sender among the agents whose context it may read
+    (`Reader::Participant`, issues 630, 651), as everybody was given it for anyone else -, with
+    their calls whole for the person who invoked them. Whatever reads a
     history without holding it reads there, whether the channel runs or not: the views - a page over
     REST, a message, what an agent saw -, the checks before a change, an actor's inbox that fell
     behind, the tool that reads another channel. The answer of a turn, what its end carried as it

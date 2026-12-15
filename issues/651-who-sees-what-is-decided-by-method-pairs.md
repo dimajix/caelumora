@@ -119,3 +119,24 @@ parts, which stays within the exception 628 made to issue 61's principle.
   `ActorEvent::messages` stays without the message given to read, which the transport does not
   count as the sender's (`speaks_as`) and the door lets in as text alone, so that it holds no call;
   `invoked_by` no longer looks at it.
+- **2026-12-15** — Step 3 done: `Owner` is every part only the owner sees. `Message::as_seen_by`
+  gives a call, its arguments and its result as far as each is visible (`Visibility::shown_to`),
+  as it gave the reasoning, so that whoever may read the agent's context is given hidden calls,
+  arguments and results whole - but what the tools read and what a message was produced from -,
+  live and in the history, and nobody else; nothing of it is classified above the channel, since
+  the agent is withheld a result the channel does not admit. The channel asks for those readers
+  at any part only the owner sees (`Message::has_owners_parts`), and on the system's word now
+  (`security_context_of(user, ActorId::System)`, as the approver asks whom to count), also for an
+  inbox reading on: it asks on its own whom to deliver to, no action of the user's - else a
+  person's hidden call, made on their word, would be followed by a refusal of their own, against
+  the order of SECURITY.md, whose rule 5 now says so. A message of nothing but a hidden call is
+  recorded where the rule sends it, as one of nothing but the owner's reasoning. The web UI folds
+  a call the user is given only as a reader of the context - hidden, not invoked by them
+  (`isOwnersCall`) - under its head until opened, and marks nothing read and opens no thread at a
+  message of nothing but what the owner sees (`isOwnersAlone`); the terminal says what of a call
+  only the owner sees (`owner_only`). The security suite holds it (`what_only_the_owner_sees_…`,
+  `a_bystander_asks_an_agent_for_its_operation`), and so do the memory and notes plugins' tests:
+  the agent's owner is given a person's `/memory` and `/private-notes` too. CONFIDENTIALITY.md
+  says so; 628's "hidden calls stay hidden" is recorded as reopened in its History. **The stored
+  channel states are to be deleted** again: an entry of nothing but a hidden call is kept as seen
+  as far as `owner` now.

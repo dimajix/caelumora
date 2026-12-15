@@ -1698,12 +1698,12 @@ whole channel - a user's frontend -, and the *hearers*, given their threads - an
 The moderator is given an event as published (`Envelope::published`, see
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md#redaction)), and decides on that alone. Each recipient is
 given it as a reader of the history is (`Reader::given`, issue 651) - everybody as published, but a
-message carrying a person's call that person with their call whole, a message of an
-agent's whose reasoning is the owner's the users who may read the agent's context with that
-reasoning, one who is both with both - each in place of the message as published, and also where
-nothing else of it is published, without a moderator, where the rule sends it, and recorded so
-(`ChannelLoop::route_event`, issues 628, 630, 645; see
-[CONFIDENTIALITY.md](CONFIDENTIALITY.md#reasoning)).
+message carrying a person's call that person with their call whole, a message of an agent's with
+parts only its owner sees the users who may read the agent's context with those parts, one who is
+both with both - each in place of the message as published, and also where nothing of it is
+published, without a moderator, where the rule sends it, and recorded so
+(`ChannelLoop::route_event`, issues 628, 630, 645, 651; see
+[CONFIDENTIALITY.md](CONFIDENTIALITY.md#redaction)).
 
 A moderator answers each event with a `Routing`: whether it goes where the rule sends it or to some
 participants alone, whom to ask to respond, and which of its own notices to tell whom - of a fixed

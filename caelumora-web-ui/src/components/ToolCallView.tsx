@@ -4,10 +4,12 @@
 // result's -, the default one where it has none. The
 // frame also shows the questions a call asked and how they were answered, where its result keeps
 // their record (`AnswersRecord`, issue 268), and what its result showed its model (issue 282) but
-// what a message of its turn carries, which is shown there (issue 535).
+// what a message of its turn carries, which is shown there (issue 535). A call the viewer is given
+// only as whoever may read the agent's context is folded under its head until opened, as the
+// owner's reasoning is (`folded`, issue 651).
 
 import React, {useEffect, useState} from 'react';
-import {BookOpen, CheckCircle2, Download, EyeOff, Globe, ImageIcon, Package, Paperclip, File, Search, ShieldCheck, ShieldX, Square, StickyNote, FileDiff, FileDown, FileInput, FilePen, FileText, Folder, FolderOpen, TextSearch, Terminal, Wrench, XCircle} from 'lucide-react';
+import {BookOpen, CheckCircle2, ChevronDown, ChevronRight, Download, EyeOff, Globe, ImageIcon, Package, Paperclip, File, Search, ShieldCheck, ShieldX, Square, StickyNote, FileDiff, FileDown, FileInput, FilePen, FileText, Folder, FolderOpen, TextSearch, Terminal, Wrench, XCircle} from 'lucide-react';
 import type {ApprovalDecision, ArtifactResponse, Question, ToolCall, CallPresentation, ToolResult, ToolResultStatus, CallVisibility} from '../types';
 import {api, type WorkspaceFiles} from '../api';
 import {ApiRequestError} from '../errors';
@@ -32,9 +34,9 @@ const TOOL_STATUS_LABELS: Record<Exclude<ToolResultStatus, 'ok'>, string> = {
 
 /**
  * What of a call only the agent's owner sees (issues 54, 133, 281), or `null`
- * if the channel sees all of it. The channel shows such a call without
- * what is the owner's, or not at all; the owner sees it in full in the
- * context panel.
+ * if the channel sees all of it. Everybody else is shown such a call without
+ * what is the owner's, or not at all; whoever may read the agent's context is
+ * shown all of it (issue 651), and so is whoever invoked it (issue 645).
  */
 function visibilityLabel(labels: CallVisibility | undefined): string | null {
   const owners = ownerOnly(labels);
@@ -1097,9 +1099,14 @@ interface ToolCallViewProps {
   onWordOf?: string;
   /** Interrupts the call alone while it runs, for who may (issue 276); the turn goes on. */
   onInterrupt?: () => void;
+  /**
+   * Folded under its head until opened, as the owner's reasoning is: a call the viewer is given
+   * only as whoever may read the agent's context (`isOwnersCall`, issue 651).
+   */
+  folded?: boolean;
 }
 
-export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, messageId, turnId, abandoned, onWordOf, onInterrupt}) => {
+export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, messageId, turnId, abandoned, onWordOf, onInterrupt, folded}) => {
   const {attachments, digestsByTurn} = useShownChannel();
   const attachedInTurn = turnId ? digestsByTurn?.get(turnId) : undefined;
   const Content = PRESENTATIONS[presentationOf(call, result)] ?? DefaultToolCallContent;
@@ -1108,10 +1115,23 @@ export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, message
   const seen = [...(result?.files ?? []), ...(result?.shown ?? [])];
   const attached = seen.filter(item => attachedInTurn?.has(item.digest));
   const kept = seen.filter(item => !attached.includes(item));
+  const [open, setOpen] = useState(!folded);
+  const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <div className="bg-gray-50 dark:bg-gray-800 rounded-sm border border-gray-200 dark:border-gray-600 overflow-hidden">
-      <div className="bg-gray-100 dark:bg-gray-900 px-2 py-1 flex items-center justify-between border-b border-gray-200 dark:border-gray-600">
+      <div className={`bg-gray-100 dark:bg-gray-900 px-2 py-1 flex items-center justify-between border-gray-200 dark:border-gray-600${open ? ' border-b' : ''}`}>
         <div className="flex items-center gap-2 text-xs font-mono">
+          {folded && (
+            <button
+              type="button"
+              onClick={() => setOpen(o => !o)}
+              aria-expanded={open}
+              aria-label={open ? 'Fold this call' : 'Unfold this call'}
+              className="opacity-60 hover:opacity-100 focus:opacity-100"
+            >
+              <Chevron size={12} />
+            </button>
+          )}
           <Wrench size={12} className="text-blue-500" />
           <span>{operationOf(call.function_name)}</span>
           {onWordOf && <span className="font-sans text-[11px] opacity-60">on {onWordOf}'s word</span>}
@@ -1162,7 +1182,7 @@ export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, message
         )}
         </div>
       </div>
-      <div className="p-2">
+      {open && <div className="p-2">
         <Content call={call} result={result} />
         {result && kept.length > 0 && (
           <AttachmentList items={kept} messageId={result.message_id ?? messageId} attachments={attachments} classification={result.classification} />
@@ -1185,7 +1205,7 @@ export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, message
             <AnswersRecord answers={result.answers} />
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 };

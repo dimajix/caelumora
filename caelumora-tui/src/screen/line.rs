@@ -5,7 +5,8 @@
 
 use super::words::{
     attachment, error_word, how_to_answer, how_to_approve, missed, offered_words, operation,
-    outcome, question_rows, requester_words, to_decide, what_is_asked, Called, EXPLICIT,
+    outcome, owner_only, question_rows, requester_words, to_decide, what_is_asked, Called,
+    EXPLICIT,
 };
 use super::{Screen, Typed};
 use crate::activity::Activity;
@@ -256,17 +257,22 @@ fn said_line(said: &Said) -> String {
     parts.join(", ")
 }
 
-/// The line that tells that `sender` calls the tool of `call`, and with what.
+/// The line that tells that `sender` calls the tool of `call`, and with what - and what of it
+/// only its agent's owner sees (`owner_only`, issue 651).
 fn call_line(sender: &str, on_word_of: Option<&str>, call: &ToolCall) -> String {
     let tool = match on_word_of {
         Some(person) => format!("{} on {person}'s word", operation(&call.function_name)),
         None => operation(&call.function_name),
     };
-    match Called::of(call).on_one_line() {
+    let called = match Called::of(call).on_one_line() {
         Called::Described(description) => format!("{sender} calls {tool}: {description}"),
         Called::Bare => format!("{sender} calls {tool}"),
         Called::NotShown => format!("{sender} calls {tool}, its arguments not shown"),
         Called::With(arguments) => format!("{sender} calls {tool} with {arguments}"),
+    };
+    match owner_only(call) {
+        Some(owners) => format!("{called} ({owners}: owner only)"),
+        None => called,
     }
 }
 
@@ -510,6 +516,26 @@ mod tests {
             call_line("helper", Some("alice"), &call(json!({}))),
             "helper calls terminal on alice's word",
             "a person's call, on their word (issue 645)"
+        );
+    }
+
+    /// Issue 651: a call is told with what of it only its agent's owner sees, which whoever may
+    /// read the agent's context is given - and nothing more where the channel sees all of it.
+    #[test]
+    fn a_call_is_written_with_what_of_it_only_the_owner_sees() {
+        let visible = |visibility| {
+            let call = ToolCall { visibility, arguments: json!({}), ..make_tool_call("recall") };
+            call_line("helper", None, &call)
+        };
+        assert_eq!(visible(CallVisibility::SHOWN), "helper calls recall");
+        assert_eq!(visible(CallVisibility::HIDDEN), "helper calls recall (call: owner only)");
+        assert_eq!(
+            visible(CallVisibility::CALL_ONLY),
+            "helper calls recall (arguments and result: owner only)"
+        );
+        assert_eq!(
+            visible(CallVisibility::WITHOUT_RESULT),
+            "helper calls recall (result: owner only)"
         );
     }
 
