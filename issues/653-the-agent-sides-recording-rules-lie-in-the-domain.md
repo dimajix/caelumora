@@ -1,6 +1,6 @@
 # 653 — The agent side's rules of recording a turn lie in the domain, in a type the kernel reads
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Context and knowledge
@@ -135,3 +135,29 @@ agent in the kernel; the one owner of an agent's state lies in `caelumora-agents
   history, what it was asked (`Batch::hold`, `take`), the remote side -; the last message heard is
   recorded by `perceive`, given it, rather than by the intake before its processors; and
   `RetryRefused` moves beside `ActorEvent`, which carries it.
+- **2026-12-15** — Step 3 done, and with it the issue: what the turn, the machines, the intake and
+  the external agent's exchange did with the agent's state by hand is `AgentChannel`'s. A turn
+  finished or given up is taken out of its thread by the rule that records its end
+  (`finish_turn`, `give_up_turn`, each returning the turn), and the thread of a turn is found by
+  its id (`thread_of`). A turn begun has the agent awake (`begin_turn`), a person's call turn
+  excepted (`begin_call_turn`); falling asleep, waking and leaving the channel are rules (`sleep`,
+  `wake`, `left`). What no rule of a turn changes is changed through narrow methods: where the
+  agent stands in its channel's history (`catch_up_to`), what it was asked (`hold_asked`,
+  `take_asked`), the remote side of an external agent (`remote_mut`, whose `RemoteState` keeps
+  rules of its own), and storing it (`store`); `state_mut` is gone. The last message heard is
+  recorded by `perceive`, given it, rather than by the intake. A message is stamped with the
+  context it was produced from by one rule (`produced_from`), for what a turn says and what came
+  of an external agent's call alike; a prompt text is kept through it (`keep_prompt`); an
+  external agent's call begins its branch anew by a rule (`start_anew`), as leaving a thread does;
+  and its notice of a change is recorded by a rule (`give_notice`), which changes a notice of the
+  same message not given yet, its wording staying the external agent's. `RetryRefused` lies
+  beside `ActorEvent`, which carries it. Agreed deviations from the plan: there is no
+  `keep_prompt_in(work, …)` - a turn's work lies in the `AgentChannel` itself, which a method
+  given it could not borrow beside, and the exchange's work is its own, onto whose frame it puts
+  the reference -, so one `keep_prompt` serves both; and `TurnUnderWay`'s forwarders are renamed
+  as the rules (`said`, `given`), not removed: the turn adds its own thread. Of `AgentChannel`
+  only `new` and `state` are public; tests of other crates use names of `testing` of their own
+  (`record_heard`, `record_said`, `record_turn_begun`, `record_turn_finished`). Tests build their
+  state from its data, or record it by the rules; what no rule records - an end of a turn alone, a
+  stored window, what its calls used - they set up as if the state had been loaded so
+  (`AgentChannel::reload_with`). Nothing visible changes, nor anything stored.

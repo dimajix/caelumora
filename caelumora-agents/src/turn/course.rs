@@ -266,8 +266,7 @@ mod tests {
     use crate::turn::testing::{message, seen};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::EventContext;
-    use caelumora_domain::agent::AgentId;
-    use caelumora_domain::agent::BranchReplacement;
+    use caelumora_domain::agent::{AgentChannelState, AgentId, BranchReplacement};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::context::ModelProfile;
@@ -301,11 +300,12 @@ mod tests {
 
     #[test]
     fn a_plan_adopted_begins_with_its_first_step_and_a_converged_one_moves_to_the_next() {
-        let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().record.transcript.push(
+        let mut state = AgentChannelState::default();
+        state.record.transcript.push(
             ThreadId::default(),
             Message { content: Some("do it".to_string()), ..make_message(MessageId::new()) },
         );
+        let mut agent_channel = AgentChannel::new(state);
         let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         turn.set_context(Vec::new(), Vec::new());
         let kinds = |events: &[ActorEvent]| events.iter().map(ActorEvent::kind).collect::<Vec<_>>();
@@ -394,11 +394,12 @@ mod tests {
             content: Some(content.to_string()),
             ..make_message(MessageId::new())
         };
-        let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().record.transcript.push(
+        let mut state = AgentChannelState::default();
+        state.record.transcript.push(
             ThreadId::default(),
             Message { sender_id: ActorId::None, ..text(MessageRole::User, "do it") },
         );
+        let mut agent_channel = AgentChannel::new(state);
         let step = text(MessageRole::Assistant, "step done");
         let answer = text(MessageRole::Assistant, "all done");
         let keeps_system =
@@ -430,7 +431,7 @@ mod tests {
             adopt(&mut turn, &["only"]);
             let mut internal = step.clone();
             internal.internal = true;
-            turn.push_message(internal);
+            turn.said(internal);
             turn.answered().unwrap();
             let roles = given(&mut turn).into_iter().map(|(role, _)| role).collect::<Vec<_>>();
             assert_eq!(
@@ -438,7 +439,7 @@ mod tests {
                 [System, User, System, Assistant, System],
                 "a model that keeps them in place is given system messages"
             );
-            let answer = turn.push_message(answer.clone());
+            let answer = turn.said(answer.clone());
             turn.commit(false, &mut Telling::default());
             answer
         };
@@ -495,17 +496,18 @@ mod tests {
 
     #[test]
     fn a_plan_whose_instructions_were_replaced_is_named_again_where_its_step_stood() {
-        let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().record.transcript.push(
+        let mut state = AgentChannelState::default();
+        state.record.transcript.push(
             ThreadId::default(),
             Message { content: Some("do it".to_string()), ..make_message(MessageId::new()) },
         );
+        let mut agent_channel = AgentChannel::new(state);
         let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         turn.set_context(Vec::new(), Vec::new());
         adopt(&mut turn, &["first", "second"]);
-        turn.push_message(message("did the first"));
+        turn.said(message("did the first"));
         turn.answered().unwrap();
-        turn.push_message(message("working on the second"));
+        turn.said(message("working on the second"));
         let at_first = turn
             .agent_channel()
             .state()

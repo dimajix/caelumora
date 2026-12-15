@@ -179,7 +179,7 @@ mod tests {
         let asked = ActorId::User(world.alice);
         let context = EventContext::new(main.session_id(), main.id(), asked, String::new());
         let work = Work::new(context, None, main.classification(), Default::default());
-        agent_channel.begin_turn(line, work);
+        agent_channel.record_turn_begun(line, work);
         let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
         TurnUnderWay::of(agent_channel, line, runtime).expect("a turn was begun")
     }

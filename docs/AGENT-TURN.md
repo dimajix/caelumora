@@ -319,10 +319,20 @@ actor works on its `AgentChannel` through while a turn is under way, and only th
 the actor works on it itself, and taking a turn over or giving it up uses it up. No component is
 handed it: a step of the turn reads the turn's view (`Turn`, issue 667).
 
-What a turn does to the state - beginning, saying something, finishing, giving up - is a rule of
-the `AgentChannel` (`AgentChannel::begin_turn`, `offer_tools`, `said`, `finish_turn`,
-`give_up_turn`), each given the thread it happens in: the transcript holds the branch of every
-thread. `TurnUnderWay` calls these and does what runs around them.
+What a turn does to the state - beginning, saying something, being given something, finishing,
+giving up - is a rule of the `AgentChannel` (`AgentChannel::begin_turn`, `offer_tools`, `said`,
+`given`, `finish_turn`, `give_up_turn`), each given the thread it happens in: the transcript holds
+the branch of every thread. A turn finished or given up is taken out of its thread by the rule that
+records its end. `TurnUnderWay` calls these under the same names (`said`, `given`, `offer_tools`),
+with its own thread, and does what runs around them.
+
+Whether the agent sleeps is kept by rules of the `AgentChannel` too: a turn begun wakes it
+(`begin_turn`), a person's call turn excepted, which it carries out asleep (issue 645); it falls
+asleep once a turn that lands asleep is taken over (`sleep`), is woken (`wake`), and leaving its
+channel it sleeps no more and answers nothing it was asked (`left`). What no rule changes - where
+the agent stands in its channel's history, what it was asked, the remote side of an external
+agent - the actor changes through narrow methods of the `AgentChannel` (`catch_up_to`,
+`hold_asked`, `take_asked`, `remote_mut`), and stores it through it (`AgentChannel::store`).
 
 The working state of a turn is one value per thread, the `turn` of the agent's part of the thread
 (`AgentThreadState`, issue 602), `None` between turns - beside what its calls there used (`used`).
@@ -445,7 +455,7 @@ with the publication the turn had and withdraws the approval requests of the cal
 external agent publishes its answers through the same `Answering`.
 
 **A message given** to the agent to read - a skill a participant or the model loaded, the summary of
-a compaction - is recorded by `TurnUnderWay::give`, the summary by the compaction that writes it
+a compaction - is recorded by `TurnUnderWay::given`, the summary by the compaction that writes it
 (`TurnUnderWay::compact`): into the transcript as a `Given` entry, which keeps what knowledge it is,
 if it is knowledge - of an entity, `KnowledgeSource::Entity { kind, id, place, digest }` (issue
 323) - and none for a summary (issue 389); into the history without a context, since the agent did
@@ -458,7 +468,7 @@ with the step (`ToolStep::after_step`) and written right after the step's tool m
 collects the step (`TurnUnderWay::collect_step`) - and so is a leave noted while the turn waits for
 a person, and a change of a message of the whole channel (`AgentChannel::record_change`, issue
 602). Knowledge that stands given already - the same, with the same text and classification, as the
-model is given it or put aside - is not given a second time: `TurnUnderWay::give` records it with
+model is given it or put aside - is not given a second time: `TurnUnderWay::given` records it with
 the turn and answers that it gave nothing, as a prompt part that stands is not given again; a tool
 that tells so asks before (`Turn::given_already`).
 
@@ -974,7 +984,7 @@ entity read whole - a `Given` entry of the transcript whose source is a `Knowled
 place within the entity where it has one. A `KnowledgeRestorer` (issue 323), a facet that names its
 kind, answers which of the knowledge of that kind it can give again and as what text. Still known
 means seen as the model sees it, the same entity, or the same place within it, whatever was read of
-it - unlike what stands given for `TurnUnderWay::give`, which compares the text: a compaction gives
+it - unlike what stands given for `TurnUnderWay::given`, which compares the text: a compaction gives
 again what it takes away, not what changed since, which the model loads or reads anew if it needs
 it. It is given again as whoever first gave it: a skill alice gave with `/skill` as alice's, framed
 as given by alice, one the model loaded as the agent's. Whether the agent still needs it is the

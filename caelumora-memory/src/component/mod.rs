@@ -234,7 +234,7 @@ mod tests {
         /// Begins a turn of `agent` in `agent_channel`, in channel `at`, as its actor
         /// begins one.
         fn begin(&self, agent_channel: &mut AgentChannel, at: &At) {
-            agent_channel.begin_turn(
+            agent_channel.record_turn_begun(
                 ThreadId::line(at.0 .1),
                 Work::new(in_channel(at), None, at.1.clone(), Default::default()),
             );

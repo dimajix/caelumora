@@ -535,7 +535,7 @@ mod tests {
     use caelumora_api::operation::Operation;
     use caelumora_api::runtime::ActorRuntime;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::AgentId;
+    use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::approval::{ApprovalRule, ApprovalStrategy, Approver, RuleDecision};
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::channel::ThreadId;
@@ -1330,9 +1330,9 @@ mod tests {
     /// A turn under way, done as `work` says, offered `tool_sets` as it
     /// began with them.
     fn offered_state(work: Work, tool_sets: Vec<ToolSet>) -> AgentChannel {
-        let mut agent_channel = AgentChannel::default();
-        let tools = agent_channel.state_mut().record.keep_offer(tool_sets);
-        agent_channel.thread_mut(ThreadId::default()).turn = Some(TurnState {
+        let mut state = AgentChannelState::default();
+        let tools = state.record.keep_offer(tool_sets);
+        state.threads.entry(ThreadId::default()).or_default().turn = Some(TurnState {
             work: Work {
                 context: ContextRef {
                     frame: FrameRef { tools, ..work.context.frame },
@@ -1342,7 +1342,7 @@ mod tests {
             },
             ..Default::default()
         });
-        agent_channel
+        AgentChannel::new(state)
     }
 
     /// An executor whose flow knows the compartment "hr", and which lets
@@ -1969,9 +1969,8 @@ mod tests {
             let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
             executor.tool_sets(&turn.situation(), &Invoker::Model).await
         };
-        let tools = agent_channel.state_mut().record.keep_offer(tool_sets);
         let line = ThreadId::line(session.channels()[0].id());
-        agent_channel.thread_mut(line).turn.as_mut().unwrap().work.context.frame.tools = tools;
+        agent_channel.offer_tools(line, tool_sets);
         let mut turn = TurnUnderWay::of(
             &mut agent_channel,
             line,

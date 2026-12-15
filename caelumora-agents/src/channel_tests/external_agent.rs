@@ -9,12 +9,9 @@ use crate::prompt::PromptProvider;
 use anyhow::Result;
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_domain::actor::ActorId;
-use caelumora_domain::actor::{ActorEvent, Envelope};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, RetryRefused};
 use caelumora_domain::agent::testing::make_personality;
-use caelumora_domain::agent::{
-    AgentChannelState, AgentId, Personality, PersonalityKind, RetryRefused,
-};
+use caelumora_domain::agent::{AgentChannelState, AgentId, Personality, PersonalityKind};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::testing::{founded, make_channel};
 use caelumora_domain::channel::ThreadId;
@@ -1146,10 +1143,10 @@ async fn after_a_restart_an_external_agent_sends_what_it_heard_but_had_not_sent(
     let stored = |_: AgentId, channel: ChannelId| {
         let line = ThreadId::line(channel);
         let mut stored = AgentChannel::default();
-        stored.perceive(line, vec![said("sent before")]);
-        stored.state_mut().record.transcript.start_anew(line);
-        stored.perceive(line, vec![said("heard, then the crash")]);
-        stored.state_mut().heard = after_founding();
+        stored.record_heard(line, vec![said("sent before")]);
+        stored.start_anew(line);
+        stored.record_heard(line, vec![said("heard, then the crash")]);
+        stored.catch_up_to(after_founding());
         Some(stored.state().clone())
     };
     let remote = Arc::new(ScriptedExternalAgent::answering(vec![vec![

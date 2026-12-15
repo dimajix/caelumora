@@ -11,10 +11,10 @@ use crate::tool::sleep::SLEEP_KIND;
 use crate::tool::turn_end::TURN_END_KIND;
 use anyhow::Result;
 use caelumora_api::model::{LanguageModelClient, ModelError, ModelProfileProvider, ModelResult};
+use caelumora_domain::actor::RetryRefused;
 use caelumora_domain::agent::testing::{asked_in, requested_operation};
 use caelumora_domain::agent::{
-    AgentChannelRecord, AgentChannelState, AgentId, BatchTaken, HearsDuringTurn, HearsFrom,
-    RetryRefused, Taking,
+    AgentChannelRecord, AgentChannelState, AgentId, BatchTaken, HearsDuringTurn, HearsFrom, Taking,
 };
 use caelumora_domain::approval::{Approval, ApprovalStatus, ApprovalStrategy};
 use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};

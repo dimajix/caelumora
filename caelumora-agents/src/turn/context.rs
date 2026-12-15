@@ -80,12 +80,7 @@ impl TurnUnderWay<'_> {
         for PromptPart { text, placement, classification } in parts {
             match placement {
                 Placement::Frame { at, role, .. } => {
-                    prompts.push(self.agent_channel.state_mut().record.keep_prompt(
-                        role,
-                        text,
-                        at,
-                        classification,
-                    ))
+                    prompts.push(self.agent_channel.keep_prompt(role, text, at, classification))
                 }
                 Placement::Given { component } => {
                     let classification = classification
@@ -119,7 +114,7 @@ impl TurnUnderWay<'_> {
         classification: Option<Classification>,
     ) -> PromptRef {
         self.current_mut().work.see_classified(classification.as_ref());
-        self.agent_channel.state_mut().record.keep_prompt(role, text, at, classification)
+        self.agent_channel.keep_prompt(role, text, at, classification)
     }
 
     /// Places `text`, given in `role`, after the messages the turn has
@@ -145,7 +140,7 @@ mod tests {
     use crate::testing::{self, agent_runtime};
     use crate::turn::testing::seen;
     use caelumora_domain::actor::EventContext;
-    use caelumora_domain::agent::AgentId;
+    use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::context::{ContextItem, KnowledgeRef, KnowledgeSource, ModelProfile};
     use caelumora_domain::digest::Digest;
@@ -223,7 +218,7 @@ mod tests {
             async move {
                 let line = ThreadId::line(channel.id);
                 let mut agent_channel = AgentChannel::default();
-                agent_channel.perceive(
+                agent_channel.record_heard(
                     line,
                     vec![Message {
                         attachments,
@@ -282,12 +277,13 @@ mod tests {
             ..make_message(MessageId::new())
         };
         let other = ActorId::Agent(AgentId::new());
-        let mut agent_channel = AgentChannel::default();
         // An answer of an earlier turn, and another agent's message.
         let earlier = thought(ActorId::Agent(agent), "earlier");
         let theirs = thought(other, "theirs");
-        agent_channel.state_mut().record.transcript.push(ThreadId::default(), earlier.clone());
-        agent_channel.state_mut().record.transcript.push(ThreadId::default(), theirs.clone());
+        let mut state = AgentChannelState::default();
+        state.record.transcript.push(ThreadId::default(), earlier.clone());
+        state.record.transcript.push(ThreadId::default(), theirs.clone());
+        let mut agent_channel = AgentChannel::new(state);
 
         let profile =
             |reasoning_history| ModelProfile { reasoning_history, ..ModelProfile::default() };
@@ -309,13 +305,13 @@ mod tests {
             );
             let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel);
             turn.set_context(Vec::new(), Vec::new());
-            let first = turn.push_message(first.clone());
+            let first = turn.said(first.clone());
             assert_eq!(
                 reasoning_of(&turn.model_request().unwrap().messages),
                 [false, false, true],
                 "only the turn's own reasoning"
             );
-            let second = turn.push_message(second.clone());
+            let second = turn.said(second.clone());
             turn.commit(false, &mut Telling::default());
             (first, second)
         };
@@ -359,7 +355,7 @@ mod tests {
         );
         let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel);
         turn.set_context(Vec::new(), Vec::new());
-        turn.push_message(third);
+        turn.said(third);
         assert_eq!(
             reasoning_of(&turn.model_request().unwrap().messages),
             [true, false, true, true, true]
@@ -374,9 +370,10 @@ mod tests {
             content: Some(content.to_string()),
             ..make_message(MessageId::new())
         };
-        let mut agent_channel = AgentChannel::default();
         let question = text(MessageRole::User, "What is 2+2?");
-        agent_channel.state_mut().record.transcript.push(ThreadId::default(), question.clone());
+        let mut state = AgentChannelState::default();
+        state.record.transcript.push(ThreadId::default(), question.clone());
+        let mut agent_channel = AgentChannel::new(state);
 
         let first = text(MessageRole::Assistant, "Let me think.");
         let second = text(MessageRole::Assistant, "4");
@@ -406,8 +403,8 @@ mod tests {
             let given = turn.model_request().unwrap().messages;
             assert_eq!(given.len(), 2, "the prompt is given to the model as a message");
             assert_eq!(given[0].role, MessageRole::System);
-            let first = turn.push_message(first.clone());
-            let second = turn.push_message(second.clone());
+            let first = turn.said(first.clone());
+            let second = turn.said(second.clone());
             turn.commit(false, &mut Telling::default());
             (first, second)
         };
@@ -436,10 +433,10 @@ mod tests {
         };
         let (before, after) = {
             let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
-            let before = turn.push_message(before.clone());
+            let before = turn.said(before.clone());
             turn.record_knowledge(read.clone());
             turn.record_knowledge(read.clone());
-            let after = turn.push_message(after.clone());
+            let after = turn.said(after.clone());
             turn.commit(false, &mut Telling::default());
             (before, after)
         };
@@ -496,7 +493,7 @@ mod tests {
             let offered = turn.model_request().unwrap().tools;
             assert_eq!(offered, tools, "the model is offered what the turn began with");
             let sent: Vec<Message> =
-                messages.iter().map(|message| turn.push_message((*message).clone())).collect();
+                messages.iter().map(|message| turn.said((*message).clone())).collect();
             turn.commit(false, &mut Telling::default());
             sent
         };
@@ -587,7 +584,7 @@ mod tests {
     async fn a_part_given_into_the_transcript_follows_the_input_and_stands_where_it_changed() {
         let agent = AgentId::new();
         let mut agent_channel = AgentChannel::default();
-        agent_channel.perceive(ThreadId::default(), vec![heard("hello")]);
+        agent_channel.record_heard(ThreadId::default(), vec![heard("hello")]);
         {
             let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
             turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
@@ -605,7 +602,7 @@ mod tests {
             turn.commit(false, &mut Telling::default());
         }
 
-        agent_channel.perceive(ThreadId::default(), vec![heard("again")]);
+        agent_channel.record_heard(ThreadId::default(), vec![heard("again")]);
         let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
         turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
         let messages = turn.model_request().unwrap().messages;
@@ -621,7 +618,7 @@ mod tests {
         drop(turn);
         agent_channel.thread_mut(ThreadId::default()).turn = None;
 
-        agent_channel.perceive(ThreadId::default(), vec![heard("once more")]);
+        agent_channel.record_heard(ThreadId::default(), vec![heard("once more")]);
         let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
         turn.set_context(time_and_rules("[Rules]\nBe very brief."), Vec::new());
         let messages = turn.model_request().unwrap().messages;
@@ -653,13 +650,13 @@ mod tests {
     async fn what_a_summary_is_written_of_holds_no_part() {
         let agent = AgentId::new();
         let mut agent_channel = AgentChannel::default();
-        agent_channel.perceive(ThreadId::default(), vec![heard("hello")]);
+        agent_channel.record_heard(ThreadId::default(), vec![heard("hello")]);
         {
             let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
             turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
             turn.commit(false, &mut Telling::default());
         }
-        agent_channel.perceive(ThreadId::default(), vec![heard("again")]);
+        agent_channel.record_heard(ThreadId::default(), vec![heard("again")]);
         let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
         turn.set_context(time_and_rules("[Rules]\nBe very brief."), Vec::new());
         let transcript = &turn.agent_channel().state().record.transcript;

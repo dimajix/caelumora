@@ -22,7 +22,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResult};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
-use caelumora_domain::agent::{AgentId, BranchReplacement, Personality};
+use caelumora_domain::agent::{AgentChannelState, AgentId, BranchReplacement, Personality};
 use caelumora_domain::channel::testing::bare_channel;
 use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -39,9 +39,9 @@ use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::ToolCall;
-use caelumora_domain::turn::{GivenUpReason, StagedChange};
+use caelumora_domain::turn::{GivenUpReason, StagedChange, TurnState};
 use caelumora_domain::user::UserId;
-use caelumora_domain::work::Work;
+use caelumora_domain::work::{TurnId, Work};
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::{AgentRuntime, ParticipantRuntime};
 use caelumora_kernel::session::testing::detached_participant_in;
@@ -551,13 +551,50 @@ impl<'a> Invocation<'a> {
     }
 }
 
+/// What tests do with an agent's part of a channel, under names of their own.
+impl AgentChannel {
+    /// Takes in `heard` as heard and perceived alike (`AgentChannel::perceive`), the last of it
+    /// where the agent stands: a transcript for a turn to work on. Nothing heard, nothing changes,
+    /// as for the intake.
+    pub fn record_heard(&mut self, thread: ThreadId, heard: Vec<Message>) {
+        let Some(last) = heard.last().map(|message| message.id) else { return };
+        self.perceive(thread, last, heard);
+    }
+
+    /// Begins a turn in `thread` that does `work` (`AgentChannel::begin_turn`): a turn for a
+    /// component to work in. Returns its id.
+    pub fn record_turn_begun(&mut self, thread: ThreadId, work: Work) -> TurnId {
+        self.begin_turn(thread, work)
+    }
+
+    /// Records `message` as said in `thread` (`AgentChannel::said`), without telling the channel:
+    /// a transcript for a component to work on.
+    pub fn record_said(&mut self, thread: ThreadId, message: Message) -> Message {
+        self.said(thread, message)
+    }
+
+    /// Takes the turn under way in `thread` over (`AgentChannel::finish_turn`), and returns it.
+    pub fn record_turn_finished(&mut self, thread: ThreadId) -> Option<TurnState> {
+        self.finish_turn(thread)
+    }
+
+    /// Sets up on its state what no rule records - a stored window, an end of a turn alone, what
+    /// its calls used -: as if its state had been loaded changed by `change`, with nothing to
+    /// tell.
+    pub fn reload_with(&mut self, change: impl FnOnce(&mut AgentChannelState)) {
+        let mut state = self.state().clone();
+        change(&mut state);
+        *self = Self::new(state);
+    }
+}
+
 /// What tests of other crates do with a turn, under names of their own -
 /// the turn's API is not widened by them.
 impl TurnUnderWay<'_> {
-    /// Records `message` as said in the turn (`TurnUnderWay::push_message`), without
-    /// telling the channel: a transcript for a component to work on.
+    /// Records `message` as said in the turn (`TurnUnderWay::said`), without telling the channel:
+    /// a transcript for a component to work on.
     pub fn record_said(&mut self, message: Message) -> Message {
-        self.push_message(message)
+        self.said(message)
     }
 
     /// Carries out a call of `tool` its model invoked with `params` and `answers` in the turn as
@@ -619,10 +656,10 @@ impl TurnUnderWay<'_> {
         Ok(())
     }
 
-    /// Records `message` as given to the agent in the turn (`TurnUnderWay::give`), as the knowledge
-    /// `knowledge` if it is: a transcript for a component to work on.
+    /// Records `message` as given to the agent in the turn (`TurnUnderWay::given`), as the
+    /// knowledge `knowledge` if it is: a transcript for a component to work on.
     pub fn record_given(&mut self, message: Message, knowledge: Option<KnowledgeRef>) {
-        self.give(message, knowledge);
+        self.given(message, knowledge);
     }
 
     /// Sets what the turn's `ContextProvider` assembled (`TurnUnderWay::set_context`).

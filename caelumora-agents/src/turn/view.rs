@@ -329,7 +329,7 @@ mod tests {
         };
         let note = message("the note");
         let before = Arc::new(turn.snapshot());
-        assert!(turn.give(note.clone(), Some(knowledge)), "given");
+        assert!(turn.given(note.clone(), Some(knowledge)), "given");
         assert!(turn.view().given_already(&note, &source), "a step that starts now reads it");
         let before = Turn::new(before, &*turn.runtime);
         assert!(!before.given_already(&note, &source), "one that started before does not");

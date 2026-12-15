@@ -215,31 +215,13 @@ fn give_notice(
     if agent_channel.state().remote.conversation.is_none() {
         return;
     }
-    let (id, now, at) = match change {
-        TranscriptEntry::Modified { message } => {
-            (message.id, Some(message.clone()), message.timestamp)
-        }
-        TranscriptEntry::Revoked { message, at } => (message, None, at),
+    let (now, at) = match change {
+        TranscriptEntry::Modified { message } => (Some(message.clone()), message.timestamp),
+        TranscriptEntry::Revoked { at, .. } => (None, at),
         _ => return,
     };
     let Some(was) = was.filter(|was| was.revoked.is_none()) else { return };
-    let mut told = notice(&was, now.as_ref(), at);
-    match agent_channel
-        .state()
-        .record
-        .transcript
-        .messages(thread)
-        .into_iter()
-        .find(|m| m.notice_of == Some(id))
-    {
-        Some(pending) => {
-            told.id = pending.id;
-            agent_channel.modify(told);
-        }
-        None => {
-            agent_channel.state_mut().record.transcript.push(thread, told);
-        }
-    }
+    agent_channel.give_notice(thread, notice(&was, now.as_ref(), at));
 }
 
 /// How much of the message it tells of a notice names it by (issue 236).
@@ -486,7 +468,7 @@ fn streamed<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_domain::agent::AgentId;
+    use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::message::testing::make_message;
@@ -516,8 +498,11 @@ mod tests {
         let agent = AgentId::default();
         let channel = ChannelId::default();
         let states: &dyn StateStore = &**store;
-        states.put((agent, channel), agent_channel.state_mut()).await.expect("put");
-        agent_channel.state_mut().keep_window();
+        // Stored, it holds no more than its store keeps it to.
+        let mut stored = agent_channel.state().clone();
+        states.put((agent, channel), &mut stored).await.expect("put");
+        stored.keep_window();
+        *agent_channel = AgentChannel::new(stored);
         let transcripts = Transcripts::over(Arc::<MemoryStore>::clone(store));
         let was = match change.changed() {
             Some(id) => transcripts.message(agent, channel, id).await.expect("read"),
@@ -546,13 +531,10 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let store = Arc::new(MemoryStore::new());
-        let mut agent_channel = AgentChannel::default();
-        agent_channel
-            .state_mut()
-            .record
-            .transcript
-            .extend(ThreadId::default(), vec![first.clone(), second.clone()]);
-        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
+        let mut state = AgentChannelState::default();
+        state.record.transcript.extend(ThreadId::default(), vec![first.clone(), second.clone()]);
+        let mut agent_channel = AgentChannel::new(state);
+        agent_channel.start_anew(ThreadId::default());
 
         tell_from(&store, &mut agent_channel, modified("first, corrected")).await;
         assert!(
@@ -560,7 +542,7 @@ mod tests {
             "no conversation that holds it: nothing to tell"
         );
 
-        agent_channel.state_mut().remote.conversation = Some(ConversationId("c-1".to_string()));
+        agent_channel.remote_mut().conversation = Some(ConversationId("c-1".to_string()));
         for change in [
             modified("first, corrected"),
             TranscriptEntry::Revoked { message: second.id, at },
@@ -592,7 +574,7 @@ mod tests {
             "in the name of the message's sender"
         );
 
-        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
+        agent_channel.start_anew(ThreadId::default());
         tell_from(&store, &mut agent_channel, modified("once more")).await;
         assert_eq!(
             told(&agent_channel),
@@ -603,11 +585,12 @@ mod tests {
             "after a call, a notice of its own, naming it as it was first given"
         );
 
-        let mut revoked = AgentChannel::default();
-        revoked.state_mut().remote.conversation = Some(ConversationId("c-1".to_string()));
-        revoked.state_mut().record.transcript.push(ThreadId::default(), first.clone());
+        let mut state = AgentChannelState::default();
+        state.record.transcript.push(ThreadId::default(), first.clone());
+        let mut revoked = AgentChannel::new(state);
+        revoked.remote_mut().conversation = Some(ConversationId("c-1".to_string()));
         revoked.record_change(TranscriptEntry::Revoked { message: first.id, at });
-        revoked.state_mut().record.transcript.start_anew(ThreadId::default());
+        revoked.start_anew(ThreadId::default());
         tell_from(&Arc::new(MemoryStore::new()), &mut revoked, modified("again")).await;
         assert!(
             revoked.state().record.transcript.messages(ThreadId::default()).is_empty(),

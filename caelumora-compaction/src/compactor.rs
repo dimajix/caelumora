@@ -103,7 +103,7 @@ impl Compactor {
                 sender_id: giver.sender_id,
                 sender_name: giver.sender_name.clone(),
                 content: Some(again.text.clone()),
-                // Given in the turn, as `TurnUnderWay::give` gives.
+                // Given in the turn, as `TurnUnderWay::given` gives.
                 turn_id: Some(turn.turn_id()),
                 ..Message::new(
                     again.knowledge.classification.clone().unwrap_or_else(|| label.clone()),
@@ -351,22 +351,18 @@ mod tests {
         agent_channel: &mut AgentChannel,
         gifts: Vec<(Message, KnowledgeRef)>,
     ) {
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
+        agent_channel
+            .record_heard(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
         let mut turn = workspace_turn(world, agent_channel);
         for (message, known) in gifts {
             turn.record_given(message, Some(known));
         }
         drop(turn);
-        let given = agent_channel
-            .thread_mut(ThreadId::line(world.session.channels()[0].id()))
-            .turn
-            .take()
-            .unwrap()
-            .work
-            .turn_id;
-        agent_channel.finish_turn(ThreadId::line(world.session.channels()[0].id()), given);
+        agent_channel
+            .record_turn_finished(ThreadId::line(world.session.channels()[0].id()))
+            .expect("a turn under way");
         drop(workspace_turn(world, agent_channel));
-        agent_channel.said(
+        agent_channel.record_said(
             ThreadId::line(world.session.channels()[0].id()),
             Message {
                 sender_id: ActorId::Agent(world.agent),
@@ -374,15 +370,11 @@ mod tests {
                 ..heard(A1)
             },
         );
-        let answered = agent_channel
-            .thread_mut(ThreadId::line(world.session.channels()[0].id()))
-            .turn
-            .take()
-            .unwrap()
-            .work
-            .turn_id;
-        agent_channel.finish_turn(ThreadId::line(world.session.channels()[0].id()), answered);
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u2")]);
+        agent_channel
+            .record_turn_finished(ThreadId::line(world.session.channels()[0].id()))
+            .expect("a turn under way");
+        agent_channel
+            .record_heard(ThreadId::line(world.session.channels()[0].id()), vec![heard("u2")]);
     }
 
     /// The world's agent heard `u1`, was given `release-notes` by alice - as a participant gives a
@@ -516,14 +508,16 @@ mod tests {
             read("a.txt", "[File: a.txt]\nagain"),
         ];
         an_agent_given(&world, &mut agent_channel, gifts);
-        agent_channel.thread_mut(ThreadId::line(world.session.channels()[0].id())).used =
-            Some(TokenUsage {
+        let line = ThreadId::line(world.session.channels()[0].id());
+        agent_channel.reload_with(|state| {
+            state.threads.entry(line).or_default().used = Some(TokenUsage {
                 calls: 1,
                 prompt_tokens: 0,
                 completion_tokens: 0,
                 context_size: Some(100),
                 context_tokens: 0,
             });
+        });
         let strategy = Arc::new(Scripted::default());
         // 15 tokens to give again: three files of 4 each, not `big.txt`.
         let files: Vec<Arc<dyn KnowledgeRestorer>> = vec![Arc::new(Files)];
@@ -641,7 +635,8 @@ mod tests {
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
+        agent_channel
+            .record_heard(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
         let mut turn = workspace_turn(&world, &mut agent_channel);
         turn.record_context(
             vec![PromptPart {
@@ -652,7 +647,7 @@ mod tests {
             Vec::new(),
         );
         drop(turn);
-        agent_channel.said(
+        agent_channel.record_said(
             ThreadId::line(world.session.channels()[0].id()),
             Message {
                 sender_id: ActorId::Agent(world.agent),
@@ -660,15 +655,11 @@ mod tests {
                 ..heard("a1")
             },
         );
-        let answered = agent_channel
-            .thread_mut(ThreadId::line(world.session.channels()[0].id()))
-            .turn
-            .take()
-            .unwrap()
-            .work
-            .turn_id;
-        agent_channel.finish_turn(ThreadId::line(world.session.channels()[0].id()), answered);
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u2")]);
+        agent_channel
+            .record_turn_finished(ThreadId::line(world.session.channels()[0].id()))
+            .expect("a turn under way");
+        agent_channel
+            .record_heard(ThreadId::line(world.session.channels()[0].id()), vec![heard("u2")]);
         let strategy = Arc::new(Scripted::default());
         let compactor = compactor(&strategy, Vec::new());
 
@@ -794,7 +785,7 @@ mod tests {
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        agent_channel.record_heard(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
         let before = agent_channel
             .state()
             .record
@@ -858,7 +849,7 @@ mod tests {
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        agent_channel.record_heard(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
         let compactor = compactor(&Arc::new(Scripted::default()), Vec::new());
         let mut turn = workspace_turn(&world, &mut agent_channel);
         two_calls(&mut turn, world.agent);
@@ -899,7 +890,7 @@ mod tests {
             ..make_message(MessageId::new())
         };
         let written = u1.timestamp;
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        agent_channel.record_heard(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
         let marking = ModelProfile {
             sender_format: SenderFormat::Prefix,
             message_times: true,
@@ -907,7 +898,7 @@ mod tests {
         };
         let berlin = TimeZone::new("Europe/Berlin").unwrap();
         let channel = &world.session.channels()[0];
-        agent_channel.begin_turn(
+        agent_channel.record_turn_begun(
             ThreadId::line(channel.id()),
             Work::new(
                 EventContext::new(world.session.id(), channel.id(), ActorId::None, String::new()),
@@ -947,7 +938,7 @@ mod tests {
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        agent_channel.record_heard(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
         let skill = WorkspaceId::new();
         let compactor =
             compactor(&Arc::new(Scripted::default()), vec![Arc::new(Restorer(Some(skill)))]);
@@ -1010,7 +1001,7 @@ mod tests {
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        agent_channel.record_heard(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
         let strategy = Arc::new(Scripted::default());
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(None))]);
         let mut turn = workspace_turn(&world, &mut agent_channel);

@@ -152,8 +152,8 @@ mod tests {
     use super::testing::{fold, items_of, messages_of};
     use super::*;
     use crate::actor::testing::context_in;
-    use crate::actor::{EventContext, RequestReason, RetryTarget};
-    use crate::agent::{AgentId, RetryRefused};
+    use crate::actor::{EventContext, RequestReason, RetryRefused, RetryTarget};
+    use crate::agent::AgentId;
     use crate::channel::{ChannelId, ThreadId};
     use crate::confidentiality::{Classification, Confidentiality};
     use crate::message::testing::{id, make_message};

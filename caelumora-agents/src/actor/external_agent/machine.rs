@@ -27,8 +27,8 @@ use anyhow::{Error, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::logging::agent_span;
 use caelumora_api::runtime::WorkRuntime;
-use caelumora_domain::actor::{ActorEvent, ActorState, Envelope};
-use caelumora_domain::agent::{BatchTaken, RetryRefused, ToAnswer};
+use caelumora_domain::actor::{ActorEvent, ActorState, Envelope, RetryRefused};
+use caelumora_domain::agent::{BatchTaken, ToAnswer};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
@@ -676,7 +676,7 @@ impl ExternalMachine<'_> {
         let answer = self.open.forget(&task).unwrap_or_default();
         self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
         // Said now, if it asks back and stays open.
-        self.agent_channel.state_mut().remote.set_unsaid(&task, None);
+        self.agent_channel.remote_mut().set_unsaid(&task, None);
         // Not said at all if its channel was lowered since it began.
         if !self.give_up_lowered(&task, work.as_ref()) {
             self.speak(work, outcome.map(|()| answer));
@@ -694,7 +694,7 @@ impl ExternalMachine<'_> {
             body.name()
         );
         let work = self.agent_channel.state().remote.work_of(task);
-        self.agent_channel.state_mut().remote.close(task);
+        self.agent_channel.remote_mut().close(task);
         self.open.forget(task);
         self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
         let reason = "its remote agent no longer knows the task".to_string();
@@ -789,7 +789,7 @@ impl ExternalMachine<'_> {
     /// get through leaves a task nobody waits for any more.
     fn cancel_remote(&mut self, task: &TaskId) {
         let work_runtime = self.work_runtime_of(task);
-        self.agent_channel.state_mut().remote.close(task);
+        self.agent_channel.remote_mut().close(task);
         self.cancel_at_remote(work_runtime, task.clone());
     }
 }
@@ -1041,7 +1041,7 @@ mod tests {
     fn going_on(agent_channel: &mut AgentChannel, id: &str, thread: ThreadId) -> TurnId {
         let mut work = Work::new(Default::default(), None, Default::default(), Default::default());
         work.event_context.thread_id = thread;
-        agent_channel.state_mut().remote.begin(&TaskId(id.to_string()), &work);
+        agent_channel.remote_mut().begin(&TaskId(id.to_string()), &work);
         work.turn_id
     }
 
@@ -1109,7 +1109,7 @@ mod tests {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().remote.open(&TaskId("t-1".into()), OpenTaskState::InputRequired);
+        agent_channel.remote_mut().open(&TaskId("t-1".into()), OpenTaskState::InputRequired);
         let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
         let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
@@ -1133,7 +1133,7 @@ mod tests {
         let line = ThreadId::line(body.runtime.channel_id());
         let mut agent_channel = AgentChannel::default();
         going_on(&mut agent_channel, "t-1", line);
-        agent_channel.state_mut().remote.open(&TaskId("t-2".into()), OpenTaskState::InputRequired);
+        agent_channel.remote_mut().open(&TaskId("t-2".into()), OpenTaskState::InputRequired);
         let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
         let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
@@ -1204,7 +1204,7 @@ mod tests {
             let body = AgentBody::detached();
             let line = ThreadId::line(body.runtime.channel_id());
             let mut agent_channel = AgentChannel::default();
-            agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+            agent_channel.remote_mut().open(&the_task("t-1"), OpenTaskState::InputRequired);
             let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
             let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
             machine.start(&[]);
@@ -1225,7 +1225,7 @@ mod tests {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        agent_channel.remote_mut().open(&the_task("t-1"), OpenTaskState::InputRequired);
         let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
         let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
@@ -1254,7 +1254,7 @@ mod tests {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        agent_channel.remote_mut().open(&the_task("t-1"), OpenTaskState::InputRequired);
         let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
         let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
@@ -1281,7 +1281,7 @@ mod tests {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        agent_channel.remote_mut().open(&the_task("t-1"), OpenTaskState::InputRequired);
         let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
         let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
@@ -1304,7 +1304,7 @@ mod tests {
             let body = AgentBody::detached();
             let line = ThreadId::line(body.runtime.channel_id());
             let mut agent_channel = AgentChannel::default();
-            agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+            agent_channel.remote_mut().open(&the_task("t-1"), OpenTaskState::InputRequired);
             let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
             let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
             machine.start(&[]);
@@ -1341,7 +1341,7 @@ mod tests {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        agent_channel.remote_mut().open(&the_task("t-1"), OpenTaskState::InputRequired);
         let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
         let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
@@ -1368,7 +1368,7 @@ mod tests {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
         let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        agent_channel.remote_mut().open(&the_task("t-1"), OpenTaskState::InputRequired);
         let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
         let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
@@ -1387,7 +1387,7 @@ mod tests {
     /// with its control: what the tests of an answer start from.
     fn asked_back(body: &AgentBody, agent_channel: &mut AgentChannel) -> (ThreadId, AgentControl) {
         let line = ThreadId::line(body.runtime.channel_id());
-        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        agent_channel.remote_mut().open(&the_task("t-1"), OpenTaskState::InputRequired);
         (line, AgentControl::new(ExternalMachine::resuming(agent_channel, line)))
     }
 

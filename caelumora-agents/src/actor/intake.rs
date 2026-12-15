@@ -93,10 +93,9 @@ impl Intake {
         thread: ThreadId,
         heard: Vec<Message>,
     ) {
-        let Some(last) = heard.last() else {
+        let Some(last) = heard.last().map(|message| message.id) else {
             return;
         };
-        agent_channel.state_mut().last_message = Some(last.id);
         let offered = heard.iter().filter_map(Message::as_heard).collect();
         let perceived = match apply_stage_processors(&self.perceive_in_processors, offered).await {
             Ok(perceived) => perceived,
@@ -105,7 +104,7 @@ impl Intake {
                 Vec::new()
             }
         };
-        agent_channel.perceive(thread, perceived);
+        agent_channel.perceive(thread, last, perceived);
     }
 
     /// Takes in that a message of another reads as `modified` from now on
@@ -189,11 +188,11 @@ impl Intake {
             } else if self.settles(&event, waiting) {
                 // Taken alone: anything before it would have stopped at it (`between_turns`).
                 debug_assert!(asked.is_empty(), "what settles comes alone");
-                agent_channel.state_mut().heard = rx.heard();
+                agent_channel.catch_up_to(rx.heard());
                 return TakenIn::Settled(event);
             } else {
                 if matches!(event.event, ActorEvent::CommandRequested { .. }) {
-                    agent_channel.state_mut().heard = rx.heard();
+                    agent_channel.catch_up_to(rx.heard());
                     return TakenIn::Batch(BatchTaken { asked, command: Some(event) });
                 }
                 // Let go from the thread, it no longer answers what it was asked there (issue 602).
@@ -236,7 +235,7 @@ impl Intake {
                 })
                 .await;
         }
-        agent_channel.state_mut().heard = rx.heard();
+        agent_channel.catch_up_to(rx.heard());
         TakenIn::Batch(BatchTaken { asked, command: None })
     }
 
@@ -308,7 +307,7 @@ impl Intake {
             envelope_span(&request.context, request.event.kind()).in_scope(|| {
                 debug!("Dropped {}: answered by the turn that just ended", request.describe());
             });
-            agent_channel.state_mut().heard = rx.heard();
+            agent_channel.catch_up_to(rx.heard());
         }
     }
 
@@ -381,7 +380,7 @@ impl Intake {
             taken = true;
             asked = request.context.position;
         }
-        agent_channel.state_mut().heard = rx.heard();
+        agent_channel.catch_up_to(rx.heard());
         taken
     }
 
@@ -602,7 +601,7 @@ mod tests {
             vec![first.id],
             "never sent anything: what others said"
         );
-        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
+        agent_channel.start_anew(ThreadId::default());
         let heard = vec![empty.clone(), step.clone(), second.clone()];
         intake.perceive(&mut agent_channel, ThreadId::default(), heard).await;
         assert_eq!(
@@ -610,7 +609,7 @@ mod tests {
             vec![second.id],
             "after what was sent, with text"
         );
-        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
+        agent_channel.start_anew(ThreadId::default());
         assert!(
             agent_channel.state().record.transcript.messages(ThreadId::default()).is_empty(),
             "nothing new"
@@ -1019,10 +1018,7 @@ mod tests {
         // Held there, from a batch a person's request ended (issue 645).
         let command = Some(requested_operation(in_there(its_join()).context, ActorId::None));
         let held = BatchTaken { asked: asked_in(there), command };
-        assert!(matches!(
-            agent_channel.state_mut().batch.take(held, &BTreeSet::new()),
-            Taking::Command(_)
-        ));
+        assert!(matches!(agent_channel.take_asked(held, &BTreeSet::new()), Taking::Command(_)));
         let asked = |reason| in_there(ActorEvent::ResponseRequested { reason });
         let none = BTreeSet::new();
         tx.try_send(in_there(its_leave())).expect("room");
@@ -1394,7 +1390,7 @@ mod tests {
         assert!(rest.asked.request.is_some(), "the later request");
     }
 
-    // Writes down what it is handed, where it is handed it.
+    // Writes down what it is handed, where it is handed it: as heard there, a record of what came.
     fn noted<'a>(
         _: &'a dyn ActorRuntime,
         agent_channel: &'a mut AgentChannel,
@@ -1407,7 +1403,7 @@ mod tests {
             TranscriptEntry::Revoked { .. } => "taken back".to_string(),
             _ => "something else".to_string(),
         };
-        agent_channel.state_mut().record.transcript.push(ThreadId::default(), said(&text));
+        agent_channel.record_heard(ThreadId::default(), vec![said(&text)]);
         Box::pin(ready(()))
     }
 
@@ -1419,9 +1415,9 @@ mod tests {
         let mut agent_channel = AgentChannel::default();
         let given = said("given");
         let kept = said("kept");
-        agent_channel.perceive(ThreadId::default(), vec![given.clone()]);
-        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
-        agent_channel.perceive(ThreadId::default(), vec![kept.clone()]);
+        agent_channel.record_heard(ThreadId::default(), vec![given.clone()]);
+        agent_channel.start_anew(ThreadId::default());
+        agent_channel.record_heard(ThreadId::default(), vec![kept.clone()]);
         let modified = |message: &Message, text: &str| {
             envelope(ActorEvent::MessageModified(Message {
                 content: Some(text.to_string()),
@@ -1480,8 +1476,8 @@ mod tests {
         let mut agent_channel = AgentChannel::default();
         let noting = Intake::detached(Vec::new()).handing_over(noted);
         let earlier = said("earlier");
-        agent_channel.perceive(ThreadId::default(), vec![earlier.clone()]);
-        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
+        agent_channel.record_heard(ThreadId::default(), vec![earlier.clone()]);
+        agent_channel.start_anew(ThreadId::default());
         let public = Classification::PUBLIC;
         let before = agent_channel.state().record.transcript.end();
         noting
@@ -1501,7 +1497,7 @@ mod tests {
             "off the transcript's path: nothing recorded, nothing handed over"
         );
         let mut on_path = AgentChannel::default();
-        on_path.perceive(ThreadId::default(), vec![earlier.clone()]);
+        on_path.record_heard(ThreadId::default(), vec![earlier.clone()]);
         noting
             .take_in(
                 &mut on_path,

@@ -38,8 +38,10 @@ use anyhow::{Context, Error, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::component::ComponentImpl;
 use caelumora_api::logging::{agent_span, envelope_span};
-use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, RetryTarget};
-use caelumora_domain::agent::{Batch, BatchTaken, RetryRefused, Taking, ToAnswer};
+use caelumora_domain::actor::{
+    ActorEvent, ActorId, ActorState, Envelope, RetryRefused, RetryTarget,
+};
+use caelumora_domain::agent::{BatchTaken, Taking, ToAnswer};
 use caelumora_domain::approval::{ApprovalStatus, ApprovalVerdict};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
@@ -429,11 +431,7 @@ impl<'a> AgentMachine<'a> {
     /// also behind one that waits for a person - is answered at once as not executed. What the
     /// latter lets run starts once a call ends, not with this move, which starts nothing.
     fn interrupt_call(&mut self, turn: TurnId, call: &str, by: String) {
-        let agent_channel = &*self.agent_channel;
-        let of_turn = |thread: &ThreadId| {
-            agent_channel.state().turn(*thread).is_some_and(|of| of.work.turn_id == turn)
-        };
-        let Some(thread) = self.threads_under_way().into_iter().find(of_turn) else { return };
+        let Some(thread) = self.agent_channel.thread_of(turn) else { return };
         let runs_there = self.doing.steps_in(thread);
         let Some(mut under_way) = self.body.turn(self.agent_channel, thread) else { return };
         if under_way.ending().is_some() {
@@ -540,14 +538,14 @@ impl<'a> AgentMachine<'a> {
         };
         if self.life != Life::Running {
             let BatchTaken { asked, command } = taken;
-            self.agent_channel.state_mut().batch.hold(asked);
+            self.agent_channel.hold_asked(asked);
             return match command {
                 Some(request) => self.begin_call(request),
                 None => self.handled(),
             };
         }
         let waiting = self.waiting();
-        let taken = match self.agent_channel.state_mut().batch.take(taken, &waiting) {
+        let taken = match self.agent_channel.take_asked(taken, &waiting) {
             Taking::Command(call) => return self.begin_call(*call),
             Taking::Whole(asked) => *asked,
         };
@@ -744,9 +742,8 @@ impl<'a> AgentMachine<'a> {
         let body = self.body;
         let (_, work) = body.work_for(request);
         let thread = request.context.thread_id;
+        // Begun - for a retry accepted asleep -, it has the agent awake (issue 235).
         let turn_id = self.agent_channel.begin_turn(thread, work.given_as(body.profile));
-        // A turn begun - for a retry accepted asleep - has the agent awake (issue 235).
-        self.agent_channel.state_mut().asleep = false;
         debug!(
             "Starting generating messages for agent {} {} in turn {}",
             body.id(),
@@ -1048,7 +1045,9 @@ impl<'a> AgentMachine<'a> {
         let finished =
             ActorEvent::TurnFinished { turn_id, messages: final_messages, deferred: false };
         self.moving.telling.tell(&answering, finished);
-        self.agent_channel.state_mut().asleep |= asleep;
+        if asleep {
+            self.agent_channel.sleep();
+        }
         self.doing = Doing::Nothing;
         self.moving.change();
         debug!(
@@ -1215,12 +1214,10 @@ impl Machine for AgentMachine<'_> {
             return self.moved(Next::Await);
         }
         match self.life {
-            // Gone, it sleeps no more and answers nothing it was asked: a participant that joins
-            // again opens awake, asked nothing.
+            // Gone, it sleeps no more and answers nothing it was asked (`AgentChannel::left`).
             Life::Leaving => {
                 self.give_up_every_turn();
-                self.agent_channel.state_mut().asleep = false;
-                self.agent_channel.state_mut().batch = Batch::default();
+                self.agent_channel.left();
                 self.moving.change();
                 self.ended = true;
                 return self.moved(Next::Advance);
@@ -1346,12 +1343,7 @@ impl Machine for AgentMachine<'_> {
                 abort
             }
             Signal::Retry(turn) => {
-                let threads = self.threads_under_way();
-                let agent_channel = &*self.agent_channel;
-                let of_turn = |thread: &ThreadId| {
-                    agent_channel.state().turn(*thread).is_some_and(|of| of.work.turn_id == turn)
-                };
-                let thread = threads.into_iter().find(of_turn);
+                let thread = self.agent_channel.thread_of(turn);
                 let decided = thread.filter(|thread| self.decide(*thread, Ending::Retried));
                 decided
                     .filter(|thread| self.doing.steps_in(*thread))
@@ -1370,7 +1362,7 @@ impl Machine for AgentMachine<'_> {
                 self.doing.stepping().then_some(Interruption::TurnEnded)
             }
             Signal::Wakeup => {
-                if mem::take(&mut self.agent_channel.state_mut().asleep) {
+                if self.agent_channel.wake() {
                     self.moving.change();
                 }
                 None
@@ -2349,10 +2341,7 @@ mod tests {
         let mut agent_channel = AgentChannel::default();
         let call = ended_by_a_call(&body, asked_in(side));
         let TakenIn::Batch(taken) = *call else { unreachable!() };
-        assert!(matches!(
-            agent_channel.state_mut().batch.take(taken, &BTreeSet::new()),
-            Taking::Command(_)
-        ));
+        assert!(matches!(agent_channel.take_asked(taken, &BTreeSet::new()), Taking::Command(_)));
         let control = control_of(&agent_channel);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut agent_channel);
         machine.start(&[(side, Some(Position::new(3)))]);
@@ -2388,10 +2377,7 @@ mod tests {
         let mut agent_channel = AgentChannel::default();
         let call = ended_by_a_call(&body, asked_in(ThreadId::default()));
         let TakenIn::Batch(taken) = *call else { unreachable!() };
-        assert!(matches!(
-            agent_channel.state_mut().batch.take(taken, &BTreeSet::new()),
-            Taking::Command(_)
-        ));
+        assert!(matches!(agent_channel.take_asked(taken, &BTreeSet::new()), Taking::Command(_)));
         for (signal, held) in [(Signal::Stop, true), (Signal::End, false)] {
             let mut agent_channel = stored(&agent_channel);
             let control = control_of(&agent_channel);
@@ -2614,7 +2600,7 @@ mod tests {
     #[test]
     fn a_sleeping_agent_ends_a_turn_that_waits_cancelled_asleep() {
         let (body, mut agent_channel) = under_way(ActorState::WaitingForUser);
-        agent_channel.state_mut().asleep = true;
+        agent_channel.sleep();
         let control = control_of(&agent_channel);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut agent_channel);
         machine.start(&[]);
@@ -2664,7 +2650,7 @@ mod tests {
     #[test]
     fn asleep_it_resumes_asleep_and_takes_no_turn_up_before_it_is_woken() {
         let (body, mut agent_channel) = under_way(ActorState::Planning);
-        agent_channel.state_mut().asleep = true;
+        agent_channel.sleep();
         let control = control_of(&agent_channel);
         assert_eq!(control.standing(), ActorState::Sleeping, "asleep again");
         let mut machine = AgentMachine::new(&body, &[], &control, &mut agent_channel);
@@ -2685,7 +2671,9 @@ mod tests {
             let turn = agent_channel.turn_mut(ThreadId::default()).expect("begun");
             turn.course = Course::call();
             assert_eq!(turn.standing(), ActorState::ExecutingTools, "it is being made");
-            agent_channel.state_mut().asleep = asleep;
+            if asleep {
+                agent_channel.sleep();
+            }
             let control = control_of(&agent_channel);
             let mut machine = AgentMachine::new(&body, &[], &control, &mut agent_channel);
             machine.start(&[]);
@@ -2714,7 +2702,7 @@ mod tests {
         };
         agent_channel.turn_mut(models).unwrap().course = in_tools(vec![make_ready_call("run")]);
         agent_channel.turn_mut(persons).unwrap().course = call(make_waiting_call("ask"));
-        agent_channel.state_mut().asleep = true;
+        agent_channel.sleep();
         let control = control_of(&agent_channel);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut agent_channel);
         machine.start(&[]);

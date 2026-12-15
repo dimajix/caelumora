@@ -1,9 +1,9 @@
 //! Histories (issue 258): what was said and how turns went, item by item.
 
+use caelumora_domain::actor::RetryRefused;
 use caelumora_domain::actor::{
     ActorEvent, ActorId, Envelope, Rejection, RequestReason, RetryTarget,
 };
-use caelumora_domain::agent::RetryRefused;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::digest::Digest;

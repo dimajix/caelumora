@@ -391,7 +391,7 @@ mod tests {
             ActorState::WaitingForUser,
             "a turn waits"
         );
-        agent_channel.state_mut().asleep = true;
+        agent_channel.sleep();
         assert_eq!(
             on_line.standing(&agent_channel),
             ActorState::Sleeping,

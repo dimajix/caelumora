@@ -163,14 +163,14 @@ stop, as every turn of a leave (`Left`) on a leave.
 |---|---|---|---|---|
 | T1 | `start` | each stale thread (`AgentBody::stale_threads`): turn given up as `Left`, part renewed and what was asked there let go (`AgentChannel::renew_memberships`); `Doing` is the turn that goes on by itself, if awake (`Doing::resuming`) | `TurnGivenUp`, withdrawals of the stale turns; `InquiryPut` again for every turn not decided; `StateChanged` where it starts, unless the end of the turn it goes on with is decided | store if stale; `Advance`. Before: `prepare_resume` has answered calls `Running` as interrupted, `Ready` as not executed |
 | T2 | `advance` between turns, `Life::Running`, a rest held that may be answered | none | none | `TakeIn` |
-| T3 | `advance`, `Life::Leaving` | every turn given up as `Left`; `asleep = false`; nothing held in `batch`; `ended` | `TurnGivenUp`, withdrawals, per turn | store; `Exit` |
+| T3 | `advance`, `Life::Leaving` | every turn given up as `Left`; `asleep = false`, nothing held in `batch` (`AgentChannel::left`); `ended` | `TurnGivenUp`, withdrawals, per turn | store; `Exit` |
 | T4 | `advance`, `Life::Stopping` | `ended`; every turn stays where it stands, what `batch` holds with them | none | store; `Exit` |
 | T5 | `advance`, nothing worked on | `Doing::Turn(Between)` for a waiting turn whose end a cancel or retry decided, asleep or not; else one that goes on by itself - awake, any; asleep, a person's call (`goes_on_in`) | `StateChanged`, unless the turn's end is decided | store; `Advance` |
 | T6 | `advance`, nothing worked on, none to take up | none | `StateChanged` if changed | `Wait{until: None}` |
 | T7 | `take(TakenIn)` with what settles a waiting turn | approval decided, questions answered or declined, or someone left (`settle_waiting`, see [Level 5](#level-5-the-calls-of-a-tool-step)) | `InquiryPut`, `InquiryClosed`, withdrawals | store; `Advance` |
 | T43 | `take(TakenIn)`, `Life::Running`, with a person's request of one of the agent's operations | call turn begun (`begin_call_turn`) at `CallStep::Making`, in the request's thread; `Doing::Turn(Between)`; the rest of the batch held | `ResponseStarted` | store; start `Step::Invoke`; `Await` |
 | T46 | `take(TakenIn)` with a batch, `Life` not `Running` | what it asked held in `batch` (`Batch::hold`); a person's request in it begins its call turn, its call not made, given up at once: stopping, as `Failed` (`give_up_uncalled`); leaving, as `Left`, as every turn of a leave; `Doing::Nothing` | `ResponseStarted` and `TurnGivenUp`, for a call turn begun | store; `Advance` |
-| T11 | `take(TakenIn)`, `Life::Running`, with a request, or a retry accepted | other retries refused; one judged (`retry`): accepted takes back the answer; turn begun (`begin_turn`), `asleep = false`; `Doing::Turn(Preparing)` | `RetryRefused`, `RetryAccepted`, `MessageRevoked`, `ResponseStarted` - all of it held back with the preparing, told by `T18` or `T19` | store held; start `Step::Prepare`; `Await` |
+| T11 | `take(TakenIn)`, `Life::Running`, with a request, or a retry accepted | other retries refused; one judged (`retry`): accepted takes back the answer; turn begun (`begin_turn`), which has it awake (`asleep = false`); `Doing::Turn(Preparing)` | `RetryRefused`, `RetryAccepted`, `MessageRevoked`, `ResponseStarted` - all of it held back with the preparing, told by `T18` or `T19` | store held; start `Step::Prepare`; `Await` |
 | T12 | `take(TakenIn)`, `Life::Running`, no request - one is dropped while asleep - and no retry accepted | the retries refused, the one judged included | `RetryRefused` | store; `Advance` |
 | T13 | `take(Closed)` | `ended` | none | store; `Exit` |
 | T14 | `take(Due)` | none - the agent's machine never waits until a time | none | `Advance` |
@@ -238,7 +238,7 @@ it comes once no step of it runs.
 | T20 | `advance`, channel lowered below the turn | given up as `Lowered` | tool message of abandoned calls, withdrawals, `TurnGivenUp`; `StateChanged` | store; `Advance` |
 | T21 | `advance`, `Ending::Retried` | `given_up_for` set; given up as `Retried` | tool message of abandoned calls, withdrawals, `TurnGivenUp`; `StateChanged` | store; `Advance` |
 | T22 | `advance`, `Ending::Cancelled` | turn taken over (`commit`), calls without result abandoned | tool message of abandoned calls, withdrawals, `TurnFinished`; `StateChanged` | commit staged; store; `Advance` |
-| T23 | `advance`, `Ending::Done` | turn taken over; `asleep` if it lands asleep | as `T22` | commit staged; store; drop the request it answered; `Advance` |
+| T23 | `advance`, `Ending::Done` | turn taken over (`commit`); `asleep` if it lands asleep (`AgentChannel::sleep`) | as `T22` | commit staged; store; drop the request it answered; `Advance` |
 | T24 | `advance` at `Planning`, `MAX_MODEL_CALLS` reached in the loop | given up as `CallLimit` | tool message of abandoned calls, withdrawals, `TurnGivenUp`; `StateChanged` | store; `Advance` |
 | T25 | `advance` at `Planning` | none | `StateChanged(Planning)` if changed | `Hear(thread)` |
 | T26 | `take(HeardDuringTurn)`, an activity due | heard placed for the model, if any; `CarryingOut` | `ActivityStarted`, `StateChanged(Busy)` | store; start `Step::CarryOut`; `Await` |
@@ -415,6 +415,6 @@ what it breaks off ends with `StepEnd::Interrupted` or, for a call, with an inte
 | `InterruptCall{turn, call, by}` | a call that runs or is still to run, its turn's end not decided, not interrupted already | still to run: answered as not executed (`K9`) | running in the turn worked on: that call (`ByUser`) |
 | `Stop` | always | `Life` at least `Stopping` - leaving stays leaving | every step running (`Stopped`) |
 | `End` | always | `Life::Leaving` | every step running (`TurnEnded`) |
-| `Wakeup` | a sleeping agent | `asleep = false` | none |
+| `Wakeup` | a sleeping agent | `asleep = false` (`AgentChannel::wake`) | none |
 
 A preparing step is told to break off like every step, but runs to its end.

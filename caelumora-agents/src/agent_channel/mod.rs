@@ -8,18 +8,25 @@ mod tests;
 
 pub(crate) use known::Known;
 
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
+use caelumora_api::runtime::ActorRuntime;
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, RetryRefused};
 use caelumora_domain::agent::{
-    AgentChannelState, AgentId, AgentThreadState, Branch, BranchReplacement, RetryRefused,
+    AgentChannelState, AgentId, AgentThreadState, Batch, BatchTaken, Branch, BranchReplacement,
+    Taking, ToAnswer,
 };
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::context::{ContextResolver, KnowledgeRef, KnowledgeSource, PromptAt};
+use caelumora_domain::context::{
+    ContextRef, ContextResolver, KnowledgeRef, KnowledgeSource, PromptAt, PromptRef,
+};
 use caelumora_domain::course::{AfterStep, Course, ToolStep, UnrunResults};
 use caelumora_domain::digest::Digest;
+use caelumora_domain::external_agent::RemoteState;
+use caelumora_domain::history::Heard;
 use caelumora_domain::message::{executed_calls, Message, MessageId, MessageRole, TokenUsage};
 use caelumora_domain::prompt_catalogue::PromptCatalogue;
+use caelumora_domain::store::StoreResult;
 use caelumora_domain::tool::ToolSet;
 use caelumora_domain::transcript::{as_they_stand, parts_as_given, GivenSource, TranscriptEntry};
 use caelumora_domain::turn::{GivenUpReason, TurnState};
@@ -59,17 +66,55 @@ impl AgentChannel {
         &self.state
     }
 
-    /// Its state, to change what none of its rules changes - where it stands in its channel's
-    /// history, the last message it took in, whether it sleeps, what it was asked, what an external
-    /// agent keeps of the remote side -, and to store it. Until the rules take them in (issue 653,
-    /// step 3), also what an external agent records on its transcript itself and the prompts a turn
-    /// keeps.
-    pub(crate) fn state_mut(&mut self) -> &mut AgentChannelState {
-        &mut self.state
+    /// Stores its state through `runtime` (`ActorRuntime::store_channel_state`): what was stored
+    /// is marked so, and what its history holds before its window is let go.
+    ///
+    /// # Errors
+    /// If it cannot be stored; nothing is let go then.
+    pub(crate) async fn store(&mut self, runtime: &dyn ActorRuntime) -> StoreResult<()> {
+        runtime.store_channel_state(&mut self.state).await
+    }
+
+    /// Records that it took in its channel's history up to `heard` (issue 223).
+    pub(crate) fn catch_up_to(&mut self, heard: Heard) {
+        self.state.heard = heard;
+    }
+
+    /// Holds `asked`, what it was asked, to answer it later (`Batch::hold`, issue 645).
+    pub(crate) fn hold_asked(&mut self, asked: ToAnswer) {
+        self.state.batch.hold(asked);
+    }
+
+    /// What it answers now of `taken` and of what it holds, the threads of `waiting` waiting
+    /// (`Batch::take`).
+    pub(crate) fn take_asked(&mut self, taken: BatchTaken, waiting: &BTreeSet<ThreadId>) -> Taking {
+        self.state.batch.take(taken, waiting)
+    }
+
+    /// What an external agent keeps of the remote side (issue 179), to change it by its own rules.
+    pub(crate) fn remote_mut(&mut self) -> &mut RemoteState {
+        &mut self.state.remote
+    }
+
+    /// The agent falls asleep (issue 602): once the turn that ends in sleep is taken over.
+    pub(crate) fn sleep(&mut self) {
+        self.state.asleep = true;
+    }
+
+    /// Wakes the agent; `true` if it slept.
+    pub(crate) fn wake(&mut self) -> bool {
+        mem::take(&mut self.state.asleep)
+    }
+
+    /// Takes in that it left its channel: gone, it sleeps no more and answers nothing it was
+    /// asked - a participant that joins again opens awake, asked nothing.
+    pub(crate) fn left(&mut self) {
+        self.state.asleep = false;
+        self.state.batch = Batch::default();
     }
 
     /// The agent's part of `thread`, to change it; begun empty if it has none yet.
-    pub fn thread_mut(&mut self, thread: ThreadId) -> &mut AgentThreadState {
+    pub(crate) fn thread_mut(&mut self, thread: ThreadId) -> &mut AgentThreadState {
         self.state.threads.entry(thread).or_default()
     }
 
@@ -141,7 +186,14 @@ impl AgentChannel {
     pub(crate) fn leave_thread(&mut self, thread: ThreadId) {
         self.state.threads.remove(&thread);
         self.state.batch.let_go(thread);
-        self.state.record.transcript.start_anew(thread);
+        self.start_anew(thread);
+    }
+
+    /// Begins the branch of `thread` anew, the one before kept (`Transcript::start_anew`): the
+    /// remote side of an external agent was sent all of it with its call (issue 205), or the agent
+    /// left the thread. Returns the new branch's head.
+    pub(crate) fn start_anew(&mut self, thread: ThreadId) -> Option<Digest> {
+        self.state.record.transcript.start_anew(thread)
     }
 
     /// The branch of `thread` in its transcript, as `work` of the agent `agent` reads it, its
@@ -159,6 +211,14 @@ impl AgentChannel {
     /// As `turn`, to change it.
     pub(crate) fn turn_mut(&mut self, thread: ThreadId) -> Option<&mut TurnState> {
         self.state.threads.get_mut(&thread).and_then(|part| part.turn.as_mut())
+    }
+
+    /// The thread of the turn under way whose id is `turn`, if one is.
+    pub(crate) fn thread_of(&self, turn: TurnId) -> Option<ThreadId> {
+        let of = |(thread, part): (&ThreadId, &AgentThreadState)| {
+            part.turn.as_ref().filter(|under_way| under_way.work.turn_id == turn).map(|_| *thread)
+        };
+        self.state.threads.iter().find_map(of)
     }
 
     /// The thread of the turn the agent goes on with as it resumes (issue 75): the first stored
@@ -190,8 +250,15 @@ impl AgentChannel {
     /// Takes in what it perceived of what others said (issues 196, 206), the same for both kinds of
     /// agent - what passed its perceive processors - onto the branch of `thread`, which a turn
     /// under way there has then seen (issue 168), their attachments numbered (issue 282). What was
-    /// offered to it is in its channel's history.
-    pub fn perceive(&mut self, thread: ThreadId, mut perceived: Vec<Message>) {
+    /// offered to it is in its channel's history. It stands at `last`, the last message it heard,
+    /// whatever its processors let pass (`AgentChannelState::last_message`).
+    pub(crate) fn perceive(
+        &mut self,
+        thread: ThreadId,
+        last: MessageId,
+        mut perceived: Vec<Message>,
+    ) {
+        self.state.last_message = Some(last);
         perceived.iter_mut().for_each(|message| self.state.record.attachments.number(message));
         self.state.record.transcript.extend(thread, perceived.clone());
         // A turn under way in the thread has seen it, and its next message
@@ -275,7 +342,7 @@ impl AgentChannel {
     /// on the transcript's copy alone (issue 282).
     /// Between turns, which says nothing, it is recorded as heard would be,
     /// without a context.
-    pub fn said(&mut self, thread: ThreadId, mut message: Message) -> Message {
+    pub(crate) fn said(&mut self, thread: ThreadId, mut message: Message) -> Message {
         let part = self.thread_mut(thread);
         if let Some(measures) = &message.measures {
             part.used = TokenUsage::counted(part.used, measures);
@@ -296,8 +363,46 @@ impl AgentChannel {
             turn.answer.push(message.clone());
         }
         self.move_to_head(thread);
+        self.produced_from(message, &context)
+    }
+
+    /// `message` as it is sent, with what it was produced from (issue 417): `context`, its frame
+    /// kept once by digest (issue 426) - what a turn said, and what came of an external agent's
+    /// call.
+    pub(crate) fn produced_from(&mut self, message: Message, context: &ContextRef) -> Message {
         let frame = self.state.record.keep_frame(&context.frame);
         message.produced_from_context(context.transcript, frame)
+    }
+
+    /// Keeps the text of a prompt part once by digest (`AgentChannelRecord::keep_prompt`), given
+    /// in `role` at `at`, its text classified `classification`; returns what names it.
+    pub(crate) fn keep_prompt(
+        &mut self,
+        role: MessageRole,
+        text: String,
+        at: PromptAt,
+        classification: Option<Classification>,
+    ) -> PromptRef {
+        self.state.record.keep_prompt(role, text, at, classification)
+    }
+
+    /// Records `notice`, telling the remote agent of an external agent of a change of a message
+    /// on the branch of `thread` (issue 236): a notice of the same message not given yet - on the
+    /// branch still, which begins anew with every call - is changed to it, keeping its id; else
+    /// it goes onto the branch.
+    pub(crate) fn give_notice(&mut self, thread: ThreadId, mut notice: Message) {
+        let messages = self.state.record.transcript.messages(thread);
+        let pending =
+            messages.iter().find(|m| m.notice_of.is_some() && m.notice_of == notice.notice_of);
+        match pending {
+            Some(pending) => {
+                notice.id = pending.id;
+                self.modify(notice);
+            }
+            None => {
+                self.state.record.transcript.push(thread, notice);
+            }
+        }
     }
 
     /// Records `message`, given to the agent to read in the turn under way in `thread` (issue 22) -
@@ -644,7 +749,15 @@ impl AgentChannel {
     /// changed - so that what it reads, publishes and remembers is judged alike, and what its
     /// model is given too. Whatever a previous turn left behind in `thread` is gone. Returns the
     /// turn's id (issue 235).
-    pub fn begin_turn(&mut self, thread: ThreadId, mut work: Work) -> TurnId {
+    ///
+    /// A turn begun has the agent awake (issue 235): one is begun asleep for a retry accepted.
+    pub(crate) fn begin_turn(&mut self, thread: ThreadId, work: Work) -> TurnId {
+        self.state.asleep = false;
+        self.begin(thread, work)
+    }
+
+    /// Begins a turn in `thread` that does `work`, as `begin_turn` and `begin_call_turn` describe.
+    fn begin(&mut self, thread: ThreadId, mut work: Work) -> TurnId {
         work.context.transcript = self.state.record.transcript.digest(thread);
         self.state.record.transcript.messages(thread).iter().for_each(|m| work.see_message(m));
         let turn_id = work.turn_id;
@@ -674,11 +787,12 @@ impl AgentChannel {
     }
 
     /// Begins a turn that carries out a person's call of one of the agent's operations (issue 645),
-    /// as `begin_turn` does: its course is the call (`Course::Call`), whose one tool step its
-    /// actor enters once the call is admitted; its model is never asked - what the turn is offered
-    /// is the person's, as their call is made (`offer_tools`).
+    /// as `begin_turn` does, but leaving a sleeping agent asleep, which carries it out so: its
+    /// course is the call (`Course::Call`), whose one tool step its actor enters once the call is
+    /// admitted; its model is never asked - what the turn is offered is the person's, as their
+    /// call is made (`offer_tools`).
     pub(crate) fn begin_call_turn(&mut self, thread: ThreadId, work: Work) -> TurnId {
-        let turn_id = self.begin_turn(thread, work);
+        let turn_id = self.begin(thread, work);
         if let Some(turn) = self.turn_mut(thread) {
             turn.course = Course::call();
         }
@@ -717,29 +831,33 @@ impl AgentChannel {
         }
     }
 
-    /// Takes the turn `turn_id` over (issues 06, 258): its end, `TurnFinished`, after what it said
-    /// on the branch of `thread` - which is in the transcript already (`said`, issue 260). What the
-    /// turn carried out, and how it ended, the channel's history records from what the agent sends;
-    /// what it staged for a system service, its notes among it, the kernel commits.
-    pub fn finish_turn(&mut self, thread: ThreadId, turn_id: TurnId) {
-        self.state
-            .record
-            .transcript
-            .record(thread, TranscriptEntry::TurnFinished { turn_id, at: Utc::now() });
+    /// Takes the turn under way in `thread` over (issues 06, 258): takes it out of the thread and
+    /// records its end, `TurnFinished`, after what it said on the branch of `thread` - which is in
+    /// the transcript already (`said`, issue 260). Returns the turn; `None`, and nothing recorded,
+    /// without one. What the turn carried out, and how it ended, the channel's history records from
+    /// what the agent sends; what it staged for a system service, its notes among it, the kernel
+    /// commits.
+    pub(crate) fn finish_turn(&mut self, thread: ThreadId) -> Option<TurnState> {
+        let turn = self.state.threads.get_mut(&thread)?.turn.take()?;
+        let finished = TranscriptEntry::TurnFinished { turn_id: turn.work.turn_id, at: Utc::now() };
+        self.state.record.transcript.record(thread, finished);
+        Some(turn)
     }
 
-    /// Records that the turn `turn_id` was given up for `reason` (issue
-    /// 258): its end, `TurnGivenUp`, after what it said on the branch of
-    /// `thread`, which stays - also
-    /// for a turn that said nothing. What it staged is not applied.
+    /// Gives the turn under way in `thread` up for `reason` (issue 258): takes it out of the
+    /// thread and records its end, `TurnGivenUp`, after what it said on the branch of `thread`,
+    /// which stays - also for a turn that said nothing. What it staged is not applied. Returns the
+    /// turn; `None`, and nothing recorded, without one.
     pub(crate) fn give_up_turn(
         &mut self,
         thread: ThreadId,
-        turn_id: TurnId,
         reason: GivenUpReason,
-    ) {
+    ) -> Option<TurnState> {
+        let turn = self.state.threads.get_mut(&thread)?.turn.take()?;
+        let turn_id = turn.work.turn_id;
         let given_up = TranscriptEntry::TurnGivenUp { turn_id, reason, at: Utc::now() };
         self.state.record.transcript.record(thread, given_up);
+        Some(turn)
     }
 
     /// What the agent recorded that its channel is to be told of, each in its thread (`to_tell`),

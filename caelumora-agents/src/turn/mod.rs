@@ -208,7 +208,7 @@ impl<'a> TurnUnderWay<'a> {
     /// taken over (`take_changes`, issue 667).
     /// `false`, and nothing given but the knowledge recorded, if the same knowledge is given
     /// already (`AgentChannel::given_already`, issue 541).
-    pub(crate) fn give(&mut self, message: Message, knowledge: Option<KnowledgeRef>) -> bool {
+    pub(crate) fn given(&mut self, message: Message, knowledge: Option<KnowledgeRef>) -> bool {
         let thread = self.thread;
         self.agent_channel.given(thread, message, knowledge)
     }
@@ -254,7 +254,7 @@ impl<'a> TurnUnderWay<'a> {
     /// Records `message` as said by the turn: into the agent's transcript
     /// at once (`AgentChannel::said`, issue 260). Returns it as it is
     /// sent: with what it was produced from (issue 417).
-    pub(crate) fn push_message(&mut self, message: Message) -> Message {
+    pub(crate) fn said(&mut self, message: Message) -> Message {
         let thread = self.thread;
         self.agent_channel.said(thread, message)
     }
@@ -313,7 +313,7 @@ impl<'a> TurnUnderWay<'a> {
         turn.staged.append(staged);
         turn.attachments.extend(put_aside);
         for (message, knowledge) in given {
-            self.give(message, knowledge);
+            self.given(message, knowledge);
         }
         Ok(())
     }
@@ -396,7 +396,7 @@ impl<'a> TurnUnderWay<'a> {
         if message.is_answer() {
             message.attachments.append(&mut self.current_mut().attachments);
         }
-        let said = self.push_message(message);
+        let said = self.said(message);
         self.tell(ActorEvent::CompleteMessageGenerated(said), telling);
     }
 }
@@ -454,6 +454,7 @@ mod tests {
     use crate::telling::Telling;
     use crate::testing;
     use caelumora_domain::actor::EventContext;
+    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::context::{Placement, PromptAt, PromptPart};
     use caelumora_domain::message::testing::make_message;
@@ -474,7 +475,7 @@ mod tests {
         let mut turn =
             TurnUnderWay::of(&mut agent_channel, elsewhere, runtime).expect("a turn was begun");
         assert_eq!(turn.situation().branch_thread_id(), elsewhere);
-        turn.push_message(Message { sender_id: ActorId::Agent(agent), ..message("said") });
+        turn.said(Message { sender_id: ActorId::Agent(agent), ..message("said") });
         drop(turn);
         assert_eq!(
             agent_channel.state().record.transcript.messages(elsewhere).len(),
@@ -582,7 +583,7 @@ mod tests {
 
         let mut agent_channel = AgentChannel::default();
         let mut turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel);
-        turn.push_message(message("said"));
+        turn.said(message("said"));
         let brought = |keep_from| {
             let mut changes = TurnChanges::default();
             changes.stage(&Noted("noted".to_string())).expect("staged");
@@ -643,7 +644,7 @@ mod tests {
             content: None,
             ..make_message(MessageId::new())
         };
-        turn.push_message(thinking.clone());
+        turn.said(thinking.clone());
         let mut told = Telling::default();
         turn.tell(ActorEvent::CompleteMessageGenerated(thinking.clone()), &mut told);
         let finished = ActorEvent::TurnFinished {
@@ -689,12 +690,12 @@ mod tests {
             content: Some(content.to_string()),
             ..message_classified(classification)
         };
-        let mut agent_channel = AgentChannel::default();
-        agent_channel
-            .state_mut()
+        let mut state = AgentChannelState::default();
+        state
             .record
             .transcript
             .extend(ThreadId::default(), vec![said(&Classification::PUBLIC, "Hello.")]);
+        let mut agent_channel = AgentChannel::new(state);
         agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(EventContext::default(), None, confidential.clone(), Default::default()),
@@ -715,7 +716,8 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(turn.situation().label(), Classification::PUBLIC);
-        agent_channel.perceive(ThreadId::default(), vec![said(&internal, "Our numbers are good.")]);
+        agent_channel
+            .record_heard(ThreadId::default(), vec![said(&internal, "Our numbers are good.")]);
         let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         assert_eq!(turn.situation().label(), internal, "what others said during the turn");
         turn.set_context(

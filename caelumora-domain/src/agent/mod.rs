@@ -29,7 +29,7 @@ mod thread_state;
 pub use attachments::AttachmentIndex;
 pub use batch::{Batch, BatchTaken, Taking, ToAnswer};
 pub use branch::{Branch, BranchReplacement};
-pub use channel_state::{AgentChannelState, AgentChannelStateChange, RetryRefused};
+pub use channel_state::{AgentChannelState, AgentChannelStateChange};
 pub use personality::{HearsDuringTurn, HearsFrom, OthersWords, Personality, PersonalityKind};
 pub use record::AgentChannelRecord;
 pub use thread_state::AgentThreadState;

@@ -190,8 +190,7 @@ pub fn joined(participant: ActorId) -> ActorEvent {
 /// the tests of the history and of its digests judge every recorded event by.
 #[expect(clippy::too_many_lines, reason = "a fixture of every kind of event, one each")]
 pub fn recorded_events(agent: ActorId, user: ActorId) -> Vec<(ActorId, ActorEvent)> {
-    use crate::actor::{Rejection, RequestReason, RetryTarget};
-    use crate::agent::RetryRefused;
+    use crate::actor::{Rejection, RequestReason, RetryRefused, RetryTarget};
     use crate::approval::{ApprovalDecision, ApprovalStatus, ApprovalVerdict, ApproverId};
     use crate::channel::{ChannelId, ThreadId, ThreadOrigin};
     use crate::confidentiality::Visibility;

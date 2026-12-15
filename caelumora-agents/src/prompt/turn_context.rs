@@ -273,7 +273,7 @@ mod tests {
         earlier.role = MessageRole::User;
         let mut question = message("question");
         question.role = MessageRole::User;
-        agent_channel.perceive(ThreadId::default(), vec![earlier, question]);
+        agent_channel.record_heard(ThreadId::default(), vec![earlier, question]);
         let mut turn = TurnUnderWay::begun(agent_id, &mut agent_channel);
         assemble(&provider, &mut turn).await.unwrap();
         assert_eq!(
@@ -290,7 +290,7 @@ mod tests {
         // A turn without new input - the newest message is the agent's own.
         let mut own = message("my answer");
         own.sender_id = ActorId::Agent(agent_id);
-        agent_channel.perceive(ThreadId::default(), vec![own]);
+        agent_channel.record_heard(ThreadId::default(), vec![own]);
         let mut turn = TurnUnderWay::begun(agent_id, &mut agent_channel);
         assemble(&provider, &mut turn).await.unwrap();
         assert_eq!(
@@ -347,8 +347,9 @@ mod tests {
         let provider = TurnContextProvider {
             prompt_providers: vec![at_end("[Time]\nnow"), at_end("[Why]\nasked")],
         };
-        let mut agent_channel = AgentChannel::default();
-        agent_channel.state_mut().record.transcript.push(ThreadId::default(), message("hello"));
+        let mut state = AgentChannelState::default();
+        state.record.transcript.push(ThreadId::default(), message("hello"));
+        let mut agent_channel = AgentChannel::new(state);
         let turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel);
         let (parts, _) = provider
             .current_context(&turn.situation(), turn.agent_channel().state())
@@ -371,7 +372,7 @@ mod tests {
         let mut agent_channel = AgentChannel::default();
         let mut question = message("question");
         question.role = MessageRole::User;
-        agent_channel.perceive(ThreadId::default(), vec![question]);
+        agent_channel.record_heard(ThreadId::default(), vec![question]);
         agent_channel.begin_turn(ThreadId::default(), Default::default());
         let rules = Message {
             sender_id: ActorId::Agent(agent_id),

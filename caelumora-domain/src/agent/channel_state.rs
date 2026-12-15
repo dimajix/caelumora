@@ -125,32 +125,6 @@ impl AgentChannelState {
     }
 }
 
-/// Why an agent does not answer again instead of one of its messages (issue
-/// 234), as `ActorEvent::RetryRefused` tells it: a closed set, so that a
-/// user interface can word and react to each itself. The text is for logs
-/// and the TUI, after "… cannot answer again:".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
-#[serde(rename_all = "snake_case")]
-pub enum RetryRefused {
-    #[error("it is not an answer of its own that it could give again")]
-    NotItsAnswer,
-    #[error("more was said or done since")]
-    NotLast,
-    #[error("calls of tools that ran would be taken back with it")]
-    CallsRan,
-    /// A later request, to respond or to answer again, came with it and is
-    /// answered instead.
-    #[error("it was asked again since")]
-    AskedAgain,
-    /// An external agent's remote side keeps what it was given (issue 205).
-    #[error("it runs elsewhere and cannot take back what it was given")]
-    Elsewhere,
-    /// The answer asked for again while under way (issue 235) had ended
-    /// when the request came: a cancel came first, or it failed.
-    #[error("its answer had already ended")]
-    Ended,
-}
-
 /// A change to an [`AgentChannelState`] since it was last stored (issue
 /// 193): a variant per part of the state. A change of the agent's *state* -
 /// what it heard, said, noted - as against an update of the agent itself.

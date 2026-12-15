@@ -22,9 +22,9 @@ use caelumora_api::component::ComponentImpl;
 use caelumora_api::model::ModelProfileProvider;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{
-    ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RetryTarget,
+    ActorDescription, ActorEvent, ActorId, ActorState, Envelope, RetryRefused, RetryTarget,
 };
-use caelumora_domain::agent::{AgentChannelState, AgentId, RetryRefused};
+use caelumora_domain::agent::{AgentChannelState, AgentId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::ComponentConfig;
@@ -286,7 +286,7 @@ impl AgentBody {
     /// 602); where a turn stands it keeps itself (`TurnState::standing`). A failure is logged: the
     /// actor carries on with the state in memory.
     pub(super) async fn store(&self, agent_channel: &mut AgentChannel) {
-        if let Err(e) = self.runtime.store_channel_state(agent_channel.state_mut()).await {
+        if let Err(e) = agent_channel.store(self.runtime.as_ref()).await {
             warn!(
                 "Agent {} cannot store its state in channel {}: {:#}",
                 self.agent_id(),

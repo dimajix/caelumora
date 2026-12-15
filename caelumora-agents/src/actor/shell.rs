@@ -547,7 +547,7 @@ where
             if matches!(settling.event, ActorEvent::ParticipantLeft { .. }) {
                 self.body.intake.take_in_said(agent_channel, settling.clone()).await;
             }
-            agent_channel.state_mut().heard = self.rx.heard();
+            agent_channel.catch_up_to(self.rx.heard());
         }
         Input::TakenIn(Box::new(taken))
     }

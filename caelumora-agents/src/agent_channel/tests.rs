@@ -46,7 +46,7 @@ fn it_resumes_in_the_thread_of_a_turn_that_goes_on_unless_it_sleeps() {
     let line = ThreadId::default();
     agent_channel.begin_turn(line, work());
     assert_eq!(agent_channel.resumes_in(), Some(line), "one that goes on goes on");
-    agent_channel.state_mut().asleep = true;
+    agent_channel.sleep();
     assert_eq!(agent_channel.resumes_in(), None, "asleep, it takes no turn up");
 }
 
@@ -99,14 +99,19 @@ fn take_step(agent_channel: &mut AgentChannel, results: &[ToolCallResult]) -> Ve
     after_step
 }
 
-/// Marks what `state` keeps apart from its document stored, as a store does once it put it.
-fn parts_stored(agent_channel: &mut AgentChannel) {
-    for part in agent_channel.state_mut().parts() {
-        match part {
-            Part::Chain { mut chain, .. } => chain.mark_stored(),
-            Part::Kept { kept, .. } => kept.mark_stored(),
+/// Leaves `agent_channel` as a store does once it put it: what it keeps apart from its document
+/// marked stored, and what its turns under way do not name let go
+/// (`AgentChannelState::keep_window`).
+fn stored(agent_channel: &mut AgentChannel) {
+    agent_channel.reload_with(|state| {
+        for part in state.parts() {
+            match part {
+                Part::Chain { mut chain, .. } => chain.mark_stored(),
+                Part::Kept { kept, .. } => kept.mark_stored(),
+            }
         }
-    }
+        state.keep_window();
+    });
 }
 
 /// A state whose part of `thread` holds `turn`.
@@ -125,9 +130,9 @@ fn a_change_of_a_message_waits_on_a_branch_for_its_turns_step() {
     let (line, there) = (ThreadId::default(), ThreadId::new());
     let mut agent_channel = AgentChannel::default();
     let heard = Message { content: Some("heard".to_string()), ..make_message(id(1)) };
-    agent_channel.perceive(line, vec![heard.clone()]);
+    agent_channel.record_heard(line, vec![heard.clone()]);
     agent_channel.join_thread(there, None, None);
-    agent_channel.perceive(there, vec![heard]);
+    agent_channel.record_heard(there, vec![heard]);
     let call = ToolCallState::approved(make_tool_call("write_note"));
     let turn = TurnState { course: in_tools(vec![call]), ..TurnState::default() };
     agent_channel.thread_mut(there).turn = Some(turn);
@@ -158,10 +163,11 @@ fn every_thread_is_made_fit_to_run_from() {
         let turn = TurnState { course: in_tools(vec![call]), ..TurnState::default() };
         AgentThreadState { turn: Some(turn), ..Default::default() }
     };
-    let mut agent_channel = AgentChannel::default();
     let (one, other) = (ThreadId::default(), ThreadId::new());
-    agent_channel.state_mut().threads.insert(one, executing());
-    agent_channel.state_mut().threads.insert(other, executing());
+    let mut state = AgentChannelState::default();
+    state.threads.insert(one, executing());
+    state.threads.insert(other, executing());
+    let mut agent_channel = AgentChannel::new(state);
     // Each told as its own turn says, in the variant it was begun with.
     let told = |turn: &TurnState| format!("not executed in turn {}", turn.work.turn_id);
     let unrun = |turn: &TurnState| {
@@ -182,7 +188,7 @@ fn every_thread_is_made_fit_to_run_from() {
 fn hold_asked_in(agent_channel: &mut AgentChannel, thread: ThreadId) {
     let command = Some(requested_operation(EventContext::default(), ActorId::None));
     let taken = BatchTaken { asked: asked_in(thread), command };
-    let taking = agent_channel.state_mut().batch.take(taken, &BTreeSet::new());
+    let taking = agent_channel.take_asked(taken, &BTreeSet::new());
     assert!(matches!(taking, Taking::Command(_)), "the request handed out at once");
 }
 
@@ -195,8 +201,8 @@ fn it_joins_and_leaves_threads() {
     let line = ThreadId::default();
     let (side, fresh, left) = (ThreadId::new(), ThreadId::new(), ThreadId::new());
     let mut agent_channel = in_thread(left, None);
-    agent_channel.state_mut().record.transcript.push(line, make_message(id(1)));
-    agent_channel.state_mut().record.transcript.push(left, make_message(id(2)));
+    agent_channel.record_heard(line, vec![make_message(id(1))]);
+    agent_channel.record_heard(left, vec![make_message(id(2))]);
     hold_asked_in(&mut agent_channel, left);
     hold_asked_in(&mut agent_channel, line);
     let at_the_line = Some(ThreadOrigin { thread: line, message: id(1) });
@@ -212,15 +218,14 @@ fn it_joins_and_leaves_threads() {
     assert!(agent_channel.state().thread(left).is_none(), "its part of the thread it left gone");
     assert_eq!(agent_channel.state().record.transcript.digest(left), None, "and its branch");
     assert_eq!(agent_channel.threads_held(), BTreeSet::from([line, side]), "what it holds");
-    let Taking::Whole(asked) =
-        agent_channel.state_mut().batch.take(BatchTaken::default(), &BTreeSet::new())
+    let Taking::Whole(asked) = agent_channel.take_asked(BatchTaken::default(), &BTreeSet::new())
     else {
         panic!("nothing ended it");
     };
     assert_eq!(asked.thread(), Some(line), "what it was asked there gone, not elsewhere");
     assert!(agent_channel.state().batch.is_empty());
 
-    agent_channel.state_mut().record.transcript.push(side, make_message(id(3)));
+    agent_channel.record_heard(side, vec![make_message(id(3))]);
     let before = agent_channel.state().record.transcript.digest(side);
     agent_channel.join_thread(side, at_the_line, None);
     assert_eq!(
@@ -248,7 +253,8 @@ fn a_turn_under_way_is_stored_with_the_state_and_none_between_turns() {
         decoded.state().record.transcript.digest(thread).is_none(),
         "the transcript is a store's to keep apart (issue 380)"
     );
-    decoded.state_mut().record.transcript = waiting.state().record.transcript.clone();
+    let transcript = waiting.state().record.transcript.clone();
+    decoded.reload_with(|state| state.record.transcript = transcript);
     assert_eq!(
         decoded.state().turn(thread).map(TurnState::standing),
         Some(ActorState::WaitingForUser),
@@ -301,7 +307,7 @@ fn given(content: &str, classification: Classification) -> Message {
 fn a_state_that_heard(content: &str, classification: Classification) -> AgentChannel {
     let mut agent_channel = AgentChannel::default();
     let message = said(content, classification);
-    agent_channel.perceive(ThreadId::default(), vec![message]);
+    agent_channel.record_heard(ThreadId::default(), vec![message]);
     agent_channel
 }
 
@@ -478,8 +484,7 @@ fn a_turn_says_into_the_transcript_and_its_answer_and_ends_finished() {
         ["3"],
         "its answer, without the step"
     );
-    *turn_slot(&mut agent_channel) = None;
-    agent_channel.finish_turn(ThreadId::default(), turn_id);
+    agent_channel.finish_turn(ThreadId::default());
     assert_eq!(
         agent_channel.state().record.transcript.entries(ThreadId::default()).count(),
         4,
@@ -546,10 +551,10 @@ fn a_part_is_given_where_it_changed_and_taken_back_where_it_no_longer_holds() {
         "the turn's"
     );
     assert_eq!(agent_channel.take_told().len(), 2, "each told the channel as given");
-    agent_channel.finish_turn(ThreadId::default(), turn_id);
+    agent_channel.finish_turn(ThreadId::default());
 
     let before = agent_channel.state().record.transcript.end();
-    agent_channel.perceive(ThreadId::default(), vec![said("again", Classification::PUBLIC)]);
+    agent_channel.record_heard(ThreadId::default(), vec![said("again", Classification::PUBLIC)]);
     begin(&mut agent_channel, Vec::new());
     agent_channel.give_parts(
         ThreadId::default(),
@@ -613,14 +618,11 @@ fn a_part_of_a_turn_given_up_as_lowered_is_given_again() {
     let rules = || ("rules".to_string(), given("[Rules]\nBe brief.", Classification::PUBLIC));
     let mut agent_channel = a_state_that_heard("hello", Classification::PUBLIC);
     begin(&mut agent_channel, Vec::new());
-    let lowered = agent_channel.state().turn(ThreadId::default()).unwrap().work.turn_id;
     agent_channel.give_parts(ThreadId::default(), vec![rules()]);
     agent_channel.give_up_turn(
         ThreadId::default(),
-        lowered,
         GivenUpReason::Lowered { channel: Classification::PUBLIC },
     );
-    *turn_slot(&mut agent_channel) = None;
 
     begin(&mut agent_channel, Vec::new());
     agent_channel.give_parts(ThreadId::default(), vec![rules()]);
@@ -642,16 +644,13 @@ fn a_part_of_a_turn_given_up_as_lowered_is_given_again() {
 fn knowledge_given_in_a_turn_given_up_as_lowered_is_given_again() {
     let mut agent_channel = a_state_that_heard("hello", Classification::PUBLIC);
     begin(&mut agent_channel, Vec::new());
-    let lowered = agent_channel.state().turn(ThreadId::default()).unwrap().work.turn_id;
     let skill = a_workspace_read();
     let text = || given("Collect.", Classification::PUBLIC);
     assert!(agent_channel.given(ThreadId::default(), text(), Some(skill.clone())));
     agent_channel.give_up_turn(
         ThreadId::default(),
-        lowered,
         GivenUpReason::Lowered { channel: Classification::PUBLIC },
     );
-    *turn_slot(&mut agent_channel) = None;
 
     begin(&mut agent_channel, Vec::new());
     assert!(
@@ -803,8 +802,7 @@ fn knowledge_that_stands_given_is_not_given_again() {
     let public = |content| given(content, Classification::PUBLIC);
     let first = public("Collect.");
     assert!(agent_channel.given(ThreadId::default(), first.clone(), Some(skill.clone())), "given");
-    let turn_id = agent_channel.state().turn(ThreadId::default()).unwrap().work.turn_id;
-    agent_channel.finish_turn(ThreadId::default(), turn_id);
+    agent_channel.finish_turn(ThreadId::default());
     begin(&mut agent_channel, Vec::new());
     agent_channel.take_told();
 
@@ -955,7 +953,6 @@ fn what_the_agent_last_knew_of_a_place_is_its_last_knowledge_of_it() {
         "taken back, as the model is no longer given it"
     );
 
-    let lowered = agent_channel.state().turn(ThreadId::default()).unwrap().work.turn_id;
     let calls = a_step_calling(&mut agent_channel, &["read_file"]);
     let read = vec![result(&calls[0], "a.txt", digest("three"))];
     take_step(&mut agent_channel, &read);
@@ -966,10 +963,8 @@ fn what_the_agent_last_knew_of_a_place_is_its_last_knowledge_of_it() {
     assert_eq!(last(&agent_channel, "a.txt"), digest("three"));
     agent_channel.give_up_turn(
         ThreadId::default(),
-        lowered,
         GivenUpReason::Lowered { channel: Classification::PUBLIC },
     );
-    *turn_slot(&mut agent_channel) = None;
     assert_eq!(last(&agent_channel, "a.txt"), None, "hidden with a turn given up as `Lowered`");
 }
 
@@ -1048,8 +1043,7 @@ fn a_compaction_moves_the_turn_to_the_new_branch_and_keeps_what_was_recorded_res
         ..said("hi", Classification::PUBLIC)
     };
     let sent = agent_channel.said(ThreadId::default(), answer.clone());
-    let first = turn_slot(&mut agent_channel).take().unwrap().work.turn_id;
-    agent_channel.finish_turn(ThreadId::default(), first);
+    let first = agent_channel.finish_turn(ThreadId::default()).unwrap().work.turn_id;
     let answered = agent_channel
         .state()
         .record
@@ -1067,7 +1061,7 @@ fn a_compaction_moves_the_turn_to_the_new_branch_and_keeps_what_was_recorded_res
             .map(|r| r.items.len())
     };
     let before = resolve(&agent_channel);
-    agent_channel.perceive(ThreadId::default(), vec![said("again", Classification::PUBLIC)]);
+    agent_channel.record_heard(ThreadId::default(), vec![said("again", Classification::PUBLIC)]);
     let head = agent_channel.state().record.transcript.digest(ThreadId::default());
     agent_channel.take_told();
 
@@ -1258,8 +1252,7 @@ fn a_compaction_counts_its_calls_and_the_context_is_the_new_branch_as_estimated_
         "the new branch as estimated, not the compaction's calls over the old one"
     );
 
-    let turn = turn_slot(&mut agent_channel).take().unwrap().work.turn_id;
-    agent_channel.finish_turn(ThreadId::default(), turn);
+    agent_channel.finish_turn(ThreadId::default()).expect("a turn under way");
     assert_eq!(
         agent_channel
             .state()
@@ -1278,7 +1271,7 @@ fn a_compaction_carries_the_prompt_parts_of_the_turn_over() {
     let older = agent_channel.state().record.transcript.digest(ThreadId::default());
     let kept = said("kept", Classification::PUBLIC);
     let changed = said("changed", Classification::PUBLIC);
-    agent_channel.perceive(ThreadId::default(), vec![kept.clone(), changed.clone()]);
+    agent_channel.record_heard(ThreadId::default(), vec![kept.clone(), changed.clone()]);
     let kept_at = agent_channel
         .state()
         .record
@@ -1297,14 +1290,7 @@ fn a_compaction_carries_the_prompt_parts_of_the_turn_over() {
         ("on a change", PromptAt::after(change_at)),
         ("at the end", PromptAt::End),
     ]
-    .map(|(text, at)| {
-        agent_channel.state_mut().record.keep_prompt(
-            MessageRole::System,
-            text.to_string(),
-            at,
-            None,
-        )
-    });
+    .map(|(text, at)| agent_channel.keep_prompt(MessageRole::System, text.to_string(), at, None));
     turn_slot(&mut agent_channel).as_mut().unwrap().work.context.frame.prompts = parts.to_vec();
 
     agent_channel
@@ -1382,8 +1368,11 @@ fn a_turn_given_up_keeps_what_it_said_and_ends_given_up() {
     };
     agent_channel.said(ThreadId::default(), mailing);
 
-    let turn_id = turn_slot(&mut agent_channel).take().expect("a turn was begun").work.turn_id;
-    agent_channel.give_up_turn(ThreadId::default(), turn_id, GivenUpReason::Left);
+    let turn_id = agent_channel
+        .give_up_turn(ThreadId::default(), GivenUpReason::Left)
+        .expect("a turn was begun")
+        .work
+        .turn_id;
     let contents = |messages: Vec<Message>| {
         messages.iter().map(|m| m.content.clone().unwrap_or_default()).collect::<Vec<_>>()
     };
@@ -1408,8 +1397,12 @@ fn a_turn_given_up_keeps_what_it_said_and_ends_given_up() {
             if *t == turn_id
     ));
 
-    let silent = TurnId::new();
-    agent_channel.give_up_turn(ThreadId::default(), silent, GivenUpReason::Left);
+    begin(&mut agent_channel, Vec::new());
+    let silent = agent_channel
+        .give_up_turn(ThreadId::default(), GivenUpReason::Left)
+        .expect("a turn was begun")
+        .work
+        .turn_id;
     assert!(
         matches!(
             agent_channel.state().record.transcript.last(ThreadId::default()).map(|n| &n.entry),
@@ -1424,8 +1417,11 @@ fn an_agent_answers_anew_after_its_last_turn_given_up_for_a_failure_or_a_lowerin
     let given_up = |reason: GivenUpReason| {
         let mut agent_channel = a_state_that_heard("hello", Classification::CHANNEL_DEFAULT);
         begin(&mut agent_channel, Vec::new());
-        let turn = turn_slot(&mut agent_channel).take().expect("a turn was begun").work.turn_id;
-        agent_channel.give_up_turn(ThreadId::default(), turn, reason);
+        let turn = agent_channel
+            .give_up_turn(ThreadId::default(), reason)
+            .expect("a turn was begun")
+            .work
+            .turn_id;
         (agent_channel, turn)
     };
     let (agent_channel, turn) = given_up(GivenUpReason::Failed { message: "boom".to_string() });
@@ -1452,7 +1448,7 @@ fn an_agent_answers_anew_after_its_last_turn_given_up_for_a_failure_or_a_lowerin
 
     let (mut agent_channel, turn) = given_up(GivenUpReason::Failed { message: "boom".to_string() });
     let later = said("are you there?", Classification::CHANNEL_DEFAULT);
-    agent_channel.perceive(ThreadId::default(), vec![later]);
+    agent_channel.record_heard(ThreadId::default(), vec![later]);
     assert_eq!(
         agent_channel.answers_again_after(ThreadId::default(), turn),
         Err(RetryRefused::NotLast),
@@ -1461,8 +1457,8 @@ fn an_agent_answers_anew_after_its_last_turn_given_up_for_a_failure_or_a_lowerin
 
     let mut agent_channel = a_state_that_heard("hello", Classification::CHANNEL_DEFAULT);
     begin(&mut agent_channel, Vec::new());
-    let turn = turn_slot(&mut agent_channel).take().expect("a turn was begun").work.turn_id;
-    agent_channel.finish_turn(ThreadId::default(), turn);
+    let turn =
+        agent_channel.finish_turn(ThreadId::default()).expect("a turn was begun").work.turn_id;
     assert_eq!(
         agent_channel.answers_again_after(ThreadId::default(), turn),
         Err(RetryRefused::Ended),
@@ -1498,8 +1494,10 @@ fn a_turns_answer_is_kept_with_it_whatever_a_compaction_left() {
             kernel_catalogue(),
         )
         .expect("compacted");
-    agent_channel.state_mut().record.transcript.mark_stored();
-    agent_channel.state_mut().keep_window();
+    agent_channel.reload_with(|state| {
+        state.record.transcript.mark_stored();
+        state.keep_window();
+    });
     assert!(
         agent_channel
             .state()
@@ -1540,7 +1538,7 @@ fn a_turns_answer_is_kept_with_it_whatever_a_compaction_left() {
 #[test]
 fn an_agent_keeps_the_texts_and_tools_its_turn_under_way_names() {
     let mut agent_channel = AgentChannel::default();
-    let earlier = agent_channel.state_mut().record.keep_prompt(
+    let earlier = agent_channel.keep_prompt(
         MessageRole::System,
         "earlier".to_string(),
         PromptAt::Start,
@@ -1557,12 +1555,8 @@ fn an_agent_keeps_the_texts_and_tools_its_turn_under_way_names() {
         ),
     );
     agent_channel.offer_tools(ThreadId::default(), sets);
-    let system = agent_channel.state_mut().record.keep_prompt(
-        MessageRole::System,
-        "system".to_string(),
-        PromptAt::Start,
-        None,
-    );
+    let system =
+        agent_channel.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
     turn_slot(&mut agent_channel).as_mut().unwrap().work.context.frame.prompts.push(system.clone());
     let offer = agent_channel
         .state()
@@ -1574,8 +1568,12 @@ fn an_agent_keeps_the_texts_and_tools_its_turn_under_way_names() {
         .tools
         .expect("an offer");
     let context = agent_channel.state().turn(ThreadId::default()).unwrap().work.context.clone();
-    let frame = agent_channel.state_mut().record.keep_frame(&context.frame);
-    agent_channel.state_mut().keep_window();
+    let mut frame = None;
+    agent_channel.reload_with(|state| {
+        frame = Some(state.record.keep_frame(&context.frame));
+        state.keep_window();
+    });
+    let frame = frame.expect("a frame");
     assert_eq!(
         (
             agent_channel.state().record.prompts().len(),
@@ -1586,8 +1584,7 @@ fn an_agent_keeps_the_texts_and_tools_its_turn_under_way_names() {
         "nothing goes before it is stored"
     );
 
-    parts_stored(&mut agent_channel);
-    agent_channel.state_mut().keep_window();
+    stored(&mut agent_channel);
     assert!(
         agent_channel.state().record.prompts().get(&earlier.text).is_none(),
         "what no turn under way names is the store's"
@@ -1603,7 +1600,7 @@ fn an_agent_keeps_the_texts_and_tools_its_turn_under_way_names() {
     );
 
     *turn_slot(&mut agent_channel) = None;
-    agent_channel.state_mut().keep_window();
+    agent_channel.reload_with(AgentChannelState::keep_window);
     assert!(
         agent_channel.state().record.prompts().is_empty()
             && agent_channel.state().record.offered_tools().is_empty(),
@@ -1634,8 +1631,8 @@ fn turns_in_two_threads_are_begun_and_ended_each_on_its_own() {
         "each thread has its own"
     );
 
-    agent_channel.thread_mut(other).turn = None;
-    agent_channel.give_up_turn(other, second, GivenUpReason::Retried);
+    agent_channel.give_up_turn(other, GivenUpReason::Retried);
+    assert_eq!(turn_in(&agent_channel, other), None, "the one given up is gone");
     assert_eq!(turn_in(&agent_channel, one), Some(first), "giving up one leaves the other");
     assert!(
         agent_channel
@@ -1646,6 +1643,80 @@ fn turns_in_two_threads_are_begun_and_ended_each_on_its_own() {
             .all(|node| node.entry.ended_turn().is_none()),
         "nor is its end recorded on the other branch"
     );
+}
+
+/// Issue 653: a turn taken over or given up is taken out of its thread, its end recorded on the
+/// thread's branch, and handed back; without a turn there, nothing is taken, nothing recorded.
+#[test]
+fn a_turn_ended_is_taken_out_of_its_thread_and_its_end_recorded() {
+    let work =
+        || Work::new(EventContext::default(), None, Classification::PUBLIC, Default::default());
+    let (one, other) = (ThreadId::default(), ThreadId::new());
+    let mut agent_channel = AgentChannel::default();
+    let first = agent_channel.begin_turn(one, work());
+    let second = agent_channel.begin_turn(other, work());
+    let ended = |agent_channel: &AgentChannel, thread| {
+        let transcript = &agent_channel.state().record.transcript;
+        transcript.last(thread).and_then(|node| node.entry.ended_turn())
+    };
+
+    let finished = agent_channel.finish_turn(one).map(|turn| turn.work.turn_id);
+    assert_eq!(finished, Some(first), "the turn handed back");
+    assert!(agent_channel.state().turn(one).is_none(), "taken out of its thread");
+    assert_eq!(ended(&agent_channel, one), Some(first), "its end recorded");
+    let given_up = agent_channel.give_up_turn(other, GivenUpReason::Left);
+    assert_eq!(given_up.map(|turn| turn.work.turn_id), Some(second));
+    assert!(agent_channel.state().turn(other).is_none());
+    assert_eq!(ended(&agent_channel, other), Some(second));
+
+    let before = agent_channel.state().record.transcript.end();
+    assert!(agent_channel.finish_turn(one).is_none(), "no turn there, none to take over");
+    assert!(agent_channel.give_up_turn(other, GivenUpReason::Left).is_none());
+    assert_eq!(agent_channel.state().record.transcript.end(), before, "nothing recorded");
+}
+
+/// Issue 653: the thread of a turn under way is found by the turn's id - none once it ended.
+#[test]
+fn the_thread_of_a_turn_is_found_by_its_id() {
+    let work =
+        || Work::new(EventContext::default(), None, Classification::PUBLIC, Default::default());
+    let (one, other) = (ThreadId::default(), ThreadId::new());
+    let mut agent_channel = AgentChannel::default();
+    let first = agent_channel.begin_turn(one, work());
+    let second = agent_channel.begin_turn(other, work());
+    assert_eq!(agent_channel.thread_of(first), Some(one));
+    assert_eq!(agent_channel.thread_of(second), Some(other));
+    assert_eq!(agent_channel.thread_of(TurnId::new()), None, "a turn it has not");
+    agent_channel.finish_turn(other);
+    assert_eq!(agent_channel.thread_of(second), None, "nor one that ended");
+}
+
+/// Issues 235, 602, 645: a turn begun has the agent awake - but one carrying out a person's call,
+/// which it carries out asleep -; woken, it answers whether it slept; leaving its channel, it
+/// sleeps no more and answers nothing it was asked.
+#[test]
+fn it_sleeps_and_wakes_by_its_rules() {
+    let work =
+        || Work::new(EventContext::default(), None, Classification::PUBLIC, Default::default());
+    let mut agent_channel = AgentChannel::default();
+    assert!(!agent_channel.wake(), "awake, it did not sleep");
+    agent_channel.sleep();
+    assert!(agent_channel.state().asleep);
+    assert!(agent_channel.wake(), "it slept");
+    assert!(!agent_channel.state().asleep, "and is awake");
+
+    agent_channel.sleep();
+    agent_channel.begin_call_turn(ThreadId::new(), work());
+    assert!(agent_channel.state().asleep, "a person's call is carried out asleep");
+    agent_channel.begin_turn(ThreadId::default(), work());
+    assert!(!agent_channel.state().asleep, "a turn begun wakes it");
+
+    agent_channel.sleep();
+    hold_asked_in(&mut agent_channel, ThreadId::default());
+    assert!(!agent_channel.state().batch.is_empty(), "asked something");
+    agent_channel.left();
+    assert!(!agent_channel.state().asleep, "gone, it sleeps no more");
+    assert!(agent_channel.state().batch.is_empty(), "and answers nothing it was asked");
 }
 
 #[test]
@@ -1665,8 +1736,7 @@ fn what_the_turns_of_every_thread_name_is_kept() {
     let mut agent_channel = AgentChannel::default();
     let one = offer_in(&mut agent_channel, ThreadId::default(), "one");
     let other = offer_in(&mut agent_channel, ThreadId::new(), "other");
-    parts_stored(&mut agent_channel);
-    agent_channel.state_mut().keep_window();
+    stored(&mut agent_channel);
     assert!(
         agent_channel.state().record.offered_tools().get(&one).is_some()
             && agent_channel.state().record.offered_tools().get(&other).is_some(),
@@ -1677,7 +1747,7 @@ fn what_the_turns_of_every_thread_name_is_kept() {
 #[test]
 fn what_is_perceived_is_seen_by_a_turn_under_way() {
     let mut agent_channel = AgentChannel::default();
-    agent_channel.perceive(ThreadId::default(), vec![make_message(id(1))]);
+    agent_channel.record_heard(ThreadId::default(), vec![make_message(id(1))]);
     assert_eq!(
         agent_channel
             .state()
@@ -1697,7 +1767,7 @@ fn what_is_perceived_is_seen_by_a_turn_under_way() {
         ..TurnState::default()
     });
     let confidential = Message { classification: channel.clone(), ..make_message(id(3)) };
-    agent_channel.perceive(ThreadId::default(), vec![confidential]);
+    agent_channel.record_heard(ThreadId::default(), vec![confidential]);
     assert_eq!(
         agent_channel.state().turn(ThreadId::default()).map(|t| t.work.label()),
         Some(channel),
@@ -1716,7 +1786,7 @@ fn a_turn_in_one_thread_is_not_moved_by_what_happens_in_another() {
     begin(&mut agent_channel, Vec::new());
     let before = agent_channel.state().turn(ThreadId::default()).map(|t| t.work.context.clone());
     let other = ThreadId::new();
-    agent_channel.perceive(other, vec![make_message(id(1))]);
+    agent_channel.record_heard(other, vec![make_message(id(1))]);
     agent_channel.give_parts(other, vec![("part".to_string(), make_message(id(2)))]);
     agent_channel.said(other, make_message(id(3)));
     assert_eq!(
@@ -1750,7 +1820,7 @@ fn the_attachments_of_its_transcript_are_numbered_on_its_copy_alone() {
     let c = make_content_ref("c.png", b"c");
     let mut agent_channel = AgentChannel::default();
     let heard = Message { attachments: vec![a.clone()], ..make_message(id(1)) };
-    agent_channel.perceive(ThreadId::default(), vec![heard.clone()]);
+    agent_channel.record_heard(ThreadId::default(), vec![heard.clone()]);
     *turn_slot(&mut agent_channel) = Some(TurnState::default());
     let sent = agent_channel
         .said(ThreadId::default(), Message { attachments: vec![b], ..make_message(id(2)) });
@@ -1774,7 +1844,7 @@ fn the_attachments_of_its_transcript_are_numbered_on_its_copy_alone() {
         }),
         "of no message it holds"
     );
-    agent_channel.perceive(
+    agent_channel.record_heard(
         ThreadId::default(),
         vec![Message { attachments: vec![make_content_ref("e.png", b"e")], ..make_message(id(4)) }],
     );
@@ -1791,26 +1861,23 @@ fn the_classifications_given_to_a_remote_agent_are_kept_across_its_calls() {
         classification: Classification::general(level),
         ..make_message(id(n))
     };
-    let mut agent_channel = AgentChannel::default();
-    agent_channel.state_mut().record.transcript.extend(
+    let mut state = AgentChannelState::default();
+    state.record.transcript.extend(
         ThreadId::default(),
         vec![
             classified(1, Confidentiality::Confidential),
             classified(2, Confidentiality::Internal),
         ],
     );
+    let mut agent_channel = AgentChannel::new(state);
     assert_eq!(
         agent_channel.classifications_given(ThreadId::default()).len(),
         2,
         "what it is given now"
     );
     // The call is made: the transcript starts anew.
-    agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
-    agent_channel
-        .state_mut()
-        .record
-        .transcript
-        .extend(ThreadId::default(), vec![classified(3, Confidentiality::Internal)]);
+    agent_channel.start_anew(ThreadId::default());
+    agent_channel.record_heard(ThreadId::default(), vec![classified(3, Confidentiality::Internal)]);
     agent_channel.record_change(TranscriptEntry::Reclassified {
         message: id(3),
         classification: Classification::PUBLIC,
@@ -1853,7 +1920,7 @@ fn a_turn_begun_after_a_release_is_labelled_by_the_message_as_it_stands() {
         turn_id: Some(TurnId::new()),
         ..said("hi", Classification::CHANNEL_DEFAULT)
     };
-    agent_channel.state_mut().record.transcript.push(ThreadId::default(), answer.clone());
+    agent_channel.said(ThreadId::default(), answer.clone());
     agent_channel.record_change(TranscriptEntry::Reclassified {
         message: answer.id,
         classification: Classification::PUBLIC,
@@ -1880,7 +1947,7 @@ fn only_an_agents_last_answer_is_answered_again() {
     let mut agent_channel = a_state_that_heard("hello", Classification::CHANNEL_DEFAULT);
     let question = agent_channel.state().record.transcript.messages(ThreadId::default())[0].clone();
     let first = answer("hi");
-    agent_channel.state_mut().record.transcript.push(ThreadId::default(), first.clone());
+    agent_channel.said(ThreadId::default(), first.clone());
 
     assert_eq!(
         agent_channel.retried(ThreadId::default(), first.id, agent),
@@ -1910,31 +1977,31 @@ fn only_an_agents_last_answer_is_answered_again() {
     // Its turn ended: taken over, it is still its last answer; given up,
     // what it said stands and nothing is taken back.
     let mut finished = agent_channel.clone();
-    finished.state_mut().record.transcript.record(
-        ThreadId::default(),
-        TranscriptEntry::TurnFinished { turn_id: turn, at: Utc::now() },
-    );
+    finished.reload_with(|state| {
+        let finished = TranscriptEntry::TurnFinished { turn_id: turn, at: Utc::now() };
+        state.record.transcript.record(ThreadId::default(), finished);
+    });
     assert_eq!(
         finished.retried(ThreadId::default(), first.id, agent),
         Ok(vec![first.id]),
         "its own turn's end"
     );
     let mut given_up = agent_channel.clone();
-    given_up.state_mut().record.transcript.record(
-        ThreadId::default(),
-        TranscriptEntry::TurnGivenUp { turn_id: turn, reason: GivenUpReason::Left, at: Utc::now() },
-    );
+    given_up.reload_with(|state| {
+        let reason = GivenUpReason::Left;
+        let given_up = TranscriptEntry::TurnGivenUp { turn_id: turn, reason, at: Utc::now() };
+        state.record.transcript.record(ThreadId::default(), given_up);
+    });
     assert_eq!(
         given_up.retried(ThreadId::default(), first.id, agent),
         Err(RetryRefused::NotLast),
         "a turn given up"
     );
     let mut compacted = agent_channel.clone();
-    compacted
-        .state_mut()
-        .record
-        .transcript
-        .record(ThreadId::default(), TranscriptEntry::Compacted { at: Utc::now() });
+    compacted.reload_with(|state| {
+        let compacted = TranscriptEntry::Compacted { at: Utc::now() };
+        state.record.transcript.record(ThreadId::default(), compacted);
+    });
     assert_eq!(
         compacted.retried(ThreadId::default(), first.id, agent),
         Err(RetryRefused::NotLast),
@@ -1945,7 +2012,7 @@ fn only_an_agents_last_answer_is_answered_again() {
     // a later turn, nor a call that ran.
     let later_turn = Message { internal: true, turn_id: Some(TurnId::new()), ..answer("later") };
     let mut later = agent_channel.clone();
-    later.state_mut().record.transcript.push(ThreadId::default(), later_turn);
+    later.said(ThreadId::default(), later_turn);
     assert_eq!(
         later.retried(ThreadId::default(), first.id, agent),
         Err(RetryRefused::NotLast),
@@ -1963,13 +2030,13 @@ fn only_an_agents_last_answer_is_answered_again() {
         Classification::CHANNEL_DEFAULT,
     );
     let step = Message { internal: true, ..answer("thinking") };
-    agent_channel.state_mut().record.transcript.push(ThreadId::default(), step.clone());
+    agent_channel.said(ThreadId::default(), step.clone());
     assert_eq!(
         agent_channel.retried(ThreadId::default(), first.id, agent),
         Ok(vec![first.id, step.id])
     );
     result.started_at = Some(Utc::now());
-    agent_channel.state_mut().record.transcript.push(
+    agent_channel.said(
         ThreadId::default(),
         Message {
             internal: true,
@@ -1984,9 +2051,9 @@ fn only_an_agents_last_answer_is_answered_again() {
     );
 
     let mut agent_channel = a_state_that_heard("hello", Classification::CHANNEL_DEFAULT);
-    agent_channel.state_mut().record.transcript.push(ThreadId::default(), first.clone());
+    agent_channel.said(ThreadId::default(), first.clone());
     let later = said("and now?", Classification::CHANNEL_DEFAULT);
-    agent_channel.perceive(ThreadId::default(), vec![later]);
+    agent_channel.record_heard(ThreadId::default(), vec![later]);
     assert_eq!(
         agent_channel.retried(ThreadId::default(), first.id, agent),
         Err(RetryRefused::NotLast),
@@ -1994,7 +2061,7 @@ fn only_an_agents_last_answer_is_answered_again() {
     );
 
     let mut agent_channel = a_state_that_heard("hello", Classification::CHANNEL_DEFAULT);
-    agent_channel.state_mut().record.transcript.push(ThreadId::default(), first.clone());
+    agent_channel.said(ThreadId::default(), first.clone());
     agent_channel.record_change(TranscriptEntry::Revoked { message: first.id, at: Utc::now() });
     assert_eq!(
         agent_channel.retried(ThreadId::default(), first.id, agent),
@@ -2051,8 +2118,9 @@ fn a_compacted_branch_is_estimated_until_a_call_on_it_measures_it() {
         reasoning: Some("r".repeat(400)),
         ..text(content)
     };
-    let mut agent_channel = AgentChannel::default();
-    agent_channel.state_mut().record.transcript.push(ThreadId::default(), text("hello"));
+    let mut state = AgentChannelState::default();
+    state.record.transcript.push(ThreadId::default(), text("hello"));
+    let mut agent_channel = AgentChannel::new(state);
     begin_as(
         &mut agent_channel,
         ModelProfile {
@@ -2122,7 +2190,7 @@ fn begin_as(agent_channel: &mut AgentChannel, profile: ModelProfile) {
 
 /// A prompt part `text` in `role` after the end of `agent_channel`'s turn so far, its text kept.
 fn place(agent_channel: &mut AgentChannel, role: MessageRole, text: &str) {
-    agent_channel.state_mut().record.keep_prompt(role, text.to_string(), PromptAt::Start, None);
+    agent_channel.keep_prompt(role, text.to_string(), PromptAt::Start, None);
     let turn = agent_channel.thread_mut(ThreadId::default()).turn.as_mut().unwrap();
     turn.work.context.frame.prompts.push(PromptRef {
         text: prompt(text),
@@ -2136,9 +2204,10 @@ fn place(agent_channel: &mut AgentChannel, role: MessageRole, text: &str) {
 fn what_a_turn_says_moves_it_on_and_is_sent_with_what_it_was_produced_from() {
     let agent = ActorId::Agent(AgentId::new());
     let own = |content: &str| Message { sender_id: agent, ..text(content) };
-    let mut agent_channel = AgentChannel::default();
-    agent_channel.state_mut().record.transcript.push(ThreadId::default(), own("earlier"));
-    agent_channel.state_mut().record.transcript.push(ThreadId::default(), text("question"));
+    let mut state = AgentChannelState::default();
+    state.record.transcript.push(ThreadId::default(), own("earlier"));
+    state.record.transcript.push(ThreadId::default(), text("question"));
+    let mut agent_channel = AgentChannel::new(state);
 
     begin_as(&mut agent_channel, ModelProfile::default());
     // Instructions of the kernel among the turn's messages: one before them, one after the
@@ -2212,19 +2281,12 @@ fn usage_sums_the_agent_s_own_calls_on_every_branch_and_in_its_turn() {
     agent_channel.said(ThreadId::default(), call(agent, 100, 10, Some(4096)));
     // Heard: it carries its sender's tokens.
     let heard = call(ActorId::Agent(AgentId::new()), 5000, 500, Some(8192));
-    agent_channel.perceive(ThreadId::default(), vec![heard]);
+    agent_channel.record_heard(ThreadId::default(), vec![heard]);
     agent_channel.said(ThreadId::default(), call(agent, 200, 20, Some(4096)));
-    agent_channel.state_mut().record.transcript.record(
-        ThreadId::default(),
-        TranscriptEntry::TurnGivenUp {
-            turn_id: TurnId::new(),
-            reason: GivenUpReason::Left,
-            at: Utc::now(),
-        },
-    );
+    agent_channel.give_up_turn(ThreadId::default(), GivenUpReason::Left);
     // A branch no longer active - as an external agent's earlier calls
     // are (`start_anew`) - counts as well.
-    agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
+    agent_channel.start_anew(ThreadId::default());
     begin_as(&mut agent_channel, ModelProfile::default());
     agent_channel.said(ThreadId::default(), call(agent, 300, 30, None));
 
@@ -2242,4 +2304,41 @@ fn usage_sums_the_agent_s_own_calls_on_every_branch_and_in_its_turn() {
         "not the other agent's call; the turn given up and the one under way count, the context as \
          the last call measured it, its answer included"
     );
+}
+
+/// Issue 236: a notice telling the remote agent of a change of a message changes a notice of the
+/// same message not given to it yet, keeping its id, and goes onto the branch where there is none -
+/// so also after a call, whose branch begins anew.
+#[test]
+fn a_notice_changes_one_of_the_same_message_not_given_yet() {
+    let thread = ThreadId::default();
+    let (one, other) = (MessageId::new(), MessageId::new());
+    let notice = |of: MessageId, content: &str| Message {
+        notice_of: Some(of),
+        ..said(content, Classification::PUBLIC)
+    };
+    let contents = |agent_channel: &AgentChannel| {
+        let messages = agent_channel.state().record.transcript.messages(thread);
+        messages.into_iter().map(|m| m.content.unwrap_or_default()).collect::<Vec<_>>()
+    };
+    let mut agent_channel = AgentChannel::default();
+    agent_channel.give_notice(thread, notice(one, "changed"));
+    agent_channel.give_notice(thread, notice(other, "taken back"));
+    let pending = agent_channel.state().record.transcript.messages(thread)[0].id;
+
+    agent_channel.give_notice(thread, notice(one, "changed again"));
+    assert_eq!(
+        contents(&agent_channel),
+        ["changed again", "taken back"],
+        "the one of the same message"
+    );
+    assert_eq!(
+        agent_channel.state().record.transcript.messages(thread)[0].id,
+        pending,
+        "keeping its id"
+    );
+
+    agent_channel.start_anew(thread);
+    agent_channel.give_notice(thread, notice(one, "after the call"));
+    assert_eq!(contents(&agent_channel), ["after the call"], "given with the call, one of its own");
 }

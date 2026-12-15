@@ -313,7 +313,7 @@ mod tests {
         let (endpoint, asked) = tavily().await;
         let component = component(endpoint);
         let mut agent_channel = AgentChannel::default();
-        agent_channel.begin_turn(
+        agent_channel.record_turn_begun(
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );

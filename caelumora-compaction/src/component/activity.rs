@@ -118,7 +118,8 @@ mod tests {
     async fn carry_out(strategy: Scripted, before: Before) -> ToolResult<String> {
         let world = session_with_workspace().await;
         let mut agent_channel = AgentChannel::default();
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
+        agent_channel
+            .record_heard(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
         let activity = compact(&Arc::new(strategy));
         let mut turn = workspace_turn(&world, &mut agent_channel);
         before(&mut turn, world.agent);
@@ -156,7 +157,8 @@ mod tests {
     async fn it_works_on_the_branch_it_is_given_and_fails_without_one() {
         let world = session_with_workspace().await;
         let mut agent_channel = AgentChannel::default();
-        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
+        agent_channel
+            .record_heard(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
         let mut turn = workspace_turn(&world, &mut agent_channel);
         two_calls(&mut turn, world.agent);
         let without = turn.call(&compact(&Arc::new(Scripted::default())), &Value::Null, None).await;
@@ -180,7 +182,7 @@ mod tests {
         let activity = compact(&Arc::new(Scripted::default()));
         let mut agent_channel = AgentChannel::default();
         agent_channel
-            .perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("hello")]);
+            .record_heard(ThreadId::line(world.session.channels()[0].id()), vec![heard("hello")]);
         let mut turn = workspace_turn(&world, &mut agent_channel);
         assert!(!activity.is_due(&turn.situation(), &turn.branch()), "nothing measured");
 

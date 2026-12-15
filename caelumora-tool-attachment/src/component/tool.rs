@@ -525,7 +525,7 @@ mod tests {
         let tool = tool();
         let mut agent_channel = AgentChannel::default();
         let said = said_with_attachments(&world, &session, &LONG_LINE).await;
-        agent_channel.perceive(
+        agent_channel.record_heard(
             ThreadId::line(session.channels()[0].id()),
             vec![Message { role: MessageRole::User, ..said }],
         );
@@ -573,7 +573,7 @@ mod tests {
         let mut agent_channel = AgentChannel::default();
         let unrecorded =
             Message { attachments: kept, classification, ..make_message(MessageId::new()) };
-        agent_channel.perceive(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
+        agent_channel.record_heard(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
         let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
         let tool = tool();
 
@@ -612,7 +612,7 @@ mod tests {
         let mut agent_channel = AgentChannel::default();
         let unrecorded =
             Message { attachments: kept, classification, ..make_message(MessageId::new()) };
-        agent_channel.perceive(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
+        agent_channel.record_heard(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
         let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
         let tool = tool();
 
@@ -650,9 +650,10 @@ mod tests {
             [READ_ATTACHMENT, COPY_ATTACHMENT, ATTACH],
             "before anything is numbered too: a tool may give one in the turn under way"
         );
-        agent_channel.thread_mut(ThreadId::line(session.channels()[0].id())).turn = None;
+        let line = ThreadId::line(session.channels()[0].id());
+        agent_channel.reload_with(|state| state.threads.entry(line).or_default().turn = None);
         let said = said_with_attachments(&world, &session, b"line one\nline two\n").await;
-        agent_channel.perceive(
+        agent_channel.record_heard(
             ThreadId::line(session.channels()[0].id()),
             vec![Message { role: MessageRole::User, ..said.clone() }],
         );
@@ -793,12 +794,14 @@ mod tests {
 
         // A model that sees is offered to look at an image again.
         drop(testing::turn(&session, helper, world.alice, &mut agent_channel));
-        if let Some(begun) =
-            agent_channel.thread_mut(ThreadId::line(session.channels()[0].id())).turn.as_mut()
-        {
-            begun.work.context.frame.profile =
-                ModelProfile { max_images: 4, ..ModelProfile::default() };
-        }
+        let line = ThreadId::line(session.channels()[0].id());
+        agent_channel.reload_with(|state| {
+            let begun = state.threads.get_mut(&line).and_then(|part| part.turn.as_mut());
+            if let Some(begun) = begun {
+                begun.work.context.frame.profile =
+                    ModelProfile { max_images: 4, ..ModelProfile::default() };
+            }
+        });
         let seeing = TurnUnderWay::of(
             &mut agent_channel,
             ThreadId::line(session.channels()[0].id()),
@@ -827,7 +830,7 @@ mod tests {
         let (session, helper, _) = session_with_helper(&world).await;
         let said = said_with_attachments(&world, &session, b"line one\nline two\n").await;
         let mut agent_channel = AgentChannel::default();
-        agent_channel.perceive(
+        agent_channel.record_heard(
             ThreadId::line(session.channels()[0].id()),
             vec![Message { role: MessageRole::User, ..said }],
         );

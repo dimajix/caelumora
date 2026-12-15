@@ -598,8 +598,8 @@ impl Envelope {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actor::{ActorState, Rejection, RequestReason, RetryTarget};
-    use crate::agent::{AgentId, RetryRefused};
+    use crate::actor::{ActorState, Rejection, RequestReason, RetryRefused, RetryTarget};
+    use crate::agent::AgentId;
     use crate::approval::ApproverId;
     use crate::channel::ThreadOrigin;
     use crate::confidentiality::Classification;

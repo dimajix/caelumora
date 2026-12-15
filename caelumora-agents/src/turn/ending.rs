@@ -85,14 +85,11 @@ impl TurnUnderWay<'_> {
         let abandoned_calls = self.abandon_tool_calls(TurnEnd::Committed { cancelled }, telling);
         let answering = self.answering();
         let work_runtime = Arc::clone(&self.work_runtime);
-        let thread = self.thread;
-        let turn = self.agent_channel.thread_mut(thread).turn.take().unwrap_or_default();
-        let turn_id = turn.work.turn_id;
+        let turn = self.agent_channel.finish_turn(self.thread).unwrap_or_default();
         // Every part is used up exactly once; what it said is its answer
         // (issue 417), whatever a compaction left of it in the transcript
         // (issue 284).
         let TurnState { staged, answer: final_messages, .. } = turn;
-        self.agent_channel.finish_turn(self.thread, turn_id);
         let after = self.agent_channel.state().last_message.unwrap_or_default();
         let agent = self.agent_id;
         let staged = StagedCommit { work_runtime, agent, staged, after };
@@ -120,9 +117,7 @@ impl TurnUnderWay<'_> {
     ) -> (Answering, Vec<ToolCallState>) {
         let abandoned_calls = self.abandon_tool_calls(TurnEnd::GivenUp(&reason), telling);
         let answering = self.answering();
-        let thread = self.thread;
-        let turn = self.agent_channel.thread_mut(thread).turn.take().unwrap_or_default();
-        self.agent_channel.give_up_turn(thread, turn.work.turn_id, reason);
+        self.agent_channel.give_up_turn(self.thread, reason);
         (answering, abandoned_calls)
     }
 
@@ -154,8 +149,7 @@ mod tests {
     use crate::telling::Telling;
     use crate::turn::testing::message;
     use caelumora_domain::actor::ActorEvent;
-    use caelumora_domain::agent::AgentId;
-    use caelumora_domain::agent::BranchReplacement;
+    use caelumora_domain::agent::{AgentChannelState, AgentId, BranchReplacement};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::course::ToolStep;
@@ -188,13 +182,13 @@ mod tests {
             Classification::CHANNEL_DEFAULT,
         );
         result.started_at = ran.then(Utc::now);
-        turn.push_message(Message {
+        turn.said(Message {
             role: MessageRole::Assistant,
             tool_calls: vec![call],
             content: None,
             ..make_message(MessageId::new())
         });
-        turn.push_message(Message {
+        turn.said(Message {
             role: MessageRole::Tool,
             tool_results: vec![result],
             content: None,
@@ -204,11 +198,11 @@ mod tests {
     }
 
     fn a_state_with(content: &str) -> AgentChannel {
-        let mut agent_channel = AgentChannel::default();
         let message =
             Message { content: Some(content.to_string()), ..make_message(MessageId::new()) };
-        agent_channel.state_mut().record.transcript.push(ThreadId::default(), message);
-        agent_channel
+        let mut state = AgentChannelState::default();
+        state.record.transcript.push(ThreadId::default(), message);
+        AgentChannel::new(state)
     }
 
     #[tokio::test]
@@ -303,7 +297,7 @@ mod tests {
             ..make_tool_call(name)
         };
         let calls = vec![call("1", "send_mail"), call("2", "delete")];
-        turn.push_message(Message {
+        turn.said(Message {
             role: MessageRole::Assistant,
             tool_calls: calls.clone(),
             content: None,
@@ -428,8 +422,8 @@ mod tests {
         let mut final_answer = message("here you go");
         final_answer.internal = false;
 
-        turn.push_message(internal);
-        turn.push_message(final_answer.clone());
+        turn.said(internal);
+        turn.said(final_answer.clone());
 
         let committed = turn.commit(false, &mut Telling::default());
         assert_eq!(committed.final_messages.len(), 1, "internal steps are not part of the answer");
@@ -451,8 +445,8 @@ mod tests {
         let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         let first = message("first");
         let second = message("second");
-        turn.push_message(first.clone());
-        turn.push_message(second.clone());
+        turn.said(first.clone());
+        turn.said(second.clone());
         let kept_from = turn.agent_channel().state().record.transcript.digest(ThreadId::default());
         turn.compact(BranchReplacement {
             messages: vec![(message("summary of first"), None)],
@@ -461,7 +455,7 @@ mod tests {
         })
         .expect("compacted");
         let third = message("third");
-        turn.push_message(third.clone());
+        turn.said(third.clone());
 
         let committed = turn.commit(false, &mut Telling::default());
         let answer: Vec<MessageId> = committed.final_messages.iter().map(|m| m.id).collect();
