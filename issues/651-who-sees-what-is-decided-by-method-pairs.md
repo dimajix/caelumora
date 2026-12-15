@@ -1,6 +1,6 @@
 # 651 — Who sees what of a message is decided by method pairs on five types, and by two rules for one audience
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** Identity and access management
@@ -140,3 +140,9 @@ parts, which stays within the exception 628 made to issue 61's principle.
   says so; 628's "hidden calls stay hidden" is recorded as reopened in its History. **The stored
   channel states are to be deleted** again: an entry of nothing but a hidden call is kept as seen
   as far as `owner` now.
+- **2026-12-15** — Done. Who sees what of a message is decided by one projection over how far a
+  reader sees (`Message::as_seen_by`, a `Visibility`), which `ActorEvent` and `Envelope` delegate
+  to, live and in the history alike (`Reader::given`); the store keeps how far anything of an entry
+  is seen (`KeptItem::visibility`) instead of two flags. Whoever may read an agent's context is
+  given every part only its owner sees - reasoning, hidden calls, arguments and results -, asked
+  once per turn on the system's word; CONFIDENTIALITY.md says so.
