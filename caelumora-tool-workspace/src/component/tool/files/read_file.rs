@@ -121,9 +121,9 @@ impl Tool for ReadFileTool {
 mod tests {
     use super::super::READ_FILE;
     use crate::component::testing::component;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::{tool_named, workspace_turn};
     use caelumora_agents::tool::Invocation;
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use serde_json::json;
     use std::fs;
@@ -131,8 +131,8 @@ mod tests {
     #[tokio::test]
     async fn a_line_longer_than_a_result_is_given_in_parts_of_it_under_its_own_number() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let tool = component(json!({ "max_output_bytes": 10 }));
         fs::write(world.dir().join("long.txt"), "first\n123456789012345\n").unwrap();
 

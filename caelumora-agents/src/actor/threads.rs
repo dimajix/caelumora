@@ -2,9 +2,9 @@
 //! leave of one, and what happens in one it does not follow is not for it. Its intake's
 //! (`Intake`).
 
+use crate::agent_channel::AgentChannel;
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_domain::actor::{ActorEvent, Envelope};
-use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use std::collections::BTreeSet;
@@ -79,22 +79,22 @@ impl Threads {
         }
     }
 
-    /// Follows its own join or leave of a thread, `change`, in `state` and in the threads it
-    /// follows (issue 602): its branch of a thread it joined forks as its branch of the thread that
-    /// one hangs at stood at its message (`ActorRuntime::origin_of`,
-    /// `AgentChannelState::join_thread`), its part there belonging to the membership the join began
+    /// Follows its own join or leave of a thread, `change`, in `agent_channel` and in the threads
+    /// it follows (issue 602): its branch of a thread it joined forks as its branch of the thread
+    /// that one hangs at stood at its message (`ActorRuntime::origin_of`,
+    /// `AgentChannel::join_thread`), its part there belonging to the membership the join began
     /// (issue 659), and its part and its branch of a thread it leaves go (`leaves`,
-    /// `AgentChannelState::leave_thread`), what it kept there for when it joins again.
-    pub(super) fn follow(&self, state: &mut AgentChannelState, change: OwnChange) {
+    /// `AgentChannel::leave_thread`), what it kept there for when it joins again.
+    pub(super) fn follow(&self, agent_channel: &mut AgentChannel, change: OwnChange) {
         match change {
             OwnChange::Joined(thread, membership) => {
-                state.join_thread(thread, self.runtime.origin_of(thread), membership);
+                agent_channel.join_thread(thread, self.runtime.origin_of(thread), membership);
                 self.lock_followed().insert(thread);
             }
             OwnChange::Left(_) => {
                 if let Some(thread) = self.leaves(Some(change)) {
                     self.lock_followed().remove(&thread);
-                    state.leave_thread(thread);
+                    agent_channel.leave_thread(thread);
                 }
             }
         }
@@ -146,15 +146,15 @@ mod tests {
         let (line, there) = (ThreadId::default(), ThreadId::new());
         let runtime = agent_runtime(detached_participant(AgentId::new()));
         let threads = Threads::new(Arc::clone(&runtime), runtime.threads());
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let said = Envelope::new(
             EventContext { thread_id: there, ..EventContext::default() },
             ActorEvent::CompleteMessageGenerated(make_message(MessageId::new())),
         );
         assert!(threads.is_unfollowed(&said), "not followed before its join");
-        threads.follow(&mut state, OwnChange::Joined(there, Some(Position::START)));
+        threads.follow(&mut agent_channel, OwnChange::Joined(there, Some(Position::START)));
         assert!(!threads.is_unfollowed(&said), "followed from its join");
-        let membership = state.thread(there).and_then(|part| part.membership);
+        let membership = agent_channel.state().thread(there).and_then(|part| part.membership);
         assert_eq!(
             membership,
             Some(Position::START),
@@ -162,13 +162,13 @@ mod tests {
         );
 
         assert_eq!(threads.leaves(Some(OwnChange::Left(there))), Some(there), "it leaves it");
-        threads.follow(&mut state, OwnChange::Left(there));
+        threads.follow(&mut agent_channel, OwnChange::Left(there));
         assert!(threads.is_unfollowed(&said), "followed no longer");
-        assert!(state.thread(there).is_none(), "nor held in its state");
+        assert!(agent_channel.state().thread(there).is_none(), "nor held in its state");
 
-        state.thread_mut(line);
+        agent_channel.thread_mut(line);
         assert_eq!(threads.leaves(Some(OwnChange::Left(line))), None, "it still takes part there");
-        threads.follow(&mut state, OwnChange::Left(line));
-        assert!(state.thread(line).is_some(), "its part kept");
+        threads.follow(&mut agent_channel, OwnChange::Left(line));
+        assert!(agent_channel.state().thread(line).is_some(), "its part kept");
     }
 }

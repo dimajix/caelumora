@@ -1947,7 +1947,13 @@ mod tests {
         // The agent's turn waits for one call, the other was approved.
         let calls = vec![make_tool_call("delete")];
         let mut state = waiting_for_approval(session.id, channel.id, helper.id, calls);
-        let turn = state.thread_mut(ThreadId::line(channel.id)).turn.as_mut().expect("a turn");
+        let turn = state
+            .threads
+            .entry(ThreadId::line(channel.id))
+            .or_default()
+            .turn
+            .as_mut()
+            .expect("a turn");
         let asking =
             turn.tool_step().map(|step| step.calls()[0].clone()).expect("in its tool step");
         let waiting = asking.approval_id();
@@ -2149,7 +2155,8 @@ mod tests {
         };
         let calls = vec![make_tool_call("delete")];
         let mut state = waiting_for_approval(session.id, channel.id, helper.id, calls);
-        state.thread_mut(ThreadId::line(channel.id)).used = TokenUsage::counted(None, &measures);
+        state.threads.entry(ThreadId::line(channel.id)).or_default().used =
+            TokenUsage::counted(None, &measures);
         state.record.transcript.push(ThreadId::default(), answer);
         kernel.state_store().put((helper.id, channel.id), &mut state).await.unwrap();
 

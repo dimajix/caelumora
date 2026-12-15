@@ -138,8 +138,8 @@ mod tests {
     use super::super::PUBLISH_FILE;
     use super::*;
     use crate::component::testing::component;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::{tool_named, workspace_turn};
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::digest;
     use caelumora_domain::workspace::Workspace;
     use caelumora_kernel::workspace::testing::session_with_workspace;
@@ -149,8 +149,8 @@ mod tests {
     #[tokio::test]
     async fn a_file_is_offered_for_download_as_it_is_with_its_digest() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let tool = component(json!({}));
         fs::create_dir_all(world.dir().join("out")).unwrap();
         fs::write(world.dir().join("out/report.csv"), "a,b\n1,2\n").unwrap();
@@ -213,6 +213,6 @@ mod tests {
             ),
             "its place, not its content, which the model was not given: {read:?}"
         );
-        assert!(knowledge(&state).is_empty(), "recorded by the executor, not by the tool");
+        assert!(knowledge(&agent_channel).is_empty(), "recorded by the executor, not by the tool");
     }
 }

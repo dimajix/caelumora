@@ -103,3 +103,35 @@ agent in the kernel; the one owner of an agent's state lies in `caelumora-agents
   but in its tests: the import cycle is gone. The six places that moved a turn's context reference
   to its branch's head by hand are one, `move_to_head`, called where a rule recorded on the
   branch; a turn begun still starts at the head.
+- **2026-12-15** — Step 2 done: the rules by which an agent's state in a channel is kept are
+  `caelumora-agents`', in `AgentChannel` (`agent_channel`), the one owner of that state for both
+  kinds of agent: it holds the stored `AgentChannelState` and what it recorded to tell the channel
+  (`to_tell`, no longer a field of the stored document), and offers the rules with the signatures
+  they had - its threads (`thread_mut`, `join_thread`, `renew_memberships`, `leave_thread`,
+  `stale_threads`), its turns (`begin_turn`, `begin_call_turn`, `finish_turn`, `give_up_turn`,
+  `prepare_resume`, `resumes_in`, `goes_on_in`, `branch`), how what it hears, says and is given is
+  recorded (`perceive`, `modify`, `record_change`, `note_announced`, `said`, `given`,
+  `given_brief`, `write_after_step`, `give_parts`, `compact`, `offer_tools`, `known`,
+  `given_already`, `classifications_given`, `take_told`) and answering again (`retried`,
+  `answers_again_after`). `Known` moved with them. The domain keeps the stored document, its
+  record, its journal and what the kernel reads (`thread`, `turn`, `turns`, `threads_with_a_turn`,
+  `used`, `keep_window`, `pending_inquiries`); `RetryRefused` stays, as `ActorEvent::RetryRefused`
+  carries it. What the rules need of the domain's types became public: `Batch::let_go`,
+  `AttachmentIndex::number`, `Branch::new`, `as_seen_whole`, `knowledge_of`, `parts_as_given`, and
+  what a tool step put aside, read and added by methods (`ToolStep::after_step`, `put_aside`).
+  `AgentBody`, both machines, the intake and `TurnUnderWay` hold the `AgentChannel`, named
+  `agent_channel` wherever they do; the document goes to the store and to the context providers,
+  which read it (`AgentChannel::state`). What no rule changes - where the agent stands in its
+  history, the last message it took in, whether it sleeps, what it was asked, the remote side -,
+  and storing, reach the document within `caelumora-agents` alone (`state_mut`), as, until step
+  3, the record's writes that step makes rules; what no other crate calls of `AgentChannel` is
+  the crate's own. The tests of the rules moved with them; those of what stays - the journal, the
+  stored form, what the kernel reads, how a context is resolved - build their state from its
+  data, as do the tests of the stores and the kernel. 211's "small form" is recorded as reopened
+  in its History. Nothing stored changes. Decided with the maintainer, step 3 takes in besides:
+  an external agent's call begins its branch anew (`Transcript::start_anew` in its exchange) by a
+  rule, which `AgentChannel::classifications_given` relies on; what no rule changes is changed by
+  narrow methods of `AgentChannel` rather than through `state_mut` - where the agent stands in its
+  history, what it was asked (`Batch::hold`, `take`), the remote side -; the last message heard is
+  recorded by `perceive`, given it, rather than by the intake before its processors; and
+  `RetryRefused` moves beside `ActorEvent`, which carries it.

@@ -303,6 +303,7 @@ mod tests {
     use caelumora_domain::message::{Message, MessageRole};
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::snapshot::Detail;
+    use caelumora_domain::turn::TurnState;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::work::TurnId;
     use caelumora_domain::work::Work;
@@ -349,23 +350,30 @@ mod tests {
         let mut state = AgentChannelState::default();
         let question =
             Message { content: Some("question".to_string()), ..make_message(MessageId::new()) };
-        state.perceive(ThreadId::default(), vec![question.clone()]);
-        state.begin_turn(
-            ThreadId::default(),
-            Work::new(
-                Default::default(),
-                None,
-                Classification::CHANNEL_DEFAULT,
-                Default::default(),
-            ),
+        let thread = ThreadId::default();
+        state.record.transcript.push(thread, question.clone());
+        let mut work = Work::new(
+            Default::default(),
+            None,
+            Classification::CHANNEL_DEFAULT,
+            Default::default(),
         );
+        work.context.transcript = state.record.transcript.digest(thread);
+        let produced_from = work.context.clone();
+        let turn_id = Some(work.turn_id);
+        state.threads.entry(thread).or_default().turn =
+            Some(TurnState { work, ..TurnState::default() });
         let step = Message {
             sender_id: actor,
             role: MessageRole::Assistant,
             content: Some("thinking".to_string()),
+            turn_id,
             ..make_message(MessageId::new())
         };
-        let sent = state.said(ThreadId::default(), step.clone());
+        // As its agent records what it says: on its branch, sent with what it was produced from.
+        state.record.transcript.push(thread, step.clone());
+        let frame = state.record.keep_frame(&produced_from.frame);
+        let sent = step.clone().produced_from_context(produced_from.transcript, frame);
         // Its channel's history, as it records what was said (issue 417).
         let mut history = History::default();
         history.extend(&context, vec![question.clone(), sent]);

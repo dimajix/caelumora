@@ -182,12 +182,12 @@ mod tests {
     use super::*;
     use crate::component::testing::component;
     use crate::library::WorkspaceToolLibrary;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing as agent_testing;
     use caelumora_agents::testing::workspace_turn;
     use caelumora_agents::tool::Invocation;
     use caelumora_api::workspace::shell::RUN_COMMAND;
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Grant;
     use caelumora_kernel::testing::World;
@@ -221,8 +221,8 @@ mod tests {
         fs::create_dir_all(place.join("notes")).unwrap();
         fs::write(place.join("notes/a.md"), "present").unwrap();
         let tool = component(json!({}));
-        let mut state = AgentChannelState::default();
-        let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
 
         let (read, asked) = world
             .asked(
@@ -256,9 +256,9 @@ mod tests {
     async fn no_workspace_is_offered_nor_used_where_the_channel_does_not_use_it() {
         let world = session_with_workspace().await;
         let tool = component(json!({}));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let offered = tool
-            .offered(&workspace_turn(&world, &mut state).situation())
+            .offered(&workspace_turn(&world, &mut agent_channel).situation())
             .await
             .expect("offered where it is used");
         assert_eq!(offered.len(), tool.tools().len(), "every tool: {offered:?}");
@@ -268,8 +268,8 @@ mod tests {
             .set_uses_workspace(&SecurityContext::system(), false)
             .await
             .unwrap();
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let unavailable = tool.offered(&turn.situation()).await.map(|tools| tools.len());
         assert_eq!(
             unavailable,

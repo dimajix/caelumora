@@ -212,9 +212,10 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::testing;
     use crate::turn::TurnUnderWay;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolCallState, ToolResultStatus};
@@ -259,8 +260,8 @@ mod tests {
     #[tokio::test]
     async fn create_plan_accepts_a_plan_and_changes_nothing_of_the_turn() {
         let create_plan = create_plan();
-        let mut agent_channel_state = AgentChannelState::default();
-        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
 
         let params = json!({
             "summary": "Investigate and fix the bug",
@@ -283,8 +284,8 @@ mod tests {
     #[tokio::test]
     async fn create_plan_adds_steps_once_a_plan_is_planned() {
         let create_plan = create_plan();
-        let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         let params = json!({ "summary": "more", "steps": [ { "description": "second" } ] });
         let earlier =
             succeeded(json!({ "summary": "first", "steps": [ { "description": "first" } ] }));
@@ -303,8 +304,8 @@ mod tests {
     #[tokio::test]
     async fn create_plan_tool_execute_rejects_malformed_arguments() {
         let create_plan = create_plan();
-        let mut agent_channel_state = AgentChannelState::default();
-        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
 
         let result = create_plan.execute(&Invocation::by_model(&json!({})), &turn.view()).await;
         assert!(
@@ -317,8 +318,8 @@ mod tests {
     #[tokio::test]
     async fn a_plan_has_at_most_its_number_of_steps_those_planned_included() {
         let create_plan = create_plan();
-        let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         let steps = |n: usize| json!({ "summary": "work", "steps": (0..n).map(|i| json!({ "description": format!("step {i}") })).collect::<Vec<_>>() });
 
         let result = create_plan
@@ -368,8 +369,8 @@ mod tests {
 
     #[tokio::test]
     async fn create_plan_tool_contributes_the_planning_system_prompt() {
-        let mut state = AgentChannelState::default();
-        let turn = TurnUnderWay::begun(Default::default(), &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = TurnUnderWay::begun(Default::default(), &mut agent_channel);
         let prompt = PlanningComponent::new(PromptPosition::Start, testing::prompts())
             .get_prompt(&turn.situation())
             .await

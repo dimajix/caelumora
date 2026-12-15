@@ -317,18 +317,17 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
         channel_id: channel,
         ..EventContext::default()
     };
-    state.begin_turn(
-        ThreadId::default(),
-        Work::new(context, None, Classification::CHANNEL_DEFAULT, Default::default()),
-    );
+    let mut work = Work::new(context, None, Classification::CHANNEL_DEFAULT, Default::default());
     let sets = vec![ToolSet::new("search", "searches", Vec::new())];
-    state.offer_tools(ThreadId::default(), sets.clone());
+    work.context.frame.tools = state.record.keep_offer(sets.clone());
+    state.threads.entry(ThreadId::default()).or_default().turn =
+        Some(TurnState { work, ..TurnState::default() });
     let system =
         state.record.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
     state.record.transcript.push(ThreadId::default(), said("look it up"));
     let call =
         ToolCall { id: Some("1".to_string()), arguments: json!({}), ..make_tool_call("search") };
-    let turn = state.thread_mut(ThreadId::default()).turn.as_mut().expect("a turn");
+    let turn = state.threads.entry(ThreadId::default()).or_default().turn.as_mut().expect("a turn");
     turn.work.context.frame.prompts.push(system.clone());
     turn.course = in_tools(vec![ToolCallState::pending(call, Approval::default(), None)]);
     let asked: Vec<_> = turn.pending_inquiries().into_iter().map(|ask| ask.id()).collect();

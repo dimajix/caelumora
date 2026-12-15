@@ -97,9 +97,10 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::testing;
     use crate::turn::TurnUnderWay;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::tool::testing::make_tool_description;
@@ -114,8 +115,8 @@ mod tests {
 
     /// What the provider says in a turn begun with `sets`.
     async fn told(sets: Vec<ToolSet>) -> Prompt {
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(
                 Default::default(),
@@ -124,8 +125,8 @@ mod tests {
                 Default::default(),
             ),
         );
-        state.offer_tools(ThreadId::default(), sets);
-        let turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
+        agent_channel.offer_tools(ThreadId::default(), sets);
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         let provider =
             ToolSetsComponent { position: PromptPosition::Start, prompts: testing::prompts() };
         provider.get_prompt(&turn.situation()).await.unwrap()

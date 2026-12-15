@@ -1499,9 +1499,9 @@ An **actor** is anything that sends and receives events in a channel.
     tells the two apart.
 *   **What both kinds of agent are in a channel** is their `AgentBody` (issue 355): the agent, its
     runtime - which builds in whose name it acts there at every call (issue 516) -, its
-    `AgentChannelState`, its context provider, and its intake
-    (`Intake`): how it takes in what it hears, by the threads it follows (`Threads`). Each moves as
-    a machine of its own on one shell (`shell::run`, issue 667) - an agent run here as an
+    `AgentChannel` - its state there and the rules it is kept by -, its context provider, and its
+    intake (`Intake`): how it takes in what it hears, by the threads it follows (`Threads`). Each
+    moves as a machine of its own on one shell (`shell::run`, issue 667) - an agent run here as an
     `AgentMachine`, an external agent as an `ExternalMachine` -, which keeps what it works on,
     where it stands derived from that, and takes what it is asked as signals of its control
     (`AgentControl`). The two actors differ in their mind: a model run here with its tools, or the

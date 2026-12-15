@@ -82,8 +82,8 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::testing;
-    use caelumora_domain::agent::AgentChannelState;
 
     #[tokio::test]
     async fn an_agent_is_reminded_only_where_another_agent_could_be_asked() {
@@ -97,9 +97,11 @@ mod tests {
         };
 
         let with_sassy = world.shared_session(&[jonathan, sassy], &[]).await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let prompt = provider
-            .get_prompt(&testing::turn(&with_sassy, jonathan, world.alice, &mut state).situation())
+            .get_prompt(
+                &testing::turn(&with_sassy, jonathan, world.alice, &mut agent_channel).situation(),
+            )
             .await
             .unwrap();
         assert_eq!(prompt.text, "[Before you write]\nOnly use an @handle if you require an answer or an action from that participant now. \
@@ -107,10 +109,11 @@ mod tests {
         assert_eq!(prompt.classification, Some(Classification::PUBLIC));
 
         let among_people = world.shared_session(&[jonathan], &[sassy]).await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let prompt = provider
             .get_prompt(
-                &testing::turn(&among_people, jonathan, world.alice, &mut state).situation(),
+                &testing::turn(&among_people, jonathan, world.alice, &mut agent_channel)
+                    .situation(),
             )
             .await
             .unwrap();

@@ -102,9 +102,10 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::testing;
     use crate::turn::TurnUnderWay;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use serde_json::json;
     use std::f64::consts::{E, PI};
 
@@ -112,8 +113,8 @@ mod tests {
     async fn it_evaluates_each_kind_of_expression_its_description_names() {
         let calculate =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
-        let mut agent_channel_state = AgentChannelState::default();
-        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
 
         let cases = vec![
             // The examples of the description of `expression`.
@@ -153,8 +154,8 @@ mod tests {
     async fn an_expression_unreadable_or_without_a_finite_result_fails() {
         let calculate =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
-        let mut agent_channel_state = AgentChannelState::default();
-        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
 
         let too_deep = format!("{}1{}", "(".repeat(33), ")".repeat(33));
         let cases = [

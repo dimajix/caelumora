@@ -13,7 +13,7 @@
 //! 413): where the transcript is cut, whose the replacement is and how it is classified, what is
 //! given again; the context is replaced, not rewritten: the transcript begins anew on a branch of
 //! its own (`Transcript::compact`), and what the agent saw before stays recorded and resolvable
-//! (`AgentChannelState::compact`).
+//! (`AgentChannel::compact`).
 //!
 //! What the agent knew of a component's - a skill loaded, a file read (issue 538) - is given
 //! again after a compaction by that component, a [`KnowledgeRestorer`] (issue 323): the

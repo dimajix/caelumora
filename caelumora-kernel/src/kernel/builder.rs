@@ -940,6 +940,7 @@ mod tests {
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::command::HELP_KIND;
     use caelumora_domain::prompt_catalogue::PromptVariant;
+    use caelumora_domain::turn::TurnState;
     use caelumora_security::AllowAllPolicy;
     use std::fs;
 
@@ -1488,7 +1489,8 @@ mod tests {
         let agent = stored_agent(kernel.entity_stores(), "helper", personality, owner).await;
         let mut state = AgentChannelState::default();
         let work = Work::new(Default::default(), None, Default::default(), Default::default());
-        state.begin_turn(ThreadId::default(), work);
+        state.threads.entry(ThreadId::default()).or_default().turn =
+            Some(TurnState { work, ..TurnState::default() });
         kernel.state_store().put((agent.id, channel), &mut state).await.unwrap();
         let agents = kernel.agent_manager();
         let system = SecurityContext::system();

@@ -111,17 +111,17 @@ impl Tool for WriteFileTool {
 mod tests {
     use super::super::WRITE_FILE;
     use crate::component::testing::component;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::{tool_named, workspace_turn};
     use caelumora_agents::tool::{Invocation, ToolError};
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_kernel::workspace::testing::{session_with_workspace, MAX_FILE_BYTES};
     use serde_json::json;
 
     #[tokio::test]
     async fn a_write_beyond_what_the_workspace_takes_is_refused() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let tool = component(json!({}));
         let too_large = "x".repeat(MAX_FILE_BYTES as usize + 1);
         let refused = tool_named(&tool, WRITE_FILE)

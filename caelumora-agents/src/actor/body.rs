@@ -2,13 +2,14 @@
 //! alike for both kinds of agent - the `AgentActor`, whose mind is a model run here, and the
 //! `ExternalAgentActor`, whose mind runs elsewhere. Who the agent is in the channel and the runtime
 //! it asks the kernel through - which builds in whose name it acts (issue 516) -, what it holds of
-//! the channel (its `AgentChannelState`) and the way to the turn under way in a thread, the work,
+//! the channel (its `AgentChannel`) and the way to the turn under way in a thread, the work,
 //! context and telling it acts with, how it takes in what it hears there (its `Intake`). Where
 //! each stands its machine derives, an agent
 //! run here's (`AgentMachine`) and an external agent's (`ExternalMachine`, issue 667). What the two
 //! minds do with it is their actors'.
 
 use super::intake::{HandOver, Intake};
+use crate::agent_channel::AgentChannel;
 use crate::message::PerceiveInProcessor;
 use crate::prompt::ContextProvider;
 use crate::situation::Situation;
@@ -58,7 +59,7 @@ pub(super) struct AgentBody {
     built_from: ComponentConfig,
     /// Its state in this channel, held by its actor's run for as long as it
     /// runs.
-    pub(super) state: Mutex<AgentChannelState>,
+    pub(super) agent_channel: Mutex<AgentChannel>,
 }
 
 impl AgentBody {
@@ -74,7 +75,7 @@ impl AgentBody {
         facets: &[TypeKey],
         defaults: &ComponentConfig,
         runtime: Arc<dyn ActorRuntime>,
-        resume: impl FnOnce(&mut AgentChannelState),
+        resume: impl FnOnce(&mut AgentChannel),
     ) -> Result<(Self, ComponentContainer)> {
         // Its components get nothing of its runtime (issue 128); what they read of the session they
         // read through their work (issue 163). They are built in its name as the kernel holds it
@@ -84,15 +85,15 @@ impl AgentBody {
         let perceive_in_processors = components.get_all::<dyn PerceiveInProcessor>()?;
         let context_provider = components.one::<dyn ContextProvider>().await?;
         let profile = components.one::<dyn ModelProfileProvider>().await?.profile();
-        let mut state = runtime.load_channel_state().await?;
-        resume(&mut state);
+        let mut agent_channel = AgentChannel::new(runtime.load_channel_state().await?);
+        resume(&mut agent_channel);
         let body = Self {
             intake: Intake::new(Arc::clone(&runtime), perceive_in_processors),
             runtime,
             context_provider,
             profile,
             built_from: components.components(),
-            state: Mutex::new(state),
+            agent_channel: Mutex::new(agent_channel),
         };
         Ok((body, components))
     }
@@ -139,26 +140,26 @@ impl AgentBody {
         self.built_from.clone()
     }
 
-    /// The turn under way in `thread` of `state`, as its steps work with it; `None` between turns
-    /// there.
+    /// The turn under way in `thread` of `agent_channel`, as its steps work with it; `None` between
+    /// turns there.
     pub(super) fn turn<'s>(
         &self,
-        state: &'s mut AgentChannelState,
+        agent_channel: &'s mut AgentChannel,
         thread: ThreadId,
     ) -> Option<TurnUnderWay<'s>> {
-        TurnUnderWay::of(state, thread, Arc::clone(&self.runtime))
+        TurnUnderWay::of(agent_channel, thread, Arc::clone(&self.runtime))
     }
 
-    /// The turn under way in `thread` of `state` - the thread of the turn the agent works on -, for
-    /// a step of it. Without one - a step of a turn is stored with the turn
+    /// The turn under way in `thread` of `agent_channel` - the thread of the turn the agent works
+    /// on -, for a step of it. Without one - a step of a turn is stored with the turn
     /// (`TurnState::standing`) - the step fails as a turn's step does.
     pub(super) fn turn_under_way<'s>(
         &self,
-        state: &'s mut AgentChannelState,
+        agent_channel: &'s mut AgentChannel,
         thread: Option<ThreadId>,
     ) -> Result<TurnUnderWay<'s>> {
         let thread = thread.ok_or_else(|| anyhow!("Agent {} works on no turn", self.id()))?;
-        self.turn(state, thread).ok_or_else(|| {
+        self.turn(agent_channel, thread).ok_or_else(|| {
             anyhow!("Agent {} has no turn under way in thread {}", self.id(), thread)
         })
     }
@@ -191,7 +192,7 @@ impl AgentBody {
     }
 
     /// Begins carrying out the person's call `request` asks for (`CommandRequested`, issue 645) in
-    /// a turn of its own on `state` (`AgentChannelState::begin_call_turn`), in the thread of the
+    /// a turn of its own on `agent_channel` (`AgentChannel::begin_call_turn`), in the thread of the
     /// request, in its context continued in the agent's name (`work_for`): its owner's rights, the
     /// person its initiator - the request the work answers being what the kernel checks the call
     /// against. Told begun as every turn is (`ResponseStarted`); the call is made and admitted as
@@ -200,7 +201,7 @@ impl AgentBody {
     /// from none.
     pub(super) fn begin_call(
         &self,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         request: &Envelope,
         telling: &mut Telling,
     ) -> Option<(ThreadId, UserId)> {
@@ -214,8 +215,8 @@ impl AgentBody {
         };
         let (_, work) = self.work_for(request);
         let thread = request.context.thread_id;
-        let turn_id = state.begin_call_turn(thread, work.given_as(self.profile));
-        if let Some(turn) = self.turn(state, thread) {
+        let turn_id = agent_channel.begin_call_turn(thread, work.given_as(self.profile));
+        if let Some(turn) = self.turn(agent_channel, thread) {
             turn.tell(ActorEvent::ResponseStarted { turn_id }, telling);
         }
         Some((thread, by))
@@ -237,30 +238,31 @@ impl AgentBody {
     }
 
     /// The prompt parts and the knowledge they hold that its context provider assembles for
-    /// `situation` from `state`, whatever its fail policy: without a context there is nothing to
-    /// give the mind. Parts that may be left out are the prompt providers', each by its own policy.
+    /// `situation` from `agent_channel`, whatever its fail policy: without a context there is
+    /// nothing to give the mind. Parts that may be left out are the prompt providers', each by its
+    /// own policy.
     ///
     /// # Errors
     /// If the context provider cannot assemble them.
     pub(super) async fn current_context(
         &self,
         situation: &Situation<'_>,
-        state: &AgentChannelState,
+        agent_channel: &AgentChannel,
     ) -> Result<(Vec<PromptPart>, Vec<KnowledgeRef>)> {
-        self.context_provider.current_context(situation, state).await.with_context(|| {
-            format!("component '{}' could not assemble the context", self.context_provider.id)
-        })
+        self.context_provider.current_context(situation, agent_channel.state()).await.with_context(
+            || format!("component '{}' could not assemble the context", self.context_provider.id),
+        )
     }
 
     /// The threads of its state whose memberships ended or changed since what it stored there began
     /// (issue 659), each with its participant's membership there now - none if it was let go from
     /// it -: what it brings in line as it starts, comparing its state with where its participant
-    /// takes part now (`ActorRuntime::memberships`, `AgentChannelState::stale_threads`). Nothing if
+    /// takes part now (`ActorRuntime::memberships`, `AgentChannel::stale_threads`). Nothing if
     /// that cannot be read, or if it takes part nowhere by the history while its channel runs it -
     /// the history and the channel's document disagree then -, which is logged, as what it finds.
     pub(super) async fn stale_threads(
         &self,
-        state: &AgentChannelState,
+        agent_channel: &AgentChannel,
     ) -> Vec<(ThreadId, Option<Position>)> {
         let now = match self.runtime.memberships().await {
             Ok(now) if !now.is_empty() => now,
@@ -273,18 +275,18 @@ impl AgentBody {
                 return Vec::new();
             }
         };
-        let stale = state.stale_threads(&now);
+        let stale = agent_channel.stale_threads(&now);
         if !stale.is_empty() {
             info!("Agent {} takes part elsewhere than it stored: {:?}", self.id(), stale);
         }
         stale
     }
 
-    /// Stores its `state` in the channel - whether it sleeps too, its own as a whole (issue 602);
-    /// where a turn stands it keeps itself (`TurnState::standing`). A failure is logged: the actor
-    /// carries on with the state in memory.
-    pub(super) async fn store(&self, state: &mut AgentChannelState) {
-        if let Err(e) = self.runtime.store_channel_state(state).await {
+    /// Stores its `agent_channel` in the channel - whether it sleeps too, its own as a whole (issue
+    /// 602); where a turn stands it keeps itself (`TurnState::standing`). A failure is logged: the
+    /// actor carries on with the state in memory.
+    pub(super) async fn store(&self, agent_channel: &mut AgentChannel) {
+        if let Err(e) = self.runtime.store_channel_state(agent_channel.state_mut()).await {
             warn!(
                 "Agent {} cannot store its state in channel {}: {:#}",
                 self.agent_id(),
@@ -312,8 +314,8 @@ impl AgentBody {
     /// its own context, each in the thread whose branch it was recorded on (issue 602), for the
     /// channel's history to hold what it saw where it saw it. Not sent is only logged: the
     /// transcript holds it.
-    pub(super) fn tell_recorded(&self, state: &mut AgentChannelState, telling: &mut Telling) {
-        let told = state.take_told();
+    pub(super) fn tell_recorded(&self, agent_channel: &mut AgentChannel, telling: &mut Telling) {
+        let told = agent_channel.take_told();
         // What was recorded on one branch after another shares a span, as all of it did with one
         // thread.
         for run in told.chunk_by(|(one, _), (other, _)| one == other) {
@@ -418,7 +420,7 @@ mod testing {
                 },
                 profile: ModelProfile::default(),
                 built_from: ComponentConfig::default(),
-                state: Mutex::new(AgentChannelState::default()),
+                agent_channel: Mutex::new(AgentChannel::default()),
             }
         }
 
@@ -437,10 +439,10 @@ mod tests {
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::chain::Position;
     use caelumora_domain::confidentiality::Classification;
+    use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_kernel::transport::InMemoryEventSender;
-    use chrono::Utc;
     use tokio::sync::mpsc;
 
     /// Issue 602: what the agent recorded is told in the thread of the branch it was recorded on,
@@ -449,13 +451,14 @@ mod tests {
     async fn what_it_recorded_is_told_in_the_thread_of_its_branch() {
         let (joined, there) = (ThreadId::default(), ThreadId::new());
         let body = AgentBody::detached().taking_part_also_in(there);
-        let mut state = AgentChannelState::default();
-        let withdrawn =
-            |_| ActorEvent::MessageWithdrawn { message: MessageId::new(), at: Utc::now() };
-        state.to_tell = vec![(joined, withdrawn(1)), (joined, withdrawn(2)), (there, withdrawn(3))];
+        let mut agent_channel = AgentChannel::default();
+        // Each a brief given, which the channel is to be told of as given.
+        for thread in [joined, joined, there] {
+            agent_channel.given_brief(thread, make_message(MessageId::new()));
+        }
         let (tx, mut rx) = mpsc::channel(8);
         let mut recorded = Telling::default();
-        body.tell_recorded(&mut state, &mut recorded);
+        body.tell_recorded(&mut agent_channel, &mut recorded);
         recorded.send(&InMemoryEventSender::new(tx)).await.unwrap();
 
         let mut told = Vec::new();
@@ -466,7 +469,7 @@ mod tests {
         assert_eq!(threads, [joined, joined, there], "each in its thread, in order");
         assert_eq!(told[0].1, told[1].1, "one branch's in one span");
         assert_ne!(told[1].1, told[2].1, "another's in a span of its own");
-        assert!(state.to_tell.is_empty(), "taken");
+        assert!(agent_channel.take_told().is_empty(), "taken");
     }
 
     /// Issue 602: where an agent stands is told in the thread of the turn it works on, and else in
@@ -506,20 +509,29 @@ mod tests {
             until,
             out_of_channel: false,
         };
-        let mut state = AgentChannelState::default();
-        body.intake.take_in_said(&mut state, in_thread(there, its_join)).await;
+        let mut agent_channel = AgentChannel::default();
+        body.intake.take_in_said(&mut agent_channel, in_thread(there, its_join)).await;
         let work = Work::new(EventContext::default(), None, Classification::PUBLIC, TimeZone::UTC);
-        state.begin_turn(there, work);
-        body.store(&mut state).await;
-        assert!(state.thread(there).is_some(), "its part of the thread of its turn");
+        agent_channel.begin_turn(there, work);
+        body.store(&mut agent_channel).await;
+        assert!(
+            agent_channel.state().thread(there).is_some(),
+            "its part of the thread of its turn"
+        );
 
-        body.intake.take_in_said(&mut state, in_thread(there, its_leave())).await;
-        body.store(&mut state).await;
-        assert!(state.thread(there).is_none(), "nothing of the thread it left comes back");
+        body.intake.take_in_said(&mut agent_channel, in_thread(there, its_leave())).await;
+        body.store(&mut agent_channel).await;
+        assert!(
+            agent_channel.state().thread(there).is_none(),
+            "nothing of the thread it left comes back"
+        );
 
-        state.thread_mut(joined);
-        body.intake.take_in_said(&mut state, in_thread(joined, its_leave())).await;
-        assert!(state.thread(joined).is_some(), "a thread it takes part in keeps its part");
+        agent_channel.thread_mut(joined);
+        body.intake.take_in_said(&mut agent_channel, in_thread(joined, its_leave())).await;
+        assert!(
+            agent_channel.state().thread(joined).is_some(),
+            "a thread it takes part in keeps its part"
+        );
     }
 
     /// Issue 243: where the agent stands is told once, and again once it was published standing

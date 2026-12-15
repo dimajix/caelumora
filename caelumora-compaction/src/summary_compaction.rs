@@ -205,9 +205,9 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 mod tests {
     use super::*;
     use crate::testing::{heard, prompts};
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::workspace_turn;
     use caelumora_api::model::{unlabelled_message, ModelError, ModelResult};
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::operation::OperationDescription;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use futures::stream;
@@ -292,8 +292,8 @@ mod tests {
         given: &[String],
     ) -> Result<Replacement, CompactionError> {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         strategy(model).replace(&turn.view(), vec![heard("u1")], given).await
     }
 

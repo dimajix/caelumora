@@ -3218,10 +3218,9 @@ mod tests {
         for agent in [&mut sessions, &mut users] {
             agents.create(&system, agent).await.unwrap();
             let mut state = AgentChannelState::default();
-            state.begin_turn(
-                ThreadId::default(),
-                Work::new(Default::default(), None, Default::default(), Default::default()),
-            );
+            let work = Work::new(Default::default(), None, Default::default(), Default::default());
+            state.threads.entry(ThreadId::default()).or_default().turn =
+                Some(TurnState { work, ..TurnState::default() });
             states.put((agent.id, elsewhere), &mut state).await.unwrap();
         }
 
@@ -3467,7 +3466,7 @@ mod tests {
         let in_turn = |course| {
             let mut state = AgentChannelState::default();
             let turn = TurnState { course, ..TurnState::default() };
-            state.thread_mut(ThreadId::default()).turn = Some(turn);
+            state.threads.entry(ThreadId::default()).or_default().turn = Some(turn);
             state
         };
         let planning = Course::default;
@@ -3555,7 +3554,7 @@ mod tests {
         for session in &sessions {
             persist(&kernel, &ctx, session.clone(), &mut [main_channel(session)]).await;
             let mut state = AgentChannelState::default();
-            state.thread_mut(ThreadId::default()).turn = Some(TurnState::default());
+            state.threads.entry(ThreadId::default()).or_default().turn = Some(TurnState::default());
             let key = (AgentId::new(), session.channels[0]);
             kernel.state_store().put(key, &mut state).await.unwrap();
         }

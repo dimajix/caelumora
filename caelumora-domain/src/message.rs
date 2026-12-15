@@ -585,7 +585,7 @@ pub struct TokenUsage {
     /// How many tokens the context holds (issue 284): as counted
     /// (`TokenUsage::counted`), the last call's prompt and answer; after a
     /// compaction, the new branch as estimated then
-    /// (`AgentChannelState::compact`, issue 390). What was added since is
+    /// (`AgentChannel::compact`, issue 390). What was added since is
     /// not in it.
     pub context_tokens: u64,
 }

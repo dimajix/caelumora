@@ -2,9 +2,9 @@
 //! entries, and what the model of the work is given of them - what an activity of the agent works
 //! on, a compaction say -, and what replaces its start when it is compacted (`BranchReplacement`).
 //!
-//! A [`Branch`] reads the agent's state it is made of (`AgentChannelState::branch`); what an
+//! A [`Branch`] reads the agent's state it is made of (`AgentChannel::branch`); what an
 //! activity changes of it, it brings as data, which the agent writes
-//! (`AgentChannelState::compact`).
+//! (`AgentChannel::compact`).
 
 use super::AgentChannelState;
 use crate::actor::ActorId;
@@ -33,7 +33,7 @@ pub struct Branch<'a> {
 impl<'a> Branch<'a> {
     /// The branch of `thread` of `agent_channel_state`, as `work` of `agent` reads it, its notices
     /// worded by `catalogue`.
-    pub(super) fn new(
+    pub fn new(
         agent_channel_state: &'a AgentChannelState,
         thread: ThreadId,
         work: &'a Work,
@@ -97,7 +97,7 @@ impl<'a> Branch<'a> {
 }
 
 /// What replaces the start of a branch of an agent's transcript when it is compacted (issues 16,
-/// 284): what an activity brings, which the agent writes (`AgentChannelState::compact`).
+/// 284): what an activity brings, which the agent writes (`AgentChannel::compact`).
 #[derive(Debug, Clone)]
 pub struct BranchReplacement {
     /// What stands for the part replaced: a summary, then what is given again, each given to read

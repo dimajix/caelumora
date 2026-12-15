@@ -188,12 +188,12 @@ fn label(message: &mut Message, turn: &Turn, reasoning_visibility: Visibility) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::message::testing::{RenamingCalls, Without};
     use crate::testing::{detached_actor_runtime, Scripted};
     use crate::turn::TurnUnderWay;
     use caelumora_api::model::ModelResult;
     use caelumora_domain::actor::{ActorEvent, Envelope};
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::component::ComponentFailPolicy;
@@ -241,12 +241,12 @@ mod tests {
     ) {
         let agent = AgentId::new();
         let channel = Classification::general(Confidentiality::Confidential);
-        let mut agent_channel_state = AgentChannelState::default();
-        agent_channel_state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(Default::default(), None, channel.clone(), Default::default()),
         );
-        agent_channel_state.offer_tools(
+        agent_channel.offer_tools(
             ThreadId::default(),
             vec![ToolSet::new(
                 "tools",
@@ -258,7 +258,7 @@ mod tests {
                 ],
             )],
         );
-        let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel_state);
+        let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel);
 
         let mut partial = answer(&[]);
         stamp(&mut partial, &turn.view(), Visibility::Channel);
@@ -309,8 +309,8 @@ mod tests {
     fn the_reasoning_is_the_owner_s_where_the_personality_or_what_the_turn_saw_says_so() {
         let agent = AgentId::new();
         let reasoning = |personality: Visibility, private_knowledge: bool, calls: &[&str]| {
-            let mut agent_channel_state = AgentChannelState::default();
-            agent_channel_state.begin_turn(
+            let mut agent_channel = AgentChannel::default();
+            agent_channel.begin_turn(
                 ThreadId::default(),
                 Work::new(
                     Default::default(),
@@ -324,9 +324,9 @@ mod tests {
                 tool("call_only", CallVisibility::CALL_ONLY),
                 tool("hidden", CallVisibility::HIDDEN),
             ];
-            agent_channel_state
+            agent_channel
                 .offer_tools(ThreadId::default(), vec![ToolSet::new("tools", "some tools", tools)]);
-            let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel_state);
+            let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel);
             if private_knowledge {
                 turn.record_knowledge(KnowledgeRef {
                     channel: turn.situation().channel_id(),
@@ -418,13 +418,14 @@ mod tests {
         tools: Vec<OperationDescription>,
         aborted: impl Future<Output = Interruption>,
     ) -> Result<(StepEnd, Vec<Envelope>)> {
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        state.offer_tools(ThreadId::default(), vec![ToolSet::new("tools", "some tools", tools)]);
-        let turn = Arc::new(TurnUnderWay::under_way(agent, &mut state).snapshot());
+        agent_channel
+            .offer_tools(ThreadId::default(), vec![ToolSet::new("tools", "some tools", tools)]);
+        let turn = Arc::new(TurnUnderWay::under_way(agent, &mut agent_channel).snapshot());
         let request = ModelRequest { messages: Vec::new(), tools: Vec::new() };
         let (tx, mut rx) = mpsc::channel(8);
         let output = InMemoryEventSender::new(tx);
@@ -456,7 +457,7 @@ mod tests {
         };
         assert_eq!(message.sender_id, ActorId::Agent(agent), "made the agent's");
         assert!(
-            matches!(&admitted[..], [state] if state.is_finished()),
+            matches!(&admitted[..], [agent_channel] if agent_channel.is_finished()),
             "its call admitted - answered, as no tool of it was offered: {admitted:?}"
         );
 

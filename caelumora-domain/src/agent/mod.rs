@@ -4,26 +4,22 @@
 //!   341), made of a `Personality` (`personality`): its components, its kind
 //!   and how it hears during a turn, read through the agent so that a change
 //!   of the personality reaches it (issue 176).
-//! - An `AgentChannelState` (`channel_state`) is the agent in one channel:
-//!   its record (`AgentChannelRecord`, `record`, issue 653) - its transcript,
-//!   what its contexts name by digest, the numbers its transcript gives
-//!   attachments (`AttachmentIndex`, issue 282) -, and its part of each
-//!   thread, the turn under way there (`AgentThreadState`, issue 602). What it
-//!   remembers across its channels is the memory plugin's (issue 518).
+//! - An `AgentChannelState` (`channel_state`) is the agent in one channel as it is stored and the
+//!   kernel reads it: its record (`AgentChannelRecord`, `record`) - its transcript, what its
+//!   contexts name by digest, the numbers its transcript gives attachments (`AttachmentIndex`,
+//!   issue 282) -, and its part of each thread, the turn under way there (`AgentThreadState`,
+//!   issue 602). The rules by which it is kept are the agent side's (`caelumora-agents`, issue
+//!   653). What it remembers across its channels is the memory plugin's (issue 518).
 //! - A `Batch` (`batch`) is what it was asked there and is yet to answer,
 //!   held where a person's request ended what it took in (issues 269, 645).
 //! - A `Branch` (`branch`) is a branch of its transcript as a piece of its work
 //!   reads it, what an activity works on, and a `BranchReplacement` what
 //!   replaces its start when it is compacted (issue 667).
-//! - `Known` (`known`) is what it knows on a branch, read from the transcript
-//!   once: what it was given and what it last knew of a place (issues 538,
-//!   541), for a step of a turn that reads no transcript (issue 667).
 
 mod attachments;
 mod batch;
 mod branch;
 mod channel_state;
-mod known;
 mod personality;
 mod record;
 #[cfg(any(test, feature = "test-support"))]
@@ -34,7 +30,6 @@ pub use attachments::AttachmentIndex;
 pub use batch::{Batch, BatchTaken, Taking, ToAnswer};
 pub use branch::{Branch, BranchReplacement};
 pub use channel_state::{AgentChannelState, AgentChannelStateChange, RetryRefused};
-pub use known::Known;
 pub use personality::{HearsDuringTurn, HearsFrom, OthersWords, Personality, PersonalityKind};
 pub use record::AgentChannelRecord;
 pub use thread_state::AgentThreadState;

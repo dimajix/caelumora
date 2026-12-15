@@ -161,9 +161,10 @@ mod tests {
     use axum::response::{IntoResponse, Response};
     use axum::routing::post;
     use axum::{Json, Router};
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::detached_actor_runtime;
     use caelumora_agents::turn::TurnUnderWay;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::remote::RemoteEndpoint;
     use caelumora_domain::secret::SecretResult;
@@ -311,13 +312,13 @@ mod tests {
     async fn a_call_asks_for_at_least_one_page_and_at_most_the_most() {
         let (endpoint, asked) = tavily().await;
         let component = component(endpoint);
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
         let turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::default(),
             detached_actor_runtime(AgentId::new()),
         )

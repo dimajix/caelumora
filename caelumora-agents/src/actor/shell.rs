@@ -12,13 +12,13 @@
 use super::agent_control::{AgentControl, Signal};
 use super::body::AgentBody;
 use super::intake::TakenIn;
+use crate::agent_channel::AgentChannel;
 use crate::telling::Telling;
 use crate::tool::Interruption;
 use crate::turn::StagedCommit;
 use anyhow::{Error, Result};
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
-use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use futures::future;
 use futures::stream::{BoxStream, SelectAll};
@@ -219,7 +219,7 @@ pub(super) trait Machine {
     fn waiting(&self) -> BTreeSet<ThreadId>;
 
     /// Its state, for the shell to take in into and to store.
-    fn state(&mut self) -> &mut AgentChannelState;
+    fn agent_channel(&mut self) -> &mut AgentChannel;
 
     /// The span its next move runs in.
     fn span(&self) -> Span;
@@ -381,8 +381,9 @@ pub(super) async fn run<'a, M, X>(
             Next::Advance => span.in_scope(|| machine.advance()),
             Next::Await => shell.await_effect(&mut machine, &span).await,
             Next::Hear(thread) => {
-                let state = machine.state();
-                let heard = body.intake.take_in_during_turn(state, thread, &mut shell.rx).await;
+                let agent_channel = machine.agent_channel();
+                let heard =
+                    body.intake.take_in_during_turn(agent_channel, thread, &mut shell.rx).await;
                 span.in_scope(|| machine.take(Input::HeardDuringTurn(heard)))
             }
             Next::TakeIn => {
@@ -417,12 +418,15 @@ where
             staged.commit().instrument(span.clone()).await;
         }
         if store {
-            self.body.store(machine.state()).await;
+            self.body.store(machine.agent_channel()).await;
         }
         let sent = told.send(self.output).await;
         if let Some((thread, initiator)) = drop_answered {
-            self.body.intake.drop_answered(machine.state(), thread, initiator, &mut self.rx).await;
-            self.body.store(machine.state()).await;
+            self.body
+                .intake
+                .drop_answered(machine.agent_channel(), thread, initiator, &mut self.rx)
+                .await;
+            self.body.store(machine.agent_channel()).await;
         }
         sent
     }
@@ -533,17 +537,17 @@ where
     /// Takes in `received` and everything queued behind it, up to a command, which is carried out
     /// where it came (`Intake::take_in`, issues 222, 269), the turns that wait in `machine`
     /// waiting. Who left while a turn waits for a person is noted as between turns - after the
-    /// step's results, where it may stand (`AgentChannelState::note_announced`) -, before they are
+    /// step's results, where it may stand (`AgentChannel::note_announced`) -, before they are
     /// taken off the questions.
     async fn take_in(&mut self, machine: &mut M, received: Envelope) -> Input {
         let waiting = machine.waiting();
-        let state = machine.state();
-        let taken = self.body.intake.take_in(state, received, &mut self.rx, &waiting).await;
+        let agent_channel = machine.agent_channel();
+        let taken = self.body.intake.take_in(agent_channel, received, &mut self.rx, &waiting).await;
         if let TakenIn::Settled(settling) = &taken {
             if matches!(settling.event, ActorEvent::ParticipantLeft { .. }) {
-                self.body.intake.take_in_said(state, settling.clone()).await;
+                self.body.intake.take_in_said(agent_channel, settling.clone()).await;
             }
-            state.heard = self.rx.heard();
+            agent_channel.state_mut().heard = self.rx.heard();
         }
         Input::TakenIn(Box::new(taken))
     }
@@ -581,7 +585,7 @@ mod tests {
     /// for each `advance`, works on something while `working`, and breaks off its effect `1` at a
     /// signal.
     struct Scripted<'n> {
-        state: AgentChannelState,
+        agent_channel: AgentChannel,
         script: VecDeque<ScriptedMove>,
         working: bool,
         noted: &'n RefCell<Vec<String>>,
@@ -642,8 +646,8 @@ mod tests {
             BTreeSet::new()
         }
 
-        fn state(&mut self) -> &mut AgentChannelState {
-            &mut self.state
+        fn agent_channel(&mut self) -> &mut AgentChannel {
+            &mut self.agent_channel
         }
 
         fn span(&self) -> Span {
@@ -755,9 +759,9 @@ mod tests {
         input: Box<dyn EventReceiver>,
     ) -> Vec<String> {
         let noted = RefCell::new(Vec::new());
-        let state = AgentChannelState::default();
+        let agent_channel = AgentChannel::default();
         let script = script.into();
-        let machine = Scripted { state, script, working, noted: &noted };
+        let machine = Scripted { agent_channel, script, working, noted: &noted };
         let body = AgentBody::detached();
         run(machine, first, &ScriptedEffects, &body, control, input, &Refusing).await;
         noted.into_inner()
@@ -765,7 +769,7 @@ mod tests {
 
     /// The control of an agent that does nothing.
     fn idle() -> AgentControl {
-        AgentControl::new(Published::of(&Doing::Nothing, &AgentChannelState::default()))
+        AgentControl::new(Published::of(&Doing::Nothing, &AgentChannel::default()))
     }
 
     /// Issue 667: what could not be told costs the work under way, which the machine gives up -

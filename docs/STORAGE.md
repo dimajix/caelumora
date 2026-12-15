@@ -828,7 +828,8 @@ not help; the rule is the kernel's to keep:
 
 *   `ChannelState`: its `ChannelStateController`, one per channel in the instance, which the
     running channel records by;
-*   `AgentChannelState`: the actor of that agent and channel;
+*   `AgentChannelState`: the actor of that agent and channel, through its `AgentChannel`, the one
+    owner of the state and of the rules it is kept by (`caelumora-agents`);
 *   `UserChannelState`: its `UserChannelStateController`, one per user and channel in the
     instance;
 

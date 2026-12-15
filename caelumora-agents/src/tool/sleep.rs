@@ -162,9 +162,10 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::testing;
     use crate::turn::TurnUnderWay;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use serde_json::Value;
     use std::time::Instant;
 
@@ -172,8 +173,8 @@ mod tests {
     async fn sleep_waits_as_long_as_it_is_told_within_its_limit() {
         let tool =
             testing::tool_named(&tools(0.05, false, &testing::prompts()).unwrap(), SLEEP_TOOL_NAME);
-        let mut state = AgentChannelState::default();
-        let turn = TurnUnderWay::begun(AgentId::default(), &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
 
         let started = Instant::now();
         let slept = tool.execute(&Invocation::by_model(&Value::Null), &turn.view()).await.unwrap();

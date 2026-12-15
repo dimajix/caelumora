@@ -150,10 +150,11 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::testing;
     use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::question::{GivenAnswers, Response};
 
     #[test]
@@ -199,8 +200,8 @@ mod tests {
     #[tokio::test]
     async fn its_result_is_the_answers_as_given() {
         let tool = testing::tool_named(&tools(&testing::prompts()).unwrap(), ASK_USER_TOOL_NAME);
-        let mut state = AgentChannelState::default();
-        let turn = TurnUnderWay::begun(AgentId::default(), &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         let params = serde_json::json!({ "questions": [{ "header": "Name", "question": "Who?" }, { "header": "Ok", "question": "Go on?", "choices": [{ "label": "yes" }, { "label": "no" }] }], "ask": ["@alice"] });
         let questions = tool.questions(&params).unwrap().expect("it asks");
         let answers = GivenAnswers {

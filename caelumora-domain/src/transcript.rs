@@ -91,10 +91,10 @@ pub enum GivenSource {
     /// Knowledge: a skill loaded, a file read (issue 323).
     Knowledge(KnowledgeSource),
     /// The part of the prompt component `0`, by its id, given where its text
-    /// changed (issue 537, `AgentChannelState::give_parts`).
+    /// changed (issue 537, `AgentChannel::give_parts`).
     Part(String),
     /// A brief delegated to the agent in its thread (issues 557, 619,
-    /// `AgentChannelState::given_brief`): framed as one, telling it what goes
+    /// `AgentChannel::given_brief`): framed as one, telling it what goes
     /// back of its work; kept as it stands by a compaction while it is under
     /// way (`brief_under_way`, issue 622).
     Brief,
@@ -185,7 +185,7 @@ where
 /// given the path is given it whole, each with that message as it stands: without one taken back,
 /// or of a turn given up as `Lowered` (`TranscriptEntry::lowered_turn`), of which a model is given
 /// only which tools it called (issues 141, 258). What a model has before it of the transcript.
-pub(crate) fn as_seen_whole<'a, P>(path: P) -> Vec<(&'a Node<TranscriptEntry>, Message)>
+pub fn as_seen_whole<'a, P>(path: P) -> Vec<(&'a Node<TranscriptEntry>, Message)>
 where
     P: IntoIterator<Item = &'a Node<TranscriptEntry>>,
     P::IntoIter: Clone,
@@ -222,7 +222,7 @@ where
 /// The knowledge the entry `node` holds, its message standing as `message`: what it gives, if it
 /// is given (`TranscriptEntry::knowledge`), and what its tools read or wrote
 /// (`ToolCallResult::knowledge`, issue 538).
-pub(crate) fn knowledge_of<'a>(
+pub fn knowledge_of<'a>(
     node: &'a Node<TranscriptEntry>,
     message: &'a Message,
 ) -> impl Iterator<Item = &'a KnowledgeSource> {
@@ -232,7 +232,7 @@ pub(crate) fn knowledge_of<'a>(
 
 /// What is given on `path` as a model given the path is given it (issues 389, 537): each entry
 /// `TranscriptEntry::Given` of what it sees whole (`as_seen_whole`). What stands given, for a turn
-/// to give only what does not (`AgentChannelState::given`, `AgentChannelState::give_parts`).
+/// to give only what does not (`AgentChannel::given`, `AgentChannel::give_parts`).
 pub(crate) fn given_as_they_stand<'a, P>(path: P) -> Vec<(&'a Node<TranscriptEntry>, Message)>
 where
     P: IntoIterator<Item = &'a Node<TranscriptEntry>>,
@@ -246,9 +246,9 @@ where
 
 /// The parts of prompt components on `path` that stand given (`given_as_they_stand`), each entry
 /// (`TranscriptEntry::part_of`) with its message as it stands (issue 537): what stands of the
-/// components' parts, for a turn to give where they changed (`AgentChannelState::give_parts`) and
+/// components' parts, for a turn to give where they changed (`AgentChannel::give_parts`) and
 /// a compaction to carry over (`carried_over`).
-pub(crate) fn parts_as_given<'a, P>(path: P) -> Vec<(&'a Node<TranscriptEntry>, Message)>
+pub fn parts_as_given<'a, P>(path: P) -> Vec<(&'a Node<TranscriptEntry>, Message)>
 where
     P: IntoIterator<Item = &'a Node<TranscriptEntry>>,
     P::IntoIter: Clone,

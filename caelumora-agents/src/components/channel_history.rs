@@ -195,11 +195,11 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::library::AgentsLibrary;
     use crate::testing;
     use caelumora_domain::actor::testing::context_in;
     use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::config::AppConfig;
@@ -297,8 +297,8 @@ mod tests {
         ) {}
         let tool =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), READ_HISTORY_TOOL_NAME);
-        let mut state = AgentChannelState::default();
-        let turn = testing::turn(&session, helper, world.alice, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
 
         let params = serde_json::json!({ "channel": main.name() });
         let read = tool.execute(&Invocation::by_model(&params), &turn.view()).await.unwrap();
@@ -334,8 +334,8 @@ mod tests {
         let main = &session.channels()[0];
         let tool =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), READ_HISTORY_TOOL_NAME);
-        let mut state = AgentChannelState::default();
-        let turn = testing::turn(&session, helper, world.alice, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
 
         let params = serde_json::json!({ "channel": main.name() });
         let read = tool.execute(&Invocation::by_model(&params), &turn.view()).await.unwrap();

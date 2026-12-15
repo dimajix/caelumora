@@ -103,12 +103,13 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::library::AgentsLibrary;
     use crate::testing::{self, agent_runtime};
     use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::channel::{Channel, Participant};
@@ -202,8 +203,8 @@ mod tests {
         };
         let session_loop =
             kernel.create_session(&as_owner, session.clone(), vec![channel.clone()]).await.unwrap();
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::line(channel.id),
             Work::new(
                 EventContext::new(session.id, channel.id, ActorId::None, String::new()),
@@ -213,20 +214,20 @@ mod tests {
             ),
         );
         let provider = ChannelLanguageComponent::new(PromptPosition::Start, testing::prompts());
-        let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
+        let prompt = told(&provider, agent.id, &session_loop, &mut agent_channel).await;
         assert!(prompt.text.contains("\"de\""), "{}", prompt.text);
         assert_eq!(prompt.classification, Some(Classification::PUBLIC));
 
         let running = session_loop.channel(channel.id).expect("the channel runs");
         running.controller().set_language(&system, Some("fr")).await.unwrap();
-        let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
+        let prompt = told(&provider, agent.id, &session_loop, &mut agent_channel).await;
         assert!(prompt.text.contains("\"fr\""), "the language as it is now: {}", prompt.text);
 
         session_loop.controller().set_language(&system, Some("it")).await.unwrap();
-        let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
+        let prompt = told(&provider, agent.id, &session_loop, &mut agent_channel).await;
         assert!(prompt.text.contains("\"fr\""), "its own before the session's: {}", prompt.text);
         running.controller().set_language(&system, None).await.unwrap();
-        let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
+        let prompt = told(&provider, agent.id, &session_loop, &mut agent_channel).await;
         assert!(
             prompt.text.contains("\"it\""),
             "without one of its own, the session's as it is now (issue 425): {}",
@@ -234,15 +235,15 @@ mod tests {
         );
     }
 
-    /// What `provider` tells agent `agent` in the turn begun in `state`.
+    /// What `provider` tells agent `agent` in the turn begun in `agent_channel`.
     async fn told(
         provider: &ChannelLanguageComponent,
         agent: AgentId,
         session_loop: &Arc<SessionLoop>,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
     ) -> Prompt {
         let turn = TurnUnderWay::of(
-            state,
+            agent_channel,
             ThreadId::line(session_loop.channels()[0].id()),
             agent_runtime(participant_runtime_in(
                 &session_loop.channels()[0],

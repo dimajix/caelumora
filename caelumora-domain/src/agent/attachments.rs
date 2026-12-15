@@ -56,7 +56,7 @@ impl AttachmentIndex {
     /// Numbers the attachments of `message`, the transcript's copy, and what its tool results gave
     /// and showed their model (`Message::carried`): each the number it was given before - one a
     /// modification keeps, one shown again -, else the next, with `message` as what carries it.
-    pub(crate) fn number(&mut self, message: &mut Message) {
+    pub fn number(&mut self, message: &mut Message) {
         let carrier = message.id;
         for attachment in message.carried_mut() {
             attachment.number = Some(self.give(carrier, attachment.id));

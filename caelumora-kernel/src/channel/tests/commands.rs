@@ -846,7 +846,7 @@ async fn agent_usage_tells_the_context_and_the_calls_of_each_agent_and_their_tot
     let states = world.kernel.state_store();
     let mut state =
         states.get::<AgentChannelState>((helper, main.id())).await.unwrap().unwrap_or_default();
-    state.thread_mut(ThreadId::line(main.id())).used = Some(TokenUsage {
+    state.threads.entry(ThreadId::line(main.id())).or_default().used = Some(TokenUsage {
         calls: 3,
         prompt_tokens: 9000,
         completion_tokens: 600,
@@ -857,7 +857,7 @@ async fn agent_usage_tells_the_context_and_the_calls_of_each_agent_and_their_tot
     // One whose model does not say how large its context is.
     let mut state =
         states.get::<AgentChannelState>((runner, main.id())).await.unwrap().unwrap_or_default();
-    state.thread_mut(ThreadId::line(main.id())).used = Some(TokenUsage {
+    state.threads.entry(ThreadId::line(main.id())).or_default().used = Some(TokenUsage {
         calls: 1,
         prompt_tokens: 500,
         completion_tokens: 20,

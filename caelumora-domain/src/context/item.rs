@@ -252,7 +252,7 @@ pub enum Placement {
     /// what an external agent's actor tells the parts it gives apart by.
     Frame { at: PromptAt, role: MessageRole, component: Option<String> },
     /// Into the transcript as the part of `component`, where its text
-    /// changed (`AgentChannelState::give_parts`), given as what is given to
+    /// changed (`AgentChannel::give_parts`), given as what is given to
     /// read, in no role of its own (issue 539).
     Given { component: String },
 }

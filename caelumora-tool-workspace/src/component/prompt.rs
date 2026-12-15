@@ -120,9 +120,9 @@ impl PromptProvider for WorkspaceComponent {
 #[cfg(test)]
 mod tests {
     use crate::component::testing::component;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::prompt::PromptProvider;
     use caelumora_agents::testing::workspace_turn;
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use caelumora_security::SecurityContext;
     use serde_json::json;
@@ -132,9 +132,11 @@ mod tests {
     async fn the_agent_is_told_of_the_workspace_it_may_use_here_or_that_it_has_none() {
         let world = session_with_workspace().await;
         let provider = component(json!({}));
-        let mut state = AgentChannelState::default();
-        let prompt =
-            provider.get_prompt(&workspace_turn(&world, &mut state).situation()).await.unwrap();
+        let mut agent_channel = AgentChannel::default();
+        let prompt = provider
+            .get_prompt(&workspace_turn(&world, &mut agent_channel).situation())
+            .await
+            .unwrap();
         assert!(
             prompt.text.starts_with("[Your workspace]")
                 && prompt.text.contains("\"docs\"")
@@ -150,9 +152,11 @@ mod tests {
             .set_uses_workspace(&SecurityContext::system(), false)
             .await
             .unwrap();
-        let mut state = AgentChannelState::default();
-        let prompt =
-            provider.get_prompt(&workspace_turn(&world, &mut state).situation()).await.unwrap();
+        let mut agent_channel = AgentChannel::default();
+        let prompt = provider
+            .get_prompt(&workspace_turn(&world, &mut agent_channel).situation())
+            .await
+            .unwrap();
         assert!(
             prompt.text.contains("There is no workspace you can use in this channel"),
             "{}",
@@ -165,9 +169,11 @@ mod tests {
     async fn the_agent_is_asked_to_read_the_instruction_files_at_the_root_and_only_those_there() {
         let world = session_with_workspace().await;
         let provider = component(json!({}));
-        let mut state = AgentChannelState::default();
-        let prompt =
-            provider.get_prompt(&workspace_turn(&world, &mut state).situation()).await.unwrap();
+        let mut agent_channel = AgentChannel::default();
+        let prompt = provider
+            .get_prompt(&workspace_turn(&world, &mut agent_channel).situation())
+            .await
+            .unwrap();
         assert!(
             !prompt.text.contains("At its top"),
             "none is there, none is named: {}",
@@ -182,9 +188,11 @@ mod tests {
 
         fs::write(world.dir().join("AGENTS.md"), "Run the tests.").unwrap();
         fs::create_dir(world.dir().join("CLAUDE.md")).unwrap();
-        let mut state = AgentChannelState::default();
-        let prompt =
-            provider.get_prompt(&workspace_turn(&world, &mut state).situation()).await.unwrap();
+        let mut agent_channel = AgentChannel::default();
+        let prompt = provider
+            .get_prompt(&workspace_turn(&world, &mut agent_channel).situation())
+            .await
+            .unwrap();
         assert!(
             prompt.text.contains("At its top lies `AGENTS.md`,")
                 && prompt.text.contains("Read it with `read_file`"),
@@ -195,9 +203,11 @@ mod tests {
 
         fs::remove_dir(world.dir().join("CLAUDE.md")).unwrap();
         fs::write(world.dir().join("CLAUDE.md"), "See AGENTS.md").unwrap();
-        let mut state = AgentChannelState::default();
-        let prompt =
-            provider.get_prompt(&workspace_turn(&world, &mut state).situation()).await.unwrap();
+        let mut agent_channel = AgentChannel::default();
+        let prompt = provider
+            .get_prompt(&workspace_turn(&world, &mut agent_channel).situation())
+            .await
+            .unwrap();
         assert!(
             prompt.text.contains("At its top lie `AGENTS.md` and `CLAUDE.md`,")
                 && prompt.text.contains("Read them"),
@@ -212,9 +222,11 @@ mod tests {
         fs::write(world.dir().join("AGENTS.md"), "").unwrap();
         fs::write(world.dir().join("GUIDE.md"), "").unwrap();
         let provider = component(json!({ "instruction_files": ["GUIDE.md"] }));
-        let mut state = AgentChannelState::default();
-        let prompt =
-            provider.get_prompt(&workspace_turn(&world, &mut state).situation()).await.unwrap();
+        let mut agent_channel = AgentChannel::default();
+        let prompt = provider
+            .get_prompt(&workspace_turn(&world, &mut agent_channel).situation())
+            .await
+            .unwrap();
         assert!(
             prompt.text.contains("At its top lies `GUIDE.md`,")
                 && !prompt.text.contains("AGENTS.md"),
@@ -223,9 +235,9 @@ mod tests {
         );
 
         let none = component(json!({ "instruction_files": [] }));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let prompt =
-            none.get_prompt(&workspace_turn(&world, &mut state).situation()).await.unwrap();
+            none.get_prompt(&workspace_turn(&world, &mut agent_channel).situation()).await.unwrap();
         assert!(
             !prompt.text.contains("At its top") && !prompt.text.contains("of its own"),
             "{}",
@@ -238,9 +250,9 @@ mod tests {
         let world = session_with_workspace().await;
         fs::write(world.dir().join("AGENTS.md"), "").unwrap();
         fs::remove_dir_all(world.dir()).unwrap();
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let prompt = component(json!({}))
-            .get_prompt(&workspace_turn(&world, &mut state).situation())
+            .get_prompt(&workspace_turn(&world, &mut agent_channel).situation())
             .await
             .unwrap();
         assert!(

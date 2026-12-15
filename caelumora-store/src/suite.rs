@@ -29,7 +29,7 @@ use caelumora_domain::component::{
     ComponentBundle, ComponentBundleId, ComponentConfig, ComponentDescriptor,
 };
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::context::PromptAt;
+use caelumora_domain::context::{PromptAt, PromptRef};
 use caelumora_domain::course::testing::in_tools;
 use caelumora_domain::course::Course;
 use caelumora_domain::define_id;
@@ -1251,7 +1251,7 @@ async fn state_store_behaves(store: &dyn StateStore) {
     assert!(missing.expect("no error").is_none(), "a channel's state never stored is none");
 
     let mut in_turn = AgentChannelState::default();
-    in_turn.thread_mut(ThreadId::default()).turn = Some(TurnState::default());
+    in_turn.threads.entry(ThreadId::default()).or_default().turn = Some(TurnState::default());
     store.put((agent, channel), &mut in_turn).await.expect("put agent channel state");
     store.put((other_agent, channel), &mut in_turn).await.expect("put agent channel state");
     store.put((agent, other_channel), &mut in_turn).await.expect("put agent channel state");
@@ -1468,7 +1468,7 @@ async fn work_under_way_is_indexed(store: &dyn StateStore) {
 
     let in_turn = |course: Course| {
         let mut state = AgentChannelState::default();
-        state.thread_mut(ThreadId::default()).turn =
+        state.threads.entry(ThreadId::default()).or_default().turn =
             Some(TurnState { course, ..TurnState::default() });
         state
     };
@@ -2175,7 +2175,8 @@ async fn transcript_store_behaves(states: &dyn StateStore, transcripts: &dyn Tra
         state.record.transcript.push(ThreadId::default(), make_message(id(n)));
     }
     let changed = Message { content: Some("changed".to_string()), ..make_message(id(1)) };
-    assert!(state.record_change(TranscriptEntry::Modified { message: changed }));
+    let modified = TranscriptEntry::Modified { message: changed };
+    state.record.transcript.record_change(ThreadId::default(), modified);
     let first = state.record.transcript.start_anew(ThreadId::default()).expect("a branch");
     state.record.transcript.push(ThreadId::default(), make_message(id(301)));
     let mut sent_again = state.clone();
@@ -2329,6 +2330,26 @@ async fn transcripts_go_with_their_states(
     );
 }
 
+/// A turn under way in `thread` of `state`, offered `sets` and given the prompt parts `prompts`,
+/// as an agent begins one: what names its prompt texts and its offer for a store to keep.
+fn begun(
+    state: &mut AgentChannelState,
+    thread: ThreadId,
+    sets: Vec<ToolSet>,
+    prompts: Vec<PromptRef>,
+) {
+    let mut work = Work::new(
+        EventContext::default(),
+        None,
+        Classification::CHANNEL_DEFAULT,
+        Default::default(),
+    );
+    work.context.frame.tools = state.record.keep_offer(sets);
+    work.context.frame.prompts = prompts;
+    state.threads.entry(thread).or_default().turn =
+        Some(TurnState { work, ..TurnState::default() });
+}
+
 /// The prompt texts and the tool sets an agent's model was given (issue
 /// 383), and the frames of its contexts (issue 426): written by the put of
 /// its state, apart from its document, each once by its digest - written
@@ -2346,44 +2367,16 @@ async fn given_store_behaves(states: &dyn StateStore, transcripts: &dyn Transcri
     states.put((agent, channel), &mut state).await.expect("put");
     assert!(state.record.prompts().changes().is_empty(), "the texts are marked stored");
 
-    state.begin_turn(
-        ThreadId::default(),
-        Work::new(
-            EventContext::default(),
-            None,
-            Classification::CHANNEL_DEFAULT,
-            Default::default(),
-        ),
-    );
-    state.offer_tools(ThreadId::default(), sets.clone());
     let system =
         state.record.keep_prompt(MessageRole::System, "system".to_string(), PromptAt::Start, None);
-    state
-        .thread_mut(ThreadId::default())
-        .turn
-        .as_mut()
-        .expect("a turn")
-        .work
-        .context
-        .frame
-        .prompts
-        .push(system.clone());
+    begun(&mut state, ThreadId::default(), sets.clone(), vec![system.clone()]);
     let context = state.turn(ThreadId::default()).expect("a turn").work.context.clone();
     let frame = state.record.keep_frame(&context.frame);
     // A turn in another thread, offered tools of its own (issue 602).
     let elsewhere = ThreadId::new();
     let other_sets = vec![ToolSet::new("search", "searches", Vec::new())];
     let other_offer = digest::tool_sets(&other_sets);
-    state.begin_turn(
-        elsewhere,
-        Work::new(
-            EventContext::default(),
-            None,
-            Classification::CHANNEL_DEFAULT,
-            Default::default(),
-        ),
-    );
-    state.offer_tools(elsewhere, other_sets.clone());
+    begun(&mut state, elsewhere, other_sets.clone(), Vec::new());
     states.put((agent, channel), &mut state).await.expect("put");
     assert!(state.record.offered_tools().changes().is_empty(), "the tool sets are marked stored");
     assert!(state.record.frames().changes().is_empty(), "the frames too");

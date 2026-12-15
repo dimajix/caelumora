@@ -126,8 +126,8 @@ mod tests {
     use super::super::MOVE_FILE;
     use super::*;
     use crate::component::testing::component;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::{tool_named, workspace_turn};
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_kernel::workspace::testing::session_with_workspace;
     use serde_json::json;
     use std::fs;
@@ -135,8 +135,8 @@ mod tests {
     #[tokio::test]
     async fn a_file_or_directory_is_renamed_or_moved_but_never_over_something() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let tool = component(json!({}));
         fs::create_dir_all(world.dir().join("docs")).unwrap();
         fs::write(world.dir().join("docs/plan.md"), "plan").unwrap();
@@ -211,6 +211,6 @@ mod tests {
             .expect("a directory with what it holds");
         assert_eq!(fs::read_to_string(world.dir().join("old/docs/notes.md")).unwrap(), "notes");
         drop(turn);
-        assert!(knowledge(&state).is_empty(), "a move reads nothing");
+        assert!(knowledge(&agent_channel).is_empty(), "a move reads nothing");
     }
 }

@@ -222,10 +222,10 @@ mod tests {
     use super::*;
     use crate::testing::{heard, two_calls, Scripted, SUMMARY};
     use async_trait::async_trait;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::{agent_runtime, workspace_turn};
     use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::actor::EventContext;
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
     use caelumora_domain::context::{
@@ -333,8 +333,9 @@ mod tests {
     }
 
     /// The texts of the branch of `thread` in the transcript, as they stand.
-    fn texts(state: &AgentChannelState, thread: ThreadId) -> Vec<String> {
-        state
+    fn texts(agent_channel: &AgentChannel, thread: ThreadId) -> Vec<String> {
+        agent_channel
+            .state()
             .record
             .transcript
             .messages(thread)
@@ -347,25 +348,25 @@ mod tests {
     /// in a turn, answered `A1` in a turn of its own, then heard `u2`.
     fn an_agent_given(
         world: &WithWorkspace,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         gifts: Vec<(Message, KnowledgeRef)>,
     ) {
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
-        let mut turn = workspace_turn(world, state);
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
+        let mut turn = workspace_turn(world, agent_channel);
         for (message, known) in gifts {
             turn.record_given(message, Some(known));
         }
         drop(turn);
-        let given = state
+        let given = agent_channel
             .thread_mut(ThreadId::line(world.session.channels()[0].id()))
             .turn
             .take()
             .unwrap()
             .work
             .turn_id;
-        state.finish_turn(ThreadId::line(world.session.channels()[0].id()), given);
-        drop(workspace_turn(world, state));
-        state.said(
+        agent_channel.finish_turn(ThreadId::line(world.session.channels()[0].id()), given);
+        drop(workspace_turn(world, agent_channel));
+        agent_channel.said(
             ThreadId::line(world.session.channels()[0].id()),
             Message {
                 sender_id: ActorId::Agent(world.agent),
@@ -373,22 +374,22 @@ mod tests {
                 ..heard(A1)
             },
         );
-        let answered = state
+        let answered = agent_channel
             .thread_mut(ThreadId::line(world.session.channels()[0].id()))
             .turn
             .take()
             .unwrap()
             .work
             .turn_id;
-        state.finish_turn(ThreadId::line(world.session.channels()[0].id()), answered);
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u2")]);
+        agent_channel.finish_turn(ThreadId::line(world.session.channels()[0].id()), answered);
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u2")]);
     }
 
     /// The world's agent heard `u1`, was given `release-notes` by alice - as a participant gives a
     /// skill with `/skill` -, answered `A1` in a turn of its own, then heard `u2`.
     async fn an_agent_with_a_skill_given(
         world: &WithWorkspace,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
     ) -> WorkspaceId {
         let skill = WorkspaceId::new();
         let gift = Message {
@@ -399,7 +400,7 @@ mod tests {
             classification: Classification::general(Confidentiality::Internal),
             ..make_message(MessageId::new())
         };
-        an_agent_given(world, state, vec![(gift, knowledge(world, skill))]);
+        an_agent_given(world, agent_channel, vec![(gift, knowledge(world, skill))]);
         skill
     }
 
@@ -465,7 +466,7 @@ mod tests {
     #[tokio::test]
     async fn files_are_given_again_by_their_place_as_whoever_gave_them() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let alice = ActorId::User(UserId::new());
         let agent = ActorId::Agent(world.agent);
         let gifts = ["a.txt", "b.txt", "gone.txt"]
@@ -473,10 +474,10 @@ mod tests {
             .zip([(alice, "alice"), (agent, "helper"), (agent, "helper")])
             .map(|(place, (by, name))| file(&world, place, &format!("[File: {place}]"), by, name))
             .collect();
-        an_agent_given(&world, &mut state, gifts);
+        an_agent_given(&world, &mut agent_channel, gifts);
         let compactor = compactor(&Arc::new(Scripted::default()), vec![Arc::new(Files)]);
 
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let compaction = compacted(&compactor, &mut turn).await.expect("compacted").expect("some");
         drop(turn);
 
@@ -485,12 +486,14 @@ mod tests {
             (vec!["workspace a.txt".to_string(), "workspace b.txt".to_string()], 1),
             "each by its place; the one gone lost"
         );
-        let given: Vec<_> =
-            state.record.transcript.messages(ThreadId::line(world.session.channels()[0].id()))
-                [1..3]
-                .iter()
-                .map(|m| m.sender_id)
-                .collect();
+        let given: Vec<_> = agent_channel
+            .state()
+            .record
+            .transcript
+            .messages(ThreadId::line(world.session.channels()[0].id()))[1..3]
+            .iter()
+            .map(|m| m.sender_id)
+            .collect();
         assert_eq!(given, [alice, agent], "as whoever first gave it");
     }
 
@@ -501,7 +504,7 @@ mod tests {
     #[tokio::test]
     async fn what_is_given_again_fits_into_its_share_of_the_context() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let agent = ActorId::Agent(world.agent);
         let read = |place: &str, text: &str| file(&world, place, text, agent, "helper");
         let gifts = vec![
@@ -512,8 +515,8 @@ mod tests {
             read("d.txt", "[File: d.txt]"),
             read("a.txt", "[File: a.txt]\nagain"),
         ];
-        an_agent_given(&world, &mut state, gifts);
-        state.thread_mut(ThreadId::line(world.session.channels()[0].id())).used =
+        an_agent_given(&world, &mut agent_channel, gifts);
+        agent_channel.thread_mut(ThreadId::line(world.session.channels()[0].id())).used =
             Some(TokenUsage {
                 calls: 1,
                 prompt_tokens: 0,
@@ -526,7 +529,7 @@ mod tests {
         let files: Vec<Arc<dyn KnowledgeRestorer>> = vec![Arc::new(Files)];
         let compactor = Compactor::new(Arc::<Scripted>::clone(&strategy), files, 0.1, 0.15);
 
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let compaction = compacted(&compactor, &mut turn).await.expect("compacted").expect("some");
         drop(turn);
 
@@ -545,17 +548,14 @@ mod tests {
     #[tokio::test]
     async fn the_older_messages_are_replaced_and_what_was_given_given_again() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let skill = an_agent_with_a_skill_given(&world, &mut state).await;
-        let before = state
-            .record
-            .transcript
-            .digest(ThreadId::line(world.session.channels()[0].id()))
-            .unwrap();
+        let mut agent_channel = AgentChannel::default();
+        let skill = an_agent_with_a_skill_given(&world, &mut agent_channel).await;
+        let line = ThreadId::line(world.session.channels()[0].id());
+        let before = agent_channel.state().record.transcript.digest(line).unwrap();
         let strategy = Arc::new(Scripted::default());
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(skill)))]);
 
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
@@ -580,26 +580,20 @@ mod tests {
         );
         assert_eq!(given, ["workspace release-notes"], "told what is given again");
 
-        assert_eq!(
-            texts(&state, ThreadId::line(world.session.channels()[0].id())),
-            [SUMMARY, GIVEN, "u2"]
-        );
+        assert_eq!(texts(&agent_channel, line), [SUMMARY, GIVEN, "u2"]);
+        let transcript = &agent_channel.state().record.transcript;
         assert!(
-            state
-                .record
-                .transcript
-                .entries(ThreadId::line(world.session.channels()[0].id()))
+            transcript
+                .entries(line)
                 .nth(1)
                 .and_then(|n| n.entry.knowledge())
                 .and_then(|source| source.about::<Workspace>())
                 .is_some_and(|(s, _)| s == skill),
             "the skill as given"
         );
-        assert!(state.record.transcript.prefix(&before).is_some(), "what it saw before stays");
-        let replacement =
-            state.record.transcript.messages(ThreadId::line(world.session.channels()[0].id()));
-        let under_way =
-            state.turn(ThreadId::line(world.session.channels()[0].id())).map(|t| t.work.turn_id);
+        assert!(transcript.prefix(&before).is_some(), "what it saw before stays");
+        let replacement = transcript.messages(line);
+        let under_way = agent_channel.state().turn(line).map(|t| t.work.turn_id);
         assert_eq!(
             replacement[0].turn_id, None,
             "a summary of what precedes the turn alone is no turn's (issue 284)"
@@ -619,23 +613,15 @@ mod tests {
                 && replacement[1].sender_name == "alice",
             "as alice's, who gave it (issue 539)"
         );
-        let knowledge = &state
-            .turn(ThreadId::line(world.session.channels()[0].id()))
-            .unwrap()
-            .work
-            .context
-            .frame
-            .knowledge;
+        let knowledge = &agent_channel.state().turn(line).unwrap().work.context.frame.knowledge;
         assert!(
             knowledge
                 .iter()
                 .any(|k| k.source.about::<Workspace>().is_some_and(|(s, _)| s == skill)),
             "the turn has read it"
         );
-        let usage = state
-            .thread(ThreadId::line(world.session.channels()[0].id()))
-            .and_then(|part| part.used)
-            .expect("the replacement's calls");
+        let usage = agent_channel.state().thread(line).and_then(|part| part.used);
+        let usage = usage.expect("the replacement's calls");
         assert_eq!(
             (usage.calls, usage.prompt_tokens, usage.completion_tokens),
             (2, 40 + 20, 8 + 2),
@@ -649,14 +635,14 @@ mod tests {
     #[tokio::test]
     async fn a_part_given_before_the_cut_is_carried_over_and_not_summarised() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let heard = |text: &str| Message {
             content: Some(text.to_string()),
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
-        let mut turn = workspace_turn(&world, &mut state);
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         turn.record_context(
             vec![PromptPart {
                 text: RULES.to_string(),
@@ -666,7 +652,7 @@ mod tests {
             Vec::new(),
         );
         drop(turn);
-        state.said(
+        agent_channel.said(
             ThreadId::line(world.session.channels()[0].id()),
             Message {
                 sender_id: ActorId::Agent(world.agent),
@@ -674,19 +660,19 @@ mod tests {
                 ..heard("a1")
             },
         );
-        let answered = state
+        let answered = agent_channel
             .thread_mut(ThreadId::line(world.session.channels()[0].id()))
             .turn
             .take()
             .unwrap()
             .work
             .turn_id;
-        state.finish_turn(ThreadId::line(world.session.channels()[0].id()), answered);
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u2")]);
+        agent_channel.finish_turn(ThreadId::line(world.session.channels()[0].id()), answered);
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u2")]);
         let strategy = Arc::new(Scripted::default());
         let compactor = compactor(&strategy, Vec::new());
 
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
@@ -699,7 +685,7 @@ mod tests {
         let asked: Vec<_> = part.iter().filter_map(|m| m.content.clone()).collect();
         assert_eq!(asked, ["u1", "a1"], "the strategy is not asked about the part");
         assert_eq!(
-            texts(&state, ThreadId::line(world.session.channels()[0].id())),
+            texts(&agent_channel, ThreadId::line(world.session.channels()[0].id())),
             [SUMMARY, RULES, "u2"],
             "the part after the summary, as it stood"
         );
@@ -710,13 +696,13 @@ mod tests {
     #[tokio::test]
     async fn what_can_no_longer_be_given_is_counted_as_lost() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        an_agent_with_a_skill_given(&world, &mut state).await;
+        let mut agent_channel = AgentChannel::default();
+        an_agent_with_a_skill_given(&world, &mut agent_channel).await;
         // Deleted meanwhile: its restorer gives it no more.
         let strategy = Arc::new(Scripted::default());
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(None))]);
 
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
@@ -734,7 +720,7 @@ mod tests {
         let (_, given) = strategy.asked.lock().unwrap().pop().expect("its strategy was asked");
         assert!(given.is_empty(), "nothing is given again");
         assert_eq!(
-            texts(&state, ThreadId::line(world.session.channels()[0].id())),
+            texts(&agent_channel, ThreadId::line(world.session.channels()[0].id())),
             [SUMMARY, "u2"]
         );
     }
@@ -744,13 +730,13 @@ mod tests {
     #[tokio::test]
     async fn what_a_restorer_gives_that_was_not_wanted_is_left_out() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        an_agent_with_a_skill_given(&world, &mut state).await;
+        let mut agent_channel = AgentChannel::default();
+        an_agent_with_a_skill_given(&world, &mut agent_channel).await;
         let strategy = Arc::new(Scripted::default());
         let other = WorkspaceId::new();
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(other)))]);
 
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
@@ -760,7 +746,7 @@ mod tests {
             "the one wanted lost, the other not given"
         );
         assert_eq!(
-            texts(&state, ThreadId::line(world.session.channels()[0].id())),
+            texts(&agent_channel, ThreadId::line(world.session.channels()[0].id())),
             [SUMMARY, "u2"]
         );
     }
@@ -770,12 +756,12 @@ mod tests {
     #[tokio::test]
     async fn what_is_no_longer_needed_is_not_given_again() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let skill = an_agent_with_a_skill_given(&world, &mut state).await;
+        let mut agent_channel = AgentChannel::default();
+        let skill = an_agent_with_a_skill_given(&world, &mut agent_channel).await;
         let strategy = Arc::new(Scripted::needing_nothing());
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(skill)))]);
 
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let compaction = compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
 
@@ -793,7 +779,7 @@ mod tests {
         let (_, given) = strategy.asked.lock().unwrap().pop().expect("its strategy was asked");
         assert_eq!(given, ["workspace release-notes"], "asked about what can be given again");
         assert_eq!(
-            texts(&state, ThreadId::line(world.session.channels()[0].id())),
+            texts(&agent_channel, ThreadId::line(world.session.channels()[0].id())),
             [SUMMARY, "u2"],
             "the summary alone"
         );
@@ -802,19 +788,22 @@ mod tests {
     #[tokio::test]
     async fn what_cannot_be_shortened_is_left_as_it_is() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let u1 = Message {
             content: Some("u1".to_string()),
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
-        let before =
-            state.record.transcript.digest(ThreadId::line(world.session.channels()[0].id()));
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        let before = agent_channel
+            .state()
+            .record
+            .transcript
+            .digest(ThreadId::line(world.session.channels()[0].id()));
         let strategy = Arc::new(Scripted::default());
         let compactor = Compactor::new(Arc::<Scripted>::clone(&strategy), Vec::new(), 0.25, 0.25);
 
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let compaction =
             compacted(&compactor, &mut turn).await.expect("nothing to do is no failure");
         drop(turn);
@@ -822,7 +811,11 @@ mod tests {
         assert_eq!(compaction, None);
         assert_eq!(strategy.times_asked(), 0, "its strategy was not asked");
         assert_eq!(
-            state.record.transcript.digest(ThreadId::line(world.session.channels()[0].id())),
+            agent_channel
+                .state()
+                .record
+                .transcript
+                .digest(ThreadId::line(world.session.channels()[0].id())),
             before
         );
     }
@@ -830,20 +823,27 @@ mod tests {
     #[tokio::test]
     async fn a_strategy_that_fails_leaves_the_context_as_it_is() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let skill = an_agent_with_a_skill_given(&world, &mut state).await;
-        let before =
-            state.record.transcript.digest(ThreadId::line(world.session.channels()[0].id()));
+        let mut agent_channel = AgentChannel::default();
+        let skill = an_agent_with_a_skill_given(&world, &mut agent_channel).await;
+        let before = agent_channel
+            .state()
+            .record
+            .transcript
+            .digest(ThreadId::line(world.session.channels()[0].id()));
         let strategy = Arc::new(Scripted::failing(|| CompactionError::NoSummary));
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(Some(skill)))]);
 
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let failed = compacted(&compactor, &mut turn).await;
         drop(turn);
 
         assert!(matches!(failed, Err(CompactionError::NoSummary)), "{failed:?}");
         assert_eq!(
-            state.record.transcript.digest(ThreadId::line(world.session.channels()[0].id())),
+            agent_channel
+                .state()
+                .record
+                .transcript
+                .digest(ThreadId::line(world.session.channels()[0].id())),
             before,
             "nothing was changed"
         );
@@ -852,15 +852,15 @@ mod tests {
     #[tokio::test]
     async fn a_replacement_of_a_part_of_the_turn_under_way_is_the_turns() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let u1 = Message {
             content: Some("u1".to_string()),
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
         let compactor = compactor(&Arc::new(Scripted::default()), Vec::new());
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         two_calls(&mut turn, world.agent);
         let under_way = turn.turn_id();
         let label = turn.situation().label();
@@ -872,8 +872,11 @@ mod tests {
             Some((3, 2)),
             "the turn's input and first call replaced, its newest call kept with its result"
         );
-        let replacement =
-            &state.record.transcript.messages(ThreadId::line(world.session.channels()[0].id()))[0];
+        let replacement = &agent_channel
+            .state()
+            .record
+            .transcript
+            .messages(ThreadId::line(world.session.channels()[0].id()))[0];
         assert_eq!(
             replacement.turn_id,
             Some(under_way),
@@ -887,7 +890,7 @@ mod tests {
     #[tokio::test]
     async fn the_times_of_messages_are_given_in_the_time_zone_of_the_turn() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let u1 = Message {
             sender_id: ActorId::User(UserId::new()),
             sender_name: "alice".to_string(),
@@ -896,7 +899,7 @@ mod tests {
             ..make_message(MessageId::new())
         };
         let written = u1.timestamp;
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
         let marking = ModelProfile {
             sender_format: SenderFormat::Prefix,
             message_times: true,
@@ -904,7 +907,7 @@ mod tests {
         };
         let berlin = TimeZone::new("Europe/Berlin").unwrap();
         let channel = &world.session.channels()[0];
-        state.begin_turn(
+        agent_channel.begin_turn(
             ThreadId::line(channel.id()),
             Work::new(
                 EventContext::new(world.session.id(), channel.id(), ActorId::None, String::new()),
@@ -918,7 +921,8 @@ mod tests {
         let compactor = compactor(&strategy, Vec::new());
         let runtime = agent_runtime(participant_runtime_in(channel, ActorId::Agent(world.agent)));
         let line = ThreadId::line(channel.id());
-        let mut turn = TurnUnderWay::of(&mut state, line, runtime).expect("a turn was begun");
+        let mut turn =
+            TurnUnderWay::of(&mut agent_channel, line, runtime).expect("a turn was begun");
         two_calls(&mut turn, world.agent);
         compacted(&compactor, &mut turn).await.expect("compacted");
         drop(turn);
@@ -937,17 +941,17 @@ mod tests {
     #[tokio::test]
     async fn a_skill_loaded_in_the_part_replaced_is_given_again_though_its_turn_goes_on() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let u1 = Message {
             content: Some("u1".to_string()),
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
         let skill = WorkspaceId::new();
         let compactor =
             compactor(&Arc::new(Scripted::default()), vec![Arc::new(Restorer(Some(skill)))]);
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let said = |content: &str, role| Message {
             sender_id: ActorId::Agent(world.agent),
             role,
@@ -979,12 +983,16 @@ mod tests {
             "its text was replaced: given again"
         );
         assert_eq!(
-            texts(&state, ThreadId::line(world.session.channels()[0].id()))[1],
+            texts(&agent_channel, ThreadId::line(world.session.channels()[0].id()))[1],
             GIVEN,
             "after the replacement"
         );
         assert_eq!(
-            state.record.transcript.messages(ThreadId::line(world.session.channels()[0].id()))[1]
+            agent_channel
+                .state()
+                .record
+                .transcript
+                .messages(ThreadId::line(world.session.channels()[0].id()))[1]
                 .sender_id,
             ActorId::Agent(world.agent),
             "as the agent's, which loaded it"
@@ -996,16 +1004,16 @@ mod tests {
     #[tokio::test]
     async fn what_was_given_without_being_knowledge_is_replaced() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let u1 = Message {
             content: Some("u1".to_string()),
             classification: Classification::PUBLIC,
             ..make_message(MessageId::new())
         };
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![u1]);
         let strategy = Arc::new(Scripted::default());
         let compactor = compactor(&strategy, vec![Arc::new(Restorer(None))]);
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         turn.record_given(
             Message {
                 content: Some("read this".repeat(40)),

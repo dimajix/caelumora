@@ -41,14 +41,14 @@ pub struct ToolStep {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AfterStep {
     /// A message it was given to read, with the knowledge it is, if it is
-    /// knowledge (`AgentChannelState::given`, issue 389).
+    /// knowledge (`AgentChannel::given`, issue 389).
     Given { message: Message, knowledge: Option<KnowledgeRef> },
-    /// A brief it was given (`AgentChannelState::given_brief`, issue 619) - none is known to come
+    /// A brief it was given (`AgentChannel::given_brief`, issue 619) - none is known to come
     /// during a step, which the delegation's order of briefs rules out.
     Brief { message: Message },
-    /// Who joined or left, as the transcript notes it (`AgentChannelState::note_announced`, issues
+    /// Who joined or left, as the transcript notes it (`AgentChannel::note_announced`, issues
     /// 408, 482), or a change of a message of the whole channel
-    /// (`AgentChannelState::record_change`, issue 602).
+    /// (`AgentChannel::record_change`, issue 602).
     Noted { entry: TranscriptEntry },
 }
 
@@ -138,6 +138,18 @@ impl ToolStep {
     /// Its calls, in the order the model made them.
     pub fn calls(&self) -> &[ToolCallState] {
         &self.calls
+    }
+
+    /// What came to its turn while its calls ran, put aside to be written after its tool message
+    /// (issue 389), in the order it came.
+    pub fn after_step(&self) -> &[AfterStep] {
+        &self.after_step
+    }
+
+    /// Puts `came` aside, which came to its turn while its calls ran, to be written after its tool
+    /// message (issue 389): nothing may stand between calls and their results.
+    pub fn put_aside(&mut self, came: AfterStep) {
+        self.after_step.push(came);
     }
 
     /// The step taken apart as it is collected (issue 688): its calls, for the course to read, and

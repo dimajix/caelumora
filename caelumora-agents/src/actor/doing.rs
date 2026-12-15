@@ -3,10 +3,10 @@
 //! between its steps (`Doing`); where the agent stands is derived from it and its
 //! state, never kept.
 
+use crate::agent_channel::AgentChannel;
 use crate::telling::Telling;
 use crate::turn::TurnChanges;
 use caelumora_domain::actor::{ActorState, Envelope};
-use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::tool::ToolCallResult;
 use caelumora_domain::turn::TurnState;
@@ -92,10 +92,10 @@ impl Doing {
         Doing::Turn(TurnWorkedOn { thread, at: TurnAt::Preparing(preparing) })
     }
 
-    /// What an agent whose state in its channel is `state` works on as it resumes: the turn it
-    /// goes on with (`AgentChannelState::resumes_in`), between its steps, else nothing.
-    pub(super) fn resuming(state: &AgentChannelState) -> Self {
-        state.resumes_in().map_or(Doing::Nothing, Doing::between)
+    /// What an agent whose state in its channel is `agent_channel` works on as it resumes: the turn
+    /// it goes on with (`AgentChannel::resumes_in`), between its steps, else nothing.
+    pub(super) fn resuming(agent_channel: &AgentChannel) -> Self {
+        agent_channel.resumes_in().map_or(Doing::Nothing, Doing::between)
     }
 
     /// How far the step of the turn it works on is, if it works on one.
@@ -253,28 +253,29 @@ impl Doing {
         matches!(self.at(), Some(TurnAt::Calling { failed: Some(_), .. }))
     }
 
-    /// Where the agent stands as a whole, its state in its channel `state`: asleep, whatever it
-    /// works on - a person's call carried out asleep, or a turn that waited ended asleep (issue
-    /// 667) -, else busy while an activity of the turn it works on runs (issue 688), at the step of
-    /// that turn (`TurnState::standing`), waiting for a person while a turn of it waits (issue
-    /// 602), or idle.
-    pub(super) fn standing(&self, state: &AgentChannelState) -> ActorState {
+    /// Where the agent stands as a whole, its state in its channel `agent_channel`: asleep,
+    /// whatever it works on - a person's call carried out asleep, or a turn that waited ended
+    /// asleep (issue 667) -, else busy while an activity of the turn it works on runs (issue 688),
+    /// at the step of that turn (`TurnState::standing`), waiting for a person while a turn of it
+    /// waits (issue 602), or idle.
+    pub(super) fn standing(&self, agent_channel: &AgentChannel) -> ActorState {
         match self {
-            _ if state.asleep => ActorState::Sleeping,
+            _ if agent_channel.state().asleep => ActorState::Sleeping,
             Doing::Turn(TurnWorkedOn { at: TurnAt::CarryingOut, .. }) => ActorState::Busy,
-            Doing::Turn(turn) => {
-                state.turn(turn.thread).map_or(ActorState::Idle, TurnState::standing)
-            }
-            Doing::Nothing if !self.waiting(state).is_empty() => ActorState::WaitingForUser,
+            Doing::Turn(turn) => agent_channel
+                .state()
+                .turn(turn.thread)
+                .map_or(ActorState::Idle, TurnState::standing),
+            Doing::Nothing if !self.waiting(agent_channel).is_empty() => ActorState::WaitingForUser,
             Doing::Nothing => ActorState::Idle,
         }
     }
 
-    /// The threads of the turns that wait (issue 602), its state in its channel `state`: every
-    /// turn under way but the one it works on - one that waits for a person, and one that goes on
-    /// by itself and is not taken up yet.
-    pub(super) fn waiting(&self, state: &AgentChannelState) -> BTreeSet<ThreadId> {
-        let mut waiting = state.threads_with_a_turn();
+    /// The threads of the turns that wait (issue 602), its state in its channel `agent_channel`:
+    /// every turn under way but the one it works on - one that waits for a person, and one that
+    /// goes on by itself and is not taken up yet.
+    pub(super) fn waiting(&self, agent_channel: &AgentChannel) -> BTreeSet<ThreadId> {
+        let mut waiting = agent_channel.state().threads_with_a_turn();
         if let Some(thread) = self.thread() {
             waiting.remove(&thread);
         }
@@ -357,29 +358,45 @@ mod tests {
     #[test]
     fn where_it_stands_and_which_turns_wait_is_derived_from_what_it_works_on() {
         let (line, other) = (ThreadId::default(), ThreadId::new());
-        let mut state = AgentChannelState::default();
-        assert_eq!(Doing::Nothing.standing(&state), ActorState::Idle, "nothing under way");
+        let mut agent_channel = AgentChannel::default();
+        assert_eq!(Doing::Nothing.standing(&agent_channel), ActorState::Idle, "nothing under way");
         let on_line = Doing::between(line);
-        assert_eq!(on_line.standing(&state), ActorState::Idle, "no turn in its thread");
+        assert_eq!(on_line.standing(&agent_channel), ActorState::Idle, "no turn in its thread");
         let work = || Work::new(Default::default(), None, Default::default(), Default::default());
-        state.begin_turn(line, work());
-        state.begin_turn(other, work());
-        assert_eq!(on_line.standing(&state), ActorState::Planning, "the step of its turn");
+        agent_channel.begin_turn(line, work());
+        agent_channel.begin_turn(other, work());
+        assert_eq!(on_line.standing(&agent_channel), ActorState::Planning, "the step of its turn");
         let mut busy = Doing::between(line);
         busy.start_activity();
-        assert_eq!(busy.standing(&state), ActorState::Busy, "while an activity of it runs");
+        assert_eq!(busy.standing(&agent_channel), ActorState::Busy, "while an activity of it runs");
         assert!(busy.steps_in(line), "an activity is a step");
         assert!(busy.end_step().is_none(), "nothing held back");
-        assert_eq!(busy.standing(&state), ActorState::Planning, "once it ended, its step again");
+        assert_eq!(
+            busy.standing(&agent_channel),
+            ActorState::Planning,
+            "once it ended, its step again"
+        );
         busy.start_step();
         busy.start_activity();
-        assert_eq!(busy.standing(&state), ActorState::Planning, "only between its steps");
-        assert_eq!(on_line.waiting(&state), BTreeSet::from([other]), "all but the one worked on");
+        assert_eq!(busy.standing(&agent_channel), ActorState::Planning, "only between its steps");
+        assert_eq!(
+            on_line.waiting(&agent_channel),
+            BTreeSet::from([other]),
+            "all but the one worked on"
+        );
         let waiting = BTreeSet::from([line, other]);
-        assert_eq!(Doing::Nothing.waiting(&state), waiting, "every turn");
-        assert_eq!(Doing::Nothing.standing(&state), ActorState::WaitingForUser, "a turn waits");
-        state.asleep = true;
-        assert_eq!(on_line.standing(&state), ActorState::Sleeping, "asleep, whatever it works on");
+        assert_eq!(Doing::Nothing.waiting(&agent_channel), waiting, "every turn");
+        assert_eq!(
+            Doing::Nothing.standing(&agent_channel),
+            ActorState::WaitingForUser,
+            "a turn waits"
+        );
+        agent_channel.state_mut().asleep = true;
+        assert_eq!(
+            on_line.standing(&agent_channel),
+            ActorState::Sleeping,
+            "asleep, whatever it works on"
+        );
     }
 
     /// Issue 667: the turn an agent works on is prepared, then steps, and stands between its

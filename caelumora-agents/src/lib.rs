@@ -13,6 +13,7 @@
 
 pub mod activity;
 pub(crate) mod actor;
+pub mod agent_channel;
 #[cfg(test)]
 mod channel_tests;
 pub mod components;

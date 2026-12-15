@@ -601,14 +601,14 @@ fn participant_notice(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{AgentChannelRecord, AgentChannelState, AgentId, BranchReplacement};
+    use crate::agent::{AgentChannelRecord, AgentChannelState, AgentId};
     use crate::content::testing::make_content_ref;
     use crate::content::ContentRef;
     use crate::context::testing::text;
     use crate::context::{FrameRef, PromptRef, ReasoningHistory, SenderFormat, SystemMessages};
     use crate::digest;
     use crate::digest::prompt;
-    use crate::message::{CallMeasures, TokenUsage};
+    use crate::message::CallMeasures;
     use crate::operation::OperationDescription;
     use crate::prompt_catalogue::testing::kernel_catalogue;
     use crate::prompt_catalogue::{PromptVariant, KERNEL_PROMPTS};
@@ -1342,6 +1342,49 @@ mod tests {
         );
     }
 
+    /// A turn of `state` begun on its transcript as it stands.
+    fn begin(state: &mut AgentChannelState, profile: ModelProfile) {
+        let context = ContextRef {
+            transcript: state.record.transcript.digest(ThreadId::default()),
+            frame: FrameRef { profile, ..FrameRef::default() },
+        };
+        let work = Work { turn_id: TurnId::new(), context, ..Default::default() };
+        state.threads.entry(ThreadId::default()).or_default().turn =
+            Some(TurnState { work, ..TurnState::default() });
+    }
+
+    /// A prompt part `text` in `role` after the end of `state`'s turn so
+    /// far, its text kept.
+    fn place(state: &mut AgentChannelState, role: MessageRole, text: &str) {
+        state.record.prompts.keep(prompt(text), || text.to_string());
+        let turn = state.threads.entry(ThreadId::default()).or_default().turn.as_mut().unwrap();
+        turn.work.context.frame.prompts.push(PromptRef {
+            text: prompt(text),
+            role,
+            at: PromptAt::after(turn.work.context.transcript),
+            classification: None,
+        });
+    }
+
+    /// The turn under way of `state`, to change it.
+    fn turn_mut(state: &mut AgentChannelState) -> &mut TurnState {
+        let part = state.threads.get_mut(&ThreadId::default()).expect("a part");
+        part.turn.as_mut().expect("a turn")
+    }
+
+    /// `message`, said by the turn under way of `state`, on its branch, as its agent records it
+    /// (`AgentChannel::said`): the turn's, and the turn's context moved on past it. Returns what
+    /// it was produced from.
+    fn say(state: &mut AgentChannelState, mut message: Message) -> ContextRef {
+        let turn = turn_mut(state);
+        message.turn_id = Some(turn.work.turn_id);
+        let produced_from = turn.work.context.clone();
+        state.record.transcript.push(ThreadId::default(), message);
+        let head = state.record.transcript.digest(ThreadId::default());
+        turn_mut(state).work.context.transcript = head;
+        produced_from
+    }
+
     #[test]
     fn the_context_is_measured_by_the_calls_made_on_it_and_estimated_as_the_model_is_given_it() {
         let agent = ActorId::Agent(AgentId::new());
@@ -1372,63 +1415,16 @@ mod tests {
         );
         assert_eq!(measure(&state), (vec![0, 2], false), "nothing measured: \"hello\" estimated");
 
-        let first = call(100, "call");
-        state.said(ThreadId::default(), first.clone());
-        state.said(
-            ThreadId::default(),
+        say(&mut state, call(100, "call"));
+        say(
+            &mut state,
             Message { sender_id: agent, role: MessageRole::Tool, ..text(&"x".repeat(40)) },
         );
         assert_eq!(measure(&state), (vec![98, 100, 101, 111], true),
             "before the call as it measured, back from it and on from it estimated - the call as the model is given it, without its reasoning");
-        state
-            .thread_mut(ThreadId::default())
-            .turn
-            .as_mut()
-            .unwrap()
-            .work
-            .context
-            .frame
-            .profile
-            .reasoning_history = ReasoningHistory::CurrentTurn;
+        turn_mut(&mut state).work.context.frame.profile.reasoning_history =
+            ReasoningHistory::CurrentTurn;
         assert_eq!(measure(&state).0[2], 201, "with it where it is given back");
-
-        let kept_from = state
-            .record
-            .transcript
-            .entries(ThreadId::default())
-            .find(|n| n.entry.message().is_some_and(|m| m.id == first.id))
-            .map(|n| n.digest);
-        let summary = Message {
-            sender_id: agent,
-            measures: Some(CallMeasures {
-                prompt_tokens: Some(500),
-                completion_tokens: Some(8),
-                ..CallMeasures::default()
-            }),
-            ..text("summary")
-        };
-        state
-            .compact(
-                ThreadId::default(),
-                agent,
-                BranchReplacement {
-                    messages: vec![(summary, None)],
-                    further_calls: Vec::new(),
-                    keep_from: kept_from,
-                },
-                kernel_catalogue(),
-            )
-            .expect("compacted");
-        assert_eq!(measure(&state), (vec![0, 2, 103, 113, 113], false), "neither the summary's call nor the copy measure the new branch, and where the compaction's part ends gives nothing");
-
-        state.said(ThreadId::default(), call(60, "done"));
-        let (positions, measured) = measure(&state);
-        assert!(measured, "a call on the new branch measures it");
-        assert_eq!(
-            positions[4..],
-            [60, 161],
-            "before it as it measured, then it as the model is given it"
-        );
 
         let mut others = AgentChannelState::default();
         others.record.transcript.push(ThreadId::default(), text("hello"));
@@ -1437,36 +1433,12 @@ mod tests {
             ThreadId::default(),
             Message { sender_id: ActorId::Agent(AgentId::new()), ..call(70, "theirs") },
         );
-        others.thread_mut(ThreadId::default()).turn.as_mut().unwrap().work.context.transcript =
+        turn_mut(&mut others).work.context.transcript =
             others.record.transcript.digest(ThreadId::default());
         assert!(
             !measure(&others).1,
             "a call of another agent's model does not measure this one's context"
         );
-    }
-
-    /// A turn of `state` begun on its transcript as it stands.
-    fn begin(state: &mut AgentChannelState, profile: ModelProfile) {
-        let context = ContextRef {
-            transcript: state.record.transcript.digest(ThreadId::default()),
-            frame: FrameRef { profile, ..FrameRef::default() },
-        };
-        let work = Work { turn_id: TurnId::new(), context, ..Default::default() };
-        state.thread_mut(ThreadId::default()).turn =
-            Some(TurnState { work, ..TurnState::default() });
-    }
-
-    /// A prompt part `text` in `role` after the end of `state`'s turn so
-    /// far, its text kept.
-    fn place(state: &mut AgentChannelState, role: MessageRole, text: &str) {
-        state.record.prompts.keep(prompt(text), || text.to_string());
-        let turn = state.thread_mut(ThreadId::default()).turn.as_mut().unwrap();
-        turn.work.context.frame.prompts.push(PromptRef {
-            text: prompt(text),
-            role,
-            at: PromptAt::after(turn.work.context.transcript),
-            classification: None,
-        });
     }
 
     /// Issue 537: a part at the end stands after everything a call is given - after a part placed
@@ -1479,24 +1451,15 @@ mod tests {
         state.record.transcript.push(ThreadId::default(), text("question"));
         begin(&mut state, ModelProfile::default());
         state.record.prompts.keep(prompt("[Time]"), || "[Time]".to_string());
-        state
-            .thread_mut(ThreadId::default())
-            .turn
-            .as_mut()
-            .unwrap()
-            .work
-            .context
-            .frame
-            .prompts
-            .push(PromptRef {
-                text: prompt("[Time]"),
-                role: MessageRole::User,
-                at: PromptAt::End,
-                classification: None,
-            });
+        turn_mut(&mut state).work.context.frame.prompts.push(PromptRef {
+            text: prompt("[Time]"),
+            role: MessageRole::User,
+            at: PromptAt::End,
+            classification: None,
+        });
         place(&mut state, MessageRole::User, "step 1");
+        let turn_id = state.turn(ThreadId::default()).unwrap().work.turn_id;
         let resolved = |state: &AgentChannelState, context: &ContextRef| {
-            let turn_id = state.turn(ThreadId::default()).unwrap().work.turn_id;
             let resolver =
                 ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue());
             contents(&resolver.resolve(context, turn_id, agent).unwrap().expect("resolved").items)
@@ -1510,20 +1473,18 @@ mod tests {
             "after the part placed after the last entry"
         );
 
-        let first = state.said(ThreadId::default(), Message { sender_id: agent, ..text("first") });
+        let produced_from = say(&mut state, Message { sender_id: agent, ..text("first") });
         assert_eq!(
             resolved(&state, &next(&state)),
             ["question", "prompt:step 1", "first", "prompt:[Time]"],
             "moved on with the turn"
         );
-        let produced_from = state.context_of(&first).expect("sent with what it was produced from");
         assert_eq!(
             resolved(&state, &produced_from),
             ["question", "prompt:step 1", "prompt:[Time]"],
             "what the message was produced from had it last"
         );
 
-        let turn_id = state.turn(ThreadId::default()).unwrap().work.turn_id;
         let positions = |context: &ContextRef| {
             let resolver =
                 ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue());
@@ -1554,24 +1515,27 @@ mod tests {
         // Instructions of the kernel among the turn's messages: one before them, one after the
         // first.
         place(&mut state, MessageRole::User, "step 1");
-        let first = state.said(ThreadId::default(), own("first"));
+        let first = say(&mut state, own("first"));
         place(&mut state, MessageRole::User, "step 2");
-        let second = state.said(ThreadId::default(), own("second"));
+        let second = say(&mut state, own("second"));
 
         let (next, turn_id) = state
             .turn(ThreadId::default())
             .map(|t| (t.work.context.clone(), t.work.turn_id))
             .unwrap();
-        let current = ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue())
-            .resolve(&next, turn_id, agent)
-            .unwrap()
-            .expect("the transcript holds the turn's messages");
+        let resolved = |context: &ContextRef| {
+            ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue())
+                .resolve(context, turn_id, agent)
+                .unwrap()
+                .expect("the transcript holds the turn's messages")
+                .items
+        };
+        let current = resolved(&next);
         assert_eq!(
-            contents(&current.items),
+            contents(&current),
             ["earlier", "question", "prompt:step 1", "first", "prompt:step 2", "second"]
         );
         let reasoning = current
-            .items
             .iter()
             .map(|item| {
                 matches!(item, ContextItem::Conversation { message } if message.reasoning.is_some())
@@ -1582,84 +1546,12 @@ mod tests {
             [false, false, false, true, false, true],
             "the turn's own reasoning, not an earlier turn's"
         );
-
-        // What each message was produced from, sent with it as it was said
-        // (issues 260, 417), resolves to what the model was given for it -
-        // while the turn is under way and once it ended.
-        let seen = |state: &AgentChannelState, message: &Message| {
-            let context = state.context_of(message).expect("sent with what it was produced from");
-            contents(
-                &ContextResolver::of(&state.record, ThreadId::default(), kernel_catalogue())
-                    .resolve(&context, turn_id, agent)
-                    .unwrap()
-                    .expect("everything it names is here")
-                    .items,
-            )
-        };
+        // What each message was produced from resolves to what the model was given for it.
+        assert_eq!(contents(&resolved(&first)), ["earlier", "question", "prompt:step 1"]);
         assert_eq!(
-            seen(&state, &second),
+            contents(&resolved(&second)),
             ["earlier", "question", "prompt:step 1", "first", "prompt:step 2"]
         );
-        assert_eq!(
-            state.record.transcript.digest(ThreadId::default()),
-            next.transcript,
-            "the turn's context names the transcript's head"
-        );
-        state.thread_mut(ThreadId::default()).turn = None;
-        assert_eq!(seen(&state, &first), ["earlier", "question", "prompt:step 1"]);
-        assert_eq!(
-            seen(&state, &second),
-            ["earlier", "question", "prompt:step 1", "first", "prompt:step 2"]
-        );
-    }
-
-    #[test]
-    fn usage_sums_the_agent_s_own_calls_on_every_branch_and_in_its_turn() {
-        let agent = ActorId::Agent(AgentId::new());
-        let call = |sender: ActorId, prompt: u64, completion: u64, size: Option<u64>| Message {
-            sender_id: sender,
-            measures: Some(CallMeasures {
-                prompt_tokens: Some(prompt),
-                completion_tokens: Some(completion),
-                context_size: size,
-                ..CallMeasures::default()
-            }),
-            ..text("answer")
-        };
-        let mut state = AgentChannelState::default();
-        assert_eq!(
-            state.thread(ThreadId::default()).and_then(|part| part.used),
-            None,
-            "no call yet"
-        );
-
-        begin(&mut state, ModelProfile::default());
-        state.said(ThreadId::default(), call(agent, 100, 10, Some(4096)));
-        // Heard: it carries its sender's tokens.
-        let heard = call(ActorId::Agent(AgentId::new()), 5000, 500, Some(8192));
-        state.perceive(ThreadId::default(), vec![heard]);
-        state.said(ThreadId::default(), call(agent, 200, 20, Some(4096)));
-        state.record.transcript.record(
-            ThreadId::default(),
-            TranscriptEntry::TurnGivenUp {
-                turn_id: TurnId::new(),
-                reason: GivenUpReason::Left,
-                at: Utc::now(),
-            },
-        );
-        // A branch no longer active - as an external agent's earlier calls
-        // are (`start_anew`) - counts as well.
-        state.record.transcript.start_anew(ThreadId::default());
-        begin(&mut state, ModelProfile::default());
-        state.said(ThreadId::default(), call(agent, 300, 30, None));
-
-        assert_eq!(state.thread(ThreadId::default()).and_then(|part| part.used), Some(TokenUsage {
-            calls: 3,
-            prompt_tokens: 600,
-            completion_tokens: 60,
-            context_size: None,
-            context_tokens: 330,
-        }), "not the other agent's call; the turn given up and the one under way count, the context as the last call measured it, its answer included");
     }
 
     /// Issue 57: a context is worded in the variant of the texts it was
@@ -1767,7 +1659,9 @@ mod tests {
             state.record.prompts.keep(prompt("system prompt"), || "system prompt".to_string());
             begin(&mut state, ModelProfile { system_messages, ..ModelProfile::default() });
             state
-                .thread_mut(ThreadId::default())
+                .threads
+                .entry(ThreadId::default())
+                .or_default()
                 .turn
                 .as_mut()
                 .unwrap()
@@ -1830,7 +1724,9 @@ mod tests {
             state.record.prompts.keep(prompt("system prompt"), || "system prompt".to_string());
             begin(&mut state, ModelProfile { system_messages, ..ModelProfile::default() });
             state
-                .thread_mut(ThreadId::default())
+                .threads
+                .entry(ThreadId::default())
+                .or_default()
                 .turn
                 .as_mut()
                 .unwrap()

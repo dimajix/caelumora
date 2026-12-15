@@ -274,10 +274,11 @@ pub(super) fn message_of_agent(
 
 #[cfg(test)]
 mod tests {
+    use crate::agent_channel::AgentChannel;
     use crate::telling::Telling;
     use crate::turn::testing::message;
     use crate::turn::{Turn, TurnUnderWay};
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::message::{Message, MessageId, MessageRole};
@@ -290,8 +291,8 @@ mod tests {
     /// step, not that of an earlier step; none outside a step of calls.
     #[tokio::test]
     async fn the_calling_message_is_the_one_carrying_the_calls_of_the_step() {
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel);
         let ready = || ToolCallState::approved(make_tool_call("start_subagent"));
         assert_eq!(turn.view().calling_message(), None, "outside a step of calls");
 
@@ -310,9 +311,9 @@ mod tests {
         use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
         use caelumora_domain::store::EntityKind;
 
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let agent = AgentId::new();
-        let mut turn = TurnUnderWay::begun(agent, &mut state);
+        let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
         let source = KnowledgeSource::Actor {
             actor: ActorId::Agent(agent),
             kind: EntityKind::new("notes"),
@@ -333,7 +334,7 @@ mod tests {
         let before = Turn::new(before, &*turn.runtime);
         assert!(!before.given_already(&note, &source), "one that started before does not");
         let thread = ThreadId::default();
-        assert!(state.given_already(thread, &note, &source), "as the state answers");
+        assert!(agent_channel.given_already(thread, &note, &source), "as the state answers");
     }
 
     /// Issue 616: the results of a turn's calls so far are those of its earlier steps and those of
@@ -352,10 +353,10 @@ mod tests {
             tool_results: vec![result(content)],
             ..message("")
         };
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let before = Message { turn_id: Some(TurnId::new()), ..step("a turn before") };
-        state.said(ThreadId::default(), before);
-        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
+        agent_channel.said(ThreadId::default(), before);
+        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel);
         turn.say(step("first step"), &mut Telling::default());
         let ended = ToolCallState::answered(call.clone(), result("current step"));
         turn.register_calls(MessageId::new(), vec![ended, ToolCallState::approved(call.clone())]);

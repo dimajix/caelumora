@@ -87,9 +87,10 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::testing;
     use crate::testing::detached_actor_runtime;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::tool::testing::make_tool_description;
     use caelumora_domain::tool::ToolSet;
@@ -98,8 +99,8 @@ mod tests {
     /// What the provider tells in work asked for as `asked`, offered the
     /// tools named `tools`.
     async fn told(asked: Option<RequestReason>, tools: &[&str]) -> String {
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(
                 Default::default(),
@@ -109,16 +110,19 @@ mod tests {
             ),
         );
         let tools = tools.iter().map(|name| make_tool_description(name)).collect();
-        state.offer_tools(ThreadId::default(), vec![ToolSet::new("stop", "", tools)]);
-        let work: Work =
-            state.turn(ThreadId::default()).map(|turn| turn.work.clone()).expect("begun");
+        agent_channel.offer_tools(ThreadId::default(), vec![ToolSet::new("stop", "", tools)]);
+        let work: Work = agent_channel
+            .state()
+            .turn(ThreadId::default())
+            .map(|turn| turn.work.clone())
+            .expect("begun");
         let provider = RequestReasonComponent {
             position: PromptPosition::BeforeTurnInput,
             prompts: testing::prompts(),
         };
         let runtime = detached_actor_runtime(AgentId::new());
         let work_runtime = runtime.work(&work);
-        let tool_sets = state.record.tool_sets(&work);
+        let tool_sets = agent_channel.state().record.tool_sets(&work);
         let prompt = provider
             .get_prompt(&Situation::new(
                 &work,

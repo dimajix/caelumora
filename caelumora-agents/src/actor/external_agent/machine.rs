@@ -20,6 +20,7 @@ use super::super::intake::TakenIn;
 use super::super::shell::{self, Input, Machine, Moving, Next, Storing};
 use super::exchange::{answered, record, Answer, Asked, Asking, Ending, Exchange, Step, Taken};
 use super::open_tasks::OpenTasks;
+use crate::agent_channel::AgentChannel;
 use crate::external::{ExternalAgentError, ExternalAgentResult, ExternalEvent, OutboundMessage};
 use crate::tool::Interruption;
 use anyhow::{Error, Result};
@@ -27,7 +28,7 @@ use caelumora_api::actor::Answering;
 use caelumora_api::logging::agent_span;
 use caelumora_api::runtime::WorkRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorState, Envelope};
-use caelumora_domain::agent::{AgentChannelState, BatchTaken, RetryRefused, ToAnswer};
+use caelumora_domain::agent::{BatchTaken, RetryRefused, ToAnswer};
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
@@ -86,8 +87,8 @@ pub(super) enum EffectId {
 /// An effect of the external agent, with what it reads, copied as it starts.
 pub(super) enum Effect {
     /// Its context provider assembles the prompt parts for `work`, served as `work_runtime`, from
-    /// `state`.
-    Gather { state: Box<AgentChannelState>, work: Box<Work>, work_runtime: Arc<dyn WorkRuntime> },
+    /// `agent_channel`.
+    Gather { agent_channel: Box<AgentChannel>, work: Box<Work>, work_runtime: Arc<dyn WorkRuntime> },
     /// Sends `outbound` in the conversation `conversation`, in the name of `work_runtime`.
     Send {
         work_runtime: Arc<dyn WorkRuntime>,
@@ -127,7 +128,7 @@ pub(super) struct ExternalMachine<'a> {
     declared: Option<Classification>,
     /// Where it publishes what it is after every move, and the signals come from.
     control: &'a AgentControl,
-    state: &'a mut AgentChannelState,
+    agent_channel: &'a mut AgentChannel,
     /// The one thread it keeps to (issue 602).
     thread: ThreadId,
     /// How far its run has come.
@@ -156,19 +157,20 @@ pub(super) struct ExternalMachine<'a> {
 
 impl<'a> ExternalMachine<'a> {
     /// The machine of the external agent of `body`, whose remote agent declares to bring what is
-    /// classified `declared`, over its `state` in its one thread `thread`, publishing to `control`.
+    /// classified `declared`, over its `agent_channel` in its one thread `thread`, publishing to
+    /// `control`.
     pub(super) fn new(
         body: &'a AgentBody,
         declared: Option<Classification>,
         control: &'a AgentControl,
-        state: &'a mut AgentChannelState,
+        agent_channel: &'a mut AgentChannel,
         thread: ThreadId,
     ) -> Self {
         Self {
             body,
             declared,
             control,
-            state,
+            agent_channel,
             thread,
             life: Life::Running,
             doing: Doing::Nothing,
@@ -182,20 +184,20 @@ impl<'a> ExternalMachine<'a> {
         }
     }
 
-    /// What an external agent whose state in its channel is `state` publishes as it starts, in its
-    /// one thread `thread`: working on nothing.
-    pub(super) fn resuming(state: &AgentChannelState, thread: ThreadId) -> Published {
-        published(&Doing::Nothing, state, thread)
+    /// What an external agent whose state in its channel is `agent_channel` publishes as it starts,
+    /// in its one thread `thread`: working on nothing.
+    pub(super) fn resuming(agent_channel: &AgentChannel, thread: ThreadId) -> Published {
+        published(&Doing::Nothing, agent_channel, thread)
     }
 
     /// The first move, as the run starts: where its membership ended or changed since what it
     /// stored began - `stale`, its one thread (`AgentBody::stale_threads`, issue 659) -, its parts
-    /// are renewed (`AgentChannelState::renew_memberships`) and every open task is given up
+    /// are renewed (`AgentChannel::renew_memberships`) and every open task is given up
     /// (`give_up_open_tasks`).
     /// Whoever watches learns where it starts: its first move tells it, after what it gave up.
     pub(super) fn start(&mut self, stale: &[(ThreadId, Option<Position>)]) -> Moved {
         if !stale.is_empty() {
-            self.state.renew_memberships(stale);
+            self.agent_channel.renew_memberships(stale);
             self.give_up_open_tasks();
             self.moving.change();
         }
@@ -204,7 +206,7 @@ impl<'a> ExternalMachine<'a> {
 
     /// Where the agent stands as a whole (`Doing::standing`).
     fn standing(&self) -> ActorState {
-        self.doing.standing(self.state)
+        self.doing.standing(self.agent_channel)
     }
 
     /// What the move leaves its shell to do: what it committed, whether to store, what it told -
@@ -213,7 +215,7 @@ impl<'a> ExternalMachine<'a> {
     /// no cancel at the remote agent is left. It publishes what the agent is
     /// (`AgentControl::publish`).
     fn moved(&mut self, next: Next) -> Moved {
-        self.body.tell_recorded(self.state, &mut self.moving.telling);
+        self.body.tell_recorded(self.agent_channel, &mut self.moving.telling);
         let next = match next {
             _ if self.ended && self.cancelling.is_empty() => Next::Exit,
             _ if self.ended => Next::Await,
@@ -223,7 +225,7 @@ impl<'a> ExternalMachine<'a> {
         let in_turn = self.answering().map(|_| self.thread);
         self.told.tell(self.body, standing, in_turn, &mut self.moving.telling);
         self.told.published(standing);
-        self.control.publish(published(&self.doing, self.state, self.thread));
+        self.control.publish(published(&self.doing, self.agent_channel, self.thread));
         let moved = self.moving.moved(next, Storing::Now);
         self.started = moved.start.iter().map(|(id, _)| id.clone()).collect();
         moved
@@ -275,7 +277,7 @@ impl<'a> ExternalMachine<'a> {
             Box::new(Exchange::begin(self.body, request, self.thread, &mut self.moving.telling));
         match self.life {
             Life::Stopping => {
-                let ending = exchange.stopped(self.body, self.state);
+                let ending = exchange.stopped(self.body, self.agent_channel);
                 return self.finish(exchange, Ok(ending));
             }
             Life::Leaving => return self.finish(exchange, Ok(Ending::Left)),
@@ -283,7 +285,7 @@ impl<'a> ExternalMachine<'a> {
         }
         let declared = self.declared.clone();
         let brings = declared.unwrap_or_else(|| exchange.work().classification.clone());
-        let at = match exchange.ask(self.body, self.state, brings) {
+        let at = match exchange.ask(self.body, self.agent_channel, brings) {
             Err(e) => return self.finish(exchange, Err(e)),
             Ok(Asked::Refused(reason)) => return self.finish(exchange, Ok(Ending::Failed(reason))),
             Ok(Asked::Asking(asking)) => match asking.cancel.clone() {
@@ -297,7 +299,7 @@ impl<'a> ExternalMachine<'a> {
                     debug!("External agent {} has nothing new to give; nothing to ask", id);
                     return self.finish(exchange, Ok(Ending::Answered(None)));
                 }
-                None => gather(&mut self.moving, self.state, &exchange, asking),
+                None => gather(&mut self.moving, self.agent_channel, &exchange, asking),
             },
         };
         self.doing = Doing::Answering { exchange, at, cancelled: false, failed: None };
@@ -315,13 +317,17 @@ impl<'a> ExternalMachine<'a> {
         }
         let after = match (brought, mem::replace(at, Exchanging::Streaming)) {
             (Brought::Gathered(Ok((parts, knowledge))), Exchanging::Gathering(asking)) => {
-                let prompts =
-                    exchange.take_in_prompts(self.state, parts, knowledge, &mut self.pending);
-                let outbound = exchange.outbound(self.state, asking, &prompts);
+                let prompts = exchange.take_in_prompts(
+                    self.agent_channel,
+                    parts,
+                    knowledge,
+                    &mut self.pending,
+                );
+                let outbound = exchange.outbound(self.agent_channel, asking, &prompts);
                 trace!("External agent {} is given {:?}", body.id(), outbound);
                 let send = Effect::Send {
                     work_runtime: Arc::clone(exchange.work_runtime()),
-                    conversation: self.state.remote.conversation.clone(),
+                    conversation: self.agent_channel.state().remote.conversation.clone(),
                     outbound: Box::new(outbound),
                 };
                 self.moving.start(EffectId::Answer(turn), send);
@@ -333,33 +339,37 @@ impl<'a> ExternalMachine<'a> {
             // failed sends it again with the next call.
             (Brought::Reached, Exchanging::Sending(prompts)) => {
                 self.pending.clear();
-                if exchange.sent(self.state, prompts) {
+                if exchange.sent(self.agent_channel, prompts) {
                     self.moving.change();
                 }
                 After::Await
             }
             (Brought::Failed(e), _) => After::End(Err(e.into())),
             (Brought::Event(Ok(event)), Exchanging::Streaming) => {
-                match exchange.take(body, self.state, event, &mut self.moving.telling) {
+                match exchange.take(body, self.agent_channel, event, &mut self.moving.telling) {
                     Taken::On => After::Await,
                     // Stored at once: a crash while the task works leaves it to be followed.
                     Taken::Begun => {
                         self.moving.change();
                         After::Await
                     }
-                    Taken::Ended => After::End(Ok(exchange.answered_so_far(body, self.state))),
+                    Taken::Ended => {
+                        After::End(Ok(exchange.answered_so_far(body, self.agent_channel)))
+                    }
                     Taken::Failed(reason) => After::End(Ok(Ending::Failed(reason))),
                 }
             }
             (Brought::Event(Err(e)), Exchanging::Streaming) => {
                 let id = body.id();
                 warn!("External agent {}: the answer broke off before its task ended: {:#}", id, e);
-                After::End(exchange.broke(self.state).map_or_else(|| Err(e.into()), Ok))
+                After::End(exchange.broke(self.agent_channel).map_or_else(|| Err(e.into()), Ok))
             }
             (Brought::Ended, Exchanging::Streaming) => {
                 warn!("External agent {}: the answer ended before its task did", body.id());
-                let ending = exchange.broke(self.state);
-                After::End(Ok(ending.unwrap_or_else(|| exchange.answered_so_far(body, self.state))))
+                let ending = exchange.broke(self.agent_channel);
+                After::End(Ok(
+                    ending.unwrap_or_else(|| exchange.answered_so_far(body, self.agent_channel))
+                ))
             }
             // Broken off by a signal (`on_signal`): how it ends is decided now.
             (Brought::Interrupted, _) => After::BrokenOff,
@@ -375,14 +385,14 @@ impl<'a> ExternalMachine<'a> {
                 After::End(Ok(Ending::Answered(None)))
             }
             (Brought::Cancelled, Exchanging::CancellingAsked(asking)) => {
-                *at = gather(&mut self.moving, self.state, exchange, asking);
+                *at = gather(&mut self.moving, self.agent_channel, exchange, asking);
                 After::Await
             }
             // Its task cancelled at the remote agent: given up as left, or cancelled (`cancelled`).
             (Brought::Cancelled, Exchanging::CancellingTask(_)) => match self.life {
                 Life::Leaving => After::End(Ok(Ending::Left)),
                 Life::Running | Life::Stopping => {
-                    After::End(Ok(exchange.cancelled(body, self.state)))
+                    After::End(Ok(exchange.cancelled(body, self.agent_channel)))
                 }
             },
             // Anything else leaves it where it stood.
@@ -432,10 +442,10 @@ impl<'a> ExternalMachine<'a> {
         }
         // A cancel decided first stands, a stop after it notwithstanding (issue 667).
         if self.life == Life::Stopping && !*cancelled {
-            let ending = exchange.stopped(body, self.state);
+            let ending = exchange.stopped(body, self.agent_channel);
             return self.end_answer(Ok(ending));
         }
-        if let Some(task) = exchange.close_task(self.state) {
+        if let Some(task) = exchange.close_task(self.agent_channel) {
             let work_runtime = Arc::clone(exchange.work_runtime());
             *at = Exchanging::CancellingTask(task.clone());
             self.cancel_at_remote(work_runtime, task);
@@ -443,7 +453,7 @@ impl<'a> ExternalMachine<'a> {
         }
         let ending = match self.life {
             Life::Leaving => Ending::Left,
-            Life::Running | Life::Stopping => exchange.cancelled(body, self.state),
+            Life::Running | Life::Stopping => exchange.cancelled(body, self.agent_channel),
         };
         self.end_answer(Ok(ending))
     }
@@ -512,7 +522,7 @@ impl ExternalMachine<'_> {
     /// followed once the run is to end (issue 377): the answer its channel's stop ended is left to
     /// the next run.
     fn follow_open_tasks(&mut self) {
-        let working: Vec<TaskId> = self.state.remote.working().cloned().collect();
+        let working: Vec<TaskId> = self.agent_channel.state().remote.working().cloned().collect();
         for gone in self.open.keep_working(&working) {
             self.moving.abort(EffectId::Task(gone), Interruption::TurnEnded);
         }
@@ -524,11 +534,11 @@ impl ExternalMachine<'_> {
             if !self.open.is_due(&task, now) {
                 continue;
             }
-            let work = self.state.remote.work_of(&task);
+            let work = self.agent_channel.state().remote.work_of(&task);
             if self.give_up_lowered(&task, work.as_ref()) {
                 continue;
             }
-            self.open.follow(task.clone(), self.state.remote.unsaid_of(&task));
+            self.open.follow(task.clone(), self.agent_channel.state().remote.unsaid_of(&task));
             let work_runtime = self.work_runtime_of(&task);
             let follow = Effect::Follow { work_runtime, task: task.clone() };
             self.moving.start(EffectId::Task(task), follow);
@@ -547,12 +557,14 @@ impl ExternalMachine<'_> {
             return;
         }
         for turn in asked {
-            let Some(task) = self.state.remote.working_as(turn).cloned() else { continue };
+            let Some(task) = self.agent_channel.state().remote.working_as(turn).cloned() else {
+                continue;
+            };
             info!("External agent {} {} cancels its open task", self.body.id(), self.body.name());
-            let unsaid = self.state.remote.unsaid_of(&task);
+            let unsaid = self.agent_channel.state().remote.unsaid_of(&task);
             let answer = self.open.forget(&task).unwrap_or_else(|| Answer::after(unsaid));
             self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
-            let work = self.state.remote.work_of(&task);
+            let work = self.agent_channel.state().remote.work_of(&task);
             if !self.give_up_lowered(&task, work.as_ref()) {
                 self.cancel_remote(&task);
                 self.speak(work, Ok(answer));
@@ -565,12 +577,18 @@ impl ExternalMachine<'_> {
     /// working one as `give_up_task` gives it up (`GivenUpReason::Left`); one that asked back is
     /// cancelled alone, as its turn ended with the question, which was its answer.
     fn give_up_open_tasks(&mut self) {
-        let working: Vec<TaskId> = self.state.remote.working().cloned().collect();
+        let working: Vec<TaskId> = self.agent_channel.state().remote.working().cloned().collect();
         let open: Vec<TaskId> =
-            self.state.remote.open_tasks.iter().map(|t| t.task.clone()).collect();
+            self.agent_channel.state().remote.open_tasks.iter().map(|t| t.task.clone()).collect();
         for task in open {
             self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
-            match self.state.remote.work_of(&task).filter(|_| working.contains(&task)) {
+            match self
+                .agent_channel
+                .state()
+                .remote
+                .work_of(&task)
+                .filter(|_| working.contains(&task))
+            {
                 Some(work) => self.give_up_task(&task, &work, GivenUpReason::Left),
                 None => self.cancel_remote(&task),
             }
@@ -606,7 +624,7 @@ impl ExternalMachine<'_> {
     /// longer - closed meanwhile - says nothing more.
     fn on_followed(&mut self, task: TaskId, event: Option<ExternalAgentResult<ExternalEvent>>) {
         // Read before the task may be closed by what comes of it.
-        let work = self.state.remote.work_of(&task);
+        let work = self.agent_channel.state().remote.work_of(&task);
         let Some(answer) = self.open.answer(&task) else { return };
         let outcome = match event {
             // It is known to be open and working, and nobody waits for its pieces: what it says is
@@ -615,7 +633,7 @@ impl ExternalMachine<'_> {
             Some(Ok(event)) => {
                 let of_its_work =
                     !matches!(event, ExternalEvent::Conversation(_) | ExternalEvent::Started(_));
-                let step = answer.take(self.state, Some(&task), event);
+                let step = answer.take(self.agent_channel, Some(&task), event);
                 if of_its_work {
                     self.open.heard_of(&task);
                 }
@@ -647,7 +665,7 @@ impl ExternalMachine<'_> {
                         id
                     );
                 }
-                if self.state.remote.working().any(|working| *working == task) {
+                if self.agent_channel.state().remote.working().any(|working| *working == task) {
                     self.open.lost(&task, Instant::now());
                 } else {
                     self.open.forget(&task);
@@ -658,7 +676,7 @@ impl ExternalMachine<'_> {
         let answer = self.open.forget(&task).unwrap_or_default();
         self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
         // Said now, if it asks back and stays open.
-        self.state.remote.set_unsaid(&task, None);
+        self.agent_channel.state_mut().remote.set_unsaid(&task, None);
         // Not said at all if its channel was lowered since it began.
         if !self.give_up_lowered(&task, work.as_ref()) {
             self.speak(work, outcome.map(|()| answer));
@@ -675,8 +693,8 @@ impl ExternalMachine<'_> {
             body.id(),
             body.name()
         );
-        let work = self.state.remote.work_of(task);
-        self.state.remote.close(task);
+        let work = self.agent_channel.state().remote.work_of(task);
+        self.agent_channel.state_mut().remote.close(task);
         self.open.forget(task);
         self.moving.abort(EffectId::Task(task.clone()), Interruption::TurnEnded);
         let reason = "its remote agent no longer knows the task".to_string();
@@ -705,7 +723,7 @@ impl ExternalMachine<'_> {
     /// remote agent is asked to cancel it if it has not ended, it is forgotten and stored so, and
     /// the users are told in its context, as for a turn.
     fn give_up_task(&mut self, task: &TaskId, work: &Work, reason: GivenUpReason) {
-        if self.state.remote.work_of(task).is_some() {
+        if self.agent_channel.state().remote.work_of(task).is_some() {
             self.cancel_remote(task);
         }
         self.moving.change();
@@ -743,7 +761,7 @@ impl ExternalMachine<'_> {
             // came -, so that whoever waits for its deferred answer is not left waiting (issue
             // 591). A task nobody asked for says nothing if it has nothing to say.
             Ok(answer) => {
-                let message = record(self.body, self.state, answer, label, work.as_ref());
+                let message = record(self.body, self.agent_channel, answer, label, work.as_ref());
                 answered(work.as_ref().map(|w| w.turn_id), message)
             }
         };
@@ -759,7 +777,11 @@ impl ExternalMachine<'_> {
     /// it is done the kernel decides (issue 516).
     fn work_runtime_of(&self, task: &TaskId) -> Arc<dyn WorkRuntime> {
         let runtime = &self.body.runtime;
-        self.state.remote.work_of(task).map_or_else(|| runtime.own_work(), |w| runtime.work(&w))
+        self.agent_channel
+            .state()
+            .remote
+            .work_of(task)
+            .map_or_else(|| runtime.own_work(), |w| runtime.work(&w))
     }
 
     /// Closes `task` in its state and has the remote agent asked to cancel it, in the authority of
@@ -767,7 +789,7 @@ impl ExternalMachine<'_> {
     /// get through leaves a task nobody waits for any more.
     fn cancel_remote(&mut self, task: &TaskId) {
         let work_runtime = self.work_runtime_of(task);
-        self.state.remote.close(task);
+        self.agent_channel.state_mut().remote.close(task);
         self.cancel_at_remote(work_runtime, task.clone());
     }
 }
@@ -782,17 +804,18 @@ enum After {
     BrokenOff,
 }
 
-/// Has the prompt parts of what `exchange` asks (`asking`) gathered from a copy of `state`
+/// Has the prompt parts of what `exchange` asks (`asking`) gathered from a copy of `agent_channel`
 /// (`Effect::Gather`), started by the move under way (`moving`); where the answer then stands.
 fn gather(
     moving: &mut Moving<EffectId, Effect>,
-    state: &AgentChannelState,
+    agent_channel: &AgentChannel,
     exchange: &Exchange,
     asking: Asking,
 ) -> Exchanging {
     let work = Box::new(exchange.work().clone());
     let work_runtime = Arc::clone(exchange.work_runtime());
-    let gather = Effect::Gather { state: Box::new(state.clone()), work, work_runtime };
+    let gather =
+        Effect::Gather { agent_channel: Box::new(agent_channel.clone()), work, work_runtime };
     moving.start(EffectId::Answer(exchange.work().turn_id), gather);
     Exchanging::Gathering(asking)
 }
@@ -883,7 +906,8 @@ impl Machine for ExternalMachine<'_> {
         match signal {
             Signal::Cancel(thread) if thread.is_none_or(|thread| thread == self.thread) => {
                 let answer = self.answering().map(|exchange| exchange.work().turn_id);
-                let working = self.state.remote.working_turns().map(|(_, turn)| turn);
+                let working =
+                    self.agent_channel.state().remote.working_turns().map(|(_, turn)| turn);
                 self.open.ask(working.filter(|turn| Some(*turn) != answer));
                 let stopping = self.life == Life::Stopping;
                 if let Doing::Answering { at, cancelled, .. } = &mut self.doing {
@@ -953,8 +977,8 @@ impl Machine for ExternalMachine<'_> {
     }
 
     /// The state the machine works on, for the shell to take in into or store.
-    fn state(&mut self) -> &mut AgentChannelState {
-        self.state
+    fn agent_channel(&mut self) -> &mut AgentChannel {
+        self.agent_channel
     }
 
     /// The agent's span, where it stands, in the context of the answer under way.
@@ -967,23 +991,24 @@ impl Machine for ExternalMachine<'_> {
 
 /// Where the agent of an external machine stands as a whole, and what it publishes.
 impl Doing {
-    /// Where the agent stands as a whole, its state in its channel `state`: asleep, whatever it
-    /// works on, else answering (`Planning`), or idle.
-    fn standing(&self, state: &AgentChannelState) -> ActorState {
+    /// Where the agent stands as a whole, its state in its channel `agent_channel`: asleep,
+    /// whatever it works on, else answering (`Planning`), or idle.
+    fn standing(&self, agent_channel: &AgentChannel) -> ActorState {
         match self {
-            _ if state.asleep => ActorState::Sleeping,
+            _ if agent_channel.state().asleep => ActorState::Sleeping,
             Doing::Answering { .. } => ActorState::Planning,
             Doing::Nothing => ActorState::Idle,
         }
     }
 }
 
-/// What an external agent publishes that works on `doing`, its state in its channel `state`, in its
-/// one thread `thread` (issue 602), which all its work is of: where it stands, where it answers,
-/// and the turn under way there - the answer's while its end is open, else that of an open task
-/// that goes on, which a cancel reaches as well (issue 591), else the answer's, its end decided.
-fn published(doing: &Doing, state: &AgentChannelState, thread: ThreadId) -> Published {
-    let standing = doing.standing(state);
+/// What an external agent publishes that works on `doing`, its state in its channel
+/// `agent_channel`, in its one thread `thread` (issue 602), which all its work is of: where it
+/// stands, where it answers, and the turn under way there - the answer's while its end is open,
+/// else that of an open task that goes on, which a cancel reaches as well (issue 591), else the
+/// answer's, its end decided.
+fn published(doing: &Doing, agent_channel: &AgentChannel, thread: ThreadId) -> Published {
+    let standing = doing.standing(agent_channel);
     let answer = match doing {
         Doing::Answering { exchange, at, cancelled, .. } => {
             let decided = *cancelled || matches!(at, Exchanging::CancellingTask(_));
@@ -992,7 +1017,7 @@ fn published(doing: &Doing, state: &AgentChannelState, thread: ThreadId) -> Publ
         Doing::Nothing => None,
     };
     let answer_turn = answer.map(|(turn, _)| turn);
-    let mut working = state.remote.working_turns().map(|(_, turn)| turn);
+    let mut working = agent_channel.state().remote.working_turns().map(|(_, turn)| turn);
     let going_on = working.find(|turn| Some(*turn) != answer_turn);
     let under_way = match (answer, going_on) {
         (Some((turn, None)), _) => Some((turn, None)),
@@ -1012,11 +1037,11 @@ mod tests {
     use caelumora_domain::agent::BatchTaken;
     use caelumora_domain::external_agent::OpenTaskState;
 
-    /// Begins the task `id` in `thread` of `state`, working as a turn of its own; its turn.
-    fn going_on(state: &mut AgentChannelState, id: &str, thread: ThreadId) -> TurnId {
+    /// Begins the task `id` in `thread` of `agent_channel`, working as a turn of its own; its turn.
+    fn going_on(agent_channel: &mut AgentChannel, id: &str, thread: ThreadId) -> TurnId {
         let mut work = Work::new(Default::default(), None, Default::default(), Default::default());
         work.event_context.thread_id = thread;
-        state.remote.begin(&TaskId(id.to_string()), &work);
+        agent_channel.state_mut().remote.begin(&TaskId(id.to_string()), &work);
         work.turn_id
     }
 
@@ -1060,15 +1085,15 @@ mod tests {
     fn a_cancel_reaches_only_the_open_tasks_going_on_as_it_came() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        going_on(&mut state, "t-1", line);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        going_on(&mut agent_channel, "t-1", line);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         let followed = machine.advance();
         assert_eq!(effects(&followed).0, [EffectId::Task(TaskId("t-1".into()))], "followed");
         signalled(&mut machine, &control, Signal::Cancel(None));
-        going_on(machine.state(), "t-2", line);
+        going_on(machine.agent_channel(), "t-2", line);
         let moved = machine.advance();
         let (started, aborted) = effects(&moved);
         let (first, later) = (TaskId("t-1".into()), TaskId("t-2".into()));
@@ -1083,10 +1108,10 @@ mod tests {
     fn a_second_cancel_finds_the_end_of_the_answer_decided() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        state.remote.open(&TaskId("t-1".into()), OpenTaskState::InputRequired);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().remote.open(&TaskId("t-1".into()), OpenTaskState::InputRequired);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         let begun = machine.take(Input::TakenIn(asked()));
         assert_eq!(told(&begun), ["ResponseStarted", "StateChanged"]);
@@ -1106,11 +1131,11 @@ mod tests {
     fn what_an_open_task_brings_during_an_answer_is_taken_after_it() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        going_on(&mut state, "t-1", line);
-        state.remote.open(&TaskId("t-2".into()), OpenTaskState::InputRequired);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        going_on(&mut agent_channel, "t-1", line);
+        agent_channel.state_mut().remote.open(&TaskId("t-2".into()), OpenTaskState::InputRequired);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         machine.advance();
         let begun = machine.take(Input::TakenIn(asked()));
@@ -1130,10 +1155,10 @@ mod tests {
     fn leaving_ends_the_run_once_its_open_tasks_are_cancelled() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        going_on(&mut state, "t-1", line);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        going_on(&mut agent_channel, "t-1", line);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         signalled(&mut machine, &control, Signal::End);
         let left = machine.advance();
@@ -1178,10 +1203,10 @@ mod tests {
         ] {
             let body = AgentBody::detached();
             let line = ThreadId::line(body.runtime.channel_id());
-            let mut state = AgentChannelState::default();
-            state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
-            let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-            let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+            let mut agent_channel = AgentChannel::default();
+            agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+            let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+            let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
             machine.start(&[]);
             let turn = answering(&mut machine);
             let broken = signalled(&mut machine, &control, signal.clone());
@@ -1199,10 +1224,10 @@ mod tests {
     fn a_send_under_way_is_broken_off_once_the_remote_agent_has_the_message() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         let turn = answering(&mut machine);
         gathered(&mut machine, turn);
@@ -1210,7 +1235,11 @@ mod tests {
         assert!(told(&cancelled).is_empty(), "not ended yet");
         let reached = machine.brought(EffectId::Answer(turn), Brought::Reached);
         assert!(reached.store, "what it was given kept as given");
-        assert_eq!(machine.state().remote.working().count(), 1, "the task asked back taken up");
+        assert_eq!(
+            machine.agent_channel().state().remote.working().count(),
+            1,
+            "the task asked back taken up"
+        );
         let broken = machine.brought(EffectId::Answer(turn), Brought::Interrupted);
         assert_eq!(effects(&broken).0, [EffectId::Cancel(the_task("t-1"))], "its task cancelled");
         let ended = machine.brought(EffectId::Cancel(the_task("t-1")), Brought::Cancelled);
@@ -1224,10 +1253,10 @@ mod tests {
     fn of_a_cancel_and_a_stop_of_an_answer_the_first_decides() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         let turn = answering(&mut machine);
         gathered(&mut machine, turn);
@@ -1251,10 +1280,10 @@ mod tests {
     fn the_answers_own_task_is_no_open_task_going_on_besides_it() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         let turn = answering(&mut machine);
         gathered(&mut machine, turn);
@@ -1274,10 +1303,10 @@ mod tests {
         for (signal, end) in [(Signal::Stop, "TurnFinished"), (Signal::End, "TurnGivenUp")] {
             let body = AgentBody::detached();
             let line = ThreadId::line(body.runtime.channel_id());
-            let mut state = AgentChannelState::default();
-            state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
-            let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-            let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+            let mut agent_channel = AgentChannel::default();
+            agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+            let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+            let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
             machine.start(&[]);
             signalled(&mut machine, &control, signal.clone());
             let answered = machine.take(Input::TakenIn(asked()));
@@ -1292,10 +1321,10 @@ mod tests {
     fn what_a_task_followed_no_longer_brings_is_not_taken() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        going_on(&mut state, "t-1", line);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        going_on(&mut agent_channel, "t-1", line);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         machine.advance();
         let task = EffectId::Task(the_task("t-1"));
@@ -1311,10 +1340,10 @@ mod tests {
     fn what_could_not_be_told_ends_the_answer_its_message_kept_as_given() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         let turn = answering(&mut machine);
         gathered(&mut machine, turn);
@@ -1338,10 +1367,10 @@ mod tests {
     fn a_cancel_that_never_began_is_awaited_by_nothing() {
         let body = AgentBody::detached();
         let line = ThreadId::line(body.runtime.channel_id());
-        let mut state = AgentChannelState::default();
-        state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
-        let control = AgentControl::new(ExternalMachine::resuming(&state, line));
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        let control = AgentControl::new(ExternalMachine::resuming(&agent_channel, line));
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         let turn = answering(&mut machine);
         gathered(&mut machine, turn);
@@ -1354,12 +1383,12 @@ mod tests {
         assert!(matches!(machine.advance().next, Next::Exit), "no cancel awaited that never began");
     }
 
-    /// A machine over `state`, in its channel's line, the task `t-1` having asked back, with its
-    /// control: what the tests of an answer start from.
-    fn asked_back(body: &AgentBody, state: &mut AgentChannelState) -> (ThreadId, AgentControl) {
+    /// A machine over `agent_channel`, in its channel's line, the task `t-1` having asked back,
+    /// with its control: what the tests of an answer start from.
+    fn asked_back(body: &AgentBody, agent_channel: &mut AgentChannel) -> (ThreadId, AgentControl) {
         let line = ThreadId::line(body.runtime.channel_id());
-        state.remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
-        (line, AgentControl::new(ExternalMachine::resuming(state, line)))
+        agent_channel.state_mut().remote.open(&the_task("t-1"), OpenTaskState::InputRequired);
+        (line, AgentControl::new(ExternalMachine::resuming(agent_channel, line)))
     }
 
     /// Issue 667: what the move that sends the message started is what could not be told takes
@@ -1367,9 +1396,9 @@ mod tests {
     #[test]
     fn a_signal_between_a_move_and_its_failed_telling_leaves_what_the_move_started() {
         let body = AgentBody::detached();
-        let mut state = AgentChannelState::default();
-        let (line, control) = asked_back(&body, &mut state);
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        let (line, control) = asked_back(&body, &mut agent_channel);
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         let turn = answering(&mut machine);
         gathered(&mut machine, turn);
@@ -1383,9 +1412,9 @@ mod tests {
     #[test]
     fn what_could_not_be_told_of_an_answer_ends_with_it() {
         let body = AgentBody::detached();
-        let mut state = AgentChannelState::default();
-        let (line, control) = asked_back(&body, &mut state);
-        let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+        let mut agent_channel = AgentChannel::default();
+        let (line, control) = asked_back(&body, &mut agent_channel);
+        let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
         machine.start(&[]);
         let turn = answering(&mut machine);
         gathered(&mut machine, turn);
@@ -1413,9 +1442,9 @@ mod tests {
             (Signal::Stop, Signal::Cancel(None), false),
         ] {
             let body = AgentBody::detached();
-            let mut state = AgentChannelState::default();
-            let (line, control) = asked_back(&body, &mut state);
-            let mut machine = ExternalMachine::new(&body, None, &control, &mut state, line);
+            let mut agent_channel = AgentChannel::default();
+            let (line, control) = asked_back(&body, &mut agent_channel);
+            let mut machine = ExternalMachine::new(&body, None, &control, &mut agent_channel, line);
             machine.start(&[]);
             let turn = answering(&mut machine);
             gathered(&mut machine, turn);

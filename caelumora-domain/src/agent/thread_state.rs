@@ -23,17 +23,17 @@ pub struct AgentThreadState {
     /// What the agent's model calls in the thread used (issue 209), each counted once
     /// (`TokenUsage::counted`): as the message it produced is recorded - said, or replacing older
     /// messages in a compaction -, or by its measures alone, for a further call of a compaction's
-    /// strategy (`AgentChannelState::compact`) - rather than summed over the transcript (issue
+    /// strategy (`AgentChannel::compact`) - rather than summed over the transcript (issue
     /// 376). `None` while no call reported its tokens; an external agent's never do. How full the
     /// context is, is the last call's measure, and after a compaction the new branch as estimated
-    /// then (`AgentChannelState::compact`, issue 390): never read anew, however often it is asked
+    /// then (`AgentChannel::compact`, issue 390): never read anew, however often it is asked
     /// for.
     pub used: Option<TokenUsage>,
     /// The membership of its participant in the thread that this part belongs to (issue 659): the
     /// position of the `ParticipantJoined` that began it, as the agent took that join in. `None`
     /// for a part begun before it took a join of the thread in, or stored before this was kept: it
     /// belongs to no membership the agent knows, and what is under way there is given up as it
-    /// starts (`AgentChannelState::stale_threads`).
+    /// starts (`AgentChannel::stale_threads`).
     pub membership: Option<Position>,
 }
 

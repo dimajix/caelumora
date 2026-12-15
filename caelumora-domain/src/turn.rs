@@ -1,8 +1,9 @@
 //! The working state of an agent's turn (issue 85): what one turn of an
 //! agent run here is and what it has produced and staged so far, stored with
 //! the agent's `AgentChannelState` while it runs. What a turn does to that
-//! state when it begins, says something and ends are rules of the state
-//! (`AgentChannelState::begin_turn`, `said`, `finish_turn`, `give_up_turn`).
+//! state when it begins, says something and ends are rules of the agent's
+//! `AgentChannel`, on the agent side (`caelumora-agents`, issue 653:
+//! `begin_turn`, `said`, `finish_turn`, `give_up_turn`).
 //! What it says is not kept here: it goes into the agent's transcript and
 //! history as it is said (issue 260). What it stages for a system service it
 //! keeps by the kind of the change (`StagedChanges`, issue 518), committed by
@@ -116,7 +117,7 @@ pub struct TurnState {
     #[serde(default, skip_serializing_if = "StagedChanges::is_empty")]
     pub staged: StagedChanges,
     /// What the turn said that is not a step of it, as it said it
-    /// (`AgentChannelState::said`, issue 417): its answer, which its end
+    /// (`AgentChannel::said`, issue 417): its answer, which its end
     /// carries - kept with the turn, since a compaction in the middle of it
     /// may leave nothing of it in the transcript the agent holds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

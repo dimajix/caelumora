@@ -15,7 +15,7 @@
 //! that it holds what the remote agent has not heard yet, and what was
 //! given in each call stays as a branch of it, the context of that call's
 //! answer (issue 205) - and publishes what comes back. That is all that is
-//! known of it, and all that is kept: in its `AgentChannelState`, as every
+//! known of it, and all that is kept: in its `AgentChannel`, as every
 //! agent's, with what ties it to the remote side (`RemoteState`, issue
 //! 206). What it reads beyond that, its prompt providers read, as for a
 //! turn (`Situation`).
@@ -33,6 +33,7 @@ use self::machine::{Brought, Effect, ExternalMachine};
 use super::agent_control::{AgentControl, Signal};
 use super::body::AgentBody;
 use super::shell::{self, Aborted, Effects};
+use crate::agent_channel::AgentChannel;
 use crate::external::{ExternalAgent, ExternalAgentResult, ExternalStream};
 use crate::message::PerceiveInProcessor;
 use crate::prompt::external_context::EXTERNAL_CONTEXT_KIND;
@@ -45,7 +46,6 @@ use caelumora_api::model::ModelProfileProvider;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorDescription, ActorEvent, ActorId, ActorState, Envelope};
-use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::context::{KnowledgeRef, PromptPart};
@@ -114,7 +114,7 @@ impl ExternalAgentActor {
         // It resumes no answer: the remote agent's tasks are followed again
         // (`follow_open_tasks`), and it starts idle - it keeps no turn of its own in its state, and
         // never sleeps (issue 602).
-        let resume = |_: &mut AgentChannelState| {};
+        let resume = |_: &mut AgentChannel| {};
         let (body, components) =
             AgentBody::build(Self::COMPONENT_FACETS, &defaults, actor_runtime, resume).await?;
         let remote = components.one::<dyn ExternalAgent>().await?;
@@ -137,7 +137,7 @@ impl ExternalAgentActor {
 
         let thread = one_thread(&*body.runtime);
         let control =
-            AgentControl::new(ExternalMachine::resuming(&*body.state.lock().await, thread));
+            AgentControl::new(ExternalMachine::resuming(&*body.agent_channel.lock().await, thread));
         Ok(Self {
             // A change of a message it was given is told by a notice (issue 236).
             body: body.handing_over(tell),
@@ -153,12 +153,13 @@ impl ExternalAgentActor {
     /// If its context provider cannot assemble them.
     async fn context(
         &self,
-        state: &AgentChannelState,
+        agent_channel: &AgentChannel,
         work: &Work,
         work_runtime: &dyn WorkRuntime,
     ) -> Result<(Vec<PromptPart>, Vec<KnowledgeRef>)> {
-        let situation = self.body.situation(work, work_runtime, self.thread(), state);
-        self.body.current_context(&situation, state).await
+        let situation =
+            self.body.situation(work, work_runtime, self.thread(), agent_channel.state());
+        self.body.current_context(&situation, agent_channel).await
     }
 }
 
@@ -170,7 +171,7 @@ fn one_thread(runtime: &dyn ActorRuntime) -> ThreadId {
 }
 
 /// Tells the remote agent of `change`, a modification or revocation the
-/// transcript of `state` did not take (issue 236, handed over by `take_in`
+/// transcript of `agent_channel` did not take (issue 236, handed over by `take_in`
 /// where it came): of a message it was given - one the transcript holds on
 /// a branch no head reaches, in the conversation the remote agent
 /// keeps - by a notice (`notice`) appended to the transcript, to be given
@@ -187,29 +188,31 @@ fn one_thread(runtime: &dyn ActorRuntime) -> ThreadId {
 /// be read is logged, and nothing is told.
 fn tell<'a>(
     runtime: &'a dyn ActorRuntime,
-    state: &'a mut AgentChannelState,
+    agent_channel: &'a mut AgentChannel,
     change: TranscriptEntry,
 ) -> BoxFuture<'a, ()> {
     Box::pin(async move {
-        let Some(id) = change.changed().filter(|_| state.remote.conversation.is_some()) else {
+        let Some(id) =
+            change.changed().filter(|_| agent_channel.state().remote.conversation.is_some())
+        else {
             return;
         };
         match runtime.transcript_message(id).await {
-            Ok(was) => give_notice(state, one_thread(runtime), change, was),
+            Ok(was) => give_notice(agent_channel, one_thread(runtime), change, was),
             Err(e) => warn!("External agent cannot read message {} as it was given, to tell of its change: {:#}", id, e),
         }
     })
 }
 
-/// Tells the remote agent of `state` in `thread` of `change` (`tell`), which
+/// Tells the remote agent of `agent_channel` in `thread` of `change` (`tell`), which
 /// it was given the message of as `was` - `None`: never.
 fn give_notice(
-    state: &mut AgentChannelState,
+    agent_channel: &mut AgentChannel,
     thread: ThreadId,
     change: TranscriptEntry,
     was: Option<Message>,
 ) {
-    if state.remote.conversation.is_none() {
+    if agent_channel.state().remote.conversation.is_none() {
         return;
     }
     let (id, now, at) = match change {
@@ -221,13 +224,20 @@ fn give_notice(
     };
     let Some(was) = was.filter(|was| was.revoked.is_none()) else { return };
     let mut told = notice(&was, now.as_ref(), at);
-    match state.record.transcript.messages(thread).into_iter().find(|m| m.notice_of == Some(id)) {
+    match agent_channel
+        .state()
+        .record
+        .transcript
+        .messages(thread)
+        .into_iter()
+        .find(|m| m.notice_of == Some(id))
+    {
         Some(pending) => {
             told.id = pending.id;
-            state.modify(told);
+            agent_channel.modify(told);
         }
         None => {
-            state.record.transcript.push(thread, told);
+            agent_channel.state_mut().record.transcript.push(thread, told);
         }
     }
 }
@@ -315,7 +325,7 @@ impl Actor for ExternalAgentActor {
     }
 
     async fn heard(&self) -> Option<Heard> {
-        Some(self.body.state.lock().await.heard.clone())
+        Some(self.body.agent_channel.lock().await.state().heard.clone())
     }
 
     fn turns(&self) -> Option<&dyn Turns> {
@@ -325,17 +335,17 @@ impl Actor for ExternalAgentActor {
     /// Its machine (`ExternalMachine`, issue 667), driven by the shell (`shell::run`), which runs
     /// its effects here (`Effects`) and takes the signals its control holds (`AgentControl`) first.
     async fn run(&self, rx: Box<dyn EventReceiver>, output: Box<dyn EventSender>) -> Result<()> {
-        let mut state = self
+        let mut agent_channel = self
             .body
-            .state
+            .agent_channel
             .try_lock()
             .map_err(|_| anyhow!("ExternalAgentActor {} already running", self.id()))?;
         info!("ExternalAgentActor {} is starting", self.id());
-        let stale = self.body.stale_threads(&state).await;
+        let stale = self.body.stale_threads(&agent_channel).await;
         let declared = self.remote.classification();
         let thread = self.thread();
         let mut machine =
-            ExternalMachine::new(&self.body, declared, &self.control, &mut state, thread);
+            ExternalMachine::new(&self.body, declared, &self.control, &mut agent_channel, thread);
         let first = machine.start(&stale);
         shell::run(machine, first, self, &self.body, &self.control, rx, &*output).await;
         info!("ExternalAgentActor {} has finished", self.id());
@@ -401,12 +411,12 @@ impl<'m> Effects<ExternalMachine<'m>> for ExternalAgentActor {
         _: &'a dyn EventSender,
     ) -> BoxStream<'a, Brought> {
         match effect {
-            Effect::Gather { state, work, work_runtime } => {
+            Effect::Gather { agent_channel, work, work_runtime } => {
                 let gathered = async move {
                     tokio::select! {
                         biased;
                         _ = aborted.broken_off() => Brought::Interrupted,
-                        gathered = self.context(&state, &work, &*work_runtime) => {
+                        gathered = self.context(&agent_channel, &work, &*work_runtime) => {
                             Brought::Gathered(gathered)
                         }
                     }
@@ -496,24 +506,24 @@ mod tests {
     }
 
     /// Tells of `change` as `tell` does, reading what the remote agent was
-    /// given of the message from `store`, which `state` is put into first,
+    /// given of the message from `store`, which `agent_channel` is put into first,
     /// as the actor stores it before it takes a change in.
     async fn tell_from(
         store: &Arc<MemoryStore>,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         change: TranscriptEntry,
     ) {
         let agent = AgentId::default();
         let channel = ChannelId::default();
         let states: &dyn StateStore = &**store;
-        states.put((agent, channel), state).await.expect("put");
-        state.keep_window();
+        states.put((agent, channel), agent_channel.state_mut()).await.expect("put");
+        agent_channel.state_mut().keep_window();
         let transcripts = Transcripts::over(Arc::<MemoryStore>::clone(store));
         let was = match change.changed() {
             Some(id) => transcripts.message(agent, channel, id).await.expect("read"),
             None => None,
         };
-        give_notice(state, ThreadId::default(), change, was);
+        give_notice(agent_channel, ThreadId::default(), change, was);
     }
 
     #[tokio::test]
@@ -525,8 +535,9 @@ mod tests {
         let modified = |text: &str| TranscriptEntry::Modified {
             message: Message { content: Some(text.to_string()), timestamp: at, ..first.clone() },
         };
-        let told = |state: &AgentChannelState| {
-            state
+        let told = |agent_channel: &AgentChannel| {
+            agent_channel
+                .state()
                 .record
                 .transcript
                 .messages(ThreadId::default())
@@ -535,27 +546,31 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let store = Arc::new(MemoryStore::new());
-        let mut state = AgentChannelState::default();
-        state.record.transcript.extend(ThreadId::default(), vec![first.clone(), second.clone()]);
-        state.record.transcript.start_anew(ThreadId::default());
+        let mut agent_channel = AgentChannel::default();
+        agent_channel
+            .state_mut()
+            .record
+            .transcript
+            .extend(ThreadId::default(), vec![first.clone(), second.clone()]);
+        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
 
-        tell_from(&store, &mut state, modified("first, corrected")).await;
+        tell_from(&store, &mut agent_channel, modified("first, corrected")).await;
         assert!(
-            state.record.transcript.messages(ThreadId::default()).is_empty(),
+            agent_channel.state().record.transcript.messages(ThreadId::default()).is_empty(),
             "no conversation that holds it: nothing to tell"
         );
 
-        state.remote.conversation = Some(ConversationId("c-1".to_string()));
+        agent_channel.state_mut().remote.conversation = Some(ConversationId("c-1".to_string()));
         for change in [
             modified("first, corrected"),
             TranscriptEntry::Revoked { message: second.id, at },
             modified("first, corrected again"),
             TranscriptEntry::Revoked { message: MessageId::new(), at },
         ] {
-            tell_from(&store, &mut state, change).await;
+            tell_from(&store, &mut agent_channel, change).await;
         }
         assert_eq!(
-            told(&state),
+            told(&agent_channel),
             [
                 (
                     Some(first.id),
@@ -569,7 +584,7 @@ mod tests {
             ],
             "each once, where it was first told, as it stands; nothing of what it never held"
         );
-        let notice = &state.record.transcript.messages(ThreadId::default())[0];
+        let notice = &agent_channel.state().record.transcript.messages(ThreadId::default())[0];
         assert_ne!(notice.id, first.id, "an id of its own");
         assert_eq!(
             (notice.sender_id, notice.role, notice.sender_name.as_str()),
@@ -577,10 +592,10 @@ mod tests {
             "in the name of the message's sender"
         );
 
-        state.record.transcript.start_anew(ThreadId::default());
-        tell_from(&store, &mut state, modified("once more")).await;
+        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
+        tell_from(&store, &mut agent_channel, modified("once more")).await;
         assert_eq!(
-            told(&state),
+            told(&agent_channel),
             [(
                 Some(first.id),
                 "[changed an earlier message \"first\"; it now reads:] once more".to_string()
@@ -588,14 +603,14 @@ mod tests {
             "after a call, a notice of its own, naming it as it was first given"
         );
 
-        let mut revoked = AgentChannelState::default();
-        revoked.remote.conversation = Some(ConversationId("c-1".to_string()));
-        revoked.record.transcript.push(ThreadId::default(), first.clone());
+        let mut revoked = AgentChannel::default();
+        revoked.state_mut().remote.conversation = Some(ConversationId("c-1".to_string()));
+        revoked.state_mut().record.transcript.push(ThreadId::default(), first.clone());
         revoked.record_change(TranscriptEntry::Revoked { message: first.id, at });
-        revoked.record.transcript.start_anew(ThreadId::default());
+        revoked.state_mut().record.transcript.start_anew(ThreadId::default());
         tell_from(&Arc::new(MemoryStore::new()), &mut revoked, modified("again")).await;
         assert!(
-            revoked.record.transcript.messages(ThreadId::default()).is_empty(),
+            revoked.state().record.transcript.messages(ThreadId::default()).is_empty(),
             "taken back where it was given"
         );
     }

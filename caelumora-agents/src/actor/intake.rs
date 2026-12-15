@@ -5,6 +5,7 @@
 //! its channel's history (issue 417). Its body's (`AgentBody::intake`).
 
 use super::threads::{OwnChange, Threads};
+use crate::agent_channel::AgentChannel;
 use crate::message::{apply_stage_processors, PerceiveInProcessor};
 #[cfg(test)]
 use crate::testing::{agent_runtime, detached_actor_runtime, detached_participant};
@@ -13,9 +14,9 @@ use caelumora_api::logging::envelope_span;
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::EventReceiver;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Pick};
-use caelumora_domain::agent::{AgentChannelState, BatchTaken, HearsFrom, ToAnswer};
 #[cfg(test)]
 use caelumora_domain::agent::{AgentId, HearsDuringTurn, Personality};
+use caelumora_domain::agent::{BatchTaken, HearsFrom, ToAnswer};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::message::Message;
 use caelumora_domain::transcript::TranscriptEntry;
@@ -30,16 +31,13 @@ use tracing::{debug, trace, warn, Instrument};
 /// What an agent's actor does with a change of a message its transcript did not take (issue 236;
 /// `Intake::take_in`), given its runtime to read what lies beyond what its state holds (issue
 /// 380).
-pub(super) type HandOver = for<'a> fn(
-    &'a dyn ActorRuntime,
-    &'a mut AgentChannelState,
-    TranscriptEntry,
-) -> BoxFuture<'a, ()>;
+pub(super) type HandOver =
+    for<'a> fn(&'a dyn ActorRuntime, &'a mut AgentChannel, TranscriptEntry) -> BoxFuture<'a, ()>;
 
 /// Hands over nothing: what an agent run here does, which gives its transcript nowhere else.
 fn hand_over_nothing<'a>(
     _: &'a dyn ActorRuntime,
-    _: &'a mut AgentChannelState,
+    _: &'a mut AgentChannel,
     _: TranscriptEntry,
 ) -> BoxFuture<'a, ()> {
     Box::pin(ready(()))
@@ -78,7 +76,7 @@ impl Intake {
         Self { hand_over, ..self }
     }
 
-    /// Takes what others said, `heard`, into the agent's `state` (issues 196,
+    /// Takes what others said, `heard`, into the agent's `agent_channel` (issues 196,
     /// 206, 224), the same for both kinds of agent and every way in: what it
     /// hears of it - `Message::as_heard` - as it passes its perceive
     /// processors, onto the branch of `thread` in its transcript. A failing
@@ -89,11 +87,16 @@ impl Intake {
     /// back to its sender (`ChannelLoop::route_event_impl`), live or from its
     /// history, and every message an envelope carries is its sender's
     /// (`OriginEventSender`); what a delegate gives it to read is not heard but given.
-    async fn perceive(&self, state: &mut AgentChannelState, thread: ThreadId, heard: Vec<Message>) {
+    async fn perceive(
+        &self,
+        agent_channel: &mut AgentChannel,
+        thread: ThreadId,
+        heard: Vec<Message>,
+    ) {
         let Some(last) = heard.last() else {
             return;
         };
-        state.last_message = Some(last.id);
+        agent_channel.state_mut().last_message = Some(last.id);
         let offered = heard.iter().filter_map(Message::as_heard).collect();
         let perceived = match apply_stage_processors(&self.perceive_in_processors, offered).await {
             Ok(perceived) => perceived,
@@ -102,7 +105,7 @@ impl Intake {
                 Vec::new()
             }
         };
-        state.perceive(thread, perceived);
+        agent_channel.perceive(thread, perceived);
     }
 
     /// Takes in that a message of another reads as `modified` from now on
@@ -117,7 +120,7 @@ impl Intake {
     /// which nothing passed as taken back - or `None` if it took it.
     async fn take_in_modified(
         &self,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         modified: Message,
     ) -> Option<TranscriptEntry> {
         let (id, at) = (modified.id, modified.timestamp);
@@ -134,8 +137,8 @@ impl Intake {
             }
         };
         let taken = match &perceived {
-            Some(perceived) => state.modify(perceived.clone()),
-            None => state.record_change(TranscriptEntry::Revoked { message: id, at }),
+            Some(perceived) => agent_channel.modify(perceived.clone()),
+            None => agent_channel.record_change(TranscriptEntry::Revoked { message: id, at }),
         };
         if taken {
             return None;
@@ -160,18 +163,18 @@ impl Intake {
     /// branch than the one of what was asked before it ends the batch too, and stays in `rx`,
     /// unheard: what a batch asks is of one branch (`ToAnswer`), the oldest request is answered
     /// first, and on each branch the last one. What happens in the thread of a turn that waits -
-    /// the threads `waiting` (issue 602) - waits there too, passed over (`waits_with_turn`),
-    /// but what settles that turn - a decision on an approval, answers to questions, another's
-    /// leave - ends the batch: taken alone if it comes first, returned, and stopped at otherwise,
-    /// so that it is taken in the order it came (`settles`). Its own leave of a thread lets go of
-    /// what it was asked there (`Threads::leaves`, issue 602): of what the batch asked before it,
-    /// dropped, and of what is held from one before (`AgentChannelState::leave_thread`, as it
-    /// takes the leave in); what is asked there once it joined again it takes. Where the agent
-    /// stands in its channel's history is written into `state` with what it took in (issue 223),
-    /// so that every store that follows stores both; when that happens is the actor's.
+    /// the threads `waiting` (issue 602) - waits there too, passed over (`waits_with_turn`), but
+    /// what settles that turn - a decision on an approval, answers to questions, another's leave -
+    /// ends the batch: taken alone if it comes first, returned, and stopped at otherwise, so that
+    /// it is taken in the order it came (`settles`). Its own leave of a thread lets go of what it
+    /// was asked there (`Threads::leaves`, issue 602): of what the batch asked before it, dropped,
+    /// and of what is held from one before (`AgentChannel::leave_thread`, as it takes the leave
+    /// in); what is asked there once it joined again it takes. Where the agent stands in its
+    /// channel's history is written into `agent_channel` with what it took in (issue 223), so that
+    /// every store that follows stores both; when that happens is the actor's.
     pub(super) async fn take_in(
         &self,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         received: Envelope,
         rx: &mut Box<dyn EventReceiver>,
         waiting: &BTreeSet<ThreadId>,
@@ -186,11 +189,11 @@ impl Intake {
             } else if self.settles(&event, waiting) {
                 // Taken alone: anything before it would have stopped at it (`between_turns`).
                 debug_assert!(asked.is_empty(), "what settles comes alone");
-                state.heard = rx.heard();
+                agent_channel.state_mut().heard = rx.heard();
                 return TakenIn::Settled(event);
             } else {
                 if matches!(event.event, ActorEvent::CommandRequested { .. }) {
-                    state.heard = rx.heard();
+                    agent_channel.state_mut().heard = rx.heard();
                     return TakenIn::Batch(BatchTaken { asked, command: Some(event) });
                 }
                 // Let go from the thread, it no longer answers what it was asked there (issue 602).
@@ -201,7 +204,7 @@ impl Intake {
                 let span = envelope_span(&event.context, event.event.kind());
                 let request = async {
                     debug!("Received {}", event.describe());
-                    let event = self.take_in_said(state, event).await?;
+                    let event = self.take_in_said(agent_channel, event).await?;
                     match event.event {
                         ActorEvent::ResponseRequested { .. } => Some(event),
                         ActorEvent::RetryRequested { .. } => {
@@ -233,7 +236,7 @@ impl Intake {
                 })
                 .await;
         }
-        state.heard = rx.heard();
+        agent_channel.state_mut().heard = rx.heard();
         TakenIn::Batch(BatchTaken { asked, command: None })
     }
 
@@ -285,10 +288,11 @@ impl Intake {
     /// branch lies ahead of it, so that the conversation stands as the turn answered it, and the
     /// turn answered the request with it - as one taken in during a turn is answered by it. What
     /// happens on another branch is passed over (issue 602). One in another authority waits for a
-    /// turn in its own (issue 435). Writes where the agent stands into `state`, and does not store.
+    /// turn in its own (issue 435). Writes where the agent stands into `agent_channel`, and does
+    /// not store.
     pub(super) async fn drop_answered(
         &self,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         thread: ThreadId,
         initiator: ActorId,
         rx: &mut Box<dyn EventReceiver>,
@@ -304,32 +308,33 @@ impl Intake {
             envelope_span(&request.context, request.event.kind()).in_scope(|| {
                 debug!("Dropped {}: answered by the turn that just ended", request.describe());
             });
-            state.heard = rx.heard();
+            agent_channel.state_mut().heard = rx.heard();
         }
     }
 
-    /// Takes in what `rx` holds already while the turn in `thread` is under way in `state` (issue
-    /// 431), between
-    /// two of its steps - before its model is called again, so that the call is given it: what
-    /// others said, as `take_in` perceives it, and who joined or left. What its personality hears
-    /// then, and what the turn may hear at all, is the model's to say (`HearsDuringTurn::pick`). A
-    /// request to respond it takes is dropped: the turn answers it, its message heard. It takes up
-    /// to the first event it may not take and leaves that event and everything behind it where they
-    /// are, in order, for `take_in` to take after the turn - unless a request in the turn's own
-    /// authority lies further on, which lets it hear what waited only for the authority it was said
-    /// in (`HearsDuringTurn::pick_request`, issue 435): it takes that request ahead and then what
-    /// came before it, passing over the requests of others, which wait for a turn in theirs.
-    /// Returns whether it took in anything. What happens on another branch than the turn's it
-    /// passes over (issue 602), for a turn there. Writes where the agent stands into `state`, as
-    /// `take_in` does, and does not store.
+    /// Takes in what `rx` holds already while the turn in `thread` is under way in `agent_channel`
+    /// (issue 431), between two of its steps - before its model is called again, so that the call
+    /// is given it: what others said, as `take_in` perceives it, and who joined or left. What its
+    /// personality hears then, and what the turn may hear at all, is the model's to say
+    /// (`HearsDuringTurn::pick`). A request to respond it takes is dropped: the turn answers it,
+    /// its message heard. It takes up to the first event it may not take and leaves that event and
+    /// everything behind it where they are, in order, for `take_in` to take after the turn - unless
+    /// a request in the turn's own authority lies further on, which lets it hear what waited only
+    /// for the authority it was said in (`HearsDuringTurn::pick_request`, issue 435): it takes that
+    /// request ahead and then what came before it, passing over the requests of others, which wait
+    /// for a turn in theirs. Returns whether it took in anything. What happens on another branch
+    /// than the turn's it passes over (issue 602), for a turn there. Writes where the agent stands
+    /// into `agent_channel`, as `take_in` does, and does not store.
     pub(super) async fn take_in_during_turn(
         &self,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         thread: ThreadId,
         rx: &mut Box<dyn EventReceiver>,
     ) -> bool {
         let hears = self.runtime.personality().hears_during_turn;
-        let Some(under_way) = state.turn(thread).filter(|_| hears.from != HearsFrom::None) else {
+        let Some(under_way) =
+            agent_channel.state().turn(thread).filter(|_| hears.from != HearsFrom::None)
+        else {
             return false;
         };
         let work = under_way.work.clone();
@@ -359,7 +364,7 @@ impl Intake {
                 async {
                     debug!("Received {} during a turn", event.describe());
                     // A request left over is answered by the turn under way.
-                    self.take_in_said(state, event).await;
+                    self.take_in_said(agent_channel, event).await;
                 }
                 .instrument(span)
                 .await;
@@ -376,7 +381,7 @@ impl Intake {
             taken = true;
             asked = request.context.position;
         }
-        state.heard = rx.heard();
+        agent_channel.state_mut().heard = rx.heard();
         taken
     }
 
@@ -386,8 +391,8 @@ impl Intake {
     /// perceived as it comes (`perceive`), and so is a message modified or taken back since (issue
     /// 234); a reclassification is recorded as it is (issue 239), in the transcript where it holds
     /// the message on a branch, and so is who joined or left (issue 408); what a delegate gives it
-    /// to read is what it was given (`AgentChannelState::given`, issue 557), a brief as one
-    /// (`AgentChannelState::given_brief`, issue 619). A modification or
+    /// to read is what it was given (`AgentChannel::given`, issue 557), a brief as one
+    /// (`AgentChannel::given_brief`, issue 619). A modification or
     /// revocation the transcript did not take is handed over (`Intake::hand_over`, issue 236),
     /// as the agent hears it. What it appends goes on the branch of the thread the envelope happens
     /// in (issue 602); its own join or leave of a thread changes the threads it follows
@@ -395,50 +400,53 @@ impl Intake {
     /// begins. Returns any other event, for the caller to handle.
     pub(super) async fn take_in_said(
         &self,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         event: Envelope,
     ) -> Option<Envelope> {
         let own_change = self.threads.own_change(&event);
         if let Some(joined @ OwnChange::Joined(..)) = own_change {
-            self.threads.follow(state, joined);
+            self.threads.follow(agent_channel, joined);
         }
         let thread = event.context.thread_id;
         let brief = event.is_brief();
         match event.event {
             ActorEvent::CompleteMessageGenerated(message) => {
                 trace!("Heard {:?}", message.content);
-                self.perceive(state, thread, vec![message]).await;
+                self.perceive(agent_channel, thread, vec![message]).await;
             }
             ActorEvent::MessageModified(modified) => {
-                if let Some(change) = self.take_in_modified(state, modified).await {
-                    (self.hand_over)(&*self.runtime, state, change).await;
+                if let Some(change) = self.take_in_modified(agent_channel, modified).await {
+                    (self.hand_over)(&*self.runtime, agent_channel, change).await;
                 }
             }
             ActorEvent::MessageRevoked { message, at } => {
-                if !state.record_change(TranscriptEntry::Revoked { message, at }) {
+                if !agent_channel.record_change(TranscriptEntry::Revoked { message, at }) {
                     (self.hand_over)(
                         &*self.runtime,
-                        state,
+                        agent_channel,
                         TranscriptEntry::Revoked { message, at },
                     )
                     .await;
                 }
             }
             ActorEvent::MessageReclassified { message, classification } => {
-                state.record_change(TranscriptEntry::Reclassified { message, classification });
+                agent_channel
+                    .record_change(TranscriptEntry::Reclassified { message, classification });
             }
             // Given to read by a delegate (issue 557), as a skill loaded for it is given: its giver
             // is the message's sender, and the request to respond follows it. A brief is given as
             // one (issue 619), what came of a brief as any text.
-            ActorEvent::GivenToRead { message, .. } if brief => state.given_brief(thread, message),
+            ActorEvent::GivenToRead { message, .. } if brief => {
+                agent_channel.given_brief(thread, message)
+            }
             ActorEvent::GivenToRead { message, .. } => {
-                state.given(thread, message, None);
+                agent_channel.given(thread, message, None);
             }
             // Who joined or left (issue 408): noted on the agent's branch, asking nothing of it.
             ActorEvent::ParticipantJoined { .. } | ActorEvent::ParticipantLeft { .. } => {
-                state.note_announced(&event);
+                agent_channel.note_announced(&event);
                 if let Some(left @ OwnChange::Left(_)) = own_change {
-                    self.threads.follow(state, left);
+                    self.threads.follow(agent_channel, left);
                 }
             }
             _ => return Some(event),
@@ -587,30 +595,33 @@ mod tests {
         let ids = |messages: Vec<Message>| messages.into_iter().map(|m| m.id).collect::<Vec<_>>();
         let intake = Intake::detached(Vec::new());
 
-        let mut state = AgentChannelState::default();
-        intake.perceive(&mut state, ThreadId::default(), vec![first.clone()]).await;
+        let mut agent_channel = AgentChannel::default();
+        intake.perceive(&mut agent_channel, ThreadId::default(), vec![first.clone()]).await;
         assert_eq!(
-            ids(state.record.transcript.messages(ThreadId::default())),
+            ids(agent_channel.state().record.transcript.messages(ThreadId::default())),
             vec![first.id],
             "never sent anything: what others said"
         );
-        state.record.transcript.start_anew(ThreadId::default());
+        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
         let heard = vec![empty.clone(), step.clone(), second.clone()];
-        intake.perceive(&mut state, ThreadId::default(), heard).await;
+        intake.perceive(&mut agent_channel, ThreadId::default(), heard).await;
         assert_eq!(
-            ids(state.record.transcript.messages(ThreadId::default())),
+            ids(agent_channel.state().record.transcript.messages(ThreadId::default())),
             vec![second.id],
             "after what was sent, with text"
         );
-        state.record.transcript.start_anew(ThreadId::default());
-        assert!(state.record.transcript.messages(ThreadId::default()).is_empty(), "nothing new");
+        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
+        assert!(
+            agent_channel.state().record.transcript.messages(ThreadId::default()).is_empty(),
+            "nothing new"
+        );
     }
 
     #[tokio::test]
     async fn everything_queued_is_heard_in_order_and_only_the_last_request_is_answered() {
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let intake = Intake::detached(Vec::new());
 
         let heard = |text: &str| envelope(ActorEvent::CompleteMessageGenerated(said(text)));
@@ -627,13 +638,13 @@ mod tests {
         }
 
         let request = intake
-            .take_in(&mut state, heard("one"), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, heard("one"), &mut rx, &BTreeSet::new())
             .await
             .batch()
             .asked
             .request;
         assert_eq!(
-            texts(&state.record.transcript.messages(ThreadId::default())),
+            texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
             ["one", "two", "three"],
             "all of it, in order, also what came after the last request"
         );
@@ -645,14 +656,14 @@ mod tests {
         assert!(rx.try_recv().await.is_none(), "nothing left behind");
 
         let request = intake
-            .take_in(&mut state, heard("four"), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, heard("four"), &mut rx, &BTreeSet::new())
             .await
             .batch()
             .asked
             .request;
         assert!(request.is_none(), "heard, but nobody asked");
         assert_eq!(
-            texts(&state.record.transcript.messages(ThreadId::default())),
+            texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
             ["one", "two", "three", "four"]
         );
     }
@@ -664,7 +675,7 @@ mod tests {
     async fn the_request_answered_keeps_the_strongest_reason() {
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let intake = Intake::detached(Vec::new());
         let asked = |reason| envelope(ActorEvent::ResponseRequested { reason });
         let reason = |taken: &ToAnswer| match taken.request.as_ref().map(|r| &r.event) {
@@ -676,7 +687,7 @@ mod tests {
         last.context.initiator_id = ActorId::System;
         tx.try_send(last).expect("room");
         let taken = intake
-            .take_in(&mut state, asked(RequestReason::Mentioned), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, asked(RequestReason::Mentioned), &mut rx, &BTreeSet::new())
             .await
             .batch();
         assert_eq!(
@@ -692,7 +703,7 @@ mod tests {
 
         tx.try_send(asked(RequestReason::Mentioned)).expect("room");
         let taken = intake
-            .take_in(&mut state, asked(RequestReason::Chosen), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, asked(RequestReason::Chosen), &mut rx, &BTreeSet::new())
             .await
             .batch();
         assert_eq!(
@@ -702,7 +713,7 @@ mod tests {
         );
 
         let only_chosen = intake
-            .take_in(&mut state, asked(RequestReason::Chosen), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, asked(RequestReason::Chosen), &mut rx, &BTreeSet::new())
             .await
             .batch()
             .asked;
@@ -742,15 +753,20 @@ mod tests {
         for event in [asked(taking_part), asked(elsewhere)] {
             tx.try_send(event).expect("room");
         }
-        let mut state = AgentChannelState::default();
-        let taken =
-            intake.take_in(&mut state, from_elsewhere, &mut rx, &BTreeSet::new()).await.batch();
+        let mut agent_channel = AgentChannel::default();
+        let taken = intake
+            .take_in(&mut agent_channel, from_elsewhere, &mut rx, &BTreeSet::new())
+            .await
+            .batch();
         assert!(
-            state.record.transcript.messages(taking_part).is_empty(),
+            agent_channel.state().record.transcript.messages(taking_part).is_empty(),
             "nothing of it on its branch"
         );
-        assert!(state.record.transcript.digest(elsewhere).is_none(), "nor on one of its own");
-        assert!(state.thread(elsewhere).is_none(), "nor a part");
+        assert!(
+            agent_channel.state().record.transcript.digest(elsewhere).is_none(),
+            "nor on one of its own"
+        );
+        assert!(agent_channel.state().thread(elsewhere).is_none(), "nor a part");
         let answered = taken.asked.request.map(|request| request.context.thread_id);
         assert_eq!(answered, Some(taking_part), "the request of its own thread alone");
         assert!(left_in(&mut rx).await.is_empty(), "nothing waits");
@@ -788,29 +804,36 @@ mod tests {
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
         tx.try_send(heard("in there")).expect("room");
 
-        let mut state = AgentChannelState::default();
-        intake.take_in(&mut state, in_thread(there, its_join), &mut rx, &BTreeSet::new()).await;
+        let mut agent_channel = AgentChannel::default();
+        intake
+            .take_in(&mut agent_channel, in_thread(there, its_join), &mut rx, &BTreeSet::new())
+            .await;
         assert_eq!(
-            texts(&state.record.transcript.messages(there)),
+            texts(&agent_channel.state().record.transcript.messages(there)),
             ["in there"],
             "on its branch there"
         );
-        assert!(state.record.transcript.messages(joined).is_empty(), "nothing on the other");
+        assert!(
+            agent_channel.state().record.transcript.messages(joined).is_empty(),
+            "nothing on the other"
+        );
 
         tx.try_send(in_thread(there, its_leave)).expect("room");
-        intake.take_in(&mut state, heard("before it left"), &mut rx, &BTreeSet::new()).await;
+        intake
+            .take_in(&mut agent_channel, heard("before it left"), &mut rx, &BTreeSet::new())
+            .await;
         assert!(
-            state.record.transcript.messages(joined).is_empty(),
+            agent_channel.state().record.transcript.messages(joined).is_empty(),
             "nothing of the thread it left"
         );
-        assert!(!state.threads_held().contains(&there), "and nothing held there any more");
-        intake.take_in(&mut state, heard("later"), &mut rx, &BTreeSet::new()).await;
+        assert!(!agent_channel.threads_held().contains(&there), "and nothing held there any more");
+        intake.take_in(&mut agent_channel, heard("later"), &mut rx, &BTreeSet::new()).await;
         assert!(
-            state.record.transcript.messages(there).is_empty(),
+            agent_channel.state().record.transcript.messages(there).is_empty(),
             "no longer followed: taken in nowhere"
         );
         assert!(
-            state.record.transcript.messages(joined).is_empty(),
+            agent_channel.state().record.transcript.messages(joined).is_empty(),
             "not on another branch either"
         );
     }
@@ -838,14 +861,20 @@ mod tests {
             tx.try_send(event).expect("room");
         }
 
-        let mut state = AgentChannelState::default();
-        let taken =
-            intake.take_in(&mut state, asked(joined), &mut rx, &BTreeSet::new()).await.batch();
+        let mut agent_channel = AgentChannel::default();
+        let taken = intake
+            .take_in(&mut agent_channel, asked(joined), &mut rx, &BTreeSet::new())
+            .await
+            .batch();
         let answered = taken.asked.request.map(|request| request.context.thread_id);
         assert_eq!(answered, Some(joined), "the oldest request");
-        assert_eq!(texts(&state.record.transcript.messages(joined)), ["here"], "up to the other's");
+        assert_eq!(
+            texts(&agent_channel.state().record.transcript.messages(joined)),
+            ["here"],
+            "up to the other's"
+        );
         assert!(
-            state.record.transcript.digest(there).is_none(),
+            agent_channel.state().record.transcript.digest(there).is_none(),
             "nothing heard on the other branch"
         );
         let waiting: Vec<_> = left_in(&mut rx).await.into_iter().map(|(kind, _)| kind).collect();
@@ -882,8 +911,9 @@ mod tests {
             let (tx, rx) = mpsc::channel(8);
             let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
             tx.try_send(then).expect("room");
-            let mut state = AgentChannelState::default();
-            let taken = intake.take_in(&mut state, first, &mut rx, &BTreeSet::new()).await.batch();
+            let mut agent_channel = AgentChannel::default();
+            let taken =
+                intake.take_in(&mut agent_channel, first, &mut rx, &BTreeSet::new()).await.batch();
             let threads: Vec<_> = taken
                 .asked
                 .request
@@ -915,12 +945,12 @@ mod tests {
             }
             let intake = Intake::detached(Vec::new())
                 .hearing(HearsDuringTurn { from: HearsFrom::Users, ..Default::default() });
-            let mut state = AgentChannelState::default();
+            let mut agent_channel = AgentChannel::default();
             let work =
                 Work::new(hers.clone(), None, Classification::CHANNEL_DEFAULT, Default::default());
-            state.begin_turn(thread, work);
+            agent_channel.begin_turn(thread, work);
             assert_eq!(
-                intake.take_in_during_turn(&mut state, thread, &mut rx).await,
+                intake.take_in_during_turn(&mut agent_channel, thread, &mut rx).await,
                 takes,
                 "{takes}"
             );
@@ -929,7 +959,7 @@ mod tests {
             let (tx, rx) = mpsc::channel(8);
             let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
             tx.try_send(Envelope::new(hers.clone(), asked.clone())).expect("room");
-            intake.drop_answered(&mut state, thread, alice, &mut rx).await;
+            intake.drop_answered(&mut agent_channel, thread, alice, &mut rx).await;
             assert_eq!(left_in(&mut rx).await.len(), if takes { 0 } else { 1 }, "{takes}");
         }
     }
@@ -937,7 +967,7 @@ mod tests {
     /// Issue 602: the agent's own leave of a thread keeps its place among what reaches it - during
     /// a turn in another thread it waits after what came before it of the thread, which then goes
     /// on that thread's branch, not the turn's -, and taken in with a request of the thread, it
-    /// drops the request (`take_in`) and what it held there (`AgentChannelState::leave_thread`):
+    /// drops the request (`take_in`) and what it held there (`AgentChannel::leave_thread`):
     /// let go from the thread, the agent no longer answers there - until it joins again, also in
     /// the same batch (issue 645).
     #[tokio::test]
@@ -965,38 +995,45 @@ mod tests {
             out_of_channel: false,
         };
         let aside = Message { sender_id: alice, ..said("before it left") };
-        let mut state = AgentChannelState::default();
-        intake.take_in_said(&mut state, in_there(its_join())).await;
-        under_way_for(&mut state, alice);
+        let mut agent_channel = AgentChannel::default();
+        intake.take_in_said(&mut agent_channel, in_there(its_join())).await;
+        under_way_for(&mut agent_channel, alice);
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
         tx.try_send(in_there(ActorEvent::CompleteMessageGenerated(aside))).expect("room");
         tx.try_send(in_there(its_leave())).expect("room");
 
         assert!(
-            !intake.take_in_during_turn(&mut state, ThreadId::default(), &mut rx).await,
+            !intake.take_in_during_turn(&mut agent_channel, ThreadId::default(), &mut rx).await,
             "nothing for the turn"
         );
         let first = rx.try_recv().await.expect("what waited");
-        intake.take_in(&mut state, first, &mut rx, &BTreeSet::new()).await;
+        intake.take_in(&mut agent_channel, first, &mut rx, &BTreeSet::new()).await;
         assert!(
-            texts(&state.record.transcript.messages(joined)).is_empty(),
+            texts(&agent_channel.state().record.transcript.messages(joined)).is_empty(),
             "not on the turn's branch"
         );
-        assert!(!state.threads_held().contains(&there), "the thread left after it");
+        assert!(!agent_channel.threads_held().contains(&there), "the thread left after it");
 
-        intake.take_in_said(&mut state, in_there(its_join())).await;
+        intake.take_in_said(&mut agent_channel, in_there(its_join())).await;
         // Held there, from a batch a person's request ended (issue 645).
         let command = Some(requested_operation(in_there(its_join()).context, ActorId::None));
         let held = BatchTaken { asked: asked_in(there), command };
-        assert!(matches!(state.batch.take(held, &BTreeSet::new()), Taking::Command(_)));
+        assert!(matches!(
+            agent_channel.state_mut().batch.take(held, &BTreeSet::new()),
+            Taking::Command(_)
+        ));
         let asked = |reason| in_there(ActorEvent::ResponseRequested { reason });
         let none = BTreeSet::new();
         tx.try_send(in_there(its_leave())).expect("room");
-        let taken = intake.take_in(&mut state, asked(RequestReason::Mentioned), &mut rx, &none);
+        let taken =
+            intake.take_in(&mut agent_channel, asked(RequestReason::Mentioned), &mut rx, &none);
         let taken = taken.await.batch();
         assert!(taken.asked.is_empty(), "what the batch asked there let go with its leave");
-        assert!(state.batch.is_empty(), "what it held there let go as it took its leave in");
+        assert!(
+            agent_channel.state().batch.is_empty(),
+            "what it held there let go as it took its leave in"
+        );
 
         // What it is asked to answer again there alone is let go too; what it is asked elsewhere
         // in the batch of the leave it answers.
@@ -1004,38 +1041,39 @@ mod tests {
             target: RetryTarget::Message(MessageId::new()),
             author: alice,
         });
-        intake.take_in_said(&mut state, in_there(its_join())).await;
+        intake.take_in_said(&mut agent_channel, in_there(its_join())).await;
         tx.try_send(in_there(its_leave())).expect("room");
-        let taken = intake.take_in(&mut state, retried, &mut rx, &none).await.batch();
+        let taken = intake.take_in(&mut agent_channel, retried, &mut rx, &none).await.batch();
         assert!(taken.asked.is_empty(), "the retry there let go with its leave");
-        intake.take_in_said(&mut state, in_there(its_join())).await;
+        intake.take_in_said(&mut agent_channel, in_there(its_join())).await;
         tx.try_send(in_there(its_leave())).expect("room");
         let in_the_line = Envelope::new(
             EventContext { thread_id: joined, initiator_id: alice, ..Default::default() },
             ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
         );
-        let taken = intake.take_in(&mut state, in_the_line, &mut rx, &none).await.batch();
+        let taken = intake.take_in(&mut agent_channel, in_the_line, &mut rx, &none).await.batch();
         assert_eq!(taken.asked.thread(), Some(joined), "asked in the line, it answers there");
 
         // Taken into the thread again in the same batch, it answers what it is asked there since,
         // not what it was asked before it left, whose reason was the stronger: where the join is
         // recorded only after it read its leave - the runtime naming the thread again by then, it
         // would leave nothing (`Threads::leaves`) -, as this runtime never names the thread.
-        intake.take_in_said(&mut state, in_there(its_join())).await;
+        intake.take_in_said(&mut agent_channel, in_there(its_join())).await;
         tx.try_send(in_there(its_leave())).expect("room");
         tx.try_send(in_there(its_join())).expect("room");
         tx.try_send(asked(RequestReason::Chosen)).expect("room");
-        let taken = intake.take_in(&mut state, asked(RequestReason::Mentioned), &mut rx, &none);
+        let taken =
+            intake.take_in(&mut agent_channel, asked(RequestReason::Mentioned), &mut rx, &none);
         let request = taken.await.batch().asked.request.expect("asked there since");
         assert_eq!(request.event.request_reason(), Some(RequestReason::Chosen), "since it joined");
     }
 
-    /// A turn begun for `initiator` in a channel classified as the default, in `state`, in
+    /// A turn begun for `initiator` in a channel classified as the default, in `agent_channel`, in
     /// `ThreadId::default()`, as an agent's actor begins one.
-    fn under_way_for(state: &mut AgentChannelState, initiator: ActorId) {
+    fn under_way_for(agent_channel: &mut AgentChannel, initiator: ActorId) {
         let context = EventContext { initiator_id: initiator, ..EventContext::default() };
         let work = Work::new(context, None, Classification::CHANNEL_DEFAULT, Default::default());
-        state.begin_turn(ThreadId::default(), work);
+        agent_channel.begin_turn(ThreadId::default(), work);
     }
 
     /// A request to respond that is the very next event as a turn ends, in its authority, is
@@ -1060,8 +1098,8 @@ mod tests {
                 tx.try_send(event).expect("room");
             }
             let intake = Intake::detached(Vec::new());
-            let state = &mut AgentChannelState::default();
-            intake.drop_answered(state, ThreadId::default(), alice, &mut rx).await;
+            let agent_channel = &mut AgentChannel::default();
+            intake.drop_answered(agent_channel, ThreadId::default(), alice, &mut rx).await;
             let mut left = Vec::new();
             while let Some(event) = rx.try_recv().await {
                 left.push(event.event.kind());
@@ -1089,10 +1127,10 @@ mod tests {
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
         let alice = ActorId::User(UserId::new());
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let intake = Intake::detached(Vec::new())
             .hearing(HearsDuringTurn { from: HearsFrom::Users, ..Default::default() });
-        under_way_for(&mut state, alice);
+        under_way_for(&mut agent_channel, alice);
         let in_her_authority = |event: ActorEvent| {
             Envelope::new(EventContext { initiator_id: alice, ..EventContext::default() }, event)
         };
@@ -1118,18 +1156,18 @@ mod tests {
         }
 
         assert!(
-            intake.take_in_during_turn(&mut state, ThreadId::default(), &mut rx).await,
+            intake.take_in_during_turn(&mut agent_channel, ThreadId::default(), &mut rx).await,
             "it took something in"
         );
         assert_eq!(
-            texts(&state.record.transcript.messages(ThreadId::default())),
+            texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
             ["one", "two"],
             "what was said before the command"
         );
-        let turn = state.turn(ThreadId::default()).expect("still under way");
+        let turn = agent_channel.state().turn(ThreadId::default()).expect("still under way");
         assert_eq!(
             turn.work.context.transcript,
-            state.record.transcript.digest(ThreadId::default()),
+            agent_channel.state().record.transcript.digest(ThreadId::default()),
             "the turn's next call is given it"
         );
         let mut left = Vec::new();
@@ -1195,25 +1233,26 @@ mod tests {
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         for event in bob_then_alice_then_bob(alice, bob) {
             tx.try_send(event).expect("room");
         }
         let intake = Intake::detached(Vec::new())
             .hearing(HearsDuringTurn { from: HearsFrom::Users, others: OthersWords::WhenAsked });
-        under_way_for(&mut state, alice);
+        under_way_for(&mut agent_channel, alice);
 
         assert!(
-            intake.take_in_during_turn(&mut state, ThreadId::default(), &mut rx).await,
+            intake.take_in_during_turn(&mut agent_channel, ThreadId::default(), &mut rx).await,
             "it took something in"
         );
         assert_eq!(
-            texts(&state.record.transcript.messages(ThreadId::default())),
+            texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
             ["his first", "hers"],
             "what was said before her request, in order"
         );
         assert!(
-            state.heard.has(Position::new(3)) && !state.heard.has(Position::new(1)),
+            agent_channel.state().heard.has(Position::new(3))
+                && !agent_channel.state().heard.has(Position::new(1)),
             "where it stands: his request not taken"
         );
         assert_eq!(
@@ -1240,16 +1279,16 @@ mod tests {
         ] {
             let (tx, rx) = mpsc::channel(8);
             let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
-            let mut state = AgentChannelState::default();
+            let mut agent_channel = AgentChannel::default();
             let count = said.len();
             for event in said {
                 tx.try_send(event).expect("room");
             }
             let intake = Intake::detached(Vec::new())
                 .hearing(HearsDuringTurn { from: HearsFrom::Users, others });
-            under_way_for(&mut state, alice);
+            under_way_for(&mut agent_channel, alice);
             assert!(
-                !intake.take_in_during_turn(&mut state, ThreadId::default(), &mut rx).await,
+                !intake.take_in_during_turn(&mut agent_channel, ThreadId::default(), &mut rx).await,
                 "{others:?}: nothing taken in"
             );
             assert_eq!(left_in(&mut rx).await.len(), count, "{others:?}: all of it waits");
@@ -1263,7 +1302,7 @@ mod tests {
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let mut said = bob_then_alice_then_bob(alice, bob);
         let command = ActorEvent::CommandRequested {
             command: "mark".to_string(),
@@ -1279,9 +1318,9 @@ mod tests {
         }
         let intake = Intake::detached(Vec::new())
             .hearing(HearsDuringTurn { from: HearsFrom::Users, others: OthersWords::WhenAsked });
-        under_way_for(&mut state, alice);
+        under_way_for(&mut agent_channel, alice);
         assert!(
-            !intake.take_in_during_turn(&mut state, ThreadId::default(), &mut rx).await,
+            !intake.take_in_during_turn(&mut agent_channel, ThreadId::default(), &mut rx).await,
             "nothing taken in"
         );
         assert_eq!(left_in(&mut rx).await.len(), 7, "all of it waits");
@@ -1291,12 +1330,12 @@ mod tests {
     async fn between_turns_nothing_is_taken_in_as_during_one() {
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         tx.try_send(envelope(ActorEvent::CompleteMessageGenerated(said("one")))).expect("room");
         let intake = Intake::detached(Vec::new())
             .hearing(HearsDuringTurn { from: HearsFrom::All, ..Default::default() });
         assert!(
-            !intake.take_in_during_turn(&mut state, ThreadId::default(), &mut rx).await,
+            !intake.take_in_during_turn(&mut agent_channel, ThreadId::default(), &mut rx).await,
             "no turn, nothing taken"
         );
         assert!(rx.try_recv().await.is_some(), "it waits for take_in");
@@ -1306,7 +1345,7 @@ mod tests {
     async fn a_command_ends_the_batch_and_what_follows_it_stays_queued() {
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let intake = Intake::detached(Vec::new());
         let heard = |text: &str| envelope(ActorEvent::CompleteMessageGenerated(said(text)));
         let command = envelope(ActorEvent::CommandRequested {
@@ -1324,10 +1363,12 @@ mod tests {
             tx.try_send(event).expect("room");
         }
 
-        let first =
-            intake.take_in(&mut state, heard("one"), &mut rx, &BTreeSet::new()).await.batch();
+        let first = intake
+            .take_in(&mut agent_channel, heard("one"), &mut rx, &BTreeSet::new())
+            .await
+            .batch();
         assert_eq!(
-            texts(&state.record.transcript.messages(ThreadId::default())),
+            texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
             ["one", "two"],
             "what was said before the command"
         );
@@ -1342,9 +1383,10 @@ mod tests {
 
         // The actor carries it out here, then takes in the rest.
         let next = rx.try_recv().await.expect("what follows the command stays queued");
-        let rest = intake.take_in(&mut state, next, &mut rx, &BTreeSet::new()).await.batch();
+        let rest =
+            intake.take_in(&mut agent_channel, next, &mut rx, &BTreeSet::new()).await.batch();
         assert_eq!(
-            texts(&state.record.transcript.messages(ThreadId::default())),
+            texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
             ["one", "two", "three"],
             "in the order it was said"
         );
@@ -1355,7 +1397,7 @@ mod tests {
     // Writes down what it is handed, where it is handed it.
     fn noted<'a>(
         _: &'a dyn ActorRuntime,
-        state: &'a mut AgentChannelState,
+        agent_channel: &'a mut AgentChannel,
         change: TranscriptEntry,
     ) -> BoxFuture<'a, ()> {
         let text = match change {
@@ -1365,7 +1407,7 @@ mod tests {
             TranscriptEntry::Revoked { .. } => "taken back".to_string(),
             _ => "something else".to_string(),
         };
-        state.record.transcript.push(ThreadId::default(), said(&text));
+        agent_channel.state_mut().record.transcript.push(ThreadId::default(), said(&text));
         Box::pin(ready(()))
     }
 
@@ -1374,12 +1416,12 @@ mod tests {
     ) {
         let (tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let given = said("given");
         let kept = said("kept");
-        state.perceive(ThreadId::default(), vec![given.clone()]);
-        state.record.transcript.start_anew(ThreadId::default());
-        state.perceive(ThreadId::default(), vec![kept.clone()]);
+        agent_channel.perceive(ThreadId::default(), vec![given.clone()]);
+        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
+        agent_channel.perceive(ThreadId::default(), vec![kept.clone()]);
         let modified = |message: &Message, text: &str| {
             envelope(ActorEvent::MessageModified(Message {
                 content: Some(text.to_string()),
@@ -1398,10 +1440,15 @@ mod tests {
         }))
         .expect("room");
         noting
-            .take_in(&mut state, modified(&kept, "kept, corrected"), &mut rx, &BTreeSet::new())
+            .take_in(
+                &mut agent_channel,
+                modified(&kept, "kept, corrected"),
+                &mut rx,
+                &BTreeSet::new(),
+            )
             .await;
 
-        assert_eq!(texts(&state.record.transcript.messages(ThreadId::default())), ["kept, corrected", "modified: given, corrected", "and then", "taken back", "taken back"],
+        assert_eq!(texts(&agent_channel.state().record.transcript.messages(ThreadId::default())), ["kept, corrected", "modified: given, corrected", "and then", "taken back", "taken back"],
             "on a branch the transcript takes it; off it, it is handed over where it came - also what the agent never held: whether that is anything to tell is the actor's to see");
 
         // A modification of which nothing passes the processors takes the
@@ -1414,10 +1461,10 @@ mod tests {
         }];
         Intake::detached(stages)
             .handing_over(noted)
-            .take_in(&mut state, modified(&kept, "kept, spam"), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, modified(&kept, "kept, spam"), &mut rx, &BTreeSet::new())
             .await;
         assert_eq!(
-            texts(&state.record.transcript.messages(ThreadId::default())),
+            texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
             ["modified: given, corrected", "and then", "taken back", "taken back"],
             "no longer given, and nothing handed over"
         );
@@ -1430,16 +1477,16 @@ mod tests {
     ) {
         let (_tx, rx) = mpsc::channel(8);
         let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let noting = Intake::detached(Vec::new()).handing_over(noted);
         let earlier = said("earlier");
-        state.perceive(ThreadId::default(), vec![earlier.clone()]);
-        state.record.transcript.start_anew(ThreadId::default());
+        agent_channel.perceive(ThreadId::default(), vec![earlier.clone()]);
+        agent_channel.state_mut().record.transcript.start_anew(ThreadId::default());
         let public = Classification::PUBLIC;
-        let before = state.record.transcript.end();
+        let before = agent_channel.state().record.transcript.end();
         noting
             .take_in(
-                &mut state,
+                &mut agent_channel,
                 envelope(ActorEvent::MessageReclassified {
                     message: earlier.id,
                     classification: public.clone(),
@@ -1449,11 +1496,11 @@ mod tests {
             )
             .await;
         assert_eq!(
-            state.record.transcript.end(),
+            agent_channel.state().record.transcript.end(),
             before,
             "off the transcript's path: nothing recorded, nothing handed over"
         );
-        let mut on_path = AgentChannelState::default();
+        let mut on_path = AgentChannel::default();
         on_path.perceive(ThreadId::default(), vec![earlier.clone()]);
         noting
             .take_in(
@@ -1468,6 +1515,7 @@ mod tests {
             .await;
         assert_eq!(
             on_path
+                .state()
                 .record
                 .transcript
                 .messages(ThreadId::default())

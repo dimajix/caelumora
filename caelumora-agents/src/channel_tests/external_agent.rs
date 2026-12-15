@@ -2,6 +2,7 @@
 //! tasks it keeps open.
 
 use super::*;
+use crate::agent_channel::AgentChannel;
 use crate::external::testing::{register_remote, CallsRead, ScriptedExternalAgent};
 use crate::library::AgentsLibrary;
 use crate::prompt::PromptProvider;
@@ -1144,12 +1145,12 @@ async fn after_a_restart_an_external_agent_sends_what_it_heard_but_had_not_sent(
     };
     let stored = |_: AgentId, channel: ChannelId| {
         let line = ThreadId::line(channel);
-        let mut stored = AgentChannelState::default();
+        let mut stored = AgentChannel::default();
         stored.perceive(line, vec![said("sent before")]);
-        stored.record.transcript.start_anew(line);
+        stored.state_mut().record.transcript.start_anew(line);
         stored.perceive(line, vec![said("heard, then the crash")]);
-        stored.heard = after_founding();
-        Some(stored)
+        stored.state_mut().heard = after_founding();
+        Some(stored.state().clone())
     };
     let remote = Arc::new(ScriptedExternalAgent::answering(vec![vec![
         Ok(ExternalEvent::Message("Noted.".to_string())),

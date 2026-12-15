@@ -10,7 +10,7 @@
 //! when it completes (issues 518, 607). No component is handed it (issue 667): a step of the turn,
 //! a tool's call or an activity, reads the turn's view (`Turn`) and brings what it
 //! changes as data (`TurnChanges`), which the actor takes over. A turn is begun on the agent's
-//! state (`AgentChannelState::begin_turn`); a `TurnUnderWay` is had only while one is under way
+//! state (`AgentChannel::begin_turn`); a `TurnUnderWay` is had only while one is under way
 //! (`TurnUnderWay::of`), and ending it uses it up.
 //!
 //! This file holds the type and what the actor works with; the rest of a
@@ -34,7 +34,7 @@
 //! tool executor, sending. What only the actor calls is `pub(crate)`; what
 //! is `pub` besides, the tests of other crates read through.
 //!
-//! Between turns the actor works on its `AgentChannelState` itself:
+//! Between turns the actor works on its `AgentChannel` itself:
 //! perceiving, catching up and storing need no turn.
 
 mod changes;
@@ -51,6 +51,7 @@ pub(crate) use ending::{CommittedTurn, StagedCommit};
 pub(crate) use snapshot::TurnSnapshot;
 pub use view::Turn;
 
+use crate::agent_channel::AgentChannel;
 use crate::situation::Situation;
 use crate::telling::Telling;
 use crate::tool::{ToolError, ToolOutput, ToolResult};
@@ -58,7 +59,7 @@ use anyhow::{Context, Result};
 use caelumora_api::actor::Answering;
 use caelumora_api::runtime::{ActorRuntime, WorkRuntime};
 use caelumora_domain::actor::{ActorEvent, ActorId};
-use caelumora_domain::agent::{AgentChannelState, AgentId, Branch, BranchReplacement};
+use caelumora_domain::agent::{AgentId, Branch, BranchReplacement};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::KnowledgeRef;
@@ -85,8 +86,8 @@ static NO_TURN: LazyLock<TurnState> = LazyLock::new(TurnState::default);
 pub struct TurnUnderWay<'a> {
     agent_id: AgentId,
     agent_name: String,
-    agent_channel_state: &'a mut AgentChannelState,
-    /// The thread it runs in: whose part of `agent_channel_state` holds it, and whose branch of the
+    agent_channel: &'a mut AgentChannel,
+    /// The thread it runs in: whose part of `agent_channel` holds it, and whose branch of the
     /// transcript it reads and extends (`Situation::branch_thread_id`, issue 602).
     thread: ThreadId,
     /// The runtime of the agent's actor, in whose name the turn acts: what
@@ -101,20 +102,20 @@ pub struct TurnUnderWay<'a> {
 }
 
 impl<'a> TurnUnderWay<'a> {
-    /// The turn under way in `thread` of `agent_channel_state` of the agent of `runtime`, as a
+    /// The turn under way in `thread` of `agent_channel` of the agent of `runtime`, as a
     /// step of its actor works with it; `None` between turns there. A turn is begun on the
-    /// state (`AgentChannelState::begin_turn`), and ended through its handle (`commit`,
+    /// state (`AgentChannel::begin_turn`), and ended through its handle (`commit`,
     /// `give_up`). It acts through the actor's `runtime`, by the agent's name as it is when it is
     /// had.
     pub fn of(
-        agent_channel_state: &'a mut AgentChannelState,
+        agent_channel: &'a mut AgentChannel,
         thread: ThreadId,
         runtime: Arc<dyn ActorRuntime>,
     ) -> Option<Self> {
-        let work_runtime = runtime.work(&agent_channel_state.turn(thread)?.work);
+        let work_runtime = runtime.work(&agent_channel.state().turn(thread)?.work);
         let agent = runtime.agent();
         let (agent_id, agent_name) = (agent.id, agent.name.to_string());
-        Some(Self { agent_id, agent_name, agent_channel_state, thread, runtime, work_runtime })
+        Some(Self { agent_id, agent_name, agent_channel, thread, runtime, work_runtime })
     }
 
     /// The situation of the turn, to read (issues 204, 399): what the turn
@@ -123,14 +124,14 @@ impl<'a> TurnUnderWay<'a> {
     /// work gives it too.
     pub fn situation(&self) -> Situation<'_> {
         let work = &self.current().work;
-        let tool_sets = self.agent_channel_state.record.tool_sets(work);
+        let tool_sets = self.agent_channel.state().record.tool_sets(work);
         Situation::new(work, &*self.work_runtime, self.thread, tool_sets, &*self.runtime)
     }
 
     /// The agent's state in its channel as it stands, the turn's working state in it: what the
     /// turn's context is assembled from (`ContextProvider`).
-    pub(crate) fn agent_channel_state(&self) -> &AgentChannelState {
-        self.agent_channel_state
+    pub(crate) fn agent_channel(&self) -> &AgentChannel {
+        self.agent_channel
     }
 
     /// The thread it is under way in (issue 602).
@@ -159,19 +160,19 @@ impl<'a> TurnUnderWay<'a> {
     /// its working state, the tool sets it was offered, the results of its earlier steps, what the
     /// agent knows on its branch and the numbers of the attachments - no transcript.
     pub(crate) fn snapshot(&self) -> TurnSnapshot {
-        let state = &*self.agent_channel_state;
+        let agent_channel = &*self.agent_channel;
         let turn = self.current();
         let turn_id = Some(turn.work.turn_id);
-        let messages = state.record.transcript.messages(self.thread).into_iter();
+        let messages = agent_channel.state().record.transcript.messages(self.thread).into_iter();
         let earlier = messages.filter(|message| message.turn_id == turn_id);
         TurnSnapshot {
             agent_name: self.agent_name.clone(),
             thread: self.thread,
             turn: turn.clone(),
-            tool_sets: state.record.tool_sets(&turn.work).to_vec(),
+            tool_sets: agent_channel.state().record.tool_sets(&turn.work).to_vec(),
             earlier_results: earlier.flat_map(|message| message.tool_results).collect(),
-            known: state.known(self.thread),
-            attachments: state.record.attachments.clone(),
+            known: agent_channel.known(self.thread),
+            attachments: agent_channel.state().record.attachments.clone(),
         }
     }
 
@@ -186,7 +187,7 @@ impl<'a> TurnUnderWay<'a> {
     /// The working state of the turn under way. A `TurnUnderWay` is only had while
     /// one is (`of`); the empty one it falls back to cannot be reached.
     fn current(&self) -> &TurnState {
-        self.agent_channel_state.turn(self.thread).unwrap_or(&NO_TURN)
+        self.agent_channel.state().turn(self.thread).unwrap_or(&NO_TURN)
     }
 
     /// The working state of the turn under way, to change. That there is
@@ -194,45 +195,45 @@ impl<'a> TurnUnderWay<'a> {
     /// empty turn rather than fail.
     fn current_mut(&mut self) -> &mut TurnState {
         let thread = self.thread;
-        let turn = &mut self.agent_channel_state.thread_mut(thread).turn;
+        let turn = &mut self.agent_channel.thread_mut(thread).turn;
         debug_assert!(turn.is_some(), "a turn's working state changed while no turn runs");
         turn.get_or_insert_with(TurnState::default)
     }
 
     /// Gives the agent `message` to read in this turn (issue 22) - a skill loaded for it - as the
     /// knowledge `knowledge`, if it is knowledge (issue 389): into its transcript, as what it was
-    /// given, not what it said, and the knowledge recorded (`AgentChannelState::given`); its
+    /// given, not what it said, and the knowledge recorded (`AgentChannel::given`); its
     /// channel is told after the step, for its history (issue 417). Not published. Written at
     /// once, as what a turn says is (issue 260): what a step gives is given as its output is
     /// taken over (`take_changes`, issue 667).
     /// `false`, and nothing given but the knowledge recorded, if the same knowledge is given
-    /// already (`AgentChannelState::given_already`, issue 541).
+    /// already (`AgentChannel::given_already`, issue 541).
     pub(crate) fn give(&mut self, message: Message, knowledge: Option<KnowledgeRef>) -> bool {
         let thread = self.thread;
-        self.agent_channel_state.given(thread, message, knowledge)
+        self.agent_channel.given(thread, message, knowledge)
     }
 
     /// The branch of the agent's transcript the turn runs on, as its work reads it (issue 667):
     /// what an activity and a call that writes the transcript work on.
     pub fn branch(&self) -> Branch<'_> {
         let work = &self.current().work;
-        self.agent_channel_state.branch(self.thread, work, self.agent_id, self.runtime.prompts())
+        self.agent_channel.branch(self.thread, work, self.agent_id, self.runtime.prompts())
     }
 
     /// Replaces the agent's context in this turn as `replacement` says (issue 16): its transcript
     /// begins anew with its messages - a summary, the skills given again, each with the knowledge
     /// it is, if it is one - and the entries from where it keeps from on as they stand; the old
     /// branch stays, the turn's prompt parts are carried over, the calls that wrote the
-    /// replacement are counted (`AgentChannelState::compact`), and a plan whose instructions were
+    /// replacement are counted (`AgentChannel::compact`), and a plan whose instructions were
     /// replaced is named again (`name_plan_again`, issue 284).
     ///
     /// # Errors
     /// If the plan cannot be worded to be named again, or the replacement does not apply to the
-    /// transcript (`AgentChannelState::compact`): nothing is compacted then.
+    /// transcript (`AgentChannel::compact`): nothing is compacted then.
     pub(crate) fn compact(&mut self, replacement: BranchReplacement) -> Result<()> {
         let replaced = replacement.messages.len();
         let wording = self.plan_wording().context("its plan could not be worded")?;
-        self.agent_channel_state
+        self.agent_channel
             .compact(
                 self.thread,
                 ActorId::Agent(self.agent_id),
@@ -243,7 +244,7 @@ impl<'a> TurnUnderWay<'a> {
         let replacement_end = replaced
             .checked_sub(1)
             .and_then(|last| {
-                self.agent_channel_state.record.transcript.entries(self.thread).nth(last)
+                self.agent_channel.state().record.transcript.entries(self.thread).nth(last)
             })
             .map(|node| node.digest);
         self.name_plan_again(replacement_end, wording);
@@ -251,11 +252,11 @@ impl<'a> TurnUnderWay<'a> {
     }
 
     /// Records `message` as said by the turn: into the agent's transcript
-    /// at once (`AgentChannelState::said`, issue 260). Returns it as it is
+    /// at once (`AgentChannel::said`, issue 260). Returns it as it is
     /// sent: with what it was produced from (issue 417).
     pub(crate) fn push_message(&mut self, message: Message) -> Message {
         let thread = self.thread;
-        self.agent_channel_state.said(thread, message)
+        self.agent_channel.said(thread, message)
     }
 
     /// How the turn works towards its answer (`Course`, issue 668).
@@ -414,9 +415,10 @@ impl TurnUnderWay<'_> {
 /// What the tests of the turn's files share.
 #[cfg(test)]
 mod testing {
+    use crate::agent_channel::AgentChannel;
     use crate::testing::catalogue;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::context::{ContextItem, ContextResolver};
     use caelumora_domain::message::testing::make_message;
@@ -429,15 +431,15 @@ mod testing {
 
     /// What its agent `agent` saw when it produced `said`, as it sent it -
     /// with what it was produced from (issue 417) -, resolved against
-    /// `state`; `None` for a message it did not produce.
+    /// `agent_channel`; `None` for a message it did not produce.
     pub(super) fn seen(
-        state: &AgentChannelState,
+        agent_channel: &AgentChannel,
         agent: AgentId,
         said: &Message,
     ) -> Option<Vec<ContextItem>> {
-        let reference = state.context_of(said)?;
+        let reference = agent_channel.state().context_of(said)?;
         Some(
-            ContextResolver::of(&state.record, ThreadId::default(), &catalogue())
+            ContextResolver::of(&agent_channel.state().record, ThreadId::default(), &catalogue())
                 .resolve(&reference, said.turn_id?, ActorId::Agent(agent))
                 .expect("worded")?
                 .items,
@@ -466,17 +468,25 @@ mod tests {
     #[test]
     fn a_turn_reads_and_extends_the_branch_it_was_begun_on() {
         let (agent, elsewhere) = (AgentId::new(), ThreadId::new());
-        let mut state = AgentChannelState::default();
-        state.begin_turn(elsewhere, Work::default());
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(elsewhere, Work::default());
         let runtime = testing::detached_actor_runtime(agent);
-        let mut turn = TurnUnderWay::of(&mut state, elsewhere, runtime).expect("a turn was begun");
+        let mut turn =
+            TurnUnderWay::of(&mut agent_channel, elsewhere, runtime).expect("a turn was begun");
         assert_eq!(turn.situation().branch_thread_id(), elsewhere);
         turn.push_message(Message { sender_id: ActorId::Agent(agent), ..message("said") });
         drop(turn);
-        assert_eq!(state.record.transcript.messages(elsewhere).len(), 1, "on its branch");
-        assert!(state.record.transcript.messages(ThreadId::default()).is_empty(), "on no other");
+        assert_eq!(
+            agent_channel.state().record.transcript.messages(elsewhere).len(),
+            1,
+            "on its branch"
+        );
+        assert!(
+            agent_channel.state().record.transcript.messages(ThreadId::default()).is_empty(),
+            "on no other"
+        );
         assert!(TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::default(),
             testing::detached_actor_runtime(agent)
         )
@@ -498,12 +508,12 @@ mod tests {
         use caelumora_domain::content::testing::make_content_ref;
         use caelumora_domain::tool::ToolCall;
 
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         let aside = make_content_ref("a.png", b"a");
         let mut changes = TurnChanges::default();
         changes.put_aside(aside.clone());
@@ -543,7 +553,8 @@ mod tests {
             &mut Telling::default(),
         );
         turn.say(said(MessageRole::Assistant, false), &mut Telling::default());
-        let carried: Vec<usize> = state
+        let carried: Vec<usize> = agent_channel
+            .state()
             .record
             .transcript
             .messages(ThreadId::default())
@@ -569,8 +580,8 @@ mod tests {
             const KIND: &'static str = "test_noted";
         }
 
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel);
         turn.push_message(message("said"));
         let brought = |keep_from| {
             let mut changes = TurnChanges::default();
@@ -585,7 +596,7 @@ mod tests {
             changes
         };
         let texts = |turn: &TurnUnderWay<'_>| -> Vec<String> {
-            let said = turn.agent_channel_state().record.transcript.messages(ThreadId::default());
+            let said = turn.agent_channel().state().record.transcript.messages(ThreadId::default());
             said.into_iter().filter_map(|m| m.content).collect()
         };
 
@@ -611,12 +622,12 @@ mod tests {
         use caelumora_domain::tool::ToolCall;
         let (tx, mut rx) = mpsc::channel(4);
         let output = InMemoryEventSender::new(tx);
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
-        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
 
         let call = ToolCall {
             id: Some("1".to_string()),
@@ -658,7 +669,8 @@ mod tests {
             other => panic!("expected the turn's end, got {other:?}"),
         }
         assert_eq!(
-            turn.agent_channel_state()
+            turn.agent_channel()
+                .state()
                 .record
                 .transcript
                 .messages(ThreadId::default())
@@ -677,16 +689,17 @@ mod tests {
             content: Some(content.to_string()),
             ..message_classified(classification)
         };
-        let mut state = AgentChannelState::default();
-        state
+        let mut agent_channel = AgentChannel::default();
+        agent_channel
+            .state_mut()
             .record
             .transcript
             .extend(ThreadId::default(), vec![said(&Classification::PUBLIC, "Hello.")]);
-        state.begin_turn(
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(EventContext::default(), None, confidential.clone(), Default::default()),
         );
-        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         assert_eq!(turn.situation().label(), Classification::PUBLIC, "a public transcript");
 
         turn.set_context(
@@ -702,8 +715,8 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(turn.situation().label(), Classification::PUBLIC);
-        state.perceive(ThreadId::default(), vec![said(&internal, "Our numbers are good.")]);
-        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
+        agent_channel.perceive(ThreadId::default(), vec![said(&internal, "Our numbers are good.")]);
+        let mut turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         assert_eq!(turn.situation().label(), internal, "what others said during the turn");
         turn.set_context(
             vec![PromptPart {
@@ -723,7 +736,8 @@ mod tests {
             "a part that does not say counts as the channel"
         );
         assert_eq!(
-            turn.agent_channel_state()
+            turn.agent_channel()
+                .state()
                 .turn(turn.situation().branch_thread_id())
                 .unwrap()
                 .work

@@ -105,7 +105,7 @@ impl Batch {
 
     /// Lets go of what was asked in `thread`, which the agent was let go from (issue 602): it no
     /// longer answers it. Asked of the agent's state as it takes in the leave.
-    pub(crate) fn let_go(&mut self, thread: ThreadId) {
+    pub fn let_go(&mut self, thread: ThreadId) {
         self.0.retain(|held| held.thread() != Some(thread));
     }
 
@@ -224,7 +224,7 @@ mod tests {
         }
 
         /// What the agent's state does with what was held in the thread `name` as it takes in
-        /// that it left it (`AgentChannelState::leave_thread`).
+        /// that it left it (`AgentChannel::leave_thread`).
         fn let_go(&mut self, name: char) {
             let thread = self.thread(name);
             self.batch.let_go(thread);

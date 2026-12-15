@@ -545,7 +545,7 @@ mod tests {
         history.push(&context_in(channel), make_message(id(1)));
         store.put(channel, &mut history).await.unwrap();
         let mut planning = AgentChannelState::default();
-        planning.thread_mut(ThreadId::default()).turn = Some(TurnState::default());
+        planning.threads.entry(ThreadId::default()).or_default().turn = Some(TurnState::default());
         said(&mut planning, 1, 3);
         store.put((agent, channel), &mut planning).await.unwrap();
 
@@ -572,7 +572,7 @@ mod tests {
         // restart, finds what was under way.
         let (agent, channel) = (AgentId::new(), ChannelId::new());
         let mut planning = AgentChannelState::default();
-        planning.thread_mut(ThreadId::default()).turn = Some(TurnState::default());
+        planning.threads.entry(ThreadId::default()).or_default().turn = Some(TurnState::default());
         let written: Arc<dyn StateStore> = states(dir.path());
         written.put((agent, channel), &mut planning).await.unwrap();
         assert_eq!(states(dir.path()).under_way(AgentChannelState::KIND).await.unwrap(), [channel]);
@@ -601,8 +601,9 @@ mod tests {
     fn said(state: &mut AgentChannelState, from: u128, to: u128) {
         for n in from..to {
             let attached = make_content_ref(&format!("{n}.txt"), n.to_string().as_bytes());
-            let message = Message { attachments: vec![attached], ..make_message(id(n)) };
-            state.perceive(ThreadId::default(), vec![message]);
+            let mut message = Message { attachments: vec![attached], ..make_message(id(n)) };
+            state.record.attachments.number(&mut message);
+            state.record.transcript.push(ThreadId::default(), message);
             state.last_message = Some(id(n));
             state.heard.took(Position::new(n as u64));
         }

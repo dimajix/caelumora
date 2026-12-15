@@ -8,8 +8,9 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
+use caelumora_agents::agent_channel::AgentChannel;
 use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::prompt::PromptProvider;
+use caelumora_agents::prompt::{Prompt, PromptProvider};
 use caelumora_agents::testing::{
     self as agent_testing, activities_until_the_turn_ends, described_tools, register_scripted,
     saying, tool_named,
@@ -125,6 +126,15 @@ async fn call(
     turn.call(&*tool_named(provider, name), &params, None).await
 }
 
+/// What the skills' prompt component gives a turn of `helper` in `session`, Alice's: the
+/// catalogue.
+async fn catalogue(world: &World, session: &Arc<SessionLoop>, helper: AgentId) -> Prompt {
+    let mut agent_channel = AgentChannel::default();
+    let turn = agent_testing::turn(session, helper, world.alice, &mut agent_channel);
+    let skills = skills::<dyn PromptProvider>(world, json!({})).await;
+    skills.get_prompt(&turn.situation()).await.unwrap()
+}
+
 // --- The component --------------------------------------------------------
 
 #[tokio::test]
@@ -132,12 +142,7 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
     let world = world().await;
     let (session, helper) = with_an_agent(&world).await;
     let provider = skills::<dyn ToolProvider>(&world, json!({})).await;
-    let mut state = AgentChannelState::default();
-    let prompt = skills::<dyn PromptProvider>(&world, json!({}))
-        .await
-        .get_prompt(&agent_testing::turn(&session, helper, world.alice, &mut state).situation())
-        .await
-        .unwrap();
+    let prompt = catalogue(&world, &session, helper).await;
     assert_eq!(prompt.text, "", "nothing to list, no part");
 
     let internal = Classification::general(Confidentiality::Internal);
@@ -152,12 +157,8 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
         )
         .await
         .unwrap();
-    let mut state = AgentChannelState::default();
-    let prompt = skills::<dyn PromptProvider>(&world, json!({}))
-        .await
-        .get_prompt(&agent_testing::turn(&session, helper, world.alice, &mut state).situation())
-        .await
-        .unwrap();
+    let prompt = catalogue(&world, &session, helper).await;
+    let mut agent_channel = AgentChannel::default();
     assert!(
         prompt.text.starts_with("[Skills you can load]")
             && prompt.text.contains("- release-notes: How we write a release note"),
@@ -167,7 +168,7 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
     assert!(!prompt.text.contains("Collect"), "the catalogue, not the text");
     assert_eq!(prompt.classification, Some(internal.clone()));
 
-    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     let listed = call(provider.as_ref(), &mut turn, LIST_SKILLS_TOOL_NAME, serde_json::json!({}))
         .await
         .unwrap();
@@ -179,7 +180,7 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
     assert_eq!(listed.classification, Some(internal.clone()));
     drop(turn);
 
-    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     let loaded = call(
         provider.as_ref(),
         &mut turn,
@@ -200,7 +201,7 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
     );
     drop(turn);
     let line = ThreadId::line(session.channels()[0].id());
-    let turn = state.turn(line);
+    let turn = agent_channel.state().turn(line);
     let read = turn.unwrap().work.context.frame.knowledge.clone();
     let as_read = |source: &KnowledgeSource| {
         source.about::<Skill>() == Some((made.id, Some(skill::digest("1. Collect.\n2. Group."))))
@@ -209,8 +210,7 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
         matches!(read.as_slice(), [KnowledgeRef { source, .. }] if as_read(source)),
         "{read:?}"
     );
-    let line = ThreadId::line(session.channels()[0].id());
-    let given = state.record.transcript.last(line).map(|node| &node.entry);
+    let given = agent_channel.state().record.transcript.last(line).map(|node| &node.entry);
     assert!(
         matches!(
             given,
@@ -223,7 +223,7 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
         "its text given to read, under its title, as what it is (issue 389): {given:?}"
     );
 
-    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     let absent = call(
         provider.as_ref(),
         &mut turn,
@@ -241,8 +241,8 @@ async fn an_agent_writes_a_skill_of_its_owners_classified_as_what_it_saw_and_rai
     let world = world().await;
     let (session, helper) = with_an_agent(&world).await;
     let provider = skills::<dyn ToolProvider>(&world, json!({})).await;
-    let mut state = AgentChannelState::default();
-    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     let created = call(provider.as_ref(), &mut turn, CREATE_SKILL_TOOL_NAME, serde_json::json!({ "name": "deploy", "description": "How we deploy", "body": "1. Build.", "scope": "session" })).await.unwrap();
     assert_eq!(created.value["status"], "created");
     let created_id = created.value["skill_id"].clone();
@@ -285,8 +285,8 @@ async fn an_agent_writes_a_skill_of_its_owners_classified_as_what_it_saw_and_rai
 
     // A turn that saw something internal writes it into the skill: raised first.
     let internal = Classification::general(Confidentiality::Internal);
-    let mut state = AgentChannelState::default();
-    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     turn.record_seen(&internal);
     let updated = call(
         provider.as_ref(),
@@ -415,8 +415,8 @@ async fn the_skills_given_are_given_again_where_they_may_still_be_loaded() {
         )
         .await
         .unwrap();
-    let mut state = AgentChannelState::default();
-    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     given_by(&world, &mut turn, world.alice, "release-notes").await.expect("given");
     let system = SecurityContext::system();
     let kept_skill = manager.controller(&system, kept.id).await.unwrap();
@@ -467,8 +467,8 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
         .unwrap();
     let tools = skills::<dyn ToolProvider>(&world, json!({})).await;
     let load = json!({ "name": "release-notes" });
-    let mut state = AgentChannelState::default();
-    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     let given = given_by(&world, &mut turn, world.alice, "release-notes").await.expect("given");
     assert_eq!(given.value["status"], "loaded", "{:?}", given.value);
 
@@ -487,7 +487,8 @@ async fn a_skill_that_stands_given_as_it_is_is_not_given_again() {
     let changed = call(tools.as_ref(), &mut turn, LOAD_SKILL_TOOL_NAME, load).await.unwrap();
     assert_eq!(changed.value["status"], "loaded", "changed, it is given");
     drop(turn);
-    let given = state
+    let given = agent_channel
+        .state()
         .record
         .transcript
         .entries(ThreadId::line(session.channels()[0].id()))
@@ -730,8 +731,8 @@ async fn an_agent_lists_the_skills_its_owners_roles_clear_it_for_as_they_are_at_
         .await
         .expect("hers");
     let provider = skills::<dyn ToolProvider>(&world, json!({})).await;
-    let mut state = AgentChannelState::default();
-    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let mut turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     let listed = |output: ToolOutput| output.value["skills"].as_array().unwrap().len();
 
     let before =
@@ -750,8 +751,8 @@ async fn an_agent_lists_the_skills_its_owners_roles_clear_it_for_as_they_are_at_
 async fn a_skills_writer_is_handed_out_where_the_work_acts_its_reader_where_it_reads() {
     let world = world().await;
     let (session, helper) = with_an_agent(&world).await;
-    let mut state = AgentChannelState::default();
-    let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     assert!(turn.situation().reader::<dyn SkillReader>().await.is_some(), "read where it reads");
     assert!(turn.situation().reader::<dyn SkillWriter>().await.is_none(), "but not written by");
     assert!(turn.situation().has_writer::<dyn SkillWriter>().await, "though there is one");

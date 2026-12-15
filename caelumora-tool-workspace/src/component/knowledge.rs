@@ -80,8 +80,8 @@ impl KnowledgeRestorer for WorkspaceComponent {
 mod tests {
     use super::*;
     use crate::component::testing::component;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::{self, workspace_turn};
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::digest;
     use caelumora_domain::workspace::WorkspaceId;
     use caelumora_kernel::workspace::testing::session_with_workspace;
@@ -98,8 +98,8 @@ mod tests {
         fs::write(world.dir().join("docs/plan.md"), "# Plan\nnow").unwrap();
         fs::write(world.dir().join("big.txt"), "x".repeat(100)).unwrap();
         fs::write(world.dir().join("image.png"), b"\x89PNG\xff").unwrap();
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let restorer = component(json!({ "max_output_bytes": 64 }));
         let id = world.workspace.id;
         let once = Some(digest::content(b"# Plan\nthen"));
@@ -143,8 +143,8 @@ mod tests {
         let personality = world.personality("plain", None, &[]).await;
         let helper = world.agent("helper", world.alice, &personality).await;
         let session = world.shared_session(&[helper], &[]).await;
-        let mut state = AgentChannelState::default();
-        let turn = testing::turn(&session, helper, world.alice, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
         let known = KnowledgeSource::within::<Workspace>(
             WorkspaceId::new(),
             "docs/plan.md".to_string(),

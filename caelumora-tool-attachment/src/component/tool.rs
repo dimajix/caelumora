@@ -423,11 +423,12 @@ mod tests {
     use super::*;
     use crate::testing::prompts;
     use bytes::Bytes;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::{self, agent_runtime};
     use caelumora_agents::turn::TurnUnderWay;
     use caelumora_api::content::ByteStream;
     use caelumora_domain::actor::{ActorEvent, ActorId};
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::context::ModelProfile;
     use caelumora_domain::message::testing::make_message;
@@ -522,13 +523,13 @@ mod tests {
         let world = testing::world().await;
         let (session, helper, _) = session_with_helper(&world).await;
         let tool = tool();
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let said = said_with_attachments(&world, &session, &LONG_LINE).await;
-        state.perceive(
+        agent_channel.perceive(
             ThreadId::line(session.channels()[0].id()),
             vec![Message { role: MessageRole::User, ..said }],
         );
-        let turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
 
         let args = json!({ "ref": "a1" });
         let first = testing::tool_named(&tool, READ_ATTACHMENT)
@@ -569,11 +570,11 @@ mod tests {
             runtime.work(&testing::work_for(ActorId::User(world.alice), classification.clone()));
         let kept = work.create_content(classification.clone(), given.to_vec()).await.unwrap();
         assert_eq!(kept[1].media_type, "text/plain", "by its first bytes");
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let unrecorded =
             Message { attachments: kept, classification, ..make_message(MessageId::new()) };
-        state.perceive(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
-        let turn = testing::turn(&session, helper, world.alice, &mut state);
+        agent_channel.perceive(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
+        let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
         let tool = tool();
 
         let args = json!({ "ref": "a1" });
@@ -608,11 +609,11 @@ mod tests {
         let work =
             runtime.work(&testing::work_for(ActorId::User(world.alice), classification.clone()));
         let kept = work.create_content(classification.clone(), vec![page]).await.unwrap();
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let unrecorded =
             Message { attachments: kept, classification, ..make_message(MessageId::new()) };
-        state.perceive(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
-        let turn = testing::turn(&session, helper, world.alice, &mut state);
+        agent_channel.perceive(ThreadId::line(session.channels()[0].id()), vec![unrecorded]);
+        let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
         let tool = tool();
 
         let args = json!({ "ref": "a1" });
@@ -636,9 +637,9 @@ mod tests {
         let world = testing::world().await;
         let (session, helper, docs) = session_with_helper(&world).await;
         let tool = tool();
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let before: Vec<String> = tool
-            .offered(&testing::turn(&session, helper, world.alice, &mut state).situation())
+            .offered(&testing::turn(&session, helper, world.alice, &mut agent_channel).situation())
             .await
             .unwrap()
             .into_iter()
@@ -649,13 +650,13 @@ mod tests {
             [READ_ATTACHMENT, COPY_ATTACHMENT, ATTACH],
             "before anything is numbered too: a tool may give one in the turn under way"
         );
-        state.thread_mut(ThreadId::line(session.channels()[0].id())).turn = None;
+        agent_channel.thread_mut(ThreadId::line(session.channels()[0].id())).turn = None;
         let said = said_with_attachments(&world, &session, b"line one\nline two\n").await;
-        state.perceive(
+        agent_channel.perceive(
             ThreadId::line(session.channels()[0].id()),
             vec![Message { role: MessageRole::User, ..said.clone() }],
         );
-        let turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
         let offered: Vec<String> = tool
             .offered(&turn.situation())
             .await
@@ -778,7 +779,7 @@ mod tests {
         })
         .await
         .expect("modified");
-        let turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
         assert!(
             matches!(
                 testing::tool_named(&tool, READ_ATTACHMENT)
@@ -791,15 +792,15 @@ mod tests {
         drop(turn);
 
         // A model that sees is offered to look at an image again.
-        drop(testing::turn(&session, helper, world.alice, &mut state));
+        drop(testing::turn(&session, helper, world.alice, &mut agent_channel));
         if let Some(begun) =
-            state.thread_mut(ThreadId::line(session.channels()[0].id())).turn.as_mut()
+            agent_channel.thread_mut(ThreadId::line(session.channels()[0].id())).turn.as_mut()
         {
             begun.work.context.frame.profile =
                 ModelProfile { max_images: 4, ..ModelProfile::default() };
         }
         let seeing = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(session.channels()[0].id()),
             agent_runtime(participant_runtime_in(&session.channels()[0], ActorId::Agent(helper))),
         )
@@ -825,12 +826,12 @@ mod tests {
         let world = testing::world().await;
         let (session, helper, _) = session_with_helper(&world).await;
         let said = said_with_attachments(&world, &session, b"line one\nline two\n").await;
-        let mut state = AgentChannelState::default();
-        state.perceive(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.perceive(
             ThreadId::line(session.channels()[0].id()),
             vec![Message { role: MessageRole::User, ..said }],
         );
-        let turn = testing::turn(&session, helper, world.alice, &mut state);
+        let turn = testing::turn(&session, helper, world.alice, &mut agent_channel);
         let tool = tool();
         let (_, read) = world
             .asked(

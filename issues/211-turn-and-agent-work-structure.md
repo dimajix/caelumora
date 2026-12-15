@@ -454,3 +454,11 @@ Each step is a commit of its own.
   would have acted in its request's span but in the agent's own name; it starts afresh instead.
   `SecurityContext` is `PartialEq` and `Eq` now, since `RemoteState` is. CHANNELS.md says what an
   open task keeps. All five steps are done, and every point of *Done when* is met.
+- **2026-12-15** — Reopened in one point by
+  [653](653-the-agent-sides-recording-rules-lie-in-the-domain.md), step 2: "the state's rules move
+  to the model, in the small form" no longer holds. Its reason - transcript and history kept
+  consistent in one place - ended when the history became the channel's alone (issue 417), and the
+  agent's record is the agent side's (answer 8 of the architecture review of 2026-11-29): the
+  rules by which an agent's state in a channel is kept - its threads, its turns, how what it
+  hears, says and is given is recorded - are `caelumora-agents`' again, in `AgentChannel`, its one
+  owner; the domain keeps the stored `AgentChannelState`, its record and what the kernel reads.

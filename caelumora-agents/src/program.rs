@@ -108,10 +108,11 @@ impl PromptProvider for ProgramLogComponent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::library::AgentsLibrary;
     use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -142,8 +143,8 @@ mod tests {
         let [part] = container.get_all::<dyn PromptProvider>().unwrap().try_into().unwrap();
 
         let (session, channel) = (SessionId::new(), ChannelId::new());
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(
                 EventContext::new(session, channel, ActorId::None, String::new()),
@@ -152,7 +153,7 @@ mod tests {
                 Default::default(),
             ),
         );
-        let turn = TurnUnderWay::under_way(AgentId::new(), &mut state);
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         let prompt = part.get_prompt(&turn.situation()).await.unwrap();
         assert!(
             prompt.text.contains("/var/log/caelumora/tui.log")

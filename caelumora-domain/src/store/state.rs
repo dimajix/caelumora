@@ -405,6 +405,7 @@ mod tests {
     use crate::message::MessageRole;
     use crate::tool::ToolSet;
     use crate::transcript::{Transcript, TranscriptEntry};
+    use crate::turn::TurnState;
     use crate::user::UserChannelState;
     use crate::work::Work;
 
@@ -600,17 +601,18 @@ mod tests {
         let thread = ThreadId::default();
         let mut state = AgentChannelState::default();
         let classification = Classification::CHANNEL_DEFAULT;
-        let work = Work::new(EventContext::default(), None, classification, Default::default());
-        state.begin_turn(thread, work);
+        let mut work = Work::new(EventContext::default(), None, classification, Default::default());
         let sets = vec![ToolSet::new("calc", "calculates", Vec::new())];
-        state.offer_tools(thread, sets.clone());
+        work.context.frame.tools = state.record.keep_offer(sets.clone());
+        state.threads.entry(thread).or_default().turn =
+            Some(TurnState { work, ..Default::default() });
         let system = state.record.keep_prompt(
             MessageRole::System,
             "system".to_string(),
             PromptAt::Start,
             None,
         );
-        let turn = state.thread_mut(thread).turn.as_mut().expect("a turn");
+        let turn = state.threads.entry(thread).or_default().turn.as_mut().expect("a turn");
         turn.work.context.frame.prompts.push(system.clone());
         let loads: Vec<(&str, Vec<Digest>)> = state
             .parts()

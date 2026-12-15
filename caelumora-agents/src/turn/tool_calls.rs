@@ -66,7 +66,7 @@ impl TurnUnderWay<'_> {
     /// Once every call has its result, collects the step (issue 688): takes it out of the turn,
     /// whose loop asks the model next, says the tool message that gives the results to the model -
     /// internal like the step that made the calls -, and writes after it what came to the turn
-    /// while the calls ran (`AgentChannelState::write_after_step`, issues 389, 482). Returns the
+    /// while the calls ran (`AgentChannel::write_after_step`, issues 389, 482). Returns the
     /// step's calls, which tell the course how it goes on (`collected`). `None`, and nothing said,
     /// while a call has no result yet, and outside a tool step: there is nothing to give.
     pub(crate) fn collect_step(&mut self, telling: &mut Telling) -> Option<Vec<ToolCallState>> {
@@ -97,7 +97,7 @@ impl TurnUnderWay<'_> {
         };
         self.say(message, telling);
         let thread = self.thread;
-        self.agent_channel_state.write_after_step(thread, after_step);
+        self.agent_channel.write_after_step(thread, after_step);
         Some(calls)
     }
 }
@@ -105,8 +105,9 @@ impl TurnUnderWay<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use caelumora_domain::actor::{ActorId, EventContext};
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::{Approval, ApprovalDecision, ApprovalStatus, ToolMatcher};
     use caelumora_domain::channel::{ChannelId, ThreadId};
     use caelumora_domain::confidentiality::Classification;
@@ -119,27 +120,27 @@ mod tests {
     use caelumora_domain::work::Work;
     use chrono::Utc;
 
-    /// A turn begun on `state`, of the agent its context is sent by, which has seen nothing but
-    /// what is public, below its channel (`Work::new`).
-    fn a_turn(state: &mut AgentChannelState) -> TurnUnderWay<'_> {
+    /// A turn begun on `agent_channel`, of the agent its context is sent by, which has seen nothing
+    /// but what is public, below its channel (`Work::new`).
+    fn a_turn(agent_channel: &mut AgentChannel) -> TurnUnderWay<'_> {
         let agent = AgentId::default();
         let context =
             EventContext::new(SessionId::new(), ChannelId::new(), ActorId::Agent(agent), "agent");
         let work = Work::new(context, None, Classification::CHANNEL_DEFAULT, Default::default());
-        state.begin_turn(ThreadId::default(), work);
-        TurnUnderWay::under_way(agent, state)
+        agent_channel.begin_turn(ThreadId::default(), work);
+        TurnUnderWay::under_way(agent, agent_channel)
     }
 
     /// The message `turn` said last, as its model is given it.
     fn said_last(turn: &TurnUnderWay<'_>) -> Message {
-        let messages = turn.agent_channel_state().record.transcript.messages(ThreadId::default());
+        let messages = turn.agent_channel().state().record.transcript.messages(ThreadId::default());
         messages.last().cloned().expect("a message said")
     }
 
     #[tokio::test]
     async fn a_steps_calls_are_answered_run_and_given_back_to_the_model_in_one_message() {
-        let mut state = AgentChannelState::default();
-        let mut turn = a_turn(&mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = a_turn(&mut agent_channel);
 
         // Registering asks for the approvals still to be given.
         let requests = turn.register_calls(
@@ -215,8 +216,8 @@ mod tests {
     #[tokio::test]
     async fn an_approved_call_asks_its_questions_as_the_turn_asks_them() {
         let alice = ActorId::User(UserId::new());
-        let mut state = AgentChannelState::default();
-        let mut turn = a_turn(&mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = a_turn(&mut agent_channel);
         let requests = turn.register_calls(
             MessageId::new(),
             vec![
@@ -261,8 +262,8 @@ mod tests {
     #[tokio::test]
     async fn what_a_call_asks_of_the_course_is_no_part_of_the_tool_message() {
         use caelumora_domain::course::{Landing, Steering};
-        let mut state = AgentChannelState::default();
-        let mut turn = a_turn(&mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = a_turn(&mut agent_channel);
         let call = make_named_call("ending");
         let result = ToolCallResult {
             steering: Some(Steering::End { then: Landing::Awake }),

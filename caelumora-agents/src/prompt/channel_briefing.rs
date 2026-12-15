@@ -129,12 +129,13 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::library::AgentsLibrary;
     use crate::testing::{self, agent_runtime};
     use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::channel::{Channel, Participant};
@@ -249,8 +250,8 @@ mod tests {
         };
         let session_loop =
             kernel.create_session(&as_owner, session.clone(), vec![channel.clone()]).await.unwrap();
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::line(channel.id),
             Work::new(
                 EventContext::new(session.id, channel.id, ActorId::None, String::new()),
@@ -260,7 +261,7 @@ mod tests {
             ),
         );
         let provider = ChannelBriefingComponent::new(PromptPosition::Start, testing::prompts());
-        let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
+        let prompt = told(&provider, agent.id, &session_loop, &mut agent_channel).await;
         assert!(
             prompt.text.contains(&format!("called \"s\" and has the id {}.", session.id))
                 && prompt.text.contains("In short: Release 2.0")
@@ -281,7 +282,7 @@ mod tests {
             .await
             .unwrap();
         running.controller().set_name(&system, "planning").await.unwrap();
-        let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
+        let prompt = told(&provider, agent.id, &session_loop, &mut agent_channel).await;
         let ours = prompt.text.find("[About this session]").unwrap();
         let its = prompt.text.find("[About this channel]").unwrap();
         assert!(ours < its, "the session's first: {}", prompt.text);
@@ -294,7 +295,7 @@ mod tests {
 
         session_loop.controller().set_purpose(&system, None, None).await.unwrap();
         session_loop.controller().set_name(&system, "release").await.unwrap();
-        let prompt = told(&provider, agent.id, &session_loop, &mut state).await;
+        let prompt = told(&provider, agent.id, &session_loop, &mut agent_channel).await;
         assert!(
             prompt.text.contains("This session is called \"release\" and has the id")
                 && !prompt.text.contains("In short: Release 2.0"),
@@ -303,15 +304,15 @@ mod tests {
         );
     }
 
-    /// What `provider` tells agent `agent` in the turn begun in `state`.
+    /// What `provider` tells agent `agent` in the turn begun in `agent_channel`.
     async fn told(
         provider: &ChannelBriefingComponent,
         agent: AgentId,
         session_loop: &Arc<SessionLoop>,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
     ) -> Prompt {
         let turn = TurnUnderWay::of(
-            state,
+            agent_channel,
             ThreadId::line(session_loop.channels()[0].id()),
             agent_runtime(participant_runtime_in(
                 &session_loop.channels()[0],

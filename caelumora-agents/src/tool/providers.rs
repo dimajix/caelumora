@@ -161,12 +161,13 @@ impl ToolProviders {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::tool::{FixedTools, Invocation, ToolOutput, ToolResult};
     use crate::turn::{Turn, TurnUnderWay};
     use async_trait::async_trait;
     use caelumora_api::operation::Operation;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::operation::Invokers;
     use caelumora_domain::question::{Addressee, GivenAnswers, Question, Questions};
@@ -232,18 +233,18 @@ mod tests {
         }
     }
 
-    fn agent_state() -> AgentChannelState {
-        let mut state = AgentChannelState::default();
-        state.thread_mut(ThreadId::default()).turn =
+    fn agent_state() -> AgentChannel {
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.thread_mut(ThreadId::default()).turn =
             Some(TurnState { work: Work::default(), ..Default::default() });
-        state
+        agent_channel
     }
 
     #[tokio::test]
     async fn a_call_finds_the_tool_of_its_name_and_none_of_another() {
         let providers = ToolProviders::new(vec![component("tools")]).unwrap();
-        let mut agent_channel_state = agent_state();
-        let context = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut agent_channel = agent_state();
+        let context = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
 
         let tool = providers.find("tools", "test_tool").expect("found");
         let output =
@@ -306,8 +307,8 @@ mod tests {
         let questions = asking_tool.questions(&json!({})).unwrap().expect("it asks");
         assert_eq!(questions.questions.len(), 1);
 
-        let mut agent_channel_state = agent_state();
-        let context = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut agent_channel = agent_state();
+        let context = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         let answers = GivenAnswers::declined(questions, ActorId::None, "alice".to_string());
         let output = asking_tool
             .execute(
@@ -345,8 +346,8 @@ mod tests {
             facet: Arc::new(Unreachable) as Arc<dyn ToolProvider>,
         };
         let providers = ToolProviders::new(vec![component("local"), remote]).unwrap();
-        let mut agent_channel_state = agent_state();
-        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut agent_channel = agent_state();
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         let sets: Vec<_> = providers
             .tool_sets(&turn.situation(), &Invoker::Model)
             .await
@@ -383,8 +384,8 @@ mod tests {
         let providers =
             ToolProviders::new(vec![provider("tools", tools), provider("persons", compacting)])
                 .unwrap();
-        let mut agent_channel_state = agent_state();
-        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut agent_channel = agent_state();
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
 
         let sets = providers.tool_sets(&turn.situation(), &Invoker::Model).await;
         let named: Vec<&str> = sets.iter().map(|set| set.name.as_str()).collect();
@@ -466,8 +467,8 @@ mod tests {
         .unwrap();
         *changing.0.lock().unwrap() = vec!["test_tool", "other_tool"];
 
-        let mut agent_channel_state = agent_state();
-        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut agent_channel = agent_state();
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         let offered: Vec<_> = providers
             .tool_sets(&turn.situation(), &Invoker::Model)
             .await
@@ -526,8 +527,8 @@ mod tests {
         .unwrap();
         *changing.0.lock().unwrap() = vec!["test_tool"];
 
-        let mut agent_channel_state = agent_state();
-        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut agent_channel = agent_state();
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         let person = Invoker::Person(UserId::new());
         for invoker in [Invoker::Model, person] {
             let sets = providers.tool_sets(&turn.situation(), &invoker).await;
@@ -569,8 +570,8 @@ mod tests {
             .unwrap();
             *changing.0.lock().unwrap() = vec!["test_tool"];
 
-            let mut agent_channel_state = agent_state();
-            let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+            let mut agent_channel = agent_state();
+            let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
             let offered: Vec<String> = providers
                 .tool_sets(&turn.situation(), &other)
                 .await
@@ -624,8 +625,8 @@ mod tests {
             },
         ])
         .unwrap();
-        let mut agent_channel_state = agent_state();
-        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut agent_channel = agent_state();
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         let offered: Vec<_> = providers
             .tool_sets(&turn.situation(), &Invoker::Model)
             .await
@@ -663,8 +664,8 @@ mod tests {
             },
         ])
         .unwrap();
-        let mut agent_channel_state = agent_state();
-        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel_state);
+        let mut agent_channel = agent_state();
+        let turn = TurnUnderWay::under_way(AgentId::new(), &mut agent_channel);
         let offered: Vec<_> = providers
             .tool_sets(&turn.situation(), &Invoker::Model)
             .await

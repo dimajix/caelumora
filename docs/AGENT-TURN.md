@@ -82,7 +82,7 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     Perceiving begins no turn and asks nothing of the policy. An external agent perceives by the
     same rule.
 *   **Take note.** That someone joined or left the channel (`ParticipantJoined`, `ParticipantLeft`,
-    issue 408) is recorded into the transcript (`AgentChannelState::note_announced`), where it
+    issue 408) is recorded into the transcript (`AgentChannel::note_announced`), where it
     happened among what was heard - also what
     happened while the agent was not there, as its inbox reads it from the history. It begins no
     turn: the next one is told of it. One who left while a turn waits for a person is the exception
@@ -174,7 +174,7 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     queued - what is said, a request, a command, its own leave of the thread - but what settles the
     turn, which is taken in as it comes, in a batch of its own (`Intake::settles`); a change of
     a message of the whole channel reaches the waiting branch after the step
-    (`AgentChannelState::record_change`). Settled so far that a call may run, or that every call
+    (`AgentChannel::record_change`). Settled so far that a call may run, or that every call
     has its result, the turn stands at `ExecutingTools` and runs again before the agent waits for
     anything else - once it is awake, if it sleeps; a cancel of its thread or a request to answer
     it again ends it from where it waits, and leaving the channel gives up every turn. What the
@@ -309,19 +309,20 @@ tells where the agent stands then.
 
 The agent's state in its channel is its `AgentChannelState` - its record (`AgentChannelRecord`:
 transcript, the texts of its prompt parts, the tools offered, the frames of its contexts, the
-numbers of its attachments) and
-its part of each thread; its notes and its memory across channels plugins keep, system services
-the turn reaches through their readers and writers (see [MEMORY.md](MEMORY.md)). A `TurnUnderWay`
-is what the actor works on the state in its channel through while a turn is under way, and only
-then: between turns the actor works on the state itself, and taking a turn over or giving it up
-uses it up. No component is handed it: a step of the turn reads the turn's view (`Turn`, issue
-667).
+numbers of its attachments) and its part of each thread -, as the domain stores it and the kernel
+reads it; its notes and its memory across channels plugins keep, system services the turn reaches
+through their readers and writers (see [MEMORY.md](MEMORY.md)). Its one owner is its
+`AgentChannel` (`caelumora-agents`, issue 653), which holds it and the rules by which it is kept,
+for both kinds of agent: the threads it takes part in, its turns, and how what it hears, says and
+is given is recorded - with what it recorded to tell the channel. A `TurnUnderWay` is what the
+actor works on its `AgentChannel` through while a turn is under way, and only then: between turns
+the actor works on it itself, and taking a turn over or giving it up uses it up. No component is
+handed it: a step of the turn reads the turn's view (`Turn`, issue 667).
 
-What a turn does to the state - beginning, saying something, finishing, giving up - is a rule of the
-state, kept with it in the domain (`AgentChannelState::begin_turn`, `offer_tools`, `said`,
-`finish_turn`, `give_up_turn`), each given the thread it happens in: the transcript holds the branch
-of every thread, so these stay on `AgentChannelState`. `TurnUnderWay` calls these and does what runs
-around them.
+What a turn does to the state - beginning, saying something, finishing, giving up - is a rule of
+the `AgentChannel` (`AgentChannel::begin_turn`, `offer_tools`, `said`, `finish_turn`,
+`give_up_turn`), each given the thread it happens in: the transcript holds the branch of every
+thread. `TurnUnderWay` calls these and does what runs around them.
 
 The working state of a turn is one value per thread, the `turn` of the agent's part of the thread
 (`AgentThreadState`, issue 602), `None` between turns - beside what its calls there used (`used`).
@@ -352,7 +353,7 @@ Whoever answers begins the work (`AgentBody::work_for`): the context of the requ
 the agent's name, its reason, the channel's classification and the session's time zone, as they
 are now - the same for a turn, a call turn and an external agent's exchange. It adds how its
 model is given its context (`Work::given_as`) and hands the work to the state, which adds only what
-the state knows: the transcript the turn begins with (`AgentChannelState::begin_turn`).
+the state knows: the transcript the turn begins with (`AgentChannel::begin_turn`).
 
 The rest is the turn's own: the changes staged for system services, its course - the tool calls,
 the plan - and how it ends, once decided.
@@ -455,7 +456,7 @@ a message of its id. A tool's call gives what it gives with its output, taken ov
 a step and their results, which the models refuse: while the calls run, what is given is put aside
 with the step (`ToolStep::after_step`) and written right after the step's tool message, as the turn
 collects the step (`TurnUnderWay::collect_step`) - and so is a leave noted while the turn waits for
-a person, and a change of a message of the whole channel (`AgentChannelState::record_change`, issue
+a person, and a change of a message of the whole channel (`AgentChannel::record_change`, issue
 602). Knowledge that stands given already - the same, with the same text and classification, as the
 model is given it or put aside - is not given a second time: `TurnUnderWay::give` records it with
 the turn and answers that it gave nothing, as a prompt part that stands is not given again; a tool
@@ -464,7 +465,7 @@ that tells so asks before (`Turn::given_already`).
 ### A call turn
 
 A call turn carries out a person's call of one of the agent's operations - a tool a person may
-invoke (`Invokers`) - rather than answering (issue 645, `AgentChannelState::begin_call_turn`): its
+invoke (`Invokers`) - rather than answering (issue 645, `AgentChannel::begin_call_turn`): its
 course is the call (`Course::Call`, `CallStep`): being made, its one tool step, and made, which
 ends it, without a model call, which no step of it can be taken for. Begun as
 every turn is (`ResponseStarted`), its first step makes the call of what the person's line asks for,
@@ -477,7 +478,7 @@ withholding its result -, and the turn ends with it, taken over and stored as ev
 made, and made, it stands at `ExecutingTools`, never at `Planning`. It answers nobody's request to
 respond, and a cancel ends it as any turn. A sleeping agent carries it out asleep and stays
 `Sleeping`, also after a restart, taking it up past a model's turn that waits for the agent to wake
-(`AgentChannelState::goes_on_in`). One still being made as it goes on - its first step cut off by a
+(`AgentChannel::goes_on_in`). One still being made as it goes on - its first step cut off by a
 stop or a restart before it brought the call - is given up as it is found so
 (`Course::is_call_cut_off`): the call is not made again. It begins where the request came in what
 is taken in: the machine holds back what came before it, makes the call, and then takes in what
@@ -498,7 +499,7 @@ again, the turn is resumed:
     after any activity due: one cut short, stored at `Planning` as it ran, is tried only once it is
     done, and carried out again.
 *   `WaitingForUser` keeps waiting (issue 602): of the turns stored, the agent goes on with the one
-    that goes on by itself (`AgentChannelState::resumes_in`) - none while it sleeps -, the others
+    that goes on by itself (`AgentChannel::resumes_in`) - none while it sleeps -, the others
     wait. A call ready behind the one that waits is answered as *not
     executed*, as below.
 *   A turn whose end is decided is ended, at whatever step it stands.
@@ -518,7 +519,7 @@ the membership differs, or is none it knows - a part begun before it took a join
 before this was kept -, it resumes nothing of before: it gives up the turn there, as it does when
 it leaves (`GivenUpReason::Left`), and its part there goes where its membership ended, as taking
 its leave in makes it go, or is kept for the new membership, what it was asked there before let go
-(`AgentChannelState::renew_memberships`); it stays asleep if it slept. An external agent gives up
+(`AgentChannel::renew_memberships`); it stays asleep if it slept. An external agent gives up
 every open task, the remote agent asked to cancel it. Where its participant takes part cannot be
 read, or nowhere, nothing is changed (`AgentMachine::start`).
 
@@ -608,9 +609,9 @@ threads never give one twice. An agent takes part in the threads its runtime nam
 lets it go from one, announcing it there; the agent follows them as it takes its own join or leave
 in, in the order of what reaches it (`Threads::follow`): its branch of a thread it joined forks as
 its branch of the thread that one hangs at stood at the message it hangs at, however far that branch
-went on since (`ActorRuntime::origin_of`, `AgentChannelState::join_thread`, `Transcript::fork`), or
+went on since (`ActorRuntime::origin_of`, `AgentChannel::join_thread`, `Transcript::fork`), or
 begins at the root without a branch there, and its part and its branch of a thread it left go where
-it no longer takes part there (`Threads::leaves`, `AgentChannelState::leave_thread`) - a leave of
+it no longer takes part there (`Threads::leaves`, `AgentChannel::leave_thread`) - a leave of
 the channel ends its actor, and one read back as it joins again, of a thread it takes part in again,
 leaves its state as it was kept -, with what it was asked there and has not answered yet. During a
 turn its own join stops what the turn takes in, and its leave waits after what came before it of the
@@ -673,7 +674,7 @@ An agent keeps no history of its own (issue 417): what it was offered and what i
 channel's history, which records every message it says - in full, with what it was produced from
 (`Message::produced_from`) - and what it was given to read, when it stopped reading a prompt part
 given, and when it compacted, as gone to nobody. Its actor tells the channel the latter after every
-step, each in the thread whose branch it was recorded on (`AgentChannelState::to_tell`,
+step, each in the thread whose branch it was recorded on (`AgentChannel::take_told`,
 `MessageGiven`, `MessageWithdrawn`, `ContextCompacted`). What
 a turn said is its answer, kept with the turn as it is said (`TurnState::answer`), since a
 compaction in the middle of it may leave nothing of it on the branch it reads. What
@@ -725,7 +726,7 @@ the order it was given it.
 A turn offers its model the tools the agent's providers offer for its work as it begins: once it is
 begun, and before its context is built, so that a provider can ask the turn's work - its place and
 whose authority it acts with - which of its tools may be called there
-(`AgentChannelState::offer_tools`, see [TOOLS.md](TOOLS.md#tool-sets)). They are fixed in the turn
+(`AgentChannel::offer_tools`, see [TOOLS.md](TOOLS.md#tool-sets)). They are fixed in the turn
 like its classification - a resumed turn keeps them. The model is told of a tool only its name,
 description and parameters; whether its calls need approval, who sees them and how results are
 classified stay with the kernel. A tool that changes during a turn is offered as it is from the next
@@ -809,7 +810,7 @@ markers says so (`kernel.framing`). One another participant gave - a skill given
 a message a delegate gave in their name (`GivenToRead`, issue 557) - says who: "@alice gave you
 this to read:", then the text, named as senders are; the transcript keeps the giver as the
 message's sender. A brief a thread's delegate gave (`Envelope::is_brief`) is taken in as one
-(`GivenSource::Brief`, `AgentChannelState::given_brief`, issue 619) and framed so: "@alice gave
+(`GivenSource::Brief`, `AgentChannel::given_brief`, issue 619) and framed so: "@alice gave
 you this brief:", the text, and that only the agent's answer to it - its last message, calling no
 tool - goes back to @alice and is all @alice reads of its work (`kernel.given_brief`), so that
 every personality started as a sub-agent knows it. An external agent's remote agent is given it so
@@ -836,7 +837,7 @@ of the agent's transcript.
     message that carries the attachment, through which a tool reads it as it stands -, since a
     number has to resolve beyond the window of the transcript the actor holds and beyond a
     compaction. A number is never given again: an attachment a modification keeps keeps its number
-    (`AgentChannelState::modify`), and one the transcript does not take is given none. Without a
+    (`AgentChannel::modify`), and one the transcript does not take is given none. Without a
     number - the decision policy reads the channel's history - the note has no `ref`.
 *   **Given along** is an image, to a model that sees (`ModelProfile::max_images`,
     `ModelProfile::gives_along`), of the newest `max_images` of its context (issue 465), which the
@@ -895,7 +896,7 @@ no durations, and only a message shows them.
 ### Compaction
 
 All of this relies on nothing ever being removed from the transcript. A compaction
-(`AgentChannelState::compact`, through `TurnUnderWay::compact`, given a `BranchReplacement`)
+(`AgentChannel::compact`, through `TurnUnderWay::compact`, given a `BranchReplacement`)
 produces a new context that came from the old one but does not continue it:
 
 *   **A branch of its own.** The transcript begins anew from the root with what replaces the older
@@ -1062,7 +1063,7 @@ A `PromptProvider` contributes a part at a `PromptPosition`:
 *   **`Given`** - into the transcript, after the turn's input, as a system message of its component
     (issue 537): given where its text changed, and taken back where it stood once it changed or
     holds nothing, its component failed open, or the personality no longer has its component
-    (`AgentChannelState::give_parts`, `TranscriptEntry::Given` of a `GivenSource::Part`). The
+    (`AgentChannel::give_parts`, `TranscriptEntry::Given` of a `GivenSource::Part`). The
     channel's history records both, the one taken back as withdrawn (`MessageWithdrawn`):
     where the agent stopped reading it.
 *   **`End`** - transiently after everything each call of the model is given, after the parts
@@ -1242,7 +1243,7 @@ What the model is given is not stored; it is resolved from what is (`caelumora_d
 *   **What a turn says** goes into the transcript at once, and to the channel with the digests of
     the context it was produced from (`Message::produced_from`), which its history records - its
     frame kept once by digest (`AgentChannelRecord::keep_frame`); the context moves on to the
-    transcript's new head (`AgentChannelState::said`). Nothing waits for the turn's end, a turn
+    transcript's new head (`AgentChannel::said`). Nothing waits for the turn's end, a turn
     given up included.
 *   **Prompt parts** placed into the frame are kept once per digest; their references go into the
     turn's context, where they count for the messages produced from then on. A part given into the

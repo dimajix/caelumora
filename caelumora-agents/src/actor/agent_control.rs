@@ -5,8 +5,8 @@
 //! `AgentControl`.
 
 use super::doing::Doing;
+use crate::agent_channel::AgentChannel;
 use caelumora_domain::actor::ActorState;
-use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::turn::Ending;
 use caelumora_domain::turn::TurnState;
@@ -69,17 +69,18 @@ pub(crate) struct Published {
 }
 
 impl Published {
-    /// What an agent run here publishes that works on `doing`, its state in its channel `state`:
-    /// where it stands (`Doing::standing`), where it answers, and its turns under way - the one it
-    /// works on, then those that wait (`Doing::waiting`) -, each as its state holds it.
-    pub(crate) fn of(doing: &Doing, state: &AgentChannelState) -> Self {
-        let standing = doing.standing(state);
+    /// What an agent run here publishes that works on `doing`, its state in its channel
+    /// `agent_channel`: where it stands (`Doing::standing`), where it answers, and its turns under
+    /// way - the one it works on, then those that wait (`Doing::waiting`) -, each as its state
+    /// holds it.
+    pub(crate) fn of(doing: &Doing, agent_channel: &AgentChannel) -> Self {
+        let standing = doing.standing(agent_channel);
         let turns = doing
             .thread()
             .into_iter()
-            .chain(doing.waiting(state))
+            .chain(doing.waiting(agent_channel))
             .filter_map(|thread| {
-                let turn = state.turn(thread)?;
+                let turn = agent_channel.state().turn(thread)?;
                 // A call that ended, its end held back (`Doing::ended_calls`), is none to
                 // interrupt.
                 let ended: Vec<String> = match doing.thread() == Some(thread) {

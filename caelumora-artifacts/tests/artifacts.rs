@@ -15,6 +15,7 @@ use axum::http::{Request, StatusCode};
 use axum::response::IntoResponse;
 use axum::Router;
 use bytes::Bytes;
+use caelumora_agents::agent_channel::AgentChannel;
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{
     self as agent_testing, asked_as_a_call_on_the_workspace, asked_for_a_call, calling,
@@ -38,7 +39,7 @@ use caelumora_artifacts::manager::ArtifactManager;
 use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_artifacts::view::{ArtifactChannelViews, ArtifactProjectViews, ArtifactView};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::agent::{AgentChannelState, AgentId};
+use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::config::{
@@ -171,8 +172,8 @@ async fn with_the_tool(
 async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_workspace() {
     let world = world().await;
     let (session, helper, docs, tool) = with_the_tool(&world, json!({})).await;
-    let mut state = AgentChannelState::default();
-    let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     let dir = world.files.path().join(docs.id.to_string());
     fs::create_dir_all(dir.join("out")).unwrap();
     fs::write(dir.join("out/report.csv"), "a,b").unwrap();
@@ -284,8 +285,8 @@ async fn a_file_is_published_as_versions_of_an_artifact_kept_apart_from_the_work
 async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
     let world = world().await;
     let (session, helper, _, tool) = with_the_tool(&world, json!({})).await;
-    let mut state = AgentChannelState::default();
-    let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     assert_eq!(
         tool.offered(&turn.situation()).await.map(|tools| tools.len()),
         Ok(1),
@@ -295,8 +296,8 @@ async fn the_tool_is_offered_where_the_channel_uses_a_workspace() {
 
     let alice = World::as_user(world.alice);
     session.channels()[0].controller().set_uses_workspace(&alice, false).await.unwrap();
-    let mut state = AgentChannelState::default();
-    let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     assert_eq!(
         tool.offered(&turn.situation()).await.map(|tools| tools.len()),
         Err("there is no workspace you can use in this channel".to_string()),
@@ -320,8 +321,8 @@ async fn the_tool_is_not_offered_without_a_storage_of_content() {
     )
     .await;
     let (session, helper, _, tool) = with_the_tool(&world, json!({})).await;
-    let mut state = AgentChannelState::default();
-    let turn = agent_testing::turn(&session, helper, world.alice, &mut state);
+    let mut agent_channel = AgentChannel::default();
+    let turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
     assert_eq!(
         tool.offered(&turn.situation()).await.map(|tools| tools.len()),
         Err("no storage of content is configured".to_string())

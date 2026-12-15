@@ -164,6 +164,7 @@ mod tests {
     use crate::plugin::MemoryPlugin;
     use crate::NAMESPACE;
     use crate::PROMPTS;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing::{prompts_with, tool_named, work_for};
     use caelumora_agents::tool::ToolError;
@@ -173,7 +174,7 @@ mod tests {
     use caelumora_api::staging::CommitError;
     use caelumora_domain::actor::{ActorId, EventContext};
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::testing::{bare_channel, main_channel};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::channel::{ChannelId, Participant};
@@ -230,10 +231,10 @@ mod tests {
             tool_named(&self.tools, name)
         }
 
-        /// Begins a turn of `agent` in `state`, in channel `at`, as its actor
+        /// Begins a turn of `agent` in `agent_channel`, in channel `at`, as its actor
         /// begins one.
-        fn begin(&self, state: &mut AgentChannelState, at: &At) {
-            state.begin_turn(
+        fn begin(&self, agent_channel: &mut AgentChannel, at: &At) {
+            agent_channel.begin_turn(
                 ThreadId::line(at.0 .1),
                 Work::new(in_channel(at), None, at.1.clone(), Default::default()),
             );
@@ -419,10 +420,10 @@ mod tests {
         at: At,
         text: &str,
     ) {
-        let mut state = AgentChannelState::default();
-        memory.begin(&mut state, &at);
+        let mut agent_channel = AgentChannel::default();
+        memory.begin(&mut agent_channel, &at);
         let mut turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(at.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(sessions, &at, agent))),
         )
@@ -436,10 +437,10 @@ mod tests {
 
     /// The prompt part of another actor of `agent`, in a turn in channel `at`.
     async fn recall(memory: &Remembering, sessions: &Sessions, agent: AgentId, at: At) -> Prompt {
-        let mut state = AgentChannelState::default();
-        memory.begin(&mut state, &at);
+        let mut agent_channel = AgentChannel::default();
+        memory.begin(&mut agent_channel, &at);
         let turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(at.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(sessions, &at, agent))),
         )
@@ -467,11 +468,11 @@ mod tests {
 
         // A turn in an internal channel remembers something it was told
         // there ...
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         {
-            memory.begin(&mut state, &team);
+            memory.begin(&mut agent_channel, &team);
             let mut turn = TurnUnderWay::of(
-                &mut state,
+                &mut agent_channel,
                 ThreadId::line(team.0 .1),
                 Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &team, agent))),
             )
@@ -513,10 +514,10 @@ mod tests {
         );
 
         // Forgotten only where it may be recalled.
-        let mut state = AgentChannelState::default();
-        memory.begin(&mut state, &elsewhere);
+        let mut agent_channel = AgentChannel::default();
+        memory.begin(&mut agent_channel, &elsewhere);
         let mut turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(elsewhere.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &elsewhere, agent))),
         )
@@ -525,9 +526,9 @@ mod tests {
             .call(&*memory.tool(FORGET_TOOL_NAME), &serde_json::json!({ "id": 1 }), None)
             .await
             .is_err());
-        memory.begin(&mut state, &team);
+        memory.begin(&mut agent_channel, &team);
         let mut turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(team.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &team, agent))),
         )
@@ -547,10 +548,10 @@ mod tests {
         agent: AgentId,
         at: At,
     ) -> (String, Option<Classification>) {
-        let mut state = AgentChannelState::default();
-        memory.begin(&mut state, &at);
+        let mut agent_channel = AgentChannel::default();
+        memory.begin(&mut agent_channel, &at);
         let mut turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(at.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(sessions, &at, agent))),
         )
@@ -625,10 +626,10 @@ mod tests {
             .await;
         remember(&memory, &sessions, agent, team.clone(), "Kaya likes tea.").await;
 
-        let mut state = AgentChannelState::default();
-        memory.begin(&mut state, &elsewhere);
+        let mut agent_channel = AgentChannel::default();
+        memory.begin(&mut agent_channel, &elsewhere);
         let mut turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(elsewhere.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &elsewhere, agent))),
         )
@@ -646,9 +647,9 @@ mod tests {
         );
 
         // Updated in a turn that has seen what is confidential ...
-        memory.begin(&mut state, &confidential);
+        memory.begin(&mut agent_channel, &confidential);
         let mut turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(confidential.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &confidential, agent))),
         )
@@ -691,10 +692,10 @@ mod tests {
             .create_channel(session, Classification::general(Confidentiality::Internal))
             .await;
 
-        let mut state = AgentChannelState::default();
-        memory.begin(&mut state, &team);
+        let mut agent_channel = AgentChannel::default();
+        memory.begin(&mut agent_channel, &team);
         let mut turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(team.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &team, agent))),
         )
@@ -738,10 +739,10 @@ mod tests {
         let at = ((session.id, channel.id), Classification::general(Confidentiality::Internal));
         let kernel = Arc::clone(&sessions.kernel);
         let runtime = detached_participant_in(kernel, session, channel, ActorId::Agent(agent));
-        let mut state = AgentChannelState::default();
-        memory.begin(&mut state, &at);
+        let mut agent_channel = AgentChannel::default();
+        memory.begin(&mut agent_channel, &at);
         let mut turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(at.0 .1),
             Arc::new(AgentRuntime::in_test(runtime)),
         )
@@ -854,11 +855,11 @@ mod tests {
 
         // A turn in a confidential channel that has seen only what is
         // internal remembers it as internal (issue 168) ...
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         {
-            memory.begin(&mut state, &confidential);
+            memory.begin(&mut agent_channel, &confidential);
             let mut turn = TurnUnderWay::of(
-                &mut state,
+                &mut agent_channel,
                 ThreadId::line(confidential.0 .1),
                 Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &confidential, agent))),
             )
@@ -937,10 +938,10 @@ mod tests {
             "HR's, not finance's"
         );
 
-        let mut state = AgentChannelState::default();
-        memory.begin(&mut state, &hr);
+        let mut agent_channel = AgentChannel::default();
+        memory.begin(&mut agent_channel, &hr);
         let mut turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(hr.0 .1),
             Arc::new(AgentRuntime::in_test(memory.runtime_in(&sessions, &hr, agent))),
         )

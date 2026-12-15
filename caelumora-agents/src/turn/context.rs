@@ -40,7 +40,7 @@ impl TurnUnderWay<'_> {
     pub(crate) fn model_request(&self) -> Result<ModelRequest> {
         let thread = self.thread;
         let resolved =
-            ContextResolver::of(&self.agent_channel_state.record, thread, self.runtime.prompts())
+            ContextResolver::of(&self.agent_channel.state().record, thread, self.runtime.prompts())
                 .resolve(
                     &self.current().work.context,
                     self.turn_id(),
@@ -55,12 +55,12 @@ impl TurnUnderWay<'_> {
     }
 
     /// Offers the turn the tools in `tool_sets` - its model, or the person whose call it carries
-    /// out - once (`AgentChannelState::offer_tools`, issues 290, 645): a model's turn at its start,
+    /// out - once (`AgentChannel::offer_tools`, issues 290, 645): a model's turn at its start,
     /// before its context is set; a person's call turn as their call is made. What the agent's tool
     /// providers offer for the turn's work.
     pub(crate) fn offer_tools(&mut self, tool_sets: Vec<ToolSet>) {
         let thread = self.thread;
-        self.agent_channel_state.offer_tools(thread, tool_sets);
+        self.agent_channel.offer_tools(thread, tool_sets);
     }
 
     /// Sets what the `ContextProvider` assembled for the turn - once, at its
@@ -70,7 +70,7 @@ impl TurnUnderWay<'_> {
     /// A part placed into the frame replaces what was placed there before,
     /// its text kept once by digest, so that what the agent saw can be told
     /// later (issues 06, 47); the parts given into the transcript become what
-    /// stands of their components' parts there (`AgentChannelState::give_parts`,
+    /// stands of their components' parts there (`AgentChannel::give_parts`,
     /// issue 537), each a message of the agent, given to the model as what is given to read
     /// (issue 539).
     pub(crate) fn set_context(&mut self, parts: Vec<PromptPart>, knowledge: Vec<KnowledgeRef>) {
@@ -79,9 +79,14 @@ impl TurnUnderWay<'_> {
         let mut given = Vec::new();
         for PromptPart { text, placement, classification } in parts {
             match placement {
-                Placement::Frame { at, role, .. } => prompts.push(
-                    self.agent_channel_state.record.keep_prompt(role, text, at, classification),
-                ),
+                Placement::Frame { at, role, .. } => {
+                    prompts.push(self.agent_channel.state_mut().record.keep_prompt(
+                        role,
+                        text,
+                        at,
+                        classification,
+                    ))
+                }
                 Placement::Given { component } => {
                     let classification = classification
                         .unwrap_or_else(|| self.current().work.classification.clone());
@@ -99,7 +104,7 @@ impl TurnUnderWay<'_> {
         }
         self.current_mut().work.context.frame.prompts = prompts;
         let thread = self.thread;
-        self.agent_channel_state.give_parts(thread, given);
+        self.agent_channel.give_parts(thread, given);
     }
 
     /// Keeps the text of a prompt part once by digest, and returns the
@@ -114,7 +119,7 @@ impl TurnUnderWay<'_> {
         classification: Option<Classification>,
     ) -> PromptRef {
         self.current_mut().work.see_classified(classification.as_ref());
-        self.agent_channel_state.record.keep_prompt(role, text, at, classification)
+        self.agent_channel.state_mut().record.keep_prompt(role, text, at, classification)
     }
 
     /// Places `text`, given in `role`, after the messages the turn has
@@ -135,11 +140,12 @@ impl TurnUnderWay<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::telling::Telling;
     use crate::testing::{self, agent_runtime};
     use crate::turn::testing::seen;
     use caelumora_domain::actor::EventContext;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::context::{ContextItem, KnowledgeRef, KnowledgeSource, ModelProfile};
     use caelumora_domain::digest::Digest;
@@ -216,8 +222,8 @@ mod tests {
             let channel_classification = confidential.clone();
             async move {
                 let line = ThreadId::line(channel.id);
-                let mut state = AgentChannelState::default();
-                state.perceive(
+                let mut agent_channel = AgentChannel::default();
+                agent_channel.perceive(
                     line,
                     vec![Message {
                         attachments,
@@ -227,12 +233,13 @@ mod tests {
                     }],
                 );
                 let profile = ModelProfile { max_images, ..ModelProfile::default() };
-                state.begin_turn(
+                agent_channel.begin_turn(
                     line,
                     Work::new(Default::default(), None, channel_classification, Default::default())
                         .given_as(profile),
                 );
-                let turn = TurnUnderWay::of(&mut state, line, agent_runtime(runtime)).unwrap();
+                let turn =
+                    TurnUnderWay::of(&mut agent_channel, line, agent_runtime(runtime)).unwrap();
                 let mut messages = turn.model_request().unwrap().messages;
                 let seen = turn.view().load_attachments(&mut messages).await;
                 let label = turn.situation().label_having_seen(seen.as_deref().unwrap_or_default());
@@ -275,12 +282,12 @@ mod tests {
             ..make_message(MessageId::new())
         };
         let other = ActorId::Agent(AgentId::new());
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         // An answer of an earlier turn, and another agent's message.
         let earlier = thought(ActorId::Agent(agent), "earlier");
         let theirs = thought(other, "theirs");
-        state.record.transcript.push(ThreadId::default(), earlier.clone());
-        state.record.transcript.push(ThreadId::default(), theirs.clone());
+        agent_channel.state_mut().record.transcript.push(ThreadId::default(), earlier.clone());
+        agent_channel.state_mut().record.transcript.push(ThreadId::default(), theirs.clone());
 
         let profile =
             |reasoning_history| ModelProfile { reasoning_history, ..ModelProfile::default() };
@@ -290,7 +297,7 @@ mod tests {
             messages.iter().map(|m| m.reasoning.is_some()).collect::<Vec<_>>()
         };
         let (first, second) = {
-            state.begin_turn(
+            agent_channel.begin_turn(
                 ThreadId::default(),
                 Work::new(
                     EventContext::default(),
@@ -300,7 +307,7 @@ mod tests {
                 )
                 .given_as(profile(ReasoningHistory::CurrentTurn)),
             );
-            let mut turn = TurnUnderWay::under_way(agent, &mut state);
+            let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel);
             turn.set_context(Vec::new(), Vec::new());
             let first = turn.push_message(first.clone());
             assert_eq!(
@@ -315,8 +322,8 @@ mod tests {
 
         // What was recorded says what the model was given - not what the
         // transcript holds.
-        let reasoning_seen = |state: &AgentChannelState, said: &Message| {
-            seen(state, agent, said)
+        let reasoning_seen = |agent_channel: &AgentChannel, said: &Message| {
+            seen(agent_channel, agent, said)
                 .expect("the agent produced it")
                 .iter()
                 .map(|item| match item {
@@ -325,14 +332,15 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(reasoning_seen(&state, &first), [false, false]);
+        assert_eq!(reasoning_seen(&agent_channel, &first), [false, false]);
         assert_eq!(
-            reasoning_seen(&state, &second),
+            reasoning_seen(&agent_channel, &second),
             [false, false, true],
             "the first answer's reasoning, from the same turn"
         );
         assert!(
-            state
+            agent_channel
+                .state()
                 .record
                 .transcript
                 .messages(ThreadId::default())
@@ -344,12 +352,12 @@ mod tests {
         // Under `Always`, the agent's own reasoning of earlier turns too -
         // still not another agent's.
         let third = thought(ActorId::Agent(agent), "third");
-        state.begin_turn(
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(EventContext::default(), None, Classification::default(), Default::default())
                 .given_as(profile(ReasoningHistory::Always)),
         );
-        let mut turn = TurnUnderWay::under_way(agent, &mut state);
+        let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel);
         turn.set_context(Vec::new(), Vec::new());
         turn.push_message(third);
         assert_eq!(
@@ -366,9 +374,9 @@ mod tests {
             content: Some(content.to_string()),
             ..make_message(MessageId::new())
         };
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let question = text(MessageRole::User, "What is 2+2?");
-        state.record.transcript.push(ThreadId::default(), question.clone());
+        agent_channel.state_mut().record.transcript.push(ThreadId::default(), question.clone());
 
         let first = text(MessageRole::Assistant, "Let me think.");
         let second = text(MessageRole::Assistant, "4");
@@ -393,7 +401,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let (first, second) = {
-            let mut turn = TurnUnderWay::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
             turn.set_context(vec![system()], Vec::new());
             let given = turn.model_request().unwrap().messages;
             assert_eq!(given.len(), 2, "the prompt is given to the model as a message");
@@ -405,16 +413,16 @@ mod tests {
         };
 
         assert_eq!(
-            order(&seen(&state, agent, &first).expect("the agent produced it")),
+            order(&seen(&agent_channel, agent, &first).expect("the agent produced it")),
             ["System:You are good at sums.", "What is 2+2?"],
             "the first answer saw exactly what the turn gave the model"
         );
         assert_eq!(
-            order(&seen(&state, agent, &second).expect("the agent produced it")),
+            order(&seen(&agent_channel, agent, &second).expect("the agent produced it")),
             ["System:You are good at sums.", "What is 2+2?", "Let me think."],
             "everything before it, its own earlier message included"
         );
-        assert!(seen(&state, agent, &question).is_none(), "not produced by the agent");
+        assert!(seen(&agent_channel, agent, &question).is_none(), "not produced by the agent");
 
         // Knowledge read in a turn counts for the messages after it.
         let before = text(MessageRole::Assistant, "Let me look.");
@@ -427,7 +435,7 @@ mod tests {
             private: false,
         };
         let (before, after) = {
-            let mut turn = TurnUnderWay::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
             let before = turn.push_message(before.clone());
             turn.record_knowledge(read.clone());
             turn.record_knowledge(read.clone());
@@ -436,17 +444,22 @@ mod tests {
             (before, after)
         };
         let knowledge_of = |said: &Message| {
-            state.context_of(said).expect("sent with what it was produced from").frame.knowledge
+            agent_channel
+                .state()
+                .context_of(said)
+                .expect("sent with what it was produced from")
+                .frame
+                .knowledge
         };
         assert!(knowledge_of(&before).is_empty(), "produced before the read");
         assert_eq!(knowledge_of(&after), vec![read], "produced after it, recorded once");
 
         // The same prompt in another turn is kept once.
         {
-            let mut turn = TurnUnderWay::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
             turn.set_context(vec![system()], Vec::new());
         }
-        assert_eq!(state.record.prompts().len(), 1);
+        assert_eq!(agent_channel.state().record.prompts().len(), 1);
     }
 
     #[tokio::test]
@@ -461,12 +474,12 @@ mod tests {
             content: Some(content.to_string()),
             ..make_message(MessageId::new())
         };
-        let mut state = AgentChannelState::default();
+        let mut agent_channel = AgentChannel::default();
         let first = answer("first");
         let second = answer("second");
         let third = answer("third");
         let fourth = answer("fourth");
-        let take_turn = |state: &mut AgentChannelState,
+        let take_turn = |agent_channel: &mut AgentChannel,
                          tools: Vec<OperationDescription>,
                          messages: &[&Message]| {
             let sets = if tools.is_empty() {
@@ -474,12 +487,12 @@ mod tests {
             } else {
                 vec![ToolSet::new("tools", "some tools", tools.clone())]
             };
-            state.begin_turn(
+            agent_channel.begin_turn(
                 ThreadId::default(),
                 Work::new(Default::default(), None, Default::default(), Default::default()),
             );
-            state.offer_tools(ThreadId::default(), sets);
-            let mut turn = TurnUnderWay::under_way(agent, state);
+            agent_channel.offer_tools(ThreadId::default(), sets);
+            let mut turn = TurnUnderWay::under_way(agent, agent_channel);
             let offered = turn.model_request().unwrap().tools;
             assert_eq!(offered, tools, "the model is offered what the turn began with");
             let sent: Vec<Message> =
@@ -488,20 +501,23 @@ mod tests {
             sent
         };
         let firsts = take_turn(
-            &mut state,
+            &mut agent_channel,
             vec![tool("echo", false), tool("notes", true)],
             &[&first, &second],
         );
-        let thirds = take_turn(&mut state, Vec::new(), &[&third]);
+        let thirds = take_turn(&mut agent_channel, Vec::new(), &[&third]);
         // The same tools, treated otherwise: offered so then.
-        let fourths =
-            take_turn(&mut state, vec![tool("echo", true), tool("notes", false)], &[&fourth]);
+        let fourths = take_turn(
+            &mut agent_channel,
+            vec![tool("echo", true), tool("notes", false)],
+            &[&fourth],
+        );
 
         let catalogue = testing::catalogue();
         let offered = |said: &Message| {
-            ContextResolver::of(&state.record, ThreadId::default(), &catalogue)
+            ContextResolver::of(&agent_channel.state().record, ThreadId::default(), &catalogue)
                 .resolve(
-                    &state.context_of(said).expect("sent with it"),
+                    &agent_channel.state().context_of(said).expect("sent with it"),
                     said.turn_id.expect("a turn's"),
                     ActorId::Agent(agent),
                 )
@@ -531,7 +547,7 @@ mod tests {
             ["echo?", "notes"],
             "as they were treated when they were offered"
         );
-        assert_eq!(state.record.offered_tools().len(), 2, "each offer kept once");
+        assert_eq!(agent_channel.state().record.offered_tools().len(), 2, "each offer kept once");
     }
 
     /// A message heard from someone, saying `content`.
@@ -570,10 +586,10 @@ mod tests {
     #[tokio::test]
     async fn a_part_given_into_the_transcript_follows_the_input_and_stands_where_it_changed() {
         let agent = AgentId::new();
-        let mut state = AgentChannelState::default();
-        state.perceive(ThreadId::default(), vec![heard("hello")]);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.perceive(ThreadId::default(), vec![heard("hello")]);
         {
-            let mut turn = TurnUnderWay::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
             turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
             let messages = turn.model_request().unwrap().messages;
             assert_eq!(
@@ -589,8 +605,8 @@ mod tests {
             turn.commit(false, &mut Telling::default());
         }
 
-        state.perceive(ThreadId::default(), vec![heard("again")]);
-        let mut turn = TurnUnderWay::begun(agent, &mut state);
+        agent_channel.perceive(ThreadId::default(), vec![heard("again")]);
+        let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
         turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
         let messages = turn.model_request().unwrap().messages;
         assert_eq!(
@@ -603,10 +619,10 @@ mod tests {
             "unchanged, it stays where it was"
         );
         drop(turn);
-        state.thread_mut(ThreadId::default()).turn = None;
+        agent_channel.thread_mut(ThreadId::default()).turn = None;
 
-        state.perceive(ThreadId::default(), vec![heard("once more")]);
-        let mut turn = TurnUnderWay::begun(agent, &mut state);
+        agent_channel.perceive(ThreadId::default(), vec![heard("once more")]);
+        let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
         turn.set_context(time_and_rules("[Rules]\nBe very brief."), Vec::new());
         let messages = turn.model_request().unwrap().messages;
         assert_eq!(
@@ -636,17 +652,17 @@ mod tests {
     #[tokio::test]
     async fn what_a_summary_is_written_of_holds_no_part() {
         let agent = AgentId::new();
-        let mut state = AgentChannelState::default();
-        state.perceive(ThreadId::default(), vec![heard("hello")]);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.perceive(ThreadId::default(), vec![heard("hello")]);
         {
-            let mut turn = TurnUnderWay::begun(agent, &mut state);
+            let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
             turn.set_context(time_and_rules("[Rules]\nBe brief."), Vec::new());
             turn.commit(false, &mut Telling::default());
         }
-        state.perceive(ThreadId::default(), vec![heard("again")]);
-        let mut turn = TurnUnderWay::begun(agent, &mut state);
+        agent_channel.perceive(ThreadId::default(), vec![heard("again")]);
+        let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
         turn.set_context(time_and_rules("[Rules]\nBe very brief."), Vec::new());
-        let transcript = &turn.agent_channel_state().record.transcript;
+        let transcript = &turn.agent_channel().state().record.transcript;
         let head = transcript.digest(ThreadId::default()).unwrap();
         let again = transcript
             .entries(ThreadId::default())
@@ -670,14 +686,14 @@ mod tests {
     #[tokio::test]
     async fn what_a_summary_is_written_of_holds_no_brief_under_way() {
         let agent = AgentId::new();
-        let mut state = AgentChannelState::default();
-        state.given_brief(ThreadId::default(), heard("Find the bug."));
-        TurnUnderWay::begun(agent, &mut state).commit(false, &mut Telling::default());
-        state.given_brief(ThreadId::default(), heard("Fix it."));
-        let mut turn = TurnUnderWay::begun(agent, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.given_brief(ThreadId::default(), heard("Find the bug."));
+        TurnUnderWay::begun(agent, &mut agent_channel).commit(false, &mut Telling::default());
+        agent_channel.given_brief(ThreadId::default(), heard("Fix it."));
+        let mut turn = TurnUnderWay::begun(agent, &mut agent_channel);
         turn.set_context(Vec::new(), Vec::new());
         let head =
-            turn.agent_channel_state().record.transcript.digest(ThreadId::default()).unwrap();
+            turn.agent_channel().state().record.transcript.digest(ThreadId::default()).unwrap();
 
         let summarised = conversation_until(&turn, head).await;
 

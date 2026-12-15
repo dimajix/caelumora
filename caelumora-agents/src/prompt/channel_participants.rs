@@ -147,13 +147,14 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::library::AgentsLibrary;
     use crate::testing::{self, agent_runtime};
     use crate::turn::TurnUnderWay;
     use caelumora_api::reader::ViewError;
     use caelumora_domain::actor::EventContext;
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::agent::{Agent, AgentChannelState, AgentId, Personality, PersonalityId};
+    use caelumora_domain::agent::{Agent, AgentId, Personality, PersonalityId};
     use caelumora_domain::approval::{ApprovalStrategy, Approver};
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::channel::ThreadId;
@@ -320,8 +321,8 @@ mod tests {
             kernel.create_session(&as_owner, session.clone(), vec![channel.clone()]).await.unwrap();
         // One who no longer exists: deleted once it founded the channel with the others.
         kernel.agent_manager().delete(&system, gone.id).await.unwrap();
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::line(channel.id),
             Work::new(
                 EventContext::new(session.id, channel.id, ActorId::None, String::new()),
@@ -331,7 +332,7 @@ mod tests {
             ),
         );
         let turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(channel.id),
             agent_runtime(participant_runtime_in(
                 &session_loop.channels()[0],
@@ -366,8 +367,8 @@ mod tests {
         let session = world.shared_session(&[], &[]).await;
         let channel = &session.channels()[0];
         // In its own name alone: nobody it acts for may read the session.
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::line(channel.id()),
             Work::new(
                 EventContext::new(session.id(), channel.id(), ActorId::None, String::new()),
@@ -377,7 +378,7 @@ mod tests {
             ),
         );
         let turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::line(channel.id()),
             agent_runtime(participant_runtime_in(channel, ActorId::Agent(outsider))),
         )

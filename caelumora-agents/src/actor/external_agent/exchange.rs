@@ -4,6 +4,7 @@
 //! what it sends, is its actor's.
 
 use super::super::body::AgentBody;
+use crate::agent_channel::AgentChannel;
 use crate::error::failure_message;
 use crate::external::{ExternalEvent, OutboundMessage, Said};
 use crate::telling::Telling;
@@ -11,7 +12,6 @@ use anyhow::Result;
 use caelumora_api::actor::Answering;
 use caelumora_api::runtime::WorkRuntime;
 use caelumora_domain::actor::{ActorEvent, Envelope};
-use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{ContextResolver, KnowledgeRef, Placement, PromptAt, PromptPart};
@@ -139,7 +139,7 @@ impl Exchange {
     pub(super) fn ask(
         &mut self,
         body: &AgentBody,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         brings: Classification,
     ) -> Result<Asked> {
         let work = &mut self.work;
@@ -147,22 +147,27 @@ impl Exchange {
             return Ok(Asked::Refused(format!("its answers are classified {brings}, which may not be published in this channel ({})", work.classification)));
         }
         work.see(&brings);
-        state.classifications_given(self.thread).iter().for_each(|c| work.see(c));
-        let given = ContextResolver::of(&state.record, self.thread, body.runtime.prompts())
-            .given_messages(&work.context.frame.profile, body.id(), work.context.frame.time_zone)?;
+        agent_channel.classifications_given(self.thread).iter().for_each(|c| work.see(c));
+        let given =
+            ContextResolver::of(&agent_channel.state().record, self.thread, body.runtime.prompts())
+                .given_messages(
+                    &work.context.frame.profile,
+                    body.id(),
+                    work.context.frame.time_zone,
+                )?;
         // A task that asked back before the channel was lowered is not taken up: it is cancelled,
         // and the request begins a new one.
         let mut cancel = None;
-        if let Some(asking) = state.remote.asking().cloned() {
-            if let Some(begun) = state.remote.work_of(&asking) {
+        if let Some(asking) = agent_channel.state().remote.asking().cloned() {
+            if let Some(begun) = agent_channel.state().remote.work_of(&asking) {
                 if body.lowered(&begun).is_some() {
                     info!("External agent {} does not take up the task that asked back: the channel was lowered since", body.id());
-                    state.remote.close(&asking);
+                    agent_channel.state_mut().remote.close(&asking);
                     cancel = Some((body.runtime.work(&begun), asking));
                 }
             }
         }
-        let answers = state.remote.asking().cloned();
+        let answers = agent_channel.state().remote.asking().cloned();
         let said = given
             .into_iter()
             .map(|m| Said { sender: m.sender_name, text: m.content.unwrap_or_default() })
@@ -177,7 +182,7 @@ impl Exchange {
     /// not give and its component still gives, kept in `pending`, in the order they came.
     pub(super) fn take_in_prompts(
         &mut self,
-        state: &AgentChannelState,
+        agent_channel: &AgentChannel,
         parts: Vec<PromptPart>,
         knowledge: Vec<KnowledgeRef>,
         pending: &mut Vec<(String, PromptPart)>,
@@ -189,7 +194,7 @@ impl Exchange {
         pending.retain(|(key, _)| keys.contains(key));
         for (index, part) in parts.into_iter().enumerate() {
             let key = part_key(&part, index);
-            let due = !state.remote.has_given(&key, &digest::prompt(&part.text));
+            let due = !agent_channel.state().remote.has_given(&key, &digest::prompt(&part.text));
             match pending.iter().position(|(k, _)| *k == key) {
                 Some(at) if due => pending[at].1 = part,
                 Some(at) => {
@@ -208,7 +213,7 @@ impl Exchange {
     /// the one it answers from now on.
     pub(super) fn outbound(
         &mut self,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         asking: Asking,
         prompts: &[(String, PromptPart)],
     ) -> OutboundMessage {
@@ -219,8 +224,12 @@ impl Exchange {
                 // As what is given to read is (issue 539).
                 Placement::Given { .. } => (PromptAt::Start, MessageRole::System),
             };
-            let reference =
-                state.record.keep_prompt(role, part.text.clone(), at, part.classification.clone());
+            let reference = agent_channel.state_mut().record.keep_prompt(
+                role,
+                part.text.clone(),
+                at,
+                part.classification.clone(),
+            );
             self.work.context.frame.prompts.push(reference);
             parts.push(part.text.clone());
         }
@@ -234,15 +243,16 @@ impl Exchange {
     /// agent tells it as begun again (issue 213) - whether to store at once.
     pub(super) fn sent(
         &mut self,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         prompts: Vec<(String, PromptPart)>,
     ) -> bool {
         for (key, part) in prompts {
-            state.remote.give(key, digest::prompt(&part.text));
+            agent_channel.state_mut().remote.give(key, digest::prompt(&part.text));
         }
-        self.work.context.transcript = state.record.transcript.start_anew(self.thread);
+        self.work.context.transcript =
+            agent_channel.state_mut().record.transcript.start_anew(self.thread);
         let Some(asked) = &self.task else { return false };
-        state.remote.begin(asked, &self.work);
+        agent_channel.state_mut().remote.begin(asked, &self.work);
         true
     }
 
@@ -251,14 +261,14 @@ impl Exchange {
     pub(super) fn take(
         &mut self,
         body: &AgentBody,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         event: ExternalEvent,
         telling: &mut Telling,
     ) -> Taken {
-        match self.answer.take(state, self.task.as_ref(), event) {
+        match self.answer.take(agent_channel, self.task.as_ref(), event) {
             Step::Continue => Taken::On,
             Step::Started(started) => {
-                state.remote.begin(&started, &self.work);
+                agent_channel.state_mut().remote.begin(&started, &self.work);
                 self.task = Some(started);
                 Taken::Begun
             }
@@ -278,47 +288,51 @@ impl Exchange {
     /// what came so far kept with it and said with the rest when it ends, not now, cut off, and
     /// then again (issue 195); the answer is deferred until then (issue 591). `None` without a task
     /// to follow: what came is all there is.
-    pub(super) fn broke(&mut self, state: &mut AgentChannelState) -> Option<Ending> {
+    pub(super) fn broke(&mut self, agent_channel: &mut AgentChannel) -> Option<Ending> {
         let open = self.task.as_ref()?;
-        state.remote.set_unsaid(open, mem::take(&mut self.answer).finish());
+        agent_channel.state_mut().remote.set_unsaid(open, mem::take(&mut self.answer).finish());
         Some(Ending::Deferred)
     }
 
     /// Broken off as its channel stops (issue 377): the remote task is left to work on, what came
     /// of it so far kept with it, as when the answer breaks off (issue 195); without a task it ends
     /// as a cancel does.
-    pub(super) fn stopped(&mut self, body: &AgentBody, state: &mut AgentChannelState) -> Ending {
-        let Some(open) = &self.task else { return self.answered_so_far(body, state) };
-        state.remote.set_unsaid(open, mem::take(&mut self.answer).finish());
+    pub(super) fn stopped(&mut self, body: &AgentBody, agent_channel: &mut AgentChannel) -> Ending {
+        let Some(open) = &self.task else { return self.answered_so_far(body, agent_channel) };
+        agent_channel.state_mut().remote.set_unsaid(open, mem::take(&mut self.answer).finish());
         Ending::Stopped
     }
 
     /// Broken off by a cancel, or as the agent left its channel: its task, if any, closed - for
     /// the caller to cancel remotely, as every cancel does, before it asks how the exchange ends:
     /// given up as left, or `cancelled`.
-    pub(super) fn close_task(&mut self, state: &mut AgentChannelState) -> Option<TaskId> {
+    pub(super) fn close_task(&mut self, agent_channel: &mut AgentChannel) -> Option<TaskId> {
         let task = self.task.clone()?;
-        state.remote.close(&task);
+        agent_channel.state_mut().remote.close(&task);
         Some(task)
     }
 
     /// How it ends, cancelled: given up as lowered - a lowering cancels the channel's actors, and
     /// what came so far is then not published (issue 212) -, else answered with what came.
-    pub(super) fn cancelled(&mut self, body: &AgentBody, state: &mut AgentChannelState) -> Ending {
+    pub(super) fn cancelled(
+        &mut self,
+        body: &AgentBody,
+        agent_channel: &mut AgentChannel,
+    ) -> Ending {
         if let Some(channel) = body.lowered(&self.work) {
             return Ending::Lowered(channel);
         }
-        self.answered_so_far(body, state)
+        self.answered_so_far(body, agent_channel)
     }
 
     /// Answered with what came back so far (`record`).
     pub(super) fn answered_so_far(
         &mut self,
         body: &AgentBody,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
     ) -> Ending {
         let answer = mem::take(&mut self.answer);
-        let message = record(body, state, answer, self.work.label(), Some(&self.work));
+        let message = record(body, agent_channel, answer, self.work.label(), Some(&self.work));
         Ending::Answered(message.map(Box::new))
     }
 
@@ -401,10 +415,10 @@ fn part_key(part: &PromptPart, index: usize) -> String {
 /// The message `answer` comes to - `None` if nothing came - classified `classification`, as what
 /// came of `work`, if that is known: of its turn (issue 235), with what the remote agent was given
 /// in the call it came of (`Work::context`) as what it was produced from, for its channel's
-/// history to hold (issue 417) - its frame kept once by digest in `state` (issue 426).
+/// history to hold (issue 417) - its frame kept once by digest in `agent_channel` (issue 426).
 pub(super) fn record(
     body: &AgentBody,
-    state: &mut AgentChannelState,
+    agent_channel: &mut AgentChannel,
     answer: Answer,
     classification: Classification,
     work: Option<&Work>,
@@ -413,7 +427,7 @@ pub(super) fn record(
     let message = match work {
         Some(work) => message.produced_from_context(
             work.context.transcript,
-            state.record.keep_frame(&work.context.frame),
+            agent_channel.state_mut().record.keep_frame(&work.context.frame),
         ),
         None => message,
     };
@@ -486,16 +500,16 @@ impl Answer {
 
     /// Takes in `event` of `task` - the one it belongs to, if known - what it
     /// says into the answer, what it tells of the conversation and the task
-    /// into `state`.
+    /// into `agent_channel`.
     pub(super) fn take(
         &mut self,
-        state: &mut AgentChannelState,
+        agent_channel: &mut AgentChannel,
         task: Option<&TaskId>,
         event: ExternalEvent,
     ) -> Step {
         match event {
             ExternalEvent::Conversation(conversation) => {
-                state.remote.converse_in(conversation);
+                agent_channel.state_mut().remote.converse_in(conversation);
                 Step::Continue
             }
             ExternalEvent::Started(started) => Step::Started(started),
@@ -510,19 +524,19 @@ impl Answer {
             ExternalEvent::InputRequired(question) => {
                 self.add(question);
                 if let Some(task) = task {
-                    state.remote.open(task, OpenTaskState::InputRequired);
+                    agent_channel.state_mut().remote.open(task, OpenTaskState::InputRequired);
                 }
                 Step::Ended
             }
             ExternalEvent::Completed | ExternalEvent::Canceled => {
                 if let Some(task) = task {
-                    state.remote.close(task);
+                    agent_channel.state_mut().remote.close(task);
                 }
                 Step::Ended
             }
             ExternalEvent::Failed(reason) => {
                 if let Some(task) = task {
-                    state.remote.close(task);
+                    agent_channel.state_mut().remote.close(task);
                 }
                 Step::Failed(reason)
             }
@@ -567,24 +581,24 @@ mod tests {
     #[test]
     fn what_the_remote_agent_sends_is_taken_into_the_answer_and_the_state() {
         let task = TaskId("t-1".to_string());
-        let mut state = AgentChannelState::default();
-        state.remote.open(&task, OpenTaskState::Working);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().remote.open(&task, OpenTaskState::Working);
         let mut answer = Answer::default();
 
         assert!(matches!(
-            answer.take(&mut state, Some(&task), ExternalEvent::Partial("Wh".to_string())),
+            answer.take(&mut agent_channel, Some(&task), ExternalEvent::Partial("Wh".to_string())),
             Step::Partial(p) if p == "Wh"
         ));
         assert!(matches!(
             answer.take(
-                &mut state,
+                &mut agent_channel,
                 Some(&task),
                 ExternalEvent::InputRequired("Which city?".to_string())
             ),
             Step::Ended
         ));
         assert_eq!(
-            state.remote.open_tasks[0].state,
+            agent_channel.state().remote.open_tasks[0].state,
             OpenTaskState::InputRequired,
             "asking back keeps the task open"
         );
@@ -596,10 +610,10 @@ mod tests {
 
         let mut answer = Answer::default();
         assert!(matches!(
-            answer.take(&mut state, Some(&task), ExternalEvent::Failed("no".to_string())),
+            answer.take(&mut agent_channel, Some(&task), ExternalEvent::Failed("no".to_string())),
             Step::Failed(r) if r == "no"
         ));
-        assert!(state.remote.open_tasks.is_empty(), "a failed task is forgotten");
+        assert!(agent_channel.state().remote.open_tasks.is_empty(), "a failed task is forgotten");
     }
 
     #[test]

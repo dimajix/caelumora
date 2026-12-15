@@ -261,12 +261,13 @@ fn plan_texts(prompts: &PromptTexts, plan: &Plan) -> Result<Vec<String>, PromptE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::telling::Telling;
     use crate::turn::testing::{message, seen};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::actor::EventContext;
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::agent::BranchReplacement;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::context::ModelProfile;
@@ -300,12 +301,12 @@ mod tests {
 
     #[test]
     fn a_plan_adopted_begins_with_its_first_step_and_a_converged_one_moves_to_the_next() {
-        let mut state = AgentChannelState::default();
-        state.record.transcript.push(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().record.transcript.push(
             ThreadId::default(),
             Message { content: Some("do it".to_string()), ..make_message(MessageId::new()) },
         );
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         turn.set_context(Vec::new(), Vec::new());
         let kinds = |events: &[ActorEvent]| events.iter().map(ActorEvent::kind).collect::<Vec<_>>();
         assert_eq!(kinds(&adopt(&mut turn, &["first", "second"])), ["PlanStepStarted"]);
@@ -316,7 +317,8 @@ mod tests {
         assert_eq!(at(&turn), Some(PlanProgress::Step(1)));
         assert!(turn.ending().is_none(), "the turn goes on");
         assert!(
-            turn.agent_channel_state()
+            turn.agent_channel()
+                .state()
                 .record
                 .transcript
                 .messages(ThreadId::default())
@@ -343,8 +345,8 @@ mod tests {
 
     #[test]
     fn a_plan_finalizes_once_its_steps_are_done_and_its_final_answer_ends_the_turn() {
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         assert!(turn.answered().unwrap().is_empty(), "no plan, nothing to move on");
         assert_eq!(
             turn.ending(),
@@ -352,8 +354,8 @@ mod tests {
             "the answer is done"
         );
 
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         adopt(&mut turn, &["first", "second"]);
         assert!(turn.internal(), "a step of a plan is internal");
         turn.answered().unwrap();
@@ -374,8 +376,8 @@ mod tests {
     /// is collected.
     #[test]
     fn a_call_that_ends_the_turn_decides_its_end() {
-        let mut state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         let bye = asking("bye", Some(Steering::End { then: Landing::Asleep }));
         assert!(turn.collected(&[bye]).unwrap().is_empty(), "nothing to announce");
         assert_eq!(turn.ending(), Some(Ending::Done { then: Landing::Asleep }));
@@ -392,8 +394,8 @@ mod tests {
             content: Some(content.to_string()),
             ..make_message(MessageId::new())
         };
-        let mut state = AgentChannelState::default();
-        state.record.transcript.push(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().record.transcript.push(
             ThreadId::default(),
             Message { sender_id: ActorId::None, ..text(MessageRole::User, "do it") },
         );
@@ -402,7 +404,7 @@ mod tests {
         let keeps_system =
             ModelProfile { system_messages: SystemMessages::Anywhere, ..ModelProfile::default() };
         let answer = {
-            state.begin_turn(
+            agent_channel.begin_turn(
                 ThreadId::default(),
                 Work::new(
                     EventContext::default(),
@@ -412,7 +414,7 @@ mod tests {
                 )
                 .given_as(keeps_system),
             );
-            let mut turn = TurnUnderWay::under_way(agent, &mut state);
+            let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel);
             turn.set_context(
                 vec![PromptPart {
                     text: "Be brief.".to_string(),
@@ -441,7 +443,7 @@ mod tests {
             answer
         };
 
-        let recorded = seen(&state, agent, &answer).expect("the agent produced it");
+        let recorded = seen(&agent_channel, agent, &answer).expect("the agent produced it");
         let order = recorded
             .iter()
             .map(|item| match item {
@@ -465,47 +467,48 @@ mod tests {
             "each instruction where it was given"
         );
         assert_eq!(
-            state.record.transcript.messages(ThreadId::default()).len(),
+            agent_channel.state().record.transcript.messages(ThreadId::default()).len(),
             3,
             "the instructions are not in the transcript"
         );
 
-        state.begin_turn(
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(EventContext::default(), None, Classification::default(), Default::default())
                 .given_as(keeps_system),
         );
-        let mut turn = TurnUnderWay::under_way(agent, &mut state);
+        let mut turn = TurnUnderWay::under_way(agent, &mut agent_channel);
         turn.set_context(Vec::new(), Vec::new());
         assert_eq!(given(&mut turn).len(), 3, "a later turn is not given them");
     }
 
     #[test]
     fn a_new_turn_clears_a_stale_plan() {
-        let mut agent_channel_state = AgentChannelState::default();
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         adopt(&mut turn, &["step 1"]);
         assert!(turn.plan().is_some());
 
-        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel_state);
+        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         assert!(turn.plan().is_none());
     }
 
     #[test]
     fn a_plan_whose_instructions_were_replaced_is_named_again_where_its_step_stood() {
-        let mut state = AgentChannelState::default();
-        state.record.transcript.push(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.state_mut().record.transcript.push(
             ThreadId::default(),
             Message { content: Some("do it".to_string()), ..make_message(MessageId::new()) },
         );
-        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut state);
+        let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
         turn.set_context(Vec::new(), Vec::new());
         adopt(&mut turn, &["first", "second"]);
         turn.push_message(message("did the first"));
         turn.answered().unwrap();
         turn.push_message(message("working on the second"));
         let at_first = turn
-            .agent_channel_state()
+            .agent_channel()
+            .state()
             .record
             .transcript
             .entries(ThreadId::default())
@@ -526,7 +529,8 @@ mod tests {
 
         // From its last message: the head is where the compaction's part ends.
         let kept_from = turn
-            .agent_channel_state()
+            .agent_channel()
+            .state()
             .record
             .transcript
             .entries(ThreadId::default())

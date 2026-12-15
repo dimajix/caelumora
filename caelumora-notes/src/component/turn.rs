@@ -145,11 +145,12 @@ mod tests {
     use super::*;
     use crate::note::{AgentNotes, AgentNotesId};
     use crate::plugin::NotesPlugin;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing::agent_runtime;
     use caelumora_agents::turn::TurnUnderWay;
     use caelumora_domain::actor::{ActorId, EventContext};
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::work::Work;
@@ -167,20 +168,20 @@ mod tests {
         (world, main, helper)
     }
 
-    /// A turn of `helper` begun on `state` in `main`, asked for by alice.
+    /// A turn of `helper` begun on `agent_channel` in `main`, asked for by alice.
     fn turn_in<'a>(
         world: &World,
         main: &Arc<ChannelLoop>,
         helper: AgentId,
-        state: &'a mut AgentChannelState,
+        agent_channel: &'a mut AgentChannel,
     ) -> TurnUnderWay<'a> {
         let line = ThreadId::line(main.id());
         let asked = ActorId::User(world.alice);
         let context = EventContext::new(main.session_id(), main.id(), asked, String::new());
         let work = Work::new(context, None, main.classification(), Default::default());
-        state.begin_turn(line, work);
+        agent_channel.begin_turn(line, work);
         let runtime = agent_runtime(participant_runtime_in(main, ActorId::Agent(helper)));
-        TurnUnderWay::of(state, line, runtime).expect("a turn was begun")
+        TurnUnderWay::of(agent_channel, line, runtime).expect("a turn was begun")
     }
 
     /// Notes `text` in the chain of `kind` in `turn`, the change staged as the executor takes over
@@ -216,8 +217,8 @@ mod tests {
     #[tokio::test]
     async fn notes_are_committed_with_the_turn_and_each_chain_numbered_apart() {
         let (world, main, helper) = with_a_helper().await;
-        let mut state = AgentChannelState::default();
-        let mut turn = turn_in(&world, &main, helper, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = turn_in(&world, &main, helper, &mut agent_channel);
 
         let public = note(&mut turn, NoteKind::Public, "first").await;
         let second = note(&mut turn, NoteKind::Public, "second").await;
@@ -238,12 +239,12 @@ mod tests {
     #[tokio::test]
     async fn a_note_updated_keeps_its_number_and_one_revoked_uses_it_up() {
         let (world, main, helper) = with_a_helper().await;
-        let mut state = AgentChannelState::default();
-        let mut turn = turn_in(&world, &main, helper, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = turn_in(&world, &main, helper, &mut agent_channel);
         note(&mut turn, NoteKind::Public, "tea").await;
         turn.take_over().await;
 
-        let mut turn = turn_in(&world, &main, helper, &mut state);
+        let mut turn = turn_in(&world, &main, helper, &mut agent_channel);
         let updated = TurnNotes::update(&turn.view(), NoteKind::Public, NoteId(1), "coffee".into())
             .await
             .unwrap();
@@ -265,7 +266,7 @@ mod tests {
             stored(&world, &main, helper, NoteKind::Public).await,
             [(1, "coffee".to_string())]
         );
-        let mut turn = turn_in(&world, &main, helper, &mut state);
+        let mut turn = turn_in(&world, &main, helper, &mut agent_channel);
         let next = note(&mut turn, NoteKind::Public, "next").await;
         assert_eq!(next, NoteId(3), "2 was used up by the note revoked in its turn");
     }
@@ -275,7 +276,7 @@ mod tests {
     #[tokio::test]
     async fn two_turns_at_the_same_time_give_their_notes_numbers_of_their_own() {
         let (world, main, helper) = with_a_helper().await;
-        let (mut first, mut second) = (AgentChannelState::default(), AgentChannelState::default());
+        let (mut first, mut second) = (AgentChannel::default(), AgentChannel::default());
         let mut set_aside = turn_in(&world, &main, helper, &mut first);
         let mut taken = turn_in(&world, &main, helper, &mut second);
 
@@ -298,8 +299,8 @@ mod tests {
     #[tokio::test]
     async fn a_note_is_not_reclassified_above_its_channel() {
         let (world, main, helper) = with_a_helper().await;
-        let mut state = AgentChannelState::default();
-        let mut turn = turn_in(&world, &main, helper, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = turn_in(&world, &main, helper, &mut agent_channel);
         let id = note(&mut turn, NoteKind::Public, "tea").await;
 
         let secret = Classification::general(Confidentiality::Confidential);

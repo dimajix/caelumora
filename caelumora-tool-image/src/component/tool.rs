@@ -164,6 +164,7 @@ mod tests {
     use crate::component::{tools, ImageGenerationParams};
     use crate::testing::prompts;
     use bytes::Bytes;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::detached_actor_runtime;
     use caelumora_agents::testing::tool_named;
     use caelumora_agents::tool::{FixedTools, ToolProvider};
@@ -171,7 +172,7 @@ mod tests {
     use caelumora_api::component::{ComponentResult, Params};
     use caelumora_api::model::{ModelError, ModelResult};
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::work::Work;
@@ -222,13 +223,13 @@ mod tests {
     /// What `tool` gives for a call of `generate_image` with `params`, in a turn that reaches no
     /// channel.
     async fn generated(tool: &FixedTools, params: Value) -> ToolResult<ToolOutput> {
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
         let turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::default(),
             detached_actor_runtime(AgentId::default()),
         )

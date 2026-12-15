@@ -161,7 +161,7 @@ stop, as every turn of a leave (`Left`) on a leave.
 
 | T | Trigger | Change | Tells | Effects |
 |---|---|---|---|---|
-| T1 | `start` | each stale thread (`AgentBody::stale_threads`): turn given up as `Left`, part renewed and what was asked there let go (`AgentChannelState::renew_memberships`); `Doing` is the turn that goes on by itself, if awake (`Doing::resuming`) | `TurnGivenUp`, withdrawals of the stale turns; `InquiryPut` again for every turn not decided; `StateChanged` where it starts, unless the end of the turn it goes on with is decided | store if stale; `Advance`. Before: `prepare_resume` has answered calls `Running` as interrupted, `Ready` as not executed |
+| T1 | `start` | each stale thread (`AgentBody::stale_threads`): turn given up as `Left`, part renewed and what was asked there let go (`AgentChannel::renew_memberships`); `Doing` is the turn that goes on by itself, if awake (`Doing::resuming`) | `TurnGivenUp`, withdrawals of the stale turns; `InquiryPut` again for every turn not decided; `StateChanged` where it starts, unless the end of the turn it goes on with is decided | store if stale; `Advance`. Before: `prepare_resume` has answered calls `Running` as interrupted, `Ready` as not executed |
 | T2 | `advance` between turns, `Life::Running`, a rest held that may be answered | none | none | `TakeIn` |
 | T3 | `advance`, `Life::Leaving` | every turn given up as `Left`; `asleep = false`; nothing held in `batch`; `ended` | `TurnGivenUp`, withdrawals, per turn | store; `Exit` |
 | T4 | `advance`, `Life::Stopping` | `ended`; every turn stays where it stands, what `batch` holds with them | none | store; `Exit` |

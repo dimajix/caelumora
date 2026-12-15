@@ -187,6 +187,7 @@ mod tests {
     use crate::testing::prompts;
     use axum::routing::get;
     use axum::Router;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::library::AgentsLibrary;
     use caelumora_agents::testing::{
         calling, detached_actor_runtime, register_scripted, saying, turn, world as agents_world,
@@ -196,7 +197,7 @@ mod tests {
     use caelumora_agents::turn::TurnUnderWay;
     use caelumora_api::component::{ComponentFacets, ComponentKind};
     use caelumora_domain::actor::ActorEvent;
-    use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
+    use caelumora_domain::agent::{AgentId, Personality};
     use caelumora_domain::approval::Coverage;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -228,13 +229,13 @@ mod tests {
     /// What `tool` gives for a call of `fetch_page` with `params`, in a turn that reaches no
     /// channel.
     async fn fetched(tool: &FetchPageTool, params: Value) -> ToolResult<ToolOutput> {
-        let mut state = AgentChannelState::default();
-        state.begin_turn(
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.begin_turn(
             ThreadId::default(),
             Work::new(Default::default(), None, Default::default(), Default::default()),
         );
         let turn = TurnUnderWay::of(
-            &mut state,
+            &mut agent_channel,
             ThreadId::default(),
             detached_actor_runtime(AgentId::new()),
         )
@@ -256,8 +257,8 @@ mod tests {
         let session = world.shared_session(&[helper], &[]).await;
         let mut outputs = Vec::new();
         for params in calls {
-            let mut state = AgentChannelState::default();
-            let turn = turn(&session, helper, world.alice, &mut state);
+            let mut agent_channel = AgentChannel::default();
+            let turn = turn(&session, helper, world.alice, &mut agent_channel);
             let output = tool.execute(&Invocation::by_model(params), &turn.view()).await;
             outputs.push(output.expect("fetched"));
         }

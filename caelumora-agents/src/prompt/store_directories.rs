@@ -92,12 +92,13 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_channel::AgentChannel;
     use crate::library::AgentsLibrary;
     use crate::testing;
     use crate::turn::TurnUnderWay;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
-    use caelumora_domain::agent::{AgentChannelState, AgentId};
+    use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::channel::Participant;
     use caelumora_domain::session::testing::make_session;
@@ -119,8 +120,8 @@ mod tests {
         let channel = session.channels()[0].id();
         let provider = StoreDirectoriesComponent::new(PromptPosition::Start, testing::prompts());
 
-        let mut state = AgentChannelState::default();
-        let turn = testing::turn(&session, jonathan, world.alice, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = testing::turn(&session, jonathan, world.alice, &mut agent_channel);
         let prompt = provider.get_prompt(&turn.situation()).await.unwrap();
         let session_dir = format!("/data/sessions/{}", session.id());
         assert!(
@@ -139,8 +140,8 @@ mod tests {
     #[tokio::test]
     async fn nothing_is_told_where_the_work_reads_no_channel() {
         let provider = StoreDirectoriesComponent::new(PromptPosition::Start, testing::prompts());
-        let mut state = AgentChannelState::default();
-        let turn = TurnUnderWay::begun(AgentId::new(), &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = TurnUnderWay::begun(AgentId::new(), &mut agent_channel);
         let prompt = provider.get_prompt(&turn.situation()).await.unwrap();
         assert_eq!(prompt.text, "", "no session reached");
 
@@ -149,8 +150,8 @@ mod tests {
         let jonathan = world.agent("Jonathan", world.alice, &personality).await;
         let sassy = world.agent("Sassy", world.alice, &personality).await;
         let session = world.shared_session(&[jonathan], &[]).await;
-        let mut state = AgentChannelState::default();
-        let turn = testing::turn(&session, sassy, world.alice, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = testing::turn(&session, sassy, world.alice, &mut agent_channel);
         let prompt = provider.get_prompt(&turn.situation()).await.unwrap();
         assert_eq!(prompt.text, "", "an agent that takes no part in the channel");
     }
@@ -178,8 +179,8 @@ mod tests {
         let session_loop = kernel.create_session(&as_owner, session, vec![channel]).await.unwrap();
 
         let provider = StoreDirectoriesComponent::new(PromptPosition::Start, testing::prompts());
-        let mut state = AgentChannelState::default();
-        let turn = testing::turn(&session_loop, agent.id, owner.id, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = testing::turn(&session_loop, agent.id, owner.id, &mut agent_channel);
         assert!(turn.situation().channel().await.unwrap().is_some(), "it reads its channel");
         let prompt = provider.get_prompt(&turn.situation()).await.unwrap();
         assert_eq!(prompt.text, "");

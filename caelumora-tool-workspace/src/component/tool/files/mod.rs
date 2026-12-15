@@ -276,13 +276,14 @@ pub(in crate::component) fn known(
 /// What the tests of the file tools share.
 #[cfg(test)]
 mod testing {
-    use caelumora_domain::agent::AgentChannelState;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_domain::context::KnowledgeRef;
 
-    /// What the turn under way in `state` - the one a test began, in whichever thread - was
+    /// What the turn under way in `agent_channel` - the one a test began, in whichever thread - was
     /// given to know.
-    pub(super) fn knowledge(state: &AgentChannelState) -> Vec<KnowledgeRef> {
-        state
+    pub(super) fn knowledge(agent_channel: &AgentChannel) -> Vec<KnowledgeRef> {
+        agent_channel
+            .state()
             .turns()
             .next()
             .map(|turn| turn.work.context.frame.knowledge.clone())
@@ -302,10 +303,10 @@ mod tests {
     use super::write_file::FILE_WRITE_PRESENTATION;
     use super::*;
     use crate::component::testing::component;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::{tool_named, workspace_turn};
     use caelumora_agents::tool::{Invocation, ToolProvider};
     use caelumora_agents::turn::TurnUnderWay;
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::digest;
     use caelumora_domain::digest::Digest;
     use caelumora_domain::message::testing::make_message;
@@ -321,8 +322,8 @@ mod tests {
     #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
     async fn files_are_written_listed_read_searched_replaced_and_deleted() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let tool = component(json!({}));
         let run = |name: &'static str, params: Value| (name, params);
         // What each call that succeeded gives with its value, the executor records (issue 538).
@@ -455,7 +456,7 @@ mod tests {
         assert!(matches!(outside, Err(ToolError::InvalidParameter(_))), "the model's to correct");
 
         drop(turn);
-        assert!(knowledge(&state).is_empty(), "recorded by the executor, not by the tool");
+        assert!(knowledge(&agent_channel).is_empty(), "recorded by the executor, not by the tool");
         let read: Vec<(Option<String>, Option<Digest>)> = known
             .into_iter()
             .map(|k| match k.source.about::<Workspace>() {
@@ -515,8 +516,8 @@ mod tests {
     #[tokio::test]
     async fn a_file_changed_since_the_agent_knew_it_is_not_overwritten() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         let tool = component(json!({}));
         let file = |name: &str| world.dir().join(name);
         let changed = |result: &ToolResult<ToolOutput>| {
@@ -605,8 +606,8 @@ mod tests {
     #[tokio::test]
     async fn a_file_longer_than_a_result_is_given_in_parts_and_one_that_is_no_text_not_at_all() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let tool = component(json!({ "max_output_bytes": 10 }));
         fs::write(world.dir().join("long.txt"), "line one\nline two\nline 3\n").unwrap();
         fs::write(world.dir().join("image.bin"), [0xff, 0xfe, 0x00, 0x81]).unwrap();

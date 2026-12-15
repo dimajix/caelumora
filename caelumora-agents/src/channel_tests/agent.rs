@@ -908,7 +908,7 @@ async fn an_agent_let_go_from_a_thread_and_taken_in_again_while_stopped_gives_it
 
 /// Issue 645 (question 43): what an agent holds asked in a thread it was let go from while its
 /// session did not run - alone, or taken in again in a new membership - it lets go as it starts,
-/// as taking in the leave would have (`AgentChannelState::renew_memberships`): stored without it,
+/// as taking in the leave would have (`AgentChannel::renew_memberships`): stored without it,
 /// and its model not asked for it.
 #[tokio::test]
 async fn a_rest_held_in_a_thread_left_while_stopped_is_let_go_as_it_starts() {

@@ -297,10 +297,10 @@ mod tests {
     use super::*;
     use crate::component::testing::component;
     use crate::component::WorkspaceComponent;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::{tool_named, workspace_turn};
     use caelumora_agents::tool::ToolProvider;
     use caelumora_api::workspace::shell::process_state;
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::approval::ArgumentMatcher;
     use caelumora_domain::operation::CallPresentation;
     use caelumora_domain::tool::testing::make_tool_call;
@@ -328,8 +328,8 @@ mod tests {
     #[tokio::test]
     async fn a_command_runs_in_the_session_s_workspace_and_its_result_is_classified_as_it() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let ran = tool_named(&the_component(), RUN_COMMAND)
             .execute(
                 &Invocation::by_model(
@@ -378,8 +378,8 @@ mod tests {
     #[tokio::test]
     async fn a_long_process_is_handed_back_followed_and_killed() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let tool = the_component();
         let running = tool_named(&tool, RUN_COMMAND)
             .execute(
@@ -427,8 +427,8 @@ mod tests {
     #[tokio::test]
     async fn an_interrupted_call_kills_its_process() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        let turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        let turn = workspace_turn(&world, &mut agent_channel);
         let tool = the_component();
         let marker = world.dir().join("still-running");
         let command = format!("sleep 1.5 && touch {}", marker.display());

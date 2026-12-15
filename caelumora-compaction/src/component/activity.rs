@@ -100,9 +100,9 @@ mod tests {
     use crate::component::testing::{component, nothing, Before};
     use crate::testing::{heard, two_calls, Scripted};
     use crate::CompactionError;
+    use caelumora_agents::agent_channel::AgentChannel;
     use caelumora_agents::testing::workspace_turn;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::agent::AgentChannelState;
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::message::testing::make_message;
@@ -117,10 +117,10 @@ mod tests {
     /// What compacting on its own tells, after `before`, with `strategy`.
     async fn carry_out(strategy: Scripted, before: Before) -> ToolResult<String> {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
         let activity = compact(&Arc::new(strategy));
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         before(&mut turn, world.agent);
         turn.carry_out_activity(&activity).await
     }
@@ -155,9 +155,9 @@ mod tests {
     #[tokio::test]
     async fn it_works_on_the_branch_it_is_given_and_fails_without_one() {
         let world = session_with_workspace().await;
-        let mut state = AgentChannelState::default();
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("u1")]);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         two_calls(&mut turn, world.agent);
         let without = turn.call(&compact(&Arc::new(Scripted::default())), &Value::Null, None).await;
         assert!(
@@ -178,9 +178,10 @@ mod tests {
     async fn it_is_due_once_a_call_measured_the_context_that_full() {
         let world = session_with_workspace().await;
         let activity = compact(&Arc::new(Scripted::default()));
-        let mut state = AgentChannelState::default();
-        state.perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("hello")]);
-        let mut turn = workspace_turn(&world, &mut state);
+        let mut agent_channel = AgentChannel::default();
+        agent_channel
+            .perceive(ThreadId::line(world.session.channels()[0].id()), vec![heard("hello")]);
+        let mut turn = workspace_turn(&world, &mut agent_channel);
         assert!(!activity.is_due(&turn.situation(), &turn.branch()), "nothing measured");
 
         let call = |prompt: u64, size: Option<u64>| Message {
