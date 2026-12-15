@@ -194,15 +194,20 @@ general one.
 ## Clearances
 
 Who may take part in a channel, or read it, is decided by what they are cleared for. A `Clearance`
-is a level and at most one compartment: it sees what is classified up to that level, in that
-compartment - or, without one, what is general. Alice may be cleared for `internal` of finance and
-`confidential` of HR. A person *belongs* to compartments, while a channel is *published* to them; so
-a clearance is not judged by the flow rule, but by its own (`Clearances::admits`):
+is a level and at most one compartment. Alice may be cleared for `internal` of finance and
+`confidential` of HR. A clearance is judged by the flow rule (`Clearances::admits`, issue 654):
+whoever is cleared for a classification sees what may flow into it -
 
-*   what is public is seen by everybody;
-*   what is general, by a clearance without compartment of at least its level;
-*   what has compartments, by a clearance of at least its level whose compartment reads one of
+*   what is public, everybody;
+*   what is general, every clearance of at least its level, with a compartment or without;
+*   what has compartments, a clearance of at least its level whose compartment reads one of
     them - the same, or one it may read.
+
+So a clearance for a compartment sees what is general of its level: a channel of the compartment
+may be given it anyway, and a rule that kept it from the person would keep it from them only until
+it is published there. An audience of one compartment alone cannot be configured at a level that
+general information of that level also has; whoever is not to see general `confidential`
+information is cleared below it, for the compartment as well (`internal` of HR).
 
 A clearance follows from roles. The `roles` section of the configuration names the roles and the
 clearances each grants; the user backend gives users their roles. A user's clearances are all their

@@ -337,3 +337,7 @@ channel dialog and message rendering, and the prompt notes of [66](66-channel-le
   alone again, as this issue wanted; whether an agent may reach another channel at all is asked
   before, as `GetChannel` - its owner's rights or its own taking part. The entry above about the
   attributes in `ReadChannel` describes a state that lasted one step.
+- **2026-12-15** — Reopened on one point and changed with issue
+  [654](654-a-clearance-is-not-the-flow-rule.md): a clearance is judged by the flow rule, no longer
+  by a rule of its own; a clearance for a compartment sees what is general of its level, which a
+  channel of the compartment may be given anyway.

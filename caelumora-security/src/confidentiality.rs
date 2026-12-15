@@ -483,6 +483,10 @@ mod tests {
         assert_eq!(rules.roles().and_then(|r| r.name_of(hr)), Some("hr"));
         assert!(rules.cleared(&anyone, nobody, &[hr], &secret));
         assert!(
+            rules.cleared(&anyone, nobody, &[hr], &Classification::general(Confidential)),
+            "what is general of its level, which flows into HR's channels (issue 654)"
+        );
+        assert!(
             !rules.cleared(&anyone, nobody, &[], &secret)
                 && rules.cleared(&anyone, nobody, &[], &Classification::general(Public)),
             "with roles, nobody else but for what is public"

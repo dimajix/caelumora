@@ -294,7 +294,10 @@ compartments:
   - name: finance
 
 # The roles and the clearances each grants (issues 133, 142): a level, and at
-# most one compartment - none for what is general. Every role has an id of
+# most one compartment. A clearance sees what may flow into it: what is
+# general up to its level, with a compartment or without, and with one what
+# is published to a compartment it reads (issue 654) - whoever is not to see
+# general information of a level is cleared below it. Every role has an id of
 # its own (issue 23), which is what is stored - for a user, in an access list;
 # a name may change, the id may not. What is written by hand - the user
 # backends above, a seed - names roles by their names. A user's clearance is every
@@ -317,7 +320,11 @@ roles:
     name: management
     clearances:
       - { level: confidential, compartment: management }
-      - { level: confidential }
+  # Of HR alone, below what is general and confidential.
+  - id: 3a8f5d21-7e4b-4c90-b6a2-9d1e0f3c5b78
+    name: hr_assistant
+    clearances:
+      - { level: internal, compartment: hr }
 
 # What the system restricts of tool calls everywhere (issue 13): a rule asks
 # a person to decide each matching call, or denies it - the system never
