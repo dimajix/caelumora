@@ -1,6 +1,6 @@
 # 651 — Who sees what of a message is decided by method pairs on five types, and by two rules for one audience
 
-**Status:** open
+**Status:** in progress
 **Type:** feature
 **Priority:** medium
 **Area:** Identity and access management
@@ -60,3 +60,47 @@ parts, which stays within the exception 628 made to issue 61's principle.
   cache of the readers of a context (`ChannelLoop::context_readers`, `context_readers_of`,
   `contexts_read_by`) has data of its own and would be a part of the loop, but 689 deliberately does
   not cut it, since this issue replaces it.
+- **2026-12-15** — Planned with the maintainer. Since 645 there is a third audience beside everybody
+  and the readers of a context: the person who invoked a call, given it whole
+  (`published_to_invoker`, `Apart::Invoker`, `KeptItem::invoked_by`); and the live path and the
+  history give either the invoker or the context readers a piece apart, the invoker first, so that
+  one who is both is given the invoker's view - and live the context readers nothing apart of a
+  message that carries a person's call. A changed message and one given to read go to everybody
+  as published.
+  Decided:
+  - **No name of its own for the tier.** How far a reader sees is the scale a part is visible on,
+    and so a `Visibility`, as a `Classification` is both what a message is and what a destination
+    may read: `Message::as_seen_by(reader, visibility)`, which gives a part as far as it is
+    visible, and the calls `reader` invoked whole; `ActorEvent::as_seen_by` and
+    `Envelope::as_seen_by` delegate to it, `Reader::visibility_of(sender)` says how far a reader
+    sees - `None`: the sender and the channel, given what was recorded. The store keeps the widest
+    visibility of what is seen of an entry (`ActorEvent::visibility`) instead of two flags,
+    `invoked_by` beside it. The `published…`, `for_…` methods and `Apart` go.
+  - **What the owner's readers are not given:** what the tools read or wrote
+    (`ToolCallResult::knowledge`) and what a message was produced from stay with the sender; the
+    context panel shows them.
+  - **The readers of a context are asked once per turn**, as 628 decided, also now that a hidden
+    call asks for them in most turns of an agent with a memory; the cache gives each recipient its
+    reader, so that the live path decides by `Reader::visibility_of` too.
+  - **Steps:** (1) the history and the store read by one projection, `Owner` still the reasoning
+    alone; (2) the live path delivers by it, and `Apart` goes; (3) `Owner` is every part only the
+    owner sees, the frontends fold hidden calls, CONFIDENTIALITY.md and the security suite say so,
+    and 628's "hidden calls stay hidden" is recorded as reopened in its History.
+- **2026-12-15** — Step 1 done: a reader of a history is given what they see of an entry by one
+  rule: how far they see into what its sender sent (`Reader::visibility_of`), as far as a part is
+  visible (`Visibility::shown_to`), and the calls they invoked whole (`Message::as_seen_by`, which
+  `ActorEvent::as_seen_by` and `Envelope::as_seen_by` delegate to; `Message::published` and
+  `ActorEvent::published` are what everybody is given). `Owner` is still the owner's reasoning
+  alone. The store keeps how far anything of an entry is seen (`KeptItem::visibility`,
+  `HistoryField::Visibility`, from `ActorEvent::visibility`) instead of `published` and
+  `published_with_reasoning`; `Message::published_to_invoker`, `published_with_reasoning`,
+  `ActorEvent::is_published`, `is_published_with_reasoning`, `published_with_reasoning` and
+  `published_to_invoker` are gone; the live path still gives its pieces apart (`Envelope::apart`),
+  made by the same projection. What a reader of the history is given changes: one who invoked a
+  call and may read its sender's context is given both; and a change of a message, and one given
+  to read, are given as their reader sees the message - the person whose call it carries among
+  them (`ActorEvent::invoked_by`, of every message it carries). Until step 2 the channel records a
+  change of which nothing is published to nobody, so that this holds where something of it is;
+  and a message given to read comes from a delegate, whose context nobody reads. CONFIDENTIALITY.md
+  names where the live path differs until then. **The stored channel states are to be
+  deleted.**

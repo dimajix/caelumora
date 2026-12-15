@@ -665,18 +665,20 @@ participant (issue 417), and is kept apart from the channel state's document (is
     outsider - a session's owner who takes no part, a reader from another channel -, given what
     went to every watcher; the channel itself, for its own checks.
     Whether a reader is given an entry is one predicate (`Recorded::seen_by`) over what the store
-    keeps of it - its sender, its recipients, whether anything of it is published, its position,
-    the thread it happened in - and where the reader took part: the channel everything; a
-    participant what it sent, and of what is published - or, of an agent whose context it may read
-    (`Reader::Participant`, issue 630), of what is published with the owner's reasoning; or what
-    carries a call it invoked - what went to it by name or to every participant that takes in the
-    channel as it does while it was one -
+    keeps of it - its sender, its recipients, how far anything of it is seen, whose call it
+    carries, its position, the thread it happened in - and where the reader took part: the channel
+    everything; a participant what it sent, and of what is seen as far as it sees into what the
+    sender sent (`Reader::visibility_of`) - of an agent whose context it may read
+    (`Reader::Participant`, issues 630, 651), as far as the owner -, or what carries a call it
+    invoked, what went to it by name or to every participant that takes in the channel as it does
+    while it was one -
     one that hears its threads only what happened in its thread or in the whole channel (see
     [CHANNELS.md](CHANNELS.md#its-threads)); an outsider what went to every watcher. The domain
     gives the same rule as data (`Filter::seen_by`, issue
     [451](../issues/451-history-reader-judged-after-reading.md)), over an item as it is kept
-    (`KeptItem`: the item as recorded, its position, whether it is published - to everybody, and
-    to whoever may read its sender's context -, the person whose call it carries, its thread),
+    (`KeptItem`: the item as recorded, its position, how far anything of it is seen - by everybody,
+    or by whoever may read its sender's context alone (`ActorEvent::visibility`) -, the person whose
+    call it carries, its thread),
     which a test holds to `seen_by`; a database adds it to the `WHERE` of a page. A page counts what
     its reader sees.
     The filter is data too (issue 421): a `Filter` of the entity stores' queries over the fields of
@@ -685,10 +687,11 @@ participant (issue 417), and is kept apart from the channel state's document (is
     (`Filter::said_by`, `heard`, `containing`, `with_attachments`, `readable` for what a reader from
     another channel may read) and judged on the item before its form is chosen, so that a database
     adds it to the same `WHERE`. In which form is `Recorded::as_seen_by`: as it was recorded for its
-    sender, with their call whole for the person whose call it carries, with the owner's
-    reasoning for a participant that reads with its sender among the agents whose context it may
-    read (`Reader::Participant`, issue 630), as everybody was given it
-    (`Message::published`) for anyone else. Whatever reads a
+    sender and the channel, and for anyone else as far as they see into what its sender sent
+    (`Reader::visibility_of`, `Message::as_seen_by`) - with the owner's reasoning for a participant
+    that reads with its sender among the agents whose context it may read (`Reader::Participant`,
+    issue 630), as everybody was given it for anyone else -, with their calls whole for the person
+    who invoked them. Whatever reads a
     history without holding it reads there, whether the channel runs or not: the views - a page over
     REST, a message, what an agent saw -, the checks before a change, an actor's inbox that fell
     behind, the tool that reads another channel. The answer of a turn, what its end carried as it

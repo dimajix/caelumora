@@ -223,16 +223,11 @@ impl Message {
         self.context_frame.map(|frame| (self.context_transcript, frame))
     }
 
-    /// The message as its sender publishes it to a channel (issues 54, 133): every part only its
-    /// owner sees (`Visibility::Owner`) is withheld - a tool call or result whose call is the
-    /// owner's is left out, a call whose arguments are has them withheld with the description made
-    /// of them (`ToolCall::withhold_arguments`), a result that is is emptied - with the record of
-    /// the answers to its questions and what it gave and showed its model - and such reasoning is
-    /// dropped, and so is what it was produced from and what its tools read or wrote
-    /// (`ToolCallResult::knowledge`, issue 538), which whoever may read what the agent saw reads.
+    /// The message as its sender publishes it to a channel (issues 54, 133): as everybody is
+    /// given it, who sees as far as the channel and invoked none of its calls (`as_seen_by`).
     /// `None` if nothing is left to show.
     pub fn published(&self) -> Option<Message> {
-        self.published_but_to(None)
+        self.as_seen_by(ActorId::None, Visibility::Channel)
     }
 
     /// The person whose call it carries (issue 645): who invoked a call or result of it
@@ -247,19 +242,23 @@ impl Message {
         })
     }
 
-    /// The message as `invoker` is given it (issue 645): as published (`published`), but the
-    /// calls they invoked, and their results, whole - who asked for a call sees what it did, as
-    /// its owner's model does, though its visibility withholds it from everybody else. `None` if
-    /// nothing is left to show.
-    pub(crate) fn published_to_invoker(&self, invoker: UserId) -> Option<Message> {
-        self.published_but_to(Some(invoker))
-    }
-
-    /// `published`, keeping whole what `invoker` invoked, if one is given.
-    fn published_but_to(&self, invoker: Option<UserId>) -> Option<Message> {
-        let theirs = |of: &Invoker| invoker.is_some_and(|person| *of == Invoker::Person(person));
+    /// The message as `reader` is given it, who sees as far as `visibility` (issues 54, 133, 628,
+    /// 645, 651): its reasoning if it is shown to them (`Visibility::shown_to`), still marked as
+    /// it is; a tool call or result whose call is the owner's left out, a call whose arguments
+    /// are has them withheld with the description made of them (`ToolCall::withhold_arguments`),
+    /// a result that is emptied - with the record of the answers to its questions and what it
+    /// gave and showed its model -, but the calls `reader` invoked, and their results, whole: who
+    /// asked for a call sees what it did, as its owner's model does. What it was produced from
+    /// and what its tools read or wrote (`ToolCallResult::knowledge`, issue 538) are dropped for
+    /// every reader: whoever may read what the agent saw reads them. `None` if nothing is left to
+    /// show.
+    pub(crate) fn as_seen_by(&self, reader: ActorId, visibility: Visibility) -> Option<Message> {
+        let theirs = |of: &Invoker| match (reader, of) {
+            (ActorId::User(user), Invoker::Person(person)) => user == *person,
+            _ => false,
+        };
         let mut message = Message { context_transcript: None, context_frame: None, ..self.clone() };
-        if !message.reasoning_visibility.is_channel() {
+        if !message.reasoning_visibility.shown_to(visibility) {
             message.reasoning = None;
         }
         message.tool_calls.retain(|c| c.visibility.call.is_channel() || theirs(&c.invoker));
@@ -284,16 +283,6 @@ impl Message {
             && message.tool_calls.is_empty()
             && message.tool_results.is_empty();
         (!empty).then_some(message)
-    }
-
-    /// The message as published (`published`), its reasoning kept also where it is the owner's,
-    /// and marked as theirs still: what whoever may read its sender's context is given of it, live
-    /// and from the history (issues 628, 630). `None` if nothing is left to show.
-    pub(crate) fn published_with_reasoning(&self) -> Option<Message> {
-        let reasoning_visibility = Visibility::Channel;
-        let mut message = Message { reasoning_visibility, ..self.clone() }.published()?;
-        message.reasoning_visibility = self.reasoning_visibility;
-        Some(message)
     }
 
     /// Whether it carries reasoning that is its owner's (issue 628): reasoning that is not empty,
@@ -1111,8 +1100,9 @@ pub(crate) mod tests {
         };
         assert_eq!(message.invoked_by(), Some(alice));
         assert!(message.published().is_none(), "nothing of it for everybody");
-        assert!(message.published_to_invoker(bob).is_none(), "nor for another person");
-        let given = message.published_to_invoker(alice).expect("hers to see");
+        let seen_by = |person| message.as_seen_by(ActorId::User(person), Visibility::Channel);
+        assert!(seen_by(bob).is_none(), "nor for another person");
+        let given = seen_by(alice).expect("hers to see");
         assert_eq!(given.tool_calls, [message.tool_calls[0].clone()], "her call whole, alone");
         let result = &given.tool_results[0];
         assert_eq!(result.content, message.tool_results[0].content, "with its result");
@@ -1266,12 +1256,14 @@ pub(crate) mod tests {
             tool_calls: vec![call("1", CallVisibility::HIDDEN)],
             ..make_message(MessageId::new())
         };
-        let theirs = private_reasoning.published_with_reasoning().expect("its reasoning to show");
+        let seen_by_owner =
+            |message: &Message| message.as_seen_by(ActorId::None, Visibility::Owner);
+        let theirs = seen_by_owner(&private_reasoning).expect("its reasoning to show");
         assert_eq!(theirs.reasoning.as_deref(), Some("the note says teal"));
         assert_eq!(theirs.reasoning_visibility, Visibility::Owner, "marked as the owner's");
         assert!(theirs.tool_calls.is_empty(), "a call that is the owner's stays withheld");
         let nothing = Message { content: None, ..make_message(MessageId::new()) };
-        assert!(nothing.published_with_reasoning().is_none(), "nothing to show");
+        assert!(seen_by_owner(&nothing).is_none(), "nothing to show");
     }
 
     #[test]

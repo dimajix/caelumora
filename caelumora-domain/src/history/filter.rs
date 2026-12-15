@@ -10,12 +10,11 @@ use super::{Attended, Reader, Recorded, Takes};
 use crate::actor::ActorId;
 use crate::chain::Position;
 use crate::channel::ThreadId;
-use crate::confidentiality::{Classification, Compartments, Confidentiality, Reading};
+use crate::confidentiality::{Classification, Compartments, Confidentiality, Reading, Visibility};
 use crate::message::MessageRole;
 use crate::query::{Field, Filter};
 use crate::user::UserId;
 use serde::{Deserialize, Serialize};
-use std::ops::Not;
 
 /// What a page of a history may be filtered by (`HistoryStore::page`,
 /// issue 421): where it lies in an item as it is kept (`KeptItem`) - the
@@ -54,12 +53,9 @@ pub enum HistoryField {
     Named,
     /// Where it lies in the chain (issue 451).
     Position,
-    /// Whether anything of it is for others than its sender
-    /// (`ActorEvent::is_published`).
-    Published,
-    /// Whether anything of it is for whoever may read its sender's context
-    /// (`ActorEvent::is_published_with_reasoning`, issue 630).
-    PublishedWithReasoning,
+    /// How far anything of it is seen (`ActorEvent::visibility`, issue 651); absent for what only
+    /// its sender is given, or the person whose call it carries beside it (`InvokedBy`).
+    Visibility,
     /// The person whose call it carries (`ActorEvent::invoked_by`, issue 645).
     InvokedBy,
     /// The thread it happened in (`Recorded::thread`, issue 557); absent for what happened in the
@@ -100,8 +96,7 @@ impl Field for HistoryField {
             HistoryField::ToApprovers => &["recipients", "approvers"],
             HistoryField::Named => &["recipients", "named"],
             HistoryField::Position => &["seq"],
-            HistoryField::Published => &["published"],
-            HistoryField::PublishedWithReasoning => &["published_with_reasoning"],
+            HistoryField::Visibility => &["visibility"],
             HistoryField::InvokedBy => &["invoked_by"],
             HistoryField::Thread => &["thread"],
         }
@@ -223,7 +218,7 @@ impl Filter<HistoryField> {
     /// item as it is kept (`KeptItem`), which a database adds to the `WHERE` of a page; no
     /// condition for the channel, which is given everything. `seen_by` decides the same in memory.
     pub fn seen_by(reader: &Reader, attended: &[Attended]) -> Option<Self> {
-        let published = Filter::eq(HistoryField::Published, true);
+        let published = Filter::eq(HistoryField::Visibility, Visibility::Channel);
         match reader {
             Reader::Channel => None,
             Reader::Outsider => {
@@ -264,8 +259,8 @@ impl Filter<HistoryField> {
                     Filter::any(HistoryField::Named, Filter::eq(HistoryField::Element, *actor)),
                     to_all_like_it,
                 ]);
-                // Of an agent whose context the reader may read, what is published with its
-                // reasoning that is the owner's.
+                // Of an agent whose context the reader may read, what is seen as far as the owner
+                // sees (`Visibility::shown_to`).
                 let of_contexts = contexts.iter().map(|agent| ActorId::Agent(*agent));
                 // Of a call the reader invoked, the message carrying it (issue 645).
                 let invoked = match actor {
@@ -276,7 +271,7 @@ impl Filter<HistoryField> {
                     published,
                     Filter::all_of([
                         Filter::is_in(HistoryField::Origin, of_contexts),
-                        Filter::eq(HistoryField::PublishedWithReasoning, true),
+                        Filter::negated(Filter::IsNull(HistoryField::Visibility)),
                     ]),
                     invoked,
                 ]);
@@ -310,17 +305,15 @@ impl Filter<HistoryField> {
 }
 
 /// An item as it is kept to be judged (issue 451): the item as it is recorded, with its position,
-/// whether it is published - to everybody, and to whoever may read its sender's context (issue
-/// 630) -, the person whose call it carries (issue 645) and the thread it happened in (issue
-/// 557), derived as it is made, as the item is from the chain, so that a filter of a page names
-/// them (`HistoryField`). What a database keeps of an item, and what a store in memory judges a
-/// filter on.
+/// how far anything of it is seen (issue 651), the person whose call it carries (issue 645) and
+/// the thread it happened in (issue 557), derived as it is made, as the item is from the chain,
+/// so that a filter of a page names them (`HistoryField`). What a database keeps of an item, and
+/// what a store in memory judges a filter on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeptItem {
     pub seq: Position,
-    pub published: bool,
-    #[serde(default, skip_serializing_if = "Not::not")]
-    pub published_with_reasoning: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<Visibility>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invoked_by: Option<UserId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -334,8 +327,7 @@ impl KeptItem {
     pub fn of(seq: Position, item: Recorded) -> Self {
         Self {
             seq,
-            published: item.event().is_published(),
-            published_with_reasoning: item.event().is_published_with_reasoning(),
+            visibility: item.event().visibility(),
             invoked_by: item.event().invoked_by(),
             thread: item.thread(),
             item,

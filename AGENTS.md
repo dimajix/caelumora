@@ -89,7 +89,10 @@ under `## History`), and numbers are never reused.
 *   **Concepts are named.** Every concept has one name: the name of its type or trait in the code,
     and the word for it in the documents. A concept that exists only as a convention or a sequence
     of calls gets a name of its own. When what a concept means changes, it is renamed everywhere,
-    in the same change.
+    in the same change. A new name is for a new concept only: what is measured on the scale of an
+    existing one takes its type - a scale that both a thing and its reader are measured on is one
+    type (`Classification`, `Visibility`) -, rather than a name found only because the old one is
+    taken.
 *   **One owner per concern.** Every crate, module and type can be described in one sentence - for a
     module, the first sentence of its module docs; if the description of a change needs an "and
     also", something is on the wrong object. Logic that belongs together by subject lives together -

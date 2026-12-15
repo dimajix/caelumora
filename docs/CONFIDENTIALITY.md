@@ -339,7 +339,10 @@ something at all. That is ownership, not sensitivity, and a flag of its own (`Vi
 owner in the context panel. The channel records it, and gives it to nobody else (issue 417) - but
 reasoning that is the owner's, which it gives whoever may read the agent's context, live and from
 the history (see [Reasoning](#reasoning)), and a person's call, which it gives the person who
-invoked it whole (see [Redaction](#redaction)).
+invoked it whole (see [Redaction](#redaction)). The same scale says how far a reader sees, as a
+classification says both what a message is and what a destination may read: a part is shown to a
+reader who sees at least as far as it is visible (`Visibility::shown_to`, `Message::as_seen_by`,
+issue 651) - whoever may read the agent's context as far as `owner`, so far for reasoning alone.
 
 ### Tool calls
 
@@ -434,7 +437,7 @@ What a model is given of reasoning is a separate question from who may read it (
 
 The agent keeps the full calls in its context, and sends what it says as it is: the channel records
 it whole (issue 417). What anyone else is given of it is redacted by one rule
-(`Message::published`):
+(`Message::as_seen_by`), for everybody as follows (`Message::published`):
 
 *   a call whose `call` is the owner's is left out;
 *   a call whose `arguments` are the owner's has them set to `null`, and the description its tool
@@ -450,11 +453,15 @@ it whole (issue 417). What anyone else is given of it is redacted by one rule
     that person.
 
 The person who invoked a call (`Invoker::Person`) is given it whole - its arguments and its
-result - though its visibility withholds it from everybody else (`Message::published_to_invoker`):
+result - though its visibility withholds it from everybody else (`Message::as_seen_by`):
 who asked for an operation sees what it did, as the agent's model does; what its tool read is
 dropped for them too. The channel gives it them in place of the message as published
 (`Envelope::apart`), and every read of the history gives them the same, by the person the store
-keeps with the entry (`ActorEvent::invoked_by`).
+keeps with the entry (`ActorEvent::invoked_by`). Until the channel delivers by the rule the history
+is read by (issue 651), the two differ in two cases: a person who invoked the call and may read the
+agent's context is given live their call alone, from the history the owner's reasoning with it; a
+change of a message, and a message given to read, are given them live as published, from the
+history as they see the message.
 
 The channel applies it as the event enters: the moderator decides on the published form, and that
 is what is delivered and announced. Every read of the history applies it too, for a reader who is

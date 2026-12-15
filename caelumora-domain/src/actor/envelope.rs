@@ -6,6 +6,7 @@
 use super::{ActorEvent, ActorId, Rejection};
 use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId};
+use crate::confidentiality::Visibility;
 use crate::history::Recipients;
 use crate::inquiry::{Answer, Inquiry};
 use crate::message::Message;
@@ -210,13 +211,18 @@ impl Envelope {
         self.thread().is_none_or(|happened| happened == thread)
     }
 
-    /// The envelope as everybody but its sender may see it (issues 54, 133,
-    /// 417): its messages without what only their owner sees
-    /// (`ActorEvent::published`); `None` if it carried a single message of
-    /// which nothing is left to show. What a channel gives its moderator and
-    /// delivers.
+    /// The envelope as everybody but its sender may see it (issues 54, 133, 417): as everybody is
+    /// given it (`ActorEvent::published`); `None` if it carried a single message of which nothing
+    /// is left to show. What a channel gives its moderator and delivers.
     pub fn published(&self) -> Option<Envelope> {
-        self.event.clone().published().map(|event| Envelope { event, ..self.clone() })
+        self.event.published().map(|event| Envelope { event, ..self.clone() })
+    }
+
+    /// The envelope as `reader` is given it, who sees as far as `visibility`
+    /// (`ActorEvent::as_seen_by`, issue 651); `None` where nothing of it is left to show.
+    pub(crate) fn as_seen_by(&self, reader: ActorId, visibility: Visibility) -> Option<Envelope> {
+        let event = self.event.as_seen_by(reader, visibility)?;
+        Some(Envelope { event, ..self.clone() })
     }
 
     /// What some readers are given of the envelope apart from everybody, in place of what is

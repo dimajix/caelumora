@@ -6,6 +6,7 @@ use crate::actor::ActorId;
 use crate::agent::AgentId;
 use crate::chain::Position;
 use crate::channel::ThreadId;
+use crate::confidentiality::Visibility;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -123,6 +124,34 @@ impl Reader {
     /// `actor`, reading as itself, of no agent's context, taking in the channel as `takes` says.
     pub fn participant(actor: ActorId, takes: Takes) -> Self {
         Self::Participant { actor, contexts: BTreeSet::new(), takes }
+    }
+
+    /// How far the reader sees into what `sender` sent (issue 651): as far as the owner where it
+    /// is a participant that may read the context of `sender`, an agent (issues 628, 630); as far
+    /// as the channel where it is any other participant or an outsider; `None` where it is
+    /// `sender` or the channel, which are given what was recorded.
+    pub(crate) fn visibility_of(&self, sender: ActorId) -> Option<Visibility> {
+        let reads_context_of_sender = |contexts: &BTreeSet<AgentId>| match sender {
+            ActorId::Agent(agent) => contexts.contains(&agent),
+            _ => false,
+        };
+        match self {
+            Reader::Channel => None,
+            Reader::Participant { actor, .. } if *actor == sender => None,
+            Reader::Participant { contexts, .. } if reads_context_of_sender(contexts) => {
+                Some(Visibility::Owner)
+            }
+            Reader::Participant { .. } | Reader::Outsider => Some(Visibility::Channel),
+        }
+    }
+
+    /// Who reads, as whom a reader is given what they invoked (`Message::as_seen_by`): the
+    /// participant; nobody in particular for an outsider and the channel.
+    pub(super) fn actor(&self) -> ActorId {
+        match self {
+            Reader::Participant { actor, .. } => *actor,
+            Reader::Outsider | Reader::Channel => ActorId::None,
+        }
     }
 }
 

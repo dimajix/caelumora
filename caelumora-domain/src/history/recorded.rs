@@ -5,7 +5,6 @@
 
 use super::{Attended, Reader, Takes, EVERY_POSITION};
 use crate::actor::{ActorEvent, ActorId, Envelope, EventContext};
-use crate::agent::AgentId;
 use crate::chain::Position;
 use crate::channel::ThreadId;
 use serde::{Deserialize, Serialize};
@@ -208,46 +207,37 @@ impl Recorded {
         matches!(actor, ActorId::User(person) if self.event().invoked_by() == Some(person))
     }
 
-    /// Whether its sender is one of the agents of `contexts`, whose context a reader may read
-    /// (issue 630).
-    fn of_context_in(&self, contexts: &BTreeSet<AgentId>) -> bool {
-        matches!(self.sender, ActorId::Agent(agent) if contexts.contains(&agent))
-    }
-
     /// Whether `reader` is given anything of it at the position `seq` (issue 417), `attended` being
     /// where the reader took part as a participant - where it was given what went to every
-    /// participant (`Attendance`): the channel everything; a participant what it sent, and, if
-    /// anything of it is published - or, sent by an agent whose context it may read, if anything
-    /// is with its reasoning (`ActorEvent::published_with_reasoning`, issue 630); or if it carries
-    /// a call the reader invoked (`ActorEvent::invoked_by`, issue 645) -, what went to it by name
-    /// or what went to every participant of its kind while and where it was one
-    /// (`Recipients::reaches`, issue 557); an outsider what was published to every participant.
-    /// The one rule by which a history is read, a predicate over what a store keeps of it - its
-    /// sender, its recipients, whether it is published, its position, its thread - and where the
-    /// reader took part, so that a database answers it as a `WHERE`: the model gives it as a
-    /// filter too (`Filter::seen_by`, issue 451), which decides the same.
+    /// participant (`Attendance`): its sender and the channel everything; anyone else what is
+    /// shown as far as they see into what its sender sent (`Reader::visibility_of`,
+    /// `ActorEvent::visibility`, issues 630, 651), or what carries a call they invoked
+    /// (`ActorEvent::invoked_by`, issue 645) - a participant what went to it by name or what went
+    /// to every participant of its kind while and where it was one (`Recipients::reaches`, issue
+    /// 557), an outsider what went to every participant. The one rule by which a history is read,
+    /// a predicate over what a store keeps of it - its sender, its recipients, how far it is seen,
+    /// whose call it carries, its position, its thread - and where the reader took part, so that a
+    /// database answers it as a `WHERE`: the model gives it as a filter too (`Filter::seen_by`,
+    /// issue 451), which decides the same.
     pub fn seen_by(&self, seq: Position, reader: &Reader, attended: &[Attended]) -> bool {
-        match reader {
-            Reader::Channel => true,
-            Reader::Participant { actor, .. } if *actor == self.sender => true,
-            Reader::Participant { actor, contexts, takes } => {
-                let shown = match self.of_context_in(contexts) {
-                    true => self.event().is_published_with_reasoning(),
-                    false => self.event().is_published(),
-                } || self.is_invoked_by(*actor);
-                shown && self.recipients.reaches(*actor, *takes, seq, self.thread(), attended)
+        let Some(visibility) = reader.visibility_of(self.sender) else { return true };
+        let shown = self.event().visibility().is_some_and(|seen| seen.shown_to(visibility))
+            || self.is_invoked_by(reader.actor());
+        let reaching = match reader {
+            Reader::Participant { actor, takes, .. } => {
+                self.recipients.reaches(*actor, *takes, seq, self.thread(), attended)
             }
-            Reader::Outsider => self.event().is_published() && self.recipients.watchers,
-        }
+            Reader::Outsider => self.recipients.watchers,
+            Reader::Channel => true,
+        };
+        shown && reaching
     }
 
     /// What `reader` may see of it at the position `seq`, with `attended` as `seen_by` takes it:
-    /// nothing unless it sees it; then its event as it was recorded for its sender and the
-    /// channel, with the call they invoked whole for the person whose call it carries
-    /// (`ActorEvent::published_to_invoker`, issue 645), with its reasoning that is the owner's for
-    /// a participant that may read its sender's context (`ActorEvent::published_with_reasoning`,
-    /// issue 630), and as everybody was given it for anyone else (`ActorEvent::published`), with
-    /// what else was recorded of it - its head among it, which names its thread.
+    /// nothing unless it sees it; then its envelope as it was recorded for its sender and the
+    /// channel, and for anyone else as they are given it, seeing as far as they see into what its
+    /// sender sent (`Reader::visibility_of`, `Envelope::as_seen_by`, issue 651), with what else
+    /// was recorded of it.
     pub fn as_seen_by(
         &self,
         seq: Position,
@@ -257,24 +247,11 @@ impl Recorded {
         if !self.seen_by(seq, reader, attended) {
             return None;
         }
-        let event = match reader {
-            Reader::Channel => self.event().clone(),
-            Reader::Participant { actor, .. } if *actor == self.sender => self.event().clone(),
-            Reader::Participant { actor: ActorId::User(person), .. }
-                if self.is_invoked_by(ActorId::User(*person)) =>
-            {
-                self.event().published_to_invoker(*person)?
-            }
-            Reader::Participant { contexts, .. } if self.of_context_in(contexts) => {
-                self.event().published_with_reasoning()?
-            }
-            Reader::Participant { .. } | Reader::Outsider => self.event().clone().published()?,
+        let envelope = match reader.visibility_of(self.sender) {
+            None => self.envelope.clone(),
+            Some(visibility) => self.envelope.as_seen_by(reader.actor(), visibility)?,
         };
-        Some(Self {
-            envelope: Envelope { event, ..self.envelope.clone() },
-            sender: self.sender,
-            recipients: self.recipients.clone(),
-        })
+        Some(Self { envelope, sender: self.sender, recipients: self.recipients.clone() })
     }
 }
 
@@ -643,6 +620,89 @@ mod tests {
             to_nobody.as_seen_by(Position::START, &reader, all).is_none(),
             "only where it went"
         );
+    }
+
+    /// Issue 651: what a reader is given of an entry is decided by one rule, how far they see
+    /// into what its sender sent - a person who invoked a call of it and may read its sender's
+    /// context is given both their call whole and the owner's reasoning, a reader of the context
+    /// that reasoning also of a message that carries another's call, and a change of a message,
+    /// and one given to read, as they see the message.
+    #[test]
+    fn a_reader_is_given_all_they_see_of_an_entry_by_one_rule() {
+        use crate::confidentiality::Visibility;
+        use crate::operation::{CallVisibility, Invoker};
+        use crate::tool::ToolCall;
+        let context = context_in(ChannelId::new());
+        let all = &[Attended { thread: context.thread_id, range: EVERY_POSITION }];
+        let agent_id = AgentId::new();
+        let agent = ActorId::Agent(agent_id);
+        let (alice, bob) = (UserId::new(), UserId::new());
+        let message = Message {
+            sender_id: agent,
+            role: MessageRole::Assistant,
+            content: None,
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility: Visibility::Owner,
+            tool_calls: vec![ToolCall {
+                id: Some("1".to_string()),
+                visibility: CallVisibility::HIDDEN,
+                invoker: Invoker::Person(alice),
+                ..make_tool_call("recall")
+            }],
+            ..make_message(id(1))
+        };
+        let reading = |person, contexts| Reader::Participant {
+            actor: ActorId::User(person),
+            contexts,
+            takes: Takes::Channel,
+        };
+        let given = |event: ActorEvent, reader: &Reader| {
+            let item = Recorded::new(event, agent, Audience::Everybody, &context);
+            item.as_seen_by(Position::START, reader, all)
+                .and_then(|seen| seen.event().messages().first().map(|m| (*m).clone()))
+                .map(|m| (m.reasoning.is_some(), m.tool_calls.len()))
+        };
+        for event in [
+            ActorEvent::CompleteMessageGenerated(message.clone()),
+            ActorEvent::MessageModified(message.clone()),
+        ] {
+            let kind = event.kind();
+            let of_context = BTreeSet::from([agent_id]);
+            assert_eq!(
+                given(event.clone(), &reading(alice, of_context.clone())),
+                Some((true, 1)),
+                "{kind}: her call and the owner's reasoning"
+            );
+            assert_eq!(
+                given(event.clone(), &reading(alice, BTreeSet::new())),
+                Some((false, 1)),
+                "{kind}: her call alone"
+            );
+            assert_eq!(
+                given(event.clone(), &reading(bob, of_context)),
+                Some((true, 0)),
+                "{kind}: the owner's reasoning, not her call"
+            );
+            assert_eq!(given(event, &reading(bob, BTreeSet::new())), None, "{kind}: nothing");
+        }
+        // A message given to read, sent by a delegate, which no reader reads the context of.
+        let given_to_read = ActorEvent::GivenToRead { recipient: agent, message: message.clone() };
+        let item = Recorded::new(
+            given_to_read,
+            ActorId::Delegate(context.thread_id),
+            Audience::Everybody,
+            &context,
+        );
+        let calls = |person| {
+            item.as_seen_by(Position::START, &reading(person, BTreeSet::new()), all).map(|seen| {
+                match seen.event() {
+                    ActorEvent::GivenToRead { message, .. } => message.tool_calls.len(),
+                    other => panic!("given to read, not {other:?}"),
+                }
+            })
+        };
+        assert_eq!(calls(alice), Some(1), "given to read: her call");
+        assert_eq!(calls(bob), None, "given to read: nothing of it for him");
     }
 
     /// Issues 417, 223: what the history records of an envelope goes to

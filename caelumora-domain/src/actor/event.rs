@@ -8,7 +8,7 @@ use crate::agent::RetryRefused;
 use crate::approval::{ApprovalStatus, ApprovalVerdict};
 use crate::chain::Position;
 use crate::channel::{ThreadId, ThreadOrigin};
-use crate::confidentiality::Classification;
+use crate::confidentiality::{Classification, Visibility};
 use crate::digest::Digest;
 use crate::inquiry::{Answer, Inquiry, InquiryId};
 use crate::message::{Message, MessageId};
@@ -520,9 +520,9 @@ impl fmt::Display for RetryTarget {
 
 impl ActorEvent {
     /// The event with every message it says made by `apart` - a message streaming, complete, or
-    /// among the answer of a turn that finished -: what some readers are given of it apart from
-    /// everybody, and what everybody is (`published`). `None` for any other event, a modified
-    /// message among them, and for one of a single message `apart` leaves nothing of.
+    /// among the answer of a turn that finished -: what a reader is given of it (`as_seen_by`).
+    /// `None` for any other event, a modified message among them, and for one of a single message
+    /// `apart` leaves nothing of.
     fn said_apart(&self, apart: impl Fn(&Message) -> Option<Message>) -> Option<ActorEvent> {
         let one = |message: &Message, wrap: fn(Message) -> ActorEvent| apart(message).map(wrap);
         match self {
@@ -539,20 +539,22 @@ impl ActorEvent {
         }
     }
 
-    /// The event with every message it says made by `apart` (`said_apart`), any other as
-    /// everybody but its sender may see it: a modified message, or one given to read, as it is
-    /// published (`Message::published`), `None` if nothing of it is left to show; nothing of the
-    /// agent's record of what it read and did to its context; any other event as it is.
-    fn published_apart(&self, apart: impl Fn(&Message) -> Option<Message>) -> Option<ActorEvent> {
+    /// The event as `reader` is given it, who sees as far as `visibility` (issues 54, 133, 630,
+    /// 645, 651): every message it says, changes or gives to read as they are given it
+    /// (`Message::as_seen_by`), `None` if nothing of a single one is left; nothing of the agent's
+    /// record of what it read and did to its context, which is its sender's alone; any other
+    /// event as it is. Asks are left as they are: the approvers see the arguments of a call they
+    /// are asked to decide.
+    pub(crate) fn as_seen_by(&self, reader: ActorId, visibility: Visibility) -> Option<ActorEvent> {
+        let seen = |message: &Message| message.as_seen_by(reader, visibility);
         match self {
-            ActorEvent::MessageModified(m) => m.published().map(ActorEvent::MessageModified),
-            ActorEvent::GivenToRead { recipient, message } => message
-                .published()
+            ActorEvent::MessageModified(m) => seen(m).map(ActorEvent::MessageModified),
+            ActorEvent::GivenToRead { recipient, message } => seen(message)
                 .map(|message| ActorEvent::GivenToRead { recipient: *recipient, message }),
             ActorEvent::MessageGiven { .. }
             | ActorEvent::MessageWithdrawn { .. }
             | ActorEvent::ContextCompacted { .. } => None,
-            said if said.says_messages() => said.said_apart(apart),
+            said if said.says_messages() => said.said_apart(seen),
             other => Some(other.clone()),
         }
     }
@@ -568,57 +570,38 @@ impl ActorEvent {
         )
     }
 
-    /// Whether anything of it is for others than its sender (`published`): what a store keeps of
-    /// what it recorded, and filters by.
-    pub(crate) fn is_published(&self) -> bool {
-        self.published_apart(Message::published).is_some()
+    /// The event as it leaves its sender for the channel (issues 54, 133): as everybody is given
+    /// it, who sees as far as the channel and invoked none of its calls (`as_seen_by`). `None` if
+    /// nothing of it is left to show.
+    pub fn published(&self) -> Option<ActorEvent> {
+        self.as_seen_by(ActorId::None, Visibility::Channel)
     }
 
-    /// Whether anything of it is for whoever may read its sender's context
-    /// (`published_with_reasoning`, issue 630): what a store keeps of what it recorded, and filters
-    /// by.
-    pub(crate) fn is_published_with_reasoning(&self) -> bool {
-        self.published_with_reasoning().is_some()
-    }
-
-    /// The event as whoever may read its sender's context sees it (issue 630): every message it
-    /// says as published with its reasoning that is the owner's
-    /// (`Message::published_with_reasoning`), `None` if nothing of a single one is left; any other
-    /// event as everybody sees it (`published`).
-    pub(crate) fn published_with_reasoning(&self) -> Option<ActorEvent> {
-        self.published_apart(Message::published_with_reasoning)
-    }
-
-    /// The event as `invoker` sees it (issue 645): every message it says as they are given it -
-    /// their own calls whole, all else as published (`Message::published_to_invoker`) -, `None` if
-    /// nothing of a single one is left; any other event as everybody sees it (`published`).
-    pub(crate) fn published_to_invoker(&self, invoker: UserId) -> Option<ActorEvent> {
-        self.published_apart(|message| message.published_to_invoker(invoker))
+    /// How far anything of it is seen (issue 651): `Channel` if anything of it is published,
+    /// `Owner` if anything is given whoever may read its sender's context alone, `None` if nothing
+    /// is given anybody but its sender - or the person whose call it carries (`invoked_by`), which
+    /// a store keeps beside it. What a store keeps of what it recorded, and filters by.
+    pub(crate) fn visibility(&self) -> Option<Visibility> {
+        let shown = |visibility: &Visibility| self.as_seen_by(ActorId::None, *visibility).is_some();
+        [Visibility::Channel, Visibility::Owner].into_iter().find(shown)
     }
 
     /// What whoever may read its sender's context is given of the event apart from everybody
     /// (issues 628, 630): of an event saying a message whose reasoning is the owner's, the messages
-    /// it says as published with that reasoning (`Message::published_with_reasoning`); `None` for
-    /// anything else, of which they are given what everybody is (`published`).
+    /// it says as they see them (`Message::as_seen_by`); `None` for anything else, of which they
+    /// are given what everybody is (`published`).
     pub(crate) fn for_context_readers(&self) -> Option<ActorEvent> {
         let owners = self.messages().into_iter().any(Message::has_owners_reasoning);
-        owners.then(|| self.said_apart(Message::published_with_reasoning)).flatten()
+        let seen = |message: &Message| message.as_seen_by(ActorId::None, Visibility::Owner);
+        owners.then(|| self.said_apart(seen)).flatten()
     }
 
     /// What `invoker` is given of the event apart from everybody (issue 645): every message it says
-    /// as they are given it - their own calls whole, all else as published
-    /// (`Message::published_to_invoker`). Asked only of an event that carries their call
-    /// (`Envelope::apart`); `None` for an event that says no message.
+    /// as they are given it - their own calls whole, all else as published (`Message::as_seen_by`).
+    /// Asked only of an event that carries their call (`Envelope::apart`); `None` for an event
+    /// that says no message.
     pub(crate) fn for_invoker(&self, invoker: UserId) -> Option<ActorEvent> {
-        self.said_apart(|message| message.published_to_invoker(invoker))
-    }
-
-    /// The event as it leaves its sender for the channel (issues 54, 133): the messages it carries
-    /// without what only their owner sees (`Message::published`). `None` if it carried a single
-    /// message of which nothing is left to show. Asks are left as they are: the approvers see the
-    /// arguments of a call they are asked to decide.
-    pub fn published(self) -> Option<ActorEvent> {
-        self.published_apart(Message::published)
+        self.said_apart(|message| message.as_seen_by(ActorId::User(invoker), Visibility::Channel))
     }
 
     /// The event as a channel's history records it (issues 223, 417): a message said, a step of a
@@ -1099,11 +1082,15 @@ impl ActorEvent {
         }
     }
 
-    /// The person whose call the message it says whole carries (`Message::invoked_by`, issue 645),
-    /// as the history records it: what a store keeps of it, and filters by; `None` for every other
-    /// event.
+    /// The person whose call one of the messages it carries holds (`Message::invoked_by`, issue
+    /// 645) - a message said, changed or given to read, as a reader is given them (`as_seen_by`):
+    /// what a store keeps of it, and filters by; `None` for every other event.
     pub(crate) fn invoked_by(&self) -> Option<UserId> {
-        self.said().and_then(Message::invoked_by)
+        let given = match self {
+            ActorEvent::GivenToRead { message, .. } => Some(message),
+            _ => None,
+        };
+        self.messages().into_iter().chain(given).find_map(Message::invoked_by)
     }
 
     /// What the message it says was produced from - the digests of the transcript before it and of
@@ -1270,6 +1257,55 @@ mod tests {
                 Some(ActorEvent::TurnFinished { messages: m, .. }) if m.is_empty()
             ),
             "the end of the turn is still announced"
+        );
+    }
+
+    /// Issue 651: how far anything of an event is seen - what a store keeps of it: by the channel
+    /// what is published, by whoever may read its sender's context alone what is nothing but the
+    /// owner's reasoning, by nobody but its sender the agent's record of its context, and by
+    /// nobody but them a person's hidden call.
+    #[test]
+    fn an_event_is_seen_as_far_as_anything_of_it_is() {
+        use crate::operation::{CallVisibility, Invoker};
+        use crate::tool::ToolCall;
+        let message = |content: Option<&str>, reasoning: Visibility| Message {
+            content: content.map(str::to_string),
+            reasoning: Some("weighing".to_string()),
+            reasoning_visibility: reasoning,
+            ..make_message(MessageId::new())
+        };
+        let said = |message| ActorEvent::CompleteMessageGenerated(message);
+        assert_eq!(
+            said(message(Some("hi"), Visibility::Owner)).visibility(),
+            Some(Visibility::Channel),
+            "published"
+        );
+        assert_eq!(
+            said(message(None, Visibility::Owner)).visibility(),
+            Some(Visibility::Owner),
+            "the owner's reasoning alone"
+        );
+        assert_eq!(
+            ActorEvent::MessageModified(message(None, Visibility::Owner)).visibility(),
+            Some(Visibility::Owner),
+            "a change of it alike"
+        );
+        let withdrawn = ActorEvent::MessageWithdrawn { message: id(1), at: Utc::now() };
+        assert_eq!(withdrawn.visibility(), None, "its sender's record alone");
+        let person = UserId::new();
+        let theirs = ActorEvent::CompleteMessageGenerated(Message {
+            content: None,
+            tool_calls: vec![ToolCall {
+                visibility: CallVisibility::HIDDEN,
+                invoker: Invoker::Person(person),
+                ..make_tool_call("recall")
+            }],
+            ..make_message(MessageId::new())
+        });
+        assert_eq!(
+            (theirs.visibility(), theirs.invoked_by()),
+            (None, Some(person)),
+            "a person's hidden call alone: seen by nobody but them, whom the store keeps"
         );
     }
 

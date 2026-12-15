@@ -392,7 +392,7 @@ mod tests {
     use caelumora_domain::actor::{ActorEvent, EventContext, RequestReason};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{
-        Classification, Compartment, Compartments, Confidentiality, Reading,
+        Classification, Compartment, Compartments, Confidentiality, Reading, Visibility,
     };
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::history::testing::{items_of, joined};
@@ -751,17 +751,15 @@ mod tests {
     /// reader, sender, audience, kind of entry and position, in a
     /// participant's ranges or out of them; a reader of an agent's context
     /// among them, a message of nothing but its owner's reasoning
-    /// (issue 630), and one of nothing but a call a person invoked (issue 645).
+    /// (issue 630), one of nothing but a call a person invoked (issue 645), one of both, read
+    /// by that person as a reader of its sender's context, and a change of a message and one given
+    /// to read (issue 651); and a reader given an entry is given something of it.
     #[test]
     fn what_a_reader_is_given_is_the_same_as_a_filter() {
         use caelumora_domain::actor::EventContext;
         use caelumora_domain::agent::AgentId;
         use caelumora_domain::approval::ApproverId;
-        use caelumora_domain::confidentiality::Visibility;
         use caelumora_domain::history::Recipients;
-        use caelumora_domain::operation::{CallVisibility, Invoker};
-        use caelumora_domain::tool::testing::make_tool_call;
-        use caelumora_domain::tool::ToolCall;
         use std::collections::BTreeSet;
         let alice = ActorId::User(UserId::new());
         let bob_id = UserId::new();
@@ -773,29 +771,7 @@ mod tests {
         // The delegate of a thread, given what goes to the watchers there (issue 557).
         let delegate = ActorId::Delegate(here);
         let actors = [alice, bob, agent, approver, delegate, ActorId::System];
-        let events = [
-            ActorEvent::CompleteMessageGenerated(make_message(id(1))),
-            ActorEvent::CompleteMessageGenerated(Message { content: None, ..make_message(id(2)) }),
-            ActorEvent::CompleteMessageGenerated(Message {
-                content: None,
-                reasoning: Some("weighing".to_string()),
-                reasoning_visibility: Visibility::Owner,
-                ..make_message(id(3))
-            }),
-            ActorEvent::ResponseRequested { reason: RequestReason::Chosen },
-            // Of the whole channel, wherever its context is (issue 557).
-            ActorEvent::MessageRevoked { message: id(1), at: Utc::now() },
-            // A call bob invoked, which nobody but him is given (issue 645).
-            ActorEvent::CompleteMessageGenerated(Message {
-                content: None,
-                tool_calls: vec![ToolCall {
-                    visibility: CallVisibility::HIDDEN,
-                    invoker: Invoker::Person(bob_id),
-                    ..make_tool_call("recall")
-                }],
-                ..make_message(id(4))
-            }),
-        ];
+        let events = kinds_of_entry(bob_id);
         let audiences = [
             Recipients::NOBODY,
             Recipients::participants(false),
@@ -822,6 +798,9 @@ mod tests {
         }
         let contexts = BTreeSet::from([agent_id]);
         readers.push(Reader::Participant { actor: alice, contexts, takes: Takes::Channel });
+        // One who invoked a call and may read its sender's context (issue 651).
+        let contexts = BTreeSet::from([agent_id]);
+        readers.push(Reader::Participant { actor: bob, contexts, takes: Takes::Channel });
         let mut decided = [0, 0];
         for event in &events {
             for sender in actors {
@@ -843,7 +822,9 @@ mod tests {
                             for attended in &whereabouts {
                                 let by_filter = Filter::seen_by(reader, attended)
                                     .is_none_or(|filter| filter.matches(&kept));
-                                assert_eq!(by_filter, item.seen_by(seq, reader, attended), "{reader:?} of {event:?} from {sender} to {recipients:?} at {seq} in {attended:?}");
+                                let seen = item.seen_by(seq, reader, attended);
+                                assert_eq!(by_filter, seen, "{reader:?} of {event:?} from {sender} to {recipients:?} at {seq} in {attended:?}");
+                                assert_eq!(item.as_seen_by(seq, reader, attended).is_some(), seen);
                                 decided[usize::from(by_filter)] += 1;
                             }
                         }
@@ -854,10 +835,49 @@ mod tests {
         assert!(decided.iter().all(|count| *count > 1000), "either way, often: {decided:?}");
     }
 
-    /// An item is kept with its position and whether it is published, and
-    /// read back as it was recorded; a page's filter may name both.
+    /// Every kind of entry `what_a_reader_is_given_is_the_same_as_a_filter` judges, `bob` the
+    /// person who invoked the calls among them.
+    fn kinds_of_entry(bob: UserId) -> [ActorEvent; 9] {
+        use caelumora_domain::operation::{CallVisibility, Invoker};
+        let bobs_call = |at| Message {
+            content: None,
+            tool_calls: vec![ToolCall {
+                visibility: CallVisibility::HIDDEN,
+                invoker: Invoker::Person(bob),
+                ..make_tool_call("recall")
+            }],
+            ..make_message(id(at))
+        };
+        [
+            ActorEvent::CompleteMessageGenerated(make_message(id(1))),
+            ActorEvent::CompleteMessageGenerated(Message { content: None, ..make_message(id(2)) }),
+            ActorEvent::CompleteMessageGenerated(Message {
+                content: None,
+                reasoning: Some("weighing".to_string()),
+                reasoning_visibility: Visibility::Owner,
+                ..make_message(id(3))
+            }),
+            ActorEvent::ResponseRequested { reason: RequestReason::Chosen },
+            // Of the whole channel, wherever its context is (issue 557).
+            ActorEvent::MessageRevoked { message: id(1), at: Utc::now() },
+            // A call bob invoked, which nobody but him is given (issue 645).
+            ActorEvent::CompleteMessageGenerated(bobs_call(4)),
+            // The owner's reasoning, and a call bob invoked (issue 651).
+            ActorEvent::CompleteMessageGenerated(Message {
+                reasoning: Some("weighing".to_string()),
+                reasoning_visibility: Visibility::Owner,
+                ..bobs_call(5)
+            }),
+            // A change of it, and one given to read, as their message (issue 651).
+            ActorEvent::MessageModified(bobs_call(4)),
+            ActorEvent::GivenToRead { recipient: ActorId::System, message: bobs_call(6) },
+        ]
+    }
+
+    /// An item is kept with its position and how far it is seen (issue 651), and read back as it
+    /// was recorded; a page's filter may name both.
     #[test]
-    fn an_item_is_kept_with_its_position_and_whether_it_is_published() {
+    fn an_item_is_kept_with_its_position_and_how_far_it_is_seen() {
         let context = context_in(ChannelId::new());
         let item = Recorded::new(
             ActorEvent::CompleteMessageGenerated(make_message(id(1))),
@@ -868,8 +888,8 @@ mod tests {
         let kept = KeptItem::of(Position::new(7), item);
         let read: KeptItem = serde_json::from_value(serde_json::to_value(&kept).unwrap()).unwrap();
         assert_eq!(
-            (read.seq, read.published, read.item.event().said().map(|m| m.id)),
-            (Position::new(7), true, Some(id(1)))
+            (read.seq, read.visibility, read.item.event().said().map(|m| m.id)),
+            (Position::new(7), Some(Visibility::Channel), Some(id(1)))
         );
         let at = |filter: Filter<HistoryField>| {
             seen(&Reader::Channel, &[], Some(&filter), &(kept.seq, kept.item.clone()))
@@ -881,7 +901,10 @@ mod tests {
                 && !at(Filter::within(HistoryField::Position, 0..7)),
             "by its position"
         );
-        assert!(at(Filter::eq(HistoryField::Published, true)), "and whether it is published");
+        assert!(
+            at(Filter::eq(HistoryField::Visibility, Visibility::Channel)),
+            "and how far it is seen"
+        );
         // Issue 557: with the thread it happened in - its context's -, none for what happened in
         // the whole channel.
         assert_eq!(read.thread, Some(context.thread_id), "the thread it happened in");

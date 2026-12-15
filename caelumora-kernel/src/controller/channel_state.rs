@@ -187,7 +187,6 @@ impl ChannelStateController {
         let in_line = recorded.thread().is_none_or(|of| of == ThreadId::line(self.channel.id()));
         let said = recorded
             .event()
-            .clone()
             .published()
             .and_then(|event| event.said().cloned())
             .filter(|message| (in_line || message.addresses_a_user()) && message.is_heard())
