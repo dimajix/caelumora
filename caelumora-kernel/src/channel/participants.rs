@@ -467,7 +467,7 @@ mod tests {
     };
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::group::GroupId;
-    use caelumora_domain::history::{HistoryEntry, Reader, Takes};
+    use caelumora_domain::history::{Reader, Takes};
     use caelumora_domain::message::MessageId;
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
@@ -692,13 +692,13 @@ mod tests {
     /// How often `participant` joined `channel` by its history, once the first join is recorded and
     /// whatever else was under way had time to be recorded too.
     async fn joins_recorded(channel: &ChannelLoop, participant: ActorId) -> usize {
-        let joins = |entries: Vec<HistoryEntry>| {
+        let joins = |entries: Vec<Envelope>| {
             entries
                 .iter()
                 .filter(|e| {
                     matches!(
-                        e,
-                        HistoryEntry::ParticipantJoined { participant: p, .. } if *p == participant
+                        &e.event,
+                        ActorEvent::ParticipantJoined { participant: p, .. } if *p == participant
                     )
                 })
                 .count()
@@ -777,13 +777,13 @@ mod tests {
         // The history records what was shared with the newcomer, for it
         // alone and in the system's name, right before it joined - once its
         // actor runs (issue 417); the founder shared nothing (issue 420).
-        let shared = |e: &HistoryEntry| {
-            matches!(e, HistoryEntry::HistoryShared { .. } | HistoryEntry::ParticipantJoined { .. })
+        let shared = |e: &ActorEvent| {
+            matches!(e, ActorEvent::HistoryShared { .. } | ActorEvent::ParticipantJoined { .. })
         };
         let recorded: Vec<_> = time::timeout(Duration::from_secs(5), async {
             loop {
-                let recorded: Vec<_> =
-                    channel.history_entries().await.into_iter().filter(shared).collect();
+                let entries = channel.history_entries().await.into_iter();
+                let recorded: Vec<_> = entries.map(|e| e.event).filter(shared).collect();
                 if recorded.len() == 3 {
                     break recorded;
                 }
@@ -808,9 +808,9 @@ mod tests {
             matches!(
                 recorded.as_slice(),
                 [
-                    HistoryEntry::ParticipantJoined { participant: founder, .. },
-                    HistoryEntry::HistoryShared { participant, from: f, by, .. },
-                    HistoryEntry::ParticipantJoined { participant: joined, .. }
+                    ActorEvent::ParticipantJoined { participant: founder, .. },
+                    ActorEvent::HistoryShared { participant, from: f, by, .. },
+                    ActorEvent::ParticipantJoined { participant: joined, .. }
                 ] if *founder == ctx.caller_id
                     && *participant == other
                     && *f == from
@@ -883,10 +883,7 @@ mod tests {
         let mut mine = writer.watch();
         writer.send_message(None, Some("before".to_string()), None, Vec::new()).await.unwrap();
         history_of(&channel, 1).await;
-        async fn recorded(
-            channel: &ChannelLoop,
-            wanted: fn(&HistoryEntry) -> bool,
-        ) -> Vec<HistoryEntry> {
+        async fn recorded(channel: &ChannelLoop, wanted: fn(&Envelope) -> bool) -> Vec<Envelope> {
             channel.history_once(|entries| entries.last().is_some_and(wanted)).await
         }
         async fn shown(watch: &mut ChannelWatch, wanted: fn(&ActorEvent) -> bool) -> Envelope {
@@ -906,26 +903,27 @@ mod tests {
         channel.add_participant(&ctx, other, HistoryAccess::None).await.expect("added");
 
         let entries =
-            recorded(&channel, |e| matches!(e, HistoryEntry::ParticipantJoined { .. })).await;
+            recorded(&channel, |e| matches!(e.event, ActorEvent::ParticipantJoined { .. })).await;
         assert!(
             matches!(
-                &entries[0],
-                HistoryEntry::ParticipantJoined { participant, .. } if *participant == ctx.caller_id
+                &entries[0].event,
+                ActorEvent::ParticipantJoined { participant, .. } if *participant == ctx.caller_id
             ),
             "first the founder, who joined as anyone does, given nothing before (issue 420): {entries:?}"
         );
         assert!(
-            entries[1].said().is_some_and(|m| m.content.as_deref() == Some("before")),
+            entries[1].event.said().is_some_and(|m| m.content.as_deref() == Some("before")),
             "after what was said before: {entries:?}"
         );
+        let by = &entries[2].context;
         assert!(
             matches!(
-                &entries[2],
-                HistoryEntry::ParticipantJoined { participant, name, by, by_name, .. }
+                &entries[2].event,
+                ActorEvent::ParticipantJoined { participant, name, .. }
                     if *participant == other
                         && name == "other"
-                        && *by == ctx.caller_id
-                        && by_name == "owner"
+                        && by.sender_id == ctx.caller_id
+                        && by.sender_name == "owner"
             ),
             "who, and by whose act, named as they are: {entries:?}"
         );
@@ -951,13 +949,13 @@ mod tests {
         channel.remove_participant(&ctx, other).await.expect("removed");
 
         let entries =
-            recorded(&channel, |e| matches!(e, HistoryEntry::ParticipantLeft { .. })).await;
+            recorded(&channel, |e| matches!(e.event, ActorEvent::ParticipantLeft { .. })).await;
         assert!(
-            matches!(
-                entries.last(),
-                Some(HistoryEntry::ParticipantLeft { participant, by, .. })
-                    if *participant == other && *by == ctx.caller_id
-            ),
+            entries.last().is_some_and(|left| matches!(
+                &left.event,
+                ActorEvent::ParticipantLeft { participant, .. }
+                    if *participant == other && left.context.sender_id == ctx.caller_id
+            )),
             "{entries:?}"
         );
         let told = shown(&mut mine, |e| matches!(e, ActorEvent::ParticipantLeft { .. })).await;
@@ -1146,10 +1144,11 @@ mod tests {
         assert_eq!(former.expect("a former participant").left.by, bob_id, "removed by himself");
         let left = time::timeout(Duration::from_secs(5), async {
             loop {
-                if let Some(HistoryEntry::ParticipantLeft { participant, by, .. }) =
-                    channel.history_entries().await.last()
-                {
-                    break (*participant, *by);
+                let entries = channel.history_entries().await;
+                if let Some(left) = entries.last() {
+                    if let ActorEvent::ParticipantLeft { participant, .. } = left.event {
+                        break (participant, left.context.sender_id);
+                    }
                 }
                 time::sleep(Duration::from_millis(10)).await;
             }
@@ -1168,7 +1167,7 @@ mod tests {
         let heard = time::timeout(Duration::from_secs(5), async {
             loop {
                 let entries = channel.history_entries().await;
-                let mut said = entries.iter().filter_map(HistoryEntry::said);
+                let mut said = entries.iter().filter_map(|e| e.event.said());
                 if said.any(|m| m.sender_id == alice_id && m.content.as_deref() == Some("back")) {
                     break;
                 }
@@ -1235,11 +1234,9 @@ mod tests {
     /// Where `channel` stopped delivering to `participant` by the leave its history records, at
     /// most five seconds after it was let go: its actor ends first.
     async fn left_until(channel: &ChannelLoop, participant: ActorId) -> Position {
-        let until = |entries: Vec<HistoryEntry>| {
-            entries.iter().find_map(|e| match e {
-                HistoryEntry::ParticipantLeft { participant: p, until, .. }
-                    if *p == participant =>
-                {
+        let until = |entries: Vec<Envelope>| {
+            entries.iter().find_map(|e| match &e.event {
+                ActorEvent::ParticipantLeft { participant: p, until, .. } if *p == participant => {
                     Some(*until)
                 }
                 _ => None,
@@ -1337,7 +1334,10 @@ mod tests {
     async fn given_nothing_before_its_join(channel: &ChannelLoop, newcomer: ActorId, case: &str) {
         assert_eq!(joins_recorded(channel, newcomer).await, 1, "{case}: joined");
         let shared = channel.history_entries().await.into_iter().any(|e| {
-            matches!(e, HistoryEntry::HistoryShared { participant, .. } if participant == newcomer)
+            matches!(
+                e.event,
+                ActorEvent::HistoryShared { participant, .. } if participant == newcomer
+            )
         });
         assert!(!shared, "{case}: nothing shared is recorded");
         let visible = channel.visible_events(newcomer, Takes::Threads).await;
@@ -1375,10 +1375,10 @@ mod tests {
             .send_message(None, Some("@helper hello".to_string()), None, Vec::new())
             .await
             .unwrap();
-        let turn_ended_last = |entries: Vec<HistoryEntry>| {
-            let said = entries.iter().rposition(|e| e.said().is_some());
+        let turn_ended_last = |entries: Vec<Envelope>| {
+            let said = entries.iter().rposition(|e| e.event.said().is_some());
             let ended =
-                entries.iter().rposition(|e| matches!(e, HistoryEntry::TurnFinished { .. }));
+                entries.iter().rposition(|e| matches!(e.event, ActorEvent::TurnFinished { .. }));
             said.is_some() && ended > said
         };
         time::timeout(Duration::from_secs(5), async {

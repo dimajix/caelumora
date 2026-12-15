@@ -12,7 +12,7 @@ use caelumora_domain::channel::{
     ChannelState, Circle, Delegated, Delegation, Opening, Said, ThreadId, ThreadState,
 };
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::history::{Audience, HistoryEntry, Recorded};
+use caelumora_domain::history::{Audience, Recorded};
 use caelumora_domain::store::StoreResult;
 use caelumora_security::SecurityContext;
 use caelumora_store::StateStore;
@@ -183,23 +183,24 @@ impl ChannelStateController {
         state: &mut StateWriting<'_, ChannelState>,
         recorded: Recorded,
     ) -> Option<Entered> {
-        let (thread, sender) = (recorded.context.thread_id, recorded.sender);
+        let thread = recorded.envelope.context.thread_id;
         let in_line = recorded.thread().is_none_or(|of| of == ThreadId::line(self.channel.id()));
         let said = recorded
-            .entry
+            .event()
+            .clone()
             .published()
-            .and_then(|entry| entry.said().cloned())
+            .and_then(|event| event.said().cloned())
             .filter(|message| (in_line || message.addresses_a_user()) && message.is_heard())
             .map(|message| Said { message, thread });
-        let entry = recorded.entry.clone();
+        let happened = recorded.envelope.clone();
         if !state.enter(recorded) {
             return None;
         }
         let position = state.history().end().previous()?;
-        let delegated = state.follow_given(&entry, position);
-        let deferred = state.follow_deferred(&entry, thread);
-        let read = state.follow_read(sender, &entry);
-        let let_go = state.follow_giver(&entry, thread);
+        let delegated = state.follow_given(&happened, position);
+        let deferred = state.follow_deferred(&happened);
+        let read = state.follow_read(&happened);
+        let let_go = state.follow_giver(&happened);
         let followed = delegated.into_iter().chain(deferred).chain(read);
         let moved = followed
             .chain(let_go.iter().copied())
@@ -219,15 +220,12 @@ impl ChannelStateController {
         }
     }
 
-    /// Follows the channel refusing what `entry` records, if a delegate gave something with it
-    /// (issue 557, `ChannelState::follow_refused`), and stores it - a store that fails is logged.
-    /// The thread whose delegation it moved on, with the delegation as it now stands.
-    pub(crate) async fn follow_refused(
-        &self,
-        entry: &HistoryEntry,
-    ) -> Option<(ThreadId, Delegation)> {
+    /// Follows the channel refusing `given`, if a delegate gave something with it (issue 557,
+    /// `ChannelState::follow_refused`), and stores it - a store that fails is logged. The thread
+    /// whose delegation it moved on, with the delegation as it now stands.
+    pub(crate) async fn follow_refused(&self, given: &Envelope) -> Option<(ThreadId, Delegation)> {
         let mut state = self.state.write().await;
-        let thread = state.follow_refused(entry)?;
+        let thread = state.follow_refused(given)?;
         if let Err(e) = Self::store(&mut state).await {
             warn!("Cannot store the delegation into thread {}: {}", thread, e);
         }

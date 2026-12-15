@@ -5,14 +5,13 @@
 //! joined or left its channel (issue 408), as
 //! what happened (issue 197).
 
-use crate::actor::ActorId;
+use crate::actor::{ActorEvent, ActorId, Envelope};
 use crate::chain::{path_to, Node, Position};
 use crate::channel::{ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
 use crate::context::KnowledgeSource;
 use crate::digest;
 use crate::digest::Digest;
-use crate::history::HistoryEntry;
 use crate::message::{Message, MessageId};
 use crate::store::state::{nodes_as, read_as, written, AddedNodes, ChainPart, ChainReader};
 use crate::store::{StoreError, StoreResult};
@@ -65,7 +64,7 @@ pub enum TranscriptEntry {
     /// another branch (`CallMeasures::prompt_tokens`). Gives the model nothing.
     Compacted { at: DateTime<Utc> },
     /// `participant` joined the channel, as the channel's history records
-    /// it (`HistoryEntry::ParticipantJoined`, issue 408), noted by the agent
+    /// it (`ActorEvent::ParticipantJoined`, issue 408), noted by the agent
     /// where it was told of it. No message: the model is told of it in the
     /// words its `ContextResolver` gives it.
     ParticipantJoined {
@@ -659,27 +658,30 @@ impl Transcript {
 }
 
 impl TranscriptEntry {
-    /// What the transcript records of `entry` of the channel's history that
-    /// the agent is told of rather than hears (issue 408): who joined or
-    /// left. `None` for any other entry.
-    pub fn of_announced(entry: &HistoryEntry) -> Option<Self> {
-        match entry {
-            HistoryEntry::ParticipantJoined { participant, name, by, by_name, at, .. } => {
+    /// What the transcript records of `announced` that the agent is told of rather than hears
+    /// (issue 408): who joined or left, by whose act - the envelope's sender, called by the name
+    /// it was sent in -, when it was sent. `None` for any other event.
+    pub fn of_announced(announced: &Envelope) -> Option<Self> {
+        let by = announced.context.sender_id;
+        let by_name = announced.context.sender_name.clone();
+        let at = announced.timestamp;
+        match &announced.event {
+            ActorEvent::ParticipantJoined { participant, name, .. } => {
                 Some(TranscriptEntry::ParticipantJoined {
                     participant: *participant,
                     name: name.clone(),
-                    by: *by,
-                    by_name: by_name.clone(),
-                    at: *at,
+                    by,
+                    by_name,
+                    at,
                 })
             }
-            HistoryEntry::ParticipantLeft { participant, name, by, by_name, at, .. } => {
+            ActorEvent::ParticipantLeft { participant, name, .. } => {
                 Some(TranscriptEntry::ParticipantLeft {
                     participant: *participant,
                     name: name.clone(),
-                    by: *by,
-                    by_name: by_name.clone(),
-                    at: *at,
+                    by,
+                    by_name,
+                    at,
                 })
             }
             _ => None,

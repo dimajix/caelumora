@@ -12,7 +12,7 @@ use caelumora_agents::testing::{
 use caelumora_agents::tool::{tool_text, ToolProvider};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::agent::{
     Agent, AgentChannelState, AgentId, Personality, PersonalityId, PersonalityKind,
 };
@@ -21,7 +21,6 @@ use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::external_agent::TaskId;
-use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::Invoker;
@@ -222,30 +221,35 @@ async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_le
         .await
         .expect("said");
     let given_back = |text: &'static str| {
-        move |e: &HistoryEntry| {
+        move |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::GivenToRead { recipient, message, .. }
+                &e.event,
+                ActorEvent::GivenToRead { recipient, message, .. }
                     if *recipient == lead && message.content.as_deref() == Some(text)
             )
         }
     };
     // The lead's turn that reads the second answer ends without a word: the thread is closed.
-    let closed =
-        |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadClosed { by, .. } if *by != lead);
+    let closed = |e: &Envelope| {
+        matches!(
+            e.event,
+            ActorEvent::ThreadClosed { .. } if e.context.sender_id != lead
+        )
+    };
     let entries = main.history_once(|entries| entries.iter().any(closed)).await;
     let thread = entries
         .iter()
-        .find_map(|e| match e {
-            HistoryEntry::ThreadOpened { thread, by, .. } if *by == lead => Some(*thread),
+        .find_map(|e| match &e.event {
+            ActorEvent::ThreadOpened { thread, .. } if e.context.sender_id == lead => Some(*thread),
             _ => None,
         })
         .expect("opened by the lead");
     let briefs: Vec<(ActorId, Option<&str>)> = entries
         .iter()
-        .filter_map(|e| match e {
-            HistoryEntry::GivenToRead { recipient, message, by: ActorId::Delegate(t), .. }
-                if *t == thread && message.sender_id == lead =>
+        .filter_map(|e| match &e.event {
+            ActorEvent::GivenToRead { recipient, message }
+                if e.context.sender_id == ActorId::Delegate(thread)
+                    && message.sender_id == lead =>
             {
                 Some((*recipient, message.content.as_deref()))
             }
@@ -257,7 +261,9 @@ async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_le
     let second = entries.iter().position(given_back("found more")).expect("given back");
     let finished = entries[second..]
         .iter()
-        .position(|e| matches!(e, HistoryEntry::TurnFinished { actor, .. } if *actor == lead))
+        .position(
+            |e| matches!(e.event, ActorEvent::TurnFinished { .. } if e.context.sender_id == lead),
+        )
         .expect("the turn that read it ended");
     let closing = entries[second..].iter().position(closed).expect("closed");
     assert!(finished < closing, "closed once the turn that read it ended: {entries:?}");
@@ -347,37 +353,43 @@ async fn an_external_sub_agent_s_late_answer_is_given_back_to_the_agent_that_sta
         .await
         .expect("said");
     // Where the lead answered being told that the answer follows, once the turn that read it ended.
-    let noted = |entries: &[HistoryEntry]| {
+    let noted = |entries: &[Envelope]| {
         let said = entries.iter().position(|e| {
             matches!(
-                e,
-                HistoryEntry::Said { message, .. } if message.content.as_deref() == Some("noted")
+                &e.event,
+                ActorEvent::CompleteMessageGenerated(message)
+                    if message.content.as_deref() == Some("noted")
             )
         });
-        let ended = |e: &HistoryEntry| {
+        let ended = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::TurnFinished { actor, .. } if *actor == lead
+                &e.event,
+                ActorEvent::TurnFinished { .. } if e.context.sender_id == lead
             )
         };
         said.filter(|at| entries[*at..].iter().any(ended))
     };
     main.history_once(|entries| noted(entries).is_some()).await;
     gate.add_permits(1);
-    let closed =
-        |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadClosed { by, .. } if *by != lead);
+    let closed = |e: &Envelope| {
+        matches!(
+            e.event,
+            ActorEvent::ThreadClosed { .. } if e.context.sender_id != lead
+        )
+    };
     let entries = main.history_once(|entries| entries.iter().any(closed)).await;
-    let given_back: Vec<(usize, Option<&str>)> =
-        entries
-            .iter()
-            .enumerate()
-            .filter_map(|(at, e)| match e {
-                HistoryEntry::GivenToRead {
-                    recipient, message, by: ActorId::Delegate(_), ..
-                } if *recipient == lead => Some((at, message.content.as_deref())),
-                _ => None,
-            })
-            .collect();
+    let given_back: Vec<(usize, Option<&str>)> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(at, e)| match &e.event {
+            ActorEvent::GivenToRead { recipient, message }
+                if *recipient == lead && matches!(e.context.sender_id, ActorId::Delegate(_)) =>
+            {
+                Some((at, message.content.as_deref()))
+            }
+            _ => None,
+        })
+        .collect();
     let prompts = prompts_with(NAMESPACE, PROMPTS);
     let follows = prompts.render("kernel.delegation_deferred", ()).unwrap();
     let texts: Vec<Option<&str>> = given_back.iter().map(|(_, text)| *text).collect();
@@ -433,8 +445,8 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
         .history_entries()
         .await
         .iter()
-        .find_map(|e| match e {
-            HistoryEntry::ThreadOpened { thread, .. } => Some(*thread),
+        .find_map(|e| match &e.event {
+            ActorEvent::ThreadOpened { thread, .. } => Some(*thread),
             _ => None,
         })
         .expect("opened");
@@ -646,7 +658,7 @@ async fn an_agent_ends_a_sub_agent_by_its_tool_and_is_told_so() {
     let prompts = prompts_with(NAMESPACE, PROMPTS);
     let told = tool_text(&prompts, NAMESPACE, SUBAGENTS_KIND, "ended", ()).unwrap();
     main.thread_said_in(&told).await;
-    let closed = |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadClosed { .. });
+    let closed = |e: &Envelope| matches!(&e.event, ActorEvent::ThreadClosed { .. });
     assert!(main.history_entries().await.iter().any(closed), "its thread closed");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -706,8 +718,10 @@ async fn an_agent_asking_in_the_turn_that_started_its_sub_agent_is_refused_and_t
         .await
         .expect("said");
     main.thread_said_in("refused").await;
-    let opened = main.history_entries().await.into_iter().find_map(|e| match e {
-        HistoryEntry::ThreadOpened { thread, by, .. } if by == ActorId::Agent(lead) => Some(thread),
+    let opened = main.history_entries().await.into_iter().find_map(|e| match e.event {
+        ActorEvent::ThreadOpened { thread, .. } if e.context.sender_id == ActorId::Agent(lead) => {
+            Some(thread)
+        }
         _ => None,
     });
     let delegation = main.delegation(opened.expect("opened")).await.expect("delegated");
@@ -772,9 +786,9 @@ async fn what_a_sub_agent_is_asked_before_it_answered_is_answered_after_it() {
     let thread = writer.start("researcher", origin, "Find it.".to_string()).await.expect("started");
     writer.ask(thread, "And more?".to_string()).await.expect("waits behind the brief");
 
-    let given_back = |entries: &[HistoryEntry]| -> Vec<Option<String>> {
-        let given = entries.iter().filter_map(|e| match e {
-            HistoryEntry::GivenToRead { recipient, message, .. } if *recipient == lead => {
+    let given_back = |entries: &[Envelope]| -> Vec<Option<String>> {
+        let given = entries.iter().filter_map(|e| match &e.event {
+            ActorEvent::GivenToRead { recipient, message, .. } if *recipient == lead => {
                 Some(message.content.clone())
             }
             _ => None,
@@ -870,25 +884,28 @@ async fn a_sub_agent_let_go_counts_no_more() {
         .await
         .expect("said");
     // The lead's turn that read the second answer ended: its delegation let go.
-    let read_the_second = |entries: &[HistoryEntry]| {
+    let read_the_second = |entries: &[Envelope]| {
         let given_back = entries.iter().position(|e| {
             matches!(
-                e,
-                HistoryEntry::GivenToRead { recipient, message, .. }
+                &e.event,
+                ActorEvent::GivenToRead { recipient, message, .. }
                     if *recipient == lead && message.content.as_deref() == Some("found more")
             )
         });
         given_back.is_some_and(|at| {
-            entries[at..]
-                .iter()
-                .any(|e| matches!(e, HistoryEntry::TurnFinished { actor, .. } if *actor == lead))
+            entries[at..].iter().any(|e| {
+                matches!(
+                    e.event,
+                    ActorEvent::TurnFinished { .. } if e.context.sender_id == lead
+                )
+            })
         })
     };
     let entries = main.history_once(read_the_second).await;
     let thread = entries
         .iter()
-        .find_map(|e| match e {
-            HistoryEntry::ThreadOpened { thread, by, .. } if *by == lead => Some(*thread),
+        .find_map(|e| match &e.event {
+            ActorEvent::ThreadOpened { thread, .. } if e.context.sender_id == lead => Some(*thread),
             _ => None,
         })
         .expect("opened by the lead");
@@ -981,13 +998,17 @@ async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
     alice.execute_command(None, &line_of_command).await.expect("hers");
     let started = call_answered(&mut hers).await;
     assert!(started.status.is_ok() && started.content.contains("thread"), "{started:?}");
-    let closed =
-        |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadClosed { by, .. } if *by != lead);
+    let closed = |e: &Envelope| {
+        matches!(
+            e.event,
+            ActorEvent::ThreadClosed { .. } if e.context.sender_id != lead
+        )
+    };
     let entries = main.history_once(|entries| entries.iter().any(closed)).await;
     let (thread, origin) = entries
         .iter()
-        .find_map(|e| match e {
-            HistoryEntry::ThreadOpened { thread, origin, by, .. } if *by == lead => {
+        .find_map(|e| match &e.event {
+            ActorEvent::ThreadOpened { thread, origin } if e.context.sender_id == lead => {
                 Some((*thread, *origin))
             }
             _ => None,
@@ -996,9 +1017,9 @@ async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
     assert_eq!(origin.thread, line, "where the command was issued");
     let brief = entries.iter().any(|e| {
         matches!(
-            e,
-            HistoryEntry::GivenToRead { by: ActorId::Delegate(t), message, .. }
-                if *t == thread
+            &e.event,
+            ActorEvent::GivenToRead { message, .. }
+                if e.context.sender_id == ActorId::Delegate(thread)
                     && message.sender_id == lead
                     && message.content.as_deref() == Some("Find it.")
         )
@@ -1006,8 +1027,8 @@ async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
     assert!(brief, "the brief delegated by the lead: {entries:?}");
     let given_back = entries.iter().position(|e| {
         matches!(
-            e,
-            HistoryEntry::GivenToRead { recipient, message, .. }
+            &e.event,
+            ActorEvent::GivenToRead { recipient, message, .. }
                 if *recipient == lead && message.content.as_deref() == Some("found it")
         )
     });
@@ -1025,9 +1046,12 @@ async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
     );
     let arguments = serde_json::json!({ "personality": "researcher", "brief": "Find it." });
     assert_eq!(call.arguments, arguments, "as her line gave them");
-    let recorded = entries
-        .iter()
-        .any(|e| matches!(e, HistoryEntry::Said { message } if message.id == origin.message));
+    let recorded = entries.iter().any(|e| {
+        matches!(
+            &e.event,
+            ActorEvent::CompleteMessageGenerated(message) if message.id == origin.message
+        )
+    });
     assert!(recorded, "the call recorded: {entries:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -1056,13 +1080,17 @@ async fn a_sub_agent_gives_back_its_answer_without_its_remarks() {
     let alice = main.user_actor(world.alice).unwrap();
     let line_of_command = format!("{SUBAGENT_SHORT_FORM} @lead remarker Find it.");
     alice.execute_command(None, &line_of_command).await.expect("hers");
-    let closed =
-        |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadClosed { by, .. } if *by != lead);
+    let closed = |e: &Envelope| {
+        matches!(
+            e.event,
+            ActorEvent::ThreadClosed { .. } if e.context.sender_id != lead
+        )
+    };
     let entries = main.history_once(|entries| entries.iter().any(closed)).await;
     let given_back: Vec<Option<&str>> = entries
         .iter()
-        .filter_map(|e| match e {
-            HistoryEntry::GivenToRead { recipient, message, .. } if *recipient == lead => {
+        .filter_map(|e| match &e.event {
+            ActorEvent::GivenToRead { recipient, message, .. } if *recipient == lead => {
                 Some(message.content.as_deref())
             }
             _ => None,
@@ -1110,7 +1138,7 @@ async fn a_sub_agent_is_started_by_command_on_a_listed_personality_alone() {
     approval_put(&mut hers).await;
 
     let entries = main.history_entries().await;
-    let opened = entries.iter().any(|e| matches!(e, HistoryEntry::ThreadOpened { .. }));
+    let opened = entries.iter().any(|e| matches!(&e.event, ActorEvent::ThreadOpened { .. }));
     assert!(!opened, "no thread opened: {entries:?}");
     let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
     let transcript = state.unwrap().unwrap().transcript;

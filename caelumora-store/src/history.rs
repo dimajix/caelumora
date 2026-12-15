@@ -12,13 +12,12 @@
 
 use crate::StateStore;
 use async_trait::async_trait;
-use caelumora_domain::actor::{ActorId, Envelope};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::chain::{Node, Order, Position};
 use caelumora_domain::channel::{ChannelId, ChannelState, ThreadId};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::history::{
-    Attendance, Attended, HistoryEntry, HistoryField, HistoryFold, HistoryPage, KeptItem, Reader,
-    Recorded,
+    Attendance, Attended, HistoryField, HistoryFold, HistoryPage, KeptItem, Reader, Recorded,
 };
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::query::{meeting, Filter};
@@ -57,10 +56,10 @@ pub trait HistoryStore: Debug + Send + Sync {
         filter: Option<&Filter<HistoryField>>,
     ) -> StoreResult<HistoryPage>;
 
-    /// The item that said the message `id` - `HistoryEntry::Said`, its message as it stands, with
-    /// what it was produced from - and its position, as `reader` may see it, with what else was
-    /// recorded of it: its context names the thread it was said in (issue 602). `None` if it was
-    /// never said in the history, or not to them.
+    /// The item that said the message `id` - `CompleteMessageGenerated`, its message as it stands,
+    /// with what it was produced from - and its position, as `reader` may see it, with what else
+    /// was recorded of it: its context names the thread it was said in (issue 602). `None` if it
+    /// was never said in the history, or not to them.
     async fn said(
         &self,
         channel: ChannelId,
@@ -68,12 +67,10 @@ pub trait HistoryStore: Debug + Send + Sync {
         id: MessageId,
     ) -> StoreResult<Option<(Position, Recorded)>>;
 
-    /// The entries of the chain at the positions `range` holds that `reader`
-    /// may see, as they may see them, in the order they were added: what was
-    /// added since an entry before the range was, up to its end. Each keeps
-    /// its node's position and digest, the chain's, and the head of the
-    /// envelope it came in (issue 223): what an envelope is delivered again
-    /// from (`Recorded::envelope`).
+    /// The entries of the chain at the positions `range` holds that `reader` may see, as they may
+    /// see them, in the order they were added: what was added since an entry before the range was,
+    /// up to its end. Each keeps its node's position and digest, the chain's: the envelope it came
+    /// in (issue 223), as it is delivered again (`Recorded::delivered_at`).
     async fn entries(
         &self,
         channel: ChannelId,
@@ -132,7 +129,7 @@ fn seen(
         }
     }
     let seen = item.as_seen_by(*seq, reader, attended);
-    Ok(seen.map(|seen| seen.envelope(*seq)))
+    Ok(seen.map(|seen| seen.delivered_at(*seq)))
 }
 
 /// The entries of `nodes` that `reader`, with `attended` as where it took part, may see, as they
@@ -158,25 +155,26 @@ fn seen_nodes<'a>(
 /// before of the same actor: an agent's turns do not overlap, so none of the turn's messages lies
 /// before it. Empty if `ended` is no turn's end.
 fn answer_of<'a>(
-    ended: &HistoryEntry,
+    ended: &Recorded,
     older: impl IntoIterator<Item = &'a Node<Recorded>>,
     reader: &Reader,
     attended: &[Attended],
 ) -> Vec<Message> {
-    let HistoryEntry::TurnFinished { turn_id, actor, .. } = ended else { return Vec::new() };
+    let ActorEvent::TurnFinished { turn_id, .. } = ended.event() else { return Vec::new() };
+    let actor = ended.envelope.context.sender_id;
     let mut answer: Vec<Message> = older
         .into_iter()
-        .take_while(|node| !node.entry.entry.ends_turn_of(*actor))
+        .take_while(|node| !node.entry.ends_turn_of(actor))
         .filter(|node| {
             node.entry
-                .entry
+                .event()
                 .said()
                 .is_some_and(|message| message.turn_id == Some(*turn_id) && !message.internal)
         })
         .filter_map(|node| {
             node.entry
                 .as_seen_by(node.seq, reader, attended)
-                .and_then(|seen| seen.entry.said().cloned())
+                .and_then(|seen| seen.event().said().cloned())
         })
         .collect();
     answer.reverse();
@@ -349,9 +347,10 @@ impl HistoryStore for Histories {
         else {
             return Ok(Vec::new());
         };
-        let HistoryEntry::TurnFinished { actor, .. } = &ended.entry.entry else {
+        let ActorEvent::TurnFinished { .. } = ended.entry.event() else {
             return Ok(Vec::new());
         };
+        let actor = ended.entry.envelope.context.sender_id;
         let mut older: Vec<Node<Recorded>> = Vec::new();
         let mut before = end;
         loop {
@@ -360,14 +359,14 @@ impl HistoryStore for Histories {
                 .await?;
             let Some(oldest) = read.last() else { break };
             before = oldest.seq;
-            let reached = read.iter().any(|node| node.entry.entry.ends_turn_of(*actor));
+            let reached = read.iter().any(|node| node.entry.ends_turn_of(actor));
             older.extend(read);
             if reached {
                 break;
             }
         }
         let attended = self.attendance_of(channel).await?.of_reader(reader);
-        Ok(answer_of(&ended.entry.entry, &older, reader, &attended))
+        Ok(answer_of(&ended.entry, &older, reader, &attended))
     }
 
     async fn attendance(&self, channel: ChannelId, actor: ActorId) -> StoreResult<Vec<Attended>> {
@@ -442,19 +441,17 @@ mod tests {
         }
         let derived: Vec<String> = items
             .newest_before(Position::MAX)
-            .map(|(_, item)| label(&item.entry.event()))
+            .map(|(_, item)| label(item.event()))
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
             .collect();
+        assert_eq!(derived, items_of(&history).iter().map(label).collect::<Vec<_>>());
         assert_eq!(
-            derived,
-            items_of(&history).iter().map(|item| label(&item.event())).collect::<Vec<_>>()
-        );
-        assert_eq!(
-            items
-                .said(id(1))
-                .map(|(seq, item)| (seq.get(), item.entry.said().and_then(|m| m.content.clone()))),
+            items.said(id(1)).map(|(seq, item)| (
+                seq.get(),
+                item.event().said().and_then(|m| m.content.clone())
+            )),
             Some((0, Some("changed".to_string())))
         );
         assert!(items.said(id(9)).is_none());
@@ -553,18 +550,26 @@ mod tests {
         );
     }
 
-    /// Whether `filter` keeps `entry`, recorded as everybody was given it.
-    fn keeps(filter: &Filter<HistoryField>, entry: HistoryEntry) -> bool {
-        let context = context_in(ChannelId::new());
-        let item =
-            (Position::START, Recorded::new(entry, ActorId::System, Audience::Everybody, &context));
+    /// `event`, sent by `sender` in a channel of its own.
+    fn sent(sender: ActorId, event: ActorEvent) -> Envelope {
+        Envelope::new(EventContext { sender_id: sender, ..context_in(ChannelId::new()) }, event)
+    }
+
+    /// `message`, said by its sender in a channel of its own.
+    fn said(message: Message) -> Envelope {
+        sent(message.sender_id, ActorEvent::CompleteMessageGenerated(message))
+    }
+
+    /// Whether `filter` keeps what `envelope` carries, recorded as everybody was given it.
+    fn keeps(filter: &Filter<HistoryField>, envelope: Envelope) -> bool {
+        let recorded = Recorded::of(&envelope, ActorId::System, Audience::Everybody);
+        let item = (Position::START, recorded.expect("recorded"));
         seen(&Reader::Channel, &[], Some(filter), &item).unwrap().is_some()
     }
 
     /// Issue 587: a call is found by what its description says, as words are compared.
     #[test]
     fn a_call_is_found_by_its_description() {
-        let said = |message: Message| HistoryEntry::Said { message };
         let call = make_tool_call("run_command");
         let called =
             Message { content: None, tool_calls: vec![call.clone()], ..make_message(id(1)) };
@@ -586,18 +591,13 @@ mod tests {
     #[test]
     fn a_filter_reads_a_message_as_it_is_recorded() {
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-        let said = |message: Message| HistoryEntry::Said { message };
         let by_alice = Message {
             sender_id: alice,
             content: Some("Zoë likes tea".to_string()),
             addressees: vec![bob],
             ..make_message(id(1))
         };
-        let other = HistoryEntry::ResponseRequested {
-            by: alice,
-            reason: RequestReason::Mentioned,
-            at: Utc::now(),
-        };
+        let other = sent(alice, ActorEvent::ResponseRequested { reason: RequestReason::Mentioned });
 
         assert!(
             keeps(&Filter::said(), said(by_alice.clone()))
@@ -724,12 +724,8 @@ mod tests {
         for reading in &readings {
             let filter = Filter::readable(reading, &compartments);
             for classification in &samples {
-                let message = HistoryEntry::Said {
-                    message: Message {
-                        classification: classification.clone(),
-                        ..make_message(id(1))
-                    },
-                };
+                let message =
+                    said(Message { classification: classification.clone(), ..make_message(id(1)) });
                 let kept = filter.as_ref().is_none_or(|filter| keeps(filter, message));
                 assert_eq!(
                     kept,
@@ -738,11 +734,8 @@ mod tests {
                 );
             }
         }
-        let other = HistoryEntry::ResponseRequested {
-            by: ActorId::System,
-            reason: RequestReason::Chosen,
-            at: Utc::now(),
-        };
+        let other =
+            sent(ActorId::System, ActorEvent::ResponseRequested { reason: RequestReason::Chosen });
         assert!(
             !keeps(
                 &Filter::readable(&Reading::Released(Classification::PUBLIC), &compartments)
@@ -780,36 +773,28 @@ mod tests {
         // The delegate of a thread, given what goes to the watchers there (issue 557).
         let delegate = ActorId::Delegate(here);
         let actors = [alice, bob, agent, approver, delegate, ActorId::System];
-        let entries = [
-            HistoryEntry::Said { message: make_message(id(1)) },
-            HistoryEntry::Said { message: Message { content: None, ..make_message(id(2)) } },
-            HistoryEntry::Said {
-                message: Message {
-                    content: None,
-                    reasoning: Some("weighing".to_string()),
-                    reasoning_visibility: Visibility::Owner,
-                    ..make_message(id(3))
-                },
-            },
-            HistoryEntry::ResponseRequested {
-                by: ActorId::System,
-                reason: RequestReason::Chosen,
-                at: Utc::now(),
-            },
+        let events = [
+            ActorEvent::CompleteMessageGenerated(make_message(id(1))),
+            ActorEvent::CompleteMessageGenerated(Message { content: None, ..make_message(id(2)) }),
+            ActorEvent::CompleteMessageGenerated(Message {
+                content: None,
+                reasoning: Some("weighing".to_string()),
+                reasoning_visibility: Visibility::Owner,
+                ..make_message(id(3))
+            }),
+            ActorEvent::ResponseRequested { reason: RequestReason::Chosen },
             // Of the whole channel, wherever its context is (issue 557).
-            HistoryEntry::Revoked { message: id(1), at: Utc::now() },
+            ActorEvent::MessageRevoked { message: id(1), at: Utc::now() },
             // A call bob invoked, which nobody but him is given (issue 645).
-            HistoryEntry::Said {
-                message: Message {
-                    content: None,
-                    tool_calls: vec![ToolCall {
-                        visibility: CallVisibility::HIDDEN,
-                        invoker: Invoker::Person(bob_id),
-                        ..make_tool_call("recall")
-                    }],
-                    ..make_message(id(4))
-                },
-            },
+            ActorEvent::CompleteMessageGenerated(Message {
+                content: None,
+                tool_calls: vec![ToolCall {
+                    visibility: CallVisibility::HIDDEN,
+                    invoker: Invoker::Person(bob_id),
+                    ..make_tool_call("recall")
+                }],
+                ..make_message(id(4))
+            }),
         ];
         let audiences = [
             Recipients::NOBODY,
@@ -838,17 +823,19 @@ mod tests {
         let contexts = BTreeSet::from([agent_id]);
         readers.push(Reader::Participant { actor: alice, contexts, takes: Takes::Channel });
         let mut decided = [0, 0];
-        for entry in &entries {
+        for event in &events {
             for sender in actors {
                 for (recipients, thread) in
                     audiences.iter().flat_map(|r| [(r, here), (r, elsewhere)])
                 {
                     let item = Recorded {
-                        entry: entry.clone(),
+                        envelope: Envelope {
+                            timestamp: Utc::now(),
+                            context: EventContext { thread_id: thread, ..EventContext::default() },
+                            event: event.clone(),
+                        },
                         sender,
                         recipients: recipients.clone(),
-                        context: EventContext { thread_id: thread, ..EventContext::default() },
-                        timestamp: Utc::now(),
                     };
                     for seq in [Position::START, Position::new(5), Position::new(9)] {
                         let kept = serde_json::to_value(KeptItem::of(seq, item.clone())).unwrap();
@@ -856,7 +843,7 @@ mod tests {
                             for attended in &whereabouts {
                                 let by_filter = Filter::seen_by(reader, attended)
                                     .is_none_or(|filter| filter.matches(&kept));
-                                assert_eq!(by_filter, item.seen_by(seq, reader, attended), "{reader:?} of {entry:?} from {sender} to {recipients:?} at {seq} in {attended:?}");
+                                assert_eq!(by_filter, item.seen_by(seq, reader, attended), "{reader:?} of {event:?} from {sender} to {recipients:?} at {seq} in {attended:?}");
                                 decided[usize::from(by_filter)] += 1;
                             }
                         }
@@ -873,7 +860,7 @@ mod tests {
     fn an_item_is_kept_with_its_position_and_whether_it_is_published() {
         let context = context_in(ChannelId::new());
         let item = Recorded::new(
-            HistoryEntry::Said { message: make_message(id(1)) },
+            ActorEvent::CompleteMessageGenerated(make_message(id(1))),
             ActorId::System,
             Audience::Everybody,
             &context,
@@ -881,7 +868,7 @@ mod tests {
         let kept = KeptItem::of(Position::new(7), item);
         let read: KeptItem = serde_json::from_value(serde_json::to_value(&kept).unwrap()).unwrap();
         assert_eq!(
-            (read.seq, read.published, read.item.entry.said().map(|m| m.id)),
+            (read.seq, read.published, read.item.event().said().map(|m| m.id)),
             (Position::new(7), true, Some(id(1)))
         );
         let at = |filter: Filter<HistoryField>| {
@@ -903,7 +890,7 @@ mod tests {
             "by its thread"
         );
         let revoked = Recorded::new(
-            HistoryEntry::Revoked { message: id(1), at: Utc::now() },
+            ActorEvent::MessageRevoked { message: id(1), at: Utc::now() },
             ActorId::System,
             Audience::Everybody,
             &context,
@@ -921,20 +908,19 @@ mod tests {
         use caelumora_domain::user::UserId;
         let context = context_in(ChannelId::new());
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-        let said = |n: u128, by: ActorId| HistoryEntry::Said {
-            message: Message { sender_id: by, ..make_message(id(n)) },
+        let said = |n: u128, by: ActorId| {
+            ActorEvent::CompleteMessageGenerated(Message { sender_id: by, ..make_message(id(n)) })
         };
         let mut history = History::default();
-        for (entry, sender, audience) in [
+        for (event, sender, audience) in [
             (joined(alice), alice, Audience::Everybody),  // 0
             (said(1, alice), alice, Audience::Everybody), // 1
             (
-                HistoryEntry::HistoryShared {
+                ActorEvent::HistoryShared {
                     participant: bob,
                     from: Position::new(1),
                     by: alice,
                     by_name: String::new(),
-                    at: Utc::now(),
                 },
                 ActorId::System,
                 Audience::Everybody,
@@ -943,13 +929,10 @@ mod tests {
             (said(2, bob), bob, Audience::Everybody),     // 4
             (said(3, alice), alice, Audience::Everybody), // 5: hers, after delivery to her stopped
             (
-                HistoryEntry::ParticipantLeft {
+                ActorEvent::ParticipantLeft {
                     participant: alice,
                     name: String::new(),
-                    by: alice,
-                    by_name: String::new(),
                     until: Position::new(5),
-                    at: Utc::now(),
                     out_of_channel: false,
                 },
                 alice,
@@ -958,7 +941,7 @@ mod tests {
             (said(4, bob), bob, Audience::Everybody),     // 7
             (said(5, bob), bob, Audience::Only(vec![alice])), // 8
         ] {
-            assert!(history.enter(Recorded::new(entry, sender, audience, &context)));
+            assert!(history.enter(Recorded::new(event, sender, audience, &context)));
         }
         let attendance = Attendance::of(history.entries());
         let starts_and_ends = |participant| {

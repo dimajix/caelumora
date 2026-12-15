@@ -3,7 +3,7 @@
 
 use super::known::alike;
 use super::{AgentId, AgentThreadState, AttachmentIndex, Batch, Branch, BranchReplacement, Known};
-use crate::actor::{ActorEvent, ActorId};
+use crate::actor::{ActorEvent, ActorId, Envelope};
 use crate::chain::Position;
 use crate::channel::{ChannelId, ThreadId, ThreadOrigin};
 use crate::confidentiality::Classification;
@@ -15,7 +15,7 @@ use crate::course::{AfterStep, Course, ToolStep, UnrunResults};
 use crate::digest;
 use crate::digest::Digest;
 use crate::external_agent::RemoteState;
-use crate::history::{Heard, HistoryEntry};
+use crate::history::Heard;
 use crate::inquiry::Inquiry;
 use crate::kept::{Kept, KeptKind};
 use crate::message::{executed_calls, Message, MessageId, MessageRole, TokenUsage};
@@ -357,16 +357,17 @@ impl AgentChannelState {
         !holding.is_empty()
     }
 
-    /// Takes note of `entry` of the channel's history, which the agent is told of rather than
-    /// hears - who joined or left (issue 408) -, the same for both kinds of agent: into the branch
-    /// of `thread`, where its model is told of it (`TranscriptEntry::of_announced`). A turn under
-    /// way there has seen it, as what is heard (`perceive`). Any other entry is not noted.
+    /// Takes note of `announced`, which the agent is told of rather than hears - who joined or left
+    /// (issue 408) -, the same for both kinds of agent: into the branch of the thread it happened
+    /// in, where its model is told of it (`TranscriptEntry::of_announced`). A turn under way there
+    /// has seen it, as what is heard (`perceive`). Any other event is not noted.
     ///
     /// While the calls of a step of that turn run, it is put aside and written after the step's
     /// tool message, as what the turn is given (`given`, issue 482).
-    pub fn note_announced(&mut self, thread: ThreadId, entry: HistoryEntry) {
-        let Some(told) = TranscriptEntry::of_announced(&entry) else {
-            warn!("An entry of the history that is not announced was to be noted");
+    pub fn note_announced(&mut self, announced: &Envelope) {
+        let thread = announced.context.thread_id;
+        let Some(told) = TranscriptEntry::of_announced(announced) else {
+            warn!("An event that is not announced was to be noted");
             return;
         };
         if let Some(step) = self.in_step(thread) {
@@ -583,7 +584,7 @@ impl AgentChannelState {
     /// before the entries kept - the parts of prompt components and the brief under way
     /// (`Transcript::carried_over`, issues 537, 622) -, and the entries of its branch from its
     /// `keep_from` on - `None`: none - as they stand (`Transcript::compact`). The turn's context
-    /// moves to the new head, and the history records the compaction (`HistoryEntry::Compacted`),
+    /// moves to the new head, and the history records the compaction (`ContextCompacted`),
     /// then the replacement as messages the agent was given. Returns the heads of the transcript
     /// before and after.
     ///
@@ -1932,17 +1933,21 @@ mod tests {
         begin(&mut state, Vec::new());
         let calls = a_step_calling(&mut state, &["ask_user"]);
         let alice = ActorId::User(UserId::new());
-        let left = HistoryEntry::ParticipantLeft {
-            participant: alice,
-            name: "alice".to_string(),
-            by: alice,
-            by_name: "alice".to_string(),
-            until: Position::new(1),
-            at: Utc::now(),
-            out_of_channel: false,
-        };
+        let left = Envelope::new(
+            EventContext {
+                sender_id: alice,
+                sender_name: "alice".to_string(),
+                ..Default::default()
+            },
+            ActorEvent::ParticipantLeft {
+                participant: alice,
+                name: "alice".to_string(),
+                until: Position::new(1),
+                out_of_channel: false,
+            },
+        );
 
-        state.note_announced(ThreadId::default(), left);
+        state.note_announced(&left);
         assert!(
             !state
                 .transcript

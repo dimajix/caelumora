@@ -122,3 +122,21 @@ history is the kernel's record and should record what happened, not a translatio
   (`ActorEvent::is_item`), but what a newcomer was given. The terminal, the agents' tool that reads
   a channel and the views read the events; so do the tests, through the envelope where they asked
   who did what. No stored data changes.
+- **2026-12-14** — Step 6 done: a history records the envelope itself (`Recorded { envelope, sender,
+  recipients }`), its event as the history records it (`ActorEvent::as_recorded` - what streams,
+  what only asks and the answers to questions not, a turn's end without its answer), and
+  `HistoryEntry`, `Envelope::entry` and `HistoryEntry::event` are gone with the classifiers that
+  stood twice since step 3; the store's filter paths go through the event
+  (`["envelope", "event", "CompleteMessageGenerated", ...]`), and the channel's state follows a
+  delegation by the envelope, whose head says who did it. What is delivered again of an entry is
+  `Recorded::delivered_at`; what only the tests used - recording by hand (`Recorded::new`, which
+  now names its sender in the head too) and folding a range of a history (`fold`) - went to
+  `history::testing`. Decided with the maintainer as well: the
+  head keeps its session and channel, though the chain is the channel's - leaving them out needed
+  a stored form of the head of its own and the session filled back on every read, for some 80
+  bytes an entry. The history stores no more than before: what the entry held beside the event
+  was its head's, stored already since [223](223-full-inbox-drops-events.md). **The stored
+  channel states, with their histories, are to be deleted.** For a later look: issue
+  [395](395-message-change-applied-twice.md) found a change of a message applied by `HistoryEntry`
+  and `TranscriptEntry` alike; with the first gone, the event and `TranscriptEntry` are the two.
+

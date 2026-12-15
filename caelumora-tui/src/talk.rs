@@ -1043,10 +1043,9 @@ mod tests {
     use crate::sessions::testing::{
         in_directory, in_directory_running_commands, in_directory_where, InDirectory,
     };
-    use caelumora_domain::actor::{ActorEvent, ActorId};
+    use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::{Approval, MAX_PERSONAL_RULES};
-    use caelumora_domain::history::HistoryEntry;
     use caelumora_domain::inquiry::testing::{make_asked_approval, make_asked_questions};
     use caelumora_domain::inquiry::{Answer, Asked, Inquiry};
     use caelumora_domain::question::Choice;
@@ -1707,8 +1706,8 @@ mod tests {
     /// Whether the history of `channel` holds a call the user made.
     async fn holds_a_call(channel: &ChannelLoop) -> bool {
         let entries = channel.history_entries().await;
-        let message = |entry: &HistoryEntry| match entry {
-            HistoryEntry::Said { message } => message.is_a_persons_call(),
+        let message = |entry: &Envelope| match &entry.event {
+            ActorEvent::CompleteMessageGenerated(message) => message.is_a_persons_call(),
             _ => false,
         };
         entries.iter().any(message)

@@ -419,7 +419,7 @@ impl ChannelView {
             .said(self.channel.id, &self.reading_as().await, id)
             .await
             .map_err(|e| self.failed_reading(e))?;
-        let seen = said.and_then(|(_, item)| item.entry.said().cloned());
+        let seen = said.and_then(|(_, item)| item.event().said().cloned());
         match seen {
             Some(message) if self.may_read_entry(&message.classification) => Ok(message),
             _ if self.reading != Reading::Whole => Err(self.nothing_released()),
@@ -1297,7 +1297,7 @@ mod tests {
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::channel::{ChannelState, Participant, ThreadId};
     use caelumora_domain::course::testing::in_tools;
-    use caelumora_domain::history::{Audience, HistoryEntry, HistoryPage, Recorded};
+    use caelumora_domain::history::{Audience, HistoryPage, Recorded};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{CallMeasures, MessageRole};
     use caelumora_domain::session::testing::make_session;
@@ -1310,7 +1310,6 @@ mod tests {
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::Persistence;
-    use chrono::Utc;
     use std::collections::BTreeSet;
     use std::slice;
     use std::time::Duration;
@@ -1628,19 +1627,21 @@ mod tests {
         // Alice and dave from the start, bob joined after dave's hello (issue 417).
         let context =
             EventContext::new(channel.session_id, channel.id, ActorId::None, String::new());
+        let by_alice = EventContext {
+            sender_id: ActorId::User(alice.id),
+            sender_name: "alice".to_string(),
+            ..context.clone()
+        };
         let joined = |who: &User| {
             Recorded::new(
-                HistoryEntry::ParticipantJoined {
+                ActorEvent::ParticipantJoined {
                     participant: ActorId::User(who.id),
                     name: who.username.to_string(),
-                    by: ActorId::User(alice.id),
-                    by_name: "alice".to_string(),
-                    at: Utc::now(),
                     into_channel: false,
                 },
                 ActorId::User(alice.id),
                 Audience::Everybody,
-                &context,
+                &by_alice,
             )
         };
         let mut state = ChannelState::new(channel.id);
@@ -1800,19 +1801,21 @@ mod tests {
         let alice_id = ActorId::User(alice.id);
         let context =
             EventContext::new(channel.session_id, channel.id, ActorId::None, String::new());
+        let by_alice = EventContext {
+            sender_id: alice_id,
+            sender_name: "alice".to_string(),
+            ..context.clone()
+        };
         let joined = |who: ActorId| {
             Recorded::new(
-                HistoryEntry::ParticipantJoined {
+                ActorEvent::ParticipantJoined {
                     participant: who,
                     name: who.to_string(),
-                    by: alice_id,
-                    by_name: "alice".to_string(),
-                    at: Utc::now(),
                     into_channel: false,
                 },
                 alice_id,
                 Audience::Everybody,
-                &context,
+                &by_alice,
             )
         };
         let mut state = ChannelState::new(channel.id);

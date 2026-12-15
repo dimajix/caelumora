@@ -1005,7 +1005,7 @@ impl ChannelLoop {
     }
 
     /// Records `envelope` in the channel's history, if it is something the
-    /// history records (`Envelope::entry`), sent by its sender to
+    /// history records (`ActorEvent::as_recorded`), sent by its sender to
     /// `audience` (issue 417): what is said as it arrives, a turn's steps
     /// too - nothing said is unsaid (issue 258) -, where a step of a plan
     /// begins before the step's messages (issue 263), a turn's end after
@@ -1038,8 +1038,7 @@ impl ChannelLoop {
     /// `ChannelStateController::follow_refused`): stored, and its delegate in step with it - ahead
     /// of the rejection it is told.
     async fn follow_refused(&self, event: &Envelope) {
-        let Some(entry) = event.entry() else { return };
-        if let Some((thread, delegation)) = self.state.follow_refused(&entry).await {
+        if let Some((thread, delegation)) = self.state.follow_refused(event).await {
             self.sync_delegate(thread, &delegation);
         }
     }
@@ -1080,7 +1079,7 @@ impl Behind for ChannelLoop {
         };
         let mut delivered = Vec::new();
         for node in self.history_store.entries(self.id, &reader, from..to).await? {
-            let mut envelope = node.entry.envelope(node.seq);
+            let mut envelope = node.entry.delivered_at(node.seq);
             if envelope.context.sender_id == actor && envelope.event.sent_by() != SentBy::Channel {
                 continue;
             }
@@ -1136,7 +1135,7 @@ mod tests {
         ThreadOrigin, Word,
     };
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
-    use caelumora_domain::history::{HistoryEntry, Recipients};
+    use caelumora_domain::history::Recipients;
     use caelumora_domain::inquiry::Answer;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId, MessageRole};
@@ -1404,7 +1403,7 @@ mod tests {
 
         let entries = channel.history_entries().await;
         assert!(
-            entries.iter().any(|entry| matches!(entry, HistoryEntry::ChainCutOff { .. })),
+            entries.iter().any(|entry| matches!(entry.event, ActorEvent::ChainCutOff { .. })),
             "its end of the turn is one hop further, past the limit: {entries:?}"
         );
     }
@@ -1808,17 +1807,18 @@ mod tests {
         let delegated = ActorEvent::ThreadDelegated { thread, recipient: her, recipient_name };
         channel.process_envelope(from_her(delegated), &actors).await;
 
-        let recorded = channel.history_entries().await;
+        let recorded: Vec<_> =
+            channel.history_entries().await.into_iter().map(|entry| entry.event).collect();
         assert!(
             matches!(
                 recorded.as_slice(),
                 [
-                    HistoryEntry::ParticipantJoined { .. },
-                    HistoryEntry::EventRejected { .. },
-                    HistoryEntry::EventRejected { .. },
-                    HistoryEntry::EventRejected { .. },
-                    HistoryEntry::EventRejected { .. },
-                    HistoryEntry::EventRejected { .. }
+                    ActorEvent::ParticipantJoined { .. },
+                    ActorEvent::EventRejected { .. },
+                    ActorEvent::EventRejected { .. },
+                    ActorEvent::EventRejected { .. },
+                    ActorEvent::EventRejected { .. },
+                    ActorEvent::EventRejected { .. }
                 ]
             ),
             "after her own join, nothing of it is recorded, only that it was not let in (issue 417): \
@@ -2912,7 +2912,7 @@ mod tests {
         channel.announce_removal(helper, leaving, &running).await;
         assert!(left.await.unwrap() && again.await.unwrap(), "both answered once announced");
         let entries = channel.history_entries().await;
-        let left = entries.iter().filter(|e| matches!(e, HistoryEntry::ParticipantLeft { .. }));
+        let left = entries.iter().filter(|e| matches!(e.event, ActorEvent::ParticipantLeft { .. }));
         assert_eq!(left.count(), 1, "announced once: {entries:?}");
     }
 
@@ -3276,12 +3276,12 @@ mod tests {
             .reading_history(|history| {
                 history
                     .entries()
-                    .filter_map(|node| match &node.entry.entry {
-                        HistoryEntry::Said { message } => {
-                            Some((message.content.clone(), node.entry.context.thread_id))
+                    .filter_map(|node| match node.entry.event() {
+                        ActorEvent::CompleteMessageGenerated(message) => {
+                            Some((message.content.clone(), node.entry.envelope.context.thread_id))
                         }
-                        HistoryEntry::EventRejected { .. } => {
-                            Some((None, node.entry.context.thread_id))
+                        ActorEvent::EventRejected { .. } => {
+                            Some((None, node.entry.envelope.context.thread_id))
                         }
                         _ => None,
                     })
@@ -3392,7 +3392,11 @@ mod tests {
             .reading_history(|history| {
                 history
                     .entries()
-                    .map(|node| (node.entry.entry.clone(), node.entry.recipients.clone()))
+                    .map(|node| {
+                        let recorded = &node.entry;
+                        let by = recorded.envelope.context.sender_id;
+                        (recorded.event().clone(), by, recorded.recipients.clone())
+                    })
                     .collect::<Vec<_>>()
             })
             .await;
@@ -3403,9 +3407,10 @@ mod tests {
                 recorded.as_slice(),
                 [
                     ..,
-                    (HistoryEntry::GivenToRead { by, .. }, to_both),
+                    (ActorEvent::GivenToRead { .. }, by, to_both),
                     (
-                        HistoryEntry::ResponseRequested { reason: RequestReason::Given, .. },
+                        ActorEvent::ResponseRequested { reason: RequestReason::Given, .. },
+                        _,
                         to_him
                     ),
                 ] if *by == delegate
@@ -3437,7 +3442,7 @@ mod tests {
                 .reading_history(|history| {
                     history
                         .entries()
-                        .find(|node| node.entry.entry.said().is_some())
+                        .find(|node| node.entry.event().said().is_some())
                         .map(|node| (node.entry.sender, node.entry.recipients.clone()))
                 })
                 .await
@@ -3465,7 +3470,9 @@ mod tests {
         let asked = to_bob
             .reading_history(|history| {
                 history.last().map(|node| {
-                    (node.entry.entry.clone(), node.entry.sender, node.entry.recipients.clone())
+                    let recorded = &node.entry;
+                    let by = recorded.envelope.context.sender_id;
+                    (recorded.event().clone(), by, recorded.sender, recorded.recipients.clone())
                 })
             })
             .await;
@@ -3473,7 +3480,8 @@ mod tests {
             matches!(
                 asked,
                 Some((
-                    HistoryEntry::ResponseRequested { by, reason: RequestReason::Mentioned, .. },
+                    ActorEvent::ResponseRequested { reason: RequestReason::Mentioned },
+                    by,
                     ActorId::System,
                     ref recipients
                 )) if by == ActorId::User(alice.id)
@@ -3512,7 +3520,7 @@ mod tests {
         };
         let requests = |history: &History| {
             let request = |node: &&Node<Recorded>| {
-                matches!(node.entry.entry, HistoryEntry::ResponseRequested { .. })
+                matches!(node.entry.event(), ActorEvent::ResponseRequested { .. })
             };
             history.entries().filter(request).count()
         };
@@ -3560,8 +3568,8 @@ mod tests {
         assert!(channel.is_quiet(line), "what is said leaves the thread quiet");
         let requests = channel
             .reading_history(|history| {
-                let request = |node: &Node<Recorded>| match node.entry.entry {
-                    HistoryEntry::ResponseRequested { .. } => {
+                let request = |node: &Node<Recorded>| match node.entry.event() {
+                    ActorEvent::ResponseRequested { .. } => {
                         Some(node.entry.recipients.named.clone())
                     }
                     _ => None,
@@ -3606,18 +3614,18 @@ mod tests {
                 let at = |position: Option<Position>| {
                     position
                         .and_then(|seq| history.from(seq).next())
-                        .map(|node| node.entry.entry.clone())
+                        .map(|node| node.entry.event().clone())
                 };
                 (at(delivered.context.position), at(asked.context.position))
             })
             .await;
         assert!(
-            matches!(said_at, Some(HistoryEntry::Said { .. })),
+            matches!(said_at, Some(ActorEvent::CompleteMessageGenerated(_))),
             "the message, at its entry: {:?}",
             delivered.context.position
         );
         assert!(
-            matches!(asked_at, Some(HistoryEntry::ResponseRequested { .. })),
+            matches!(asked_at, Some(ActorEvent::ResponseRequested { .. })),
             "the request, at its own: {:?}",
             asked.context.position
         );
@@ -3666,9 +3674,9 @@ mod tests {
 
         let requests = channel
             .reading_history(|history| {
-                let request = |node: &Node<Recorded>| match node.entry.entry {
-                    HistoryEntry::ResponseRequested { reason, .. } => {
-                        Some((reason, node.entry.recipients.named.iter().copied().collect()))
+                let request = |node: &Node<Recorded>| match node.entry.event() {
+                    ActorEvent::ResponseRequested { reason } => {
+                        Some((*reason, node.entry.recipients.named.iter().copied().collect()))
                     }
                     _ => None,
                 };
@@ -3840,7 +3848,7 @@ mod tests {
                 .reading_history(|history| history.last().expect("recorded").entry.clone())
                 .await;
             (
-                last.entry
+                last.event()
                     .said()
                     .map(|m| (m.content.clone(), m.reasoning.clone(), m.tool_calls.len())),
                 last.recipients,

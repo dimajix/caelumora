@@ -1,43 +1,28 @@
-//! An entry as it is recorded (issue 417, `Recorded`): whose envelope it was, whom it went to - as
-//! a moderator decides it (`Audience`), resolved as it is recorded (`Recipients`) - and the head of
-//! the envelope it came in, so that it is delivered again as it came (issue 223); and what a reader
-//! is given of it (`Recorded::seen_by`, `Recorded::as_seen_by`).
+//! What happened in a channel as it is recorded (issue 417, `Recorded`): the envelope it came in,
+//! as the history records its event (issues 223, 650), whose word it was and whom it went to - as
+//! a moderator decides it (`Audience`), resolved as it is recorded (`Recipients`) -; and what a
+//! reader is given of it (`Recorded::seen_by`, `Recorded::as_seen_by`).
 
-use super::{Attended, HistoryEntry, Reader, Takes, EVERY_POSITION};
-use crate::actor::{ActorId, Envelope, EventContext};
+use super::{Attended, Reader, Takes, EVERY_POSITION};
+use crate::actor::{ActorEvent, ActorId, Envelope, EventContext};
 use crate::agent::AgentId;
 use crate::chain::Position;
 use crate::channel::ThreadId;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::ops::Not;
 
-/// What happened in a channel, recorded (issue 417): the entry, the actor
-/// whose envelope it was - the system for what the channel says itself -,
-/// whom it went to, resolved as it was recorded into what a store filters by
-/// (`Recipients`), and the head of the envelope it came in (issue 223): its
-/// context and when it was sent - what it is delivered again with from the
-/// history (`envelope`). The chain's entry of a `History`.
+/// What happened in a channel, recorded (issues 417, 650): the envelope it came in, its event as
+/// the history records it (`ActorEvent::as_recorded`) and its head without a position, which is
+/// the chain's - what it is delivered again as from the history (`envelope`, issue 223) -; the
+/// actor whose word it is - the system for what the channel says itself, also for a request to
+/// respond, whose head is that of what it asks about -; and whom it went to, resolved as it was
+/// recorded into what a store filters by (`Recipients`). The chain's entry of a `History`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Recorded {
-    pub entry: HistoryEntry,
+    pub envelope: Envelope,
     pub sender: ActorId,
     pub recipients: Recipients,
-    /// The context of the envelope as it entered the channel, without a
-    /// position, which is the chain's. Its sender is the envelope's - for a
-    /// request to respond, whose context it carries, while `sender` is the
-    /// system, in whose name it is recorded.
-    pub context: EventContext,
-    pub timestamp: DateTime<Utc>,
-}
-
-/// What a range of a history - as recorded, or as a reader is given it -
-/// folds by (`fold`).
-impl AsRef<HistoryEntry> for Recorded {
-    fn as_ref(&self) -> &HistoryEntry {
-        &self.entry
-    }
 }
 
 /// Whom something in a channel goes to, as a moderator decides it (issues
@@ -46,7 +31,7 @@ impl AsRef<HistoryEntry> for Recorded {
 #[serde(rename_all = "snake_case")]
 pub enum Audience {
     /// Everyone it goes to, by the rule every channel delivers by
-    /// (`Envelope::recipients`, read off an entry as `HistoryEntry::recipients`).
+    /// (`Envelope::recipients`).
     #[default]
     Everybody,
     /// These alone; nobody if empty.
@@ -173,65 +158,54 @@ impl Recipients {
 }
 
 impl Recorded {
-    /// `entry`, sent by `sender` to `audience` - to everybody resolved into whom it goes to by
-    /// the rule every channel delivers by (`HistoryEntry::recipients`) -, recorded by its holder
-    /// itself with `context` as the head of its envelope - where it happened and in which chain -,
-    /// without a position, now: what `of` records, of no envelope (issue 599).
-    pub fn new(
-        entry: HistoryEntry,
-        sender: ActorId,
-        audience: Audience,
-        context: &EventContext,
-    ) -> Self {
-        let context = EventContext { position: None, ..context.clone() };
-        Self::with_head(entry, sender, audience, context, Utc::now())
-    }
-
-    /// What a channel records of `envelope` (issue 223): the entry it
-    /// records (`Envelope::entry`), sent by `sender` - the system for a
-    /// request to respond, else the envelope's sender - to `audience`,
-    /// with the envelope's context and time; `None` if nothing of it is
-    /// recorded.
+    /// What a channel records of `envelope` (issue 223): its event as the history records it
+    /// (`ActorEvent::as_recorded`), sent by `sender` - the system for a request to respond, else
+    /// the envelope's sender - to `audience`, with the envelope's head and time; `None` if nothing
+    /// of it is recorded.
     pub fn of(envelope: &Envelope, sender: ActorId, audience: Audience) -> Option<Self> {
         let context = EventContext { position: None, ..envelope.context.clone() };
-        Some(Self::with_head(envelope.entry()?, sender, audience, context, envelope.timestamp))
+        let event = envelope.event.as_recorded()?;
+        let envelope = Envelope { timestamp: envelope.timestamp, context, event };
+        Some(Self::in_envelope(envelope, sender, audience))
     }
 
-    fn with_head(
-        entry: HistoryEntry,
-        sender: ActorId,
-        audience: Audience,
-        context: EventContext,
-        timestamp: DateTime<Utc>,
-    ) -> Self {
+    pub(super) fn in_envelope(envelope: Envelope, sender: ActorId, audience: Audience) -> Self {
         let recipients = match audience {
-            Audience::Everybody => entry.recipients(),
+            Audience::Everybody => envelope.recipients(),
             Audience::Only(only) => Recipients::only(only),
         };
-        Self { entry, sender, recipients, context, timestamp }
+        Self { envelope, sender, recipients }
     }
 
     /// The envelope it came in, delivered again from the history at the position `seq` (issue
-    /// 223): its event (`HistoryEntry::event`), its context with the position, and its time. What
-    /// is delivered of it is the channel's to stamp, as it stamps what it delivers live.
-    pub fn envelope(&self, seq: Position) -> Envelope {
-        Envelope {
-            timestamp: self.timestamp,
-            context: EventContext { position: Some(seq), ..self.context.clone() },
-            event: self.entry.event(),
-        }
+    /// 223): with the position, as recorded otherwise. What is delivered of it is the channel's to
+    /// stamp, as it stamps what it delivers live.
+    pub fn delivered_at(&self, seq: Position) -> Envelope {
+        let context = EventContext { position: Some(seq), ..self.envelope.context.clone() };
+        Envelope { context, ..self.envelope.clone() }
     }
 
-    /// The thread it happened in, the one its context names (issue 557); `None` if it happened in
-    /// the whole channel (`HistoryEntry::is_of_thread`).
+    /// What it records happening (`Envelope::event`).
+    pub fn event(&self) -> &ActorEvent {
+        &self.envelope.event
+    }
+
+    /// The thread it happened in, the one its head names (issue 557); `None` if it happened in the
+    /// whole channel (`Envelope::thread`).
     pub fn thread(&self) -> Option<ThreadId> {
-        self.entry.is_of_thread().then_some(self.context.thread_id)
+        self.envelope.thread()
     }
 
-    /// Whether it carries a call `actor` invoked (`HistoryEntry::invoked_by`, issue 645), which
-    /// they are given whole.
+    /// Whether it ends a turn of `actor`, finished or given up: whose turn it was its head says.
+    pub fn ends_turn_of(&self, actor: ActorId) -> bool {
+        matches!(self.event(), ActorEvent::TurnFinished { .. } | ActorEvent::TurnGivenUp { .. })
+            && self.envelope.context.sender_id == actor
+    }
+
+    /// Whether it carries a call `actor` invoked (`ActorEvent::invoked_by`, issue 645), which they
+    /// are given whole.
     fn is_invoked_by(&self, actor: ActorId) -> bool {
-        matches!(actor, ActorId::User(person) if self.entry.invoked_by() == Some(person))
+        matches!(actor, ActorId::User(person) if self.event().invoked_by() == Some(person))
     }
 
     /// Whether its sender is one of the agents of `contexts`, whose context a reader may read
@@ -240,17 +214,17 @@ impl Recorded {
         matches!(self.sender, ActorId::Agent(agent) if contexts.contains(&agent))
     }
 
-    /// Whether `reader` is given anything of the entry at the position `seq` (issue 417),
-    /// `attended` being where the reader took part as a participant - where it was given what went
-    /// to every participant (`Attendance`): the channel everything; a participant what it sent,
-    /// and, if anything of it is published - or, sent by an agent whose context it may read, if
-    /// anything is with its reasoning (`HistoryEntry::published_with_reasoning`, issue 630); or if
-    /// it carries a call the reader invoked (`HistoryEntry::invoked_by`, issue 645) -, what
-    /// went to it by name or what went to every participant of its kind while and where it was one
+    /// Whether `reader` is given anything of it at the position `seq` (issue 417), `attended` being
+    /// where the reader took part as a participant - where it was given what went to every
+    /// participant (`Attendance`): the channel everything; a participant what it sent, and, if
+    /// anything of it is published - or, sent by an agent whose context it may read, if anything
+    /// is with its reasoning (`ActorEvent::published_with_reasoning`, issue 630); or if it carries
+    /// a call the reader invoked (`ActorEvent::invoked_by`, issue 645) -, what went to it by name
+    /// or what went to every participant of its kind while and where it was one
     /// (`Recipients::reaches`, issue 557); an outsider what was published to every participant.
-    /// The one rule by which a history is read, a predicate over what a store keeps of the entry -
-    /// its sender, its recipients, whether it is published, its position, its thread - and where
-    /// the reader took part, so that a database answers it as a `WHERE`: the model gives it as a
+    /// The one rule by which a history is read, a predicate over what a store keeps of it - its
+    /// sender, its recipients, whether it is published, its position, its thread - and where the
+    /// reader took part, so that a database answers it as a `WHERE`: the model gives it as a
     /// filter too (`Filter::seen_by`, issue 451), which decides the same.
     pub fn seen_by(&self, seq: Position, reader: &Reader, attended: &[Attended]) -> bool {
         match reader {
@@ -258,23 +232,22 @@ impl Recorded {
             Reader::Participant { actor, .. } if *actor == self.sender => true,
             Reader::Participant { actor, contexts, takes } => {
                 let shown = match self.of_context_in(contexts) {
-                    true => self.entry.is_published_with_reasoning(),
-                    false => self.entry.is_published(),
+                    true => self.event().is_published_with_reasoning(),
+                    false => self.event().is_published(),
                 } || self.is_invoked_by(*actor);
                 shown && self.recipients.reaches(*actor, *takes, seq, self.thread(), attended)
             }
-            Reader::Outsider => self.entry.is_published() && self.recipients.watchers,
+            Reader::Outsider => self.event().is_published() && self.recipients.watchers,
         }
     }
 
-    /// What `reader` may see of the entry at the position `seq`, with `attended` as `seen_by` takes
-    /// it: nothing unless it sees it; then the entry as it was recorded for its sender and the
+    /// What `reader` may see of it at the position `seq`, with `attended` as `seen_by` takes it:
+    /// nothing unless it sees it; then its event as it was recorded for its sender and the
     /// channel, with the call they invoked whole for the person whose call it carries
-    /// (`HistoryEntry::published_to_invoker`, issue 645), with its reasoning that is the owner's
-    /// for a participant that may read its sender's context
-    /// (`HistoryEntry::published_with_reasoning`, issue 630), and as everybody
-    /// was given it for anyone else (`HistoryEntry::published`), with what else was recorded of
-    /// it - its context among it, which names its thread.
+    /// (`ActorEvent::published_to_invoker`, issue 645), with its reasoning that is the owner's for
+    /// a participant that may read its sender's context (`ActorEvent::published_with_reasoning`,
+    /// issue 630), and as everybody was given it for anyone else (`ActorEvent::published`), with
+    /// what else was recorded of it - its head among it, which names its thread.
     pub fn as_seen_by(
         &self,
         seq: Position,
@@ -284,25 +257,23 @@ impl Recorded {
         if !self.seen_by(seq, reader, attended) {
             return None;
         }
-        let entry = match reader {
-            Reader::Channel => self.entry.clone(),
-            Reader::Participant { actor, .. } if *actor == self.sender => self.entry.clone(),
+        let event = match reader {
+            Reader::Channel => self.event().clone(),
+            Reader::Participant { actor, .. } if *actor == self.sender => self.event().clone(),
             Reader::Participant { actor: ActorId::User(person), .. }
                 if self.is_invoked_by(ActorId::User(*person)) =>
             {
-                self.entry.published_to_invoker(*person)?
+                self.event().published_to_invoker(*person)?
             }
             Reader::Participant { contexts, .. } if self.of_context_in(contexts) => {
-                self.entry.published_with_reasoning()?
+                self.event().published_with_reasoning()?
             }
-            Reader::Participant { .. } | Reader::Outsider => self.entry.published()?,
+            Reader::Participant { .. } | Reader::Outsider => self.event().clone().published()?,
         };
         Some(Self {
-            entry,
+            envelope: Envelope { event, ..self.envelope.clone() },
             sender: self.sender,
             recipients: self.recipients.clone(),
-            context: self.context.clone(),
-            timestamp: self.timestamp,
         })
     }
 }
@@ -316,7 +287,7 @@ mod tests {
     use crate::channel::ChannelId;
     use crate::context::FrameRef;
     use crate::digest;
-    use crate::history::testing::{items_of, recorded_events};
+    use crate::history::testing::{items_of, recorded_context, recorded_events};
     use crate::history::{History, EVERY_POSITION};
     use crate::message::testing::{id, make_message};
     use crate::message::{Message, MessageRole};
@@ -385,7 +356,7 @@ mod tests {
             "every watcher, whatever its id"
         );
         let recorded = Recorded::new(
-            HistoryEntry::Said { message: make_message(id(1)) },
+            ActorEvent::CompleteMessageGenerated(make_message(id(1))),
             ActorId::System,
             Audience::Everybody,
             &EventContext { thread_id: elsewhere, ..context_in(ChannelId::new()) },
@@ -464,14 +435,14 @@ mod tests {
         }
         .produced_from_context(None, digest::frame(&FrameRef::default()));
         let said = Recorded::new(
-            HistoryEntry::Said { message: answer },
+            ActorEvent::CompleteMessageGenerated(answer),
             agent,
             Audience::Everybody,
             &context,
         );
         let calls = |seen: Option<Recorded>| {
             seen.as_ref()
-                .and_then(|seen| seen.entry.said())
+                .and_then(|seen| seen.event().said())
                 .map(|m| (m.tool_calls.len(), m.content.clone()))
         };
 
@@ -486,7 +457,7 @@ mod tests {
         );
         assert!(
             said.as_seen_by(Position::START, &Reader::participant(agent, Takes::Threads), all)
-                .and_then(|seen| seen.entry.context().map(|_| ()))
+                .and_then(|seen| seen.event().produced_from().map(|_| ()))
                 .is_some(),
             "with what it was produced from"
         );
@@ -502,7 +473,7 @@ mod tests {
                 "{reader:?}: as it was published"
             );
             assert!(
-                seen.and_then(|seen| seen.entry.context().map(|_| ())).is_none(),
+                seen.and_then(|seen| seen.event().produced_from().map(|_| ())).is_none(),
                 "{reader:?}: without what it was produced from"
             );
         }
@@ -518,9 +489,11 @@ mod tests {
         );
 
         let step = Recorded::new(
-            HistoryEntry::Said {
-                message: Message { sender_id: agent, internal: true, ..make_message(id(2)) },
-            },
+            ActorEvent::CompleteMessageGenerated(Message {
+                sender_id: agent,
+                internal: true,
+                ..make_message(id(2))
+            }),
             agent,
             Audience::Everybody,
             &context,
@@ -534,15 +507,14 @@ mod tests {
             "a step of a plan: the users', no other agent's"
         );
         let ended = Recorded::new(
-            HistoryEntry::TurnFinished {
+            ActorEvent::TurnFinished {
                 turn_id: TurnId::new(),
-                actor: agent,
-                at: Utc::now(),
+                messages: Vec::new(),
                 deferred: false,
             },
             agent,
             Audience::Everybody,
-            &context,
+            &EventContext { sender_id: agent, ..context.clone() },
         );
         assert!(
             ended
@@ -555,7 +527,7 @@ mod tests {
         );
 
         let to_one = Recorded::new(
-            HistoryEntry::Said { message: make_message(id(3)) },
+            ActorEvent::CompleteMessageGenerated(make_message(id(3))),
             ActorId::System,
             Audience::Only(vec![user]),
             &context,
@@ -581,7 +553,10 @@ mod tests {
             "nor an outsider: it did not go to everybody"
         );
         let to_nobody = Recorded::new(
-            HistoryEntry::Said { message: Message { sender_id: agent, ..make_message(id(4)) } },
+            ActorEvent::CompleteMessageGenerated(Message {
+                sender_id: agent,
+                ..make_message(id(4))
+            }),
             agent,
             Audience::Only(Vec::new()),
             &context,
@@ -631,20 +606,20 @@ mod tests {
             .produced_from_context(None, digest::frame(&FrameRef::default()))
         };
         let recorded = |content, audience| {
-            let entry = HistoryEntry::Said { message: thinking(content) };
-            Recorded::new(entry, agent, audience, &context)
+            let said = ActorEvent::CompleteMessageGenerated(thinking(content));
+            Recorded::new(said, agent, audience, &context)
         };
         let reader = Reader::Participant {
             actor: user,
             contexts: BTreeSet::from([agent_id]),
             takes: Takes::Channel,
         };
-        let said = |seen: Option<Recorded>| seen.and_then(|seen| seen.entry.said().cloned());
+        let said = |seen: Option<Recorded>| seen.and_then(|seen| seen.event().said().cloned());
         for content in [Some("found it"), None] {
             let item = recorded(content, Audience::Everybody);
             let seen = item.as_seen_by(Position::START, &reader, all);
             assert!(
-                seen.as_ref().is_some_and(|seen| seen.entry.context().is_none()),
+                seen.as_ref().is_some_and(|seen| seen.event().produced_from().is_none()),
                 "without what it was produced from"
             );
             let given = said(seen).expect("given to the reader of its context");
@@ -742,7 +717,7 @@ mod tests {
             let envelope = Envelope::new(context, event);
             let recorded = Recorded::of(&envelope, ActorId::System, Audience::Everybody)
                 .unwrap_or_else(|| panic!("{kind} is recorded"));
-            let again = recorded.envelope(Position::new(7));
+            let again = recorded.delivered_at(Position::new(7));
             assert_eq!(
                 serde_json::to_value(&again.event).unwrap(),
                 serde_json::to_value(&envelope.event).unwrap(),
@@ -769,8 +744,8 @@ mod tests {
                 deferred: false,
             },
         );
-        let again =
-            Recorded::of(&ended, agent, Audience::Everybody).map(|r| r.envelope(Position::START));
+        let again = Recorded::of(&ended, agent, Audience::Everybody)
+            .map(|r| r.delivered_at(Position::START));
         assert!(
             matches!(
                 again.map(|e| e.event),
@@ -790,13 +765,8 @@ mod tests {
         let turn = TurnId::new();
         let mut history = History::default();
         history.record(
-            &context,
-            HistoryEntry::TurnGivenUp {
-                turn_id: turn,
-                actor: agent,
-                reason: GivenUpReason::Left,
-                at: Utc::now(),
-            },
+            &EventContext { sender_id: agent, ..context.clone() },
+            ActorEvent::TurnGivenUp { turn_id: turn, reason: GivenUpReason::Left },
         );
         let delivered_alone: Vec<(ActorId, ActorEvent)> = recorded_events(agent, user)
             .into_iter()
@@ -833,49 +803,37 @@ mod tests {
         );
     }
 
-    /// Issue 650: what the history answers of an entry the event it records answers alike, for
-    /// every event the history records - whether it is an item, of a thread, of the conversation,
-    /// the message it says or changes and how it folds into one, whose call it carries, what it
-    /// was produced from, and what everybody, whoever may read its sender's context and the person
-    /// whose call it carries see of it -, until the history records the event itself.
+    /// What a history keeps of a message said: what it was produced from, and in which turn, for
+    /// one its sender produced alone - also as it is stored and loaded again.
     #[test]
-    fn an_entry_is_judged_as_the_event_it_records() {
-        let (agent, user) = (ActorId::Agent(AgentId::new()), ActorId::User(UserId::new()));
-        let ActorId::User(person) = user else { unreachable!() };
-        let json = |event: Option<ActorEvent>| serde_json::to_value(event).unwrap();
-        for (sender, event) in recorded_events(agent, user) {
-            let kind = event.kind();
-            let context = EventContext { sender_id: sender, ..EventContext::default() };
-            let entry = Envelope::new(context, event.clone()).entry().expect("recorded");
-            assert_eq!(entry.is_item(), event.is_item(), "{kind}: an item");
-            assert_eq!(entry.is_of_thread(), event.is_of_thread(), "{kind}: of a thread");
-            assert_eq!(entry.is_conversation(), event.is_conversation(), "{kind}: conversation");
-            assert_eq!(entry.said().map(|m| m.id), event.said().map(|m| m.id), "{kind}: said");
-            assert_eq!(entry.changed(), event.changed(), "{kind}: what it changes");
-            assert_eq!(entry.invoked_by(), event.invoked_by(), "{kind}: whose call");
-            assert_eq!(entry.context(), event.produced_from(), "{kind}: produced from");
-            let mut by_entry = make_message(id(1));
-            let mut by_event = by_entry.clone();
-            assert_eq!(
-                (entry.fold_into(&mut by_entry), json(Some(ActorEvent::MessageModified(by_entry)))),
-                (event.fold_into(&mut by_event), json(Some(ActorEvent::MessageModified(by_event)))),
-                "{kind}: folded into a message"
-            );
-            assert_eq!(
-                json(entry.published().map(|entry| entry.event())),
-                json(event.clone().published()),
-                "{kind}: published"
-            );
-            assert_eq!(
-                json(entry.published_with_reasoning().map(|entry| entry.event())),
-                json(event.published_with_reasoning()),
-                "{kind}: with its reasoning"
-            );
-            assert_eq!(
-                json(entry.published_to_invoker(person).map(|entry| entry.event())),
-                json(event.published_to_invoker(person)),
-                "{kind}: to whom invoked it"
-            );
-        }
+    fn a_history_keeps_what_its_messages_were_produced_from() {
+        let context = context_in(ChannelId::new());
+        let transcript = Some(digest::message_chain(None, &make_message(id(9))));
+        let frame = digest::frame(&FrameRef::default());
+        let turn = TurnId::new();
+        let mut history = History::default();
+        history.extend(&context, vec![make_message(id(1))]);
+        history.push(
+            &context,
+            Message { turn_id: Some(turn), ..make_message(id(2)) }
+                .produced_from_context(transcript, frame),
+        );
+
+        let loaded: History =
+            serde_json::from_value(serde_json::to_value(&history).unwrap()).unwrap();
+        let entries: Vec<_> = loaded.entries().collect();
+        assert_eq!(entries[0].entry.event().produced_from(), None, "said by someone else");
+        assert_eq!(
+            entries[1].entry.event().produced_from(),
+            Some((transcript, frame, turn)),
+            "with the turn it was produced in"
+        );
+        assert_eq!(
+            recorded_context(&loaded, id(2)),
+            Some((transcript, frame, turn)),
+            "found by its message"
+        );
+        assert_eq!(recorded_context(&loaded, id(1)), None);
+        assert_eq!(loaded.digest(), history.digest());
     }
 }

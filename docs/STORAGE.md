@@ -619,20 +619,21 @@ dropped, and a journal that survived its snapshot replays onto it without effect
 
 ### Histories
 
-A channel's history (`History`, a chain of `HistoryEntry`) grows with the channel, without a bound,
+A channel's history (`History`, a chain of `Recorded`) grows with the channel, without a bound,
 and is read almost only in pages. It is the one record of what happened in the channel, for every
 participant (issue 417), and is kept apart from the channel state's document (issue 379):
 
 *   **The chain is the truth.** It is only appended to, and a change of a message is an entry after
     it. A store keeps the chain whole, under the channel's id, written by the put of the channel's
-    state: first the entries added since it was last stored, then the document. Every entry is
-    recorded with the actor whose envelope it was and whom it went to, resolved as it is recorded
-    into what a store filters by (`Recorded { entry, sender, recipients }`, issue 417): every
+    state: first the entries added since it was last stored, then the document. Every entry is the
+    envelope it came in (issue 650) - its event as the history records it
+    (`ActorEvent::as_recorded`), and its head, its context and when it was sent (issue 223): what
+    it is delivered again as (`Recorded::delivered_at`) to an actor whose inbox fell behind -,
+    recorded with the actor whose word it is and whom it went to, resolved as it is recorded into
+    what a store filters by (`Recorded { envelope, sender, recipients }`, issue 417): every
     participant at the time that takes in the channel as it names - its watchers, its hearers -,
     the channel's approvers, and some by name (`Recipients`), by the rule every channel delivers
-    by. It is recorded with the head
-    of the envelope it came in too - its context and when it was sent (issue 223) -: what it is
-    delivered again from (`Recorded::envelope`) to an actor whose inbox fell behind. Its digest
+    by. Its digest
     covers what happened, in one scheme for every entry (`digest::history_chain`, issue 650): the
     event without the times in it, who sent it, their name and who caused it, whose word it is,
     whom it went to and in which thread - not when, nor in which chain of events. What an actor
@@ -641,7 +642,7 @@ participant (issue 417), and is kept apart from the channel state's document (is
     neither items nor changes, in the chain alone, never in a page.
 *   **The items are folded as the chain is written.** Beside the chain the store keeps the items
     as they stand - every message with every change since folded into it by the one rule of folding
-    (`HistoryEntry::fold_into`), the marks of turns, steps, commands, activities, compactions and
+    (`ActorEvent::fold_into`), the marks of turns, steps, commands, activities, compactions and
     of who joined or left -
     each at the position of the entry that added it (`StandingItems`). So is who took part
     when and where (`Attendance`): each participant's ranges of positions, from the `from` of the

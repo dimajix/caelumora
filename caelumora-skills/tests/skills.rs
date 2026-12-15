@@ -20,7 +20,7 @@ use caelumora_api::reader::ViewError;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
 use caelumora_compaction::KnowledgeRestorer;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::channel::{ChannelId, ChannelState};
@@ -30,7 +30,6 @@ use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::event::EntityChange;
 use caelumora_domain::group::GroupId;
 use caelumora_domain::history::testing::{items_of, messages_of};
-use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{CallMeasures, Message, MessageId, MessageRole};
@@ -890,7 +889,7 @@ async fn an_agent_loads_a_skill_for_its_owner_whoever_asked() {
     assert!(
         items_of(stored.history()).iter().any(|item| matches!(
             item,
-            HistoryEntry::Said { message } if message.tool_calls.iter().any(|call| {
+            ActorEvent::CompleteMessageGenerated(message) if message.tool_calls.iter().any(|call| {
                 call.function_name == LOAD_SKILL_TOOL_NAME
                     && call.invoker == Invoker::Person(world.bob)
             })

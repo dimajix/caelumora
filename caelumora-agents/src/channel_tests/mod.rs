@@ -32,7 +32,6 @@ use caelumora_domain::channel::{Channel, Participant};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
-use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::operation::{
     Access, Accesses, CallVisibility, Invokers, OperationDescription, Parameter, Parameters,

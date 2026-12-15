@@ -55,12 +55,12 @@ pub enum HistoryField {
     /// Where it lies in the chain (issue 451).
     Position,
     /// Whether anything of it is for others than its sender
-    /// (`HistoryEntry::is_published`).
+    /// (`ActorEvent::is_published`).
     Published,
     /// Whether anything of it is for whoever may read its sender's context
-    /// (`HistoryEntry::is_published_with_reasoning`, issue 630).
+    /// (`ActorEvent::is_published_with_reasoning`, issue 630).
     PublishedWithReasoning,
-    /// The person whose call it carries (`HistoryEntry::invoked_by`, issue 645).
+    /// The person whose call it carries (`ActorEvent::invoked_by`, issue 645).
     InvokedBy,
     /// The thread it happened in (`Recorded::thread`, issue 557); absent for what happened in the
     /// whole channel.
@@ -70,18 +70,28 @@ pub enum HistoryField {
 impl Field for HistoryField {
     fn path(self) -> &'static [&'static str] {
         match self {
-            HistoryField::Message => &["entry", "said", "message"],
-            HistoryField::Sender => &["entry", "said", "message", "sender_id"],
-            HistoryField::Role => &["entry", "said", "message", "role"],
-            HistoryField::Internal => &["entry", "said", "message", "internal"],
-            HistoryField::Content => &["entry", "said", "message", "content"],
-            HistoryField::Attachments => &["entry", "said", "message", "attachments"],
-            HistoryField::ToolCalls => &["entry", "said", "message", "tool_calls"],
+            HistoryField::Message => &["envelope", "event", "CompleteMessageGenerated"],
+            HistoryField::Sender => &["envelope", "event", "CompleteMessageGenerated", "sender_id"],
+            HistoryField::Role => &["envelope", "event", "CompleteMessageGenerated", "role"],
+            HistoryField::Internal => {
+                &["envelope", "event", "CompleteMessageGenerated", "internal"]
+            }
+            HistoryField::Content => &["envelope", "event", "CompleteMessageGenerated", "content"],
+            HistoryField::Attachments => {
+                &["envelope", "event", "CompleteMessageGenerated", "attachments"]
+            }
+            HistoryField::ToolCalls => {
+                &["envelope", "event", "CompleteMessageGenerated", "tool_calls"]
+            }
             HistoryField::CallDescription => &["description"],
-            HistoryField::Addressees => &["entry", "said", "message", "addressees"],
-            HistoryField::Level => &["entry", "said", "message", "classification", "level"],
+            HistoryField::Addressees => {
+                &["envelope", "event", "CompleteMessageGenerated", "addressees"]
+            }
+            HistoryField::Level => {
+                &["envelope", "event", "CompleteMessageGenerated", "classification", "level"]
+            }
             HistoryField::Compartments => {
-                &["entry", "said", "message", "classification", "compartments"]
+                &["envelope", "event", "CompleteMessageGenerated", "classification", "compartments"]
             }
             HistoryField::Element => &[],
             HistoryField::Origin => &["sender"],
@@ -324,9 +334,9 @@ impl KeptItem {
     pub fn of(seq: Position, item: Recorded) -> Self {
         Self {
             seq,
-            published: item.entry.is_published(),
-            published_with_reasoning: item.entry.is_published_with_reasoning(),
-            invoked_by: item.entry.invoked_by(),
+            published: item.event().is_published(),
+            published_with_reasoning: item.event().is_published_with_reasoning(),
+            invoked_by: item.event().invoked_by(),
             thread: item.thread(),
             item,
         }

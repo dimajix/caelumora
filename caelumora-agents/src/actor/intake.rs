@@ -436,9 +436,7 @@ impl Intake {
             }
             // Who joined or left (issue 408): noted on the agent's branch, asking nothing of it.
             ActorEvent::ParticipantJoined { .. } | ActorEvent::ParticipantLeft { .. } => {
-                if let Some(entry) = event.entry() {
-                    state.note_announced(thread, entry);
-                }
+                state.note_announced(&event);
                 if let Some(left @ OwnChange::Left(_)) = own_change {
                     self.threads.follow(state, left);
                 }

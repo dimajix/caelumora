@@ -92,8 +92,8 @@ async fn a_persons_call_is_carried_out_in_a_turn_of_its_own_and_recorded_as_a_ca
     );
     let recorded = channel.history_entries().await.into_iter().any(|item| {
         matches!(
-            item,
-            HistoryEntry::Said { ref message }
+            item.event,
+            ActorEvent::CompleteMessageGenerated(ref message)
                 if message.tool_calls.iter().any(|c| c.invoker == Invoker::Person(alice))
         )
     });
@@ -194,8 +194,9 @@ async fn a_command_the_door_no_longer_lets_its_issuer_invoke_is_rejected_there()
     let state = channel.stored_agent_channel_state(agent).await.unwrap();
     assert!(state.turns().next().is_none(), "nothing reached the agent");
     let recorded = channel.history_entries().await.split_off(before);
+    let recorded: Vec<_> = recorded.into_iter().map(|entry| entry.event).collect();
     assert!(
-        matches!(recorded.as_slice(), [HistoryEntry::EventRejected { .. }]),
+        matches!(recorded.as_slice(), [ActorEvent::EventRejected { .. }]),
         "in the channel's history only that it was not let in, to her (issue 417): {recorded:?}"
     );
     running.abort();

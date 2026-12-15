@@ -21,7 +21,7 @@ use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ModelProfile;
 use caelumora_domain::course::{ToolStep, MAX_MODEL_CALLS};
-use caelumora_domain::history::{HistoryEntry, Reader, Takes, EVERY_POSITION};
+use caelumora_domain::history::{Reader, Takes, EVERY_POSITION};
 use caelumora_domain::inquiry::InquiryId;
 use caelumora_domain::inquiry::{Asked, Inquiry, InquiryReply};
 use caelumora_domain::message::testing::make_message;
@@ -795,8 +795,8 @@ impl InASession {
     async fn given_up(&self) -> Option<GivenUpReason> {
         let history = self.kernel.history_store();
         let entries = history.entries(self.channel.id(), &Reader::Channel, EVERY_POSITION).await;
-        entries.unwrap().into_iter().find_map(|node| match node.entry.entry {
-            HistoryEntry::TurnGivenUp { reason, .. }
+        entries.unwrap().into_iter().find_map(|node| match node.entry.envelope.event {
+            ActorEvent::TurnGivenUp { reason, .. }
                 if node.entry.sender == ActorId::Agent(self.agent) =>
             {
                 Some(reason)
@@ -1040,7 +1040,7 @@ async fn an_agent_taken_in_again_while_waiting_for_approval_withdraws_the_reques
             let entries = entries.unwrap();
             if entries
                 .iter()
-                .any(|node| matches!(node.entry.entry, HistoryEntry::InquiryWithdrawn { .. }))
+                .any(|node| matches!(node.entry.event(), ActorEvent::InquiryWithdrawn { .. }))
             {
                 break;
             }
@@ -1647,8 +1647,8 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
     let recorded = channel.history_entries().await;
     assert!(
         recorded.iter().any(|entry| matches!(
-            entry,
-            HistoryEntry::Given { message } if message.id == brief.id
+            &entry.event,
+            ActorEvent::MessageGiven { message } if message.id == brief.id
         )),
         "its record of what it was given: {recorded:?}"
     );
@@ -2291,26 +2291,26 @@ async fn a_plan_runs_its_steps_as_internal_messages_and_ends_with_the_final_answ
         .history_entries()
         .await
         .into_iter()
-        .filter_map(|item| match item {
-            HistoryEntry::Said { message, .. }
+        .filter_map(|item| match item.event {
+            ActorEvent::CompleteMessageGenerated(message)
                 if message.sender_id == ActorId::Agent(agent) && message.internal =>
             {
                 message.content
             }
-            HistoryEntry::PlanStepStarted {
-                actor, step_index, total_steps, description, ..
-            } if actor == ActorId::Agent(agent) => {
+            ActorEvent::PlanStepStarted { step_index, total_steps, description, .. }
+                if item.context.sender_id == ActorId::Agent(agent) =>
+            {
                 Some(format!("step {}/{total_steps}: {description}", step_index + 1))
             }
             _ => None,
         })
         .collect();
     assert_eq!(items, ["step 1/2: first", "first done", "step 2/2: second", "second done"]);
-    let ended = channel.last_history_entry().await;
+    let ended = channel.last_history_entry().await.map(|entry| entry.event);
     assert!(
         matches!(
             ended,
-            Some(HistoryEntry::TurnFinished { turn_id, .. })
+            Some(ActorEvent::TurnFinished { turn_id, .. })
                 if Some(turn_id) == history.last().and_then(|m| m.turn_id)
         ),
         "{ended:?}"
@@ -2547,8 +2547,8 @@ async fn a_turn_that_failed_is_answered_anew_on_request_and_stays() {
         .history_entries()
         .await
         .into_iter()
-        .filter_map(|item| match item {
-            HistoryEntry::TurnGivenUp { turn_id, .. } => Some(turn_id),
+        .filter_map(|item| match item.event {
+            ActorEvent::TurnGivenUp { turn_id, .. } => Some(turn_id),
             _ => None,
         })
         .collect();
@@ -3794,7 +3794,8 @@ async fn an_agent_removed_while_a_tool_runs_gives_up_its_turn_and_keeps_the_call
     let entries = time::timeout(Duration::from_secs(5), async {
         loop {
             let entries = channel.history_entries().await;
-            if matches!(entries.last(), Some(HistoryEntry::ParticipantLeft { .. })) {
+            if entries.last().is_some_and(|e| matches!(e.event, ActorEvent::ParticipantLeft { .. }))
+            {
                 break entries;
             }
             time::sleep(Duration::from_millis(10)).await;
@@ -3802,8 +3803,9 @@ async fn an_agent_removed_while_a_tool_runs_gives_up_its_turn_and_keeps_the_call
     })
     .await
     .expect("the channel records that it left");
-    let ended = match &entries[entries.len() - 2] {
-        HistoryEntry::TurnGivenUp { actor, reason, .. } => Some((*actor, reason.clone())),
+    let before = &entries[entries.len() - 2];
+    let ended = match &before.event {
+        ActorEvent::TurnGivenUp { reason, .. } => Some((before.context.sender_id, reason.clone())),
         _ => None,
     };
     assert_eq!(
@@ -3812,11 +3814,12 @@ async fn an_agent_removed_while_a_tool_runs_gives_up_its_turn_and_keeps_the_call
         "the turn's end comes before: {entries:?}"
     );
     assert!(
-        matches!(
-            entries.last(),
-            Some(HistoryEntry::ParticipantLeft { participant, by, .. })
-                if *participant == ActorId::Agent(agent) && *by == context.caller_id
-        ),
+        entries.last().is_some_and(|left| matches!(
+            &left.event,
+            ActorEvent::ParticipantLeft { participant, .. }
+                if *participant == ActorId::Agent(agent)
+                    && left.context.sender_id == context.caller_id
+        )),
         "in the name of who removed it"
     );
     assert!(
@@ -4576,8 +4579,8 @@ async fn a_part_given_into_the_transcript_is_recorded_as_given_and_as_withdrawn(
     let entries = channel.history_entries().await;
     let given = entries
         .iter()
-        .find_map(|entry| match entry {
-            HistoryEntry::Given { message } if message.content.as_deref() == Some(rules) => {
+        .find_map(|entry| match &entry.event {
+            ActorEvent::MessageGiven { message } if message.content.as_deref() == Some(rules) => {
                 Some(message.id)
             }
             _ => None,
@@ -4585,8 +4588,8 @@ async fn a_part_given_into_the_transcript_is_recorded_as_given_and_as_withdrawn(
         .expect("the history records the part as given");
     assert!(
         entries.iter().any(|entry| matches!(
-            entry,
-            HistoryEntry::Withdrawn { message, .. } if *message == given
+            &entry.event,
+            ActorEvent::MessageWithdrawn { message, .. } if *message == given
         )),
         "and where the agent stopped reading it: {entries:?}"
     );

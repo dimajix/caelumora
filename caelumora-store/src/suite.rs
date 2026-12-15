@@ -39,8 +39,7 @@ use caelumora_domain::external_agent::ConversationId;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::history::testing::items_of;
 use caelumora_domain::history::{
-    Attended, Audience, History, HistoryEntry, HistoryFold, HistoryPage, Reader, Recorded, Takes,
-    EVERY_POSITION,
+    Attended, Audience, History, HistoryFold, HistoryPage, Reader, Recorded, Takes, EVERY_POSITION,
 };
 use caelumora_domain::kept::{Kept, KeptKind};
 use caelumora_domain::message::testing::make_message;
@@ -1576,7 +1575,7 @@ async fn a_put_sent_again_changes_nothing(
     let entries = histories.entries(channel, &Reader::Channel, Position::START..Position::MAX);
     assert_eq!(entries.await.unwrap().len(), 4, "every node once");
     let said = histories.said(channel, &Reader::Channel, id(1)).await.unwrap();
-    let content = said.and_then(|(_, item)| item.entry.said().and_then(|m| m.content.clone()));
+    let content = said.and_then(|(_, item)| item.event().said().and_then(|m| m.content.clone()));
     assert_eq!(content.as_deref(), Some("corrected"), "the change folded in");
     let attended = histories.attendance(channel, alice).await.unwrap();
     assert_eq!(attended.len(), 1, "the join taken in once: {attended:?}");
@@ -1639,8 +1638,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     state.with_history(|history| history.fit_into(&context, &public));
     assert!(state.with_history(|history| history.reclassify(&context, id(599), public)));
     states.put(channel, &mut state).await.expect("put what changed");
-    let expected: Vec<String> =
-        items_of(state.history()).iter().map(|item| standing(&item.event())).collect();
+    let expected: Vec<String> = items_of(state.history()).iter().map(standing).collect();
 
     assert_eq!(
         all_pages(histories, key, Position::START, 70).await,
@@ -1656,7 +1654,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     assert_eq!(from_middle, expected[250..].to_vec(), "none before where a view begins");
     let (at, first) = histories.said(key, &Reader::Channel, id(1)).await.unwrap().expect("said");
     assert_eq!(
-        (at, first.entry.said().and_then(|m| m.content.as_deref())),
+        (at, first.event().said().and_then(|m| m.content.as_deref())),
         (Position::START, Some("changed")),
         "as it stands, where it was said"
     );
@@ -1665,7 +1663,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         .said(key, &Reader::Channel, id(300))
         .await
         .unwrap()
-        .is_some_and(|(_, item)| item.entry.said().is_some_and(|m| m.revoked.is_some())));
+        .is_some_and(|(_, item)| item.event().said().is_some_and(|m| m.revoked.is_some())));
     assert_eq!(
         histories.page(key, &Reader::Channel, Position::START, None, 1, None).await.unwrap().digest,
         state.history().digest(),
@@ -1769,48 +1767,41 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     let mut more = states.get::<ChannelState>(channel).await.expect("get").expect("stored");
     for participant in [user, other] {
         more.enter(Recorded::new(
-            HistoryEntry::HistoryShared {
+            ActorEvent::HistoryShared {
                 participant,
                 from: Position::new(0),
                 by: speaker,
                 by_name: String::new(),
-                at: Utc::now(),
             },
             ActorId::System,
             Audience::Everybody,
             &context,
         ));
         more.enter(Recorded::new(
-            HistoryEntry::ParticipantJoined {
-                participant,
-                name: String::new(),
-                by: speaker,
-                by_name: String::new(),
-                at: Utc::now(),
-                into_channel: false,
-            },
+            ActorEvent::ParticipantJoined { participant, name: String::new(), into_channel: false },
             speaker,
             Audience::Everybody,
             &context,
         ));
     }
     more.enter(Recorded::new(
-        HistoryEntry::Said { message: answer },
+        ActorEvent::CompleteMessageGenerated(answer),
         speaker,
         Audience::Everybody,
         &context,
     ));
     more.enter(Recorded::new(
-        HistoryEntry::Said {
-            message: Message { sender_id: ActorId::System, ..make_message(id(603)) },
-        },
+        ActorEvent::CompleteMessageGenerated(Message {
+            sender_id: ActorId::System,
+            ..make_message(id(603))
+        }),
         ActorId::System,
         Audience::Only(vec![user]),
         &context,
     ));
     states.put(channel, &mut more).await.expect("put");
     let calls = |said: Option<(Position, Recorded)>| {
-        said.and_then(|(_, item)| item.entry.said().map(|m| m.tool_calls.len()))
+        said.and_then(|(_, item)| item.event().said().map(|m| m.tool_calls.len()))
     };
     assert_eq!(
         calls(
@@ -1917,7 +1908,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         .await
         .unwrap();
     assert_eq!(
-        seen.iter().filter_map(|node| node.entry.entry.said()).map(|m| m.id).collect::<Vec<_>>(),
+        seen.iter().filter_map(|node| node.entry.event().said()).map(|m| m.id).collect::<Vec<_>>(),
         [id(601), id(602)],
         "and so is the chain"
     );
@@ -1990,7 +1981,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
         .unwrap();
     assert_eq!(
         head.first().map(|node| {
-            let context = &node.entry.context;
+            let context = &node.entry.envelope.context;
             (context.thread_id, context.initiator_id, context.agent_hops)
         }),
         Some((thread, user, 2)),
@@ -2072,7 +2063,7 @@ async fn history_store_behaves(states: &dyn StateStore, histories: &dyn HistoryS
     let caught_up: Vec<_> = caught_up
         .unwrap()
         .iter()
-        .filter_map(|node| node.entry.entry.said().map(|m| m.id))
+        .filter_map(|node| node.entry.event().said().map(|m| m.id))
         .collect();
     assert_eq!(caught_up, [id(900)], "the chain: what happened in its thread, nothing of another");
     // Issue 595: an item of a page says the thread it happened in, none of the whole channel.

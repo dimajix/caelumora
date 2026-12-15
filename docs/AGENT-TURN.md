@@ -650,7 +650,7 @@ stands. In the history, a change applies to the message said before it, as a cha
 channel does. Either way a change comes after what it changes, so the messages of a range of the
 chain that runs to its end are read as they stand from that range alone: what asks for one message,
 or for what a turn said, reads from where the message was said or the turn began, not from the start
-(`HistoryEntry::fold_into` is the history's rule, `history::fold` reads a range by it).
+(`ActorEvent::fold_into` is the history's rule).
 
 An external agent's remote agent was given the message on a branch where the change is not recorded,
 so the external agent tells it instead - the message as it was given read from the store, since that
@@ -916,7 +916,7 @@ produces a new context that came from the old one but does not continue it:
     compaction's end is not copied, and an answer followed by one is not answered again: it may be
     in a summary already.
 *   **Where it came from** - the old branch, the turn - is recorded in the history
-    (`HistoryEntry::Compacted`).
+    (`ActorEvent::ContextCompacted`).
 *   **Counted once.** The tokens used count a message kept where it was first recorded.
 
 The mechanism takes the replacement and the first entry kept, and whose the replacement is
@@ -1053,7 +1053,7 @@ A `PromptProvider` contributes a part at a `PromptPosition`:
     (issue 537): given where its text changed, and taken back where it stood once it changed or
     holds nothing, its component failed open, or the personality no longer has its component
     (`AgentChannelState::give_parts`, `TranscriptEntry::Given` of a `GivenSource::Part`). The
-    channel's history records both, the one taken back as withdrawn (`HistoryEntry::Withdrawn`):
+    channel's history records both, the one taken back as withdrawn (`MessageWithdrawn`):
     where the agent stopped reading it.
 *   **`End`** - transiently after everything each call of the model is given, after the parts
     placed after the last entry too, as a user message (`PromptAt::End`, issue 537): it moves on

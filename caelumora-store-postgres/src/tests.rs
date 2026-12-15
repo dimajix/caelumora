@@ -21,7 +21,8 @@ use caelumora_domain::context::PromptAt;
 use caelumora_domain::course::testing::in_tools;
 use caelumora_domain::digest;
 use caelumora_domain::group::Group;
-use caelumora_domain::history::{Attendance, Audience, HistoryEntry, Reader, Recorded, Takes};
+use caelumora_domain::history::testing::joined;
+use caelumora_domain::history::{Attendance, Audience, Reader, Recorded, Takes};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::query::{FieldPath, FieldValue, Filter};
@@ -45,7 +46,6 @@ use caelumora_security::{Admission, AllowAllPolicy, OwnershipPolicy, Policies, S
 use caelumora_store::documents::Document;
 use caelumora_store::memory::MemoryStore;
 use caelumora_store::{suite, EntityStores, Persistence, Presence, StateStore};
-use chrono::Utc;
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::env;
@@ -387,30 +387,16 @@ async fn what_an_agent_waiting_for_an_approval_stored_survives_a_restart() {
     database.drop().await;
 }
 
-/// That `participant` joined, by themselves, for a history a test fills by hand.
-fn joined(participant: ActorId) -> HistoryEntry {
-    HistoryEntry::ParticipantJoined {
-        participant,
-        name: String::new(),
-        by: participant,
-        by_name: String::new(),
-        at: Utc::now(),
-        into_channel: false,
-    }
-}
-
 /// A message said by `by`, saying `content` - as an agent's answer if `by` is an agent -, for a
 /// history a test fills by hand.
-fn said(by: ActorId, content: Option<&str>) -> HistoryEntry {
+fn said(by: ActorId, content: Option<&str>) -> ActorEvent {
     let role = if by.as_agent_id().is_some() { MessageRole::Assistant } else { MessageRole::User };
-    HistoryEntry::Said {
-        message: Message {
-            sender_id: by,
-            role,
-            content: content.map(str::to_string),
-            ..make_message(MessageId::new())
-        },
-    }
+    ActorEvent::CompleteMessageGenerated(Message {
+        sender_id: by,
+        role,
+        content: content.map(str::to_string),
+        ..make_message(MessageId::new())
+    })
 }
 
 /// The history of `channel` as `alice`, `bob`, `agent` and `approver` lived it: her join and her
@@ -423,26 +409,23 @@ fn lived_by(
     agent: ActorId,
     approver: ActorId,
 ) -> ChannelState {
-    let thought = HistoryEntry::Said {
-        message: Message {
-            content: None,
-            reasoning: Some("weighing".to_string()),
-            reasoning_visibility: Visibility::Owner,
-            ..make_message(MessageId::new())
-        },
-    };
+    let thought = ActorEvent::CompleteMessageGenerated(Message {
+        content: None,
+        reasoning: Some("weighing".to_string()),
+        reasoning_visibility: Visibility::Owner,
+        ..make_message(MessageId::new())
+    });
     let mut state = ChannelState::new(channel);
     let context = context_in(channel);
-    for (entry, sender, audience) in [
+    for (event, sender, audience) in [
         (joined(alice), alice, Audience::Everybody),
         (said(alice, Some("hello")), alice, Audience::Everybody),
         (
-            HistoryEntry::HistoryShared {
+            ActorEvent::HistoryShared {
                 participant: bob,
                 from: Position::new(1),
                 by: alice,
                 by_name: String::new(),
-                at: Utc::now(),
             },
             ActorId::System,
             Audience::Everybody,
@@ -452,13 +435,10 @@ fn lived_by(
         (said(bob, None), bob, Audience::Everybody),
         (said(agent, Some("to the approvers")), agent, Audience::Only(vec![approver])),
         (
-            HistoryEntry::ParticipantLeft {
+            ActorEvent::ParticipantLeft {
                 participant: alice,
                 name: String::new(),
-                by: alice,
-                by_name: String::new(),
                 until: Position::new(6),
-                at: Utc::now(),
                 out_of_channel: false,
             },
             alice,
@@ -467,7 +447,7 @@ fn lived_by(
         (said(bob, Some("after her")), bob, Audience::Everybody),
         (thought, agent, Audience::Everybody),
     ] {
-        state.enter(Recorded::new(entry, sender, audience, &context));
+        state.enter(Recorded::new(event, sender, audience, &context));
     }
     state
 }
@@ -489,7 +469,7 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
     let mut state = lived_by(channel, alice, bob, agent, approver);
     store.put(channel, &mut state).await.unwrap();
     let asked_of_all = |state: &ChannelState| {
-        state.history().entries().filter(|node| node.entry.entry.is_item()).count()
+        state.history().entries().filter(|node| node.entry.event().is_item()).count()
     };
     let pool = database.connection.pool().await.unwrap();
     let attendance = Attendance::of(state.history().entries());
@@ -513,7 +493,7 @@ async fn the_database_gives_a_reader_what_the_model_gives_them() {
             .history()
             .entries()
             .filter(|node| {
-                node.entry.entry.is_item() && node.entry.seen_by(node.seq, &reader, &ranges)
+                node.entry.event().is_item() && node.entry.seen_by(node.seq, &reader, &ranges)
             })
             .map(|node| i64::try_from(node.seq.get()).unwrap())
             .collect();

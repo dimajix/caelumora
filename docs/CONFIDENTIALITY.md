@@ -454,7 +454,7 @@ result - though its visibility withholds it from everybody else (`Message::publi
 who asked for an operation sees what it did, as the agent's model does; what its tool read is
 dropped for them too. The channel gives it them in place of the message as published
 (`Envelope::apart`), and every read of the history gives them the same, by the person the store
-keeps with the entry (`HistoryEntry::invoked_by`).
+keeps with the entry (`ActorEvent::invoked_by`).
 
 The channel applies it as the event enters: the moderator decides on the published form, and that
 is what is delivered and announced. Every read of the history applies it too, for a reader who is

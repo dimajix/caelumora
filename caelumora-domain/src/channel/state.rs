@@ -3,9 +3,9 @@
 //! (`ChannelStateChange`, issue 193).
 
 use super::{Channel, ChannelId, Circle, Delegation, Opening, ThreadId, ThreadState};
-use crate::actor::ActorId;
+use crate::actor::{ActorEvent, ActorId, Envelope};
 use crate::chain::{HeldFrom, Position};
-use crate::history::{Attendance, History, HistoryEntry, HistoryFold, Recorded, WINDOW};
+use crate::history::{Attendance, History, HistoryFold, Recorded, WINDOW};
 use crate::store::state::{AddedNodes, ChainPart, ChainReader, Fold, Part, State, StateKind};
 use crate::store::{Journaled, StoreResult};
 use async_trait::async_trait;
@@ -113,58 +113,60 @@ impl ChannelState {
         self.held(thread)?.opening.as_ref()
     }
 
-    /// Follows what a thread's delegate gave, as `entry` records it at `at` (issue 557,
+    /// Follows what a thread's delegate gave, as `given` records it at `at` (issue 557,
     /// `Delegation::follow`); the thread whose delegation it moved on, if it moved one on.
-    pub fn follow_given(&mut self, entry: &HistoryEntry, at: Position) -> Option<ThreadId> {
-        let HistoryEntry::GivenToRead { recipient, message, by: ActorId::Delegate(thread), .. } =
-            entry
+    pub fn follow_given(&mut self, given: &Envelope, at: Position) -> Option<ThreadId> {
+        let (ActorEvent::GivenToRead { recipient, message }, ActorId::Delegate(thread)) =
+            (&given.event, given.context.sender_id)
         else {
             return None;
         };
-        self.delegation(*thread)?.follow(*recipient, message, at).then_some(*thread)
+        self.delegation(thread)?.follow(*recipient, message, at).then_some(thread)
     }
 
-    /// Follows a turn ending in `thread` with its answer deferred, as `entry` records it (issue
+    /// Follows a turn ending with its answer deferred, as `ended` records it in its thread (issue
     /// 591, `Delegation::follow_deferred`): the open brief of that thread's delegation deferred, if
     /// the turn was its recipient's; the thread, if it moved its delegation on.
-    pub fn follow_deferred(&mut self, entry: &HistoryEntry, thread: ThreadId) -> Option<ThreadId> {
-        let HistoryEntry::TurnFinished { actor, deferred: true, .. } = entry else {
+    pub fn follow_deferred(&mut self, ended: &Envelope) -> Option<ThreadId> {
+        let ActorEvent::TurnFinished { deferred: true, .. } = ended.event else {
             return None;
         };
-        self.delegation(thread)?.follow_deferred(*actor).then_some(thread)
+        let thread = ended.context.thread_id;
+        self.delegation(thread)?.follow_deferred(ended.context.sender_id).then_some(thread)
     }
 
-    /// Follows the channel refusing what a thread's delegate gave, as `entry` would have recorded
-    /// it (issue 557, `Delegation::refused`); the thread whose delegation it moved on, if it moved
-    /// one on.
-    pub fn follow_refused(&mut self, entry: &HistoryEntry) -> Option<ThreadId> {
-        let HistoryEntry::GivenToRead { recipient, message, by: ActorId::Delegate(thread), .. } =
-            entry
+    /// Follows the channel refusing what a thread's delegate gave in `given` (issue 557,
+    /// `Delegation::refused`); the thread whose delegation it moved on, if it moved one on.
+    pub fn follow_refused(&mut self, given: &Envelope) -> Option<ThreadId> {
+        let (ActorEvent::GivenToRead { recipient, message }, ActorId::Delegate(thread)) =
+            (&given.event, given.context.sender_id)
         else {
             return None;
         };
-        self.delegation(*thread)?.refused(*recipient, message).then_some(*thread)
+        self.delegation(thread)?.refused(*recipient, message).then_some(thread)
     }
 
-    /// Follows `reader` reading what came of a brief of theirs, as `entry` records it (issue 598,
+    /// Follows its sender reading what came of a brief of theirs, as `read` records it (issue 598,
     /// `Delegation::follow_read`); the thread whose delegation it moved on.
-    pub fn follow_read(&mut self, reader: ActorId, entry: &HistoryEntry) -> Option<ThreadId> {
-        let HistoryEntry::Given { message } = entry else {
+    pub fn follow_read(&mut self, read: &Envelope) -> Option<ThreadId> {
+        let ActorEvent::MessageGiven { message } = &read.event else {
             return None;
         };
+        let reader = read.context.sender_id;
         self.threads.iter_mut().find_map(|(thread, held)| {
             let delegation = held.delegation.as_mut()?;
             delegation.follow_read(reader, message.id).then_some(*thread)
         })
     }
 
-    /// Follows what lets a giver's delegations go, as `entry` records it in `thread`, after what it
-    /// recorded before (issue 598), in the thread they were opened at: its turn ending there after
-    /// it read what came of the last brief, with no brief given since
+    /// Follows what lets a giver's delegations go, as `happened` records it in its thread, after
+    /// what was recorded before (issue 598), in the thread they were opened at: its turn ending
+    /// there after it read what came of the last brief, with no brief given since
     /// (`Delegation::follow_turn_end`); its leave of that thread, alone or with the channel - where
     /// nothing comes back to it any more (`Delegation::follow_leave`). A delegation into a thread
     /// that does not own its recipient is never let go: nothing would end it. The threads let go.
-    pub fn follow_giver(&mut self, entry: &HistoryEntry, thread: ThreadId) -> Vec<ThreadId> {
+    pub fn follow_giver(&mut self, happened: &Envelope) -> Vec<ThreadId> {
+        let thread = happened.context.thread_id;
         let owning = self.threads.iter_mut().filter(|(_, held)| held.owns_its_recipient());
         let mut let_go = Vec::new();
         for (id, held) in owning {
@@ -172,11 +174,11 @@ impl ChannelState {
             let Some(delegation) = held.delegation.as_mut().filter(|held| !held.is_let_go()) else {
                 continue;
             };
-            let goes = match entry {
-                HistoryEntry::TurnFinished { actor, .. } if opened_at == Some(thread) => {
-                    delegation.follow_turn_end(*actor)
+            let goes = match &happened.event {
+                ActorEvent::TurnFinished { .. } if opened_at == Some(thread) => {
+                    delegation.follow_turn_end(happened.context.sender_id)
                 }
-                HistoryEntry::ParticipantLeft { participant, .. } if opened_at == Some(thread) => {
+                ActorEvent::ParticipantLeft { participant, .. } if opened_at == Some(thread) => {
                     delegation.follow_leave(*participant)
                 }
                 _ => false,
@@ -331,6 +333,7 @@ impl ChainPart for HeldHistory<'_> {
 mod tests {
     use super::*;
     use crate::actor::testing::context_in;
+    use crate::actor::EventContext;
     use crate::message::testing::{id, make_message};
     use crate::message::MessageRole;
     use crate::store::testing::{replayed, stored};
@@ -367,7 +370,6 @@ mod tests {
         use crate::confidentiality::Classification;
         use crate::message::Message;
         use crate::work::TurnId;
-        use chrono::Utc;
         use std::collections::VecDeque;
 
         let channel = ChannelId::new();
@@ -388,16 +390,16 @@ mod tests {
         let thread = ThreadId::new();
         let held = ThreadState { opening: None, closed: false, delegation: Some(delegation) };
         state.threads.insert(thread, held);
-        let ended = |deferred| HistoryEntry::TurnFinished {
-            turn_id: TurnId::new(),
-            actor: recipient,
-            at: Utc::now(),
-            deferred,
+        let ended = |deferred, thread_id| {
+            let context = EventContext { sender_id: recipient, thread_id, ..context_in(channel) };
+            let finished =
+                ActorEvent::TurnFinished { turn_id: TurnId::new(), messages: Vec::new(), deferred };
+            Envelope::new(context, finished)
         };
 
-        assert_eq!(state.follow_deferred(&ended(false), thread), None, "with its answer");
-        assert_eq!(state.follow_deferred(&ended(true), ThreadId::line(channel)), None, "elsewhere");
-        assert_eq!(state.follow_deferred(&ended(true), thread), Some(thread), "deferred");
+        assert_eq!(state.follow_deferred(&ended(false, thread)), None, "with its answer");
+        assert_eq!(state.follow_deferred(&ended(true, ThreadId::line(channel))), None, "elsewhere");
+        assert_eq!(state.follow_deferred(&ended(true, thread)), Some(thread), "deferred");
         let stage = state.delegation(thread).map(|held| held.briefs[0].stage);
         assert_eq!(stage, Some(BriefStage::Deferred { at: Position::new(3), told: false }));
     }
@@ -414,7 +416,6 @@ mod tests {
         use crate::message::{Message, MessageId};
         use crate::turn::GivenUpReason;
         use crate::work::TurnId;
-        use chrono::Utc;
         use std::collections::VecDeque;
 
         let channel = ChannelId::new();
@@ -455,45 +456,53 @@ mod tests {
             threads.push(thread);
         }
         for answer in &answers {
-            let given = HistoryEntry::Given { message: answer.clone() };
-            assert!(state.follow_read(giver, &given).is_some(), "read by its giver");
+            let given = ActorEvent::MessageGiven { message: answer.clone() };
+            let read =
+                Envelope::new(EventContext { sender_id: giver, ..EventContext::default() }, given);
+            assert!(state.follow_read(&read).is_some(), "read by its giver");
         }
-        let finished = HistoryEntry::TurnFinished {
+        let by_giver = |thread_id, event| {
+            let context = EventContext {
+                sender_id: giver,
+                sender_name: "giver".to_string(),
+                thread_id,
+                ..context_in(channel)
+            };
+            Envelope::new(context, event)
+        };
+        let finished = ActorEvent::TurnFinished {
             turn_id: TurnId::new(),
-            actor: giver,
-            at: Utc::now(),
+            messages: Vec::new(),
             deferred: false,
         };
 
-        assert!(state.follow_giver(&finished, ThreadId::new()).is_empty(), "elsewhere");
+        let ended_elsewhere = by_giver(ThreadId::new(), finished.clone());
+        assert!(state.follow_giver(&ended_elsewhere).is_empty(), "elsewhere");
         let reason = GivenUpReason::Retried;
-        let given_up = HistoryEntry::TurnGivenUp {
-            turn_id: TurnId::new(),
-            actor: giver,
-            reason,
-            at: Utc::now(),
-        };
-        assert!(state.follow_giver(&given_up, line).is_empty(), "given up: its word due");
-        assert_eq!(state.follow_giver(&finished, line), [threads[0]], "the owning one");
+        let given_up = ActorEvent::TurnGivenUp { turn_id: TurnId::new(), reason };
+        assert!(state.follow_giver(&by_giver(line, given_up)).is_empty(), "given up: its word due");
+        assert_eq!(state.follow_giver(&by_giver(line, finished)), [threads[0]], "the owning one");
         assert_eq!(state.delegations_let_go(), [threads[0]], "to be ended");
         let other = state.delegation(threads[1]).expect("delegated");
         assert!(!other.is_let_go(), "one not owning its recipient stays");
 
-        let left = |out_of_channel| HistoryEntry::ParticipantLeft {
+        let left = |out_of_channel| ActorEvent::ParticipantLeft {
             participant: giver,
             name: "giver".to_string(),
-            by: giver,
-            by_name: "giver".to_string(),
             until: at(6),
-            at: Utc::now(),
             out_of_channel,
         };
         if let Some(held) = state.threads.get_mut(&threads[0]) {
             held.delegation.as_mut().expect("delegated").word = Word::NotDue;
         }
         let elsewhere = ThreadId::new();
-        assert!(state.follow_giver(&left(true), elsewhere).is_empty(), "another thread left");
-        assert_eq!(state.follow_giver(&left(false), line), [threads[0]], "where it was opened");
+        let left_elsewhere = by_giver(elsewhere, left(true));
+        assert!(state.follow_giver(&left_elsewhere).is_empty(), "another thread left");
+        assert_eq!(
+            state.follow_giver(&by_giver(line, left(false))),
+            [threads[0]],
+            "where it was opened"
+        );
     }
 
     /// Issue 597: an agent owned by an open thread lies as deep as the chain of owning threads

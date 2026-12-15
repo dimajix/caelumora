@@ -1161,7 +1161,7 @@ named for what happened to the participant; who made it happen is its sender. Ea
 participant's name as it was, so that it reads the same after a renaming.
 
 *   **Recorded where it happened.** The channel keeps it in its history
-    (`HistoryEntry::ParticipantJoined`, `ParticipantLeft`, with who made it and when), among what
+    (`ParticipantJoined`, `ParticipantLeft`, with who made it and when), among what
     was said, as it keeps the end of a turn.
 *   **A join** is announced before the newcomer's actor starts, after where its view of the
     history begins was fixed - right after `HistoryShared`, which records what it was granted, to
@@ -1673,8 +1673,8 @@ so that what a moderator keeps - the messages heard, a policy's turns, the hops 
 thread's, and an event is routed by the moderator of the thread it happens in.
 
 Every channel delivers by one rule, the channel's and not a moderator's (`Envelope::recipients`),
-which for what the history records is the rule its entry is read by (`HistoryEntry::recipients`,
-held to it by a test until the history records the event itself, issue 650).
+which for what the history records is the rule its entry is read by: the history records the
+envelope, with whom it went to as this rule resolved it (`Recorded`, issue 650).
 It names the participants by how they take in the channel (`Takes`): the *watchers*, given the
 whole channel - a user's frontend -, and the *hearers*, given their threads - an agent:
 

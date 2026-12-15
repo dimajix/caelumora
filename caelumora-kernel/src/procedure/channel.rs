@@ -725,7 +725,7 @@ mod tests {
         Classification, Compartment, Compartments, Confidentiality,
     };
     use caelumora_domain::event::EntityChange;
-    use caelumora_domain::history::{HistoryEntry, Reader};
+    use caelumora_domain::history::Reader;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::security::{Grant, Subject};
     use caelumora_domain::session::testing::make_session;
@@ -816,7 +816,10 @@ mod tests {
         assert_eq!(channels.get(&alice, side).await.unwrap().classification, public, "stored");
         let stored = world.kernel.state_store().get::<ChannelState>(side).await.unwrap().unwrap();
         let fitted = stored.history().from(Position::START).any(|node| {
-            matches!(node.entry.as_ref(), HistoryEntry::Fitted { channel } if *channel == public)
+            matches!(
+                node.entry.event(),
+                ActorEvent::ChannelFitted { channel } if *channel == public
+            )
         });
         assert!(fitted, "its history fitted into it, stored");
 

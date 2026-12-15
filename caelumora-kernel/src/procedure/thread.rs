@@ -236,7 +236,7 @@ async fn draw_in_author(
         let Some(origin) = origin else { return Ok(None) };
         let histories = kernel.history_store();
         let said = histories.said(channel.id, &Reader::Channel, origin.message).await?;
-        let author = said.and_then(|(_, item)| item.entry.said().map(|said| said.sender_id));
+        let author = said.and_then(|(_, item)| item.event().said().map(|said| said.sender_id));
         let listed = channel.participants.iter().find(|p| Some(p.actor_id()) == author);
         let Some(listed) = listed else { return Ok(None) };
         let controllers = kernel.controller_manager();
@@ -447,14 +447,14 @@ mod tests {
     use caelumora_api::actor::{agent_factory, Actor, Threads};
     use caelumora_api::library::{Library, LibraryBuilder};
     use caelumora_domain::actor::ActorState;
-    use caelumora_domain::actor::{ActorEvent, ActorId};
+    use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
     use caelumora_domain::agent::{Agent, PersonalityKind};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{
         Channel, Circle, Delegation, HistoryAccess, ThreadId, ThreadOrigin, Word, DELEGATION_LET_GO,
     };
     use caelumora_domain::event::GlobalEvent;
-    use caelumora_domain::history::{Attended, HistoryEntry, Reader};
+    use caelumora_domain::history::{Attended, Reader};
     use caelumora_domain::message::MessageId;
     use caelumora_domain::store::StoreError;
     use std::collections::BTreeSet;
@@ -644,8 +644,10 @@ mod tests {
         let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
 
         main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
-        let said = |e: &HistoryEntry| match e {
-            HistoryEntry::Said { message } if message.sender_id == helper => Some(message.clone()),
+        let said = |e: &Envelope| match &e.event {
+            ActorEvent::CompleteMessageGenerated(message) if message.sender_id == helper => {
+                Some(message.clone())
+            }
             _ => None,
         };
         let entries = main.history_once(|entries| entries.iter().any(|e| said(e).is_some())).await;
@@ -673,22 +675,21 @@ mod tests {
         let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
 
         let given_to = |to: ActorId| {
-            move |e: &HistoryEntry| {
+            move |e: &Envelope| {
                 matches!(
-                    e,
-                    HistoryEntry::GivenToRead { recipient, .. } if *recipient == to
+                    &e.event,
+                    ActorEvent::GivenToRead { recipient, .. } if *recipient == to
                 )
             }
         };
         main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
         main.history_once(|entries| entries.iter().any(given_to(hers))).await;
         main.delegate(&alice, thread, helper, "and this".to_string()).await.expect("again");
-        let answered =
-            |entries: &[HistoryEntry]| entries.iter().filter(|e| given_to(hers)(e)).count();
+        let answered = |entries: &[Envelope]| entries.iter().filter(|e| given_to(hers)(e)).count();
         let entries = main.history_once(|entries| answered(entries) == 2).await;
-        let delegated = |e: &HistoryEntry| match e {
-            HistoryEntry::ThreadDelegated { thread, recipient, recipient_name, by, .. } => {
-                Some((*thread, *recipient, recipient_name.clone(), *by))
+        let delegated = |e: &Envelope| match &e.event {
+            ActorEvent::ThreadDelegated { thread, recipient, recipient_name } => {
+                Some((*thread, *recipient, recipient_name.clone(), e.context.sender_id))
             }
             _ => None,
         };
@@ -795,8 +796,8 @@ mod tests {
             .expect("alice opens a thread with her agent");
 
         main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
-        let back = |e: &HistoryEntry| match e {
-            HistoryEntry::GivenToRead { recipient, message, .. }
+        let back = |e: &Envelope| match &e.event {
+            ActorEvent::GivenToRead { recipient, message, .. }
                 if *recipient == hers && message.sender_id == helper =>
             {
                 message.content.clone()
@@ -842,30 +843,33 @@ mod tests {
             .expect("alice opens a thread with her agent");
 
         main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
-        let back = |e: &HistoryEntry| {
+        let back = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::GivenToRead { recipient, message, .. }
+                &e.event,
+                ActorEvent::GivenToRead { recipient, message, .. }
                     if *recipient == hers && message.sender_id == helper
             )
         };
         let entries = main.history_once(|entries| entries.iter().any(back)).await;
         let briefed = entries.iter().position(|e| {
             matches!(
-                e,
-                HistoryEntry::GivenToRead { recipient, message, .. }
+                &e.event,
+                ActorEvent::GivenToRead { recipient, message, .. }
                     if *recipient == helper && message.content.as_deref() == Some("look it up")
             )
         });
-        let answered = entries.iter().position(
-            |e| matches!(e, HistoryEntry::Said { message } if message.sender_id == helper),
-        );
+        let answered = entries.iter().position(|e| {
+            matches!(
+                &e.event,
+                ActorEvent::CompleteMessageGenerated(message) if message.sender_id == helper
+            )
+        });
         let given_back = entries.iter().position(back);
         assert!(
             briefed.is_some() && briefed < answered && answered < given_back,
             "the brief given, answered, and the answer given back: {entries:?}"
         );
-        let Some(HistoryEntry::GivenToRead { message, .. }) = given_back.map(|at| &entries[at])
+        let Some(ActorEvent::GivenToRead { message, .. }) = given_back.map(|at| &entries[at].event)
         else {
             unreachable!("found above")
         };
@@ -903,9 +907,9 @@ mod tests {
             "its delegate with it"
         );
         main.history_once(|entries| {
-            entries
-                .iter()
-                .any(|e| matches!(e, HistoryEntry::ThreadClosed { thread: t, .. } if *t == thread))
+            entries.iter().any(
+                |e| matches!(&e.event, ActorEvent::ThreadClosed { thread: t, .. } if *t == thread),
+            )
         })
         .await;
         assert!(main.actor(ActorId::Delegate(thread)).is_none(), "which is gone");
@@ -938,10 +942,10 @@ mod tests {
             .await
             .expect("opened");
         let briefed = |text: &'static str| {
-            move |e: &HistoryEntry| {
+            move |e: &Envelope| {
                 matches!(
-                    e,
-                    HistoryEntry::GivenToRead { recipient, message, .. }
+                    &e.event,
+                    ActorEvent::GivenToRead { recipient, message, .. }
                         if *recipient == helper && message.content.as_deref() == Some(text)
                 )
             }
@@ -954,7 +958,7 @@ mod tests {
         main.cancel_actor(&alice, helper).await.expect("its turn ends without an answer");
         let entries = main.history_once(|entries| entries.iter().any(briefed("and this"))).await;
         assert!(
-            entries.iter().any(|e| matches!(e, HistoryEntry::EventRejected { .. })),
+            entries.iter().any(|e| matches!(&e.event, ActorEvent::EventRejected { .. })),
             "what came of the first could not reach bob: {entries:?}"
         );
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
@@ -1001,17 +1005,17 @@ mod tests {
 
         main.cancel(&alice, Some(thread)).await.expect("cancelled");
         let ended = |actor: ActorId| {
-            move |e: &HistoryEntry| {
+            move |e: &Envelope| {
                 matches!(
-                    e,
-                    HistoryEntry::TurnFinished { actor: a, .. } if *a == actor
+                    &e.event,
+                    ActorEvent::TurnFinished { .. } if e.context.sender_id == actor
                 )
             }
         };
-        let not_asked = |e: &HistoryEntry| {
+        let not_asked = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::GivenToRead { recipient, message, .. }
+                &e.event,
+                ActorEvent::GivenToRead { recipient, message, .. }
                     if *recipient == hers
                         && message.content.as_deref() == Some("It could not be asked.")
             )
@@ -1063,10 +1067,10 @@ mod tests {
         };
         let thread = session.open_thread(&bob, main.id(), owning).await.expect("opened");
         main.delegate(&bob, thread, helper, "look it up".to_string()).await.expect("delegated");
-        let back = |e: &HistoryEntry| {
+        let back = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::GivenToRead { recipient, .. } if *recipient == his
+                &e.event,
+                ActorEvent::GivenToRead { recipient, .. } if *recipient == his
             )
         };
         main.history_once(|entries| entries.iter().any(back)).await;
@@ -1096,10 +1100,10 @@ mod tests {
         let (session, thread, helper, announced) = left_by_its_giver(&world).await;
         assert!(announced, "announced as it was recorded");
         let main = Arc::clone(&session.channels()[0]);
-        let closed = |e: &HistoryEntry| {
+        let closed = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::ThreadClosed { thread: t, .. } if *t == thread
+                &e.event,
+                ActorEvent::ThreadClosed { thread: t, .. } if *t == thread
             )
         };
         main.history_once(|entries| entries.iter().any(closed)).await;
@@ -1128,10 +1132,10 @@ mod tests {
         let session = world.kernel.open_session(&alice, session.id()).await.unwrap();
         assert!(announced(&mut events, thread).await, "announced again");
         let main = Arc::clone(&session.channels()[0]);
-        let closed = |e: &HistoryEntry| {
+        let closed = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::ThreadClosed { thread: t, .. } if *t == thread
+                &e.event,
+                ActorEvent::ThreadClosed { thread: t, .. } if *t == thread
             )
         };
         main.history_once(|entries| entries.iter().any(closed)).await;
@@ -1151,10 +1155,10 @@ mod tests {
         let _followed = SessionFollower::spawn(&world.kernel);
         let agent = helper.as_agent_id().expect("an agent");
         world.kernel.event_bus().publish_past_capacity(&GlobalEvent::created::<Agent>(&agent));
-        let closed = |e: &HistoryEntry| {
+        let closed = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::ThreadClosed { thread: t, .. } if *t == thread
+                &e.event,
+                ActorEvent::ThreadClosed { thread: t, .. } if *t == thread
             )
         };
         main.history_once(|entries| entries.iter().any(closed)).await;
@@ -1188,10 +1192,10 @@ mod tests {
             .await
             .expect("opened");
         main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
-        let briefed = |e: &HistoryEntry| {
+        let briefed = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::GivenToRead { recipient, .. } if *recipient == helper
+                &e.event,
+                ActorEvent::GivenToRead { recipient, .. } if *recipient == helper
             )
         };
         main.history_once(|entries| entries.iter().any(briefed)).await;
@@ -1200,10 +1204,10 @@ mod tests {
         let session = world.kernel.open_session(&alice, session.id()).await.unwrap();
         let main = Arc::clone(&session.channels()[0]);
         session.remove_participant(&alice, helper).await.expect("let go");
-        let back = |e: &HistoryEntry| {
+        let back = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::GivenToRead { recipient, message, .. }
+                &e.event,
+                ActorEvent::GivenToRead { recipient, message, .. }
                     if *recipient == hers
                         && message.content.as_deref() == Some("It left before it answered.")
             )
@@ -1240,15 +1244,15 @@ mod tests {
             .expect("alice opens a thread with her agent");
         assert!(session.session().takes_part(helper), "taken into the session");
         assert!(main.channel().lists(helper), "and into the channel");
-        let joined = |e: &HistoryEntry| {
+        let joined = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::ParticipantJoined { participant, .. } if *participant == helper
+                &e.event,
+                ActorEvent::ParticipantJoined { participant, .. } if *participant == helper
             )
         };
         let entries = main.history_once(|entries| entries.iter().any(joined)).await;
         let opened = entries.iter().position(
-            |e| matches!(e, HistoryEntry::ThreadOpened { thread: t, .. } if *t == thread),
+            |e| matches!(&e.event, ActorEvent::ThreadOpened { thread: t, .. } if *t == thread),
         );
         let joined = entries.iter().position(joined);
         assert!(opened.is_some() && opened < joined, "opened, then joined: {entries:?}");
@@ -1279,15 +1283,18 @@ mod tests {
             main.close_thread_by_procedure(&alice, thread).await.expect("closed"),
             "by whoever opened it"
         );
-        let closed = |e: &HistoryEntry| {
+        let closed = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::ThreadClosed { thread: t, .. } if *t == thread
+                &e.event,
+                ActorEvent::ThreadClosed { thread: t, .. } if *t == thread
             )
         };
         let entries = main.history_once(|entries| entries.iter().any(closed)).await;
         let left = entries.iter().position(|e| {
-            matches!(e, HistoryEntry::ParticipantLeft { participant, .. } if *participant == helper)
+            matches!(
+                &e.event,
+                ActorEvent::ParticipantLeft { participant, .. } if *participant == helper
+            )
         });
         let closed = entries.iter().position(closed);
         assert!(left.is_some() && left < closed, "closed once it has left: {entries:?}");
@@ -1577,8 +1584,8 @@ mod tests {
         let hers = main.user_actor(world.alice).expect("her actor");
         let word = Some("@helper, are you there?".to_string());
         hers.send_message(None, word, None, Vec::new()).await.expect("sent");
-        let told = |entry: &HistoryEntry| match entry {
-            HistoryEntry::NotDrawnIn { mentioned, .. } => *mentioned == [helper],
+        let told = |entry: &Envelope| match &entry.event {
+            ActorEvent::NotDrawnIn { mentioned, .. } => *mentioned == [helper],
             _ => false,
         };
         let entries = main.history_once(|entries| entries.iter().any(told)).await;
@@ -1645,20 +1652,20 @@ mod tests {
             "and out of the session"
         );
         let entries = main.history_entries().await;
-        let joined = |e: &HistoryEntry| {
+        let joined = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::ParticipantJoined { participant, .. } if *participant == helper
+                &e.event,
+                ActorEvent::ParticipantJoined { participant, .. } if *participant == helper
             )
         };
-        let left = |e: &HistoryEntry| {
+        let left = |e: &Envelope| {
             matches!(
-                e,
-                HistoryEntry::ParticipantLeft { participant, .. } if *participant == helper
+                &e.event,
+                ActorEvent::ParticipantLeft { participant, .. } if *participant == helper
             )
         };
         assert!(entries.iter().any(joined) && entries.iter().any(left), "{entries:#?}");
-        let closed = |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadClosed { .. });
+        let closed = |e: &Envelope| matches!(&e.event, ActorEvent::ThreadClosed { .. });
         assert!(entries.iter().any(closed), "the thread closed again");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
     }

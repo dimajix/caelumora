@@ -2,17 +2,16 @@
 //! each of an agent's own with what it was produced from, reclassifications (issue 133), changes to
 //! what was said (issue 234), where the steps of a plan began (issue 263), how turns ended (issue
 //! 258) and who joined or left (issue 408) - read into the messages as they stand (issue 197).
-//! Every entry is recorded with whom it was sent by and whom it went to (`Recorded`, issue 417),
-//! and with the head of the envelope it came in, so that it can be delivered again from here
-//! (`Recorded::envelope`, issue 223); and read only for a reader, who is given what of it they may
-//! see (`Recorded::as_seen_by`), and who stands somewhere in it (`Heard`).
+//! Every entry is the envelope it came in, as the history records its event (issue 650), with
+//! whose word it is and whom it went to (`Recorded`, issue 417), so that it can be delivered again
+//! from here (`Recorded::delivered_at`, issue 223); and read only for a reader, who is given what
+//! of it they may see (`Recorded::as_seen_by`), and who stands somewhere in it (`Heard`).
 //!
-//! Its parts: what happened (`entry`), what is recorded of it and whom it went to (`recorded`), who
-//! reads it and where they stand (`reader`), what a page of it is filtered by (`filter`), and what
-//! it folds as it is written (`standing`); here the history itself, what is read from it and how it
-//! is changed (`History`, `fold`, `HistoryPage`).
+//! Its parts: what is recorded and whom it went to (`recorded`), who reads it and where they stand
+//! (`reader`), what a page of it is filtered by (`filter`), and what it folds as it is written
+//! (`standing`); here the history itself, what is read from it and how it is changed (`History`,
+//! `HistoryPage`).
 
-mod entry;
 mod filter;
 mod reader;
 mod recorded;
@@ -20,21 +19,19 @@ mod standing;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-pub use entry::HistoryEntry;
 pub use filter::{HistoryField, KeptItem};
 pub use reader::{Attended, Heard, Reader, Takes, EVERY_POSITION};
 pub use recorded::{Audience, Recipients, Recorded};
 pub use standing::{Attendance, HistoryFold, StandingItems};
 
 use crate::actor::{ActorEvent, ActorId, Envelope};
-use crate::chain::{Chain, Node, Position};
+use crate::chain::{Chain, Position};
 use crate::channel::ThreadId;
 use crate::digest;
 use crate::digest::Digest;
 use crate::message::{Message, MessageId};
 use crate::turn::GivenUpReason;
 use crate::work::TurnId;
-use std::collections::HashMap;
 
 /// The conversation as it happened - a `Chain` of the same `Node` type as a
 /// `Transcript`'s tree. What it records is read from start to end into the messages as
@@ -44,38 +41,6 @@ use std::collections::HashMap;
 /// (`Message::revoked`), so that whatever names it by id finds it.
 pub type History = Chain<Recorded>;
 
-/// The messages `nodes` say - a range of a history, in the order its
-/// entries were added - each with the node that said it, as they stand
-/// after every later node of the range (`HistoryEntry::fold_into`), in the
-/// order they were said. A change always comes after what it changes, so a
-/// range that goes on to the end of its history gives every message in it
-/// as it stands; a change of a message before the range is left out.
-pub fn fold<'a, E: AsRef<HistoryEntry> + 'a>(
-    nodes: impl IntoIterator<Item = &'a Node<E>>,
-) -> Vec<(&'a Node<E>, Message)> {
-    let mut messages: Vec<(&Node<E>, Message)> = Vec::new();
-    let mut at: HashMap<MessageId, usize> = HashMap::new();
-    for node in nodes {
-        match node.entry.as_ref() {
-            HistoryEntry::Said { message, .. } => {
-                at.insert(message.id, messages.len());
-                messages.push((node, message.clone()));
-            }
-            HistoryEntry::Fitted { .. } => {
-                for (_, message) in &mut messages {
-                    node.entry.as_ref().fold_into(message);
-                }
-            }
-            entry => {
-                if let Some(&i) = entry.changed().and_then(|id| at.get(&id)) {
-                    entry.fold_into(&mut messages[i].1);
-                }
-            }
-        }
-    }
-    messages
-}
-
 /// How many entries of a history its holder keeps in memory at least (issue
 /// 379): the rest is read from the store.
 pub const WINDOW: u64 = 200;
@@ -83,7 +48,7 @@ pub const WINDOW: u64 = 200;
 /// A page of a history's items (issues 218, 379): the last ones before a
 /// position, as `items` gives them, where the page before it ends, and which
 /// history it was read from. Each item is what happened as its reader sees it: the envelope it
-/// came in, as the history delivers it again (`Recorded::envelope`) - its event, who sent it,
+/// came in, as the history delivers it again (`Recorded::delivered_at`) - its event, who sent it,
 /// when, where it stands (`EventContext::position`, what a client tells it by, issue 417) and
 /// where it happened (`Envelope::thread`, issue 595).
 #[derive(Debug, Clone, Default)]
@@ -108,7 +73,7 @@ impl HistoryPage {
 
 impl Chain<Recorded> {
     /// The turn of `author` given up in `thread`, and why, if its end is the last thing of that
-    /// thread's conversation (issues 259, 602, `HistoryEntry::is_conversation`): what may be asked
+    /// thread's conversation (issues 259, 602, `ActorEvent::is_conversation`): what may be asked
     /// for anew as long as nothing followed it there - a notice or a request does not count, nor
     /// what happens in another thread.
     pub fn turn_given_up_last(
@@ -118,28 +83,28 @@ impl Chain<Recorded> {
     ) -> Option<(TurnId, GivenUpReason)> {
         let of_thread = |recorded: &&Recorded| recorded.thread() == Some(thread);
         let mut conversation = self.entries().rev().map(|node| &node.entry).filter(of_thread);
-        match conversation.find(|recorded| recorded.entry.is_conversation()) {
-            Some(Recorded {
-                entry: HistoryEntry::TurnGivenUp { turn_id, actor, reason, .. },
-                ..
-            }) if *actor == author => Some((*turn_id, reason.clone())),
+        let last = conversation.find(|recorded| recorded.event().is_conversation())?;
+        match last.event() {
+            ActorEvent::TurnGivenUp { turn_id, reason } if last.ends_turn_of(author) => {
+                Some((*turn_id, reason.clone()))
+            }
             _ => None,
         }
     }
 
     /// The message `id` as it stands, or `None` if it was never said here:
     /// as it was said, with every entry recorded after it folded into it
-    /// (`HistoryEntry::fold_into`), which only changes it if it names it or
+    /// (`ActorEvent::fold_into`), which only changes it if it names it or
     /// fits the channel. Read from where it was said on, not from the start,
     /// and nothing but it is cloned.
     pub fn message(&self, id: MessageId) -> Option<Message> {
         let said = self
             .entries()
             .rev()
-            .find(|node| node.entry.entry.said().is_some_and(|m| m.id == id))?;
-        let mut message = said.entry.entry.said()?.clone();
+            .find(|node| node.entry.event().said().is_some_and(|m| m.id == id))?;
+        let mut message = said.entry.event().said()?.clone();
         for node in self.from(said.seq.next()) {
-            node.entry.entry.fold_into(&mut message);
+            node.entry.event().fold_into(&mut message);
         }
         Some(message)
     }
@@ -163,47 +128,17 @@ impl Chain<Recorded> {
     /// the message may have been said before what the history holds (`is_changed`); a fitting
     /// always. Returns whether it recorded it.
     pub fn enter(&mut self, recorded: Recorded) -> bool {
-        let applies = match &recorded.entry {
-            HistoryEntry::Modified { message: modified } => {
+        let applies = match recorded.event() {
+            ActorEvent::MessageModified(modified) => {
                 self.is_changed(modified.id, |m| m.modify(modified))
             }
-            HistoryEntry::Revoked { message, at } => self.is_changed(*message, |m| m.revoke(*at)),
-            HistoryEntry::Reclassified { message, classification } => {
+            ActorEvent::MessageRevoked { message, at } => {
+                self.is_changed(*message, |m| m.revoke(*at))
+            }
+            ActorEvent::MessageReclassified { message, classification } => {
                 self.is_changed(*message, |m| m.reclassify(classification))
             }
-            HistoryEntry::Fitted { .. }
-            | HistoryEntry::Said { .. }
-            | HistoryEntry::Given { .. }
-            | HistoryEntry::GivenToRead { .. }
-            | HistoryEntry::Withdrawn { .. }
-            | HistoryEntry::TurnFinished { .. }
-            | HistoryEntry::TurnGivenUp { .. }
-            | HistoryEntry::PlanStepStarted { .. }
-            | HistoryEntry::CommandExecuted { .. }
-            | HistoryEntry::Compacted { .. }
-            | HistoryEntry::ActivityFinished { .. }
-            | HistoryEntry::ParticipantJoined { .. }
-            | HistoryEntry::ParticipantLeft { .. }
-            | HistoryEntry::HistoryShared { .. }
-            | HistoryEntry::ThreadOpened { .. }
-            | HistoryEntry::ThreadClosed { .. }
-            | HistoryEntry::ThreadDelegated { .. }
-            | HistoryEntry::CommandFailed { .. }
-            | HistoryEntry::RetryAccepted { .. }
-            | HistoryEntry::RetryRefused { .. }
-            | HistoryEntry::ChainCutOff { .. }
-            | HistoryEntry::ResponderUndecided { .. }
-            | HistoryEntry::NotDrawnIn { .. }
-            | HistoryEntry::EventRejected { .. }
-            | HistoryEntry::EventRefused { .. }
-            | HistoryEntry::ResponseRequested { .. }
-            | HistoryEntry::CommandRequested { .. }
-            | HistoryEntry::RetryRequested { .. }
-            | HistoryEntry::InquiryPut { .. }
-            | HistoryEntry::InquiryAnswered { .. }
-            | HistoryEntry::InquiryDecided { .. }
-            | HistoryEntry::InquiryWithdrawn { .. }
-            | HistoryEntry::InquiryClosed { .. } => true,
+            _ => true,
         };
         if applies {
             self.push_with(recorded, digest::history_chain);
@@ -214,7 +149,7 @@ impl Chain<Recorded> {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{items_of, messages_of};
+    use super::testing::{fold, items_of, messages_of};
     use super::*;
     use crate::actor::testing::context_in;
     use crate::actor::{EventContext, RequestReason, RetryTarget};
@@ -242,7 +177,7 @@ mod tests {
         let recorded = &history.entries().last().expect("recorded").entry;
         assert_eq!(recorded.sender, bob);
         assert_eq!(
-            recorded.context,
+            recorded.envelope.context,
             EventContext {
                 sender_id: bob,
                 initiator_id: bob,
@@ -260,14 +195,10 @@ mod tests {
         let mut history = History::default();
         history.push(&context, make_message(id(1)));
         assert_eq!(history.turn_given_up_last(agent, context.thread_id), None, "no turn ended");
+        let by = |sender_id| EventContext { sender_id, ..context.clone() };
         history.record(
-            &context,
-            HistoryEntry::TurnGivenUp {
-                turn_id: turn,
-                actor: agent,
-                reason: GivenUpReason::Left,
-                at: Utc::now(),
-            },
+            &by(agent),
+            ActorEvent::TurnGivenUp { turn_id: turn, reason: GivenUpReason::Left },
         );
         assert_eq!(
             history.turn_given_up_last(agent, context.thread_id),
@@ -277,21 +208,15 @@ mod tests {
         // What was only told or asked of it is no part of the conversation
         // (issue 417).
         history.record(
-            &context,
-            HistoryEntry::RetryRefused {
+            &by(other),
+            ActorEvent::RetryRefused {
                 target: RetryTarget::Turn(turn),
                 reason: RetryRefused::NotLast,
-                actor: other,
-                at: Utc::now(),
             },
         );
         history.record(
-            &context,
-            HistoryEntry::ResponseRequested {
-                by: other,
-                reason: RequestReason::Chosen,
-                at: Utc::now(),
-            },
+            &by(ActorId::System),
+            ActorEvent::ResponseRequested { reason: RequestReason::Chosen },
         );
         assert_eq!(
             history.turn_given_up_last(agent, context.thread_id),
@@ -314,13 +239,8 @@ mod tests {
         let agent = ActorId::Agent(AgentId::new());
         let turn = TurnId::new();
         let mut history = History::default();
-        let given_up = HistoryEntry::TurnGivenUp {
-            turn_id: turn,
-            actor: agent,
-            reason: GivenUpReason::Left,
-            at: Utc::now(),
-        };
-        history.record(&context, given_up);
+        let given_up = ActorEvent::TurnGivenUp { turn_id: turn, reason: GivenUpReason::Left };
+        history.record(&EventContext { sender_id: agent, ..context.clone() }, given_up);
         history.push(&elsewhere, make_message(id(1)));
         let found = history.turn_given_up_last(agent, context.thread_id);
         assert_eq!(found, Some((turn, GivenUpReason::Left)), "in its thread");
@@ -331,29 +251,21 @@ mod tests {
     fn its_items_are_the_messages_as_they_stand_and_how_turns_ended() {
         let context = context_in(ChannelId::new());
         let (finished, given_up) = (TurnId::new(), TurnId::new());
-        let at = Utc::now();
         let mut history = History::default();
         history.push(&context, make_message(id(1)));
         history.record(
             &context,
-            HistoryEntry::PlanStepStarted {
+            ActorEvent::PlanStepStarted {
                 turn_id: finished,
-                actor: ActorId::default(),
                 step_index: 0,
                 total_steps: 1,
                 description: "first".to_string(),
-                at,
             },
         );
         history.push(&context, Message { turn_id: Some(finished), ..make_message(id(2)) });
         history.record(
             &context,
-            HistoryEntry::TurnFinished {
-                turn_id: finished,
-                actor: ActorId::default(),
-                at,
-                deferred: false,
-            },
+            ActorEvent::TurnFinished { turn_id: finished, messages: Vec::new(), deferred: false },
         );
         history.modify(
             &context,
@@ -362,12 +274,7 @@ mod tests {
         history.push(&context, Message { turn_id: Some(given_up), ..make_message(id(3)) });
         history.record(
             &context,
-            HistoryEntry::TurnGivenUp {
-                turn_id: given_up,
-                actor: ActorId::default(),
-                reason: GivenUpReason::Left,
-                at,
-            },
+            ActorEvent::TurnGivenUp { turn_id: given_up, reason: GivenUpReason::Left },
         );
         history.fit_into(&context, &Classification::CHANNEL_DEFAULT);
 
@@ -375,16 +282,16 @@ mod tests {
         let kinds: Vec<String> = items
             .iter()
             .map(|item| match item {
-                HistoryEntry::Said { message, .. } => {
+                ActorEvent::CompleteMessageGenerated(message) => {
                     format!("said {}", message.content.clone().unwrap_or_default())
                 }
-                HistoryEntry::TurnFinished { turn_id, .. } => {
+                ActorEvent::TurnFinished { turn_id, .. } => {
                     format!("finished {}", *turn_id == finished)
                 }
-                HistoryEntry::TurnGivenUp { turn_id, .. } => {
+                ActorEvent::TurnGivenUp { turn_id, .. } => {
                     format!("given up {}", *turn_id == given_up)
                 }
-                HistoryEntry::PlanStepStarted { turn_id, description, .. } => {
+                ActorEvent::PlanStepStarted { turn_id, description, .. } => {
                     format!("step {description} {}", *turn_id == finished)
                 }
                 other => format!("{other:?}"),

@@ -378,19 +378,19 @@ fn taking_part(
 
 /// The digest of a history (issue 06) ending in `recorded`, whose predecessor chain has the digest
 /// `previous`, in one scheme for every kind of entry (issue 650): of the event it records, as it is
-/// recorded (`HistoryEntry::event`) and without the times in it (`timeless`), of who sent it as the
-/// head of its envelope names them - the sender, their name then, and who caused it - and of whose
-/// word it is and whom it went to, as recorded (issue 417), and the thread it happened in
+/// recorded (`ActorEvent::as_recorded`) and without the times in it (`timeless`), of who sent it as
+/// the head of its envelope names them - the sender, their name then, and who caused it - and of
+/// whose word it is and whom it went to, as recorded (issue 417), and the thread it happened in
 /// (`Recorded::thread`), which decides with them whom it reached; not of the rest of the head
 /// (issue 223), which says when it happened and in which chain of events. A history keeps the
 /// digests of its entries as they were made, in the schemes of their time: what goes into this one
 /// is the serde form of the event and of every type in it, so that a field added there changes the
 /// digests made from then on, without a new tag - nothing compares a digest with one made anew.
 pub fn history_chain(previous: Option<&Digest>, recorded: &Recorded) -> Digest {
-    let head = &recorded.context;
+    let head = &recorded.envelope.context;
     let mut e = Encoder::new("caelumora.history-recorded.v4");
     e.opt_digest(previous);
-    e.json(&timeless(to_json(&recorded.entry.event())));
+    e.json(&timeless(to_json(recorded.event())));
     e.json(&to_json(&head.sender_id));
     e.str(&head.sender_name);
     e.json(&to_json(&head.initiator_id));

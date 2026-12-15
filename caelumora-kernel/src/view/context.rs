@@ -66,28 +66,30 @@ impl AgentContextView {
         history: History,
     ) -> Self {
         use caelumora_domain::actor::testing::context_in;
+        use caelumora_domain::actor::{ActorEvent, EventContext};
         use caelumora_domain::channel::ChannelState;
-        use caelumora_domain::history::{Audience, HistoryEntry, Recorded};
+        use caelumora_domain::history::{Audience, Recorded};
         use caelumora_domain::prompt_catalogue::{KERNEL, KERNEL_PROMPTS};
         use caelumora_store::history::Histories;
         use caelumora_store::memory::MemoryStore;
         use caelumora_store::transcript::Transcripts;
         use caelumora_store::StateStore;
-        use chrono::Utc;
         let ActorId::Agent(agent) = actor else { panic!("{actor} is no agent") };
         let store = Arc::new(MemoryStore::new());
         let states: &dyn StateStore = &*store;
         states.put((agent, channel), &mut state).await.expect("a state is kept in memory");
-        let joined = HistoryEntry::ParticipantJoined {
+        let joined = ActorEvent::ParticipantJoined {
             participant: actor,
             name: actor.to_string(),
-            by: actor,
-            by_name: actor.to_string(),
-            at: Utc::now(),
             into_channel: false,
         };
+        let by_itself = EventContext {
+            sender_id: actor,
+            sender_name: actor.to_string(),
+            ..context_in(channel)
+        };
         let mut since_join = ChannelState::new(channel);
-        since_join.enter(Recorded::new(joined, actor, Audience::Everybody, &context_in(channel)));
+        since_join.enter(Recorded::new(joined, actor, Audience::Everybody, &by_itself));
         for node in history.entries() {
             since_join.enter(node.entry.clone());
         }
@@ -157,7 +159,7 @@ impl AgentContextView {
             .map_err(|source| self.failed(message, source))?;
         let (transcript, frame, turn) = said
             .as_ref()
-            .and_then(|(_, item)| item.entry.context())
+            .and_then(|(_, item)| item.event().produced_from())
             .ok_or(AgentContextError::NotRecorded { actor: self.actor(), message })?;
         let unavailable = || AgentContextError::Unavailable { actor: self.actor(), message };
         let reference = self
@@ -202,7 +204,7 @@ impl AgentContextView {
             .said(self.channel, &self.reading_as(), message)
             .await
             .map_err(|source| self.failed(message, source))?;
-        Ok(said.and_then(|(_, item)| item.entry.said().map(|m| m.classification.clone())))
+        Ok(said.and_then(|(_, item)| item.event().said().map(|m| m.classification.clone())))
     }
 
     /// A page of all that was offered to the agent in the channel and what it said itself (issues

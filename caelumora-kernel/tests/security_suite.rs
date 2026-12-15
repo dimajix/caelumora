@@ -925,7 +925,7 @@ async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel
 /// run is asked the same, and not started (issue 659).
 #[tokio::test]
 async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_lets_them() {
-    use caelumora_domain::history::HistoryEntry;
+    use caelumora_domain::actor::Envelope;
     let world = World::new().await;
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
@@ -970,7 +970,7 @@ async fn a_participant_is_taken_into_a_thread_and_let_go_from_it_as_the_channel_
         .open_thread(&bob, id, ThreadSpec { founders: vec![hers], ..ThreadSpec::new(at_the_line) })
         .await;
     assert!(denied(&refused.expect_err("alice is not bob's own")));
-    let opened = |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadOpened { .. });
+    let opened = |e: &Envelope| matches!(e.event, ActorEvent::ThreadOpened { .. });
     let threads_opened = main.history_entries().await.iter().filter(|e| opened(e)).count();
     assert_eq!(threads_opened, 1, "asked before the thread is there");
 
@@ -1041,8 +1041,8 @@ async fn one_whose_actor_does_not_run_is_taken_into_a_thread_as_one_whose_actor_
 /// already; a thread whose circle is closed draws nobody in and lets in nothing one outside says.
 #[tokio::test]
 async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own() {
+    use caelumora_domain::actor::Envelope;
     use caelumora_domain::chain::Position;
-    use caelumora_domain::history::HistoryEntry;
     let world = World::new().await;
     let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
@@ -1095,7 +1095,7 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
     bobs.send_message(Some(closed), word, None, Vec::new()).await.expect("sent");
     time::sleep(Duration::from_millis(50)).await;
     assert!(!taking_part(his, closed).await && !taking_part(hers, closed).await, "nobody");
-    let said = |entry: &HistoryEntry| entry.said().and_then(|m| m.content.clone());
+    let said = |entry: &Envelope| entry.event.said().and_then(|m| m.content.clone());
     let said: Vec<String> = main.history_entries().await.iter().filter_map(said).collect();
     assert!(!said.contains(&"@alice, here".to_string()), "not let in: {said:?}");
 
@@ -1262,7 +1262,7 @@ async fn the_kernel_closes_a_thread_with_the_agent_it_owns_as_its_owner_would() 
 /// channel.
 #[tokio::test]
 async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_or_owner() {
-    use caelumora_domain::history::HistoryEntry;
+    use caelumora_domain::actor::Envelope;
     let answering = ScriptedAgents(Script::Answers("ok".to_string()));
     let world = World::with(&[], &[&answering], |_| Ok(())).await;
     let shared = world.personality("shared", Some(world.bob), &[world.alice]).await;
@@ -1284,7 +1284,7 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
     assert!(denied(&refused.expect_err("carol is not bob's own")));
     assert!(asked.contains(&"bob: OpenThreadChannel(alice's) yes".to_string()), "{asked:?}");
     assert!(!session.session().takes_part(carol_id), "nothing was stored");
-    let opened = |e: &HistoryEntry| matches!(e, HistoryEntry::ThreadOpened { .. });
+    let opened = |e: &Envelope| matches!(e.event, ActorEvent::ThreadOpened { .. });
     assert!(!main.history_entries().await.iter().any(opened), "asked before the thread is there");
 
     // Its circle closed, so that nobody is drawn in - the author of the message it hangs at - and
@@ -1928,7 +1928,6 @@ async fn the_end_of_a_turn_is_let_in_from_an_actor_with_turns_of_its_own_alone()
     use caelumora_domain::actor::{Envelope, EventContext};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{Brief, BriefStage, Delegation, Word};
-    use caelumora_domain::history::HistoryEntry;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::turn::GivenUpReason;
     use caelumora_domain::work::TurnId;
@@ -1957,16 +1956,16 @@ async fn the_end_of_a_turn_is_let_in_from_an_actor_with_turns_of_its_own_alone()
         })
         .await;
 
-    let rejected = |entry: &HistoryEntry| {
+    let rejected = |entry: &Envelope| {
         matches!(
-            entry,
-            HistoryEntry::EventRejected { rejected, reason: Rejection::Invalid, .. }
+            &entry.event,
+            ActorEvent::EventRejected { rejected, reason: Rejection::Invalid, .. }
                 if rejected == "TurnGivenUp"
         )
     };
     let entries = main.history_once(|entries| entries.iter().any(rejected)).await;
     assert!(
-        !entries.iter().any(|entry| matches!(entry, HistoryEntry::TurnGivenUp { .. })),
+        !entries.iter().any(|entry| matches!(entry.event, ActorEvent::TurnGivenUp { .. })),
         "nothing of the turn of an actor without turns in thread {thread}: {entries:?}"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -1981,7 +1980,7 @@ async fn the_end_of_a_turn_is_let_in_from_an_actor_with_turns_of_its_own_alone()
 async fn an_agents_nudge_is_let_in_as_a_persons_but_ends_no_quiet() {
     use caelumora_domain::actor::{Envelope, EventContext, RequestReason};
     use caelumora_domain::chain::Node;
-    use caelumora_domain::history::{HistoryEntry, Recorded};
+    use caelumora_domain::history::Recorded;
     let world = World::new().await;
     let personality = world.personality("nudging", Some(world.alice), &[]).await;
     let nudging = world.agent("nudging", world.alice, &personality).await;
@@ -1998,14 +1997,14 @@ async fn an_agents_nudge_is_let_in_as_a_persons_but_ends_no_quiet() {
         };
         participants.into_iter().map(nudge).collect()
     };
-    let requested = |entry: &HistoryEntry| {
-        matches!(entry, HistoryEntry::ResponseRequested { reason: RequestReason::Nudged, .. })
+    let requested = |entry: &Envelope| {
+        matches!(entry.event, ActorEvent::ResponseRequested { reason: RequestReason::Nudged })
     };
-    let rejected = |entries: &[HistoryEntry]| {
-        let nudge = |entry: &&HistoryEntry| {
+    let rejected = |entries: &[Envelope]| {
+        let nudge = |entry: &&Envelope| {
             matches!(
-                entry,
-                HistoryEntry::EventRejected { rejected, reason: Rejection::Invalid, .. }
+                &entry.event,
+                ActorEvent::EventRejected { rejected, reason: Rejection::Invalid, .. }
                     if rejected == "NudgeRequested"
             )
         };
@@ -2033,7 +2032,7 @@ async fn an_agents_nudge_is_let_in_as_a_persons_but_ends_no_quiet() {
     let asked = main
         .reading_history(|history| {
             let asked = |node: &Node<Recorded>| {
-                requested(&node.entry.entry).then(|| node.entry.recipients.named.clone())
+                requested(&node.entry.envelope).then(|| node.entry.recipients.named.clone())
             };
             history.entries().filter_map(asked).collect::<Vec<_>>()
         })

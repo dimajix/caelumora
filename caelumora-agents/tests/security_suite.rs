@@ -370,7 +370,7 @@ async fn what_only_an_agents_owner_sees_is_recorded_and_reaches_nobody_else() {
                 .await
                 .unwrap()
             {
-                break item.entry;
+                break item.envelope.event;
             }
             time::sleep(Duration::from_millis(10)).await;
         }
@@ -1907,7 +1907,7 @@ async fn recorded_decisions(main: &ChannelLoop) -> Vec<ApprovalDecision> {
                 .await
                 .into_iter()
                 .filter_map(|entry| {
-                    entry.said().and_then(|message| {
+                    entry.event.said().and_then(|message| {
                         message.tool_results.first().map(|result| result.decisions.clone())
                     })
                 })
@@ -2132,7 +2132,7 @@ async fn a_call_nobody_could_approve_is_denied_at_once_and_holds_nothing() {
     let result = time::timeout(Duration::from_secs(5), async {
         loop {
             let results = main.history_entries().await.into_iter().filter_map(|entry| {
-                entry.said().and_then(|message| message.tool_results.first().cloned())
+                entry.event.said().and_then(|message| message.tool_results.first().cloned())
             });
             if let Some(result) = results.last() {
                 break result;
@@ -3208,7 +3208,7 @@ async fn tool_result(main: &ChannelLoop) -> String {
                 .await
                 .into_iter()
                 .filter_map(|entry| {
-                    entry.said().and_then(|message| {
+                    entry.event.said().and_then(|message| {
                         message.tool_results.first().map(|result| result.content.clone())
                     })
                 })

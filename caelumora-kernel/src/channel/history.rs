@@ -86,7 +86,7 @@ impl ChannelLoop {
     /// is not found.
     pub(crate) async fn message(&self, id: MessageId) -> Option<Message> {
         match self.history_store.said(self.id, &Reader::Channel, id).await {
-            Ok(said) => said.and_then(|(_, item)| item.entry.said().cloned()),
+            Ok(said) => said.and_then(|(_, item)| item.event().said().cloned()),
             Err(e) => {
                 warn!("Cannot read message {} of channel {}: {}", id, self.id, e);
                 None
@@ -101,7 +101,7 @@ impl ChannelLoop {
     pub(crate) async fn said_in(&self, id: MessageId) -> Option<(Message, ThreadId)> {
         match self.history_store.said(self.id, &Reader::Channel, id).await {
             Ok(said) => {
-                said.and_then(|(_, item)| Some((item.entry.said()?.clone(), item.thread()?)))
+                said.and_then(|(_, item)| Some((item.event().said()?.clone(), item.thread()?)))
             }
             Err(e) => {
                 warn!("Cannot read message {} of channel {}: {}", id, self.id, e);

@@ -1,13 +1,13 @@
 //! What the tests of several crates read of a history held in memory, and how they record in it by
 //! hand (issues 392, 599): its items and messages as they stand, what a message was produced from,
-//! and what happened, recorded without an envelope where a context says. Nothing in production
-//! reads a history so: the items are read from the store (`HistoryStore::page`), and so is what a
-//! message was produced from (`HistoryStore::said`); and what a channel records comes in an
-//! envelope (`History::enter`, `Recorded::of`).
+//! and what happened, recorded without an envelope of its own where a context says. Nothing in
+//! production reads a history so: the items are read from the store (`HistoryStore::page`), and so
+//! is what a message was produced from (`HistoryStore::said`); and what a channel records comes in
+//! an envelope (`History::enter`, `Recorded::of`).
 
-use super::{fold, Audience, History, HistoryEntry, Recorded};
-use crate::actor::{ActorEvent, ActorId, EventContext};
-use crate::chain::{Chain, Position};
+use super::{Audience, History, Recorded};
+use crate::actor::{ActorEvent, ActorId, Envelope, EventContext};
+use crate::chain::{Chain, Node, Position};
 use crate::confidentiality::Classification;
 use crate::digest::Digest;
 use crate::message::{Message, MessageId};
@@ -15,32 +15,73 @@ use crate::work::TurnId;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
-/// The items of `history` as they stand, in the order they happened: every
-/// message said, with every change since folded into it, and the marks of
-/// turns, steps, commands, activities and compactions; no change, which is in
-/// the message it changes. What a store derives as its items
+/// The messages `nodes` say - a range of a history, in the order its
+/// entries were added - each with the node that said it, as they stand
+/// after every later node of the range (`ActorEvent::fold_into`), in the
+/// order they were said. A change always comes after what it changes, so a
+/// range that goes on to the end of its history gives every message in it
+/// as it stands; a change of a message before the range is left out.
+pub fn fold<'a>(
+    nodes: impl IntoIterator<Item = &'a Node<Recorded>>,
+) -> Vec<(&'a Node<Recorded>, Message)> {
+    let mut messages: Vec<(&Node<Recorded>, Message)> = Vec::new();
+    let mut at: HashMap<MessageId, usize> = HashMap::new();
+    for node in nodes {
+        match node.entry.event() {
+            ActorEvent::CompleteMessageGenerated(message) => {
+                at.insert(message.id, messages.len());
+                messages.push((node, message.clone()));
+            }
+            ActorEvent::ChannelFitted { .. } => {
+                for (_, message) in &mut messages {
+                    node.entry.event().fold_into(message);
+                }
+            }
+            entry => {
+                if let Some(&i) = entry.changed().and_then(|id| at.get(&id)) {
+                    entry.fold_into(&mut messages[i].1);
+                }
+            }
+        }
+    }
+    messages
+}
+
+/// The items of `history` as they stand, in the order they happened, each in the envelope it came
+/// in, as the history delivers it again (`Recorded::delivered_at`) - as a page gives them
+/// (`HistoryPage::items`), with who sent it, when and where: every message said, with every change
+/// since folded into it, and the marks of turns, steps, commands, activities and compactions; no
+/// change, which is in the message it changes. What a store derives as its items
 /// (`StandingItems`), read by the one rule of folding (`fold`).
-pub fn items_of(history: &History) -> Vec<HistoryEntry> {
+pub fn envelopes_of(history: &History) -> Vec<Envelope> {
     let mut folded: HashMap<Position, Message> =
         fold(history.entries()).into_iter().map(|(node, message)| (node.seq, message)).collect();
     history
         .entries()
-        .filter_map(|node| match &node.entry.entry {
-            HistoryEntry::Said { .. } => {
-                folded.remove(&node.seq).map(|message| HistoryEntry::Said { message })
-            }
-            entry => entry.is_item().then(|| entry.clone()),
+        .filter_map(|node| {
+            let event = match node.entry.event() {
+                ActorEvent::CompleteMessageGenerated(_) => {
+                    folded.remove(&node.seq).map(ActorEvent::CompleteMessageGenerated)?
+                }
+                event => event.is_item().then(|| event.clone())?,
+            };
+            Some(Envelope { event, ..node.entry.delivered_at(node.seq) })
         })
         .collect()
 }
 
-/// The messages of `history` as they stand (`items_of`).
-pub fn messages_of(history: &History) -> Vec<Message> {
-    items_of(history).iter().filter_map(HistoryEntry::said).cloned().collect()
+/// The events of the items of `history` as they stand (`envelopes_of`).
+pub fn items_of(history: &History) -> Vec<ActorEvent> {
+    envelopes_of(history).into_iter().map(|item| item.event).collect()
 }
 
-/// What `history` recorded the message `id` was produced from, and in which
-/// turn (`HistoryEntry::context`); `None` if its holder did not produce it.
+/// The messages of `history` as they stand (`items_of`).
+pub fn messages_of(history: &History) -> Vec<Message> {
+    items_of(history).iter().filter_map(ActorEvent::said).cloned().collect()
+}
+
+/// What `history` recorded the message `id` was produced from, and in which turn
+/// (`ActorEvent::produced_from`); `None` if its holder did not produce it.
 pub fn recorded_context(
     history: &History,
     id: MessageId,
@@ -48,8 +89,8 @@ pub fn recorded_context(
     let said = history
         .entries()
         .rev()
-        .find(|node| node.entry.entry.said().is_some_and(|message| message.id == id))?;
-    said.entry.entry.context()
+        .find(|node| node.entry.event().said().is_some_and(|message| message.id == id))?;
+    said.entry.event().produced_from()
 }
 
 /// What the tests build a history with by hand (issue 599): messages said, items and changes,
@@ -62,70 +103,86 @@ impl Chain<Recorded> {
         }
     }
 
-    /// Appends `msg`, said where `context` says - with what it was produced from, if it says.
+    /// Appends `msg`, said where `context` says - with what it was produced from, if it says -,
+    /// by its sender.
     pub fn push(&mut self, context: &EventContext, msg: Message) {
-        self.record(context, HistoryEntry::Said { message: msg });
+        let by_sender = EventContext { sender_id: msg.sender_id, ..context.clone() };
+        self.record(&by_sender, ActorEvent::CompleteMessageGenerated(msg));
     }
 
-    /// Records `item` where `context` says, what happened that is no change of a message
-    /// (`is_item`): a message said - as `push` records it, with what it was produced from -, how a
-    /// turn ended (issue 258), after its messages, where a step of its plan began (issue 263),
-    /// before the messages of the step, a command carried out (issue 269) or an activity ended
-    /// (issue 284), before the turn's end, a compaction (issue 16), before what replaced the older
-    /// messages, someone added or removed (issue 408). A change is recorded by its own method -
-    /// `modify`, `revoke` and `reclassify`, which say whether it applies, and `fit_into`, which
-    /// always records.
-    pub(crate) fn record(&mut self, context: &EventContext, item: HistoryEntry) {
+    /// Records `item` where `context` says, sent by the context's sender, what happened that is no
+    /// change of a message (`ActorEvent::is_item`): a message said - as `push` records it, with
+    /// what it was produced from -, how a turn ended (issue 258), after its messages, where a step
+    /// of its plan began (issue 263), before the messages of the step, a command carried out (issue
+    /// 269) or an activity ended (issue 284), before the turn's end, a compaction (issue 16),
+    /// before what replaced the older messages, someone added or removed (issue 408). A change is
+    /// recorded by its own method - `modify`, `revoke` and `reclassify`, which say whether it
+    /// applies, and `fit_into`, which always records.
+    pub(crate) fn record(&mut self, context: &EventContext, item: ActorEvent) {
         debug_assert!(item.is_item(), "a change is recorded by its own method");
-        self.enter(delivered(item, context));
+        self.enter(delivered(item, context.sender_id, context));
     }
 
     /// Records where `context` says that the message `modified.id` reads as `modified` from now
-    /// on (issue 234). `false`, and nothing is recorded, if there is no such message or it cannot
-    /// be modified so as it stands (`Message::modify`): taken back, or by another sender; one
-    /// before what it holds is recorded (`is_changed`).
+    /// on (issue 234), by its sender. `false`, and nothing is recorded, if there is no such
+    /// message or it cannot be modified so as it stands (`Message::modify`): taken back, or by
+    /// another sender; one before what it holds is recorded (`is_changed`).
     pub fn modify(&mut self, context: &EventContext, modified: Message) -> bool {
-        self.enter(delivered(HistoryEntry::Modified { message: modified }, context))
+        let sender = modified.sender_id;
+        self.enter(delivered(ActorEvent::MessageModified(modified), sender, context))
     }
 
-    /// Records where `context` says that the message `id` was taken back at `at` (issue 234).
-    /// `false`, and nothing is recorded, if there is no such message or it was taken back
-    /// already; one before what it holds is recorded (`is_changed`).
+    /// Records where `context` says that the message `id` was taken back at `at` (issue 234), by
+    /// nobody known. `false`, and nothing is recorded, if there is no such message or it was taken
+    /// back already; one before what it holds is recorded (`is_changed`).
     pub fn revoke(&mut self, context: &EventContext, id: MessageId, at: DateTime<Utc>) -> bool {
-        self.enter(delivered(HistoryEntry::Revoked { message: id, at }, context))
+        let revoked = ActorEvent::MessageRevoked { message: id, at };
+        self.enter(delivered(revoked, ActorId::None, context))
     }
 
     /// Records where `context` says that message `id` is classified `classification` from now on
-    /// (issue 133). `false`, and nothing is recorded, if there is no such message or it was taken
-    /// back (`Message::reclassify`); one before what it holds is recorded (`is_changed`).
+    /// (issue 133), by nobody known. `false`, and nothing is recorded, if there is no such message
+    /// or it was taken back (`Message::reclassify`); one before what it holds is recorded
+    /// (`is_changed`).
     pub fn reclassify(
         &mut self,
         context: &EventContext,
         id: MessageId,
         classification: Classification,
     ) -> bool {
-        let reclassified = HistoryEntry::Reclassified { message: id, classification };
-        self.enter(delivered(reclassified, context))
+        let reclassified = ActorEvent::MessageReclassified { message: id, classification };
+        self.enter(delivered(reclassified, ActorId::None, context))
     }
 
     /// Records where `context` says that the channel is classified `channel` now, which every
     /// message said so far fits into from now on (`Classification::fitted_into`), in the system's
     /// name, as the channel tells it (`ActorEvent::ChannelFitted`, issue 650).
     pub fn fit_into(&mut self, context: &EventContext, channel: &Classification) {
-        self.enter(delivered(HistoryEntry::Fitted { channel: channel.clone() }, context));
+        let fitted = ActorEvent::ChannelFitted { channel: channel.clone() };
+        self.enter(delivered(fitted, ActorId::System, context));
+    }
+}
+
+/// What the tests record by hand of a history (issue 599), without an envelope they were handed.
+impl Recorded {
+    /// `event`, sent by `sender` to `audience` - to everybody resolved into whom it goes to by the
+    /// rule every channel delivers by (`Envelope::recipients`) -, with `context` as the head of
+    /// its envelope - where it happened and in which chain -, naming `sender` as who sent it, as
+    /// the channel records it (`Recorded::of`), without a position, now.
+    pub fn new(
+        event: ActorEvent,
+        sender: ActorId,
+        audience: Audience,
+        context: &EventContext,
+    ) -> Self {
+        let context = EventContext { sender_id: sender, position: None, ..context.clone() };
+        Self::in_envelope(Envelope::new(context, event), sender, audience)
     }
 }
 
 /// That `participant` joined, by their own act.
-pub fn joined(participant: ActorId) -> HistoryEntry {
-    HistoryEntry::ParticipantJoined {
-        participant,
-        name: String::new(),
-        by: participant,
-        by_name: String::new(),
-        at: Utc::now(),
-        into_channel: false,
-    }
+pub fn joined(participant: ActorId) -> ActorEvent {
+    ActorEvent::ParticipantJoined { participant, name: String::new(), into_channel: false }
 }
 
 /// Every event the history records, each with its sender - `agent` unless it is a user's, an
@@ -373,61 +430,16 @@ pub fn recorded_events(agent: ActorId, user: ActorId) -> Vec<(ActorId, ActorEven
     events
 }
 
-/// `entry` as every channel delivers it, sent by whom it names (`named_sender`), where `context`
-/// says and in its chain: what a test records by hand. Its head names the entry's sender, not the
-/// context's - as the sender and the initiator, without a name -, so that it is delivered again
-/// from the history as from its sender.
-fn delivered(entry: HistoryEntry, context: &EventContext) -> Recorded {
-    let sender = named_sender(&entry);
+/// `event` as every channel delivers it, sent by `sender` where `context` says and in its chain:
+/// what a test records by hand. Its head names `sender`, not the context's - as the sender and the
+/// initiator, without a name -, so that it is delivered again from the history as from its
+/// sender.
+fn delivered(event: ActorEvent, sender: ActorId, context: &EventContext) -> Recorded {
     let head = EventContext {
         sender_id: sender,
         initiator_id: sender,
         sender_name: String::new(),
         ..context.clone()
     };
-    Recorded::new(entry, sender, Audience::Everybody, &head)
-}
-
-/// Whom `entry` names as having done what it records: the sender of a message said or modified,
-/// the actor of a turn's mark, whoever added or removed a participant; nobody known for a
-/// revocation, a withdrawal or a reclassification; the system for a fitting, the channel's word.
-fn named_sender(entry: &HistoryEntry) -> ActorId {
-    match entry {
-        HistoryEntry::Said { message }
-        | HistoryEntry::Given { message }
-        | HistoryEntry::Modified { message } => message.sender_id,
-        HistoryEntry::TurnFinished { actor, .. }
-        | HistoryEntry::TurnGivenUp { actor, .. }
-        | HistoryEntry::PlanStepStarted { actor, .. }
-        | HistoryEntry::CommandExecuted { actor, .. }
-        | HistoryEntry::Compacted { actor, .. }
-        | HistoryEntry::ActivityFinished { actor, .. }
-        | HistoryEntry::CommandFailed { actor, .. }
-        | HistoryEntry::RetryAccepted { actor, .. }
-        | HistoryEntry::RetryRefused { actor, .. } => *actor,
-        HistoryEntry::ParticipantJoined { by, .. }
-        | HistoryEntry::ParticipantLeft { by, .. }
-        | HistoryEntry::HistoryShared { by, .. }
-        | HistoryEntry::ThreadOpened { by, .. }
-        | HistoryEntry::ThreadClosed { by, .. }
-        | HistoryEntry::ThreadDelegated { by, .. }
-        | HistoryEntry::GivenToRead { by, .. }
-        | HistoryEntry::CommandRequested { by, .. }
-        | HistoryEntry::RetryRequested { by, .. }
-        | HistoryEntry::InquiryPut { by, .. }
-        | HistoryEntry::InquiryAnswered { by, .. }
-        | HistoryEntry::InquiryDecided { by, .. }
-        | HistoryEntry::EventRefused { by, .. }
-        | HistoryEntry::InquiryWithdrawn { by, .. }
-        | HistoryEntry::InquiryClosed { by, .. } => *by,
-        HistoryEntry::ChainCutOff { .. }
-        | HistoryEntry::ResponderUndecided { .. }
-        | HistoryEntry::NotDrawnIn { .. }
-        | HistoryEntry::EventRejected { .. }
-        | HistoryEntry::ResponseRequested { .. }
-        | HistoryEntry::Fitted { .. } => ActorId::System,
-        HistoryEntry::Revoked { .. }
-        | HistoryEntry::Withdrawn { .. }
-        | HistoryEntry::Reclassified { .. } => ActorId::None,
-    }
+    Recorded::new(event, sender, Audience::Everybody, &head)
 }

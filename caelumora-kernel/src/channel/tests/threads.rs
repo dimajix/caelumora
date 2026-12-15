@@ -6,7 +6,6 @@ use super::*;
 use crate::testing::shown;
 use caelumora_domain::actor::Rejection;
 use caelumora_domain::channel::{Delegation, ThreadOrigin, Word};
-use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::message::{Message, MessageId};
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -195,7 +194,7 @@ async fn a_group_handle_draws_nobody_into_a_thread() {
     // What the moderator tells of it is recorded before the channel lets others see it.
     let told = channel.history_entries().await;
     assert!(
-        !told.iter().any(|entry| matches!(entry, HistoryEntry::NotDrawnIn { .. })),
+        !told.iter().any(|entry| matches!(entry.event, ActorEvent::NotDrawnIn { .. })),
         "nobody named, nobody told of"
     );
     assert!(said.mentions.is_empty(), "nobody by name");

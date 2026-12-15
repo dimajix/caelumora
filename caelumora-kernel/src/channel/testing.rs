@@ -52,10 +52,8 @@ use caelumora_domain::channel::{
 use caelumora_domain::component::ComponentFailPolicy;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::content::ContentId;
-use caelumora_domain::history::testing::{items_of, messages_of};
-use caelumora_domain::history::{
-    Attended, Audience, History, HistoryEntry, Reader, Recorded, Takes,
-};
+use caelumora_domain::history::testing::{envelopes_of, messages_of};
+use caelumora_domain::history::{Attended, Audience, History, Reader, Recorded, Takes};
 use caelumora_domain::message::Message;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::operation::OperationDescription;
@@ -538,16 +536,17 @@ impl ChannelLoop {
         self.history_store.attendance(self.id, participant).await.expect("the history is read")
     }
 
-    /// The entries of the whole history, its messages folded as they stand.
-    pub async fn history_entries(&self) -> Vec<HistoryEntry> {
-        self.state.read(|state| items_of(state.history())).await
+    /// The items of the whole history, each in the envelope it came in, its messages folded as
+    /// they stand (`envelopes_of`).
+    pub async fn history_entries(&self) -> Vec<Envelope> {
+        self.state.read(|state| envelopes_of(state.history())).await
     }
 
     /// The thread the message saying `text` was said in, once the history holds it (issue 595) - at
     /// most five seconds, after which the test fails.
     pub async fn thread_said_in(&self, text: &str) -> ThreadId {
         let saying =
-            |entry: &HistoryEntry| entry.said().is_some_and(|m| m.content.as_deref() == Some(text));
+            |event: &ActorEvent| event.said().is_some_and(|m| m.content.as_deref() == Some(text));
         time::timeout(Duration::from_secs(5), async {
             loop {
                 let found = self
@@ -555,7 +554,7 @@ impl ChannelLoop {
                     .read(|state| {
                         let mut nodes = state.history().from(Position::START);
                         nodes
-                            .find(|node| saying(&node.entry.entry))
+                            .find(|node| saying(node.entry.event()))
                             .and_then(|node| node.entry.thread())
                     })
                     .await;
@@ -571,7 +570,7 @@ impl ChannelLoop {
 
     /// The entries of the whole history once `done` holds of them, waited for as `run` records -
     /// at most five seconds, after which the test fails.
-    pub async fn history_once(&self, done: impl Fn(&[HistoryEntry]) -> bool) -> Vec<HistoryEntry> {
+    pub async fn history_once(&self, done: impl Fn(&[Envelope]) -> bool) -> Vec<Envelope> {
         time::timeout(Duration::from_secs(5), async {
             loop {
                 let entries = self.history_entries().await;
@@ -585,9 +584,11 @@ impl ChannelLoop {
         .expect("recorded as wanted")
     }
 
-    /// The last entry of the history as it was recorded, unfolded.
-    pub async fn last_history_entry(&self) -> Option<HistoryEntry> {
-        self.state.read(|state| state.history().last().map(|node| node.entry.entry.clone())).await
+    /// The last entry of the history as it was recorded, unfolded, in the envelope it came in.
+    pub async fn last_history_entry(&self) -> Option<Envelope> {
+        self.state
+            .read(|state| state.history().last().map(|node| node.entry.delivered_at(node.seq)))
+            .await
     }
 
     /// The message `id` of the history (`ChannelLoop::message`).
@@ -626,8 +627,8 @@ impl ChannelLoop {
         let actor = self.user_actor(user).expect("takes part");
         let text = format!("said by {user} in {thread}");
         actor.send_message(Some(thread), Some(text.clone()), None, Vec::new()).await.expect("said");
-        let said = |entry: &HistoryEntry| {
-            entry.said().filter(|m| m.content.as_deref() == Some(text.as_str())).map(|m| m.id)
+        let said = |item: &Envelope| {
+            item.event.said().filter(|m| m.content.as_deref() == Some(text.as_str())).map(|m| m.id)
         };
         time::timeout(Duration::from_secs(5), async {
             loop {

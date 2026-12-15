@@ -23,7 +23,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::ContextItem;
 use caelumora_domain::digest;
 use caelumora_domain::external_agent::{OpenTaskState, TaskId};
-use caelumora_domain::history::{Heard, HistoryEntry, Reader, Takes, EVERY_POSITION};
+use caelumora_domain::history::{Heard, Reader, Takes, EVERY_POSITION};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::testing::{bare_session, make_session};
@@ -229,8 +229,8 @@ async fn an_external_agent_is_not_taken_into_a_further_thread() {
     let word = Some("@hermes, in here?".to_string());
     actor.send_message(Some(thread), word, None, Vec::new()).await.expect("sent");
     let hermes = ActorId::Agent(agent);
-    let told = |entry: &HistoryEntry| match entry {
-        HistoryEntry::NotDrawnIn { mentioned, .. } => *mentioned == [hermes],
+    let told = |entry: &Envelope| match &entry.event {
+        ActorEvent::NotDrawnIn { mentioned, .. } => *mentioned == [hermes],
         _ => false,
     };
     let entries = channel.history_once(|entries| entries.iter().any(told)).await;
@@ -1604,8 +1604,8 @@ async fn an_external_agent_taken_in_again_while_stopped_gives_its_task_up_as_it_
     let stored: AgentChannelState = stored.unwrap_or_default();
     assert!(stored.remote.open_tasks.is_empty(), "forgotten, not followed again");
     let history = kernel.history_store().entries(talk, &Reader::Channel, EVERY_POSITION).await;
-    let given_up = history.unwrap().into_iter().find_map(|node| match node.entry.entry {
-        HistoryEntry::TurnGivenUp { reason, .. } if node.entry.sender == agent => Some(reason),
+    let given_up = history.unwrap().into_iter().find_map(|node| match node.entry.envelope.event {
+        ActorEvent::TurnGivenUp { reason, .. } if node.entry.sender == agent => Some(reason),
         _ => None,
     });
     assert_eq!(given_up, Some(GivenUpReason::Left), "its turn given up, as it left");

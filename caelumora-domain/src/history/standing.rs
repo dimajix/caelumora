@@ -3,8 +3,8 @@
 //! where (`Attendance`), both taken from the chain node by node and made anew from it at any time;
 //! what a store keeps of them is told by `HistoryFold`, the history's `Fold`.
 
-use super::{Attended, HistoryEntry, KeptItem, Reader, Recorded};
-use crate::actor::ActorId;
+use super::{Attended, KeptItem, Reader, Recorded};
+use crate::actor::{ActorEvent, ActorId};
 use crate::chain::{Node, Position};
 use crate::channel::ThreadId;
 use crate::message::MessageId;
@@ -22,14 +22,14 @@ use std::ops::Range;
 pub struct HistoryFold;
 
 impl Fold for HistoryFold {
-    /// Every item for a fitting (`HistoryEntry::Fitted`), else those of the messages the nodes
+    /// Every item for a fitting (`ActorEvent::ChannelFitted`), else those of the messages the nodes
     /// change.
     fn changes(&self, added: &[Node<Value>]) -> Result<Option<Vec<MessageId>>, String> {
         let added: Vec<Node<Recorded>> = typed(added)?;
-        if added.iter().any(|node| matches!(node.entry.entry, HistoryEntry::Fitted { .. })) {
+        if added.iter().any(|node| matches!(node.entry.event(), ActorEvent::ChannelFitted { .. })) {
             return Ok(None);
         }
-        Ok(Some(added.iter().filter_map(|node| node.entry.entry.changed()).collect()))
+        Ok(Some(added.iter().filter_map(|node| node.entry.event().changed()).collect()))
     }
 
     fn take(
@@ -72,7 +72,7 @@ fn kept(items: StandingItems, attendance: &Attendance) -> Result<Folded, String>
     let items = Vec::<(Position, Recorded)>::from(items)
         .into_iter()
         .map(|(at, item)| {
-            let about = item.entry.said().map(|message| message.id);
+            let about = item.event().said().map(|message| message.id);
             let item = serde_json::to_value(KeptItem::of(at, item)).map_err(|e| e.to_string())?;
             Ok(FoldedItem { at, about, item })
         })
@@ -123,25 +123,24 @@ impl Attendance {
             return;
         }
         self.end = node.seq.next();
-        match &node.entry.entry {
-            HistoryEntry::HistoryShared { participant, from, .. } => {
+        let thread = node.entry.envelope.context.thread_id;
+        match node.entry.event() {
+            ActorEvent::HistoryShared { participant, from, .. } => {
                 self.shared.retain(|(of, _)| of != participant);
                 self.shared.push((*participant, *from));
             }
-            HistoryEntry::ParticipantJoined { participant, .. } => {
+            ActorEvent::ParticipantJoined { participant, .. } => {
                 let from = self
                     .shared
                     .iter()
                     .position(|(of, _)| of == participant)
                     .map_or(node.seq, |at| self.shared.remove(at).1);
-                let thread = node.entry.context.thread_id;
                 if self.open_range(*participant, thread).is_none() {
                     let range = from..Position::MAX;
                     self.attended.push((*participant, Attended { thread, range }, node.seq));
                 }
             }
-            HistoryEntry::ParticipantLeft { participant, until, .. } => {
-                let thread = node.entry.context.thread_id;
+            ActorEvent::ParticipantLeft { participant, until, .. } => {
                 if let Some(open) = self.open_range(*participant, thread) {
                     open.end = (*until).max(open.start);
                 }
@@ -208,7 +207,7 @@ impl Attendance {
 /// Items of a history as they stand, each at the position of the entry that
 /// added it, in the order of their positions: all of a history's items, or
 /// a run of them, as a store keeps them (issue 379). Folded of the chain
-/// by `take`, by the one rule of folding (`HistoryEntry::fold_into`).
+/// by `take`, by the one rule of folding (`ActorEvent::fold_into`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(from = "Vec<(Position, Recorded)>", into = "Vec<(Position, Recorded)>")]
 pub struct StandingItems {
@@ -231,10 +230,10 @@ impl StandingItems {
     /// Takes `node`, the next of the chain, in: an item after the last, a
     /// change into the item it changes - a fitting into every item.
     pub fn take(&mut self, node: &Node<Recorded>) {
-        if node.entry.entry.is_item() {
+        if node.entry.event().is_item() {
             self.push(node);
         } else {
-            self.amend(&node.entry.entry);
+            self.amend(node.entry.event());
         }
     }
 
@@ -244,7 +243,7 @@ impl StandingItems {
         if self.items.last().is_some_and(|(last, _)| *last >= node.seq) {
             return;
         }
-        if let Some(message) = node.entry.entry.said() {
+        if let Some(message) = node.entry.event().said() {
             self.by_message.insert(message.id, self.items.len());
         }
         self.items.push((node.seq, node.entry.clone()));
@@ -252,10 +251,10 @@ impl StandingItems {
 
     /// Applies `change` to the item it changes, if it holds it - a fitting
     /// to every item -, and says whether it held any.
-    pub fn amend(&mut self, change: &HistoryEntry) -> bool {
-        if matches!(change, HistoryEntry::Fitted { .. }) {
+    pub fn amend(&mut self, change: &ActorEvent) -> bool {
+        if matches!(change, ActorEvent::ChannelFitted { .. }) {
             for (_, item) in &mut self.items {
-                if let HistoryEntry::Said { message, .. } = &mut item.entry {
+                if let ActorEvent::CompleteMessageGenerated(message) = &mut item.envelope.event {
                     change.fold_into(message);
                 }
             }
@@ -264,7 +263,8 @@ impl StandingItems {
         let Some(&at) = change.changed().and_then(|id| self.by_message.get(&id)) else {
             return false;
         };
-        if let HistoryEntry::Said { message, .. } = &mut self.items[at].1.entry {
+        if let ActorEvent::CompleteMessageGenerated(message) = &mut self.items[at].1.envelope.event
+        {
             change.fold_into(message);
         }
         true
@@ -297,7 +297,7 @@ impl From<Vec<(Position, Recorded)>> for StandingItems {
         let by_message = items
             .iter()
             .enumerate()
-            .filter_map(|(at, (_, item))| item.entry.said().map(|message| (message.id, at)))
+            .filter_map(|(at, (_, item))| item.event().said().map(|message| (message.id, at)))
             .collect();
         Self { items, by_message }
     }
@@ -321,7 +321,6 @@ mod tests {
     use crate::message::testing::{id, make_message};
     use crate::message::Message;
     use crate::user::UserId;
-    use chrono::Utc;
 
     /// What a history folds as it is written is what it folds of its nodes one by one: a
     /// modification is folded into the item kept of its message, the attendance goes on from the
@@ -343,9 +342,10 @@ mod tests {
         let about: Vec<_> = kept.items.iter().map(|kept| kept.about).collect();
         assert_eq!(about, [None, Some(id(1))], "the join and the message said, about it");
 
-        let modified = HistoryEntry::Modified {
-            message: Message { content: Some("changed".to_string()), ..make_message(id(1)) },
-        };
+        let modified = ActorEvent::MessageModified(Message {
+            content: Some("changed".to_string()),
+            ..make_message(id(1))
+        });
         history.enter(Recorded::new(modified, alice, Audience::Everybody, &context));
         let added = written(history.entries().skip(2).collect());
         assert_eq!(HistoryFold.changes(&added).unwrap(), Some(vec![id(1)]), "the item it changes");
@@ -354,7 +354,7 @@ mod tests {
         let taken = HistoryFold.take(items, Some(kept.document.clone()), &added).unwrap();
         let item: KeptItem = serde_json::from_value(taken.items[0].item.clone()).unwrap();
         assert_eq!(
-            item.item.entry.said().and_then(|m| m.content.clone()).as_deref(),
+            item.item.event().said().and_then(|m| m.content.clone()).as_deref(),
             Some("changed")
         );
         let anew = HistoryFold.of(&written(history.entries().collect())).unwrap();
@@ -366,7 +366,7 @@ mod tests {
             digest: history.digest().unwrap(),
             parent: None,
             entry: Recorded::new(
-                HistoryEntry::Fitted { channel: Classification::CHANNEL_DEFAULT },
+                ActorEvent::ChannelFitted { channel: Classification::CHANNEL_DEFAULT },
                 alice,
                 Audience::Everybody,
                 &context,
@@ -378,7 +378,7 @@ mod tests {
     /// Issue 557: a participant takes part in the thread the context of its join names.
     #[test]
     fn a_participant_takes_part_in_the_thread_its_join_names() {
-        use crate::actor::{ActorEvent, Envelope};
+        use crate::actor::Envelope;
         let alice = ActorId::User(UserId::new());
         let thread = ThreadId::new();
         let context = EventContext { thread_id: thread, ..EventContext::default() };
@@ -404,13 +404,10 @@ mod tests {
         let context = context_in(ChannelId::new());
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let mut history = History::default();
-        let left = HistoryEntry::ParticipantLeft {
+        let left = ActorEvent::ParticipantLeft {
             participant: alice,
             name: String::new(),
-            by: alice,
-            by_name: String::new(),
             until: Position::new(2),
-            at: Utc::now(),
             out_of_channel: false,
         };
         for (entry, sender) in [(joined(alice), alice), (left, alice)] {
@@ -430,13 +427,10 @@ mod tests {
     fn a_membership_is_identified_by_the_join_that_began_it() {
         let context = context_in(ChannelId::new());
         let alice = ActorId::User(UserId::new());
-        let left = HistoryEntry::ParticipantLeft {
+        let left = ActorEvent::ParticipantLeft {
             participant: alice,
             name: String::new(),
-            by: alice,
-            by_name: String::new(),
             until: Position::START,
-            at: Utc::now(),
             out_of_channel: true,
         };
         let mut history = History::default();
@@ -464,8 +458,8 @@ mod tests {
     fn a_join_where_its_participant_takes_part_begins_no_membership() {
         let context = context_in(ChannelId::new());
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
-        let said = |n: u128| HistoryEntry::Said {
-            message: Message { sender_id: bob, ..make_message(id(n)) },
+        let said = |n: u128| {
+            ActorEvent::CompleteMessageGenerated(Message { sender_id: bob, ..make_message(id(n)) })
         };
         let mut history = History::default();
         for (entry, sender) in [
@@ -475,25 +469,21 @@ mod tests {
             (said(2), bob),         // 3
             (joined(alice), alice), // 4: nothing shared, the range stays
             (
-                HistoryEntry::HistoryShared {
+                ActorEvent::HistoryShared {
                     participant: alice,
                     from: Position::new(1),
                     by: bob,
                     by_name: String::new(),
-                    at: Utc::now(),
                 },
                 ActorId::System,
             ), // 5
             (joined(alice), alice), // 6: what was shared reaches back to 1, the range stays
             (said(3), bob),         // 7
             (
-                HistoryEntry::ParticipantLeft {
+                ActorEvent::ParticipantLeft {
                     participant: alice,
                     name: String::new(),
-                    by: alice,
-                    by_name: String::new(),
                     until: Position::new(8),
-                    at: Utc::now(),
                     out_of_channel: false,
                 },
                 alice,
@@ -519,13 +509,10 @@ mod tests {
         let thread = ThreadId::new();
         let there = EventContext { thread_id: thread, ..context.clone() };
         let alice = ActorId::User(UserId::new());
-        let left = HistoryEntry::ParticipantLeft {
+        let left = ActorEvent::ParticipantLeft {
             participant: alice,
             name: String::new(),
-            by: alice,
-            by_name: String::new(),
             until: Position::new(3),
-            at: Utc::now(),
             out_of_channel: false,
         };
         let mut history = History::default();

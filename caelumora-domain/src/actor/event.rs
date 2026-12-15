@@ -59,8 +59,7 @@ pub enum ActorEvent {
     },
     /// Asks its receiver to respond to the event whose context it carries (issue 45), for `reason`
     /// (issue 439): built by the channel for each its moderator asks, a user as an agent (issue
-    /// 649), and recorded in the system's name to them (`HistoryEntry::ResponseRequested`, issue
-    /// 417).
+    /// 649), and recorded in the system's name to them (issue 417).
     ResponseRequested {
         reason: RequestReason,
     },
@@ -171,9 +170,8 @@ pub enum ActorEvent {
     /// read back from a history: an agent carries out what a person asks of it as a call (issue
     /// 645), and sends none.
     ///
-    /// Shown to users, never heard by agents. Recorded by the channel with
-    /// its output, to whom it went (`HistoryEntry::CommandExecuted`, issue
-    /// 417).
+    /// Shown to users, never heard by agents. Recorded by the channel with its output, to whom it
+    /// went (issue 417).
     CommandExecuted {
         command: String,
         args: String,
@@ -182,9 +180,9 @@ pub enum ActorEvent {
         turn_id: Option<TurnId>,
     },
     /// An agent did not carry out the command `command` (issue 269): `reason` worded for the
-    /// issuer, `to`, and `turn_id` the turn it had begun in, if any. A record of old read back
-    /// from a history (`HistoryEntry::CommandFailed`, issue 417), shown to the issuer alone: an
-    /// agent carries out what a person asks of it as a call (issue 645), and sends none.
+    /// issuer, `to`, and `turn_id` the turn it had begun in, if any. A record of old read back from
+    /// a history (issue 417), shown to the issuer alone: an agent carries out what a person asks of
+    /// it as a call (issue 645), and sends none.
     CommandFailed {
         command: String,
         reason: String,
@@ -201,11 +199,9 @@ pub enum ActorEvent {
         turn_id: TurnId,
         activity: String,
     },
-    /// The agent's `activity` in its turn `turn_id` ended (issue 284), and
-    /// `output` says what came of it, worded for users. Shown to users,
-    /// never heard by agents; the channel records it in its history
-    /// (`HistoryEntry::ActivityFinished`), so that it is shown where it
-    /// happened.
+    /// The agent's `activity` in its turn `turn_id` ended (issue 284), and `output` says what came
+    /// of it, worded for users. Shown to users, never heard by agents; the channel records it in
+    /// its history, so that it is shown where it happened.
     ActivityFinished {
         turn_id: TurnId,
         activity: String,
@@ -216,9 +212,8 @@ pub enum ActorEvent {
     /// an agent was restored. Sent by the channel alone, as the participant's actor starts, so that
     /// it is the first thing the newcomer hears.
     ///
-    /// The channel records it in its history (`HistoryEntry::
-    /// ParticipantJoined`), and everybody is told - the agents too, which
-    /// take note of it without responding -, also whose name it is told in.
+    /// The channel records it in its history, and everybody is told - the agents too, which take
+    /// note of it without responding -, also whose name it is told in.
     ///
     /// `into_channel` tells a join into the channel - the participant's actor starting, told in
     /// the thread it joined in - from one into another thread of it, which it is drawn into
@@ -250,14 +245,12 @@ pub enum ActorEvent {
         until: Position,
         out_of_channel: bool,
     },
-    /// `participant` is given the channel's history from the position `from`
-    /// on as it joins (issues 46, 417): how much of it `by`, called
-    /// `by_name`, who added it, granted. Sent by the channel alone, in the
-    /// system's name, right before `ParticipantJoined`, to the newcomer
-    /// alone, and only if it shares something; recorded in its history
-    /// (`HistoryEntry::HistoryShared`), so that what the newcomer was
-    /// delivered as it joined is read from there. Its actor has taken that
-    /// part in already as it was started (`Actor::catch_up`).
+    /// `participant` is given the channel's history from the position `from` on as it joins (issues
+    /// 46, 417): how much of it `by`, called `by_name`, who added it, granted. Sent by the channel
+    /// alone, in the system's name, right before `ParticipantJoined`, to the newcomer alone, and
+    /// only if it shares something; recorded in its history, so that what the newcomer was
+    /// delivered as it joined is read from there. Its actor has taken that part in already as it
+    /// was started (`Actor::catch_up`).
     HistoryShared {
         participant: ActorId,
         from: Position,
@@ -266,8 +259,8 @@ pub enum ActorEvent {
     },
     /// The thread `thread` was opened at `origin` (issue 557). The envelope's sender is who opened
     /// it. Sent by the channel alone, before anyone founding it joins it, and in no thread but the
-    /// whole channel's: recorded in its history (`HistoryEntry::ThreadOpened`) and told to its
-    /// users, whose frontends sort what happens by thread; an agent takes no note of it.
+    /// whole channel's: recorded in its history and told to its users, whose frontends sort what
+    /// happens by thread; an agent takes no note of it.
     ThreadOpened {
         thread: ThreadId,
         origin: ThreadOrigin,
@@ -293,9 +286,7 @@ pub enum ActorEvent {
     /// `ActorId::System`, to those that take in the whole channel and to the agents involved: the
     /// sender of the response and those it mentioned.
     ///
-    /// Recorded by the channel to whom it was told
-    /// (`HistoryEntry::ChainCutOff`, issue 417); an agent takes no note of
-    /// it.
+    /// Recorded by the channel to whom it was told (issue 417); an agent takes no note of it.
     ChainCutOff {
         message: MessageId,
         max_agent_hops: u32,
@@ -306,8 +297,7 @@ pub enum ActorEvent {
     /// answers it unless one is mentioned. Sent by the moderator in the name of `ActorId::System`,
     /// to those that take in the whole channel.
     ///
-    /// Recorded by the channel to whom it was told (`HistoryEntry::ResponderUndecided`); an agent
-    /// takes no note of it.
+    /// Recorded by the channel to whom it was told; an agent takes no note of it.
     ResponderUndecided {
         message: MessageId,
     },
@@ -315,8 +305,7 @@ pub enum ActorEvent {
     /// take no part there once the channel drew in whom it does. Sent by the moderator in the name
     /// of `ActorId::System`, to whoever said it.
     ///
-    /// Recorded by the channel to whom it was told (`HistoryEntry::NotDrawnIn`); an agent takes no
-    /// note of it.
+    /// Recorded by the channel to whom it was told; an agent takes no note of it.
     NotDrawnIn {
         message: MessageId,
         mentioned: Vec<ActorId>,
@@ -369,18 +358,14 @@ pub enum ActorEvent {
         target: RetryTarget,
         author: ActorId,
     },
-    /// The agent answers again instead of `target` (issues 234, 235): it
-    /// takes back what it replaces (`MessageRevoked`) - nothing of a turn
-    /// that was under way, which it gave up - and answers in a turn of its
-    /// own. Shown to users, and recorded (`HistoryEntry::RetryAccepted`,
-    /// issue 417).
+    /// The agent answers again instead of `target` (issues 234, 235): it takes back what it
+    /// replaces (`MessageRevoked`) - nothing of a turn that was under way, which it gave up - and
+    /// answers in a turn of its own. Shown to users, and recorded (issue 417).
     RetryAccepted {
         target: RetryTarget,
     },
-    /// The agent does not answer again instead of `target`, for `reason`
-    /// (issue 234) - one of a known few, which a user interface words
-    /// itself. Shown to users, and recorded (`HistoryEntry::RetryRefused`,
-    /// issue 417).
+    /// The agent does not answer again instead of `target`, for `reason` (issue 234) - one of a
+    /// known few, which a user interface words itself. Shown to users, and recorded (issue 417).
     RetryRefused {
         target: RetryTarget,
         reason: RetryRefused,
@@ -427,8 +412,7 @@ pub enum ActorEvent {
     /// kind (`ActorEvent::kind`), `message` the message it was or was about, if any, and `reason`
     /// is one of a known few, which a user interface words itself - the channel's one decision of
     /// what enters it, made in order as it takes the event in. Sent by the channel to the event's
-    /// sender alone, and recorded to it alone (`HistoryEntry::EventRejected`, issue 417); what was
-    /// rejected entered nothing.
+    /// sender alone, and recorded to it alone (issue 417); what was rejected entered nothing.
     EventRejected {
         rejected: String,
         message: Option<MessageId>,
@@ -437,8 +421,8 @@ pub enum ActorEvent {
     /// The actor an event of `to`'s went to does not take it (issue 567): `refused` names its kind,
     /// `message` the message it was or was about, if any, and `reason` is one of the known few, as
     /// for `EventRejected` - which tells what the channel did not let in, this what an actor did
-    /// not take. Sent by that actor to `to` alone, and recorded to it alone
-    /// (`HistoryEntry::EventRefused`); what was refused changed nothing there.
+    /// not take. Sent by that actor to `to` alone, and recorded to it alone; what was refused
+    /// changed nothing there.
     EventRefused {
         to: ActorId,
         refused: String,
@@ -584,17 +568,23 @@ impl ActorEvent {
         )
     }
 
+    /// Whether anything of it is for others than its sender (`published`): what a store keeps of
+    /// what it recorded, and filters by.
+    pub(crate) fn is_published(&self) -> bool {
+        self.published_apart(Message::published).is_some()
+    }
+
+    /// Whether anything of it is for whoever may read its sender's context
+    /// (`published_with_reasoning`, issue 630): what a store keeps of what it recorded, and filters
+    /// by.
+    pub(crate) fn is_published_with_reasoning(&self) -> bool {
+        self.published_with_reasoning().is_some()
+    }
+
     /// The event as whoever may read its sender's context sees it (issue 630): every message it
     /// says as published with its reasoning that is the owner's
     /// (`Message::published_with_reasoning`), `None` if nothing of a single one is left; any other
     /// event as everybody sees it (`published`).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "issue 650: the history asks it from step 6 on, held to it till then"
-        )
-    )]
     pub(crate) fn published_with_reasoning(&self) -> Option<ActorEvent> {
         self.published_apart(Message::published_with_reasoning)
     }
@@ -602,13 +592,6 @@ impl ActorEvent {
     /// The event as `invoker` sees it (issue 645): every message it says as they are given it -
     /// their own calls whole, all else as published (`Message::published_to_invoker`) -, `None` if
     /// nothing of a single one is left; any other event as everybody sees it (`published`).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "issue 650: the history asks it from step 6 on, held to it till then"
-        )
-    )]
     pub(crate) fn published_to_invoker(&self, invoker: UserId) -> Option<ActorEvent> {
         self.published_apart(|message| message.published_to_invoker(invoker))
     }
@@ -636,6 +619,77 @@ impl ActorEvent {
     /// arguments of a call they are asked to decide.
     pub fn published(self) -> Option<ActorEvent> {
         self.published_apart(Message::published)
+    }
+
+    /// The event as a channel's history records it (issues 223, 417): a message said, a step of a
+    /// plan included (issue 258); how a turn ended - without its answer, which the history holds
+    /// as the messages said before it (`HistoryStore::answer`, issue 261); where a step of its plan
+    /// began (issue 263); a command carried out, with its answer, or not (issue 269); what came of
+    /// what an agent did of its own accord (issue 284); who joined or left (issue 408); a change of
+    /// a message (issue 234), and the channel's classification its messages are fitted into (issue
+    /// 650); what an agent was given, where it stopped reading a part given (issue 537), and a
+    /// compaction of its context; the answer to a request to answer again, a chain cut off, a
+    /// rejection, a refusal and a request to respond (issue 417); what an actor's state depends on
+    /// receiving, to be delivered again from the history (issue 223) - a command and a request to
+    /// answer again asked of an agent, approvals, questions asked and closed. `None` for what the
+    /// history does not record: what streams, a beginning whose end is recorded, where an actor
+    /// stands, a nudge - recorded as the request it becomes -, and the answers to questions, which
+    /// go to the tool alone (issue 165).
+    pub(crate) fn as_recorded(&self) -> Option<ActorEvent> {
+        match self {
+            ActorEvent::TurnFinished { turn_id, deferred, .. } => Some(ActorEvent::TurnFinished {
+                turn_id: *turn_id,
+                messages: Vec::new(),
+                deferred: *deferred,
+            }),
+            // The answers to questions go to the tool alone, never into a history (issue 165).
+            ActorEvent::InquiryAnswered {
+                answer: Answer::Responses { .. } | Answer::Declined { .. },
+                ..
+            }
+            | ActorEvent::ResponseStarted { .. }
+            | ActorEvent::StateChanged(_)
+            | ActorEvent::PartialMessageGenerated(_)
+            | ActorEvent::WakeupRequested
+            | ActorEvent::PlanStepFinished { .. }
+            | ActorEvent::NudgeRequested { .. }
+            | ActorEvent::ActivityStarted { .. } => None,
+            ActorEvent::InquiryPut { .. }
+            | ActorEvent::InquiryAnswered { .. }
+            | ActorEvent::InquiryDecided { .. }
+            | ActorEvent::InquiryWithdrawn { .. }
+            | ActorEvent::InquiryClosed { .. }
+            | ActorEvent::ResponseRequested { .. }
+            | ActorEvent::CompleteMessageGenerated(_)
+            | ActorEvent::PlanStepStarted { .. }
+            | ActorEvent::TurnGivenUp { .. }
+            | ActorEvent::CommandRequested { .. }
+            | ActorEvent::CommandExecuted { .. }
+            | ActorEvent::CommandFailed { .. }
+            | ActorEvent::ActivityFinished { .. }
+            | ActorEvent::ParticipantJoined { .. }
+            | ActorEvent::ParticipantLeft { .. }
+            | ActorEvent::HistoryShared { .. }
+            | ActorEvent::ThreadOpened { .. }
+            | ActorEvent::ThreadClosed { .. }
+            | ActorEvent::ThreadDelegated { .. }
+            | ActorEvent::ChannelFitted { .. }
+            | ActorEvent::ChainCutOff { .. }
+            | ActorEvent::ResponderUndecided { .. }
+            | ActorEvent::NotDrawnIn { .. }
+            | ActorEvent::MessageModified(_)
+            | ActorEvent::MessageRevoked { .. }
+            | ActorEvent::MessageReclassified { .. }
+            | ActorEvent::RetryRequested { .. }
+            | ActorEvent::RetryAccepted { .. }
+            | ActorEvent::RetryRefused { .. }
+            | ActorEvent::EventRejected { .. }
+            | ActorEvent::EventRefused { .. }
+            | ActorEvent::MessageGiven { .. }
+            | ActorEvent::GivenToRead { .. }
+            | ActorEvent::MessageWithdrawn { .. }
+            | ActorEvent::ContextCompacted { .. } => Some(self.clone()),
+        }
     }
 
     /// Whether a call waits for it (issue 557): an inquiry, from its putting to its end - what a
@@ -842,7 +896,7 @@ impl ActorEvent {
         }
     }
 
-    /// Whether, recorded (`Envelope::entry`), it is an item of its history - a message said or
+    /// Whether, recorded (`as_recorded`), it is an item of its history - a message said or
     /// given, where an agent stopped reading one given, the start of a plan's step, a command
     /// carried out or not, an activity ended, a compaction, a turn's end, a change of who takes
     /// part or of the threads, a notice, a request - rather than a change of what was said before:
@@ -1048,13 +1102,6 @@ impl ActorEvent {
     /// The person whose call the message it says whole carries (`Message::invoked_by`, issue 645),
     /// as the history records it: what a store keeps of it, and filters by; `None` for every other
     /// event.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "issue 650: the history asks it from step 6 on, held to it till then"
-        )
-    )]
     pub(crate) fn invoked_by(&self) -> Option<UserId> {
         self.said().and_then(Message::invoked_by)
     }
@@ -1167,7 +1214,9 @@ pub enum Rejection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::testing::make_message;
+    use crate::actor::{Envelope, EventContext};
+    use crate::agent::AgentId;
+    use crate::message::testing::{id, make_message};
     use crate::message::MessageRole;
     use crate::tool::testing::make_tool_call;
 
@@ -1232,7 +1281,6 @@ mod tests {
     /// any more (issue 645).
     #[test]
     fn who_may_send_an_event_into_a_channel_is_the_events() {
-        use crate::agent::AgentId;
         use crate::user::UserId;
         let (user, agent) = (ActorId::User(UserId::new()), ActorId::Agent(AgentId::new()));
         let delegate = ActorId::Delegate(ThreadId::new());
@@ -1271,5 +1319,121 @@ mod tests {
         assert_eq!(admitted(SentBy::Turns), [false, true, false], "by one that answers in turns");
         assert_eq!(admitted(SentBy::Delegate), [false, false, true], "by a delegate");
         assert!(!SentBy::Turns.admits(agent, false), "not by its id: as it tells");
+    }
+
+    /// Issues 557, 621: a thread opened, closed or delegated is of the whole channel, an item of
+    /// its history told to its users - not to its agents, which take no note of it - and recorded
+    /// as it was.
+    #[test]
+    fn a_thread_opened_closed_or_delegated_is_the_whole_channels_and_told_to_its_users() {
+        use crate::history::Recipients;
+        let thread = ThreadId::new();
+        let by = EventContext { sender_id: ActorId::System, ..EventContext::default() };
+        let origin = ThreadOrigin { thread: ThreadId::new(), message: id(1) };
+        let recipient = ActorId::Agent(AgentId::new());
+        let recipient_name = "helper".to_string();
+        let opened = ActorEvent::ThreadOpened { thread, origin };
+        let closed = ActorEvent::ThreadClosed { thread };
+        let delegated = ActorEvent::ThreadDelegated {
+            thread,
+            recipient,
+            recipient_name: recipient_name.clone(),
+        };
+        for event in [opened.clone(), closed, delegated.clone()] {
+            assert!(!event.is_of_thread(), "of the whole channel: {event:?}");
+            assert!(event.is_item(), "an item: {event:?}");
+            assert_eq!(
+                Envelope::new(by.clone(), event.clone()).recipients(),
+                Recipients::participants(false),
+                "the users: {event:?}"
+            );
+        }
+        assert!(
+            matches!(
+                opened.as_recorded(),
+                Some(ActorEvent::ThreadOpened { thread: t, origin: o })
+                    if t == thread && o == origin
+            ),
+            "recorded as it was"
+        );
+        assert!(
+            matches!(
+                delegated.as_recorded(),
+                Some(ActorEvent::ThreadDelegated { thread: t, recipient: r, recipient_name: n })
+                    if t == thread && r == recipient && n == recipient_name
+            ),
+            "recorded as it was"
+        );
+    }
+
+    /// Issue 557: what a delegate gives to read happens in its thread, an item of its history, and
+    /// goes to its recipient by name and to the users - no other agent hears it -, and is recorded
+    /// as it was.
+    #[test]
+    fn something_given_to_read_goes_to_its_recipient_and_the_users() {
+        use crate::history::Takes;
+        use std::collections::BTreeSet;
+        let thread = ThreadId::new();
+        let recipient = ActorId::Agent(AgentId::new());
+        let message = make_message(id(1));
+        let given = ActorEvent::GivenToRead { recipient, message: message.clone() };
+        assert!(given.is_of_thread(), "of its thread");
+        assert!(given.is_item(), "an item");
+        let by = EventContext {
+            sender_id: ActorId::Delegate(thread),
+            thread_id: thread,
+            ..EventContext::default()
+        };
+        let recipients = Envelope::new(by, given.clone()).recipients();
+        let in_thread = BTreeSet::from([thread]);
+        assert!(
+            recipients.goes_to(recipient, Takes::Threads, &in_thread, Some(thread)),
+            "to its recipient"
+        );
+        let other = ActorId::Agent(AgentId::new());
+        assert!(
+            !recipients.goes_to(other, Takes::Threads, &in_thread, Some(thread)),
+            "to no other agent"
+        );
+        let user = ActorId::User(UserId::new());
+        assert!(recipients.goes_to(user, Takes::Channel, &in_thread, Some(thread)), "to the users");
+        assert!(
+            matches!(
+                given.as_recorded(),
+                Some(ActorEvent::GivenToRead { recipient: r, message: m })
+                    if r == recipient && m.id == message.id
+            ),
+            "recorded as it was"
+        );
+    }
+
+    #[test]
+    fn an_event_folds_into_the_message_it_changes_and_says_whether_it_did() {
+        use crate::confidentiality::Confidentiality;
+        let at = Utc::now();
+        let mut message = make_message(id(1));
+        assert!(
+            !ActorEvent::MessageRevoked { message: id(2), at }.fold_into(&mut message),
+            "another message"
+        );
+        assert!(
+            !ActorEvent::CompleteMessageGenerated(make_message(id(1))).fold_into(&mut message),
+            "says, changes nothing"
+        );
+        assert!(ActorEvent::MessageModified(Message {
+            content: Some("changed".to_string()),
+            ..make_message(id(1))
+        })
+        .fold_into(&mut message));
+        assert_eq!(message.content.as_deref(), Some("changed"));
+        let fitted =
+            ActorEvent::ChannelFitted { channel: Classification::general(Confidentiality::Public) };
+        assert!(fitted.fold_into(&mut message), "lowered to the channel's");
+        assert!(!fitted.fold_into(&mut message), "fits already");
+        assert!(ActorEvent::MessageRevoked { message: id(1), at }.fold_into(&mut message));
+        assert!(
+            !ActorEvent::MessageRevoked { message: id(1), at }.fold_into(&mut message),
+            "taken back already"
+        );
     }
 }

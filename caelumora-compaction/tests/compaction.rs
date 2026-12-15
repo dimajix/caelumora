@@ -13,12 +13,11 @@ use caelumora_agents::testing::{activities_until_the_turn_ends, register_scripte
 use caelumora_agents::tool::sleep::SLEEP_KIND;
 use caelumora_compaction::component::COMPACTION_KIND;
 use caelumora_compaction::library::CompactionLibrary;
-use caelumora_domain::actor::ActorId;
+use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::{AgentId, Personality};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::history::HistoryEntry;
 use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::message::{CallMeasures, Message};
 use caelumora_domain::tool::testing::make_tool_call;
@@ -146,8 +145,8 @@ async fn an_agent_whose_context_fills_up_compacts_it_on_its_own_before_its_next_
     assert_eq!(said, ["Done."], "the turn goes on, the summary no part of its answer");
     let recorded = main.history_entries().await.into_iter().any(|item| {
         matches!(
-            item,
-            HistoryEntry::ActivityFinished { activity, .. } if activity == "compacting its context"
+            item.event,
+            ActorEvent::ActivityFinished { activity, .. } if activity == "compacting its context"
         )
     });
     assert!(recorded, "the channel records it where it happened");
