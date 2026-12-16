@@ -5,7 +5,6 @@ use crate::command::{
 };
 use crate::procedure::participant::LetGo;
 use async_trait::async_trait;
-use caelumora_api::actor::Actor;
 use caelumora_api::command::CommandResult;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
@@ -62,7 +61,7 @@ impl ChannelCommand for LeaveCommand {
             agent: Option<&'a str>,
         }
         let Arguments { agent } = arguments(self.description(), args)?;
-        let name = context.channel.name();
+        let name = context.channel().name();
         let (leaving, done) = if let Some(wanted) = agent {
             let mut participants = taking_part(LEAVE_COMMAND_NAME, context).await?;
             participants.retain(|p| p.id().as_agent_id().is_some() && p.may_leave());
@@ -75,11 +74,12 @@ impl ChannelCommand for LeaveCommand {
             )?;
             (participant.id(), format!("{agent} left {name}."))
         } else {
-            (context.issuer.id(), format!("You left {name}."))
+            (context.issuer(), format!("You left {name}."))
         };
-        let (issuer, from) = (context.issuer.security_context(), Some(context.channel.id()));
+        let context_of_issuer = context.security_context();
+        let from = Some(context.channel().id());
         context
-            .carry_out(|session| LetGo::leaving(&issuer, session, leaving, from))
+            .carry_out(|session| LetGo::leaving(context_of_issuer, session, leaving, from))
             .await
             .map_err(|e| command_error(LEAVE_COMMAND_NAME, &e))?;
         Ok(CommandOutput::private(done))

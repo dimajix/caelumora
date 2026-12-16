@@ -64,7 +64,7 @@ impl ChannelCommand for AddCommand {
         let nobody = || invalid(format!("nobody '{wanted}' to add"));
         let name = Name::new(wanted).map_err(|_| nobody())?;
         let failed = |e: Error| command_error(ADD_COMMAND_NAME, &e);
-        let channel_id = context.channel.id();
+        let channel_id = context.channel().id();
         let found = context
             .session_view(ADD_COMMAND_NAME)
             .await?
@@ -77,10 +77,10 @@ impl ChannelCommand for AddCommand {
                 Ok(CommandOutput::private(format!("{} takes part already.", one.name)))
             }
             [one] => {
-                let issuer = context.issuer.security_context();
+                let context_of_issuer = context.security_context();
                 let into = Some((channel_id, HistoryAccess::All));
                 context
-                    .carry_out(|session| TakeIn::added(&issuer, session, one.id, into))
+                    .carry_out(|session| TakeIn::added(context_of_issuer, session, one.id, into))
                     .await
                     .map_err(failed)?;
                 Ok(CommandOutput::private(format!("Added {}.", one.name)))

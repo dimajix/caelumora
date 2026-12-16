@@ -1909,8 +1909,8 @@ mod tests {
         let kernel = test_kernel();
         let names = |executor: CommandExecutor| async move {
             executor
-                .visible(&SecurityContext::default(), &SecurityAttributes::systems())
-                .await
+                .commands()
+                .descriptions()
                 .into_iter()
                 .map(|c| c.name.to_string())
                 .collect::<Vec<_>>()

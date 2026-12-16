@@ -398,7 +398,8 @@ actors it is given and no others - but the delegates of its threads, which come 
 approver, nobody decides what needs approval, and tools that ask for it do not work there.
 
 The participants of a requested channel come from the session's participants, the creator always
-among them. Its moderator and classification default as in a template (see
+among them: the participant acting (`caller_id`), not whoever caused the request, which is for the
+record (issue 645). Its moderator and classification default as in a template (see
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md) and [Moderators](#moderators)).
 
 A channel is built and stored empty, and its founders join it by the one way in, as anyone added

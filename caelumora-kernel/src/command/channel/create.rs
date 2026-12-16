@@ -65,11 +65,11 @@ impl ChannelCommand for CreateCommand {
             reason,
         };
         Name::new(name).map_err(|e| invalid(e.to_string()))?;
-        let issuer = context.issuer.security_context();
+        let context_of_issuer = context.security_context();
         let approver = InternalActorTemplate::Approver { strategy: ApprovalStrategy::Any };
         let spec = ChannelSpec { internal_actors: vec![approver], ..ChannelSpec::new(name) };
         context
-            .carry_out(|session| Create::new(&issuer, session, spec))
+            .carry_out(|session| Create::new(context_of_issuer, session, spec))
             .await
             .map_err(|e| command_error(CREATE_COMMAND_NAME, &e))?;
         Ok(CommandOutput::private(format!("Created the channel {name}; you take part in it.")))

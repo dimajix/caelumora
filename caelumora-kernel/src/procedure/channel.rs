@@ -82,7 +82,7 @@ impl InSession for Create {
     ) -> Result<(), Conflict> {
         locks.exclusive(Key::Channel(self.session, self.id))?;
         let founders =
-            iter::once(self.context.initiator_id).chain(self.spec.participants.iter().copied());
+            iter::once(self.context.caller_id).chain(self.spec.participants.iter().copied());
         for founder in founders {
             locks.exclusive(Key::Participant(self.session, founder))?;
         }
@@ -190,7 +190,7 @@ async fn asked_for(
     require_classification(kernel.confidentiality().as_ref(), &classification)?;
 
     // The creator first, if they take part in the session at all.
-    let mut ids = vec![context.initiator_id];
+    let mut ids = vec![context.caller_id];
     ids.extend(spec.participants);
     let mut participants = Vec::new();
     for actor in ids {
@@ -199,7 +199,7 @@ async fn asked_for(
         }
         match session.participants.iter().find(|p| p.actor_id() == actor) {
             Some(participant) => participants.push(participant.clone()),
-            None if actor == context.initiator_id => {}
+            None if actor == context.caller_id => {}
             None => {
                 let participant = actor;
                 return Err(
@@ -857,6 +857,33 @@ mod tests {
         let restored = session.restore_channel(&ctx, id).await.expect("restored all the same");
         assert!(restored.channel().lists(agent), "it rests in it");
         assert!(!restored.participant_ids().contains(&agent), "not run");
+    }
+
+    /// Issue 645: a channel is founded by the participant acting (`caller_id`), not by whoever
+    /// caused the chain - an agent asked by its owner founds it, not the owner, who is for the
+    /// record.
+    #[tokio::test]
+    async fn a_channel_is_founded_by_the_participant_acting() {
+        let kernel = TestKernel::default().build();
+        let alice = make_user("alice");
+        let hers = ActorId::User(alice.id);
+        let ctx = SecurityContext::new(hers, Default::default(), Default::default());
+        let personality = make_personality("plain");
+        let helper = stored_agent(kernel.entity_stores(), "helper", personality, hers).await;
+        let agent = ActorId::Agent(helper.id);
+        let mut session = make_session("hers", alice.id);
+        session.participants = record_users(kernel.entity_stores(), &[&alice]).await;
+        session.participants.push(Participant::Agent(helper.id));
+        let session = create(&kernel, &ctx, session).await.unwrap();
+
+        let asked_by_her = ctx.next(agent, hers, hers);
+        let creating = Create::new(&asked_by_her, session.id(), spec("side", vec![]));
+        let side = kernel.procedures().run(creating).await.expect("created");
+        let founded = kernel.entity_stores().channels.get(&ctx, side).await.unwrap();
+        let founders: Vec<ActorId> =
+            founded.participants.iter().map(Participant::actor_id).collect();
+        assert_eq!(founders, [agent], "the agent acting, not alice who asked it");
+        kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
     }
 
     /// A channel whose founder cannot join - asked again as they join, after its state was made and

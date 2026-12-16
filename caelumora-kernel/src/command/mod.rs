@@ -20,11 +20,13 @@ pub(crate) mod agent;
 pub(crate) mod channel;
 mod function;
 pub mod help;
+mod operations;
 pub(crate) mod participant;
 pub(crate) mod workspace;
 
 pub use agent::CANCEL_COMMAND_NAME;
 pub(crate) use function::command_providers;
+pub(crate) use operations::SessionOperations;
 pub use workspace::{RUN_COMMAND_NAME, SHELL_KIND};
 
 use crate::actor::user::UserActor;
@@ -33,7 +35,7 @@ use crate::component::ComponentRegistry;
 use crate::error::{refusal, user_message};
 use crate::procedure::Procedure;
 use crate::session::{SessionError, SessionLoop};
-use crate::view::{ChannelView, ParticipantView, SessionView, Viewer, Views};
+use crate::view::{ChannelView, ParticipantView, SessionView, Views};
 use anyhow::Error;
 use async_trait::async_trait;
 use caelumora_api::command::{read_arguments, CommandError, CommandResult, CommandSet};
@@ -42,11 +44,9 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::function::FunctionProvider;
 use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
-use caelumora_domain::actor::SpanId;
+use caelumora_domain::actor::{ActorId, SpanId};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::{CommandOutput, CommandVisibility};
-use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::type_map::TypeKey;
@@ -75,31 +75,55 @@ pub struct CommandReply {
     pub span_id: Option<SpanId>,
 }
 
-/// What a command of the channel runs with: who issued it, the channel, the session's other
-/// commands, and the thread it is issued in (issue 602). Deliberately no `Turn` - such a
-/// command runs outside of any agent's turn, often because none is
-/// running.
-pub struct CommandContext<'a> {
-    /// The issuing user's actor in the channel: their security context, which
-    /// whatever a command does is asked in (`UserActor::security_context`),
-    /// whatever it read before; and what a command sends in their name it
-    /// sends through it - an actor sends only in its own name (issue 228).
-    pub issuer: &'a UserActor,
-    pub channel: &'a ChannelLoop,
-    pub executor: &'a CommandExecutor,
+/// What a command of the channel runs with: the operations of the session as its issuer reaches
+/// them - who issued it, the participant acting, with the context its acts are asked in and how
+/// what it reads is read, the channel and the session's other commands (`SessionOperations`, issue
+/// 645) -, and the thread it is issued in (issue 602). Deliberately no `Turn` - such a command runs
+/// outside of any agent's turn, often because none is running.
+pub struct CommandContext<'p> {
+    operations: SessionOperations<'p>,
     /// The thread of the channel it is issued in (issue 602): where what it sends happens.
     pub thread: ThreadId,
 }
 
-impl CommandContext<'_> {
+impl<'p> CommandContext<'p> {
+    /// The participant who issued it.
+    pub fn issuer(&self) -> ActorId {
+        self.operations.issuer()
+    }
+
+    /// The context whatever the command does is asked in: the issuer's.
+    pub fn security_context(&self) -> &SecurityContext {
+        self.operations.security_context()
+    }
+
+    /// The channel it is issued in.
+    pub fn channel(&self) -> &ChannelLoop {
+        self.operations.channel()
+    }
+
+    /// The operations of the session as the issuer reaches them: what `/help` lists.
+    pub(crate) fn operations(&self) -> &SessionOperations<'p> {
+        &self.operations
+    }
+
+    /// The issuing person's actor, for what the command `command` sends in their name - a call
+    /// they make (`/workspace run`), their nudge.
+    ///
+    /// # Errors
+    /// `CommandError::Failed` where no person issued it.
+    pub(crate) fn person(&self, command: &str) -> CommandResult<&'p UserActor> {
+        self.operations.person(command)
+    }
+
     /// The running session the channel belongs to, for the command `command`: what a command acts
-    /// on in the session, in the issuer's context (`issuer`).
+    /// on in the session, in the issuer's context (`security_context`).
     ///
     /// # Errors
     /// `CommandError::Failed` if the channel belongs to no session, which a channel a command
     /// runs in always does.
     pub(crate) fn session_loop(&self, command: &str) -> CommandResult<Arc<SessionLoop>> {
-        self.channel
+        self.channel()
             .session_loop()
             .ok_or_else(|| command_error(command, &Error::msg("the channel belongs to no session")))
     }
@@ -118,7 +142,7 @@ impl CommandContext<'_> {
         P: Procedure<Error = SessionError>,
     {
         let session = self
-            .channel
+            .channel()
             .session_loop()
             .ok_or_else(|| Error::msg("the channel belongs to no session"))?;
         let procedure = make(session.id());
@@ -131,7 +155,7 @@ impl CommandContext<'_> {
     /// # Errors
     /// As `session_loop`.
     pub(crate) fn views(&self, command: &str) -> CommandResult<Views> {
-        Ok(self.session_loop(command)?.views(Viewer::new(self.issuer.security_context())))
+        Ok(self.session_loop(command)?.views(self.operations.viewer().clone()))
     }
 
     /// The session the channel belongs to as the issuer reads it, for the command `command`: its
@@ -142,7 +166,7 @@ impl CommandContext<'_> {
     pub(crate) async fn session_view(&self, command: &str) -> CommandResult<SessionView> {
         let views = self.views(command)?;
         views
-            .session(self.channel.session_id())
+            .session(self.channel().session_id())
             .await
             .map_err(|e| command_error(command, &e.into()))
     }
@@ -156,7 +180,7 @@ impl CommandContext<'_> {
     pub(crate) async fn channel_view(&self, command: &str) -> CommandResult<ChannelView> {
         let views = self.views(command)?;
         views
-            .channel(self.channel.session_id(), self.channel.id())
+            .channel(self.channel().session_id(), self.channel().id())
             .await
             .map_err(|e| command_error(command, &e.into()))
     }
@@ -290,62 +314,20 @@ impl CommandExecutor {
         Self { access_policy, commands: CommandSet::empty() }
     }
 
-    /// The session's commands, whoever may see them, sorted by name: what an agent's command must
-    /// be told apart from, not to be hidden by one of them (`told_apart`, issue 37).
-    pub(crate) fn commands(&self) -> Vec<OperationDescription> {
-        self.commands.descriptions()
+    /// The session's commands, whoever may see them: what an agent's command must be told apart
+    /// from, not to be hidden by one of them (`told_apart`, issue 37), and what the session's
+    /// operations find an issuer's among (`SessionOperations`).
+    pub(crate) fn commands(&self) -> &CommandSet<dyn ChannelCommand> {
+        &self.commands
     }
 
-    /// The commands `issuer` may see in the channel with `channel`
-    /// attributes (`ShowCommand`), sorted by name.
-    pub(crate) async fn visible(
-        &self,
-        issuer: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> Vec<OperationDescription> {
-        let mut visible = Vec::new();
-        for command in self.commands.descriptions() {
-            let show = ActionType::ShowCommand { command: &command, channel };
-            if self.access_policy.check(issuer, show).await {
-                visible.push(command);
-            }
-        }
-        visible
+    /// The policy whether an issuer may see or run a command is asked of.
+    pub(crate) fn access_policy(&self) -> &dyn AccessPolicy {
+        self.access_policy.as_ref()
     }
 
-    /// The command `line` begins with - by its name or an alias - and the rest of the line, its
-    /// arguments (`CommandSet::find`), if `issuer` may see it in the channel with `channel`
-    /// attributes (`ShowCommand`): one they may not see is unknown to them, and the line is
-    /// answered as one no command begins.
-    pub(crate) async fn find<'a>(
-        &self,
-        line: &'a str,
-        issuer: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> Option<(&dyn ChannelCommand, &'a str)> {
-        let (command, args) = self.commands.find(line)?;
-        let show = ActionType::ShowCommand { command: command.description(), channel };
-        self.access_policy.check(issuer, show).await.then_some((command.as_ref(), args))
-    }
-
-    /// Whether `line` is the session's as `issuer` sees it in the channel with `channel`
-    /// attributes (`visible`): it begins with one of the commands they may see, by its name or an
-    /// alias, or its first word is the first of one's name - a group of them, as `/help agent`
-    /// lists it. A line begun by a command they may not see is not, so that it is answered as one
-    /// no command begins (issue 645).
-    pub(crate) async fn begins(
-        &self,
-        line: &str,
-        issuer: &SecurityContext,
-        channel: &SecurityAttributes,
-    ) -> bool {
-        let first = first_word(line);
-        self.visible(issuer, channel).await.iter().any(|command| {
-            command.strip_from(line).is_some() || first_word(command.name.as_str()) == first
-        })
-    }
-
-    /// Runs `command`, found by `find` for `context.issuer`, with the arguments `line`, the rest of
+    /// Runs `command`, found for the issuer of `context` (`SessionOperations::find`), with the
+    /// arguments `line`, the rest of
     /// its line, gives it: `Forbidden` if the issuer may see but not run it; `InvalidArguments` if
     /// its parameters read no arguments of `line` (`read_arguments`).
     ///
@@ -358,11 +340,10 @@ impl CommandExecutor {
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let description = command.description();
-        let issuer = context.issuer.security_context();
-        let channel = context.channel.security_attributes();
+        let channel = context.channel().security_attributes();
         self.access_policy
             .require(
-                &issuer,
+                context.security_context(),
                 ActionType::ExecuteCommand { command: description, channel: &channel },
                 |refused| CommandError::Forbidden {
                     command: description.name.to_string(),
@@ -483,8 +464,8 @@ pub fn register_all(registry: &mut ComponentRegistry) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channel::testing::Policy;
     use caelumora_domain::component::ComponentFailPolicy;
+    use caelumora_domain::operation::OperationDescription;
     use caelumora_domain::value::operation_name::OperationName;
     use caelumora_security::AllowAllPolicy;
 
@@ -540,51 +521,9 @@ mod tests {
             vec![provider("wakeup", "wakeup"), provider("help", "help")],
         )
         .unwrap();
-        let names: Vec<String> = executor
-            .visible(&SecurityContext::default(), &SecurityAttributes::systems())
-            .await
-            .into_iter()
-            .map(|c| c.name.to_string())
-            .collect();
+        let names: Vec<String> =
+            executor.commands().descriptions().into_iter().map(|c| c.name.to_string()).collect();
         assert_eq!(names, vec!["help", "wakeup"], "sorted by name");
-    }
-
-    #[tokio::test]
-    async fn a_line_is_the_sessions_where_it_begins_with_a_command_or_a_group_its_issuer_sees() {
-        let executor = CommandExecutor::new(
-            Arc::new(AllowAllPolicy::new()),
-            vec![provider("wakeup", "agent wakeup"), provider("help", "help")],
-        )
-        .unwrap();
-        let (issuer, channel) = (SecurityContext::default(), SecurityAttributes::systems());
-        let begins = |line| executor.begins(line, &issuer, &channel);
-        for line in ["agent wakeup @hermes", "agent wakup @hermes", "agent", "help me"] {
-            assert!(begins(line).await, "{line}");
-        }
-        for line in ["mark @hermes", "agents @hermes", "wakeup"] {
-            assert!(!begins(line).await, "{line}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_line_begun_by_a_command_its_issuer_may_not_see_is_not_the_sessions() {
-        let hiding = Policy(|action| {
-            !matches!(
-                action,
-                ActionType::ShowCommand { command, .. } if command.name.as_str() == "admin secret"
-            )
-        });
-        let executor = CommandExecutor::new(
-            Arc::new(hiding),
-            vec![provider("secret", "admin secret"), provider("help", "help")],
-        )
-        .unwrap();
-        let (issuer, channel) = (SecurityContext::default(), SecurityAttributes::systems());
-        let begins = |line| executor.begins(line, &issuer, &channel);
-        assert!(begins("help me").await);
-        for line in ["admin secret @hermes", "admin anything @hermes", "xyzzy @hermes"] {
-            assert!(!begins(line).await, "{line}: as a line no command begins");
-        }
     }
 
     #[test]

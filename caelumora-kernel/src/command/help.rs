@@ -61,7 +61,7 @@ pub struct HelpArguments<'a> {
 /// The commands the agents of the channel carry out that the issuer may see (issue 269), by name,
 /// each with the handles of the agents that do (`command::agents_commands`).
 async fn agents_commands(context: &CommandContext<'_>) -> Vec<(OperationDescription, Vec<String>)> {
-    let agents = context.channel.agent_commands(&context.issuer.security_context()).await;
+    let agents = context.channel().agent_commands(context.security_context()).await;
     command::agents_commands(agents.into_iter().filter_map(|(agent, commands)| {
         agent.handle.map(|handle| (format!("@{handle}"), commands))
     }))
@@ -76,10 +76,7 @@ impl ChannelCommand for HelpCommand {
     ) -> CommandResult<CommandOutput> {
         let HelpArguments { topic } = arguments(self.description(), args)?;
         let wanted = topic.unwrap_or_default();
-        let visible = context
-            .executor
-            .visible(&context.issuer.security_context(), &context.channel.security_attributes())
-            .await;
+        let visible = context.operations().visible().await;
         let of_agents = agents_commands(context).await;
         // Unknown and invisible alike, as for running a command.
         let unknown = || CommandError::Unknown(wanted.trim_start_matches('/').to_string());

@@ -102,7 +102,7 @@ impl AgentKinds {
             }
             .into());
         };
-        let session = runtime.command_executor().commands();
+        let session = runtime.command_executor().commands().descriptions();
         let agent_runtime = AgentRuntime::new(runtime, agent, personality);
         let actor = (registration.factory)(Arc::new(agent_runtime)).await?;
         for left_out in told_apart(&session, actor.commands(), |c| c).left_out {

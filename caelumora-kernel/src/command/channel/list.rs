@@ -2,7 +2,6 @@
 
 use crate::command::{ChannelCommand, CommandContext};
 use async_trait::async_trait;
-use caelumora_api::actor::Actor;
 use caelumora_api::command::CommandResult;
 use caelumora_api::operation::Operation;
 use caelumora_domain::command::CommandOutput;
@@ -45,10 +44,10 @@ impl ChannelCommand for ListCommand {
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let session = context.session_view(LIST_COMMAND_NAME).await?;
-        let issuer = context.issuer.id();
+        let issuer = context.issuer();
         let mut text = String::from("The channels of this session:\n\n");
         for channel in session.channels().await {
-            let here = if channel.id() == context.channel.id() { " (here)" } else { "" };
+            let here = if channel.id() == context.channel().id() { " (here)" } else { "" };
             let part = if !channel.whole() {
                 "read in part"
             } else if channel.lists(issuer) {

@@ -120,15 +120,17 @@ A command is an object of its own (issue 583): it holds its `OperationDescriptio
 it does in a sentence for a person (`summary`), what it takes -, the description a tool holds as
 well ([TOOLS.md](TOOLS.md#one-description-of-an-operation)), and gives it as an `Operation`, the
 trait every command implements (issue 645); how it is carried out is the trait of its kind, derived
-from `Operation`: `ChannelCommand` for one run on the channel, given the issuer's actor and the
-channel, `TerminalCommand` for one the terminal carries out itself in the user's `Talk`; what a
-person invokes of an agent is a `Tool` ([below](#operations-of-an-agent)). A component contributes
-commands of the channel through the facet `CommandProvider`, beside `ChannelCommand` in the kernel,
-as a list of them - mostly made as it is built, `Vec<Arc<dyn ChannelCommand>>` being one; the
-terminal's are its own, of no component. A component that gives functions - operations that need
-no host ([below](#functions)) - gives commands of the channel too, through `FunctionProvider`. No
-provider dispatches by a command's name: whoever runs a command finds the command itself. The
-channel's commands come from two places:
+from `Operation`: `ChannelCommand` for one run on the channel, given who issued it - the participant
+acting, with the context its acts are asked in, how what it reads is read and, for a person, their
+actor, through which it sends in their name (`CommandContext`, issue 645) - and the channel,
+`TerminalCommand` for one the terminal carries out itself in the user's `Talk`; what a person
+invokes of an agent is a `Tool` ([below](#operations-of-an-agent)). A component contributes commands
+of the channel through the facet `CommandProvider`, beside `ChannelCommand` in the kernel, as a list
+of them - mostly made as it is built, `Vec<Arc<dyn ChannelCommand>>` being one; the terminal's are
+its own, of no component. A component that gives functions - operations that need no host
+([below](#functions)) - gives commands of the channel too, through `FunctionProvider`. No provider
+dispatches by a command's name: whoever runs a command finds the command itself. The channel's
+commands come from two places:
 
 *   `AppConfig::commands`, the global set - by default `/help` and the groups `participant`,
     `agent` and `channel`, a component each; an empty list switches them off (see

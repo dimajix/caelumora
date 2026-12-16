@@ -59,12 +59,12 @@ impl ChannelCommand for SummaryCommand {
                 reason: e.to_string(),
             })?;
         }
-        let channel = context.channel.channel();
+        let channel = context.channel().channel();
         let briefing = channel.briefing.as_ref().map(|briefing| briefing.as_str());
         context
-            .channel
+            .channel()
             .controller()
-            .set_purpose(&context.issuer.security_context(), summary, briefing)
+            .set_purpose(context.security_context(), summary, briefing)
             .await
             .map_err(|e| command_error(SUMMARY_COMMAND_NAME, &e.into()))?;
         Ok(CommandOutput::private(match summary {

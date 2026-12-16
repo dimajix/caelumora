@@ -100,6 +100,36 @@ async fn help_answers_the_issuer_alone_and_lists_what_they_may_see() {
     running.abort();
 }
 
+/// A line is the session's as its issuer sees it - begun by one of the commands they may see, or
+/// by one of their groups -, and one begun by a command they may not see is not, so that it is
+/// answered as one no command begins (issue 645).
+#[tokio::test]
+async fn a_line_is_the_sessions_where_it_begins_with_a_command_or_a_group_its_issuer_sees() {
+    let alice = make_user("alice");
+    let seeing = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
+    let actor = seeing.user_actor(alice.id).unwrap();
+    let operations = actor.operations(&seeing);
+    for line in ["agent wakeup @hermes", "agent wakup @hermes", "agent", "help me"] {
+        assert!(operations.begins(line).await, "{line}");
+    }
+    for line in ["mark @hermes", "agents @hermes"] {
+        assert!(!operations.begins(line).await, "{line}");
+    }
+    let hide_agents = Policy(|action| {
+        !matches!(
+            action,
+            ActionType::ShowCommand { command, .. } if command.name.as_str().starts_with("agent ")
+        )
+    });
+    let hidden = channel_with(&[&alice], Arc::new(hide_agents)).await;
+    let actor = hidden.user_actor(alice.id).unwrap();
+    let operations = actor.operations(&hidden);
+    assert!(operations.begins("help me").await);
+    for line in ["agent wakeup @hermes", "agent anything @hermes", "xyzzy @hermes"] {
+        assert!(!operations.begins(line).await, "{line}: as a line no command begins");
+    }
+}
+
 /// A command of the channel is issued by its name or its short form, and `/help` tells both,
 /// describes it by either, and lists a group (issue 560).
 #[tokio::test]

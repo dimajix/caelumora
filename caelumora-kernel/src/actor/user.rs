@@ -6,7 +6,7 @@ mod open_inquiries;
 use crate::actor::ChannelAnswering;
 use crate::actor::Shown;
 use crate::channel::{ChannelError, ChannelLoop};
-use crate::command::{first_word, names, CommandContext, CommandReply};
+use crate::command::{first_word, names, CommandReply, SessionOperations};
 use crate::controller::{ChannelController, UserController};
 use crate::kernel::ParticipantRuntime;
 use anyhow::{anyhow, Result};
@@ -677,18 +677,14 @@ impl UserActor {
             return Err(CommandError::Empty.into());
         }
         let channel = self.channel_loop()?;
-        let executor = self.participant_runtime.command_executor();
         let thread = self.in_thread(thread);
-        let context = CommandContext { issuer: self, channel: &channel, executor, thread };
-        let attributes = channel.security_attributes();
-        let Some((command, args)) =
-            executor.find(line, &self.security_context(), &attributes).await
-        else {
+        let operations = self.operations(&channel);
+        let Some((command, args)) = operations.find(line).await else {
             return self.request_command(&channel, thread, line).await;
         };
         let name = &command.description().name;
         debug!("UserActor {} runs /{}", self.id, name);
-        let output = executor.execute(command, args, &context).await?;
+        let output = operations.execute(command.as_ref(), args, thread).await?;
         if output.visibility == CommandVisibility::Channel {
             let event = ActorEvent::CommandExecuted {
                 command: name.to_string(),
@@ -719,14 +715,12 @@ impl UserActor {
     /// handle, as long as they may be an operation's name.
     async fn carried_out_by_none(
         &self,
-        channel: &ChannelLoop,
+        channel: &Arc<ChannelLoop>,
         thread: ThreadId,
         line: &str,
     ) -> CommandError {
         let command = first_word(line).to_string();
-        let executor = self.participant_runtime.command_executor();
-        let attributes = channel.security_attributes();
-        if executor.begins(line, &self.security_context(), &attributes).await {
+        if self.operations(channel).begins(line).await {
             return CommandError::Unknown(command);
         }
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -766,7 +760,7 @@ impl UserActor {
     /// if a request cannot be sent.
     async fn request_command(
         &self,
-        channel: &ChannelLoop,
+        channel: &Arc<ChannelLoop>,
         thread: ThreadId,
         line: &str,
     ) -> Result<CommandReply> {
@@ -845,13 +839,17 @@ impl UserActor {
         })
     }
 
-    /// The commands this user may see, e.g. for completion.
+    /// The commands this user may see in the channel, e.g. for completion; none once the channel
+    /// is gone.
     pub async fn visible_commands(&self) -> Vec<OperationDescription> {
-        let channel = self.channel.load().security_attributes.clone();
-        self.participant_runtime
-            .command_executor()
-            .visible(&self.security_context(), &channel)
-            .await
+        let Ok(channel) = self.channel_loop() else { return Vec::new() };
+        self.operations(&channel).visible().await
+    }
+
+    /// The operations of the session as this user reaches them in `channel`.
+    pub(crate) fn operations(&self, channel: &Arc<ChannelLoop>) -> SessionOperations<'_> {
+        let executor = Arc::clone(self.participant_runtime.command_executor());
+        SessionOperations::of_person(self, Arc::clone(channel), executor)
     }
 
     /// Hands `maybe_event` to whoever watches, and answers an approval that a rule of the user's

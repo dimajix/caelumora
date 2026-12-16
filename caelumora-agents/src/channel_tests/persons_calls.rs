@@ -419,10 +419,10 @@ async fn help_lists_the_commands_of_the_agents_with_their_handles() {
     let Stuck { channel, context, running, .. } = with_a_marking_agent(false).await;
     // This channel's session has no commands of its own: `/help` is run
     // as it would be among them.
-    let executor = CommandExecutor::empty(Arc::new(AllowAllPolicy::new()));
+    let executor = Arc::new(CommandExecutor::empty(Arc::new(AllowAllPolicy::new())));
     let issuer = channel.user_actor(alice_of(&context)).expect("alice takes part");
     let thread = ThreadId::line(channel.id());
-    let help = CommandContext { issuer: &issuer, channel: &channel, executor: &executor, thread };
+    let help = CommandContext::of_person(&issuer, Arc::clone(&channel), executor, thread);
 
     let all = HelpCommand::new().execute(&json!({}), &help).await.expect("/help runs").text;
     assert!(all.contains("`/mark @agent [text]` (also `/mk`) — Marks. (@helper)"), "{all}");

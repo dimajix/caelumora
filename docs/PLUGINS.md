@@ -310,8 +310,9 @@ plugin or a library depends on:
     for an external agent `ExternalAgent`, `OutboundMessage` and `Said`, `ExternalEvent`,
     `ExternalStream`, `ExternalAgentError` and `ExternalAgentResult`; for a user command of a
     session, which only a plugin brings, `CommandProvider` and `ChannelCommand`, the
-    `CommandContext` it runs in - the channel a command's argument names, or its own
-    (`channel_view_or_named`) - and `command_error`, by which what failed is told its issuer.
+    `CommandContext` it runs in - who issued it (`issuer`, `security_context`), the channel a
+    command's argument names, or its own (`channel_view_or_named`) - and `command_error`, by which
+    what failed is told its issuer.
 *   **If it talks to a remote system:** its errors described as the kernel's are -
     `caelumora_api::error::describe_request_error`, `describe_chain` (issue 326) -, what it reads
     of its remote side kept for a time (`caelumora_api::cache::ExpiringCache`), and the `Secrets`
