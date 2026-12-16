@@ -731,6 +731,11 @@ participant (issue 417), and is kept apart from the channel state's document (is
     issue [451](../issues/451-history-reader-judged-after-reading.md)) that meet its filter, as far
     as SQL can judge it; in which form the reader sees each the domain decides
     (`Recorded::as_seen_by`, asked by `seen`).
+*   **Reaching a channel read in part** asks its history for one item released to the reader - a
+    page of one (`ChannelView::releases_any`, issue 655), for every such channel a list reaches. A
+    store without an index for it, the JSON files, answers it by passing over the history back to
+    the first such item, the whole history where there is none. Once that is felt, a question of
+    its own on `HistoryStore` - whether one item meets a filter - is the remedy.
 
 ### Transcripts
 

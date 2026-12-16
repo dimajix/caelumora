@@ -85,12 +85,12 @@ impl AgentView {
             .await
     }
 
-    /// The channels it takes part in - resting in them included - that the
-    /// viewer may read as a whole: of the sessions that have it among their
-    /// participants and the viewer may read (`GetSession`), in the order the
-    /// store lists them, the channels `SessionView::channels` gives them, in
-    /// the order of their session. Reading the agent grants nothing of
-    /// where it takes part.
+    /// The channels it takes part in - resting in them included - that the viewer may read as a
+    /// whole: of the sessions that have it among their participants and the viewer may read
+    /// (`GetSession`), in the order the store lists them, of the channels whose documents list it
+    /// those the viewer reaches as `SessionView::channels` does and that show it
+    /// (`ChannelView::lists` - a channel read entry by entry shows no participants, issue 655), in
+    /// the order of their session. Reading the agent grants nothing of where it takes part.
     ///
     /// # Errors
     /// `Failed` if the store cannot list the sessions.
@@ -100,9 +100,8 @@ impl AgentView {
         for session in
             self.views.sessions_where(&Query::filtered(Filter::with_participant(actor))).await?
         {
-            channels.extend(
-                session.channels().await.into_iter().filter(|channel| channel.lists(actor)),
-            );
+            let listing = session.channels_where(|channel| channel.lists(actor)).await;
+            channels.extend(listing.into_iter().filter(|channel| channel.lists(actor)));
         }
         Ok(channels)
     }

@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use caelumora_api::content::ByteStream;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::channel::Channel;
-use caelumora_domain::confidentiality::{Classification, Reading};
+use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::Address;
@@ -69,7 +69,7 @@ pub trait ArtifactChannelViews {
 #[async_trait]
 impl ArtifactChannelViews for ChannelView {
     async fn artifacts(&self) -> ViewResult<Vec<ArtifactView>> {
-        if *self.reading() != Reading::Whole {
+        if !self.whole() {
             return Ok(Vec::new());
         }
         let (session, channel) = (self.session().id(), self.id());

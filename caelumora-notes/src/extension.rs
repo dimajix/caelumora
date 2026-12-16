@@ -23,9 +23,9 @@ pub trait NotesReader: Send + Sync {
     /// work may read it - of a channel read entry by entry, those released to where it reads from.
     ///
     /// # Errors
-    /// `NoChannelNamed` for a channel that cannot be read, and for one read entry by entry of which
-    /// nothing is released, so that nothing can be probed; `Failed` if what is noted there cannot
-    /// be read.
+    /// `ChannelNotFound` for a channel the work does not reach - one read entry by entry of which
+    /// no message was released among them, so that nothing can be probed (issue 655); `Failed` if
+    /// what is noted there cannot be read.
     async fn published_in(&self, channel: ChannelId) -> ViewResult<Vec<PublishedNotes>>;
 
     /// The agent's private notes in the session's other channels it takes or took part in, as far

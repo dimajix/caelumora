@@ -322,54 +322,53 @@ impl SessionView {
         Ok(agents)
     }
 
-    /// The channels the viewer may read as a whole, in the order of the
-    /// session: a user those they may read (`GetChannel`) and are cleared
-    /// for (issue 133); an agent those its channel may read by their
-    /// classifications (issue 17). A channel whose document cannot be read
-    /// is left out, so that one broken channel does not hide its session.
+    /// The channels the viewer reaches (`reached`), in the order of the session, each as far as
+    /// they read it (`ChannelView::reading`): as a whole, a user those they may read (`GetChannel`)
+    /// and are cleared for (issue 133), an agent those its channel may read by their
+    /// classifications (issue 17); and those of which something was released to them, entry by
+    /// entry (issue 655). A channel whose document or history cannot be read is left out, so that
+    /// one broken channel does not hide its session.
     pub async fn channels(&self) -> Vec<ChannelView> {
-        let mut readable = Vec::new();
-        for (channel, run) in self.channel_documents().await {
-            if self.reading(&channel).await == Some(Reading::Whole) {
-                readable.push(ChannelView::of(self.clone(), channel, run, Reading::Whole));
-            }
-        }
-        readable
+        self.channels_where(|_| true).await
     }
 
-    /// Every channel of the session the viewer may read at least in part:
-    /// for an agent, those it may read as a whole and those of which only
-    /// what was released to it can be read, entry by entry; for a user,
-    /// the same as `channels()`.
-    pub async fn all_channels(&self) -> Vec<ChannelView> {
+    /// The channels the viewer reaches, as `channels` lists them, of those whose document meets
+    /// `wanted` - looked at before anything of them is read. One whose history cannot be read is
+    /// left out, as `ChannelView` logged it.
+    pub(super) async fn channels_where(
+        &self,
+        wanted: impl Fn(&Channel) -> bool,
+    ) -> Vec<ChannelView> {
         let mut reachable = Vec::new();
         for (channel, run) in self.channel_documents().await {
-            if let Some(reading) = self.reading(&channel).await {
-                reachable.push(ChannelView::of(self.clone(), channel, run, reading));
+            if wanted(&channel) {
+                if let Ok(Some(view)) = self.reached(channel, run).await {
+                    reachable.push(view);
+                }
             }
         }
         reachable
     }
 
-    /// Channel `id` of the session, if the viewer may read it - as a whole,
-    /// or, for an agent, entry by entry.
+    /// Channel `id` of the session, if the viewer reaches it (`reached`) - as a whole, or entry by
+    /// entry.
     ///
     /// # Errors
-    /// `ChannelNotFound` if the session has no such channel, and equally if
-    /// the viewer may not read it, so that channels cannot be probed.
+    /// `ChannelNotFound` if the session has no such channel, and equally if the viewer does not
+    /// reach it, so that channels cannot be probed; `Failed` if what it releases to the viewer
+    /// cannot be read.
     pub async fn channel(&self, id: ChannelId) -> ViewResult<ChannelView> {
         let not_found = || ViewError::ChannelNotFound { session: self.id(), channel: id };
         let (channel, run) = self.document(id).await?.ok_or_else(not_found)?;
-        let reading = self.reading(&channel).await.ok_or_else(not_found)?;
-        Ok(ChannelView::of(self.clone(), channel, run, reading))
+        self.reached(channel, run).await?.ok_or_else(not_found)
     }
 
-    /// The channel named `name`, as an agent's tools ask for one: if the
-    /// viewer may read it - as a whole, or entry by entry.
+    /// The channel named `name`, as an agent's tools ask for one: if the viewer reaches it
+    /// (`reached`) - as a whole, or entry by entry.
     ///
     /// # Errors
-    /// `NoChannelNamed` if there is no such channel, and equally if the
-    /// viewer may not read it.
+    /// `NoChannelNamed` if there is no such channel, and equally if the viewer does not reach it;
+    /// `Failed` if what it releases to the viewer cannot be read.
     pub async fn channel_named(&self, name: &str) -> ViewResult<ChannelView> {
         let not_found = || ViewError::NoChannelNamed(name.to_string());
         let (channel, run) = self
@@ -378,8 +377,24 @@ impl SessionView {
             .into_iter()
             .find(|(c, _)| c.name == name)
             .ok_or_else(not_found)?;
-        let reading = self.reading(&channel).await.ok_or_else(not_found)?;
-        Ok(ChannelView::of(self.clone(), channel, run, reading))
+        self.reached(channel, run).await?.ok_or_else(not_found)
+    }
+
+    /// `channel`, running as `run` says, as the viewer reaches it (issue 655): read as a whole, or
+    /// entry by entry where something of it was released to them (`ChannelView::releases_any`) -
+    /// a channel of which nothing was released is not reached at all, so that nothing of it is
+    /// told; `None` if the viewer may not read it (`reading`).
+    ///
+    /// # Errors
+    /// `Failed` if what it releases to the viewer cannot be read.
+    pub(super) async fn reached(
+        &self,
+        channel: Arc<Channel>,
+        run: Option<ChannelRun>,
+    ) -> ViewResult<Option<ChannelView>> {
+        let Some(reading) = self.reading(&channel).await else { return Ok(None) };
+        let view = ChannelView::of(self.clone(), channel, run, reading);
+        Ok(view.releases_any().await?.then_some(view))
     }
 
     /// How the viewer may read `channel`: as a whole, entry by entry, or
@@ -388,7 +403,7 @@ impl SessionView {
     /// Whoever may not read the channel - its owner, its participants, an
     /// agent's owner or the agent itself (issue 264) - reads none of it
     /// (`GetChannel`).
-    pub(super) async fn reading(&self, channel: &Channel) -> Option<Reading> {
+    async fn reading(&self, channel: &Channel) -> Option<Reading> {
         let at = Place::of(channel, self.privacy());
         let basis = ReadingBasis::of(self.views.viewer().place());
         channel_reading(

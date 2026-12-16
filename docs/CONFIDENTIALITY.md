@@ -257,8 +257,10 @@ and both must allow. It is asked
     stored,
 *   for every participant when a channel is reclassified - raised above someone in it, it is refused
     rather than anyone removed,
-*   and for a user reading a channel, by the roles of their context and an agent's limit besides: a
-    channel they are not cleared for is not found, and not listed - even for its owner.
+*   and for a user reading a channel, by the roles of their context and an agent's limit besides: of
+    a channel they are not cleared for they read what was released to them, and act nowhere in it;
+    one of which nothing was released is not found, and not listed - even for its owner (see
+    [Reading a channel in part](#reading-a-channel-in-part)).
 
 ## Workspaces
 
@@ -317,9 +319,9 @@ the two conditions alone: it heard or wrote it, whoever takes part in that chann
 
 So a channel reads the entries of another that were released to it, even where it may not read that
 channel as a whole - but only where its agent may reach that channel: a release adds no readers. A
-channel is listed among the readable ones only if it may be read as a whole, by its own
-classification; one that may not, and of which nothing was released, reads as absent, so that
-channels cannot be probed.
+channel that may not be read as a whole is listed among the readable ones as far as something of it
+was released to the reader; one of which nothing was released reads as absent, so that channels
+cannot be probed.
 
 The second condition is privacy, not confidentiality: with classifications alone, two `internal`
 channels of different sessions could read each other, but whether the people of a session agreed to
@@ -341,6 +343,34 @@ Only the session's owner changes its policy, and everyone who takes part sees it
 ([MEMORY.md](MEMORY.md)): a policy that lets more sessions read holds for what is said from then on,
 one that lets fewer takes back what it let go. How an agent reads other channels is described in
 [MEMORY.md](MEMORY.md).
+
+### Reading a channel in part
+
+A release holds for every reader (issue 655): a person who may read a channel (`GetChannel`) but is
+not cleared for it reads what of it was released to them as an agent does - their bound is their
+clearances (`ConfidentialityQuestions::cleared_reading`) as an agent's is its place, and one rule
+decides how far either reads (`view::channel_reading`): the whole if the bound admits the channel's
+classification, else entry by entry what it admits.
+
+*   **Reached where something was released.** A channel read in part is reached - listed among the
+    session's channels, found by its id or its name - only if one entry of its history was released
+    to the reader (`SessionView::reached`); otherwise it is not found, as one that does not exist -
+    also where something else of it, a note on its board, was released (see
+    [MEMORY.md](MEMORY.md)). Reached, it answers as any channel does: an empty page, a message not
+    found where nothing of what is asked was released.
+*   **What it shows.** Its name, its classification and how it is configured, and of its history
+    the messages released - nothing of how turns ended (issue 258). Nothing else it holds, which is
+    classified as the channel is: no summary, briefing, participants, threads, workspace, or what
+    is new in it (`ChannelView`).
+*   **Acting needs the whole.** Who reads a channel in part acts nowhere in it: writing, opening a
+    thread, deleting it or using the session's workspace there reach the channel as a whole
+    (`session::channels::reaches`, `WorkspaceController::usable_in_channel`), and find it as absent
+    otherwise; joining it is refused by the clearance itself (`Participation::require_admitted`).
+*   **Gaps in the positions.** The positions of a history run through the whole chain of the
+    channel and address its pages, deliveries and read marks. A page read in part leaves out what
+    was not released, as a participant's page leaves out what went privately to others: the gaps
+    tell that something is left out, never what. They are kept: numbering the entries anew for each
+    reader would take the positions their part as addresses.
 
 ## What only the owner sees
 

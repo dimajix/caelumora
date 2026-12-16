@@ -13,7 +13,7 @@ use caelumora_api::workspace::shell::Shell;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
-use caelumora_domain::confidentiality::{Classification, Place};
+use caelumora_domain::confidentiality::{Classification, Place, Reading};
 use caelumora_domain::event::EventPublisher;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::scope::Scope;
@@ -223,12 +223,11 @@ impl WorkspaceController {
         Ok((workspace, shell))
     }
 
-    /// The workspace, if whoever `ctx` acts for may use it in `channel` of
-    /// `session` for what `need` asks: if they may read the session
-    /// (`GetSession`) and the channel (`view::channel_reading` - an agent
-    /// from the channel it acts in, a user by their roles), it is usable
-    /// there (`usable_in`), and - to change its files - its list lets them
-    /// (`WriteWorkspace`, issue 23).
+    /// The workspace, if whoever `ctx` acts for may use it in `channel` of `session` for what
+    /// `need` asks: if they may read the session (`GetSession`) and the channel as a whole
+    /// (`view::channel_reading` - an agent from the channel it acts in, a user by their roles; who
+    /// reads only what of it was released acts nowhere in it, issue 655), it is usable there
+    /// (`usable_in`), and - to change its files - its list lets them (`WriteWorkspace`, issue 23).
     ///
     /// # Errors
     /// `NotUsableInChannel` if they may not use it there, `ReadOnly` if they
@@ -254,9 +253,8 @@ impl WorkspaceController {
         // reads it from there.
         let agent = matches!(ctx.caller_id, ActorId::Agent(_));
         let basis = ReadingBasis::of(agent.then_some(&at));
-        if channel_reading(&self.policies, ctx, &channel.security_attributes, &at, basis)
-            .await
-            .is_none()
+        if channel_reading(&self.policies, ctx, &channel.security_attributes, &at, basis).await
+            != Some(Reading::Whole)
         {
             return Err(WorkspaceError::NotUsableInChannel);
         }

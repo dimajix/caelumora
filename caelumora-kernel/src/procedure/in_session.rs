@@ -135,11 +135,11 @@ impl SessionAt {
         ChannelAt::stopped(kernel, controller).await
     }
 
-    /// Its channel `id` as `context` reaches it as the views reach it - asked as `channel_for` asks
-    /// it -, running or not, and also one that cannot run (issue 463): its document alone, nothing
-    /// taken over - one whose history cannot be read is found so too. `None` if the session lists
-    /// no such channel, and equally if `context` may not read it, or - the session not running -
-    /// it is gone from the store.
+    /// Its channel `id` as `context` reaches it to act in it, as a whole (`reaches`) - asked as
+    /// `channel_for` asks it -, running or not, and also one that cannot run (issue 463): its
+    /// document alone, nothing taken over - one whose history cannot be read is found so too.
+    /// `None` if the session lists no such channel, and equally if `context` may not read it as a
+    /// whole, or - the session not running - it is gone from the store.
     ///
     /// # Errors
     /// Whatever reading it reports but that it is gone.

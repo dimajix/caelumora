@@ -201,7 +201,8 @@ reading the channel asks, as its view does, and `/agent list` what reading the s
 `/agent usage` asks what reading the channel asks, as `/participant list` does - nothing of the
 agents themselves (`ParticipantView::usage`). `/channel list`, `/channel describe` and `/channel
 notes` ask what reading the session's channels asks - the notes nothing of the agents that wrote
-them (`AgentNotesBoard`, of the notes' plugin) -, and `/channel rename`, `summary` and `briefing`
+them (`AgentNotesBoard`, of the notes' plugin); a channel read in part shows what of it was
+released (issue 655) -, and `/channel rename`, `summary` and `briefing`
 what changing the channel they are issued in asks (`UpdateChannel`). `/channel create` asks what
 making a channel asks (`procedure::channel::Create`: `CreateChannel`, `UpdateSession`), with the
 issuer alone in it, `/channel delete` what reading the channel named and deleting it ask
@@ -365,8 +366,8 @@ the call and its result.
 | `/agent wakeup` | `/wakeup` | the channel | `agent` | `[agent]` | channel-wide | Wakes the sleeping agents of the channel - of the thread it is issued in, if not the line -, or the one named. |
 | `/agent cancel` | `/cancel` | the channel | `agent` | `[agent]` | channel-wide | Ends the turns of the agents of the channel - of the thread it is issued in, if not the line -, keeping it quiet, or the turn of the one named, and tells whose turn it ended; they stay in the channel, and an approval a turn waited for is withdrawn. |
 | `/agent usage` | - | the channel | `agent` | `[agent]` | private | Tells how full the context of each agent taking part in the channel is, or of the one named - its tokens against its size, where known - and the input and output tokens of all its calls; without an agent, adds up the calls of them all. |
-| `/channel list` | - | the channel | `channel` | - | private | Lists the channels of the session the user may read: whether it is this one, whether the user takes part, and its summary. |
-| `/channel describe` | - | the channel | `channel` | `[channel]` | private | Describes this channel, or the one of the session named: its summary, briefing, classification and language. |
+| `/channel list` | - | the channel | `channel` | - | private | Lists the channels of the session the user may read: whether it is this one, whether the user takes part, and its summary - a channel they read in part marked "read in part", without its summary (issue 655). |
+| `/channel describe` | - | the channel | `channel` | `[channel]` | private | Describes this channel, or the one of the session named: its summary, briefing, classification and language - of a channel the user reads in part neither summary nor briefing (issue 655). |
 | `/channel notes` | - | the channel | `agent_notes` | `[channel]` | private | Shows what the agents noted in this channel, or in the one of the session named, by their authors - read as the channel's, as a notice board is ([MEMORY.md](MEMORY.md#notes)). Brought by the notes' plugin, in no default of the configuration: a session has it where its components name it - the seed's bundle `session-basics` - or the configuration's commands do, as the terminal's (issue 607). |
 | `/channel create` | - | the channel | `channel` | `<name>` | private | Makes a channel of the session, with the user alone in it and an approver deciding by `Any`, as the web UI's dialog makes one. |
 | `/channel delete` | - | the channel | `channel` | `<channel>` | private | Deletes the channel of the session named, also this one; it can be restored. |

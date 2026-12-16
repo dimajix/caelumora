@@ -34,10 +34,11 @@ impl Operation for ListCommand {
 
 #[async_trait]
 impl ChannelCommand for ListCommand {
-    /// Runs `/channel list`: the channels of the session the issuer may read as a whole
+    /// Runs `/channel list`: the channels of the session the issuer reaches
     /// (`SessionView::channels`), in the order of the session, a line each, with whether it is the
-    /// one the command was issued in, whether the issuer takes part, and its summary. Only the
-    /// issuer is answered.
+    /// one the command was issued in, whether the issuer takes part, and its summary - of a channel
+    /// they read entry by entry that they read it in part, and nothing else of it (issue 655). Only
+    /// the issuer is answered.
     async fn execute(
         &self,
         _args: &Value,
@@ -48,7 +49,13 @@ impl ChannelCommand for ListCommand {
         let mut text = String::from("The channels of this session:\n\n");
         for channel in session.channels().await {
             let here = if channel.id() == context.channel.id() { " (here)" } else { "" };
-            let part = if channel.lists(issuer) { "taking part" } else { "not taking part" };
+            let part = if !channel.whole() {
+                "read in part"
+            } else if channel.lists(issuer) {
+                "taking part"
+            } else {
+                "not taking part"
+            };
             let summary =
                 channel.summary().map(|s| format!(" - {}", s.as_str())).unwrap_or_default();
             text.push_str(&format!("- {}{here}, {part}{summary}\n", channel.name()));

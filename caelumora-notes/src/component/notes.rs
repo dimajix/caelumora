@@ -314,9 +314,9 @@ impl Tool for ReclassifyNoteTool {
     }
 }
 
-/// `read_notes(channel?)`: the notes of the channel named, or of every
-/// channel that may be read, each read recorded as knowledge - classified
-/// as the notes read (issue 168).
+/// `read_notes(channel?)`: the notes of the channel named, or of every channel that may be read -
+/// of one read entry by entry those released (issue 655) -, each read recorded as knowledge,
+/// classified as the notes read (issue 168).
 #[derive(Debug)]
 struct ReadNotesTool {
     description: OperationDescription,

@@ -29,6 +29,7 @@ use caelumora_domain::content::ContentRef;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::group::{Group, GroupId, GroupUpdateEvent};
 use caelumora_domain::message::testing::make_message;
+use caelumora_domain::message::MessageId;
 use caelumora_domain::privacy::PrivacyConfig;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::query::Query;
@@ -65,7 +66,7 @@ use caelumora_kernel::testing::{
     attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Checks,
     Script, ScriptedAgents, World, STAFF,
 };
-use caelumora_kernel::view::{GroupView, ProjectView, Viewer, WorkspaceView};
+use caelumora_kernel::view::{GroupView, ProjectView, Reached, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_security::SecurityContext;
@@ -4772,6 +4773,255 @@ async fn a_workspace_another_may_not_read_keeps_its_name_from_being_found_or_mad
         matches!(refused, Err(WorkspaceError::InAnotherStorage(ref name)) if *name == "shared"),
         "hers lies in another storage: {refused:?}"
     );
+}
+
+/// A person who may read a channel but is not cleared for it reads what of it was released to
+/// them, as an agent does (issue 655): alice, without the role that clears her for her internal
+/// "main", does not reach it while nothing of it was released to her - not listed, not by its id
+/// nor its name -, asked as reaching it is, her clearance answering what is public alone; once
+/// something is, she finds it among the session's channels, reads the released message, and
+/// nothing else of it - not the message that was not released, no summary, briefing,
+/// participants, threads or what waits - and acts nowhere in it: she cannot reach it to write,
+/// cannot delete it, open a thread in it or use the session's workspace there.
+#[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one reader's whole reach of one channel, in order")]
+async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_nowhere_in_it() {
+    use caelumora_domain::confidentiality::Reading;
+    let world = World::new().await;
+    let alice = World::as_user(world.alice);
+    let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main");
+    let docs = world.kernel.workspace_manager().create(&alice, spec).await.unwrap();
+    let session = world.shared_session(&[], &[]).await;
+    session.attach_workspace(&alice, docs.id, None).await.unwrap();
+    let main = Arc::clone(&session.channels()[0]);
+    let purpose = (Some("what main is for"), Some("what to know in main"));
+    main.controller().set_purpose(&alice, purpose.0, purpose.1).await.unwrap();
+    let line = main.at_the_line(world.alice).await;
+    let opening = thread::Open::new(&alice, session.id(), main.id(), ThreadSpec::new(line));
+    world.kernel.procedures().run(opening).await.expect("hers to open, cleared");
+    let uncleared =
+        SecurityContext::new(ActorId::User(world.alice), Default::default(), Default::default());
+    let views = world.kernel.views(Viewer::new(uncleared.clone()));
+    let internal = main.say_as(world.alice, "internal", Vec::new()).await;
+    let in_session = || async { views.session(session.id()).await.unwrap() };
+    let (unreached, asked) = world
+        .asked(async {
+            let session = in_session().await;
+            (
+                session.channels().await.is_empty(),
+                session.channel(main.id()).await.err(),
+                session.channel_named("main").await.err(),
+            )
+        })
+        .await;
+    assert!(unreached.0, "nothing released: not listed");
+    assert!(matches!(unreached.1, Some(ViewError::ChannelNotFound { .. })), "nor found by its id");
+    assert!(matches!(unreached.2, Some(ViewError::NoChannelNamed(_))), "nor by its name");
+    assert!(
+        asked.lines().contains(&"alice: Cleared(alice) public".to_string()),
+        "her clearance answering what is public alone: {:?}",
+        asked.lines()
+    );
+    assert_eq!(asked.permissions(), permissions(&[]), "her reach alone: {asked:#?}");
+
+    let released = say_classified(&main, world.alice, "for everyone", Classification::PUBLIC).await;
+    let listed = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let listed = in_session().await.channels().await;
+            if !listed.is_empty() {
+                break listed;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("listed once released");
+    let [read] = listed.as_slice() else { panic!("listed once: {}", listed.len()) };
+    assert!(matches!(read.reading(), Reading::Released(_)), "entry by entry");
+    assert!(in_session().await.channel(main.id()).await.is_ok(), "found by its id");
+    assert!(in_session().await.channel_named("main").await.is_ok(), "and by its name");
+    let texts: Vec<String> = read
+        .history_page(None, 10)
+        .await
+        .unwrap()
+        .events()
+        .filter_map(ActorEvent::said)
+        .filter_map(|m| m.content.clone())
+        .collect();
+    assert_eq!(texts, ["for everyone"], "what was released alone");
+    assert_eq!(read.message(released).await.unwrap().id, released);
+    assert!(
+        matches!(read.message(internal).await, Err(ViewError::MessageNotFound { .. })),
+        "not what was not released"
+    );
+    let details = Detail::PARTICIPANTS
+        | Detail::THREADS
+        | Detail::UNREAD
+        | Detail::BRIEFING
+        | Detail::WAITING;
+    let shown = read.snapshot(details).await;
+    assert_eq!(shown.name, "main", "its name");
+    assert!(
+        shown.summary.is_none()
+            && shown.briefing.is_none()
+            && shown.participants.is_empty()
+            && shown.former_participants.is_empty()
+            && shown.threads.is_empty()
+            && shown.unread.is_none()
+            && shown.waiting.is_none()
+            && shown.workspace_id.is_none()
+            && !shown.can_change,
+        "and nothing it holds beyond: {shown:?}"
+    );
+    let as_her = world.kernel.views(Viewer::new(alice.clone()));
+    let cleared = as_her.channel(session.id(), main.id()).await.unwrap().snapshot(details).await;
+    assert!(
+        cleared.summary.is_some()
+            && cleared.briefing.is_some()
+            && !cleared.participants.is_empty()
+            && !cleared.threads.is_empty()
+            && cleared.can_change,
+        "all of which she reads cleared: {cleared:?}"
+    );
+
+    assert!(
+        matches!(
+            session.channel_for(&uncleared, main.id()).await.map(|_| ()),
+            Err(e) if matches!(
+                e.downcast_ref::<SessionError>(),
+                Some(SessionError::ChannelNotFound { .. })
+            )
+        ),
+        "not reached to act in it, to write"
+    );
+    assert!(
+        !session.delete_channel(&uncleared, main.id()).await.expect("not reached"),
+        "nor to delete it"
+    );
+    let opening = thread::Open::new(&uncleared, session.id(), main.id(), ThreadSpec::new(line));
+    let refused = world.kernel.procedures().run(opening).await.expect_err("not reached");
+    assert!(
+        matches!(refused, SessionError::ChannelNotFound { .. }),
+        "nor to open a thread in it: {refused:?}"
+    );
+    assert!(
+        matches!(
+            reader_in(&session, main.id(), &uncleared).await,
+            Err(WorkspaceError::NotUsableInChannel)
+        ),
+        "nor to use the workspace there"
+    );
+    assert!(reader_in(&session, main.id(), &alice).await.is_ok(), "which she uses cleared");
+    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+}
+
+/// A channel deleted is reached as gone as a live one is reached (issue 655): by alice, not
+/// cleared for it, where something of it was released to her, and as never there where nothing
+/// was.
+#[tokio::test]
+async fn a_deleted_channel_read_in_part_is_gone_where_something_was_released() {
+    let world = World::new().await;
+    let alice = World::as_user(world.alice);
+    let session = world.shared_session(&[], &[]).await;
+    let spec = |name: &str| ChannelSpec { components: quiet(), ..ChannelSpec::new(name) };
+    let released = session.create_channel(&alice, spec("released")).await.unwrap();
+    let kept = session.create_channel(&alice, spec("kept")).await.unwrap();
+    say_classified(&released, world.alice, "for everyone", Classification::PUBLIC).await;
+    kept.say_as(world.alice, "internal", Vec::new()).await;
+    let uncleared =
+        SecurityContext::new(ActorId::User(world.alice), Default::default(), Default::default());
+    let views = world.kernel.views(Viewer::new(uncleared));
+    time::timeout(Duration::from_secs(5), async {
+        while views.channel(session.id(), released.id()).await.is_err() {
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("reached once released");
+    let (released, kept) = (released.id(), kept.id());
+    assert!(session.delete_channel(&alice, released).await.unwrap());
+    assert!(session.delete_channel(&alice, kept).await.unwrap());
+    assert!(
+        matches!(views.channel_of(session.id(), released).await, Ok(Reached::Gone(_))),
+        "gone, where something was released to her"
+    );
+    assert!(
+        matches!(views.channel_of(session.id(), kept).await, Ok(Reached::Never)),
+        "never there where nothing was"
+    );
+    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+}
+
+/// `/channel list` and `/channel describe` of a channel read in part (issue 655): bob, without the
+/// role that clears him for "main", lists it from the public "lobby" as read in part, once
+/// something of it was released to him, and is told neither its summary nor its briefing.
+#[tokio::test]
+async fn listing_and_describing_a_channel_read_in_part_tell_nothing_beyond_what_was_released() {
+    let world = World::new().await;
+    let alice = World::as_user(world.alice);
+    let session = world.shared_session(&[], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    world.kernel.open_session(&World::as_user(world.bob), session.id()).await.unwrap();
+    main.controller()
+        .set_purpose(&alice, Some("what main is for"), Some("what to know in main"))
+        .await
+        .unwrap();
+    let lobby = ChannelSpec {
+        participants: vec![ActorId::User(world.alice), ActorId::User(world.bob)],
+        components: quiet(),
+        classification: Classification::PUBLIC,
+        ..ChannelSpec::new("lobby")
+    };
+    let lobby = session.create_channel(&alice, lobby).await.unwrap();
+    say_classified(&main, world.alice, "for everyone", Classification::PUBLIC).await;
+    world.take_roles(world.bob).await;
+    let bob = lobby.user_actor(world.bob).unwrap();
+
+    let listed = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let reply = bob.execute_command(None, "channel list").await.unwrap();
+            let listed = reply.output.unwrap();
+            if listed.contains("- main") {
+                break listed;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("listed once released");
+    assert!(listed.contains("- main, read in part\n"), "without its summary: {listed}");
+    assert!(listed.contains("- lobby (here), taking part"), "{listed}");
+    let described = bob.execute_command(None, "channel describe main").await.unwrap();
+    let described = described.output.unwrap();
+    assert!(
+        described.contains("Summary: not shown, the channel read in part")
+            && described.contains("Briefing: not shown, the channel read in part")
+            && !described.contains("what main is for"),
+        "{described}"
+    );
+    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+}
+
+/// Says `text` in `channel` as `user`, classified `classification`, once it is let in.
+#[expect(clippy::expect_used, reason = "test code: a message not sent fails the test")]
+async fn say_classified(
+    channel: &ChannelLoop,
+    user: UserId,
+    text: &str,
+    classification: Classification,
+) -> MessageId {
+    let actor = channel.user_actor(user).expect("the user takes part");
+    let mut watch = actor.watch();
+    actor
+        .send_message(None, Some(text.to_string()), Some(classification), Vec::new())
+        .await
+        .expect("sent");
+    let ActorEvent::CompleteMessageGenerated(said) =
+        shown(&mut watch, "CompleteMessageGenerated").await
+    else {
+        unreachable!()
+    };
+    said.id
 }
 
 /// A workspace is reached as the views reach it (issue 304): read and

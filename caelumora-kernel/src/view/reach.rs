@@ -16,6 +16,7 @@ use caelumora_security::confidentiality::ConfidentialityQuestions;
 use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb};
 use caelumora_store::Deleted;
 use std::fmt::Debug;
+use std::sync::Arc;
 
 impl Views {
     /// The channel `channel` of session `session`, wherever it is - what a
@@ -73,10 +74,10 @@ impl Views {
         })
     }
 
-    /// Whether channel `id` of `session` was deleted and the viewer could
-    /// read it were it there: reached as a live channel is
-    /// (`SessionView::readable`, issue 304) - one the viewer is not cleared
-    /// for is never there, as a live one would be not found.
+    /// Whether channel `id` of `session` was deleted and the viewer could read it were it there:
+    /// reached as a live channel is (`SessionView::reached`, issues 304, 655) - one of which
+    /// nothing was released to a viewer not cleared for it is never there, as a live one would be
+    /// not found.
     async fn gone_channel<T>(
         &self,
         session: &SessionView,
@@ -90,21 +91,20 @@ impl Views {
             .optional()
             .map_err(|e| ViewError::failed(e, format!("looking up channel {id}")))?;
         Ok(match deleted {
-            Some(Deleted { entity: channel, removal })
-                if channel.session_id == session.id()
-                    && session.reading(&channel).await.is_some() =>
-            {
-                Reached::Gone(removal)
+            Some(Deleted { entity: channel, removal }) if channel.session_id == session.id() => {
+                match session.reached(Arc::new(channel), None).await? {
+                    Some(_) => Reached::Gone(removal),
+                    None => Reached::Never,
+                }
             }
             _ => Reached::Never,
         })
     }
 
     /// Whether what `from` holds may be copied into the viewer's place
-    /// (`ConfidentialityQuestions::may_copy_information`, issues 133, 264,
-    /// 304): an agent reading entry by entry. A viewer without a place - a
-    /// user - reads whole channels by their clearance and nothing entry by
-    /// entry, so nothing may be copied for them so.
+    /// (`ConfidentialityQuestions::may_copy_information`, issues 133, 264, 304): an agent reading
+    /// entry by entry. A viewer without a place - a user - copies nothing anywhere, however far
+    /// they read by their clearance (issue 655), so nothing may be copied for them so.
     pub fn may_copy_from(&self, from: &Place) -> bool {
         let Some(into) = &self.viewer.from else { return false };
         self.policies.confidentiality().may_copy_information(self.viewer.context(), from, into)
@@ -149,12 +149,12 @@ impl<'a> ReadingBasis<'a> {
 
 /// How `context` may read the channel with `channel` attributes, which lies `at` its place (issues
 /// 133, 264, 296, 304, 655): not at all if it may not read it (`GetChannel`, the `AccessPolicy`'s).
-/// Beyond that, as the `ConfidentialityPolicy` decides, by one rule: whoever reads within a bound
-/// that admits the channel's classification reads it as a whole, and otherwise what of it the bound
-/// admits (`Reading`, issue 421), entry by entry. The basis chooses the bound: an agent reading
-/// from its place reads what may be copied into that place, a user what they are cleared for -
-/// and, until persons read a channel in part, not at all what they cannot read whole. What the
-/// views reach a channel by, and what an operation in a channel asks before it acts there.
+/// Beyond that, as the `ConfidentialityPolicy` decides, by one rule for every reader: whoever reads
+/// within a bound that admits the channel's classification reads it as a whole, and otherwise what
+/// of it the bound admits (`Reading`, issue 421), entry by entry - a release holds for every
+/// reader. The basis chooses the bound: an agent reading from its place reads what may be copied
+/// into that place, a user what they are cleared for. What the views reach a channel by, and -
+/// read as a whole - what an operation in a channel asks before it acts there (`reaches`).
 pub(crate) async fn channel_reading(
     policies: &Policies,
     context: &SecurityContext,
@@ -172,14 +172,10 @@ pub(crate) async fn channel_reading(
         }
         ReadingBasis::Cleared => confidentiality.cleared_reading(context),
     };
-    if bound.admits(&at.classification, confidentiality.compartments()) {
-        return Some(Reading::Whole);
-    }
-    match basis {
-        ReadingBasis::From(_) => Some(bound),
-        // A person reads a channel whole or not at all, until issue 655 lets them read in part.
-        ReadingBasis::Cleared => None,
-    }
+    Some(match bound.admits(&at.classification, confidentiality.compartments()) {
+        true => Reading::Whole,
+        false => bound,
+    })
 }
 
 /// Where an edge leads (issue 164): to what is there, to what was there and
@@ -292,7 +288,7 @@ mod tests {
             kernel.views(Viewer::from_place(context, from)).session(session.id).await.unwrap();
         let names: Vec<String> =
             from_team.channels().await.iter().map(|c| c.name().to_string()).collect();
-        assert_eq!(names, ["team"], "not hers as a whole");
+        assert_eq!(names, ["team"], "not hers, as a whole nor entry by entry");
         assert!(
             matches!(from_team.channel_named("hers").await, Err(ViewError::NoChannelNamed(_))),
             "not reached at all: it answers as absent"
@@ -300,10 +296,6 @@ mod tests {
         assert!(
             matches!(from_team.channel(hers.id).await, Err(ViewError::ChannelNotFound { .. })),
             "also by its id"
-        );
-        assert!(
-            from_team.all_channels().await.iter().all(|c| c.id() != hers.id),
-            "nor entry by entry"
         );
         let known: Vec<String> = from_team
             .channels_taken_part_in(ActorId::Agent(helper.id))
@@ -414,15 +406,14 @@ mod tests {
         };
 
         let from_team = kernel.views(reading_from(&team)).session(session.id).await.unwrap();
+        let listed = from_team.channels().await;
+        let whole_ones: Vec<ChannelView> =
+            listed.iter().filter(|c| *c.reading() == Reading::Whole).cloned().collect();
+        assert_eq!(names(whole_ones), ["public", "team"], "as a whole: what is public, and itself");
         assert_eq!(
-            names(from_team.channels().await),
-            ["public", "team"],
-            "as a whole: what is public, and itself"
-        );
-        assert_eq!(
-            names(from_team.all_channels().await),
-            ["public", "team", "secret", "hr"],
-            "the rest entry by entry"
+            names(listed),
+            ["public", "team", "secret"],
+            "the rest entry by entry - but HR's, of which nothing was released (issue 655)"
         );
         let secret_from_team =
             from_team.channel_named("secret").await.expect("reachable for what was released");
@@ -439,7 +430,10 @@ mod tests {
             "a page of what was released (issue 218)"
         );
         assert!(
-            matches!(secret_from_team.message(plan.id).await, Err(ViewError::NoChannelNamed(_))),
+            matches!(
+                secret_from_team.message(plan.id).await,
+                Err(ViewError::MessageNotFound { .. })
+            ),
             "what was not released is not found"
         );
         assert!(
@@ -475,26 +469,29 @@ mod tests {
             minutes,
             "read as a whole: every one"
         );
-        let refused = secret_from_team
-            .participant(ActorId::Agent(helper.id))
-            .await
-            .unwrap()
-            .context()
-            .await
-            .expect_err("not as a whole");
-        assert!(matches!(refused, ViewError::Forbidden { .. }), "{refused}");
-        let hr_from_team = from_team.channel_named("hr").await.unwrap();
         assert!(
             matches!(
-                whole(&hr_from_team).await,
+                secret_from_team.participant(ActorId::Agent(helper.id)).await,
+                Err(ViewError::ParticipantNotFound { .. })
+            ),
+            "no participant shown, read entry by entry (issue 655)"
+        );
+        assert!(
+            secret_from_team.participants().await.is_empty()
+                && secret_from_team.summary().is_none(),
+            "nor anything else it holds"
+        );
+        assert!(
+            matches!(
+                from_team.channel_named("hr").await,
                 Err(ViewError::NoChannelNamed(name)) if name == "hr"
             ),
             "nothing released: as if it did not exist"
         );
-        assert!(matches!(
-            hr_from_team.history_page(None, 10).await,
-            Err(ViewError::NoChannelNamed(_))
-        ));
+        assert!(
+            matches!(from_team.channel(hr.id).await, Err(ViewError::ChannelNotFound { .. })),
+            "also by its id"
+        );
         assert!(matches!(from_team.channel_named("nope").await, Err(ViewError::NoChannelNamed(_))));
 
         let from_secret = kernel.views(reading_from(&secret)).session(session.id).await.unwrap();
@@ -867,12 +864,12 @@ mod tests {
         let texts: Vec<_> =
             messages(&read).iter().map(|m| m.content.clone().unwrap_or_default()).collect();
         assert_eq!(texts, ["for finance too"], "only what was released");
-        let nothing =
-            whole(&reading_from(&team).await.channel_named("hr").await.expect("reachable, but"))
-                .await;
         assert!(
-            matches!(nothing, Err(ViewError::NoChannelNamed(_))),
-            "nothing was released to a general channel"
+            matches!(
+                reading_from(&team).await.channel_named("hr").await,
+                Err(ViewError::NoChannelNamed(_))
+            ),
+            "nothing was released to a general channel: not reached at all (issue 655)"
         );
         kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
     }

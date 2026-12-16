@@ -39,8 +39,9 @@ impl Operation for DescribeCommand {
 impl ChannelCommand for DescribeCommand {
     /// Runs `/channel describe` with `args`: the channel the command was issued in, or the one of
     /// the session `args` names (`CommandContext::channel_view_or_named`) - with its summary,
-    /// briefing, classification and language, its own or else its session's. Only the issuer is
-    /// answered.
+    /// briefing, classification and language, its own or else its session's - of a channel read
+    /// entry by entry neither summary nor briefing, which it does not show (issue 655). Only the
+    /// issuer is answered.
     async fn execute(
         &self,
         args: &Value,
@@ -53,7 +54,12 @@ impl ChannelCommand for DescribeCommand {
         }
         let Arguments { channel: wanted } = arguments(self.description(), args)?;
         let channel = context.channel_view_or_named(DESCRIBE_COMMAND_NAME, wanted).await?;
-        let said = |text: Option<&str>| text.unwrap_or("nothing said").to_string();
+        let whole = channel.whole();
+        let said = |text: Option<&str>| match text {
+            Some(text) => text.to_string(),
+            None if whole => "nothing said".to_string(),
+            None => "not shown, the channel read in part".to_string(),
+        };
         let language = match (channel.language(), channel.effective_language()) {
             (Some(own), _) => own.as_str().to_string(),
             (None, Some(session)) => format!("{}, the session's", session.as_str()),

@@ -53,8 +53,9 @@ impl Operation for NotesCommand {
 impl ChannelCommand for NotesCommand {
     /// Runs `/channel notes` with `args`: of the channel the command was issued in, or of the one
     /// of the session `args` names (`CommandContext::channel_view_or_named`), the notes its agents
-    /// published (`AgentNotesBoard::notes`), by their authors, each note with its number. A user
-    /// reads a channel whole or not at all, so none is left out. Only the issuer is answered.
+    /// published (`AgentNotesBoard::notes`), by their authors, each note with its number - of a
+    /// channel the issuer reads in part, those released to them alone (issue 655). Only the issuer
+    /// is answered.
     ///
     /// # Errors
     /// `CommandError::InvalidArguments` if the session has no channel of that name the issuer may

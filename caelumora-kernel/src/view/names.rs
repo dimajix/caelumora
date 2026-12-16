@@ -104,9 +104,10 @@ impl Views {
     /// The name of `actor`; `None` for a user or agent that no longer exists. Read in the kernel's
     /// name: taking part in a session makes a name known to everybody in it - it stands at every
     /// message - even where the record itself is not theirs to read (issue 120); so does owning an
-    /// agent there, which acts with its owner's authority (issue 244), and reading something of a
-    /// user's scope, which is theirs (issue 475).
-    pub(super) async fn name_of(&self, actor: ActorId) -> Option<String> {
+    /// agent there, which acts with its owner's authority (issue 244), reading something of a
+    /// user's scope, which is theirs (issue 475), and reading a note released to the reader, which
+    /// names its author as a released message names its sender (issue 655).
+    pub async fn name_of(&self, actor: ActorId) -> Option<String> {
         self.name_and_owner_of(actor).await.0
     }
 

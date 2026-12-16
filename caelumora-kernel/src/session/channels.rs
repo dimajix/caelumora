@@ -9,7 +9,7 @@ use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{self, Channel, ChannelId};
-use caelumora_domain::confidentiality::Place;
+use caelumora_domain::confidentiality::{Place, Reading};
 use caelumora_domain::event::{Announcing, GlobalEvent};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::session::Session;
@@ -39,9 +39,11 @@ pub(crate) fn unavailable(error: Error) -> Result<Unavailable, Error> {
     }
 }
 
-/// Whether `context` reaches `channel`, of `session`, as a channel of a session is reached
-/// (`SessionLoop::channel_for`): it may read it there (`channel_reading`) - reached for a user
-/// alone, who reads by their clearance -, whether the session runs or not.
+/// Whether `context` reaches `channel`, of `session`, as a channel of a session is reached to act
+/// in it (`SessionLoop::channel_for`): it may read it there as a whole (`channel_reading`) -
+/// reached for a user alone, who reads by their clearance -, whether the session runs or not. Who
+/// reads only what of it was released to them reads it through the views, and acts nowhere in it
+/// (issue 655).
 pub(crate) async fn reaches(
     policies: &Policies,
     context: &SecurityContext,
@@ -50,7 +52,8 @@ pub(crate) async fn reaches(
 ) -> bool {
     let at = Place::of(channel, SessionPrivacy::of(session));
     let attributes = &channel.security_attributes;
-    channel_reading(policies, context, attributes, &at, ReadingBasis::of(None)).await.is_some()
+    channel_reading(policies, context, attributes, &at, ReadingBasis::of(None)).await
+        == Some(Reading::Whole)
 }
 
 impl SessionLoop {
@@ -112,10 +115,10 @@ impl SessionLoop {
         self.channels.get(&channel_id).and_then(|entry| entry.running().map(Arc::clone))
     }
 
-    /// The channel `channel_id`, if the user `context` acts for may read it,
-    /// as `procedure::session::Open` opens a session (issues 70, 102):
-    /// reached as the views reach a channel for a user (`channel_reading`,
-    /// issue 304), by `GetChannel` and their clearance for it as a whole.
+    /// The channel `channel_id`, if the user `context` acts for may read it, as
+    /// `procedure::session::Open` opens a session (issues 70, 102): reached to act in it
+    /// (`reaches`, issue 304), by `GetChannel` and their clearance for it as a whole - one they
+    /// read only in part is not reached (issue 655).
     ///
     /// # Errors
     /// - `SessionError::ChannelNotFound` if there is no such channel, and

@@ -59,3 +59,16 @@ their clearance as an agent's is its place; `ReadingBasis` reduces to choosing t
   choosing only the bound by its basis. The security suite records a question that answers data
   by its answer - `whole` or the bound - instead of `yes`. Step 2, still to decide in its details
   (listing, gaps in the positions, acting, REST and web UI): a person reads a channel in part.
+- **2026-12-16** — Step 2a, decided with the maintainer: a person reads a channel in part as an
+  agent does, and one rule holds for both. A channel read in part is reached - listed, by its id
+  or name, as gone - only if something of its history was released to the reader; reached, it
+  answers as any channel, an empty page or a message not found. It shows its name, its
+  classification, its configuration and the released entries, nothing else it holds: no summary,
+  briefing, participants, threads, workspace or what is new in it (`ChannelView::whole`), which
+  closes the same leak to agents. Acting needs the whole (`reaches`, the workspace in a channel).
+  The gaps in the positions are accepted and documented. `SessionView::channels` lists every
+  channel reached, `all_channels` is gone. The notes board of a channel read in part names only
+  the authors of released notes (`ChannelView::active_participants`); notes released in a channel
+  with no released message are not reached. Reaching costs a history read for one released item,
+  documented in STORAGE.md. A deleted agent keeps resting in its channels with its name, as
+  before. Step 2b, the REST API and the web UI, follows.

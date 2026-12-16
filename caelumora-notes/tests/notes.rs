@@ -9,7 +9,7 @@
 )]
 
 use caelumora_agents::library::AgentsLibrary;
-use caelumora_agents::testing::{agent_runtime, calling, register_scripted, work_for};
+use caelumora_agents::testing::{agent_runtime, calling, register_scripted, saying, work_for};
 use caelumora_agents::tool::{
     FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
@@ -26,6 +26,7 @@ use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::event::EntityChange;
+use caelumora_domain::history::Takes;
 use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::ledger::Change;
 use caelumora_domain::message::testing::make_message;
@@ -34,8 +35,10 @@ use caelumora_domain::operation::{Invoker, OperationDescription, Parameter, Para
 use caelumora_domain::removal::Removal;
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::turn::{StagedChange, StagedChanges};
+use caelumora_domain::user::UserId;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::channel::testing::as_command_error;
+use caelumora_kernel::channel::ChannelLoop;
 use caelumora_kernel::session::{ChannelSpec, SessionLoop};
 use caelumora_kernel::testing::{
     approval_put, call_answered, participant_runtime_in, permissions, quiet, Script,
@@ -275,16 +278,19 @@ async fn an_agent_that_no_longer_takes_part_takes_its_notes_off_the_board() {
 }
 
 /// A channel's board read entry by entry - by an agent reading from a channel less classified -
-/// holds the notes released to where it reads from; where none is, it answers as a channel that
-/// does not exist, so that nothing can be probed.
+/// holds the notes released to where it reads from, each agent named as their author, of a channel
+/// it reaches: one of which a message was released (issue 655). Where none of its notes is
+/// released, it is empty; a channel of which no message was released is not reached at all,
+/// whatever of its notes was - so that nothing can be probed.
 #[tokio::test]
 async fn a_board_read_entry_by_entry_holds_what_was_released_and_else_answers_as_absent() {
     let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| Ok(())).await;
     let global = world.personality("global", None, &[]).await;
     let helper = world.agent("helper", world.alice, &global).await;
-    let session = world.shared_session(&[helper], &[]).await;
+    let other = world.agent("other", world.alice, &global).await;
+    let session = world.shared_session(&[helper, other], &[]).await;
     let hers = World::as_user(world.alice);
-    let main = session.channels()[0].id();
+    let main = Arc::clone(&session.channels()[0]);
     let participants = vec![ActorId::User(world.alice), ActorId::Agent(helper)];
     let spec = |name: &str, classification| ChannelSpec {
         participants: participants.clone(),
@@ -294,22 +300,130 @@ async fn a_board_read_entry_by_entry_holds_what_was_released_and_else_answers_as
     };
     let open = session.create_channel(&hers, spec("open", Classification::PUBLIC)).await.unwrap();
     let closed = session.create_channel(&hers, spec("closed", Classification::CHANNEL_DEFAULT));
-    let closed = closed.await.unwrap().id();
-    noted(&world, helper, main, NoteKind::Public, &["noted internally"]).await;
-    released(&world, helper, main, "noted openly").await;
-    noted(&world, helper, closed, NoteKind::Public, &["noted in closed"]).await;
+    let closed = closed.await.unwrap();
+    let unsaid = session.create_channel(&hers, spec("unsaid", Classification::CHANNEL_DEFAULT));
+    let unsaid = unsaid.await.unwrap().id();
+    noted(&world, helper, main.id(), NoteKind::Public, &["noted internally"]).await;
+    released(&world, helper, main.id(), "noted openly").await;
+    noted(&world, other, main.id(), NoteKind::Public, &["noted by the other"]).await;
+    noted(&world, helper, closed.id(), NoteKind::Public, &["noted in closed"]).await;
+    noted(&world, helper, unsaid, NoteKind::Public, &["noted in unsaid"]).await;
+    released(&world, helper, unsaid, "released where nothing was said").await;
+    said_openly(&main, world.alice, "said openly in main").await;
+    said_openly(&closed, world.alice, "said openly in closed").await;
 
     let runtime = agent_runtime(participant_runtime_in(&open, ActorId::Agent(helper)));
     let work = runtime.work(&work_for(ActorId::User(world.alice), open.classification()));
     let reader = work.reader::<dyn NotesReader>().await.unwrap();
-    let read = reader.published_in(main).await.expect("released there");
-    let texts: Vec<&str> = read[0].notes.iter().map(|n| n.text.as_str()).collect();
-    assert_eq!(texts, ["noted openly"], "what was released alone");
+    let read = reader.published_in(main.id()).await.expect("released there");
+    let named: Vec<(ActorId, &str, Vec<&str>)> = read
+        .iter()
+        .map(|p| (p.agent, p.name.as_str(), p.notes.iter().map(|n| n.text.as_str()).collect()))
+        .collect();
+    assert_eq!(
+        named,
+        [(ActorId::Agent(helper), "helper", vec!["noted openly"])],
+        "what was released alone, named as its author's - not the other, of which nothing was"
+    );
     assert!(
-        matches!(reader.published_in(closed).await, Err(ViewError::NoChannelNamed(_))),
-        "nothing released: as if it did not exist"
+        reader.published_in(closed.id()).await.unwrap().is_empty(),
+        "no note released: an empty board"
+    );
+    assert!(
+        matches!(reader.published_in(unsaid).await, Err(ViewError::ChannelNotFound { .. })),
+        "no message released: not reached, though a note was"
     );
     world.kernel.stop_session(&hers, session.id()).await.unwrap();
+}
+
+/// `read_notes` without a channel reads the boards of every channel the agent reaches (issue 655):
+/// of one read entry by entry those notes released to where it reads from - none of one whose board
+/// releases none, which is listed empty.
+#[tokio::test]
+async fn read_notes_reads_of_every_channel_it_reaches_what_was_released() {
+    let reading = calling("read_notes", serde_json::json!({}));
+    let world = World::configured(
+        &[&NotesPlugin],
+        &[&AgentsLibrary, &NotesLibrary],
+        |registry| register_scripted(registry, "reading", vec![reading, saying("read")]),
+        |_| {},
+    )
+    .await;
+    let personality = personality_with(&world, "reading", "reading", &[NOTES_KIND]).await;
+    let helper = world.agent("helper", world.alice, &personality).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let hers = World::as_user(world.alice);
+    let main = Arc::clone(&session.channels()[0]);
+    let participants = vec![ActorId::User(world.alice), ActorId::Agent(helper)];
+    let spec = |name: &str, classification| ChannelSpec {
+        participants: participants.clone(),
+        components: quiet(),
+        classification,
+        ..ChannelSpec::new(name)
+    };
+    let open = session.create_channel(&hers, spec("open", Classification::PUBLIC)).await.unwrap();
+    let closed = session.create_channel(&hers, spec("closed", Classification::CHANNEL_DEFAULT));
+    let closed = closed.await.unwrap();
+    noted(&world, helper, main.id(), NoteKind::Public, &["noted internally"]).await;
+    released(&world, helper, main.id(), "noted openly").await;
+    noted(&world, helper, closed.id(), NoteKind::Public, &["noted in closed"]).await;
+    said_openly(&main, world.alice, "said openly in main").await;
+    said_openly(&closed, world.alice, "said openly in closed").await;
+
+    open.user_actor(world.alice)
+        .expect("she takes part")
+        .send_message(None, Some("@helper read the notes".to_string()), None, Vec::new())
+        .await
+        .expect("sent");
+    let result = time::timeout(Duration::from_secs(5), async {
+        loop {
+            let results = open.history_entries().await.into_iter().find_map(|entry| {
+                entry.event.said().and_then(|message| message.tool_results.first().cloned())
+            });
+            if let Some(result) = results {
+                break result;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the call's result is recorded");
+    assert_eq!(result.status, ToolResultStatus::Ok, "not failed: {}", result.content);
+    assert!(result.content.contains("noted openly"), "what main released: {}", result.content);
+    assert!(
+        !result.content.contains("noted internally"),
+        "not what it did not: {}",
+        result.content
+    );
+    assert!(
+        result.content.contains("closed") && !result.content.contains("noted in closed"),
+        "closed listed, without its notes: {}",
+        result.content
+    );
+    world.kernel.stop_session(&hers, session.id()).await.unwrap();
+}
+
+/// Says `text` in `channel` as `user`, released to everyone (`Classification::PUBLIC`), once its
+/// history holds it.
+async fn said_openly(channel: &ChannelLoop, user: UserId, text: &str) {
+    channel
+        .user_actor(user)
+        .expect("the user takes part")
+        .send_message(None, Some(text.to_string()), Some(Classification::PUBLIC), Vec::new())
+        .await
+        .expect("sent");
+    time::timeout(Duration::from_secs(5), async {
+        while !channel
+            .visible_messages(ActorId::User(user), Takes::Channel)
+            .await
+            .iter()
+            .any(|message| message.content.as_deref() == Some(text))
+        {
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("in the history");
 }
 
 /// Adds `text`, released to everyone (`Classification::PUBLIC`), to the notes `agent` published in

@@ -130,12 +130,12 @@ session and id leads, there, gone or never (`channel_of`), whether what a place 
 into the viewer's (`may_copy_from`), and a session's privacy (`privacy_of`).
 What a channel's view lists of its kind - the artifacts published in it, say - is an extension trait
 on `ChannelView`, which opens its `views`, how its viewer reads it (`reading`), whether an entry of
-a channel read entry by entry may be read (`may_read_entry`) and what such a read answers when
-nothing may (`nothing_released`): whether the viewer reads the channel stays the channel's to
-decide (issue 328). What lies in a project is listed
-the same way, by an extension trait on `ProjectView` (issue 467). What an agent's work does with its
-kind - loads a skill, publishes an artifact - the plugin offers as its extensions, a reader and a
-writer (see
+a channel read entry by entry may be read (`may_read_entry`): whether the viewer reads the channel
+stays the channel's to decide (issue 328) - one read entry by entry is reached only where a message
+of it was released, and what of it a plugin lists may be empty (issue 655). What lies in a project
+is listed the same way, by an extension trait on `ProjectView` (issue 467). What an agent's work
+does with its kind - loads a skill, publishes an artifact - the plugin offers as its extensions, a
+reader and a writer (see
 [What a system service offers an agent's work](#what-a-system-service-offers-an-agents-work)). Its
 routes come from `caelumora_rest_server::plugin::RestPlugin`, a `Plugin` that builds a `Router` with
 the `AppState`; the API serves them behind the same login as the kernel's (`routes::api`). A plugin

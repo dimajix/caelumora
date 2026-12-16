@@ -310,7 +310,8 @@ asked by the one `CheckedStore` over a backend's storage - no backend asks a pol
     artifact (`Stored::classification`, issue 322): who is not cleared for it does not find it
     either, for every access below, the deleted included. What the views read in the kernel's
     name they reach themselves: a channel from the reader's place (`view::channel_reading`) - an
-    agent may read one it is not cleared for as a whole entry by entry.
+    agent, or a person, may read one they are not cleared for as a whole entry by entry, what of it
+    was released to them (issue 655), and act nowhere in it.
 *   **Lists** are filtered by what the caller reaches: what they may read and are cleared for. What
     a list returns is the store's to decide; a view does not filter it again.
 *   **Changes and deletions** are checked against the attributes *as stored*, never against those of

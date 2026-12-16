@@ -28,7 +28,7 @@ use caelumora_api::staging::{CommitError, CommitResult, Committing};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::ChannelId;
-use caelumora_domain::confidentiality::{Classification, Place, Reading};
+use caelumora_domain::confidentiality::{Classification, Place};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::ledger::Change;
 use caelumora_domain::message::MessageId;
@@ -49,13 +49,15 @@ fn manager(views: &Views) -> ViewResult<&Arc<NotesManager>> {
 /// What a channel's view lists of the notes its agents published: their board.
 #[async_trait]
 pub trait AgentNotesBoard {
-    /// The notes the agents taking part published, as far as the viewer reads the channel - of a
-    /// channel read entry by entry, those released to where the viewer reads from -, one entry for
-    /// every agent taking part, in the channel's order.
+    /// The notes the agents published, in the channel's order: of a channel read as a whole, one
+    /// entry for every agent taking part; of a channel read entry by entry, which shows no
+    /// participants (issue 655), one for every agent taking part that published notes released to
+    /// where the viewer reads from (`ChannelView::active_participants`) - those notes alone, named
+    /// as their author, as a released message shows its sender (`Views::name_of`) - none, if none
+    /// was released.
     ///
     /// # Errors
-    /// `Failed` if what an agent noted cannot be read; `NoChannelNamed` if nothing of a channel
-    /// read entry by entry can be.
+    /// `Failed` if what an agent noted cannot be read.
     async fn notes(&self) -> ViewResult<Vec<PublishedNotes>>;
 }
 
@@ -63,22 +65,24 @@ pub trait AgentNotesBoard {
 impl AgentNotesBoard for ChannelView {
     async fn notes(&self) -> ViewResult<Vec<PublishedNotes>> {
         let manager = manager(self.views())?;
+        let whole = self.whole();
+        let taking_part = self.active_participants().await;
         let mut published = Vec::new();
-        for participant in self.participants().await {
-            let ActorId::Agent(agent) = participant.id() else { continue };
+        for agent in taking_part.iter().filter_map(|p| p.actor_id().as_agent_id()) {
             let stored = manager.stored(agent, self.id()).await.map_err(|e| {
                 ViewError::failed(e, format!("reading the notes of {agent} in {}", self.id()))
             })?;
             let notes = released(self, stored.public.current());
+            if !whole && notes.is_empty() {
+                continue;
+            }
+            let actor = ActorId::Agent(agent);
             published.push(PublishedNotes {
-                agent: participant.id(),
-                name: participant.name().map(ToString::to_string).unwrap_or_default(),
+                agent: actor,
+                name: self.views().name_of(actor).await.unwrap_or_default(),
                 notes,
                 digest: stored.public.digest(),
             });
-        }
-        if *self.reading() != Reading::Whole && published.iter().all(|p| p.notes.is_empty()) {
-            return Err(self.nothing_released());
         }
         Ok(published)
     }
@@ -97,10 +101,10 @@ pub struct PrivateNotesIn {
 #[async_trait]
 pub trait SessionAgentNotes {
     /// The private notes `agent` wrote in the channels of the session the viewer reaches
-    /// (`all_channels`, issues 51 and 233), sorted by the channel's name, channels without any left
-    /// out: for a viewer who may read what the agent saw (`ReadContextAgent`), of a channel read
-    /// entry by entry what was released. A channel whose notes cannot be read is left out, so that
-    /// one broken document does not hide the others.
+    /// (`channels`, issues 51 and 233), sorted by the channel's name, channels without any left
+    /// out: for a viewer who may read what the agent saw (`ReadContextAgent`). A channel read
+    /// entry by entry, which shows no participants, is passed over (issue 655), as is one whose
+    /// notes cannot be read, so that one broken document does not hide the others.
     ///
     /// # Errors
     /// `Forbidden` if the viewer may not read what the agent saw.
@@ -112,7 +116,7 @@ impl SessionAgentNotes for SessionView {
     async fn private_notes_of(&self, agent: AgentId) -> ViewResult<Vec<PrivateNotesIn>> {
         let manager = manager(self.views())?;
         let mut found = Vec::new();
-        for channel in self.all_channels().await {
+        for channel in self.channels().await {
             // Not a participant there: nothing noted there.
             let Ok(participant) = channel.participant(ActorId::Agent(agent)).await else {
                 continue;

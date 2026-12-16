@@ -92,6 +92,12 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
     channel's. They are kept and read again when it returns or is restored; purged, they go with it
     ([581](../issues/581-the-notes-of-an-agent-that-left-fall-off-the-board.md)). Its notes are
     what it holds while it takes part, and only it could revoke them.
+*   **Read in part.** Of a channel read entry by entry, which shows no participants (see
+    [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reading-a-channel-in-part)), the board holds only the
+    agents listed in it whose notes were released to the reader - those notes, the agent named as
+    their author, as a released message names its sender; none released, the board is empty. Such a
+    channel is reached only where one of its messages was released: notes released in a channel of
+    which no message was are not read (issue 655).
 
 ## Private notes
 
@@ -207,10 +213,11 @@ rules.
     takes part in those channels now - also of a channel it left and its owner may not read. A user
     who looks at an agent's private notes reaches them through the channels, as far as they may read
     them.
-*   **No probing.** A channel that does not exist and one that may not be read, and of which nothing
-    was released, are the same error, so channels cannot be probed.
+*   **No probing.** A channel that does not exist and one that may not be read, and of which no
+    message was released, are the same error, so channels cannot be probed.
 *   **Tools.** `read_notes(channel?)` in `notes` reads the notes of another channel, or without a
-    channel of every channel readable as a whole. `read_history(channel, last?, query?)` in
+    channel of every channel it reaches - of one read entry by entry those released, if any.
+    `read_history(channel, last?, query?)` in
     `channel_history` reads another channel's conversation: the last messages, or those containing
     a text, read from the store back from the end only as far as they lie (issue 379). The calls
     heard in it - a command a person ran - are read as an agent in the channel hears them, in the
