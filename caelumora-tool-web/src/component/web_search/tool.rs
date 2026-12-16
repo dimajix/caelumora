@@ -6,9 +6,9 @@
 use super::{tavily, Found, Provider, SearchError, WEB_SEARCH_KIND};
 use crate::NAMESPACE;
 use async_trait::async_trait;
-use caelumora_agents::tool::{described, Invocation, Tool, ToolError, ToolOutput, ToolResult};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{arguments, described, Operation};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::operation::{
     CallPresentation, OperationDescription, Parameter, Parameters, ValueSchema,

@@ -2,7 +2,7 @@
 # of `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the agents' file
 # (`caelumora-agents/src/prompts.yaml`).
 
-# The descriptions of the tools (`caelumora_agents::tool::described`).
+# The descriptions of the tools (`caelumora_api::operation::described`).
 tools:
   # Issue 544.
   web_fetch:

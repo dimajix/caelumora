@@ -1,10 +1,13 @@
 //! The arguments tools share (issue 111): the number of an entry, a classification asked for, a
-//! text - each read as every argument is (`caelumora_api::operation::arguments`).
+//! text - each read as every argument is (`caelumora_api::operation::arguments`) -, and the
+//! parameters of a tool that reclassifies (`reclassify_parameters`).
 
 use super::{ToolError, ToolResult};
-use caelumora_api::operation;
+use crate::prompt::NAMESPACE;
+use caelumora_api::operation::{self, tool_text};
 use caelumora_domain::confidentiality::{Classification, Compartment, Confidentiality};
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ValueSchema};
+use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
@@ -21,6 +24,25 @@ pub fn id_argument<T: DeserializeOwned>(
     }
     let Id { id } = operation::arguments(tool, arguments)?;
     Ok(id)
+}
+
+/// The parameters of a tool that reclassifies the entry numbered `id`: `id`, which the tool's own
+/// text describes (`caelumora_api::operation::described`), and `level` and `compartments`,
+/// described by the texts every such tool shares - what `classification_argument` reads.
+///
+/// # Errors
+/// As `tool_text`.
+pub fn reclassify_parameters(prompts: &PromptTexts) -> Result<Parameters, PromptError> {
+    let shared = |key| tool_text(prompts, NAMESPACE, "reclassify", key, ());
+    Ok(Parameters::new([
+        Parameter::required("id").taking(ValueSchema::number()),
+        Parameter::required("level").described(shared("level")?),
+        Parameter::optional("compartments")
+            .taking(ValueSchema::array(
+                ValueSchema::string().described(shared("compartments.item")?),
+            ))
+            .described(shared("compartments")?),
+    ]))
 }
 
 /// The parameters `level` and `compartments` of `tool`, which reclassifies something (issue 133),

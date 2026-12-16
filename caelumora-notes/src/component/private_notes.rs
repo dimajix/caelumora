@@ -32,12 +32,12 @@ use caelumora_agents::prompt::{
 };
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+    FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{tool_text, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};

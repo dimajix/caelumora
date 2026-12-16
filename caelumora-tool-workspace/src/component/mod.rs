@@ -15,10 +15,11 @@ mod tool;
 
 use crate::NAMESPACE;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model, PromptPosition, PromptProvider};
-use caelumora_agents::tool::{tool_text, ApprovalMode, ToolProvider};
+use caelumora_agents::tool::{ApprovalMode, ToolProvider};
 use caelumora_api::component::{ComponentError, ComponentResult, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::tool_text;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::shell::MAX_OUTPUT_BYTES;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};

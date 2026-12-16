@@ -3,7 +3,7 @@
 # are those of the agents' file (`caelumora-agents/src/prompts.yaml`). Names
 # of tools are values.
 
-# The descriptions of the tools (`caelumora_agents::tool::described`).
+# The descriptions of the tools (`caelumora_api::operation::described`).
 # `publish_file` is the tool of `workspace` to point to a file for a
 # look now: a tool of another plugin, which this one does not know by its
 # name.

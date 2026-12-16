@@ -11,11 +11,12 @@ pub use tool::{ASK_SUBAGENT, END_SUBAGENT, START_SUBAGENT, SUBAGENT_SHORT_FORM};
 use crate::extension::SubAgentWriter;
 use crate::NAMESPACE;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model};
-use caelumora_agents::tool::{tool_text, ApprovalMode, Tool, ToolProvider};
+use caelumora_agents::tool::{ApprovalMode, Tool, ToolProvider};
 use caelumora_api::component::{
     ComponentError, ComponentFacets, ComponentKind, ComponentResult, LibraryComponents, Params,
 };
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::tool_text;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::name::Name;
 use serde::Deserialize;

@@ -9,9 +9,10 @@ use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{
     agent_runtime, calling, prompts_with, register_answering, register_scripted, work_for, Answer,
 };
-use caelumora_agents::tool::{tool_text, ToolProvider};
+use caelumora_agents::tool::ToolProvider;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
+use caelumora_api::operation::tool_text;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::agent::{
     Agent, AgentChannelState, AgentId, Personality, PersonalityId, PersonalityKind,

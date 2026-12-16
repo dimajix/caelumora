@@ -469,8 +469,9 @@ Components follow one convention:
 *   **Parameters:** the turn is always the parameter `turn`.
 
 What components share lives beside the facet: `tool::text_argument` and `id_argument` for tool
-parameters, `tool::described` and `tool::tool_text` for the texts of tools, and `view::ViewError`,
-which a tool passes on with `?`.
+parameters, `view::ViewError`, which a tool passes on with `?`; and in the API what describes an
+operation a model is offered by the texts of the catalogue (`caelumora_api::operation::described`,
+`tool_text`).
 
 ## Plugins and libraries
 

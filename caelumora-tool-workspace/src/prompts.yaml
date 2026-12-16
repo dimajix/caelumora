@@ -39,7 +39,7 @@ no_workspace: |
   [Your workspace]
   There is no workspace you can use in this channel: no files to work on, no commands to run.
 
-# The descriptions of the tools (`caelumora_agents::tool::described`): of
+# The descriptions of the tools (`caelumora_api::operation::described`): of
 # the shell, `most` the seconds a call waits at most; of the search,
 # `max_matches` and `default_matches`; the tools `run_command`,
 # `command_output` and `kill_command` by name.

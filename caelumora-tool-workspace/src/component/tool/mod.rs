@@ -33,10 +33,10 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    described, workspace_reader, workspace_writer, Tool, ToolError, ToolOutput, ToolProvider,
-    ToolResult,
+    workspace_reader, workspace_writer, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
+use caelumora_api::operation::described;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
 use caelumora_domain::operation::OperationDescription;

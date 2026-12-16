@@ -19,7 +19,7 @@ skill: |-
   [Skill: {{ name }}]
   {{ body }}{{ "\n" if body is not endingwith "\n" }}
 
-# The descriptions of the tools (`caelumora_agents::tool::described`).
+# The descriptions of the tools (`caelumora_api::operation::described`).
 tools:
   skills:
     description: "Skills: procedures written down for you to follow, loaded when a task needs one."

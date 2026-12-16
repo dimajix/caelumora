@@ -2,7 +2,7 @@
 # templates of `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the agents'
 # file (`caelumora-agents/src/prompts.yaml`).
 
-# The descriptions of the tools (`caelumora_agents::tool::described`): `models` the image models
+# The descriptions of the tools (`caelumora_api::operation::described`): `models` the image models
 # the component offers, each with its `name` and `description`, the first the default; `default`
 # its name.
 tools:
