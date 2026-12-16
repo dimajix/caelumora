@@ -432,7 +432,8 @@ Components follow one convention:
     commands has no struct: it contributes the list of them (`help`, `participant`, `agent`,
     `channel`, `shell`); one that gives nothing but tools neither: it contributes them as
     `FixedTools` (`web_fetch`), or, discovered of its remote side, as a `DiscoveredTools` over the
-    remote side as its `ToolSource` (`mcp_server`, `openapi_server`); one that gives nothing but
+    remote side as its `ToolSource` (`mcp_server`, `openapi_server`) - or over the kernel's
+    operations of the session (`session_operations`); one that gives nothing but
     functions contributes them as `FixedFunctions` (`calculator`).
 *   **Commands:** each command is a type of its own (issue 583), named after it with `Command`
     (`HelpCommand`, `NotesCommand`), which holds its `OperationDescription`, made in its `new`,
@@ -445,8 +446,9 @@ Components follow one convention:
     component are made together, as struct literals in the one function that makes them all
     (`tools`), where their descriptions share what builds them; a tool has a `new` only where that
     function lies in another module than the tool. Its component gives them as `FixedTools`, or,
-    discovered of its remote side, as a `DiscoveredTools`, or, where it decides which of them a turn
-    is offered, as a `ToolProvider` of its own that holds each with what it is offered by.
+    discovered of its remote side or of the kernel, as a `DiscoveredTools`, or, where it decides
+    which of them a turn is offered, as a `ToolProvider` of its own that holds each with what it is
+    offered by.
 *   **Functions:** each function is a type of its own (issue 645), named after it with `Function`
     (`CalculateFunction`, `EchoFunction`), which holds its `OperationDescription` and what it needs
     to be carried out; its component contributes them as `FixedFunctions`, made together in one
@@ -531,6 +533,7 @@ text.
 |---|---|---|---|
 | `attachments` | `ToolProvider` | - | Of the library `caelumora-tool-attachment` (issue 533). The tools `view_attachment`, `read_attachment`, `copy_attachment` - always asked - and `attach`, with which an agent reaches the attachments it heard by their numbers ([TOOLS.md](TOOLS.md#attachments)); offered from the first turn on. |
 | `echo` | `FunctionProvider` | - | Of the library `caelumora-functions` (`FunctionsLibrary`, issue 645). The function `echo`, which gives back what it is given, for testing: an agent's tool, or a person's command where it is configured among the commands. |
+| `session_operations` | `ToolProvider` | `operations` (required: the names a model calls them by, `channel_create`, … - none unless named) | The session's operations its personality names, as tools of the agent's model, carried out by the kernel in the agent's context, reading from its place (issue 645); one for persons alone - `help`, `agent wakeup`, `agent cancel`, `participant nudge`, `workspace run`, `channel notes` - is offered to no model, and one that changes the session needs approval ([COMMANDS.md](COMMANDS.md#the-sessions-operations-for-agents)). |
 | `sleep` | `ToolProvider` | `seconds` (5), `requires_approval` (`false`) | The tool `sleep`, which waits - the model may ask for at most 60 s -, for testing what happens while a tool runs. |
 | `calculator` | `FunctionProvider` | - | Of the library `caelumora-functions` (`FunctionsLibrary`, issue 645). The function `calculate`, which evaluates an arithmetic expression: an agent's tool, or a person's command - `/calculate 2 + 2` - where it is configured among the commands. |
 | `turn_end` | `ToolProvider` | - | The tools `stop`, `bye` and `silence`, with which the agent ends its turn: asleep after `stop` and `bye`, idle and without an answer after `silence` ([TOOLS.md](TOOLS.md#built-in-tools)). |

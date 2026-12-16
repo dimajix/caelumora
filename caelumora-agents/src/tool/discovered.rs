@@ -1,10 +1,11 @@
 //! The tools of a component discovered of its remote side (issues 126, 252): `DiscoveredTools` over
-//! a `ToolSource` - an MCP server, an OpenAPI service -, which plugs in how its tools are
-//! discovered and made, while `DiscoveredTools` keeps what was discovered for a time,
-//! discovers again in the name of whoever acts, keeps the tools discovered before when that fails,
-//! and describes itself as configured or as the source says of itself. Of tools a discovery names
-//! alike - read into words (`OperationName::of_remote_tool`, issue 645), two remote names may be
-//! one - the source keeps only the first (`named_apart`).
+//! a `ToolSource` - an MCP server, an OpenAPI service, the kernel's operations of the session
+//! (issue 645) -, which plugs in how its tools are discovered and made, while `DiscoveredTools`
+//! keeps what was discovered for a time, discovers again in the name of whoever acts, keeps the
+//! tools discovered before when that fails, and describes itself as configured or as the source
+//! says of itself. Of tools a discovery names alike - read into words
+//! (`OperationName::of_remote_tool`, issue 645), two remote names may be one - the source keeps
+//! only the first (`named_apart`).
 
 use super::{Tool, ToolProvider};
 use crate::situation::Situation;
@@ -16,8 +17,8 @@ use std::fmt::Debug;
 use std::sync::Arc;
 use tracing::warn;
 
-/// A remote side whose tools are discovered - an MCP server, an OpenAPI service -: what its
-/// protocol plugs into a `DiscoveredTools`.
+/// A remote side whose tools are discovered - an MCP server, an OpenAPI service, the kernel's
+/// operations of the session -: what its protocol plugs into a `DiscoveredTools`.
 #[async_trait]
 pub trait ToolSource: Debug + Send + Sync + 'static {
     /// What is kept of a discovery, from which the tools are made.

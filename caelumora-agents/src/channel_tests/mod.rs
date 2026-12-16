@@ -7,6 +7,7 @@ mod agent;
 mod external_agent;
 mod persons_calls;
 mod questions;
+mod session_operations;
 
 use crate::activity::ActivityProvider;
 use crate::library::AgentsLibrary;

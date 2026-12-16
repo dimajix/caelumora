@@ -238,8 +238,10 @@ does with its kind it offers as **extensions**, by one pattern:
     workspace's files are read through the situation and changed through the turn's view. Whether
     there is a writer, without being given it, the situation answers (`has_writer`) - for a tool
     provider that offers what acts by it.
-*   **Bound by the plugin, per work.** The plugin - the kernel for its own, the workspace and where
-    the stores keep the work's session and channel (`StoreDirectoriesReader`) - binds each face to
+*   **Bound by the plugin, per work.** The plugin - the kernel for its own, the workspace, the
+    session's operations an agent invokes (`SessionOperationsReader`, `SessionOperationsWriter`,
+    issue 645) and where the stores keep the work's session and channel (`StoreDirectoriesReader`) -
+    binds each face to
     every piece of work (`KernelBuilder::extend_readers`, `extend_writers`), once: a type bound
     already is refused, so that none replaces what another binds. A binding is given the work's
     session as the work reads it (`SessionView`), reached by the kernel asking `GetSession`, makes

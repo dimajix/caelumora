@@ -249,7 +249,8 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
     policy of calls (below). Who may not invoke one is not offered it either.
 *   A command of the session is decided alike, by the channel it is run in (`ShowCommand`,
     `ExecuteCommand`): by whoever reads the channel - its principal, or the participant who runs
-    it itself.
+    it itself -, an agent's model calling it too, in the agent's context, as a call the kernel's
+    policy of calls decides first (issue 645).
 *   Calling a tool (`CallTool`) is always allowed. It stays an action so that another policy can
     decide it; what decides a call here is the tools offered and the kernel's policy of calls -
     the rules of its places, its tool's own flag, whether its invoker agreed, and whether anyone

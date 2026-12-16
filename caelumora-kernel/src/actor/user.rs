@@ -654,8 +654,8 @@ impl UserActor {
     }
 
     /// Issues the user command `line` - the line after the slash - on behalf of this user (issue
-    /// 28), in `thread` - the line if `None` (issue 602): where what it sends happens. Commands are
-    /// for people, so only a `UserActor` issues them.
+    /// 28), in `thread` - the line if `None` (issue 602): where what it sends happens. A person's
+    /// line is issued by their actor; an agent invokes the session's operations by its calls.
     ///
     /// A command of the channel - the one `line` begins with, by its name or an alias, as this user
     /// may see it (`SessionOperationsReader::begun_by`, issues 560, 645) - is invoked by its name

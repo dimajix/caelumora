@@ -36,6 +36,7 @@ impl CreateCommand {
                 Parameter::required("personality").of_kind(ParameterKind::Personality),
                 Parameter::optional("name").introduced_by("as"),
             ]),
+            requires_approval: true,
             ..OperationDescription::new(OperationName::fixed(CREATE_COMMAND_NAME))
         };
         Self { description, agents }

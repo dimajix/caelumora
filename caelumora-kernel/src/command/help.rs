@@ -9,7 +9,9 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::session_operations::SessionOperationsReader;
 use caelumora_domain::command::{self, help_topic, CommandOutput, HELP_KIND};
-use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -33,6 +35,7 @@ impl HelpCommand {
             parameters: Parameters::new([
                 Parameter::optional("topic").of_kind(ParameterKind::Command)
             ]),
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(HELP_COMMAND_NAME))
         })
     }

@@ -23,6 +23,7 @@ use caelumora_api::model::{LanguageModelClient, ModelProfileProvider, ModelResul
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, EventContext};
 use caelumora_domain::agent::{AgentChannelState, AgentId, BranchReplacement, Personality};
+use caelumora_domain::approval::ApprovalStrategy;
 use caelumora_domain::channel::testing::bare_channel;
 use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -38,10 +39,11 @@ use caelumora_domain::security::Grant;
 use caelumora_domain::session::testing::bare_session;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::tool::testing::make_tool_call;
-use caelumora_domain::tool::ToolCall;
+use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::turn::{GivenUpReason, StagedChange, TurnState};
 use caelumora_domain::user::UserId;
 use caelumora_domain::work::{TurnId, Work};
+use caelumora_kernel::channel::ChannelLoop;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::{AgentRuntime, ParticipantRuntime};
 use caelumora_kernel::session::testing::detached_participant_in;
@@ -733,4 +735,67 @@ pub fn workspace_turn<'a>(
     );
     let runtime = agent_runtime(participant_runtime_in(channel, ActorId::Agent(with.agent)));
     TurnUnderWay::of(agent_channel, line, runtime).expect("a turn was begun")
+}
+
+/// What a model answers to invoke an operation once (issue 645): its call of `operation` with
+/// `arguments`, then a word that ends the turn.
+pub fn calling_once(operation: &str, arguments: Value) -> Vec<Answer> {
+    let call = calling(operation, arguments);
+    let said = saying("done");
+    vec![Box::new(move |_| call.clone()), Box::new(move |_| said.clone())]
+}
+
+/// A world whose model "operating" answers `answers`, and a session of alice's with bob and an
+/// agent "helper" of `owner`'s whose personality offers its model the session's operations
+/// `operations` (`session_operations`, issue 645), the channel's approver deciding by `strategy` -
+/// `None`, a channel without one: the world, the session, its channel and the agent.
+pub async fn offered_operations(
+    owner: fn(&World) -> UserId,
+    operations: &[&str],
+    answers: Vec<Answer>,
+    strategy: Option<ApprovalStrategy>,
+) -> (World, Arc<SessionLoop>, Arc<ChannelLoop>, AgentId) {
+    use crate::tool::session_operations::SESSION_OPERATIONS_KIND;
+    let world = World::with(&[], &[&AgentsLibrary], |registry| {
+        register_answering(registry, "operating", answers)
+    })
+    .await;
+    let offered = ComponentDescriptor {
+        params: serde_json::json!({ "operations": operations }),
+        ..ComponentDescriptor::new("operations", SESSION_OPERATIONS_KIND)
+    };
+    let mut operating = Personality {
+        components: ComponentConfig {
+            component_nodes: vec![ComponentDescriptor::new("model", "operating"), offered],
+        },
+        ..world.personality("operating", None, &[]).await
+    };
+    let personalities = &world.kernel.entity_stores().personalities;
+    personalities.update(&World::system(), &mut operating).await.unwrap();
+    let helper = world.agent("helper", owner(&world), &operating).await;
+    let session = world.shared_session_deciding_by(&[helper], strategy).await;
+    let main = Arc::clone(&session.channels()[0]);
+    (world, session, main, helper)
+}
+
+/// Has alice address her channel's agent "helper", so that its model acts.
+pub async fn asking_helper(main: &ChannelLoop, world: &World) {
+    let alice = main.user_actor(world.alice).expect("alice takes part");
+    let asked = alice.send_message(None, Some("@helper go".to_string()), None, Vec::new()).await;
+    asked.expect("said");
+}
+
+/// The result of the call of `tool` that the history of `main` records, with the classification of
+/// the message that carries it, once it does.
+pub async fn operation_result(main: &ChannelLoop, tool: &str) -> (ToolCallResult, Classification) {
+    let carried = |envelope: &Envelope| match &envelope.event {
+        ActorEvent::CompleteMessageGenerated(message) => message
+            .tool_results
+            .iter()
+            .find(|result| result.tool_name == tool)
+            .map(|result| (result.clone(), message.classification.clone())),
+        _ => None,
+    };
+    let entries = main.history_once(|entries| entries.iter().any(|e| carried(e).is_some())).await;
+    entries.iter().find_map(carried).expect("recorded")
 }

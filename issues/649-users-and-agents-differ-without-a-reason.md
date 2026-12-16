@@ -136,3 +136,8 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
   person's nudge or request to answer again ends (steps 3 and 4b), and a request to a user, which
   counts no hop and is made beyond the bound of span depth (step 4b). The entry "Users and agents
   alike" of PATTERNS.md no longer says the rule is not kept yet.
+- **2026-12-16** — [645](645-tools-and-commands-are-described-twice.md), step 4, offers an agent
+  the session's operations, but not `/participant nudge`: what it sends goes in the issuer's name
+  through their actor, and a second sender in an agent's name would lose the chain a nudge counts
+  its hops by. An agent's nudge stays a person's, until it is an operation of the agent's own;
+  `/agent wakeup` and `/agent cancel` stay a person's too, as only a person ends a thread's quiet.

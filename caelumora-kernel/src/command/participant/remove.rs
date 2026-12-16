@@ -30,6 +30,8 @@ impl RemoveCommand {
             parameters: Parameters::new([
                 Parameter::required("participant").of_kind(ParameterKind::Participant)
             ]),
+            requires_approval: true,
+            heard: true,
             ..OperationDescription::new(OperationName::fixed(REMOVE_COMMAND_NAME))
         })
     }

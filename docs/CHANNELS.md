@@ -629,6 +629,13 @@ agent's questions, and to an approval, happens in the thread they were asked in,
 are of - the line shows the user both of another thread, which its calls wait for (see [Its
 threads](#its-threads)) -; a change of a message, which is of the whole channel, in the line.
 
+An agent acts on the session through the operations its personality names, which its model calls
+as tools (issue 645): the kernel carries each out as the agent acting for its owner, in the thread
+of the turn - one the agent takes part in -, as a command of a person's is carried out, and it is
+recorded as the agent's call, not as a command
+([COMMANDS.md](COMMANDS.md#the-sessions-operations-for-agents)). A channel it makes is founded by
+it, the participant acting.
+
 What the actor shows its user - what it is routed, and what its user says, as it forwards it - goes
 to the user's outbox in the channel, which the `OutboxManager` keeps across the actor's runs (issue
 386). A frontend follows the channel through it (`ChannelView::user_follow`, a `ChannelWatch`),

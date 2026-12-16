@@ -163,6 +163,10 @@ tools:
     bye: Signal that you want to say good-bye and stop the conversation.
     silence: Signal that you do not want to respond to the last message and stay silent instead.
 
+  # The tools are the session's operations, told the model by what the kernel describes of them.
+  session_operations:
+    description: Act on this session as its commands do - its channels, its participants, its agents.
+
   # `max_seconds`: the longest it waits; `seconds`: how long it waits unless told.
   sleep:
     description: Wait for a while, for testing.

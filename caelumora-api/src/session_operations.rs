@@ -27,7 +27,9 @@ pub trait SessionOperationsReader: Send + Sync {
 
 /// What an issuer has the kernel carry out the operations of its session by (issue 645): in the
 /// issuer's context, reading as the issuer reads, as it is called - the session keeps nothing a
-/// turn changes until it completes.
+/// turn changes until it completes. Whether an agent's call needed and got approval is decided on
+/// its side before it invokes, as for every tool: the writer carries out what it is asked to, a
+/// library being trusted for its honesty (issue 516).
 #[async_trait]
 pub trait SessionOperationsWriter: Send + Sync {
     /// Carries out the operation named `operation` - by its name, not an alias - with `arguments`,
@@ -35,8 +37,9 @@ pub trait SessionOperationsWriter: Send + Sync {
     /// command's output and whom it is for, which whoever invoked it tells.
     ///
     /// # Errors
-    /// `CommandError::Unknown` for one the issuer may not invoke or see; `Forbidden` if they may
-    /// see but not run it; otherwise whatever the operation reports.
+    /// `CommandError::Unknown` for one the issuer may not invoke or see, or where an agent invokes
+    /// it in a thread it takes no part in; `Forbidden` if they may see but not run it; otherwise
+    /// whatever the operation reports.
     async fn invoke(
         &self,
         operation: &OperationName,

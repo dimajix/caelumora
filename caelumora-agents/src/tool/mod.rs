@@ -24,6 +24,7 @@ mod output;
 mod page;
 mod providers;
 mod result;
+pub mod session_operations;
 pub mod sleep;
 pub mod turn_end;
 
@@ -251,6 +252,7 @@ impl TryFrom<Value> for ApprovalMode {
 /// `RegisteredTwice` if what it registers is registered already.
 pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     ask_user::register(registry)?;
+    session_operations::register(registry)?;
     sleep::register(registry)?;
     turn_end::register(registry)?;
     Ok(())

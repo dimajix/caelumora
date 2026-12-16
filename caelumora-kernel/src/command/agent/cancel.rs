@@ -6,7 +6,9 @@ use caelumora_api::command::CommandResult;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
-use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -29,6 +31,7 @@ impl CancelCommand {
             parameters: Parameters::new([
                 Parameter::optional("agent").of_kind(ParameterKind::Agent)
             ]),
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(CANCEL_COMMAND_NAME))
         })
     }

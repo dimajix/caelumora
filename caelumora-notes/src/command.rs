@@ -9,7 +9,9 @@ use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
-use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::command::{command_error, ChannelCommand, CommandContext, CommandProvider};
 use caelumora_kernel::component::ComponentRegistry;
@@ -38,6 +40,7 @@ impl NotesCommand {
             parameters: Parameters::new([
                 Parameter::optional("channel").of_kind(ParameterKind::Channel)
             ]),
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(NOTES_COMMAND_NAME))
         })
     }
@@ -103,4 +106,16 @@ pub(crate) fn register(registry: &mut ComponentRegistry) -> Result<(), Registere
             Ok(facets)
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `/channel notes` is a person's alone (issue 645): its counterpart for an agent's model is
+    /// `read_notes`, so no model is offered it among the session's operations.
+    #[test]
+    fn the_channel_notes_are_a_persons_command_alone() {
+        assert_eq!(NotesCommand::new().description().invokers, Invokers::Person);
+    }
 }

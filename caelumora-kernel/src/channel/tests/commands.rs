@@ -180,6 +180,82 @@ async fn an_operation_is_invoked_by_its_name_as_its_issuer_may() {
     assert_eq!(begun, Some(("participant add".to_string(), "Bob Smith")), "by its short form");
 }
 
+/// An agent reaches the session's operations through the reader and the writer the kernel binds to
+/// its work (issue 645): those its model may invoke and it may see - none for persons alone -,
+/// carried out as the agent acting for its owner and reading from its place - a channel its place
+/// reads nothing of is none it can describe, though its owner could -, and only in a thread it
+/// takes part in.
+#[tokio::test]
+async fn an_agent_reaches_the_sessions_operations_through_its_work() {
+    use crate::command::workspace::SHELL_KIND;
+    use crate::kernel::AgentRuntime;
+    use crate::session::ChannelSpec;
+    use crate::testing::{participant_runtime_in, quiet};
+    use caelumora_api::runtime::ActorRuntime;
+    use caelumora_domain::actor::EventContext;
+    use caelumora_domain::component::ComponentDescriptor;
+    use caelumora_domain::confidentiality::Confidentiality;
+    use caelumora_domain::config::AppConfig;
+    use caelumora_domain::work::Work;
+    use serde_json::Value;
+
+    // An agent that runs, so that it takes part; `/workspace run` among the commands.
+    let answering = ScriptedAgents(Script::Answers("ok".to_string()));
+    let shell = |config: &mut AppConfig| {
+        config.commands.component_nodes.push(ComponentDescriptor::new("shell", SHELL_KIND));
+    };
+    let world = World::configured(&[], &[&answering], |_| Ok(()), shell).await;
+    let plain = world.personality("plain", Some(world.alice), &[]).await;
+    let helper = world.agent("helper", world.alice, &plain).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    let hers = World::as_user(world.alice);
+    // The agent's channel made public, so that it reads nothing of an internal one.
+    main.reclassify_by_procedure(&hers, Classification::PUBLIC).await.expect("hers to lower");
+    let secret = ChannelSpec {
+        participants: vec![ActorId::User(world.alice)],
+        components: quiet(),
+        classification: Classification::general(Confidentiality::Internal),
+        ..ChannelSpec::new("secret")
+    };
+    session.create_channel(&hers, secret).await.expect("hers to make");
+    let runtime = AgentRuntime::in_test(participant_runtime_in(&main, ActorId::Agent(helper)));
+    let event_context =
+        EventContext { initiator_id: ActorId::User(world.alice), ..EventContext::default() };
+    let work = Work { event_context, classification: Classification::PUBLIC, ..Work::default() };
+    let work = runtime.work(&work);
+    let reader = work.reader::<dyn SessionOperationsReader>().await.expect("bound to its work");
+    let writer = work.writer::<dyn SessionOperationsWriter>().await.expect("bound to its work");
+    let line = ThreadId::line(main.id());
+    let invoked = async |name, arguments: Value, thread| {
+        writer.invoke(&OperationName::fixed(name), &arguments, thread).await
+    };
+
+    let names: Vec<String> =
+        reader.operations().await.into_iter().map(|o| o.name.to_string()).collect();
+    assert!(names.contains(&"channel list".to_string()), "{names:?}");
+    let persons = ["help", "agent wakeup", "agent cancel", "participant nudge", "workspace run"];
+    for person in persons {
+        assert!(!names.contains(&person.to_string()), "a person's alone, {person}: {names:?}");
+    }
+    let listed = invoked("channel list", json!({}), line).await.expect("its to invoke");
+    assert!(listed.text.contains("main") && !listed.text.contains("secret"), "{}", listed.text);
+    let described = invoked("channel describe", json!({ "channel": "main" }), line).await;
+    assert!(described.is_ok(), "its own channel: {described:?}");
+    let refused = invoked("channel describe", json!({ "channel": "secret" }), line).await;
+    assert!(refused.is_err(), "nothing of it read from its place: {refused:?}");
+    for unknown in ["help", "workspace run", "channel lists"] {
+        let error = invoked(unknown, json!({}), line).await.expect_err(unknown);
+        assert!(matches!(&error, CommandError::Unknown(name) if name == unknown), "{error}");
+    }
+    let elsewhere = invoked("channel list", json!({}), ThreadId::new()).await;
+    assert!(
+        matches!(&elsewhere, Err(CommandError::Unknown(_))),
+        "not in a thread it takes no part in: {elsewhere:?}"
+    );
+    world.kernel.stop_session(&hers, session.id()).await.unwrap();
+}
+
 /// A command of the channel is issued by its name or its short form, and `/help` tells both,
 /// describes it by either, and lists a group (issue 560).
 #[tokio::test]

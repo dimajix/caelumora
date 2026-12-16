@@ -328,6 +328,12 @@ async fn held_workspace(
 }
 
 impl SessionLoop {
+    /// The commands of every channel of the session (issue 645): what an agent's work invokes
+    /// them by, as a person's actor reaches them through its channel.
+    pub(crate) fn command_executor(&self) -> &Arc<CommandExecutor> {
+        &self.commands
+    }
+
     /// What `channel` runs with: the one place a `ChannelRuntime` is made, so that a channel is
     /// given everything of its session, and its own controller, as it is built (issues 361, 374).
     async fn channel_runtime(self: &Arc<Self>, channel: Channel) -> ChannelRuntime {

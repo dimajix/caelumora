@@ -17,13 +17,15 @@ keeps a channel-wide answer, and what one sends in the issuer's name as theirs -
 `/workspace run` ([below](#a-command-run-in-the-workspace)); what an agent carried out on someone's
 word it keeps too (see [Operations of an agent](#operations-of-an-agent)).
 
-Commands are for people; a model invokes operations as tools. A command is always issued on behalf
-of a particular person, by that person's actor (`UserActor::execute_command`), as messages and
-approvals are; only `UserActor` issues commands - but for those the terminal carries out itself,
-which act on the terminal alone or through the same actor ([below](#commands-of-the-terminal)). What
-a command does to the channel goes through the channel's own, permission-checked methods; what it
-sends in the issuer's name, their actor sends, since an actor sends only in its own name; an
-operation of an agent is asked of the agent, which makes a call of it.
+A person types commands; a model invokes operations as tools - also the session's, where its
+personality names them ([below](#the-sessions-operations-for-agents), issue 645). A person's command
+is issued on their behalf by their actor (`UserActor::execute_command`), as messages and approvals
+are - but for those the terminal carries out itself, which act on the terminal alone or through the
+same actor ([below](#commands-of-the-terminal)). What a command does to the channel goes through the
+channel's own, permission-checked methods; what it sends in the issuer's name, their actor sends,
+since an actor sends only in its own name - so a command that sends something, `/participant nudge`
+and `/workspace run`, is a person's alone; an operation of an agent is asked of the agent, which
+makes a call of it.
 
 ### Recognised by the frontend
 
@@ -322,6 +324,40 @@ command of the session, where it is among them. One a person may not invoke - it
 a hidden command there: never found nor listed by a person, but in the set, taking its name, so that
 another command of that name keeps the session from starting and an agent's operation of that name
 is left out (`told_apart`).
+
+### The session's operations for agents
+
+An agent's model is offered the session's operations its personality names (issue 645): the
+component `session_operations`, of the agents' library, with the parameter `operations`, the names
+a model calls them by (`channel_create`, `participant_add`) - none unless named, no "all". The
+component asks the kernel which of them the agent may invoke and see in its channel
+(`SessionOperationsReader`), as a remote side is asked for its tools, and each call is carried out
+by the kernel (`SessionOperationsWriter`), bound to the agent's work as the workspace's reader and
+writer are:
+
+*   **in the agent's context** - the agent acting for its owner -, `ShowCommand` and
+    `ExecuteCommand` asked as for a person, and whatever the command does asked so as well: an
+    agent does only what its owner may;
+*   **reading from its place**, as everything an agent's work reads: a channel its channel reads
+    nothing of is none it finds, one it reads in part shows what such a channel shows (see
+    [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reading-a-channel-in-part));
+*   **in a thread it takes part in** - another is answered as an unknown operation;
+*   **as a call**, admitted and approved by the policy of calls
+    ([APPROVALS.md](APPROVALS.md#the-policy-of-calls)): what changes the session - `channel create`,
+    `delete`, `join`, `leave`, `rename`, `summary`, `briefing`, `participant add`, `remove`,
+    `agent create`, `delete` - declares that it needs approval, which only a model's call reads; a
+    place's rule holds as for every call. What it does in the channel it is invoked in -
+    `participant add`, `remove`, `channel rename`, `summary`, `briefing` - is heard there with its
+    result (`heard`, issue 652); the rest is work. Its result is what the command told, classified
+    as the channel.
+
+Bound to persons by their nature, and offered to no model (`Invokers::Person`): `/help` - a model
+has its tools -, `/agent wakeup` and `/agent cancel` - which end or begin a thread's quiet and an
+agent's own turn (issue 649) -, and what sends in the issuer's name, `/participant nudge` and
+`/workspace run`, besides `/channel notes`, whose counterpart is the agents' `read_notes`. A channel
+an agent makes is founded by the agent - the participant acting, not whoever began the chain -,
+owned by its owner. Not offered: making a session, which is no command of a channel; and the
+operations of other agents, which an agent does not invoke.
 
 ## Operations of an agent
 

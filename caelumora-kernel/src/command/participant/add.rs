@@ -30,6 +30,8 @@ impl AddCommand {
             aliases: vec![OperationName::fixed("add")],
             summary: Some("Brings the user or agent named into this channel, and into the session if not in it yet; they see the whole history.".to_string()),
             parameters: Parameters::new([Parameter::required("name")]),
+            requires_approval: true,
+            heard: true,
             ..OperationDescription::new(OperationName::fixed(ADD_COMMAND_NAME))
         })
     }

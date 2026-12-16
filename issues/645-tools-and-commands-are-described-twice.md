@@ -1245,3 +1245,29 @@ sends a command today, so nothing differs yet.
   then, as both hold the channel's loop while they ask (`open_channel`, `Followed`). "Stage, then
   commit" holds for a service that keeps what a turn changes until it completes; every other writer
   acts as it is called. No stored data breaks.
+- **2026-12-16** — Step 4, the kernel's operations for agents: the session's operations are bound
+  to an agent's work as the workspace is (`SessionOperations::of_work`, reader and writer in the
+  kernel's extensions), in the work's context - the agent acting for its owner -, reading from its
+  place, invoked by its model (`Invoker::Model`) and only in a thread it takes part in. The
+  agents' component `session_operations` offers the operations its parameter `operations` names,
+  none unless named, discovered of the kernel as an MCP server's tools are (`DiscoveredTools`),
+  each its model's alone, its result the command's text, classified as the channel; what a
+  command fails with is told the model as a tool's failure (`From<CommandError> for ToolError`).
+  Declared at the commands: `help`, `agent wakeup`, `agent cancel`, `participant nudge`,
+  `workspace run` and the notes' `channel notes` are a person's alone; what changes the session
+  requires approval, read for a model's call alone; what acts in the channel it is invoked in is
+  heard there. `/channel leave` is worded for whoever leaves. Open, recorded here: making a
+  session is no command of a channel, so 647's agent that makes a session is not served yet; an
+  agent does not invoke another agent's operations (for
+  [617](617-epic-a-company-that-works-on-its-own.md)); a channel-wide answer is announced for a
+  person alone - the commands that answer so are persons'; a command answers a text, classified as
+  the channel for a model, not a value classified by what it read (a finding for step 5 or after).
+  An agent acting on itself ends its call without hanging: leaving its channel or removing itself
+  interrupts the call as its turn ends with the leave; deleting itself is answered, and it rests in
+  the channel. Step 5 follows.
+- **2026-12-16** — Decided with the maintainer: the approval of an agent's call of a session's
+  operation is obtained on the agent's side, as for every tool, and `invoke` does not ask for proof
+  of it - a library is trusted for its honesty (issue 516), and an external agent invokes no
+  operation of the session. Proof checked by the kernel would be a step of its own, once a library
+  runs outside the process or is trusted less.
+

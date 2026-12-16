@@ -3,6 +3,7 @@
 //! model is given for each (issue 57).
 
 use super::result::{forbidden_result, result_text, unsuccessful_result};
+use caelumora_api::command::CommandError;
 use caelumora_api::error::AttachmentError;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
@@ -29,6 +30,25 @@ pub enum ToolError {
 
 /// What a tool, or what it uses, gives back or fails with.
 pub type ToolResult<T> = Result<T, ToolError>;
+
+/// What an operation of the session failed with, as the model is told it (issue 645): one it may
+/// not see or invoke as an unknown tool - named as the kernel named it; the tool that called it
+/// names it by its own name -, a refusal as denied, arguments as invalid, else as failed, each by
+/// what the kernel said, not as a person is told it.
+impl From<CommandError> for ToolError {
+    fn from(error: CommandError) -> Self {
+        match error {
+            CommandError::Unknown(name) => ToolError::UnknownTool(name),
+            CommandError::Forbidden { refused, .. } => {
+                ToolError::PermissionDenied(refused.to_string())
+            }
+            CommandError::PermissionDenied { reason, .. } => ToolError::PermissionDenied(reason),
+            CommandError::InvalidArguments { reason, .. } => ToolError::InvalidParameter(reason),
+            CommandError::Failed { reason, .. } => ToolError::ExecutionFailed(reason),
+            CommandError::Empty => ToolError::ExecutionFailed(error.to_string()),
+        }
+    }
+}
 
 /// Arguments of a call that are not what its tool reads (issue 111): the model's to correct, told
 /// as serde tells what does not fit ("missing field `text`", "invalid type: …").
@@ -220,6 +240,34 @@ mod tests {
     use super::*;
     use crate::testing;
     use caelumora_domain::content::ContentId;
+
+    /// What an operation of the session failed with is told the model as a tool's failure of the
+    /// same kind (issue 645), by what the kernel said: unknown, denied, invalid or failed.
+    #[test]
+    fn a_session_operations_failure_is_told_as_a_tools() {
+        use caelumora_api::command::CommandError;
+        use caelumora_domain::security::Refused;
+        let told = |error: CommandError| ToolError::from(error).to_string();
+        let command = || "channel create".to_string();
+        assert_eq!(
+            told(CommandError::Unknown("channel create".to_string())),
+            "unknown tool: channel create"
+        );
+        let refused = Refused { subject: "command", action: "ExecuteCommand".to_string() };
+        assert!(matches!(
+            ToolError::from(CommandError::Forbidden { command: command(), refused }),
+            ToolError::PermissionDenied(_)
+        ));
+        let denied =
+            CommandError::PermissionDenied { command: command(), reason: "no".to_string() };
+        assert_eq!(told(denied), "permission denied: no");
+        let invalid =
+            CommandError::InvalidArguments { command: command(), reason: "missing".to_string() };
+        assert_eq!(told(invalid), "invalid parameter: missing", "the model's to correct");
+        let failed = CommandError::Failed { command: command(), reason: "taken".to_string() };
+        assert_eq!(told(failed), "tool execution failed: taken");
+        assert!(matches!(ToolError::from(CommandError::Empty), ToolError::ExecutionFailed(_)));
+    }
 
     /// What a storage of content reported is told alike, whatever it keeps (issue 466): what the
     /// model can correct as a parameter, a storage that failed as the tool's failure.

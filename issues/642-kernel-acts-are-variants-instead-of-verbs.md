@@ -202,3 +202,6 @@ PERMISSION-CHECKS, PLUGINS, MEMORY, REST-SERVER (*Errors*).
   [646](646-a-persons-invocation-of-an-agents-operation-is-a-command-turn.md); what step 3
   changes for [672](672-reclassifying-asks-a-verb-of-its-own-for-some-kinds-only.md), recorded
   there.
+- **2026-12-16** — Noted in [645](645-tools-and-commands-are-described-twice.md), step 4: the
+  rule decided here holds for the session's commands, which an agent invokes as the caller now;
+  reading an agent's tools (`ReadAgentTools`) is still decided by the principal alone.

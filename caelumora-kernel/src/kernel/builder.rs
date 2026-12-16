@@ -12,7 +12,7 @@ use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
 use crate::behind::{KeepsBehind, KeptBehind, States};
 use crate::channel::{ChannelLoop, Participation};
-use crate::command::CommandExecutor;
+use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
 use crate::controller::ControllerManager;
@@ -39,6 +39,7 @@ use caelumora_api::component::{ComponentResult, Services};
 use caelumora_api::directories::StoreDirectoriesReader;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
+use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
 use caelumora_api::staging::Committing;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
 use caelumora_domain::agent::{Agent, PersonalityKind};
@@ -392,9 +393,10 @@ impl KernelBuilder {
     }
 
     /// The kernel's own extensions (issue 516): the workspace a work may use in its channel, as a
-    /// reader and a writer, and where `directories`, the backend made beside the entity store where
-    /// its type has one, keep the work's session and channel on the host (issue 577) - a reader
-    /// bound also where there is none, which is offered nowhere then.
+    /// reader and a writer, the session's operations an agent's work reaches in its channel, as a
+    /// reader and a writer (issue 645), and where `directories`, the backend made beside the entity
+    /// store where its type has one, keep the work's session and channel on the host (issue 577) -
+    /// a reader bound also where there is none, which is offered nowhere then.
     fn kernel_extensions(directories: Option<Arc<dyn StoreDirectories>>) -> Result<Extensions> {
         let mut extensions = Extensions::default();
         let kernel = Origin::Kernel;
@@ -423,6 +425,22 @@ impl KernelBuilder {
             |session| async move {
                 WorkspaceUse::of_work(&session)
                     .map(|used| Arc::new(used) as Arc<dyn WorkspaceWriter>)
+            },
+        )?;
+        extensions.insert::<dyn SessionOperationsReader, _, _>(
+            Face::Reader,
+            kernel,
+            |session| async move {
+                SessionOperations::of_work(&session)
+                    .map(|operations| Arc::new(operations) as Arc<dyn SessionOperationsReader>)
+            },
+        )?;
+        extensions.insert::<dyn SessionOperationsWriter, _, _>(
+            Face::Writer,
+            kernel,
+            |session| async move {
+                SessionOperations::of_work(&session)
+                    .map(|operations| Arc::new(operations) as Arc<dyn SessionOperationsWriter>)
             },
         )?;
         Ok(extensions)

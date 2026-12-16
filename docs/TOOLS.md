@@ -660,7 +660,10 @@ shown so (`SKILL_PRESENTATION`, …) with what it shows of their arguments and r
 (issue 323). Two are any tool's, the type's own: `default`, and `quiet`, for a call that ends at
 once and whose effect shows elsewhere - not shown while it runs and where it succeeded, as `default`
 where it did not. Notes, private notes and agent memory are described in [MEMORY.md](MEMORY.md),
-skills in [SKILLS.md](SKILLS.md).
+skills in [SKILLS.md](SKILLS.md), the session's operations an agent's personality names
+(`session_operations`, issue 645) in
+[COMMANDS.md](COMMANDS.md#the-sessions-operations-for-agents): tools discovered of the kernel, as an
+MCP server's are of the server.
 
 `stop`, `bye` and `silence` end the turn with the current tool step: after `stop` and `bye` the
 agent sleeps, after `silence` it stays idle without an answer. `create_plan` submits a multi-step

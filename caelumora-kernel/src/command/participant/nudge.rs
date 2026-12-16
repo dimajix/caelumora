@@ -6,7 +6,9 @@ use async_trait::async_trait;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
-use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -31,6 +33,7 @@ impl NudgeCommand {
             parameters: Parameters::new([
                 Parameter::required("participant").of_kind(ParameterKind::Participant)
             ]),
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(NUDGE_COMMAND_NAME))
         })
     }

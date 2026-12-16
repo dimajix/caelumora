@@ -1,12 +1,13 @@
 //! The operations of a session as one issuer reaches them (`SessionOperations`, issue 645): the
 //! kernel's side of `SessionOperationsReader` and `SessionOperationsWriter`, by which a person's
-//! line is found and carried out - the session's commands, as the issuer may invoke and see them,
-//! carried out in the issuer's context, reading as the issuer reads.
+//! line is found and carried out through their actor, and an agent's model's calls are carried
+//! out, bound to its work - the session's commands, as the issuer may invoke and see them, carried
+//! out in the issuer's context, reading as the issuer reads.
 
 use super::{ChannelCommand, CommandContext, CommandError, CommandExecutor, CommandResult};
 use crate::actor::user::UserActor;
 use crate::channel::ChannelLoop;
-use crate::view::Viewer;
+use crate::view::{SessionView, Viewer};
 use async_trait::async_trait;
 use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
 use caelumora_domain::actor::ActorId;
@@ -30,6 +31,19 @@ pub(crate) struct SessionOperations<'p> {
     person: Option<&'p UserActor>,
     channel: Arc<ChannelLoop>,
     executor: Arc<CommandExecutor>,
+}
+
+impl SessionOperations<'static> {
+    /// The session's operations as the agent's work that reads `session` reaches them in its
+    /// channel (issue 645): in the work's context - the agent acting for its owner -, reading from
+    /// the agent's place; `None` where the work reads from no channel or its session does not run.
+    pub(crate) fn of_work(session: &SessionView) -> Option<Self> {
+        let viewer = session.views().viewer();
+        let session_loop = session.session_loop()?;
+        let channel = session_loop.channel(viewer.place()?.channel)?;
+        let executor = Arc::clone(session_loop.command_executor());
+        Some(Self { viewer: viewer.clone(), person: None, channel, executor })
+    }
 }
 
 impl<'p> SessionOperations<'p> {
@@ -59,7 +73,7 @@ impl<'p> SessionOperations<'p> {
         self.viewer.context()
     }
 
-    /// How the issuer reads: a person by their clearance.
+    /// How the issuer reads: a person by their clearance, an agent from its place.
     pub(super) fn viewer(&self) -> &Viewer {
         &self.viewer
     }
@@ -143,8 +157,13 @@ impl SessionOperationsWriter for SessionOperations<'_> {
         arguments: &Value,
         thread: ThreadId,
     ) -> CommandResult<CommandOutput> {
-        let command = self.named(operation).await;
-        let command = command.ok_or_else(|| CommandError::Unknown(operation.to_string()))?;
+        let unknown = || CommandError::Unknown(operation.to_string());
+        // A model's call is made only where its agent takes part; a person's line is issued where
+        // they write.
+        if self.invoker() == Invoker::Model && !self.channel.runs_in(self.issuer(), thread) {
+            return Err(unknown());
+        }
+        let command = self.named(operation).await.ok_or_else(unknown)?;
         let context = self.clone().in_thread(thread);
         self.executor.execute(command.as_ref(), arguments, &context).await
     }

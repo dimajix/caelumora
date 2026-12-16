@@ -34,6 +34,7 @@ impl DeleteCommand {
             parameters: Parameters::new([
                 Parameter::required("agent").of_kind(ParameterKind::SessionAgent)
             ]),
+            requires_approval: true,
             ..OperationDescription::new(OperationName::fixed(DELETE_COMMAND_NAME))
         };
         Self { description, agents }

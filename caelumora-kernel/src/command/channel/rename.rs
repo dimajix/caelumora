@@ -23,6 +23,8 @@ impl RenameCommand {
         Self(OperationDescription {
             summary: Some("Renames this channel.".to_string()),
             parameters: Parameters::new([Parameter::required("name")]),
+            requires_approval: true,
+            heard: true,
             ..OperationDescription::new(OperationName::fixed(RENAME_COMMAND_NAME))
         })
     }

@@ -73,7 +73,7 @@ use caelumora_domain::snapshot::PersonalitySnapshot;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::template::{ScopeTemplate, SessionTemplateId, WorkspaceTemplate};
 use caelumora_domain::tool::testing::{make_tool_call, make_tool_description};
-use caelumora_domain::tool::ToolCallResult;
+use caelumora_domain::tool::{ToolCallResult, ToolResultStatus};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, ScopedName};
@@ -5075,4 +5075,84 @@ async fn a_persons_rule_answers_their_own_invocation_where_it_is_put() {
         assert_eq!(by_rule, [true], "{strategy:?}: answered by her rule: {answered:?}");
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
     }
+}
+
+/// An agent's call of an operation of the session (issue 645) is asked as the agent acting for its
+/// owner - whether it may see the command and run it (`ShowCommand`, `ExecuteCommand`), in the
+/// agent's context, never its owner's own -, and is carried out reading from its channel.
+#[tokio::test]
+async fn an_agents_call_of_a_session_operation_is_asked_as_the_agent_for_its_owner() {
+    let answers = agent_testing::calling_once("channel_list", serde_json::json!({}));
+    let any = Some(ApprovalStrategy::Any);
+    let (world, session, main, _) =
+        agent_testing::offered_operations(|w| w.alice, &["channel_list"], answers, any).await;
+    let ((listed, _), asked) = world
+        .asked(async {
+            agent_testing::asking_helper(&main, &world).await;
+            agent_testing::operation_result(&main, "channel_list").await
+        })
+        .await;
+    assert_eq!(listed.status, ToolResultStatus::Ok, "{listed:?}");
+    let lines = asked.lines();
+    for question in ["ShowCommand", "ExecuteCommand"] {
+        assert!(
+            lines.iter().any(|line| line.starts_with("alice as helper") && line.contains(question)),
+            "{question} asked as the agent for alice: {lines:#?}"
+        );
+        assert!(
+            !lines.iter().any(|line| line.starts_with("alice:") && line.contains(question)),
+            "never in alice's own name: {lines:#?}"
+        );
+    }
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// A place's rule holds for an agent's call of an operation of the session as for any call (issue
+/// 645): denied by the session's rules, `channel_list` is not carried out; and an operation for
+/// persons alone - `/help` - is no tool of the agent's, though its personality names it.
+#[tokio::test]
+async fn a_places_rule_and_a_persons_operation_hold_against_an_agents_call() {
+    let answers = agent_testing::calling_once("channel_list", serde_json::json!({}));
+    let any = Some(ApprovalStrategy::Any);
+    let (world, session, main, _) =
+        agent_testing::offered_operations(|w| w.alice, &["channel_list"], answers, any).await;
+    let hers = World::as_user(world.alice);
+    let listing = ToolMatcher { tool: "channel_list".to_string(), arguments: Default::default() };
+    let deny = ApprovalRule::new(listing, RuleDecision::Deny, Reach::Everywhere, None).unwrap();
+    session.controller().set_approval_rules(&hers, vec![deny]).await.unwrap();
+    agent_testing::asking_helper(&main, &world).await;
+    let (denied, _) = agent_testing::operation_result(&main, "channel_list").await;
+    assert_eq!(denied.status, ToolResultStatus::Forbidden, "{denied:?}");
+    world.kernel.stop_session(&hers, session.id()).await.unwrap();
+
+    let answers = agent_testing::calling_once("help", serde_json::json!({}));
+    let any = Some(ApprovalStrategy::Any);
+    let (world, session, main, _) =
+        agent_testing::offered_operations(|w| w.alice, &["help"], answers, any).await;
+    agent_testing::asking_helper(&main, &world).await;
+    let (unknown, _) = agent_testing::operation_result(&main, "help").await;
+    assert_eq!(unknown.status, ToolResultStatus::UnknownTool, "a person's alone: {unknown:?}");
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// An agent acts with its owner's rights (issue 645): bob's agent in alice's channel renames it
+/// only if bob may change it - he may not, so its call, approved by bob, who answers for it, is
+/// refused, and the channel keeps its name.
+#[tokio::test]
+async fn an_agent_renames_a_channel_only_as_its_owner_may() {
+    let answers =
+        agent_testing::calling_once("channel_rename", serde_json::json!({ "name": "his" }));
+    let any = Some(ApprovalStrategy::Any);
+    let (world, session, main, _) =
+        agent_testing::offered_operations(|w| w.bob, &["channel_rename"], answers, any).await;
+    world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
+    let bob = main.user_actor(world.bob).unwrap();
+    let mut his = bob.watch();
+    agent_testing::asking_helper(&main, &world).await;
+    let approval = approval_put(&mut his).await;
+    bob.answer(approval, InquiryReply::Approval { approved: true }).await.expect("his to approve");
+    let (refused, _) = agent_testing::operation_result(&main, "channel_rename").await;
+    assert_eq!(refused.status, ToolResultStatus::Forbidden, "his rights, not alice's: {refused:?}");
+    assert_eq!(main.channel().name.as_str(), "main", "unchanged");
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

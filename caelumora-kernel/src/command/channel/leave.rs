@@ -24,13 +24,14 @@ impl LeaveCommand {
     pub(super) fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
-                "Leaves this channel, or takes the agent of yours named out of it; you stay \
-                          in the session."
+                "Leaves this channel, or takes the agent named out of it where it is yours to \
+                          take out; whoever leaves stays in the session."
                     .to_string(),
             ),
             parameters: Parameters::new([
                 Parameter::optional("agent").of_kind(ParameterKind::Agent)
             ]),
+            requires_approval: true,
             ..OperationDescription::new(OperationName::fixed(LEAVE_COMMAND_NAME))
         })
     }

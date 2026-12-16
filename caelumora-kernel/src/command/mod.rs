@@ -5,11 +5,13 @@
 //! which the agent makes a call of in a turn of its own once the channel admitted the request
 //! (issues 269, 645).
 //!
-//! Commands are for people - agents act through tools. A person's line goes wholly through the one
-//! interface of the session's operations (`SessionOperationsReader`, `SessionOperationsWriter`),
-//! issued through `UserActor::execute_command` on behalf of the user the actor stands for, and
-//! never enters the conversation as something said; what one sends in their name - a call they
-//! made, `/workspace run` (issue 587) - does, as theirs.
+//! A person types commands, a model calls tools - the session's operations too, where its
+//! personality names them (`session_operations`, issue 645). Both go through the one interface of
+//! the session's operations (`SessionOperationsReader`, `SessionOperationsWriter`): a person's
+//! line issued through `UserActor::execute_command` on behalf of the user the actor stands for,
+//! which never enters the conversation as something said - what one sends in their name, a call
+//! they made, `/workspace run` (issue 587), does, as theirs -; an agent's call through its work,
+//! bound to it as the workspace is.
 //!
 //! A component's functions, operations that need no host, are commands of the channel too
 //! (`function`, issue 645). The built-in command components live here too, one file per command,

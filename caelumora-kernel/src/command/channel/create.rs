@@ -31,6 +31,7 @@ impl CreateCommand {
                     .to_string(),
             ),
             parameters: Parameters::new([Parameter::required("name")]),
+            requires_approval: true,
             ..OperationDescription::new(OperationName::fixed(CREATE_COMMAND_NAME))
         })
     }

@@ -25,6 +25,8 @@ impl SummaryCommand {
                 "Says in a line what this channel is for; without a text, removes it.".to_string(),
             ),
             parameters: Parameters::new([Parameter::optional("text")]),
+            requires_approval: true,
+            heard: true,
             ..OperationDescription::new(OperationName::fixed(SUMMARY_COMMAND_NAME))
         })
     }

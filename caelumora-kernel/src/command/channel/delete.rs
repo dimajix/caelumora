@@ -28,6 +28,7 @@ impl DeleteCommand {
             parameters: Parameters::new([
                 Parameter::required("channel").of_kind(ParameterKind::Channel)
             ]),
+            requires_approval: true,
             ..OperationDescription::new(OperationName::fixed(DELETE_COMMAND_NAME))
         })
     }

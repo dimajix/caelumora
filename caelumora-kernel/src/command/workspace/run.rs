@@ -11,7 +11,7 @@ use caelumora_api::workspace::shell::{
 };
 use caelumora_api::workspace::StorageResult;
 use caelumora_domain::command::CommandOutput;
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{Invokers, OperationDescription, Parameter, Parameters};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
@@ -46,6 +46,7 @@ impl RunCommand {
             parameters: Parameters::new([Parameter::required("command")]),
             presentation: SHELL_PRESENTATION,
             heard: true,
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(RUN_COMMAND_NAME))
         })
     }
