@@ -14,6 +14,21 @@ import {countedIn, isOthers} from './unread';
 const ANSWERING: ActorState[] = ['Planning', 'ExecutingTools', 'Busy'];
 
 /**
+ * Why the user cannot write in `channel`, as every field they write in says it: one they read in
+ * part (issue 655), of which only what was released to them is shown, or one they do not take part
+ * in (`takesPart`); `undefined` where they may write, or while the channel is not known.
+ */
+export function cannotWriteIn(channel: ChannelResponse | null, takesPart: boolean | undefined): string | undefined {
+  if (channel?.reading === 'released') {
+    return 'You read this channel in part: only what was released to you is shown, not followed live, and you cannot write here.';
+  }
+  if (takesPart === false) {
+    return 'You do not take part in this channel: its history is shown as it is, not followed live, and you cannot write here.';
+  }
+  return undefined;
+}
+
+/**
  * `channel` with `thread`, just opened (issue 595), among its threads - the same `channel` where it
  * lists it already.
  */

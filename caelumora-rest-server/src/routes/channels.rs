@@ -1000,7 +1000,8 @@ mod tests {
     use super::*;
     use crate::routes::api;
     use crate::routes::testing::{
-        login, read_until, send, session_of, state, stopped_session_of_alice, user_id,
+        login, read_until, send, session_of, state, state_with_alice_on_the_staff,
+        stopped_session_of_alice, user_id,
     };
     use anyhow::Error;
     use axum::body::{to_bytes, Body, BodyDataStream};
@@ -1268,6 +1269,54 @@ mod tests {
             "words alone carry nothing: {carrying}"
         );
         state.kernel.stop_session(&SecurityContext::system(), session).await.unwrap();
+    }
+
+    /// Issue 655: a channel one is not cleared for is listed as read in part once something of it
+    /// was released - its history giving what was released, and nothing else of it -, and nothing
+    /// is said in it.
+    #[tokio::test]
+    async fn a_channel_read_in_part_is_listed_as_such_and_gives_what_was_released_alone() {
+        let state = state_with_alice_on_the_staff();
+        let api = api(Arc::clone(&state), &[]);
+        let alice_cookie = login(&api, "alice").await;
+        let bob_cookie = login(&api, "bob").await;
+        let alice = user_id(&api, &alice_cookie).await;
+        let (session, channel) = session_of(&state, alice, &[]).await;
+        state.kernel.stop_session(&SecurityContext::system(), session).await.unwrap();
+        let channels = format!("/sessions/{}/channels", session.0);
+        let (_, listed) = send(&api, &bob_cookie, Method::GET, &channels, None).await;
+        assert_eq!(listed, json!([]), "nothing released yet: not listed");
+
+        let states = state.kernel.state_store();
+        let mut channel_state = states.get::<ChannelState>(channel).await.unwrap().unwrap();
+        let context = EventContext::new(session, channel, ActorId::User(alice), "alice");
+        let said = |text: &str, classification| Message {
+            sender_id: ActorId::User(alice),
+            content: Some(text.to_string()),
+            classification,
+            ..make_message(MessageId::new())
+        };
+        channel_state.push(&context, said("for everyone", Classification::PUBLIC));
+        channel_state.push(&context, said("for the staff", Classification::CHANNEL_DEFAULT));
+        states.put(channel, &mut channel_state).await.unwrap();
+
+        let (_, listed) = send(&api, &bob_cookie, Method::GET, &channels, None).await;
+        let main = &listed[0];
+        assert_eq!(main["reading"], "released", "{listed}");
+        assert_eq!(main["participants"], json!([]), "nothing else it holds: {main}");
+        let (_, hers) = send(&api, &alice_cookie, Method::GET, &channels, None).await;
+        assert_eq!(hers[0]["reading"], "whole", "{hers}");
+        let channel_uri = format!("{channels}/{}", channel.0);
+        let page = page_of(&api, &bob_cookie, &format!("{channel_uri}/history")).await.to_string();
+        assert!(page.contains("for everyone") && !page.contains("for the staff"), "{page}");
+        let said = Some(json!({ "content": "may I?" }));
+        let messages = format!("{channel_uri}/messages");
+        let (status, refused) = send(&api, &bob_cookie, Method::POST, &messages, said).await;
+        assert_eq!(
+            (status, &refused["code"]),
+            (StatusCode::NOT_FOUND, &json!("channel_not_found")),
+            "nothing is said in it: {refused}"
+        );
     }
 
     /// Issue 557: a page of the channel's history is what the view of its line shows the user -

@@ -8,6 +8,7 @@ import type {ChannelThread} from '../types';
 import type {Classification} from '../confidentiality';
 import type {UserInput} from '../command';
 import type {Conversation} from '../conversation';
+import {cannotWriteIn} from '../channel';
 import {useChatChannel} from '../chatChannel';
 import {describeThread} from '../threads';
 import {ConversationView, type NewSince} from './ConversationView';
@@ -36,11 +37,10 @@ export const ThreadPane: React.FC<ThreadPaneProps> = ({thread, conversation, onL
   const {participants, takesPart, channel} = useChatChannel();
   const {title, takingPart} = describeThread(thread, participants);
   // A closed circle is a sub-agent's: nobody outside says anything in it (issue 602).
-  const cannotWrite = !takesPart
-    ? 'You do not take part in this channel: you cannot write here.'
-    : thread.opening.circle === 'closed'
+  const cannotWrite = cannotWriteIn(channel, takesPart)
+    ?? (thread.opening.circle === 'closed'
       ? 'Only those it was opened with speak in this thread: what it should do otherwise, tell the agent that started it.'
-      : undefined;
+      : undefined);
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
       <div className="flex items-center gap-2 px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">

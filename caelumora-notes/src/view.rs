@@ -5,7 +5,7 @@
 //!
 //! The board of a channel holds the notes of the agents taking part in it
 //! ([581](../../issues/581-the-notes-of-an-agent-that-left-fall-off-the-board.md)), read as the
-//! channel's: whoever reads the channel reads them, of a channel read entry by entry those released
+//! channel's: whoever reads the channel reads them, of a channel read in part those released
 //! to where they read from. An agent's private notes are read by itself - of the session's other
 //! channels as far as each may be copied into where it reads from, reached through itself rather
 //! than through the channels - and by whoever may read what it saw (`ReadContextAgent`), through
@@ -50,7 +50,7 @@ fn manager(views: &Views) -> ViewResult<&Arc<NotesManager>> {
 #[async_trait]
 pub trait AgentNotesBoard {
     /// The notes the agents published, in the channel's order: of a channel read as a whole, one
-    /// entry for every agent taking part; of a channel read entry by entry, which shows no
+    /// entry for every agent taking part; of a channel read in part, which shows no
     /// participants (issue 655), one for every agent taking part that published notes released to
     /// where the viewer reads from (`ChannelView::active_participants`) - those notes alone, named
     /// as their author, as a released message shows its sender (`Views::name_of`) - none, if none
@@ -102,8 +102,8 @@ pub struct PrivateNotesIn {
 pub trait SessionAgentNotes {
     /// The private notes `agent` wrote in the channels of the session the viewer reaches
     /// (`channels`, issues 51 and 233), sorted by the channel's name, channels without any left
-    /// out: for a viewer who may read what the agent saw (`ReadContextAgent`). A channel read
-    /// entry by entry, which shows no participants, is passed over (issue 655), as is one whose
+    /// out: for a viewer who may read what the agent saw (`ReadContextAgent`). A channel read in
+    /// part, which shows no participants, is passed over (issue 655), as is one whose
     /// notes cannot be read, so that one broken document does not hide the others.
     ///
     /// # Errors

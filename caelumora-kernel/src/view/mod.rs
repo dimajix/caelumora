@@ -16,7 +16,7 @@
 //! 70, 133). An **agent** reads *from its channel* (`Viewer::from_place`,
 //! issue 17): another channel as a whole if its channel may read it by
 //! their classifications (`ConfidentialityQuestions::may_copy_information`, issue 133),
-//! else entry by entry - only what was released to it - and a channel it
+//! else in part - only what was released to it - and a channel it
 //! may not read at all is one that does not exist. Its root is its own
 //! session, reached through its situation (`Situation::session`); a
 //! frontend's root is [`Kernel::views`](crate::kernel::Kernel::views).

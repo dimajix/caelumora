@@ -261,7 +261,7 @@ removed; one that is there outlives the session it was published in.
 The `AttachmentManager` keeps an attachment under `attachments/<channel>/<id>`, in the storage
 `attachments.keep_in` names. An attachment is no entity: it is part of the message that carries it,
 read through the message (`ChannelView::attachment`, its content `attachment_content`) - where a
-channel is read entry by entry, as its own label is released -, and its reference (`ContentRef`) is
+channel is read in part, as its own label is released -, and its reference (`ContentRef`) is
 kept with the message in the channel's history. What an agent attaches of what it heard is a copy
 (`ContentStorage::copy`): two keys, each removed on its own, the copy waiting for its message as an
 upload does. How cheap it is, is the backend's: it may share the bytes between the keys - `local` by

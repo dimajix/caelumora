@@ -89,7 +89,7 @@ impl AgentView {
     /// whole: of the sessions that have it among their participants and the viewer may read
     /// (`GetSession`), in the order the store lists them, of the channels whose documents list it
     /// those the viewer reaches as `SessionView::channels` does and that show it
-    /// (`ChannelView::lists` - a channel read entry by entry shows no participants, issue 655), in
+    /// (`ChannelView::lists` - a channel read in part shows no participants, issue 655), in
     /// the order of their session. Reading the agent grants nothing of where it takes part.
     ///
     /// # Errors

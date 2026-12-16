@@ -20,10 +20,10 @@ pub trait NotesReader: Send + Sync {
     fn own(&self, kind: NoteKind) -> &NoteChain;
 
     /// What the agents taking part in `channel` of the work's session published, as far as the
-    /// work may read it - of a channel read entry by entry, those released to where it reads from.
+    /// work may read it - of a channel read in part, those released to where it reads from.
     ///
     /// # Errors
-    /// `ChannelNotFound` for a channel the work does not reach - one read entry by entry of which
+    /// `ChannelNotFound` for a channel the work does not reach - one read in part of which
     /// no message was released among them, so that nothing can be probed (issue 655); `Failed` if
     /// what is noted there cannot be read.
     async fn published_in(&self, channel: ChannelId) -> ViewResult<Vec<PublishedNotes>>;

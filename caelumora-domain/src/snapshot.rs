@@ -19,7 +19,7 @@ use crate::actor::{ActorId, ActorState};
 use crate::agent::{AgentId, PersonalityId, PersonalityKind};
 use crate::approval::ApprovalRule;
 use crate::channel::{ChannelId, Opening, ThreadId};
-use crate::confidentiality::Classification;
+use crate::confidentiality::{Classification, Reading};
 use crate::group::GroupId;
 use crate::inquiry::Inquiry;
 use crate::message::{MessageId, TokenUsage};
@@ -141,6 +141,9 @@ pub struct ChannelSnapshot {
     pub responder_policy: Option<String>,
     /// The classification of the channel's contents (issue 133).
     pub classification: Classification,
+    /// How far the viewer reads it (issue 655): as a whole, or what of it was released to them,
+    /// which shows nothing it holds beyond those entries (`ChannelView::whole`).
+    pub reading: Reading,
     /// The language of its own its conversation is held in (issue 56), if
     /// any.
     pub language: Option<Language>,

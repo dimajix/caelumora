@@ -39,8 +39,8 @@ impl Operation for DescribeCommand {
 impl ChannelCommand for DescribeCommand {
     /// Runs `/channel describe` with `args`: the channel the command was issued in, or the one of
     /// the session `args` names (`CommandContext::channel_view_or_named`) - with its summary,
-    /// briefing, classification and language, its own or else its session's - of a channel read
-    /// entry by entry neither summary nor briefing, which it does not show (issue 655). Only the
+    /// briefing, classification and language, its own or else its session's - of a channel read in
+    /// part neither summary nor briefing, which it does not show (issue 655). Only the
     /// issuer is answered.
     async fn execute(
         &self,

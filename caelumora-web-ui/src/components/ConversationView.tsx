@@ -124,9 +124,10 @@ interface ConversationViewProps {
   newSince?: NewSince;
   /**
    * Marks the conversation read up to `message` (issues 404, 595): the newest message of someone
-   * else it shows, while the tab is visible.
+   * else it shows, while the tab is visible. Absent where nothing is marked read - in a channel
+   * read in part, of which nothing is new to the user (issue 655).
    */
-  onRead: (message: string) => Promise<void>;
+  onRead?: (message: string) => Promise<void>;
   /** Where what the user writes here is kept as a draft. */
   draftKey: string;
   /**
@@ -193,12 +194,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     read.current = onRead;
   });
   const marked = useRef<string | null>(null);
+  const marksRead = !!onRead;
   useEffect(() => {
-    if (!readMark) return;
+    if (!readMark || !marksRead) return;
     const mark = () => {
       if (document.visibilityState !== 'visible' || marked.current === readMark) return;
       marked.current = readMark;
-      read.current(readMark).catch(error => {
+      read.current?.(readMark)?.catch(error => {
         // A message the history does not hold marks nothing, and is not tried again.
         if (error instanceof ApiRequestError && error.status === 404) return;
         marked.current = null;
@@ -208,7 +210,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     mark();
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
-  }, [readMark]);
+  }, [readMark, marksRead]);
   const shownChannel: ShownChannel = {...outer, endedProcesses: ended, digestsByTurn};
   const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
   // The user's own message being edited, and the one whose taking back waits for a second click
@@ -248,9 +250,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     }
   };
 
-  /** Whether the user may change the classification of `msg`: its author or the channel's owner. */
+  /**
+   * Whether the user may change the classification of `msg`: its author or the channel's owner,
+   * taking part - it is changed through their actor, which one who takes no part, or reads the
+   * channel in part (issue 655), has none of.
+   */
   const mayReclassify = (msg: Message) =>
-    !!msg.id && !!msg.classification && (!!channel?.can_change || isOwn(msg, me));
+    takesPart && !!msg.id && !!msg.classification && (!!channel?.can_change || isOwn(msg, me));
 
   /**
    * Whether `msg` is the user's own to edit and take back (issue 234): a stored message of theirs

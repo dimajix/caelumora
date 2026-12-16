@@ -1,6 +1,6 @@
 # 655 — A person reads a channel whole or not at all, while an agent reads what of it was released
 
-**Status:** in progress
+**Status:** done
 **Type:** question
 **Priority:** medium
 **Area:** Identity and access management
@@ -72,3 +72,10 @@ their clearance as an agent's is its place; `ReadingBasis` reduces to choosing t
   with no released message are not reached. Reaching costs a history read for one released item,
   documented in STORAGE.md. A deleted agent keeps resting in its channels with its name, as
   before. Step 2b, the REST API and the web UI, follows.
+- **2026-12-16** — Step 2b; done. The channel resource tells how far the user reads it
+  (`reading`: `whole` or `released`). The web UI marks a channel read in part in the sidebar and
+  in its panel, shows its released history alone, offers no input, commands or read marks there,
+  and offers reclassifying a message only to who takes part. Left to the maintainer, as accepted:
+  a reader in part hears no events of the channel, since they carry its classification - new
+  released messages, renames and its deletion reach them at the next fetch only.
+

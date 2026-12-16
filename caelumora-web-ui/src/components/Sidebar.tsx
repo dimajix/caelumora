@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Edit2,
+  EyeOff,
   FileText,
   FolderKanban,
   Hand,
@@ -546,6 +547,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {expandedSessions[session.id] && (
                   <div className="ml-4 space-y-1">
                     {session.channels.map(channel => {
+                      // A channel read in part (issue 655) shows what was released alone, and
+                      // nothing is done in it.
+                      const readInPart = channel.reading === 'released';
                       return (
                         <div
                           key={channel.id}
@@ -557,20 +561,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <button
                             onClick={() => onSelectChannel(session.id, channel.id)}
                             className="flex-1 min-w-0 flex items-center p-2"
-                            title={channel.summary}
+                            title={readInPart ? 'Read in part: only what was released to you is shown' : channel.summary}
                           >
-                            <MessageSquare size={14} className="mr-2 shrink-0" />
+                            {readInPart
+                              ? <EyeOff size={14} className="mr-2 shrink-0" />
+                              : <MessageSquare size={14} className="mr-2 shrink-0" />}
                             <span className={cn("truncate mr-2", (channel.unread?.messages ?? 0) > 0 && "text-white font-medium")}>{channelName(channel)}</span>
                             <UnreadBadge unread={channel.unread} />
                             <WaitingBadge waiting={channel.waiting} />
                           </button>
-                          <ActionMenu
-                            label={`Options of ${channelName(channel)}`}
-                            className="p-2 opacity-0 group-hover/channel:opacity-100 focus:opacity-100 hover:text-white transition-opacity"
-                            actions={[
-                              {label: 'Delete', icon: Trash2, danger: true, confirm: 'Delete channel?', onSelect: () => void handleDeleteChannel(session.id, channel.id)},
-                            ]}
-                          />
+                          {!readInPart && (
+                            <ActionMenu
+                              label={`Options of ${channelName(channel)}`}
+                              className="p-2 opacity-0 group-hover/channel:opacity-100 focus:opacity-100 hover:text-white transition-opacity"
+                              actions={[
+                                {label: 'Delete', icon: Trash2, danger: true, confirm: 'Delete channel?', onSelect: () => void handleDeleteChannel(session.id, channel.id)},
+                              ]}
+                            />
+                          )}
                         </div>
                       );
                     })}

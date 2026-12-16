@@ -167,6 +167,14 @@ Some rules hold across the endpoints:
     run, though its session does (see [CHANNELS.md](CHANNELS.md#running-channels)): it is listed,
     read and deleted as any other, says why in `unavailable`, and whatever is to be done in it
     answers `409 channel_unavailable`.
+*   **A channel can be read in part** (issue 655): one the user may read but is not cleared for is
+    listed and fetched once something of its history was released to them, with `reading:
+    "released"` - `"whole"` otherwise. Its history gives the entries released alone, and it gives
+    nothing else it holds: no summary, briefing, participants, threads, workspace, `unread` or
+    `waiting`, and `can_change` is false. Nothing is done in it: whatever acts in it - writing,
+    threads, approvals, uploads, commands - answers as for a channel that is not there; joining it
+    is refused as for anyone not cleared for it, `403 not_cleared` (see
+    [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reading-a-channel-in-part)).
 *   **Files are reached by their workspace alone**, never through a channel; whoever the workspace's
     access list lets read and who is cleared for its classification reads them, whoever it lets
     change them writes (`403 read_only` otherwise).

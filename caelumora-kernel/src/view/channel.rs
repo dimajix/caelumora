@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tracing::warn;
 
-/// A channel the viewer may read. Of a channel read entry by entry (issue 655) it shows its name,
+/// A channel the viewer may read. Of a channel read in part (issue 655) it shows its name,
 /// its classification and how it is configured, and of its history what was released to the
 /// viewer - nothing of what it holds beyond that: no summary, briefing, participants, threads,
 /// workspace or what is new in it, as these are classified as the channel is (`whole`).
@@ -100,8 +100,8 @@ impl ChannelView {
 
     /// The workspace of the session, if the viewer may use it in this channel (issue 251, decision
     /// 10): as a current participant, the channel using it, and it and the channel flowing both
-    /// ways. Nothing otherwise - also not why, nor that there is one; nothing of a channel read
-    /// entry by entry.
+    /// ways. Nothing otherwise - also not why, nor that there is one; nothing of a channel read in
+    /// part.
     ///
     /// # Errors
     /// `Failed` if reading the workspace failed.
@@ -169,13 +169,13 @@ impl ChannelView {
     }
 
     /// What the channel is for, in a line (issue 245); `None` if nobody said, or the viewer reads
-    /// the channel entry by entry.
+    /// the channel in part.
     pub fn summary(&self) -> Option<&Summary> {
         self.channel.summary.as_ref().filter(|_| self.whole())
     }
 
     /// What an agent should know before it works in the channel (issue 245); `None` if nobody
-    /// wrote it, or the viewer reads the channel entry by entry.
+    /// wrote it, or the viewer reads the channel in part.
     pub fn briefing(&self) -> Option<&Briefing> {
         self.channel.briefing.as_ref().filter(|_| self.whole())
     }
@@ -191,14 +191,14 @@ impl ChannelView {
     }
 
     /// Whether `actor` is among the channel's participants - resting in it included
-    /// (`Channel::lists`); never in a channel read entry by entry, whose participants it does not
+    /// (`Channel::lists`); never in a channel read in part, whose participants it does not
     /// show.
     pub fn lists(&self, actor: ActorId) -> bool {
         self.whole() && self.channel.lists(actor)
     }
 
     /// Whether the channel runs: its loop is where an operation goes - `None` also for a viewer who
-    /// reads it entry by entry, who acts nowhere in it (issue 655).
+    /// reads it in part, who acts nowhere in it (issue 655).
     pub fn running(&self) -> Option<&Arc<ChannelLoop>> {
         if !self.whole() {
             return None;
@@ -225,7 +225,7 @@ impl ChannelView {
     /// (`SessionView::document_now`), not as this view read it, so that one who left meanwhile is
     /// not followed past the end their actor showed before (issue 567); nothing is asked again.
     /// `None` if the viewer is no user taking part in it, or the channel or its session is gone -
-    /// and if they read it entry by entry only, whom it shows none of what goes on in it (issue
+    /// and if they read it in part only, whom it shows none of what goes on in it (issue
     /// 655).
     ///
     /// # Errors
@@ -249,7 +249,7 @@ impl ChannelView {
     }
 
     /// Whether the viewer may rename the channel and add or remove its participants
-    /// (`UpdateChannel`, issue 46): never in a channel they read entry by entry, where they act
+    /// (`UpdateChannel`, issue 46): never in a channel they read in part, where they act
     /// nowhere (issue 655).
     pub async fn may_change(&self) -> bool {
         self.whole()
@@ -280,7 +280,7 @@ impl ChannelView {
 
     /// Who takes part in the channel now, in its order - users and agents, but the deleted agents
     /// resting in it (issue 314) -, however far the viewer reads it. Whoever uses it on a channel
-    /// read entry by entry names only what was released to the viewer - the author of a released
+    /// read in part names only what was released to the viewer - the author of a released
     /// note, as a released message names its sender -, never who takes part (issue 655).
     pub async fn active_participants(&self) -> Vec<Participant> {
         let mut active = Vec::with_capacity(self.channel.participants.len());
@@ -295,7 +295,7 @@ impl ChannelView {
     /// Who took part and left (issue 164), in the order they left, then the deleted agents resting
     /// in the channel (issue 314), removed as their mark says - not even that once they were
     /// purged: their messages are in the history and an agent's state in the store, so what it saw
-    /// stays readable. None of a channel read entry by entry.
+    /// stays readable. None of a channel read in part.
     pub async fn former_participants(&self) -> Vec<ParticipantView> {
         if !self.whole() {
             return Vec::new();
@@ -326,7 +326,7 @@ impl ChannelView {
     ///
     /// # Errors
     /// `ParticipantNotFound` if `actor` neither takes part in the channel nor left it, and equally
-    /// in a channel read entry by entry; `Failed` if the history cannot be read.
+    /// in a channel read in part; `Failed` if the history cannot be read.
     pub async fn participant(&self, actor: ActorId) -> ViewResult<ParticipantView> {
         let not_found = || ViewError::ParticipantNotFound { channel: self.channel.id, actor };
         if !self.whole() {
@@ -395,10 +395,10 @@ impl ChannelView {
     /// A page of the channel's line as the viewer sees it (issues 46, 218,
     /// 379, 417, 557): the last `limit` items before the position `before` -
     /// the last ones without it - of those they see in the view of the line
-    /// (`Filter::shown_in_line`), as a frontend shows the channel; of a channel read
-    /// entry by entry, the messages released to where the viewer reads
+    /// (`Filter::shown_in_line`), as a frontend shows the channel; of a channel read in
+    /// part, the messages released to where the viewer reads
     /// from, and nothing of how turns ended. Read from the store, whether the
-    /// channel runs or not. A page may be empty either way: a channel read entry by entry is
+    /// channel runs or not. A page may be empty either way: a channel read in part is
     /// reached only where something of it was released (issue 655).
     ///
     /// # Errors
@@ -441,7 +441,7 @@ impl ChannelView {
     }
 
     /// Whether the viewer reads anything of the channel (issue 655): all of it, read as a whole;
-    /// read entry by entry, whether one of its entries was released to them - one item looked for.
+    /// read in part, whether one of its entries was released to them - one item looked for.
     ///
     /// # Errors
     /// `Failed` if the history cannot be read.
@@ -456,7 +456,7 @@ impl ChannelView {
     /// the history.
     ///
     /// # Errors
-    /// `MessageNotFound` if it does not - in a channel read entry by entry also one not released
+    /// `MessageNotFound` if it does not - in a channel read in part also one not released
     /// to them; `Failed` if the history cannot be read.
     pub async fn message(&self, id: MessageId) -> ViewResult<Message> {
         let said = self
@@ -481,7 +481,7 @@ impl ChannelView {
     ///
     /// # Errors
     /// As `message`; `Attachment` with `NotFound` if it carries no such attachment or one the
-    /// viewer may not read - a channel read entry by entry releases each by its own label.
+    /// viewer may not read - a channel read in part releases each by its own label.
     pub async fn attachment(&self, message: MessageId, id: ContentId) -> ViewResult<ContentRef> {
         let said = self.message(message).await;
         if self.whole() && matches!(said, Err(ViewError::MessageNotFound { .. })) {
@@ -539,7 +539,7 @@ impl ChannelView {
     /// the agents whose context they may read, what only their owner sees
     /// (`contexts_read`, issues 630, 651); as an outsider, given what went
     /// to everybody, if they take no part in the channel or read it from
-    /// elsewhere, entry by entry.
+    /// elsewhere, or in part.
     async fn reading_as(&self) -> Reader {
         let reader = self.reader();
         let took_part = self.lists(reader)
@@ -632,7 +632,7 @@ impl ChannelView {
     }
 
     /// The channel as the viewer sees it at this moment (issue 80), with the details `detail` asks
-    /// for - of a channel read entry by entry, what it shows of one (`ChannelView`). A detail that
+    /// for - of a channel read in part, what it shows of one (`ChannelView`). A detail that
     /// cannot be read is left empty: the channel can be shown without it.
     pub async fn snapshot(&self, detail: Detail) -> ChannelSnapshot {
         let mut participants = Vec::new();
@@ -653,6 +653,7 @@ impl ChannelView {
             moderator: self.moderator(),
             responder_policy: self.responder_policy(),
             classification: self.channel.classification.clone(),
+            reading: self.reading.clone(),
             language: self.channel.language.clone(),
             effective_language: self.effective_language().cloned(),
             approval_rules: self.channel.approval_rules.clone(),
@@ -729,7 +730,7 @@ impl ChannelView {
     }
 
     /// What is new in the thread `thread` to the viewer (issues 404, 595), if they are a user
-    /// reading the channel as a whole - of one read entry by entry, nothing is new (issue 655): the
+    /// reading the channel as a whole - of one read in part, nothing is new (issue 655): the
     /// messages others said that the viewer hears in the view of that thread (`Filter::shown_in`)
     /// and may read, after the last one they read there and from where their view of the history
     /// begins - counted up to `Unread::CAP` -, and whether one of them addresses them. Read whether

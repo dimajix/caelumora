@@ -103,7 +103,7 @@ impl Views {
 
     /// Whether what `from` holds may be copied into the viewer's place
     /// (`ConfidentialityQuestions::may_copy_information`, issues 133, 264, 304): an agent reading
-    /// entry by entry. A viewer without a place - a user - copies nothing anywhere, however far
+    /// in part. A viewer without a place - a user - copies nothing anywhere, however far
     /// they read by their clearance (issue 655), so nothing may be copied for them so.
     pub fn may_copy_from(&self, from: &Place) -> bool {
         let Some(into) = &self.viewer.from else { return false };
@@ -150,11 +150,11 @@ impl<'a> ReadingBasis<'a> {
 /// How `context` may read the channel with `channel` attributes, which lies `at` its place (issues
 /// 133, 264, 296, 304, 655): not at all if it may not read it (`GetChannel`, the `AccessPolicy`'s).
 /// Beyond that, as the `ConfidentialityPolicy` decides, by one rule for every reader: whoever reads
-/// within a bound that admits the channel's classification reads it as a whole, and otherwise what
-/// of it the bound admits (`Reading`, issue 421), entry by entry - a release holds for every
-/// reader. The basis chooses the bound: an agent reading from its place reads what may be copied
-/// into that place, a user what they are cleared for. What the views reach a channel by, and -
-/// read as a whole - what an operation in a channel asks before it acts there (`reaches`).
+/// within a bound that admits the channel's classification reads it as a whole, and otherwise in
+/// part, what of it the bound admits (`Reading`, issue 421) - a release holds for every reader.
+/// The basis chooses the bound: an agent reading from its place reads what may be copied into that
+/// place, a user what they are cleared for. What the views reach a channel by, and - read as a
+/// whole - what an operation in a channel asks before it acts there (`reaches`).
 pub(crate) async fn channel_reading(
     policies: &Policies,
     context: &SecurityContext,
@@ -288,7 +288,7 @@ mod tests {
             kernel.views(Viewer::from_place(context, from)).session(session.id).await.unwrap();
         let names: Vec<String> =
             from_team.channels().await.iter().map(|c| c.name().to_string()).collect();
-        assert_eq!(names, ["team"], "not hers, as a whole nor entry by entry");
+        assert_eq!(names, ["team"], "not hers, as a whole nor in part");
         assert!(
             matches!(from_team.channel_named("hers").await, Err(ViewError::NoChannelNamed(_))),
             "not reached at all: it answers as absent"
@@ -413,7 +413,7 @@ mod tests {
         assert_eq!(
             names(listed),
             ["public", "team", "secret"],
-            "the rest entry by entry - but HR's, of which nothing was released (issue 655)"
+            "the rest in part - but HR's, of which nothing was released (issue 655)"
         );
         let secret_from_team =
             from_team.channel_named("secret").await.expect("reachable for what was released");
@@ -474,7 +474,7 @@ mod tests {
                 secret_from_team.participant(ActorId::Agent(helper.id)).await,
                 Err(ViewError::ParticipantNotFound { .. })
             ),
-            "no participant shown, read entry by entry (issue 655)"
+            "no participant shown, read in part (issue 655)"
         );
         assert!(
             secret_from_team.participants().await.is_empty()

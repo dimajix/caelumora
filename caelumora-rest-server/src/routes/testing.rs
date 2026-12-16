@@ -10,17 +10,20 @@ use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use caelumora_domain::channel::{ChannelId, Participant};
 use caelumora_domain::config::{AppConfig, AuthConfig};
+use caelumora_domain::role::RoleId;
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::user::UserId;
 use caelumora_kernel::event::EventBus;
+use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::session::testing::create;
-use caelumora_kernel::testing::TestKernel;
+use caelumora_kernel::testing::{staff_rules, TestKernel, STAFF};
 use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
 use caelumora_kernel::user::UserManager;
 use caelumora_security::SecurityContext;
 use futures::StreamExt;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::iter;
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,12 +39,27 @@ pub(super) fn state() -> Arc<AppState> {
 /// The state `state` makes, of a kernel configured by `config`.
 pub(super) fn state_with(config: AppConfig) -> Arc<AppState> {
     let kernel = TestKernel { config, plugins: Vec::new(), ..Default::default() }.build();
+    state_on(kernel, BTreeMap::new())
+}
+
+/// The state `state` makes, of a kernel whose rules clear the staff for what is internal (issue
+/// 655): alice on the staff, everybody else cleared for what is public alone.
+pub(super) fn state_with_alice_on_the_staff() -> Arc<AppState> {
+    let rules = Arc::new(staff_rules());
+    let kernel = TestKernel { confidentiality: rules, plugins: Vec::new(), ..Default::default() };
+    state_on(kernel.build(), BTreeMap::from([("alice".to_string(), vec![*STAFF])]))
+}
+
+/// The state of an API on `kernel` that lets anybody log in, giving the users named in `roles`
+/// theirs and everybody else none.
+fn state_on(kernel: Arc<Kernel>, roles: BTreeMap<String, Vec<RoleId>>) -> Arc<AppState> {
     let users = Arc::clone(&kernel.entity_stores().users);
+    let backend = AcceptAnyUserBackend::with_roles(Arc::clone(&users), roles, Vec::new());
     let auth = Arc::new(Auth {
         tokens: TokenService::new(b"0123456789abcdef0123456789abcdef", &AuthConfig::default())
             .unwrap(),
         users: Arc::new(UserManager::new(
-            vec![Arc::new(AcceptAnyUserBackend::new(Arc::clone(&users)))],
+            vec![Arc::new(backend)],
             users,
             Arc::<EventBus>::clone(kernel.event_bus()),
         )),

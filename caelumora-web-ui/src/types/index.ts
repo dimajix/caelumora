@@ -233,6 +233,8 @@ export interface ChannelResponse {
   responder_policy: string | null;
   /** The classification of the channel's contents (issue 133). */
   classification: Classification;
+  /** How far you read it (issue 655). */
+  reading: ReadingKind;
   /**
    * The language of its own its conversation is held in, a BCP 47 tag (issue 56); `null` if it
    * holds none of its own.
@@ -279,6 +281,14 @@ export interface ChannelResponse {
    */
   waiting?: number;
 }
+
+/**
+ * How far you read a channel (issue 655): `whole`, or `released` - one you may read but are not
+ * cleared for, of which its history gives what was released to you alone. It shows nothing else it
+ * holds - no summary, briefing, participants, threads, workspace, unread or waiting - and nothing
+ * is done in it.
+ */
+export type ReadingKind = 'whole' | 'released';
 
 /** Whether who takes part in a thread may grow (issue 602): `closed` for a sub-agent's. */
 export type Circle = 'open' | 'closed';

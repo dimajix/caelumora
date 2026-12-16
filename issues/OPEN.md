@@ -43,7 +43,6 @@ issue files by `issues/generate.sh`, like [INDEX.md](INDEX.md) - never edit it b
 | [402](402-login-attempts-unlimited.md) | open | high | feature | `/auth/login` takes any number of attempts from anyone, so passwords can be guessed without limit, and every attempt costs the server an Argon2 verification that a flood of requests turns into exhausted memory and CPU. |
 | [27](27-ldap-user-backend.md) | open | medium | feature | Where identities are managed in a directory, the system has no way to authenticate against it or read its groups. |
 | [608](608-a-component-a-user-writes-acts-with-the-servers-position.md) | open | medium | question | Whoever may write a component decides what the server does with its own position - which hosts it sends requests to from inside its network, which files it reads with its own rights - and nothing but the absence of routes keeps users from writing components. |
-| [655](655-a-person-reads-a-channel-whole-or-not-at-all.md) | in progress | medium | question | An agent reads the entries of a channel that were released to the level of its place, even where it may not read the channel whole, while a person who may read a channel but is not cleared for it reads nothing of it - not even what was released to a level they are cleared for, which reaches them only through an agent. Part of epic [632](632-epic-architecture-of-the-core.md). |
 
 ## Audit
 

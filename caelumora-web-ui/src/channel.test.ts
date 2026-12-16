@@ -2,7 +2,7 @@
 
 import {describe, expect, it} from 'vitest';
 import type {ChannelResponse, ChannelThread} from './types';
-import {withChannelEvent, withThreadOpened, withThreadRead} from './channel';
+import {cannotWriteIn, withChannelEvent, withThreadOpened, withThreadRead} from './channel';
 import {AGENT, CHANNEL, ME, THREAD, channelOf, envelope, message, participant} from './testing';
 import {describeThread} from './threads';
 
@@ -60,3 +60,14 @@ describe('describeThread', () => {
     expect(describeThread({...opened, recipient: undefined}, []).title).toBe('Thread');
   });
 });
+
+describe('cannotWriteIn', () => {
+  it('closes the field of a channel read in part, as of one not taken part in, each saying why', () => {
+    const inPart = {...channel(), reading: 'released' as const};
+    expect(cannotWriteIn(inPart, false)).toContain('read this channel in part');
+    expect(cannotWriteIn(channel(), false)).toContain('do not take part');
+    expect(cannotWriteIn(channel(), true)).toBeUndefined();
+    expect(cannotWriteIn(null, undefined)).toBeUndefined();
+  });
+});
+

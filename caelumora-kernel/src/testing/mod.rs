@@ -411,6 +411,16 @@ impl TestKernel<'_> {
 /// The role every user of the world holds.
 pub static STAFF: LazyLock<RoleId> = LazyLock::new(RoleId::new);
 
+/// The rules of confidentiality of a world: no compartments, and the staff (`STAFF`) cleared for
+/// what is internal - whoever holds no role sees what is public alone.
+pub fn staff_rules() -> ConfidentialityRules {
+    let clearance = Clearance { level: Confidentiality::Internal, compartment: None };
+    let roles = Roles::new([(*STAFF, "staff".to_string(), vec![clearance])])
+        .expect("the staff's role is one");
+    let compartments = Compartments::new([]).expect("no compartments are some");
+    ConfidentialityRules::new(compartments).with_roles(roles)
+}
+
 /// The kernel with the ownership policy, and three users: alice and bob on the staff, carol a
 /// stranger to everything of theirs.
 pub struct World {
@@ -473,13 +483,7 @@ impl World {
         register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
         configure: impl FnOnce(&mut AppConfig),
     ) -> Self {
-        let roles = Roles::new([(
-            *STAFF,
-            "staff".to_string(),
-            vec![Clearance { level: Confidentiality::Internal, compartment: None }],
-        )])
-        .unwrap();
-        let rules = ConfidentialityRules::new(Compartments::new([]).unwrap()).with_roles(roles);
+        let rules = staff_rules();
         // The policy learns who takes part where from the store it guards
         // (issue 23), bound once the store is made.
         let memberships = Arc::new(StoreMemberships::new());

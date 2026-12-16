@@ -37,7 +37,7 @@ impl ChannelCommand for ListCommand {
     /// Runs `/channel list`: the channels of the session the issuer reaches
     /// (`SessionView::channels`), in the order of the session, a line each, with whether it is the
     /// one the command was issued in, whether the issuer takes part, and its summary - of a channel
-    /// they read entry by entry that they read it in part, and nothing else of it (issue 655). Only
+    /// they read in part that they read it in part, and nothing else of it (issue 655). Only
     /// the issuer is answered.
     async fn execute(
         &self,

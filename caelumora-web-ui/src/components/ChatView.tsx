@@ -6,6 +6,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  EyeOff,
   Gauge,
   HardDrive,
   History,
@@ -98,7 +99,7 @@ import {ThreadPane} from './ThreadPane';
 import {ThreadMark} from './ThreadMark';
 import {NewThreadDialog} from './NewThreadDialog';
 import {ChatChannelContext, type ChatChannel} from '../chatChannel';
-import {withChannelEvent, withThreadOpened, withThreadRead} from '../channel';
+import {cannotWriteIn, withChannelEvent, withThreadOpened, withThreadRead} from '../channel';
 import {NO_CONVERSATION, answersUnderWay, withAnswersUnderWay, conversationOf, withEarlierPage, withEvent, withLastPage, withAdded, withReplaced, type Answer, type Conversation} from '../conversation';
 import type {UserInput} from '../command';
 
@@ -364,16 +365,14 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
     return () => { current = false; };
   }, [workspaceId, workspaceVersion]);
 
+  // Only a participant runs commands here; anyone else - one who reads the channel in part, too
+  // (issue 655) - has none, and is not asked for them.
   useEffect(() => {
+    if (!takesPart) return;
     api.getCommands(sessionId, channelId)
       .then(setCommands)
-      .catch(error => {
-        // Someone who is not a participant has no commands here - and learns
-        // that when writing; completion is only a help and stays silent.
-        if (error instanceof ApiRequestError && error.status === 403) return;
-        reportError('Failed to load the commands', error);
-      });
-  }, [sessionId, channelId]);
+      .catch(error => reportError('Failed to load the commands', error));
+  }, [sessionId, channelId, takesPart]);
 
   // The user's rules, and the channel's, follow the global stream (issue 13).
   useEffect(() => {
@@ -1117,13 +1116,11 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
               onLoadEarlier={loadEarlier()}
             onThreadAt={setThreadAt}
               newSince={newSince?.channelId === channelId ? newSince : undefined}
-              onRead={(message) => markRead(sessionId, channelId, message)}
+              onRead={channel?.reading === 'whole' ? (message) => markRead(sessionId, channelId, message) : undefined}
               draftKey={channelId}
               onSend={sendTo()}
               onStop={stopIn()}
-              cannotWrite={takesPart === false
-                ? 'You do not take part in this channel: its history is shown as it is, not followed live, and you cannot write here.'
-                : undefined}
+              cannotWrite={cannotWriteIn(channel, takesPart)}
             >
               {braveMode && (
                 <div role="status" className="px-4 py-2 bg-amber-100 dark:bg-amber-900/30 border-t border-amber-300 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
@@ -1348,6 +1345,15 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
                     <Pencil size={12} />
                   </button>
                 )}
+              </div>
+            )}
+            {channel?.reading === 'released' && (
+              <div
+                className="flex items-center gap-2 mb-4 -mt-2 text-xs text-amber-700 dark:text-amber-400"
+                title="You may read this channel but are not cleared for it: only what was released to you is shown - nothing else it holds, not who takes part -, and nothing is done in it here."
+              >
+                <EyeOff size={14} />
+                <span>Read in part: what was released to you alone</span>
               </div>
             )}
             {channel && (

@@ -8,7 +8,7 @@ use caelumora_domain::agent::PersonalityKind;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::chain::Position;
 use caelumora_domain::channel::{ChannelId, HistoryAccess, Opening, ThreadId};
-use caelumora_domain::confidentiality::{Classification, Confidentiality};
+use caelumora_domain::confidentiality::{Classification, Confidentiality, Reading};
 use caelumora_domain::content::ContentId;
 use caelumora_domain::inquiry::Inquiry;
 use caelumora_domain::message::{Message, MessageId, TokenUsage};
@@ -142,6 +142,10 @@ pub struct ChannelResponse {
     pub responder_policy: Option<String>,
     /// The classification of the channel's contents (issue 133).
     pub classification: Classification,
+    /// How far you read it (issue 655): `whole`, or `released` - its history gives only what was
+    /// released to you, and the channel shows nothing else it holds (no summary, briefing,
+    /// participants, threads, workspace, unread or waiting) and offers nothing to be done in it.
+    pub reading: ReadingKind,
     /// The language of its own its conversation is held in (issue 56);
     /// `null` if it holds none of its own.
     pub language: Option<Language>,
@@ -186,6 +190,27 @@ pub struct ChannelResponse {
     /// part in. Fetched again on the channel's `waiting_changed` naming them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<usize>,
+}
+
+/// How far the requesting user reads a channel (issue 655): `whole`, or `released` - only the
+/// entries of its history released to them, and nothing else it holds: no summary, briefing,
+/// participants or threads, and nothing to be done in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadingKind {
+    Whole,
+    Released,
+}
+
+impl From<&Reading> for ReadingKind {
+    /// The kind of `reading`. A channel of which nothing is read is not reached, so `Nothing`
+    /// reads as what was released: nothing.
+    fn from(reading: &Reading) -> Self {
+        match reading {
+            Reading::Whole => Self::Whole,
+            Reading::Released(_) | Reading::Nothing => Self::Released,
+        }
+    }
 }
 
 /// An open thread of a channel (issue 595): where it hangs, who opened it, whether who takes part
@@ -260,6 +285,7 @@ impl From<snapshot::ChannelSnapshot> for ChannelResponse {
             moderator: view.moderator,
             responder_policy: view.responder_policy,
             classification: view.classification,
+            reading: ReadingKind::from(&view.reading),
             language: view.language,
             effective_language: view.effective_language,
             approval_rules: view.approval_rules,
@@ -479,6 +505,7 @@ mod tests {
     use crate::session::PurposeRequest;
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::ApproverId;
+    use caelumora_domain::confidentiality::Clearances;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::operation_name::OperationName;
 
@@ -524,6 +551,7 @@ mod tests {
             moderator: Some("policy_moderator".to_string()),
             responder_policy: Some("broadcast_policy".to_string()),
             classification: Classification::CHANNEL_DEFAULT,
+            reading: Reading::Whole,
             language: None,
             effective_language: None,
             can_change: true,
@@ -551,6 +579,14 @@ mod tests {
     }
 
     #[test]
+    fn how_far_a_channel_is_read_is_told_as_whole_or_released() {
+        let told = |reading: &Reading| serde_json::to_value(ReadingKind::from(reading)).unwrap();
+        assert_eq!(told(&Reading::Whole), serde_json::json!("whole"));
+        let released = Reading::Released(Clearances::up_to(Classification::PUBLIC));
+        assert_eq!(told(&released), serde_json::json!("released"));
+    }
+
+    #[test]
     fn what_a_place_is_for_is_left_out_where_nothing_was_said_or_read() {
         let view = snapshot::ChannelSnapshot {
             summary: None,
@@ -564,6 +600,7 @@ mod tests {
             moderator: None,
             responder_policy: None,
             classification: Classification::CHANNEL_DEFAULT,
+            reading: Reading::Whole,
             language: None,
             effective_language: None,
             can_change: false,
@@ -653,6 +690,7 @@ mod tests {
             moderator: None,
             responder_policy: None,
             classification: Classification::CHANNEL_DEFAULT,
+            reading: Reading::Whole,
             language: None,
             effective_language: None,
             can_change: false,
@@ -723,6 +761,7 @@ mod tests {
             moderator: None,
             responder_policy: None,
             classification: Classification::CHANNEL_DEFAULT,
+            reading: Reading::Whole,
             language: None,
             effective_language: None,
             can_change: true,

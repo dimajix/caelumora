@@ -77,6 +77,7 @@ export function channelOf(participants: ChannelParticipant[]): ChannelResponse {
     moderator: null,
     responder_policy: null,
     classification: {level: 'internal'},
+    reading: 'whole',
     language: null,
     effective_language: null,
     approval_rules: [],

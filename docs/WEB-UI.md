@@ -330,6 +330,16 @@ is shown its history and no input, and what others say in it as the global strea
 A channel that does not run, its components unreadable, says so and why above the input
 (`unavailable`); what is done there tries it again, and it is fetched anew as it starts.
 
+A channel the user reads in part (`reading: "released"`, issue 655) - one they may read but are
+not cleared for, of which something was released to them - is marked in the session list and in the
+channel's panel, and shows what the server gives of it: its history of what was released, the
+notes released on its board, by their authors, its configuration, and nothing else it holds beyond
+what was released - no participants, threads, workspace or what is new. It offers nothing to be
+done: no input, which says why (`cannotWriteIn` in `channel.ts`, which every field the user writes
+in asks), no commands, no deleting it from the list, no message to change, and nothing is marked
+read in it. The global stream does not tell of it, as its events reach only whoever is cleared for
+the channel: it is shown as it was fetched, and a change of it is seen on the next listing.
+
 *   **What was read.** The chat marks the line read up to the newest message of someone else it
     shows, while the tab is visible - as the channel is opened, as messages arrive and as the tab
     comes back. Never up to one of the user's own, which is shown before the channel takes it in,

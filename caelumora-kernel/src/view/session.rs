@@ -364,7 +364,7 @@ impl SessionView {
     }
 
     /// The channel named `name`, as an agent's tools ask for one: if the viewer reaches it
-    /// (`reached`) - as a whole, or entry by entry.
+    /// (`reached`) - as a whole, or in part.
     ///
     /// # Errors
     /// `NoChannelNamed` if there is no such channel, and equally if the viewer does not reach it;
@@ -381,7 +381,7 @@ impl SessionView {
     }
 
     /// `channel`, running as `run` says, as the viewer reaches it (issue 655): read as a whole, or
-    /// entry by entry where something of it was released to them (`ChannelView::releases_any`) -
+    /// in part where something of it was released to them (`ChannelView::releases_any`) -
     /// a channel of which nothing was released is not reached at all, so that nothing of it is
     /// told; `None` if the viewer may not read it (`reading`).
     ///
@@ -397,7 +397,7 @@ impl SessionView {
         Ok(view.releases_any().await?.then_some(view))
     }
 
-    /// How the viewer may read `channel`: as a whole, entry by entry, or
+    /// How the viewer may read `channel`: as a whole, in part, or
     /// not at all (`None`) - asked as `channel_reading` asks it, an agent
     /// reading from its place, a user by the roles of their context.
     /// Whoever may not read the channel - its owner, its participants, an

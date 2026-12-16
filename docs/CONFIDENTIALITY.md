@@ -350,7 +350,7 @@ A release holds for every reader (issue 655): a person who may read a channel (`
 not cleared for it reads what of it was released to them as an agent does - their bound is their
 clearances (`ConfidentialityQuestions::cleared_reading`) as an agent's is its place, and one rule
 decides how far either reads (`view::channel_reading`): the whole if the bound admits the channel's
-classification, else entry by entry what it admits.
+classification, else in part, what it admits.
 
 *   **Reached where something was released.** A channel read in part is reached - listed among the
     session's channels, found by its id or its name - only if one entry of its history was released

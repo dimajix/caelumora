@@ -182,9 +182,11 @@ reading it and reaches its owner alone, since it is stopped only once its groups
 [458](../issues/458-deleted-while-it-runs.md)); its participants learn of it by the deletion.
 
 An event published with classifications reaches only who is also cleared for one of them, as the
-views reach a classified entity: a reader of a channel they are not cleared for does not hear of
-it, as they do not find it. A reclassification reaches who was cleared for it before or is now, so
-that whoever no longer reaches it learns so.
+views reach a classified entity as a whole: a reader of a channel they are not cleared for hears
+nothing of it - neither what is said in it nor that it changes or is deleted -, also where they read
+in part what of it was released to them (issue 655), which they are shown as it is when they fetch
+it. A reclassification reaches who was cleared for it before or is now, so that whoever no longer
+reaches it learns so.
 
 Each event is asked of all subscriptions in someone's name at once (`may_reach_each`, by
 `AccessPolicy::check_each`, issue [503](../issues/503-bus-asks-every-stream.md)): the ownership
