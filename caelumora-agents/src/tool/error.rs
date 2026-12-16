@@ -6,6 +6,7 @@ use super::result::{forbidden_result, result_text, unsuccessful_result};
 use caelumora_api::error::AttachmentError;
 use caelumora_api::error::ContentError;
 use caelumora_api::error::StorageGone;
+use caelumora_api::function::FunctionError;
 use caelumora_api::model::ModelError;
 use caelumora_api::operation::ArgumentsError;
 use caelumora_api::reader::ViewError;
@@ -34,6 +35,17 @@ pub type ToolResult<T> = Result<T, ToolError>;
 impl From<ArgumentsError> for ToolError {
     fn from(error: ArgumentsError) -> Self {
         ToolError::InvalidParameter(error.reason)
+    }
+}
+
+/// What a function called as a tool failed with (issue 645): arguments it cannot use as the
+/// model's to correct, anything else as the call's failure.
+impl From<FunctionError> for ToolError {
+    fn from(error: FunctionError) -> Self {
+        match error {
+            FunctionError::InvalidArguments(reason) => ToolError::InvalidParameter(reason),
+            FunctionError::Failed(reason) => ToolError::ExecutionFailed(reason),
+        }
     }
 }
 

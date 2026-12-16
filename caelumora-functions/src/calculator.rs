@@ -1,15 +1,15 @@
-//! The `calculator` component: a tool that evaluates mathematical
-//! expressions.
+//! The `calculator` component: a function that evaluates mathematical expressions.
 
-use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
-use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
-use crate::turn::Turn;
+use crate::{texts_of, NAMESPACE};
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::{arguments, described, tool_text, Operation};
+use caelumora_api::function::{
+    FixedFunctions, Function, FunctionError, FunctionProvider, FunctionResult,
+};
+use caelumora_api::operation::{self, described, tool_text, Operation};
 use caelumora_domain::operation::{Accesses, OperationDescription, Parameter, Parameters};
-use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
+use caelumora_domain::prompt_catalogue::{PromptCatalogue, PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -17,9 +17,10 @@ use std::sync::Arc;
 
 pub const CALCULATOR_KIND: &str = "calculator";
 
-pub const CALCULATE_TOOL_NAME: &str = "calculate";
+/// The name of its function, as a model calls it and a person gives it.
+const CALCULATE_NAME: &str = "calculate";
 
-/// The tool `calculate`, which evaluates a mathematical expression.
+/// The function `calculate`, which evaluates a mathematical expression.
 ///
 /// What it takes is what `nanoexpr` evaluates in `f64`: the four operations, `%`, powers with
 /// `^`, parentheses, the constants `pi` and `e`, and the usual functions. An expression without a
@@ -27,44 +28,51 @@ pub const CALCULATE_TOOL_NAME: &str = "calculate";
 /// as one it cannot read does, and so does one beyond the limits of `nanoexpr`'s evaluator: more
 /// than 8 arguments to a function (`max`, `min`), more than 32 levels of nesting.
 #[derive(Debug)]
-struct CalculateTool {
+struct CalculateFunction {
     description: OperationDescription,
 }
 
-impl Operation for CalculateTool {
+impl Operation for CalculateFunction {
     fn description(&self) -> &OperationDescription {
         &self.description
     }
 }
 
 #[async_trait]
-impl Tool for CalculateTool {
-    async fn execute(
-        &self,
-        invocation: &Invocation<'_>,
-        turn: &Turn<'_>,
-    ) -> ToolResult<ToolOutput> {
+impl Function for CalculateFunction {
+    async fn call(&self, arguments: &Value) -> FunctionResult<Value> {
         #[derive(Deserialize)]
         struct Expression {
             expression: String,
         }
-        let Expression { expression } = arguments(self.description(), invocation.arguments)?;
+        let Expression { expression } = operation::arguments(self.description(), arguments)?;
+        let result = nanoexpr::evaluate::<f64>(&expression)
+            .map_err(|e| FunctionError::Failed(format!("Failed to evaluate expression: {}", e)))?;
+        Ok(Value::from(result))
+    }
 
-        let result = nanoexpr::evaluate::<f64>(&expression).map_err(|e| {
-            ToolError::ExecutionFailed(format!("Failed to evaluate expression: {}", e))
-        })?;
-
-        // Derived from the arguments alone.
-        Ok(ToolOutput::of_turn(Value::from(result), turn))
+    /// The result as a person writes a number: a whole one without a fraction (`4`), any other as
+    /// it is (`2.5`).
+    fn tell(&self, value: &Value) -> String {
+        match value.as_f64() {
+            Some(number) if number.fract() == 0.0 && number.abs() < WHOLE_BELOW => {
+                format!("{number:.0}")
+            }
+            _ => value.to_string(),
+        }
     }
 }
 
-/// The tools of the component, their texts from `prompts`.
+/// Below which a whole result is told without a fraction: what an `f64` holds as a whole number
+/// exactly, 2^53.
+const WHOLE_BELOW: f64 = 9_007_199_254_740_992.0;
+
+/// The functions of the component, their texts from `prompts`.
 ///
 /// # Errors
 /// `PromptError` if one of them cannot be had.
-fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
-    let calculate = CalculateTool {
+fn functions(prompts: &PromptTexts) -> Result<FixedFunctions, PromptError> {
+    let calculate = CalculateFunction {
         description: described(
             prompts,
             NAMESPACE,
@@ -73,24 +81,30 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                 summary: Some("Works out an arithmetic expression.".to_string()),
                 parameters: Parameters::new([Parameter::required("expression")]),
                 accesses: Accesses::Declared(Vec::new()),
-                ..OperationDescription::new(OperationName::of_tool_name(CALCULATE_TOOL_NAME))
+                ..OperationDescription::new(OperationName::of_tool_name(CALCULATE_NAME))
             },
             (),
         )?,
     };
-    Ok(FixedTools::new(
+    Ok(FixedFunctions::new(
         tool_text(prompts, NAMESPACE, CALCULATOR_KIND, "description", ())?,
         vec![Arc::new(calculate)],
     ))
 }
 
-pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
+/// Registers the component kind `calculator`.
+///
+/// # Errors
+/// `RegisteredTwice` if it is registered already.
+pub(crate) fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     registry.register_async(
-        writing_for_the_model(ComponentKind::new(CALCULATOR_KIND).provides::<dyn ToolProvider>()),
+        ComponentKind::new(CALCULATOR_KIND)
+            .uses::<PromptCatalogue>()
+            .provides::<dyn FunctionProvider>(),
         |_descriptor, context| async move {
-            let texts = texts_of(&context).await?;
+            let texts = texts_of(&context)?;
             let mut facets = ComponentFacets::empty();
-            facets.insert::<dyn ToolProvider>(Arc::new(tools(&texts)?));
+            facets.insert::<dyn FunctionProvider>(Arc::new(functions(&texts)?));
             Ok(facets)
         },
     )
@@ -99,20 +113,13 @@ pub fn register(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTw
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent_channel::AgentChannel;
-    use crate::testing;
-    use crate::turn::TurnUnderWay;
-    use caelumora_domain::agent::AgentId;
+    use crate::testing::{function_named, prompts};
     use serde_json::json;
     use std::f64::consts::{E, PI};
 
     #[tokio::test]
     async fn it_evaluates_each_kind_of_expression_its_description_names() {
-        let calculate =
-            testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
-        let mut agent_channel = AgentChannel::default();
-        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
-
+        let calculate = function_named(&functions(&prompts()).unwrap(), CALCULATE_NAME);
         let cases = vec![
             // The examples of the description of `expression`.
             ("2 + 2", 4.0),
@@ -131,12 +138,9 @@ mod tests {
             ("cos(0) + sqrt(16) + abs(-3)", 8.0),
             ("max(1, 2, 3) + atan2(0, 1)", 3.0),
         ];
-
         for (expr, expected) in cases {
-            let params = json!({ "expression": expr });
-            let result =
-                calculate.execute(&Invocation::by_model(&params), &turn.view()).await.unwrap();
-            let val = result.value.as_f64().unwrap();
+            let result = calculate.call(&json!({ "expression": expr })).await.unwrap();
+            let val = result.as_f64().unwrap();
             assert!(
                 (val - expected).abs() < 1e-10,
                 "Expression {} failed: expected {}, got {}",
@@ -149,11 +153,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_expression_unreadable_or_without_a_finite_result_fails() {
-        let calculate =
-            testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
-        let mut agent_channel = AgentChannel::default();
-        let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
-
+        let calculate = function_named(&functions(&prompts()).unwrap(), CALCULATE_NAME);
         let too_deep = format!("{}1{}", "(".repeat(33), ")".repeat(33));
         let cases = [
             // Unreadable.
@@ -172,17 +172,24 @@ mod tests {
             &too_deep,
         ];
         for expr in cases {
-            let params = json!({ "expression": expr });
-            let result = calculate.execute(&Invocation::by_model(&params), &turn.view()).await;
-            assert!(result.is_err(), "Expression {} should fail, got {:?}", expr, result);
+            let result = calculate.call(&json!({ "expression": expr })).await;
+            assert!(
+                matches!(result, Err(FunctionError::Failed(_))),
+                "Expression {} should fail, got {:?}",
+                expr,
+                result
+            );
         }
+        assert!(
+            matches!(calculate.call(&json!({})).await, Err(FunctionError::InvalidArguments(_))),
+            "no expression: arguments it cannot use"
+        );
     }
 
     /// Issue 667: a calculation touches nothing, and runs beside any call.
     #[test]
     fn a_calculation_touches_nothing() {
-        let calculate =
-            testing::tool_named(&tools(&testing::prompts()).unwrap(), CALCULATE_TOOL_NAME);
-        assert_eq!(calculate.accesses(&json!({})), Accesses::Declared(Vec::new()));
+        let calculate = function_named(&functions(&prompts()).unwrap(), CALCULATE_NAME);
+        assert_eq!(calculate.description().accesses, Accesses::Declared(Vec::new()));
     }
 }

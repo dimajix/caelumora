@@ -29,7 +29,6 @@ use caelumora_agents::testing as agent_testing;
 use caelumora_agents::testing::{
     about_invoking_operations, calling, register_scripted, ONCE_MODEL_KIND,
 };
-use caelumora_agents::tool::echo::ECHO_KIND;
 use caelumora_agents::tool::sleep::SLEEP_KIND;
 use caelumora_agents::tool::{FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agents::turn::Turn;
@@ -82,6 +81,8 @@ use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::value::secret_ref::SecretRef;
 use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceChoice;
+use caelumora_functions::echo::ECHO_KIND;
+use caelumora_functions::library::FunctionsLibrary;
 use caelumora_kernel::actor::user::ChannelWatch;
 use caelumora_kernel::channel::testing::as_command_error;
 use caelumora_kernel::channel::{ChannelError, ChannelLoop};
@@ -852,9 +853,7 @@ async fn the_components_a_personality_includes_are_read_in_its_agents_name() {
     let world = agent_testing::world().await;
     let mut tools = ComponentBundle::new(
         ScopedName::new("bobs-tools", Scope::GlobalScope).unwrap(),
-        ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("calculator", "calculator")],
-        },
+        ComponentConfig { component_nodes: vec![ComponentDescriptor::new("sleep", "sleep")] },
         attributes(Some(world.bob), &[world.alice]),
     );
     world
@@ -1383,9 +1382,7 @@ async fn which_components_an_agent_was_built_from_is_read_by_its_owner_alone() {
     let world = agent_testing::world().await;
     let mut tools = ComponentBundle::new(
         ScopedName::new("bobs-tools", Scope::GlobalScope).unwrap(),
-        ComponentConfig {
-            component_nodes: vec![ComponentDescriptor::new("calculator", "calculator")],
-        },
+        ComponentConfig { component_nodes: vec![ComponentDescriptor::new("sleep", "sleep")] },
         attributes(Some(world.bob), &[world.alice]),
     );
     world
@@ -1442,7 +1439,7 @@ async fn which_components_an_agent_was_built_from_is_read_by_its_owner_alone() {
         .into_iter()
         .map(|node| node.id)
         .collect();
-    assert_eq!(ids, ["stop", "calculator"], "resolved, as it was built");
+    assert_eq!(ids, ["stop", "sleep"], "resolved, as it was built");
     assert_eq!(asked.permissions(), permissions(&["alice: ReadComponentsAgent(alice's) yes"]));
     let his = participant(world.bob).await;
     assert!(!his.may_read_components().await, "not offered to bob");
@@ -2781,7 +2778,7 @@ async fn an_agent_asked_by_an_agent_acts_for_its_own_owner() {
         classification: internal,
         ..make_message(MessageId::new())
     };
-    let world = World::with(&[], &[&AgentsLibrary], |registry| {
+    let world = World::with(&[], &[&AgentsLibrary, &FunctionsLibrary], |registry| {
         register_scripted(registry, "relaying", vec![relayed])?;
         register_scripted(registry, "calling", vec![call])?;
         Ok(())
@@ -3336,7 +3333,7 @@ async fn bob_speaks_while_alices_turn_works(
         gate: Arc::new(Semaphore::new(0)),
         given: Default::default(),
     });
-    let world = World::with(&[], &[&AgentsLibrary], |registry| {
+    let world = World::with(&[], &[&AgentsLibrary, &FunctionsLibrary], |registry| {
         let model = Arc::clone(&model);
         registry.register(
             ComponentKind::new("held")

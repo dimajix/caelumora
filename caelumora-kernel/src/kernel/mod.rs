@@ -40,7 +40,7 @@ use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::channel::Participation;
-use crate::command::{CommandExecutor, CommandProvider};
+use crate::command::{command_providers, CommandExecutor};
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
 use crate::controller::ControllerManager;
@@ -150,8 +150,8 @@ impl Kernel {
     }
 
     /// The executor for the user commands of `session`: the global ones and those of the session's
-    /// components (issue 28), built once for all of its channels, in the name of the session's
-    /// owner (`acting::owner_context`, issue 321).
+    /// components (issue 28), functions among them (issue 645), built once for all of its channels,
+    /// in the name of the session's owner (`acting::owner_context`, issue 321).
     ///
     /// # Errors
     /// A `ComponentError` if a command component cannot be built or two provide the same command -
@@ -170,7 +170,7 @@ impl Kernel {
                 .component_builder
                 .build(config, CommandExecutor::COMPONENT_FACETS, &context)
                 .await?;
-            providers.extend(container.get_all::<dyn CommandProvider>()?);
+            providers.extend(command_providers(&container)?);
         }
         Ok(CommandExecutor::new(Arc::clone(self.access_policy()), providers)?)
     }

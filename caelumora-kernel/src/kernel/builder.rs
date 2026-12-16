@@ -807,16 +807,19 @@ impl KernelBuilder {
     /// single of a facet the kernel builds in its own name - for a channel (`ChannelLoop`) or for
     /// the commands of a session (`CommandExecutor`) -, or a kind that uses a service that is
     /// neither a library's nor the texts: a library is trusted for its honesty alone, and its
-    /// components reach nothing of the kernel but through the interface they are given.
+    /// components reach nothing of the kernel but through the interface they are given. Functions
+    /// are no such facet, as long as their kind needs no other component: a function reaches
+    /// nothing but the arguments of its calls, so a library's is among the commands as among an
+    /// agent's tools (`CommandExecutor::LIBRARY_FACETS`, issue 645).
     ///
     /// # Errors
     /// As `ComponentRegistry::keeps_libraries_to_their_side`.
     fn libraries_keep_to_their_side(&self) -> Result<()> {
         let channel = ChannelLoop::COMPONENT_FACETS.iter();
-        let asked: Vec<TypeKey> =
-            channel.chain(CommandExecutor::COMPONENT_FACETS).copied().collect();
+        let asked: Vec<TypeKey> = channel.chain(CommandExecutor::KERNEL_FACETS).copied().collect();
         let texts = TypeKey::of::<PromptCatalogue>();
-        self.component_registry.keeps_libraries_to_their_side(&asked, |service| {
+        let needless = CommandExecutor::LIBRARY_FACETS;
+        self.component_registry.keeps_libraries_to_their_side(&asked, needless, |service| {
             service.id == texts.id
                 || self.services.origin_of(service).is_some_and(Origin::is_library)
         })
@@ -935,6 +938,7 @@ mod tests {
     use crate::testing::{Script, ScriptedAgents, TestKernel};
     use crate::user::Credential;
     use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+    use caelumora_api::function::FunctionProvider;
     use caelumora_api::library::LibraryBuilder;
     use caelumora_api::model::LanguageModelClient;
     use caelumora_domain::channel::ThreadId;
@@ -1021,7 +1025,17 @@ mod tests {
             .expect("its own service and the texts");
         built(&Brings(|c| brought(c, |kind| kind.provides::<dyn LanguageModelClient>())))
             .expect("a model of its own, the agent's affair (issue 520)");
-        let refusing: [(Brings, &str); 6] = [
+        built(&Brings(|c| brought(c, |kind| kind.provides::<dyn FunctionProvider>())))
+            .expect("functions, which reach nothing but their arguments (issue 645)");
+        let refusing: [(Brings, &str); 7] = [
+            (
+                Brings(|c| {
+                    brought(c, |kind| {
+                        kind.provides::<dyn FunctionProvider>().needs::<dyn LanguageModelClient>()
+                    })
+                }),
+                "needs LanguageModelClient",
+            ),
             (Brings(|c| brought(c, |kind| kind.provides::<dyn Moderator>())), "provides Moderator"),
             (
                 Brings(|c| brought(c, |kind| kind.provides::<dyn ResponderPolicy>())),

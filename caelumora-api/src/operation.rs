@@ -3,7 +3,8 @@
 //! `tool_text`), and how its arguments are read (`arguments`). A model invokes one as a tool, the
 //! agents' `Tool`; a person as a command, of the kind of its host - a session's the kernel's
 //! `ChannelCommand`, the terminal's its `TerminalCommand` -, found in a `CommandSet`
-//! (`crate::command`), or as a call of an agent's tool (issue 645).
+//! (`crate::command`), or as a call of an agent's tool (issue 645); either invokes one that needs
+//! no host as its own kind (`crate::function`).
 
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};

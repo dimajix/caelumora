@@ -295,7 +295,10 @@ its own: every method of the API passes the test "would this work across a proce
 An agent is made of components, wired by type; a capability is a facet (`…Provider`), and what
 uses the ready providers has the permissions checked - for tools the `ToolExecutor`, for commands
 the `CommandExecutor`.
-**Not:** a new capability beside this pattern; a facet built in the kernel's name for a library.
+**Not:** a new capability beside this pattern; a facet built in the kernel's name for a library -
+but a function (`FunctionProvider`, issue 645), which a library may bring to a session's commands,
+as long as it has no context and its kind needs no other component: it reaches nothing but the
+arguments of its calls.
 [COMPONENTS.md](COMPONENTS.md), [TOOLS.md](TOOLS.md), [COMMANDS.md](COMMANDS.md)
 
 ### System service

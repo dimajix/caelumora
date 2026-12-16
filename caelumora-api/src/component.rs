@@ -718,6 +718,34 @@ impl ComponentContainer {
         Ok(self.graph.built().iter().filter_map(|node| node.get::<T>()).collect())
     }
 
+    /// Every component that provides `T`, or `U` in its place, made one by `as_t` - functions as
+    /// tools or as commands (issue 645) -, in the order of the configuration, so that the first
+    /// configured owns a name and is listed first, whichever facet it provides.
+    ///
+    /// # Errors
+    /// `ComponentError::Undeclared` if `T` or `U` is not among the facets it was built for.
+    pub fn get_all_or<T, U>(
+        &self,
+        as_t: impl Fn(Arc<U>) -> Arc<T>,
+    ) -> ComponentResult<Vec<ComponentImpl<T>>>
+    where
+        T: ?Sized + Send + Sync + 'static,
+        U: ?Sized + Send + Sync + 'static,
+    {
+        require_declared::<T>(self.graph.asked())?;
+        require_declared::<U>(self.graph.asked())?;
+        let mut all = Vec::new();
+        for node in self.graph.built() {
+            all.extend(node.get::<T>());
+            all.extend(node.get::<U>().map(|instead| ComponentImpl {
+                id: instead.id,
+                fail_policy: instead.fail_policy,
+                facet: as_t(instead.facet),
+            }));
+        }
+        Ok(all)
+    }
+
     /// The one component that provides `T`, a facet of which there is
     /// exactly one: the container's, or the default - built when it is first
     /// asked for.

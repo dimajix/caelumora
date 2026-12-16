@@ -202,6 +202,39 @@ async fn a_command_the_door_no_longer_lets_its_issuer_invoke_is_rejected_there()
     running.abort();
 }
 
+/// Issue 645: a function an agent's personality names is its model's tool alone - a person gives a
+/// function as a command of the session, never through the agent: a line that names the agent with
+/// it finds no operation of the agent.
+#[tokio::test]
+async fn a_function_is_no_operation_a_person_has_an_agent_carry_out() {
+    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::message::MessageRole;
+    use caelumora_functions::calculator::CALCULATOR_KIND;
+    let hi = Message {
+        role: MessageRole::Assistant,
+        content: Some("Hi.".to_string()),
+        ..make_message(MessageId::new())
+    };
+    let components = ComponentConfig {
+        component_nodes: vec![ComponentDescriptor::new("calculator", CALCULATOR_KIND)],
+    };
+    let model = Arc::new(Scripted::new([hi]));
+    let mut stuck = with_an_agent_under(Arc::new(AllowAllPolicy::new()), model, components).await;
+    answered(&mut stuck.events, stuck.agent).await;
+    settled(&stuck.helper, ActorState::Idle).await;
+    let actor = stuck.channel.user_actor(alice_of(&stuck.context)).unwrap();
+    let refused = actor.execute_command(None, "calculate @helper 2 + 2").await.expect_err("none");
+    assert!(
+        matches!(
+            as_command_error(&refused),
+            CommandError::InvalidArguments { command, reason }
+                if command == "calculate" && reason.contains("@helper carries out no operation")
+        ),
+        "{refused}"
+    );
+    stuck.running.abort();
+}
+
 /// Issue 645: an agent run here whose operations its issuer may not invoke carries out none for
 /// them; a line that names it is refused, saying so, as for an external agent - but one that names
 /// it by a group handle names no one agent, and is unknown.

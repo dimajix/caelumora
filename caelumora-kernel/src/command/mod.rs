@@ -10,17 +10,21 @@
 //! sends in their name - a call they made, `/workspace run` (issue 587) -
 //! does, as theirs.
 //!
-//! The built-in command components live here too, one file per command, each its type. What every
-//! command is made of - `Operation`, the `CommandSet`, the `CommandError` - is the API's
-//! (`caelumora_api::operation`, `caelumora_api::command`, issues 516, 583, 645).
+//! A component's functions, operations that need no host, are commands of the channel too
+//! (`function`, issue 645). The built-in command components live here too, one file per command,
+//! each its type. What every command is made of - `Operation`, the `CommandSet`, the
+//! `CommandError` - is the API's (`caelumora_api::operation`, `caelumora_api::command`, issues 516,
+//! 583, 645).
 
 pub(crate) mod agent;
 pub(crate) mod channel;
+mod function;
 pub mod help;
 pub(crate) mod participant;
 pub(crate) mod workspace;
 
 pub use agent::CANCEL_COMMAND_NAME;
+pub(crate) use function::command_providers;
 pub use workspace::{RUN_COMMAND_NAME, SHELL_KIND};
 
 use crate::actor::user::UserActor;
@@ -35,6 +39,7 @@ use async_trait::async_trait;
 use caelumora_api::command::{read_arguments, CommandError, CommandResult, CommandSet};
 use caelumora_api::component::{ComponentImpl, ComponentResult};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::function::FunctionProvider;
 use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::SpanId;
@@ -249,9 +254,19 @@ pub struct CommandExecutor {
 }
 
 impl CommandExecutor {
-    /// The facets the commands of a session are built for (`Kernel::new_command_executor`):
-    /// in the name of its owner, so that none is a library's (issue 516).
-    pub const COMPONENT_FACETS: &[TypeKey] = &[TypeKey::of::<dyn CommandProvider>()];
+    /// The facets the commands of a session are built for (`Kernel::new_command_executor`), in the
+    /// name of its owner: those of `KERNEL_FACETS` and of `LIBRARY_FACETS`.
+    pub const COMPONENT_FACETS: &[TypeKey] =
+        &[TypeKey::of::<dyn CommandProvider>(), TypeKey::of::<dyn FunctionProvider>()];
+
+    /// The facets of a session's commands the kernel keeps to itself and its plugins: commands,
+    /// which act in the issuer's name - none a library's (issue 516).
+    pub const KERNEL_FACETS: &[TypeKey] = &[TypeKey::of::<dyn CommandProvider>()];
+
+    /// The facets of a session's commands a library may bring as long as its kind needs no other
+    /// component: functions (`command_providers`, issue 645), which reach nothing but the arguments
+    /// of their calls.
+    pub const LIBRARY_FACETS: &[TypeKey] = &[TypeKey::of::<dyn FunctionProvider>()];
 
     /// An executor for the commands `providers` contribute, each named by its component should
     /// one of them not be told apart. Building them is up to whoever owns their configuration -

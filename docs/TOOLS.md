@@ -131,6 +131,23 @@ made; a text missing keeps it from being built. A tool of a generic provider, an
 described as it describes itself, its parameters read of the JSON Schema it gives
 (`Parameters::from_json_schema`): the properties of its object, by the order of their names.
 
+### Functions
+
+A function (`Function`, `caelumora_api::function`, issue 645) is an operation that needs no host -
+neither an agent's turn nor the kernel -, given nothing but its call's arguments and giving back a
+value made of them alone. A component that gives functions (`FunctionProvider`, `FixedFunctions`) is
+configured for a personality as a component that gives tools is, and its functions are the agent's
+tools (`tool::functions`, the bridge of the agent side), its model's alone whatever a function
+declares (`Invokers::Model`) - a person gives a function as a command of the session, never through
+an agent's call -: its tool set is described as the component describes its functions, a call's
+result is classified as the turn's label (`ToolOutput::of_turn`), and what a function fails with is
+told as a tool's error - arguments it cannot use as the model's to correct (`InvalidParameter`),
+anything else as the call's failure (`ExecutionFailed`). Configured among the commands, the same
+component gives a person its functions as commands ([COMMANDS.md](COMMANDS.md#functions)). A
+function is written once and lies in a crate that links neither the agents nor the kernel -
+`caelumora-functions` with `calculator` and `echo` -; its texts are the defaults, changed by the
+variant `default` alone, not by a model's, since a person gives it as well.
+
 ## Tool sets
 
 The tools of one provider are a *tool set* (`ToolSet`), named after its component, with the
@@ -187,7 +204,8 @@ reaches the model: it is replaced by the status `withheld` and a message that na
 classification and asks the model not to obtain it another way. The value is kept nowhere. Results
 that did not come from the tool - refused, denied, timed out - are the agents' fixed texts,
 classified as the turn's label; a failed one, whose error may come from the tool, is the channel's.
-Built-in tools whose answer is derived from the arguments alone classify it as the turn's label too.
+Built-in tools whose answer is derived from the arguments alone classify it as the turn's label too,
+as do functions called as tools ([Functions](#functions)).
 See [CONFIDENTIALITY.md](CONFIDENTIALITY.md#tool-results).
 
 ## Running tool calls

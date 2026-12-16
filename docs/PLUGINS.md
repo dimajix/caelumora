@@ -82,10 +82,10 @@ it registers, a plugin
     namespace of its own, from a file it compiles in - `decision` from its `src/prompts.yaml`, as a
     library adds its own (`LibraryBuilder::add_prompts`): the agents' `agents`, from
     `caelumora-agents/src/prompts.yaml`; `skills`, `compaction`, `tool_workspace`, `artifacts`,
-    `memory`, `notes`, `tool_image`, `tool_attachment` and `tool_web` from a `src/prompts.yaml` of
-    their own -; its component kinds that write for a model use the catalogue as a service (see
-    [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool that names another plugin's tool
-    writes its name as text: it does not know it as a value;
+    `memory`, `notes`, `tool_image`, `tool_attachment`, `tool_web` and `functions` from a
+    `src/prompts.yaml` of their own -; its component kinds that write for a model use the catalogue
+    as a service (see [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)). A tool that names
+    another plugin's tool writes its name as text: it does not know it as a value;
 *   is handed the kernel's storages of content (`content_storages`, issue 282) for what it keeps
     beyond documents - the versions of artifacts -, under a key space of its own;
 *   makes the backends its own service is served by, which other plugins may bring, from its section
@@ -163,7 +163,9 @@ the agent side: what runs an agent - `caelumora-agents`, the essential one, whic
 of agent and the built-in components (issue 370) - or brings components for an agent's facets -
 `caelumora-tool-mcp` (issue 325), `caelumora-tool-openapi` (issue 252), `caelumora-a2a` (issue 326),
 `caelumora-tool-workspace` (issue 428), `caelumora-compaction` (issue 464), `caelumora-tool-image`
-(issue 525), `caelumora-tool-attachment` (issue 533), `caelumora-tool-web` (issue 544), and the
+(issue 525), `caelumora-tool-attachment` (issue 533), `caelumora-tool-web` (issue 544), or
+functions for an agent's tools and a person's commands alike - `caelumora-functions` (issue 645) -,
+and the
 library sides of `caelumora-skills`, `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes`
 and `caelumora-subagents` (`SkillsLibrary`, `ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`,
 `SubagentsLibrary`). It is linked into the program as a plugin is, but trusted for its honesty
@@ -209,9 +211,12 @@ them (`section`, `provide_erased`), as `WorkRuntime::reader` lies over `reader_o
 The kernel is not built where a kind of a library provides a facet the kernel builds in its own
 name, a moderator of a channel or a command of a session, or uses a service that is neither a
 library's nor the texts (`PromptCatalogue`): a library's components reach nothing of the kernel but
-through the interface they are given. A facet a library brings itself is its own:
-`caelumora-compaction` registers its `CompactionStrategy` as a single with its default kind. A
-library whose components serve an agent's facets tests them with the agents beside it -
+through the interface they are given. A function is no such facet (`FunctionProvider`, issue 645):
+it reaches nothing but the arguments of its calls, so a library's is among a session's commands
+too - as long as its kind needs no other component, which would be built in the session owner's name
+(`CommandExecutor::KERNEL_FACETS` names what the kernel keeps). A facet a library brings itself is
+its own: `caelumora-compaction` registers its `CompactionStrategy` as a single with its default
+kind. A library whose components serve an agent's facets tests them with the agents beside it -
 `World::with(&[], &[&AgentsLibrary, &Library], …)` -, whose kernel gives its agents a model that is
 not to be asked unless a test brings the models' plugin (`testing::with_unasked_language_model`,
 issues 370, 373, 520). A library may bring a model of its own (a `LanguageModelClient`): what it
@@ -298,7 +303,10 @@ plugin or a library depends on:
 *   **The facets it offers**, with what their signatures name: for tools `ToolProvider`, `Tool`
     and `FixedTools` - or, for tools discovered of its remote side, `DiscoveredTools` over its
     `ToolSource`, with `Undiscovered` -, `ToolOutput`, `ToolError` and `ToolResult`,
-    `ApprovalMode`, and the `Turn` a call reads its turn through;
+    `ApprovalMode`, and the `Turn` a call reads its turn through; for functions, which need no
+    host, `FunctionProvider`, `Function` and `FixedFunctions`, `FunctionError` and
+    `FunctionResult` - a library's among the commands of a session too, as a function reaches
+    nothing but its arguments;
     for an external agent `ExternalAgent`, `OutboundMessage` and `Said`, `ExternalEvent`,
     `ExternalStream`, `ExternalAgentError` and `ExternalAgentResult`; for a user command of a
     session, which only a plugin brings, `CommandProvider` and `ChannelCommand`, the

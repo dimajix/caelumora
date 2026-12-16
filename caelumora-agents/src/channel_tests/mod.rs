@@ -41,6 +41,7 @@ use caelumora_domain::tool::testing::make_tool_description;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
+use caelumora_functions::library::FunctionsLibrary;
 use caelumora_kernel::actor::user::ChannelWatch;
 use caelumora_kernel::channel::testing::*;
 use caelumora_kernel::channel::*;
@@ -261,7 +262,7 @@ pub(super) fn agent_kernel(
         access_policy,
         config,
         components: Box::new(components),
-        libraries: vec![&AgentsLibrary],
+        libraries: vec![&AgentsLibrary, &FunctionsLibrary],
         ..Default::default()
     }
     .build()

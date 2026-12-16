@@ -33,6 +33,7 @@ members = [
     "caelumora-tool-image",
     "caelumora-tool-attachment",
     "caelumora-tool-web",
+    "caelumora-functions",
 ]
 resolver = "2"
 
@@ -143,6 +144,7 @@ caelumora-model-systemone = { path = "caelumora-model-systemone" }
 caelumora-tool-image = { path = "caelumora-tool-image" }
 caelumora-tool-attachment = { path = "caelumora-tool-attachment" }
 caelumora-tool-web = { path = "caelumora-tool-web" }
+caelumora-functions = { path = "caelumora-functions" }
 
 [profile.release]
 opt-level = 3

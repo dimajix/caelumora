@@ -115,14 +115,17 @@ impl ComponentRegistry {
     /// Refuses what a library registered (`LibraryComponents`, issue 516) and may not: a kind that
     /// provides one of the facets the kernel builds in its own name, from the containers that ask
     /// for `asked` - those facets and, of the kinds a library did not register that provide one,
-    /// what they need, on and on -, a single of one of them a library declared, and a kind that
-    /// uses a service `of_libraries` does not answer for.
+    /// what they need, on and on -, a kind that provides one of the facets `needless` and needs
+    /// another component - which would be built in the kernel's name with it (issue 645) -, a
+    /// single of one of the former a library declared, and a kind that uses a service
+    /// `of_libraries` does not answer for.
     ///
     /// # Errors
-    /// Naming the first such kind or single and what it provides, declares or uses.
+    /// Naming the first such kind or single and what it provides, needs, declares or uses.
     pub(crate) fn keeps_libraries_to_their_side(
         &self,
         asked: &[TypeKey],
+        needless: &[TypeKey],
         of_libraries: impl Fn(&TypeKey) -> bool,
     ) -> anyhow::Result<()> {
         let kernel = self.built_for(asked);
@@ -133,6 +136,21 @@ impl ComponentRegistry {
                     "The component kind '{kind}' of {origin} provides {}, which the kernel builds \
                      in its own name",
                     facet.name()
+                );
+            }
+            let in_kernels_name = registration
+                .kind
+                .provided()
+                .iter()
+                .find(|provided| needless.iter().any(|facet| facet.id == provided.id));
+            if let (Some(facet), Some(needed)) =
+                (in_kernels_name, registration.kind.needed().first())
+            {
+                anyhow::bail!(
+                    "The component kind '{kind}' of {origin} provides {}, which the kernel builds \
+                     in its own name, and needs {}, which would be built so with it",
+                    facet.name(),
+                    needed.name()
                 );
             }
             if let Some(service) = registration.kind.used().iter().find(|s| !of_libraries(s)) {

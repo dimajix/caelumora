@@ -115,6 +115,7 @@ facet trait lives next to the code that uses it, not among the implementations -
 |---|---|---|
 | `ToolProvider` | tools the model may call, and those a person may invoke of the agent, each a `Tool` declaring who may invoke it (`Invokers`, issue 645) | `crate::tool` |
 | `CommandProvider` | user commands run on the channel (`ChannelCommand`) | `crate::command` |
+| `FunctionProvider` | operations that need no host (`Function`, issue 645): an agent's model is offered them as tools, a person gives them as commands - each host takes them where it takes its own kind | `caelumora_api::function` |
 | `ActivityProvider` | when an operation of a component is due of the agent's own accord, before a model call - compacting its context -, and which operation that is (a `Tool`, issue 645) | `crate::activity` |
 | `PromptProvider` | prompt parts, of agents and external agents alike | `crate::prompt` |
 | `ContextProvider` | what the model is given | `crate::prompt` |
@@ -210,10 +211,10 @@ it (issue 337):
 
 | Owner | Asks for | Declared as |
 |---|---|---|
-| agent | `ContextProvider`, `LanguageModelClient`, `ModelProfileProvider`, `PerceiveInProcessor`, `EmitOutProcessor`, `ToolProvider`, `ActivityProvider` | `AgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
+| agent | `ContextProvider`, `LanguageModelClient`, `ModelProfileProvider`, `PerceiveInProcessor`, `EmitOutProcessor`, `ToolProvider`, `FunctionProvider`, `ActivityProvider` | `AgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
 | external agent | `ExternalAgent`, `ModelProfileProvider`, `PerceiveInProcessor`, `ContextProvider` - no `ToolProvider`: it has no turns and no tools here, so it carries out no operation a person invokes | `ExternalAgentActor::COMPONENT_FACETS`, registered for its kind (`AgentKinds::facets`) |
 | channel | `Moderator` | `ChannelLoop::COMPONENT_FACETS` |
-| session | `CommandProvider` | `CommandExecutor::COMPONENT_FACETS`, built with the global commands (`Kernel::new_command_executor`) |
+| session | `CommandProvider`, `FunctionProvider` | `CommandExecutor::COMPONENT_FACETS`, built with the global commands (`Kernel::new_command_executor`) |
 
 An agent's closure thus holds the `PromptProvider`s its default `turn_context` needs, and,
 if it lists `compaction`, the `CompactionStrategy` and the `KnowledgeRestorer`s that component
@@ -355,7 +356,7 @@ the call (issue 516).
 ## Writing a component
 
 The built-in components live **one file per component kind**, named after the kind
-(`calculator.rs`, `planning.rs`, ...), in the module of the facet that is their purpose. Those of
+(`ask_user.rs`, `planning.rs`, ...), in the module of the facet that is their purpose. Those of
 `command/` and `moderator/` are the kernel's own, in `caelumora-kernel/src/`
 (`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agents/src/`, registered
 by the agents' library (`caelumora_agents::library::register_components`, issue 370). That module's
@@ -365,7 +366,7 @@ of what goes with the facet, what consumes it among them, such as the `ToolExecu
 
 | Module | Components |
 |---|---|
-| `tool/` | components that give tools (`calculator`, `ask_user`, ...), and what tools share |
+| `tool/` | components that give tools (`ask_user`, `sleep`, ...), and what tools share - the bridge by which functions are tools among it (`functions.rs`) |
 | `command/` | command providers (`help`, and the command groups `participant`, `agent` and `channel`) |
 | `prompt/` | prompt providers (`system_prompt`, `channel_participants`, ...) and the context providers (`turn_context`, `external_context`), with what their parts share (`Prompt`) and the agents' texts in the prompt catalogue (`PROMPTS`) |
 | `moderator/` | the moderator and its responder policies |
@@ -430,8 +431,9 @@ Components follow one convention:
     `TurnContextProvider`), even where it contributes beside it. A kind that gives nothing but
     commands has no struct: it contributes the list of them (`help`, `participant`, `agent`,
     `channel`, `shell`); one that gives nothing but tools neither: it contributes them as
-    `FixedTools` (`calculator`, `web_fetch`), or, discovered of its remote side, as a
-    `DiscoveredTools` over the remote side as its `ToolSource` (`mcp_server`, `openapi_server`).
+    `FixedTools` (`web_fetch`), or, discovered of its remote side, as a `DiscoveredTools` over the
+    remote side as its `ToolSource` (`mcp_server`, `openapi_server`); one that gives nothing but
+    functions contributes them as `FixedFunctions` (`calculator`).
 *   **Commands:** each command is a type of its own (issue 583), named after it with `Command`
     (`HelpCommand`, `NotesCommand`), which holds its `OperationDescription`, made in its `new`,
     and what it needs to be carried out - the `…Component` it belongs to, a service
@@ -445,13 +447,21 @@ Components follow one convention:
     function lies in another module than the tool. Its component gives them as `FixedTools`, or,
     discovered of its remote side, as a `DiscoveredTools`, or, where it decides which of them a turn
     is offered, as a `ToolProvider` of its own that holds each with what it is offered by.
-*   **Names:** every tool and command name is a constant (`CALCULATE_TOOL_NAME`).
+*   **Functions:** each function is a type of its own (issue 645), named after it with `Function`
+    (`CalculateFunction`, `EchoFunction`), which holds its `OperationDescription` and what it needs
+    to be carried out; its component contributes them as `FixedFunctions`, made together in one
+    function (`functions`). A function needs no host, so it lies in a crate that links neither the
+    agents nor the kernel (`caelumora-functions`).
+*   **Names:** every tool and command name is a constant (`SLEEP_TOOL_NAME`).
 *   **Texts:** what a prompt part says is a text of the prompt catalogue, its key a constant
     (`TEXT`), rendered from the texts the component takes when it is made, in the variant of its
     model (`prompt::texts_of`, its kind `prompt::writing_for_the_model`,
     [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)); so are the descriptions of its tools,
     rendered when it is made (`new`, which fails if one is missing) and kept with its tools
-    ([TOOLS.md](TOOLS.md)).
+    ([TOOLS.md](TOOLS.md)). Functions are the exception: a person gives them as commands, where no
+    model is, so their texts are the defaults - with the variant `default` - and never a model's
+    variant, whose `functions.yaml` is read but not applied
+    ([CONFIGURATION.md](CONFIGURATION.md#the-texts-given-to-models)).
 *   **Construction:** the factory builds the struct literally; there is a `new` only where building
     can fail - a text that cannot be had -, or where the struct holds state of its own that starts
     empty, which neither the factory nor a test should have to know of: the tools an `mcp_server`
@@ -470,8 +480,8 @@ Components follow one convention:
 
 What components share lives beside the facet: `tool::text_argument` and `id_argument` for tool
 parameters, `view::ViewError`, which a tool passes on with `?`; and in the API what describes an
-operation a model is offered by the texts of the catalogue (`caelumora_api::operation::described`,
-`tool_text`).
+operation a model is offered - a tool or a function - by the texts of the catalogue
+(`caelumora_api::operation::described`, `tool_text`).
 
 ## Plugins and libraries
 
@@ -520,9 +530,9 @@ text.
 | Kind | Facets | Params | What it does |
 |---|---|---|---|
 | `attachments` | `ToolProvider` | - | Of the library `caelumora-tool-attachment` (issue 533). The tools `view_attachment`, `read_attachment`, `copy_attachment` - always asked - and `attach`, with which an agent reaches the attachments it heard by their numbers ([TOOLS.md](TOOLS.md#attachments)); offered from the first turn on. |
-| `echo` | `ToolProvider` | - | The tool `echo`, for testing. |
+| `echo` | `FunctionProvider` | - | Of the library `caelumora-functions` (`FunctionsLibrary`, issue 645). The function `echo`, which gives back what it is given, for testing: an agent's tool, or a person's command where it is configured among the commands. |
 | `sleep` | `ToolProvider` | `seconds` (5), `requires_approval` (`false`) | The tool `sleep`, which waits - the model may ask for at most 60 s -, for testing what happens while a tool runs. |
-| `calculator` | `ToolProvider` | - | The tool `calculate`. |
+| `calculator` | `FunctionProvider` | - | Of the library `caelumora-functions` (`FunctionsLibrary`, issue 645). The function `calculate`, which evaluates an arithmetic expression: an agent's tool, or a person's command - `/calculate 2 + 2` - where it is configured among the commands. |
 | `turn_end` | `ToolProvider` | - | The tools `stop`, `bye` and `silence`, with which the agent ends its turn: asleep after `stop` and `bye`, idle and without an answer after `silence` ([TOOLS.md](TOOLS.md#built-in-tools)). |
 | `ask_user` | `ToolProvider` | - | The tool `ask_user`, with which the agent asks users of its channel and waits for their answers. |
 | `planning` | `ToolProvider`, `PromptProvider` | `position` (`start`) | The tool `create_plan` and a prompt part telling the model when to plan. |

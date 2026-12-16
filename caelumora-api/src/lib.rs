@@ -11,6 +11,7 @@ pub mod decision;
 pub mod directories;
 pub mod end_on_drop;
 pub mod error;
+pub mod function;
 pub mod image;
 pub mod library;
 pub mod logging;

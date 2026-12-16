@@ -130,13 +130,8 @@ tool_sets: |
 # a tool, `<tool>.<parameter>` that of a parameter - `.<field>` of a field of
 # what it holds, `.item` of an entry of a list; the entries of a list of
 # objects have their fields under the list's path
-# (`ToolParameters::describe`).
+# (`Parameters::describe`).
 tools:
-  calculator:
-    description: Evaluate mathematical expressions.
-    calculate: Evaluates a mathematical expression
-    calculate.expression: Mathematical expression to evaluate (e.g., '2 + 2', 'sin(pi/2)', 'exp(1)')
-
   # `max_questions`, `max_choices`, `max_header_chars`: the limits of a call.
   ask_user:
     description: Ask users of the channel and wait for their answers.
@@ -173,11 +168,6 @@ tools:
     description: Wait for a while, for testing.
     sleep: Waits the given number of seconds, at most {{ max_seconds }}, and then says so. For testing.
     sleep.seconds: How long to wait; {{ seconds }} unless given
-
-  echo:
-    description: Echo the input, for testing.
-    echo: Echoes the input back
-    echo.message: Input message to be echoed back
 
   # `max_last`, `default_last`: how many messages a call returns. `read_notes`, the notes' tool
   # that lists the channels, is written as text: the agents do not bring it.

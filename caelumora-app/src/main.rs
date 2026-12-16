@@ -18,6 +18,7 @@ use caelumora_artifacts::plugin::ArtifactsPlugin;
 use caelumora_compaction::library::CompactionLibrary;
 use caelumora_decision::plugin::DecisionPlugin;
 use caelumora_domain::config::AppConfig;
+use caelumora_functions::library::FunctionsLibrary;
 use caelumora_kernel::kernel::{Kernel, KernelBuilder};
 use caelumora_kernel::plugin::Plugin;
 use caelumora_kernel::procedure::follower::SessionFollower;
@@ -238,10 +239,11 @@ fn plugins() -> Vec<Box<dyn Plugin>> {
 }
 
 /// The libraries of the program, of the agent side (issues 252, 325, 326, 329, 428, 464, 516, 518,
-/// 525, 533, 544, 607) - first the essential one, the agents' (issue 370).
+/// 525, 533, 544, 607, 645) - first the essential one, the agents' (issue 370).
 fn libraries() -> Vec<Box<dyn Library>> {
     vec![
         Box::new(AgentsLibrary),
+        Box::new(FunctionsLibrary),
         Box::new(CompactionLibrary),
         Box::new(McpToolLibrary),
         Box::new(OpenApiToolLibrary),

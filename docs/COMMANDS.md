@@ -125,8 +125,10 @@ channel, `TerminalCommand` for one the terminal carries out itself in the user's
 person invokes of an agent is a `Tool` ([below](#operations-of-an-agent)). A component contributes
 commands of the channel through the facet `CommandProvider`, beside `ChannelCommand` in the kernel,
 as a list of them - mostly made as it is built, `Vec<Arc<dyn ChannelCommand>>` being one; the
-terminal's are its own, of no component. No provider dispatches by a command's name: whoever runs a
-command finds the command itself. The channel's commands come from two places:
+terminal's are its own, of no component. A component that gives functions - operations that need
+no host ([below](#functions)) - gives commands of the channel too, through `FunctionProvider`. No
+provider dispatches by a command's name: whoever runs a command finds the command itself. The
+channel's commands come from two places:
 
 *   `AppConfig::commands`, the global set - by default `/help` and the groups `participant`,
     `agent` and `channel`, a component each; an empty list switches them off (see
@@ -284,6 +286,23 @@ the process's output as the tool gives it, classified as the workspace. The othe
 agents too, and nobody is asked to respond (see [CHANNELS.md](CHANNELS.md#acting-in-a-channel)). It
 answers the issuer alone how the process ended. Dropped before, it kills the process, and nothing is
 sent.
+
+### Functions
+
+A function (`Function`, `caelumora_api::function`, issue 645) is an operation that needs no host:
+neither an agent's turn nor the kernel. It is carried out alike whoever invokes it - an agent's
+model calls it as a tool ([TOOLS.md](TOOLS.md#functions)), a person gives it as a command -, so a
+component that gives functions (`FunctionProvider`) is configured where either host takes it: for a
+personality, or among the commands (`AppConfig::commands`, `SessionTemplate::components`). Among the
+commands, each function a person may invoke (`Invokers`) is a command of the channel
+(`command::function::FunctionCommand`): found by its name, seen and run as every command is
+(`ShowCommand`, `ExecuteCommand`), given the argument object its parameters read of the line, and
+its result told to the issuer alone, as the function words it for a person (`Function::tell`: by
+default a text as it is, anything else as JSON); what it fails with is the command's
+(`InvalidArguments`, `Failed`). `calculator` gives `/calculate 2 + 2` so, telling `4`, `echo` `/echo
+<message>`, telling the message; neither is among the default commands. A function an agent's
+personality names is its model's tool alone, never an operation of the agent a person has it carry
+out: a person who wants a function gives it as a command of the session, where it is among them.
 
 ## Operations of an agent
 

@@ -5,20 +5,20 @@
 //! (`error`), what a tool gives back (`output`), the arguments and parameters tools share
 //! (`arguments`), what the model is given as a call's result (`result`), and the `ToolExecutor`
 //! that runs an agent's tool calls with the tools of its providers and with the checks the kernel
-//! keeps to itself (`executor`, issues 127, 280). Beside them what tools share: the workspace a
-//! tool reads or writes (`workspace_reader`, `workspace_writer`), how an entry of the notes or the
-//! memory is presented (`NOTE_PRESENTATION`), a text given a page at a time (`page_of`, issue 282),
-//! or kept whole beside a preview (`KeepWholeAbove`, issue 552); and the built-in tool components,
-//! one file per component kind. A component that offers tools along with another facet - a prompt
-//! part, say - stays in `components`.
+//! keeps to itself (`executor`, issues 127, 280), and the bridge by which functions are an agent's
+//! tools (`functions`, issue 645). Beside them what tools share: the workspace a tool reads or
+//! writes (`workspace_reader`, `workspace_writer`), how an entry of the notes or the memory is
+//! presented (`NOTE_PRESENTATION`), a text given a page at a time (`page_of`, issue 282), or kept
+//! whole beside a preview (`KeepWholeAbove`, issue 552); and the built-in tool components, one file
+//! per component kind. A component that offers tools along with another facet - a prompt part,
+//! say - stays in `components`.
 
 mod arguments;
 pub mod ask_user;
-pub mod calculator;
 mod discovered;
-pub mod echo;
 mod error;
 mod executor;
+mod functions;
 mod kept;
 mod output;
 mod page;
@@ -31,6 +31,7 @@ pub use arguments::{classification_argument, id_argument, reclassify_parameters,
 pub use discovered::{named_apart, DiscoveredTools, ToolSource, Undiscovered};
 pub use error::{ToolError, ToolResult};
 pub use executor::ToolExecutor;
+pub(crate) use functions::tool_providers;
 pub use kept::{cut_to_preview, KeepWholeAbove};
 pub use output::ToolOutput;
 pub use page::{page_of, page_parameters, TextPage, TextPosition};
@@ -250,8 +251,6 @@ impl TryFrom<Value> for ApprovalMode {
 /// `RegisteredTwice` if what it registers is registered already.
 pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     ask_user::register(registry)?;
-    calculator::register(registry)?;
-    echo::register(registry)?;
     sleep::register(registry)?;
     turn_end::register(registry)?;
     Ok(())

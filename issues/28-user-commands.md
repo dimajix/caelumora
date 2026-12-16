@@ -197,3 +197,6 @@ should contain.
   invoking an operation where the channel's approvals decide by `Any`, or where it has no
   approver; under `Majority` or `All` their call is put to the approver too (APPROVALS, "The policy
   of calls").
+- **2026-12-16** — Issue 645, step 3: an operation that needs no host is a `Function`, which a
+  model calls as a tool and a person gives as a command, written once - `calculator` is a person's
+  `/calculate` where it is among the commands, and an agent's tool where its personality names it.
