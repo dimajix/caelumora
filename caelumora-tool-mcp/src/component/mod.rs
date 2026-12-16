@@ -125,7 +125,7 @@ fn provider(
     let unnamed = format!("The tools of the MCP server '{descriptor_id}'.");
     let destination = params.destination.clone().unwrap_or(Classification::PUBLIC);
     let server = McpServer::new(descriptor_id.clone(), params, prompts);
-    DiscoveredTools::new(descriptor_id, Arc::new(server), description, unnamed, destination)
+    DiscoveredTools::new(descriptor_id, Arc::new(server), description, unnamed, Some(destination))
 }
 
 /// Registers the component kind `mcp_server`, which writes for the agent's model.

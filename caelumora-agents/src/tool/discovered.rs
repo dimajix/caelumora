@@ -12,7 +12,6 @@ use async_trait::async_trait;
 use caelumora_api::cache::ExpiringCache;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::operation::OperationDescription;
-use caelumora_domain::secret::Secrets;
 use std::fmt::Debug;
 use std::sync::Arc;
 use tracing::warn;
@@ -24,11 +23,12 @@ pub trait ToolSource: Debug + Send + Sync + 'static {
     /// What is kept of a discovery, from which the tools are made.
     type Discovery: Debug + Send + Sync + 'static;
 
-    /// Its tools and what it says of itself, discovered anew in the name `secrets` are bound to.
+    /// Its tools and what it says of itself, discovered anew in the name of whoever acts in
+    /// `situation`, of which it reads what it needs - their secrets, a reader of the kernel's.
     ///
     /// # Errors
     /// `Undiscovered` with why, in general terms and in full.
-    async fn discover(&self, secrets: &dyn Secrets) -> Result<Self::Discovery, Undiscovered>;
+    async fn discover(&self, situation: &Situation<'_>) -> Result<Self::Discovery, Undiscovered>;
 
     /// What was last discovered, kept for a time - which a tool of it may find outdated
     /// (`ExpiringCache::invalidate`).
@@ -86,19 +86,21 @@ pub struct DiscoveredTools<S: ToolSource> {
     description: Option<String>,
     /// What the tool set is for when neither is.
     unnamed: String,
-    /// Where the arguments of its tools' calls go (`ToolProvider::destination`).
-    destination: Classification,
+    /// Where the arguments of its tools' calls go (`ToolProvider::destination`): nowhere outside
+    /// the system if `None`.
+    destination: Option<Classification>,
 }
 
 impl<S: ToolSource> DiscoveredTools<S> {
     /// The tool set of the component `component_id` over `source`, described as `description`
-    /// says, else as the source says of itself, else as `unnamed`; cleared for `destination`.
+    /// says, else as the source says of itself, else as `unnamed`; cleared for `destination`, or
+    /// sending its calls' arguments nowhere outside the system if `None`.
     pub fn new(
         component_id: String,
         source: Arc<S>,
         description: Option<String>,
         unnamed: String,
-        destination: Classification,
+        destination: Option<Classification>,
     ) -> Self {
         Self { component_id, source, description, unnamed, destination }
     }
@@ -123,9 +125,8 @@ impl<S: ToolSource> ToolProvider for DiscoveredTools<S> {
 
     async fn offered(&self, situation: &Situation<'_>) -> Result<Vec<Arc<dyn Tool>>, String> {
         let source = &self.source;
-        let secrets = situation.secrets();
         let id = &self.component_id;
-        match source.discovered().get(|| source.discover(&*secrets)).await {
+        match source.discovered().get(|| source.discover(situation)).await {
             Ok(discovery) => Ok(S::tools(source, &discovery)),
             Err(undiscovered) => match source.discovered().current() {
                 Some(discovery) => {
@@ -143,7 +144,7 @@ impl<S: ToolSource> ToolProvider for DiscoveredTools<S> {
     }
 
     fn destination(&self) -> Option<Classification> {
-        Some(self.destination.clone())
+        self.destination.clone()
     }
 }
 
@@ -201,7 +202,7 @@ mod tests {
     impl ToolSource for Scripted {
         type Discovery = Found;
 
-        async fn discover(&self, _secrets: &dyn Secrets) -> Result<Found, Undiscovered> {
+        async fn discover(&self, _situation: &Situation<'_>) -> Result<Found, Undiscovered> {
             self.discoveries.lock().unwrap().pop_front().expect("a discovery was scripted")
         }
 
@@ -244,7 +245,7 @@ mod tests {
             Arc::clone(source),
             description.map(str::to_string),
             "The tools of 'tracker'.".to_string(),
-            Classification::PUBLIC,
+            Some(Classification::PUBLIC),
         )
     }
 
@@ -301,12 +302,19 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_set_is_cleared_for_its_destination() {
+    fn a_tool_set_is_cleared_for_its_destination_or_sends_nowhere_outside() {
         let internal = Classification::general(Confidentiality::Internal);
-        let unnamed = "The tools of 'tracker'.".to_string();
-        let source = scripted(vec![]);
-        let provider =
-            DiscoveredTools::new("tracker".to_string(), source, None, unnamed, internal.clone());
-        assert_eq!(provider.destination(), Some(internal));
+        let tool_set = |destination| {
+            let unnamed = "The tools of 'tracker'.".to_string();
+            DiscoveredTools::new(
+                "tracker".to_string(),
+                scripted(vec![]),
+                None,
+                unnamed,
+                destination,
+            )
+        };
+        assert_eq!(tool_set(Some(internal.clone())).destination(), Some(internal));
+        assert_eq!(tool_set(None).destination(), None, "nowhere outside the system");
     }
 }

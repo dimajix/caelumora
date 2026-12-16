@@ -24,13 +24,15 @@ in a turn and why it offers none (`offered`, in general terms, never with the er
 their arguments go (`destination`). A provider that decides none of this beyond a description and a
 destination is `FixedTools`, the tools its component made as it was built; one whose tools are
 discovered of its remote side - an MCP server, an OpenAPI server - is a `DiscoveredTools` over its
-`ToolSource`, which plugs in how they are discovered and made, while the set keeps them for a time
-and decides what is offered when discovering fails ([MCP servers](#mcp-servers)); one whose offer
-depends on its tools holds each with what it is offered by, never choosing among them by their
-names. A parameter written in a language - a bash command line, `ValueSchema::shell` - says so; the
-model is not told of it, but the default `matcher` derives from it a rule on the words a command
-begins with ([APPROVALS.md](APPROVALS.md#rules-on-command-lines)). A tool that knows more of what
-makes two calls alike says better than the default.
+`ToolSource`, which plugs in how they are discovered - given the situation they are offered in, of
+which it reads what it needs - and made, while the set keeps them for a time, decides what is
+offered when discovering fails and declares where their arguments go - to its destination, or
+nowhere outside the system without one ([MCP servers](#mcp-servers)); one whose offer depends on its
+tools holds each with what it is offered by, never choosing among them by their names. A parameter
+written in a language - a bash command line, `ValueSchema::shell` - says so; the model is not told
+of it, but the default `matcher` derives from it a rule on the words a command begins with
+([APPROVALS.md](APPROVALS.md#rules-on-command-lines)). A tool that knows more of what makes two
+calls alike says better than the default.
 
 **A call reads its turn, and changes nothing of it** (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it

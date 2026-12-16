@@ -198,7 +198,7 @@ fn provider(
     let unnamed = format!("The operations of the OpenAPI server '{descriptor_id}'.");
     let destination = params.destination.clone().unwrap_or(Classification::PUBLIC);
     let server = Arc::new(OpenApiServer::new(descriptor_id.clone(), params, prompts)?);
-    Ok(DiscoveredTools::new(descriptor_id, server, description, unnamed, destination))
+    Ok(DiscoveredTools::new(descriptor_id, server, description, unnamed, Some(destination)))
 }
 
 /// Registers the component kind `openapi_server`, which writes for the agent's model.
