@@ -8,7 +8,7 @@ use crate::privacy::PrivacyPolicy;
 use crate::{ActionType, Policies, SecurityContext};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ChannelId;
-use caelumora_domain::confidentiality::{Classification, Compartments, Place, Reading};
+use caelumora_domain::confidentiality::{Classification, Clearances, Compartments, Place, Reading};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::role::{RoleId, Roles};
@@ -45,16 +45,11 @@ pub trait ConfidentialityPolicy: fmt::Debug + Send + Sync {
         into: &Place,
     ) -> Reading;
 
-    /// Whether `participant`, by `roles`, is cleared for what is classified
-    /// `classification` - asked in `context`, which may be another's: whoever
-    /// admits the participant.
-    fn cleared(
-        &self,
-        context: &SecurityContext,
-        participant: ActorId,
-        roles: &[RoleId],
-        classification: &Classification,
-    ) -> bool;
+    /// How far `participant`, by `roles`, is cleared to read (issue 655) - asked in `context`,
+    /// which may be another's: whoever admits the participant. Not a decision for each
+    /// classification, but the bound, as `copyable` answers it.
+    fn cleared(&self, context: &SecurityContext, participant: ActorId, roles: &[RoleId])
+        -> Reading;
 
     /// The configured compartments: what a classification may name. Giving
     /// one that names others is invalid, not refused (`require_classifiable`).
@@ -91,6 +86,11 @@ pub trait ConfidentialityQuestions {
     /// The system itself (`SecurityContext::is_system`) is cleared for
     /// everything, as it may do everything (issues 312, 477).
     fn cleared_for(&self, context: &SecurityContext, classification: &Classification) -> bool;
+
+    /// How far `context` reads by clearance (issue 655): by the roles of its owner and, for a
+    /// caller limited to roles, by those as well (`Reading::within`) - what `cleared_for` asks of
+    /// one classification. The whole for the system itself.
+    fn cleared_reading(&self, context: &SecurityContext) -> Reading;
 
     /// Nothing if what is classified `classification` may be put into a
     /// destination classified `into`; `refusal` otherwise.
@@ -179,15 +179,19 @@ impl<T: ConfidentialityPolicy + ?Sized> ConfidentialityQuestions for T {
     }
 
     fn cleared_for(&self, context: &SecurityContext, classification: &Classification) -> bool {
+        self.cleared_reading(context).admits(classification, self.compartments())
+    }
+
+    fn cleared_reading(&self, context: &SecurityContext) -> Reading {
         if context.is_system() {
-            return true;
+            return Reading::Whole;
         }
         let participant = context.owner_id;
-        self.cleared(context, participant, &context.roles, classification)
-            && context
-                .limiting_roles
-                .as_ref()
-                .is_none_or(|limit| self.cleared(context, participant, limit, classification))
+        let reading = self.cleared(context, participant, &context.roles);
+        match &context.limiting_roles {
+            Some(limit) => reading.within(&self.cleared(context, participant, limit)),
+            None => reading,
+        }
     }
 
     fn require_publish<E>(
@@ -226,7 +230,7 @@ impl<T: ConfidentialityPolicy + ?Sized> ConfidentialityQuestions for T {
         refusal: impl FnOnce() -> E,
     ) -> Result<(), E> {
         refused(
-            self.cleared(context, participant, roles, classification),
+            self.cleared(context, participant, roles).admits(classification, self.compartments()),
             context,
             || format!("{participant} not cleared for {classification}"),
             refusal,
@@ -276,7 +280,7 @@ pub async fn may_reach(
     classifications: &[Classification],
 ) -> bool {
     policies.access_policy().check(context, read).await
-        && cleared(policies.confidentiality().as_ref(), context, classifications)
+        && cleared_for_one_of(policies.confidentiality().as_ref(), context, classifications)
 }
 
 /// `may_reach` for each of `contexts` at once, in their order, each
@@ -294,21 +298,26 @@ pub async fn may_reach_each(
     contexts
         .iter()
         .zip(readable)
-        .map(|(context, readable)| readable && cleared(confidentiality, context, classifications))
+        .map(|(context, readable)| {
+            readable && cleared_for_one_of(confidentiality, context, classifications)
+        })
         .collect()
 }
 
-/// Whether `context` is cleared for one of `classifications`, or they are
-/// none: the second half of `may_reach`.
-fn cleared(
+/// Whether `context` is cleared for one of `classifications`, or they are none: the second half of
+/// `may_reach`.
+fn cleared_for_one_of(
     confidentiality: &dyn ConfidentialityPolicy,
     context: &SecurityContext,
     classifications: &[Classification],
 ) -> bool {
-    classifications.is_empty()
-        || classifications
-            .iter()
-            .any(|classification| confidentiality.cleared_for(context, classification))
+    if classifications.is_empty() {
+        return true;
+    }
+    let reading = confidentiality.cleared_reading(context);
+    classifications
+        .iter()
+        .any(|classification| reading.admits(classification, confidentiality.compartments()))
 }
 
 /// `Ok` if `allowed`, else `refusal()`, logged at `debug!` by what
@@ -390,25 +399,22 @@ impl ConfidentialityPolicy for ConfidentialityRules {
         match session.id == into.session.id
             || <dyn PrivacyPolicy>::of(session.policy).permits(session, &into.session)
         {
-            true => Reading::Released(into.classification.clone()),
+            true => Reading::Released(Clearances::up_to(into.classification.clone())),
             false => Reading::Nothing,
         }
     }
 
-    /// By the clearances the configured roles grant. Without roles
-    /// configured, everybody is.
+    /// By the clearances the configured roles grant. Without roles configured, everybody reads the
+    /// whole.
     fn cleared(
         &self,
         _context: &SecurityContext,
         _participant: ActorId,
         roles: &[RoleId],
-        classification: &Classification,
-    ) -> bool {
+    ) -> Reading {
         match &self.roles {
-            Some(configured) => {
-                configured.clearances_of(roles).admits(classification, &self.compartments)
-            }
-            None => true,
+            Some(configured) => Reading::Released(configured.clearances_of(roles)),
+            None => Reading::Whole,
         }
     }
 
@@ -468,8 +474,12 @@ mod tests {
 
         let secret = classified(Confidential, &["hr"]);
         let nobody = ActorId::None;
-        assert!(
-            rules.cleared(&anyone, nobody, &[], &secret),
+        let cleared = |rules: &ConfidentialityRules, roles: &[RoleId], classification: &_| {
+            rules.require_cleared(&anyone, nobody, roles, classification, || ()).is_ok()
+        };
+        assert_eq!(
+            rules.cleared(&anyone, nobody, &[]),
+            Reading::Whole,
             "without roles, clearances are not checked"
         );
         let hr = RoleId::new();
@@ -481,14 +491,14 @@ mod tests {
         .unwrap();
         let rules = rules.with_roles(roles);
         assert_eq!(rules.roles().and_then(|r| r.name_of(hr)), Some("hr"));
-        assert!(rules.cleared(&anyone, nobody, &[hr], &secret));
+        assert!(cleared(&rules, &[hr], &secret));
         assert!(
-            rules.cleared(&anyone, nobody, &[hr], &Classification::general(Confidential)),
+            cleared(&rules, &[hr], &Classification::general(Confidential)),
             "what is general of its level, which flows into HR's channels (issue 654)"
         );
         assert!(
-            !rules.cleared(&anyone, nobody, &[], &secret)
-                && rules.cleared(&anyone, nobody, &[], &Classification::general(Public)),
+            !cleared(&rules, &[], &secret)
+                && cleared(&rules, &[], &Classification::general(Public)),
             "with roles, nobody else but for what is public"
         );
     }
@@ -792,14 +802,8 @@ mod tests {
             ) -> Reading {
                 Reading::Nothing
             }
-            fn cleared(
-                &self,
-                _: &SecurityContext,
-                _: ActorId,
-                _: &[RoleId],
-                _: &Classification,
-            ) -> bool {
-                false
+            fn cleared(&self, _: &SecurityContext, _: ActorId, _: &[RoleId]) -> Reading {
+                Reading::Nothing
             }
             fn compartments(&self) -> &Compartments {
                 &self.0

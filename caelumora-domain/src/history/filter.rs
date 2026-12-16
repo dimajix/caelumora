@@ -209,16 +209,19 @@ impl Filter<HistoryField> {
         Filter::any(HistoryField::Addressees, Filter::eq(HistoryField::Element, actor))
     }
 
-    /// What `reading` lets a reader read of a channel, with the configured
-    /// `compartments`: no condition for the whole, else the messages whose
-    /// classification it admits (`Reading::admits`) - as a condition over
-    /// their level and compartments.
+    /// What `reading` lets a reader read of a channel, with the configured `compartments`: no
+    /// condition for the whole, else the messages whose classification it admits
+    /// (`Reading::admits`) - flowing into one of the classifications of its bound, as a condition
+    /// over their level and compartments.
     pub fn readable(reading: &Reading, compartments: &Compartments) -> Option<Self> {
         match reading {
             Reading::Whole => None,
             Reading::Nothing => Some(Filter::nothing()),
-            Reading::Released(into) => {
-                Some(Filter::all_of([Filter::said(), Filter::flowing_into(into, compartments)]))
+            Reading::Released(bound) => {
+                let flowing = bound.classifications().iter();
+                let into_one =
+                    Filter::any_of(flowing.map(|into| Filter::flowing_into(into, compartments)));
+                Some(Filter::all_of([Filter::said(), into_one]))
             }
         }
     }

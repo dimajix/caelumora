@@ -179,8 +179,35 @@ impl Recorder {
         names.iter().fold(line, |line, (actor, name)| line.replace(&actor.to_string(), name))
     }
 
-    /// Records `what` was asked in `context`, as `asking`, and the answer.
+    /// Records `what` was asked in `context`, as `asking`, and the decision: `yes` if `allowed`.
     fn record(&self, context: &SecurityContext, asking: Asking, what: String, allowed: bool) {
+        let answer = if allowed { "yes" } else { "no" };
+        self.push(context, asking, what, answer.to_string(), allowed);
+    }
+
+    /// Records `what` was asked in `context`, as `asking`, of a question that answers data: how far
+    /// `reading` reads (issue 655), so that the line tells what a refusal follows from - allowed if
+    /// anything may be read.
+    fn record_reading(
+        &self,
+        context: &SecurityContext,
+        asking: Asking,
+        what: &str,
+        reading: &Reading,
+    ) {
+        let allowed = *reading != Reading::Nothing;
+        self.push(context, asking, what.to_string(), reading.to_string(), allowed);
+    }
+
+    /// Records `what` was asked in `context`, as `asking`, with the `answer` given.
+    fn push(
+        &self,
+        context: &SecurityContext,
+        asking: Asking,
+        what: String,
+        answer: String,
+        allowed: bool,
+    ) {
         let acting = match (context.principal_id, context.caller_id) {
             (principal, caller) if caller == principal || caller == ActorId::None => {
                 self.name(principal)
@@ -193,7 +220,6 @@ impl Recorder {
             }
             initiator => format!("{acting}, asked by {}", self.name(initiator)),
         };
-        let answer = if allowed { "yes" } else { "no" };
         self.asked.lock().unwrap().push(Check {
             principal: context.principal_id,
             caller: context.caller_id,
@@ -249,7 +275,7 @@ impl ConfidentialityPolicy for Recorder {
         allowed
     }
 
-    /// Recorded as allowed if anything may be copied.
+    /// Recorded by how far it may be copied.
     fn copyable(
         &self,
         context: &SecurityContext,
@@ -258,22 +284,22 @@ impl ConfidentialityPolicy for Recorder {
         into: &Place,
     ) -> Reading {
         let reading = self.rules.copyable(context, channel, session, into);
-        let allowed = reading != Reading::Nothing;
-        self.record(context, Asking::Flow, "CopyInformation".to_string(), allowed);
+        self.record_reading(context, Asking::Flow, "CopyInformation", &reading);
         reading
     }
 
+    /// Recorded by how far the participant is cleared: the bound, which the questions apply to each
+    /// classification without asking again.
     fn cleared(
         &self,
         context: &SecurityContext,
         participant: ActorId,
         roles: &[RoleId],
-        classification: &Classification,
-    ) -> bool {
-        let allowed = self.rules.cleared(context, participant, roles, classification);
+    ) -> Reading {
+        let reading = self.rules.cleared(context, participant, roles);
         let cleared = format!("Cleared({})", self.name(participant));
-        self.record(context, Asking::Clearance(participant), cleared, allowed);
-        allowed
+        self.record_reading(context, Asking::Clearance(participant), &cleared, &reading);
+        reading
     }
 
     fn compartments(&self) -> &Compartments {

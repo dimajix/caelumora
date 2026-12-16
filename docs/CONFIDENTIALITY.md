@@ -214,22 +214,25 @@ clearances each grants; the user backend gives users their roles. A user's clear
 roles'; an agent's are its owner's, since it must not see more than the person responsible for it.
 Both come with the `SecurityContext`: its roles - those of its owner (`owner_id`), not of whoever
 the caller acts for -, and the roles its caller is limited to, which have to clear as well. A user
-whose roles grant nothing sees only what is public. Without a `roles` section, clearances are not
-checked. The system itself is cleared for everything, as it may do everything
-(`ConfidentialityQuestions::cleared_for`, issue 312): what the kernel does in its own name -
-cleaning up, deleting with a scope - reaches what it acts on.
+whose roles grant nothing sees only what is public. What someone is cleared for is their bound
+(`Clearances`): the classifications their clearances are read as, and `public` - what flows into one
+of them, they see. Without a `roles` section, clearances are not checked. The system itself is
+cleared for everything, as it may do everything (`ConfidentialityQuestions::cleared_for`, issue
+312): what the kernel does in its own name - cleaning up, deleting with a scope - reaches what it
+acts on.
 
 ### Personalities limit their agents
 
 A personality may name `roles` its agents are limited to: an agent is cleared only if its owner is
 *and* those roles are. They narrow the owner's clearance and never widen it - whoever may write a
 personality cannot clear anyone through it. A limit is a ceiling, not a set of roles the owner must
-hold: an owner cleared higher is cleared up to what the limit's roles clear, whether they hold
-those roles or not - as it is asked beside the owner's roles for the entries of an access list
-too (see [SECURITY.md](SECURITY.md#access-lists)). A personality that names none limits nothing,
-except an **external** one: what is given to an external agent leaves the system, so naming none
-limits it to no roles, which see only what is public (`Personality::limiting_roles`). The same
-limit holds back an agent run here whose model or tools are outside the system.
+hold: an owner cleared higher is cleared up to what the limit's roles clear, whether they hold those
+roles or not - as it is asked beside the owner's roles for the entries of an access list too (see
+[SECURITY.md](SECURITY.md#access-lists)). What both clear is a bound again (`Clearances::within`). A
+personality that names none limits nothing, except an **external** one: what is given to an external
+agent leaves the system, so naming none limits it to no roles, which see only what is public
+(`Personality::limiting_roles`). The same limit holds back an agent run here whose model or tools
+are outside the system.
 
 An external agent, once let into a channel, is given everything said in it, as a cleared person
 hears everything; that it may receive it was decided at the door. What it answers is classified as
@@ -241,10 +244,12 @@ brings in itself may enter the channel is asked when it joins and again with eve
 request it may not answer in the channel as it is now is given up, and the remote agent is not
 called.
 
-The question is `ConfidentialityPolicy::cleared`, asked in the context of whoever admits the
-participant, with the roles the channel resolves the participant to - a user's own, an agent's
-owner's, as the participant's controller holds them now. For an agent whose personality limits it,
-it is asked once more with those roles, and both must allow. It is asked
+The question is `ConfidentialityPolicy::cleared`, which answers how far the participant is cleared -
+the whole where clearances are not checked, else their bound -, and the classification is judged
+against it. It is asked in the context of whoever admits the participant, with the roles the channel
+resolves the participant to - a user's own, an agent's owner's, as the participant's controller
+holds them now. For an agent whose personality limits it, it is asked once more with those roles,
+and both must allow. It is asked
 
 *   when a participant is added to a channel - also each agent of a session made from a template,
     once the session is,
@@ -292,12 +297,13 @@ entry - and per attachment of a message, by its own label, also where its messag
 `ConfidentialityPolicy::copyable`: the source channel and its session as privacy sees it
 (`SessionPrivacy`), and the reading `Place` - its channel, its classification, its session. It
 answers data, not a decision per entry: how far the reader reads the channel, the whole, what was
-released to it, flowing into its classification, or nothing (`Reading`, issue 421). Each entry is
-then judged by its classification against that answer (`Reading::admits`, behind
-`may_copy_information`) - in memory, or by the store as a condition over the level and compartments
-of the messages of a history (`Filter::readable`), so that a page counts only what may be read. It
-is asked in the name of the agent that reads - its owner's - because the agent passes on what it
-reads. A channel may always be copied into itself. Otherwise the rules allow it if
+released to it, flowing into its classification - its bound, as a person's are their clearances
+(`Clearances`) -, or nothing (`Reading`, issue 421). Each entry is then judged by its classification
+against that answer (`Reading::admits`, behind `may_copy_information`) - in memory, or by the store
+as a condition over the level and compartments of the messages of a history (`Filter::readable`), so
+that a page counts only what may be read. It is asked in the name of the agent that reads - its
+owner's - because the agent passes on what it reads. A channel may always be copied into itself.
+Otherwise the rules allow it if
 
 *   the entry's classification flows into the reader's, and
 *   both channels belong to the same session, or the source's session lets the reader's read it
@@ -560,7 +566,8 @@ the one Caelumora applies. It decides from the context, the classifications and 
 *   `may_publish` - what is so classified may be put into a destination so classified;
 *   `copyable` - what of a channel may be copied to a place, by the source session's privacy, as
     data: nothing, the whole, or what flows into the place's classification by the flow rule;
-*   `cleared` - someone, by their roles, is cleared for what is so classified;
+*   `cleared` - how far someone, by their roles, is cleared to read, as data: the whole where
+    clearances are not checked, else what flows into one of their clearances;
 *   and it names the configured compartments, by which a classification is valid at all
     (`require_classifiable`) - validation, not a permission.
 

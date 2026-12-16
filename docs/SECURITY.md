@@ -733,11 +733,15 @@ it to them alone otherwise (`EventRefused`, issue 567).
 `caelumora-kernel/tests/security_suite.rs` runs the whole kernel with the ownership policy, as a
 frontend does - and `caelumora-agents/tests/security_suite.rs` the actions of agents, in the same
 world with the agents' library -, with users of different permissions. Its policy records every
-question it is asked, with the context it was asked in (`caelumora_kernel::testing::Checks`). Each
-test of an action asserts, for the action's owner, someone taking part and a stranger, what the
-action comes to and the permissions it needs: the questions asked in their name, each once, but the
-reaches answered yes - what one who acts for themselves reads on their own word, and their own
-clearance -, which every allowed actor passes; a reach answered no stays, since it refuses. The
+question it is asked, with the context it was asked in and the answer it gave
+(`caelumora_kernel::testing::Checks`): a decision as `yes` or `no`, a question that answers data -
+how far someone is cleared, what of a channel may be copied (`Reading`) - with how far, `whole` or
+the classifications of the bound (issue 655). Each test of an action asserts, for the action's
+owner, someone taking part and a stranger, what the action comes to and the permissions it needs:
+the questions asked in their name, each once, but the reaches answered yes - what one who acts for
+themselves reads on their own word, and their own clearance, as long as it lets anything be read -,
+which every allowed actor passes; a reach answered no stays, since it refuses. A clearance too
+narrow for what is reached refuses by its bound, which a test looks for in the questions asked. The
 suite is the record, in code, of which permissions each action needs; issue
 [198](../issues/198-security-scenarios.md) says what is expected and why.
 

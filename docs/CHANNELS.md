@@ -887,9 +887,9 @@ yet - the thread it founds; so that two who add the same participant at once tak
 a rollback never takes out one whose actor another started. Events only announce; nothing changes a
 channel because an event arrived.
 
-Adding is asked first as `UpdateChannel`, before anything of the newcomer is looked at, and then as
-`cleared` with the channel's classification, where a policy can hold the channel's level against the
-newcomer (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md)).
+Adding is asked first as `UpdateChannel`, before anything of the newcomer is looked at, and then
+whether the newcomer is `cleared` for the channel's classification, where a policy can hold the
+channel's level against the newcomer (see [CONFIDENTIALITY.md](CONFIDENTIALITY.md)).
 
 Whether someone may take part in a channel is decided in one place, `Participation` (issue 356),
 which the `Kernel` holds once for the instance with the policies it decides by: the `AccessPolicy`

@@ -13,7 +13,7 @@ pub(super) enum Asking {
     /// Reading an entity, a listing or what was deleted, or being told of a deletion, which is
     /// allowed as reading is: reaching it.
     Read,
-    /// Whether this participant is cleared: of others, for another than whoever acts; for an agent,
+    /// How far this participant is cleared: of others, for another than whoever acts; for an agent,
     /// cleared as its owner, its own, though no reach (`Check::reaches`).
     Clearance(ActorId),
     /// The flow of what is asked for (`Publish`, `CopyInformation`): the actor's own request.

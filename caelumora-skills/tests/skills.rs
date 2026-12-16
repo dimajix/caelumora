@@ -1248,7 +1248,7 @@ async fn a_skill_is_written_by_its_controller_for_whom_reaches_it() {
         })
         .await;
     renamed.expect("hers to rename");
-    let reached = ["alice: GetSkill(alice's) yes", "alice: Cleared(alice) yes"];
+    let reached = ["alice: GetSkill(alice's) yes", "alice: Cleared(alice) internal"];
     let updated = ["alice: UpdateSkill(alice's) yes"];
     assert_eq!(
         asked.lines(),
@@ -1299,8 +1299,13 @@ async fn a_skill_is_reclassified_only_by_whom_reaches_it_and_is_cleared_for_the_
     assert!(matches!(uncleared, Err(SkillError::NotCleared)), "{uncleared:?}");
     assert_eq!(
         asked.lines(),
-        ["alice: GetSkill(alice's) yes", "alice: Cleared(alice) yes", "alice: Cleared(alice) no"],
-        "reached as handed out, then not cleared for the new one - her act never asked"
+        [
+            "alice: GetSkill(alice's) yes",
+            "alice: Cleared(alice) internal",
+            "alice: Cleared(alice) internal"
+        ],
+        "reached as handed out, then how far she is cleared, short of the new one - her act never \
+         asked"
     );
     let stored = store(&world).get(&system, skill.id).await.unwrap();
     assert_eq!(stored.classification, Classification::default(), "unchanged");

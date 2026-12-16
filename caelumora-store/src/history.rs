@@ -392,7 +392,8 @@ mod tests {
     use caelumora_domain::actor::{ActorEvent, EventContext, RequestReason};
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::confidentiality::{
-        Classification, Compartment, Compartments, Confidentiality, Reading, Visibility,
+        Classification, Clearance, Clearances, Compartment, Compartments, Confidentiality, Reading,
+        Visibility,
     };
     use caelumora_domain::content::testing::make_content_ref;
     use caelumora_domain::history::testing::{items_of, joined};
@@ -401,6 +402,7 @@ mod tests {
     };
     use caelumora_domain::message::testing::{id, make_generated, make_message};
     use caelumora_domain::message::{Message, MessageRole};
+    use caelumora_domain::role::{RoleId, Roles};
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
     use caelumora_domain::user::UserId;
@@ -719,9 +721,9 @@ mod tests {
         }
     }
 
-    /// Issue 421: what may be copied of a channel is read as a condition
-    /// over the level and compartments of a message - the same as the
-    /// rule it stands for.
+    /// Issues 421, 655: what may be copied of a channel, or read of it by clearance, is read as a
+    /// condition over the level and compartments of a message - the same as the rule it stands
+    /// for, with a bound of one classification or of several.
     #[test]
     fn what_may_be_copied_is_read_as_the_flow_rule_decides() {
         let compartments = Compartments::new([
@@ -750,8 +752,35 @@ mod tests {
                 samples.push(classified(level, names));
             }
         }
+        let (legal, staff) = (RoleId::new(), RoleId::new());
+        let clearance = |level, compartment: Option<&str>| Clearance {
+            level,
+            compartment: compartment.map(Compartment::new),
+        };
+        let roles = Roles::new([
+            (
+                legal,
+                "legal".to_string(),
+                vec![
+                    clearance(Confidentiality::Confidential, Some("legal")),
+                    clearance(Confidentiality::Internal, Some("hr")),
+                ],
+            ),
+            (
+                staff,
+                "staff".to_string(),
+                vec![
+                    clearance(Confidentiality::Internal, None),
+                    clearance(Confidentiality::StrictlyConfidential, Some("finance")),
+                ],
+            ),
+        ])
+        .unwrap();
+        let both = roles.clearances_of(&[legal, staff]);
+        let limited = both.within(&roles.clearances_of(&[staff]));
         let mut readings = vec![Reading::Nothing, Reading::Whole];
-        readings.extend(samples.iter().cloned().map(Reading::Released));
+        readings.extend(samples.iter().cloned().map(Clearances::up_to).map(Reading::Released));
+        readings.extend([both, limited].map(Reading::Released));
         for reading in &readings {
             let filter = Filter::readable(reading, &compartments);
             for classification in &samples {
@@ -769,8 +798,11 @@ mod tests {
             sent(ActorId::System, ActorEvent::ResponseRequested { reason: RequestReason::Chosen });
         assert!(
             !keeps(
-                &Filter::readable(&Reading::Released(Classification::PUBLIC), &compartments)
-                    .unwrap(),
+                &Filter::readable(
+                    &Reading::Released(Clearances::up_to(Classification::PUBLIC)),
+                    &compartments
+                )
+                .unwrap(),
                 other
             ),
             "messages only"

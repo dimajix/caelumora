@@ -1,8 +1,9 @@
-//! Who may see what (issue 133): the clearances of all of someone's roles (`Clearance`,
-//! `Clearances`), judged by the flow rule (issue 654).
+//! Who may see what (issue 133): a clearance a role grants (`Clearance`), and the bound of a
+//! reader - what flows into one of a set of classifications (`Clearances`, issues 654, 655).
 
 use super::{Classification, ClassificationError, Compartment, Compartments, Confidentiality};
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// What someone may see (issue 133): what may flow into what is classified `level`, in
 /// `compartment` if it has one (issue 654) - what is general up to `level`, and with a
@@ -37,35 +38,77 @@ impl TryFrom<ClearanceFields> for Clearance {
 }
 
 impl Clearance {
-    /// Whether this clearance sees what is classified `classification`: what may flow into what
-    /// it is cleared for, read as a classification (`Classification::flows_to`, issue 654) - what
-    /// is general of at most its level, and what has compartments of at most its level if its
-    /// compartment reads one of them.
-    fn sees(&self, classification: &Classification, compartments: &Compartments) -> bool {
-        // `public` with a compartment is no classification, and refused when a clearance is read;
-        // one built so in code sees nothing but what is public, which everybody sees
-        // (`Clearances::admits`).
-        Classification::new(self.level, self.compartment.clone())
-            .is_ok_and(|cleared| classification.flows_to(&cleared, compartments))
+    /// What this clearance is read as (issue 654): what flows into it is what it sees. `None` for
+    /// `public` with a compartment, which is no classification, and refused when a clearance is
+    /// read; one built so in code sees nothing but what is public, which everybody sees.
+    fn classification(&self) -> Option<Classification> {
+        Classification::new(self.level, self.compartment.clone()).ok()
     }
 }
 
-/// Everything someone is cleared for: the clearances of all their roles
-/// (issue 133). Empty: only what is public.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Clearances(Vec<Clearance>);
+/// What a reader may read up to (issues 133, 655): what flows into one of these classifications
+/// (`Classification::flows_to`) - `public` always among them, which everybody sees. A person's
+/// from the clearances of all their roles, each read as a classification (`Roles::clearances_of`);
+/// an agent's, reading from its place, from the place's classification (`up_to`). One scale for
+/// both, so that what is released to a reader is told alike, whoever reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clearances(Vec<Classification>);
 
 impl Clearances {
-    /// These clearances.
+    /// What the clearances `clearances` see, each read as a classification.
     pub(crate) fn new(clearances: Vec<Clearance>) -> Self {
-        Self(clearances)
+        Self::of(clearances.iter().filter_map(Clearance::classification))
     }
 
-    /// Whether what is classified `classification` may be seen - by one of
-    /// the clearances, or because it is public.
+    /// What flows into `classification`: the bound of a reader at a place so classified.
+    pub fn up_to(classification: Classification) -> Self {
+        Self::of([classification])
+    }
+
+    /// What both these and `limit` admit: for each pair of their classifications the one into
+    /// which flows what flows into both (`Classification::fitted_into`) - the bound of a caller
+    /// limited to roles, by those of its owner and by those of its limit.
+    pub fn within(&self, limit: &Clearances) -> Self {
+        Self::of(self.0.iter().flat_map(|own| limit.0.iter().map(|other| own.fitted_into(other))))
+    }
+
+    /// Whether what is classified `classification` flows into one of these, with the configured
+    /// `compartments`.
     pub fn admits(&self, classification: &Classification, compartments: &Compartments) -> bool {
-        classification.level() == Confidentiality::Public
-            || self.0.iter().any(|c| c.sees(classification, compartments))
+        self.0.iter().any(|into| classification.flows_to(into, compartments))
+    }
+
+    /// The classifications into one of which what these admit flows, `public` among them.
+    pub(crate) fn classifications(&self) -> &[Classification] {
+        &self.0
+    }
+
+    /// What flows into one of `classifications`, or is public: each once.
+    fn of(classifications: impl IntoIterator<Item = Classification>) -> Self {
+        let mut bound = vec![Classification::PUBLIC];
+        for classification in classifications {
+            if !bound.contains(&classification) {
+                bound.push(classification);
+            }
+        }
+        Self(bound)
+    }
+}
+
+/// The classifications of the bound but `public`, which every bound holds, as one of them:
+/// `internal or confidential {hr}`; `public` where there are none.
+impl fmt::Display for Clearances {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let beyond: Vec<String> = self
+            .0
+            .iter()
+            .filter(|classification| **classification != Classification::PUBLIC)
+            .map(Classification::to_string)
+            .collect();
+        match beyond.is_empty() {
+            true => write!(f, "{}", Classification::PUBLIC),
+            false => f.write_str(&beyond.join(" or ")),
+        }
     }
 }
 
@@ -73,6 +116,7 @@ impl Clearances {
 mod tests {
     use super::*;
     use crate::confidentiality::testing::{classified, compartment, organisation};
+    use std::iter;
     use Confidentiality::*;
 
     fn compartment_named(name: &str) -> Compartment {
@@ -131,11 +175,11 @@ mod tests {
             "what is published to a compartment, only whoever is cleared for one reading it"
         );
         assert!(
-            Clearances::default().admits(&Classification::general(Public), &compartments),
+            Clearances::new(vec![]).admits(&Classification::general(Public), &compartments),
             "public is public"
         );
         assert!(
-            !Clearances::default().admits(&Classification::general(Internal), &compartments),
+            !Clearances::new(vec![]).admits(&Classification::general(Internal), &compartments),
             "without a clearance only that"
         );
         let management = Clearances::new(vec![clearance(Internal, Some("hr_management"))]);
@@ -143,6 +187,58 @@ mod tests {
             management.admits(&classified(Internal, &["finance"]), &compartments),
             "through what it reads"
         );
+    }
+
+    /// Every classification of the organisation's compartments: public, and each other level with
+    /// each set of them.
+    fn every_classification() -> Vec<Classification> {
+        let names = ["hr_management", "hr", "finance", "sales"];
+        let named = |set: usize| (0..names.len()).filter(move |i| set & 1 << i != 0);
+        let sets: Vec<Vec<&str>> =
+            (0..1 << names.len()).map(|set| named(set).map(|i| names[i]).collect()).collect();
+        let levels = [Internal, Confidential, StrictlyConfidential];
+        let classified_so = levels.iter().flat_map(|l| sets.iter().map(|s| classified(*l, s)));
+        iter::once(Classification::PUBLIC).chain(classified_so).collect()
+    }
+
+    #[test]
+    fn clearances_within_a_limit_admit_exactly_what_both_admit() {
+        let compartments = organisation();
+        let every = every_classification();
+        let clearance = |level, compartment: Option<&str>| Clearance {
+            level,
+            compartment: compartment.map(compartment_named),
+        };
+        let bounds: Vec<Clearances> = every
+            .iter()
+            .cloned()
+            .map(Clearances::up_to)
+            .chain([
+                Clearances::new(vec![]),
+                Clearances::new(vec![
+                    clearance(Internal, Some("sales")),
+                    clearance(Confidential, Some("hr")),
+                    clearance(Internal, None),
+                ]),
+                Clearances::new(vec![
+                    clearance(Confidential, None),
+                    clearance(Internal, Some("hr")),
+                ]),
+            ])
+            .collect();
+        for own in &bounds {
+            for limit in &bounds {
+                let within = own.within(limit);
+                for classification in &every {
+                    assert_eq!(
+                        within.admits(classification, &compartments),
+                        own.admits(classification, &compartments)
+                            && limit.admits(classification, &compartments),
+                        "{classification} within {own:?} and {limit:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

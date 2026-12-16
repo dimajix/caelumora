@@ -785,14 +785,8 @@ mod tests {
                 false => Reading::Whole,
             }
         }
-        fn cleared(
-            &self,
-            _: &SecurityContext,
-            _: ActorId,
-            _: &[RoleId],
-            _: &Classification,
-        ) -> bool {
-            true
+        fn cleared(&self, _: &SecurityContext, _: ActorId, _: &[RoleId]) -> Reading {
+            Reading::Whole
         }
         fn compartments(&self) -> &Compartments {
             &self.compartments

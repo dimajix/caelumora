@@ -62,8 +62,8 @@ use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::testing::{create, ended};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
-    attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Script,
-    ScriptedAgents, World, STAFF,
+    attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Checks,
+    Script, ScriptedAgents, World, STAFF,
 };
 use caelumora_kernel::view::{GroupView, ProjectView, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
@@ -882,14 +882,14 @@ async fn taking_someone_in_is_for_whoever_may_change_the_session_and_the_channel
         "alice: GetSession(alice's) yes",
         "alice: UpdateSession(alice's) yes",
         "alice: GetChannel(alice's) yes",
-        "alice: Cleared(alice) yes",
+        "alice: Cleared(alice) internal",
         "alice: UpdateChannel(alice's) yes",
         "alice: GetUser(system's) yes",
-        "alice: Cleared(carol) yes",
+        "alice: Cleared(carol) internal",
         "alice: GetSession(alice's) yes",
         "alice: UpdateSession(alice's) yes",
         "alice: GetChannel(alice's) yes",
-        "alice: Cleared(alice) yes",
+        "alice: Cleared(alice) internal",
         "alice: UpdateChannel(alice's) yes",
     ]);
     assert_eq!(
@@ -1140,7 +1140,7 @@ async fn a_thread_is_closed_with_the_agent_it_owns_by_its_owner_alone() {
         lines(&[
             "alice: GetSession(alice's) yes",
             "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             // Whether she may close it, asked ahead with the agent aside: the channel's owner may.
             "alice: UpdateChannel(alice's) yes",
         ]),
@@ -1155,7 +1155,7 @@ async fn a_thread_is_closed_with_the_agent_it_owns_by_its_owner_alone() {
         lines(&[
             "bob: GetSession(alice's) yes",
             "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
+            "bob: Cleared(bob) internal",
             // Whoever opened it is asked nothing to close it; his agent leaves by his own act.
             "bob as bobs-helper: LeaveSession(alice's) yes",
             // Deleted, by the manager, then by the store; the thread closed last, asking nothing.
@@ -1202,7 +1202,7 @@ async fn a_thread_is_closed_after_the_agent_it_owns_is_deleted() {
         lines(&[
             "alice: GetSession(alice's) yes",
             "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             // Whether she may close it, asked ahead with the agent aside: the channel's owner may.
             "alice: UpdateChannel(alice's) yes",
             // Her agent leaves by her own act, and is deleted - by the manager, then the store.
@@ -1301,7 +1301,7 @@ async fn a_thread_is_opened_by_a_reader_with_their_own_and_closed_by_its_opener_
             // His agent: may it run and is it cleared; neither the session nor the channel is
             // changed in his name.
             "bob as bobs-helper: GetPersonality(bob's) yes",
-            "bob: Cleared(bobs-helper) yes",
+            "bob: Cleared(bobs-helper) internal",
         ]),
         "{asked:#?}"
     );
@@ -1392,7 +1392,7 @@ async fn a_thread_is_opened_and_closed_in_a_session_that_does_not_run_as_in_one_
         permissions(&[
             "bob: OpenThreadChannel(alice's) yes",
             "bob as bobs-helper: GetPersonality(bob's) yes",
-            "bob: Cleared(bobs-helper) yes",
+            "bob: Cleared(bobs-helper) internal",
         ]),
         "asked the same: {asked:#?}"
     );
@@ -2296,7 +2296,7 @@ async fn a_file_is_attached_by_a_participant_and_read_with_its_message() {
         lines(&[
             "bob: GetSession(alice's) yes",
             "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes"
+            "bob: Cleared(bob) internal"
         ]),
         "reaching the channel, as reading the message asks; its attachment asks nothing more"
     );
@@ -2341,7 +2341,7 @@ async fn a_file_is_attached_by_a_participant_and_read_with_its_message() {
         lines(&[
             "bob: GetSession(alice's) yes",
             "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes"
+            "bob: Cleared(bob) internal"
         ]),
         "as reading the message of the result asks"
     );
@@ -2361,7 +2361,7 @@ async fn a_file_is_attached_by_a_participant_and_read_with_its_message() {
         lines(&[
             "bob: GetSession(alice's) yes",
             "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes"
+            "bob: Cleared(bob) internal"
         ]),
         "as reading the message of the result asks"
     );
@@ -3753,15 +3753,15 @@ async fn creating_a_channel_needs_owning_its_session() {
             // The session opened first, as every procedure of a channel does (issue 593).
             "alice: GetSession(alice's) yes",
             "alice: CreateChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: Cleared(bob) yes",
+            "alice: Cleared(alice) internal",
+            "alice: Cleared(bob) internal",
             // Asked ahead by its lifecycle before its group is made, and by the store (issue 639).
             "alice: CreateChannel(alice's) yes",
             "alice: CreateChannel(alice's) yes",
             "alice: GetSession(alice's) yes",
             "alice: UpdateSession(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: Cleared(bob) yes",
+            "alice: Cleared(alice) internal",
+            "alice: Cleared(bob) internal",
         ])
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -3798,8 +3798,8 @@ async fn a_founder_who_is_not_cleared_leaves_no_channel() {
     );
     assert_eq!(
         asked.permissions(),
-        permissions(&["alice: CreateChannel(alice's) yes", "alice: Cleared(dave) no"]),
-        "nothing stored"
+        permissions(&["alice: CreateChannel(alice's) yes", "alice: Cleared(dave) public"]),
+        "how far dave is cleared asked, short of the channel - nothing stored"
     );
     assert!(session.channel_named("side").is_none(), "no channel runs");
     assert_eq!(session.session().channels.len(), 1, "nor does the session list one");
@@ -3866,7 +3866,7 @@ async fn the_components_a_new_channel_names_are_read_in_its_creators_name() {
         "alice: List(component_bundle) yes",
         "alice: GetComponentBundle(bob's) yes",
         "alice: CreateChannel(alice's) yes",
-        "alice: Cleared(alice) yes",
+        "alice: Cleared(alice) internal",
         // Asked ahead by its lifecycle before its group is made, and by the store (issue 639).
         "alice: CreateChannel(alice's) yes",
         "alice: CreateChannel(alice's) yes",
@@ -3874,7 +3874,7 @@ async fn the_components_a_new_channel_names_are_read_in_its_creators_name() {
         "alice: UpdateSession(alice's) yes",
         "alice: List(component_bundle) yes",
         "alice: GetComponentBundle(bob's) yes",
-        "alice: Cleared(alice) yes",
+        "alice: Cleared(alice) internal",
     ]), "read as she names it, and again as the channel is built in its owner's name - hers; then its founder joins");
 
     let mut withdrawn =
@@ -4076,7 +4076,7 @@ async fn deleting_a_channel_needs_owning_its_session() {
             // The session opened first, as every procedure of a channel does (issue 593).
             "bob: GetSession(alice's) yes",
             "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
+            "bob: Cleared(bob) internal",
             "bob: DeleteChannel(alice's) no"
         ]),
         "refused before the session is touched"
@@ -4091,12 +4091,12 @@ async fn deleting_a_channel_needs_owning_its_session() {
             // The session opened first, as every procedure of a channel does (issue 593).
             "alice: GetSession(alice's) yes",
             "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: DeleteChannel(alice's) yes",
             "alice: GetSession(alice's) yes",
             "alice: UpdateSession(alice's) yes",
             "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: DeleteChannel(alice's) yes",
         ])
     );
@@ -4120,7 +4120,7 @@ async fn reclassifying_a_channel_needs_owning_it() {
         lines(&[
             "bob: GetSession(alice's) yes",
             "bob: GetChannel(alice's) yes",
-            "bob: Cleared(bob) yes",
+            "bob: Cleared(bob) internal",
             "bob: ReclassifyChannel(alice's) no",
         ]),
         "refused before anything of its participants is asked"
@@ -4133,16 +4133,16 @@ async fn reclassifying_a_channel_needs_owning_it() {
         lines(&[
             "alice: GetSession(alice's) yes",
             "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: ReclassifyChannel(alice's) yes",
             // Whether everyone it lists is cleared for it, in its order ...
-            "alice: Cleared(alice) yes",
-            "alice: Cleared(bob) yes",
+            "alice: Cleared(alice) internal",
+            "alice: Cleared(bob) internal",
             // ... then asked again by the channel's controller, stored as the store asks it, and
             // whether it was lowered.
             "alice: ReclassifyChannel(alice's) yes",
             "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: UpdateChannel(alice's) yes",
             "alice: Publish yes",
         ]),
@@ -4182,17 +4182,17 @@ async fn reclassifying_a_channel_asks_the_clearance_of_one_whose_actor_does_not_
         lines(&[
             "alice: GetSession(alice's) yes",
             "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: ReclassifyChannel(alice's) yes",
             // Everyone it lists, in its order, the helper as everyone else ...
-            "alice: Cleared(alice) yes",
-            "alice: Cleared(bob) yes",
-            "alice: Cleared(helper) yes",
+            "alice: Cleared(alice) internal",
+            "alice: Cleared(bob) internal",
+            "alice: Cleared(helper) internal",
             // ... then asked again by the channel's controller, stored as the store asks it, and
             // whether it was lowered.
             "alice: ReclassifyChannel(alice's) yes",
             "alice: GetChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: UpdateChannel(alice's) yes",
             "alice: Publish yes",
         ]),
@@ -4482,15 +4482,15 @@ async fn restoring_a_channel_needs_owning_its_session() {
         lines(&[
             "alice: GetSession(alice's) yes",
             "alice: ReadDeletedChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: RestoreChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
-            "alice: Cleared(bob) yes",
+            "alice: Cleared(alice) internal",
+            "alice: Cleared(bob) internal",
             // Asked ahead by its lifecycle, as its group comes back before it (issue 639), and by
             // the store again.
             "alice: RestoreChannel(alice's) yes",
             "alice: ReadDeletedChannel(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: RestoreChannel(alice's) yes",
             "alice: GetSession(alice's) yes",
             "alice: UpdateSession(alice's) yes",
@@ -4795,19 +4795,22 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
         .await
         .expect("hers");
 
-    // Alice without the role that clears her for internal.
+    // Alice without the role that clears her for internal: cleared for what is public alone.
     let uncleared =
         SecurityContext::new(ActorId::User(world.alice), Default::default(), Default::default());
+    let public_alone =
+        |asked: &Checks| asked.lines().contains(&"alice: Cleared(alice) public".into());
     let (reached, asked) = world.asked(workspace(&world, docs.id).await.files(&uncleared)).await;
     assert!(
         matches!(reached, Err(WorkspaceError::NotFound(id)) if id == docs.id),
         "not found, not refused: {:?}",
         reached.err()
     );
+    assert!(public_alone(&asked), "{:?}", asked.lines());
     assert_eq!(
         asked.permissions(),
-        permissions(&["alice: Cleared(alice) no"]),
-        "not cleared - and not asked whether she may change it"
+        permissions(&[]),
+        "her reach alone, short of it - not asked whether she may change it"
     );
     let (reached, asked) = world.asked(workspace(&world, docs.id).await.files(&alice)).await;
     assert!(reached.is_ok(), "cleared, she reaches it");
@@ -4822,12 +4825,14 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
     let (renamed, asked) =
         world.asked(workspace(&world, docs.id).await.set_name(&uncleared, "mine")).await;
     assert!(matches!(renamed, Err(WorkspaceError::NotFound(_))), "{renamed:?}");
-    assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
+    assert!(public_alone(&asked), "{:?}", asked.lines());
+    assert_eq!(asked.permissions(), permissions(&[]), "her reach alone");
     let (described, asked) = world
         .asked(workspace(&world, docs.id).await.set_description(&uncleared, Some("Mine")))
         .await;
     assert!(matches!(described, Err(WorkspaceError::NotFound(_))), "{described:?}");
-    assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
+    assert!(public_alone(&asked), "{:?}", asked.lines());
+    assert_eq!(asked.permissions(), permissions(&[]), "her reach alone");
     let shared = workspace(&world, docs.id)
         .await
         .share(&uncleared, Subject::Actor(ActorId::User(world.bob)), Grant::Read)
@@ -4850,7 +4855,8 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
     assert!(listed.is_empty(), "not among what she deleted");
     let (restored, asked) = world.asked(workspaces.restore(&uncleared, docs.id)).await;
     assert!(matches!(restored, Err(WorkspaceError::NotFound(_))), "nor to restore");
-    assert_eq!(asked.permissions(), permissions(&["alice: Cleared(alice) no"]));
+    assert!(public_alone(&asked), "{:?}", asked.lines());
+    assert_eq!(asked.permissions(), permissions(&[]), "her reach alone");
     assert_eq!(
         world
             .kernel
@@ -4905,7 +4911,7 @@ async fn a_storage_holds_no_workspace_above_its_destination() {
         asked.lines(),
         lines(&[
             "alice: Publish yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: CreateWorkspace(alice's) yes",
             "alice: CreateWorkspace(alice's) yes"
         ])
@@ -5259,7 +5265,7 @@ async fn a_process_runs_on_only_while_some_participant_could_start_it_in_its_cha
         [
             format!("{who}, asked by system: GetSession(alice's) yes"),
             format!("{who}, asked by system: GetChannel(alice's) yes"),
-            format!("{who}, asked by system: Cleared({who}) yes"),
+            format!("{who}, asked by system: Cleared({who}) internal"),
         ]
     };
     let may = [
@@ -5409,7 +5415,7 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         "bob: ExecuteCommand(alice's) yes",
         "bob: GetSession(alice's) yes",
         "bob: GetChannel(alice's) yes",
-        "bob: Cleared(bob) yes",
+        "bob: Cleared(bob) internal",
         "bob: GetWorkspace(alice's) yes",
         "bob: Publish yes",
         "bob: Publish yes",
@@ -5798,7 +5804,7 @@ async fn a_group_is_named_in_an_access_list_only_by_who_reads_it() {
         asked.lines(),
         lines(&[
             "carol: GetWorkspace(carol's) yes",
-            "carol: Cleared(carol) yes",
+            "carol: Cleared(carol) internal",
             "carol: UpdateWorkspace(carol's) yes",
             "carol: GetGroup(alice's) no"
         ]),
@@ -6326,7 +6332,7 @@ async fn adding_by_command_asks_what_taking_in_asks() {
             // Whether carol could be taken in, as the lookup asks it, and taking her in, as
             // `TakeIn::added` asks it.
             "alice: UpdateSession(alice's) yes",
-            "alice: Cleared(carol) yes",
+            "alice: Cleared(carol) internal",
             "alice: UpdateChannel(alice's) yes",
         ]),
         "{asked:#?}"
@@ -6513,7 +6519,7 @@ async fn who_removes_themselves_leaves() {
     let questions = [
         "bob: GetSession(alice's) yes",
         "bob: GetChannel(alice's) yes",
-        "bob: Cleared(bob) yes",
+        "bob: Cleared(bob) internal",
         "bob: LeaveChannel(alice's) yes",
     ];
     assert_eq!(asked, lines(&questions), "{asked:#?}");
@@ -6550,7 +6556,7 @@ async fn removing_someone_from_a_channel_asks_update_channel_before_the_group_le
     let questions = [
         "carol: GetSession(alice's) yes",
         "carol: GetChannel(alice's) yes",
-        "carol: Cleared(carol) yes",
+        "carol: Cleared(carol) internal",
         "carol: UpdateChannel(alice's) no",
     ];
     assert_eq!(asked, lines(&questions), "{asked:#?}");
@@ -6563,11 +6569,11 @@ async fn removing_someone_from_a_channel_asks_update_channel_before_the_group_le
     let questions = [
         "alice: GetSession(alice's) yes",
         "alice: GetChannel(alice's) yes",
-        "alice: Cleared(alice) yes",
+        "alice: Cleared(alice) internal",
         // Asked first, then by the store as it stores the channel.
         "alice: UpdateChannel(alice's) yes",
         "alice: GetChannel(alice's) yes",
-        "alice: Cleared(alice) yes",
+        "alice: Cleared(alice) internal",
         "alice: UpdateChannel(alice's) yes",
     ];
     assert_eq!(asked, lines(&questions), "{asked:#?}");
@@ -7256,7 +7262,7 @@ async fn one_the_channel_cannot_take_in_is_rolled_back_out_of_the_session() {
             "bob as scout: JoinSession(alice's) yes",
             "bob as scout: JoinChannel(alice's) yes",
             "bob as scout: GetPersonality(bob's) yes",
-            "bob: Cleared(scout) yes",
+            "bob: Cleared(scout) internal",
         ]),
         "the session's entry, as the first time: {asked:#?}"
     );

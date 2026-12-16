@@ -1,6 +1,6 @@
 # 655 — A person reads a channel whole or not at all, while an agent reads what of it was released
 
-**Status:** open
+**Status:** in progress
 **Type:** question
 **Priority:** medium
 **Area:** Identity and access management
@@ -48,3 +48,14 @@ their clearance as an agent's is its place; `ReadingBasis` reduces to choosing t
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T9), with
   the maintainer's answer to its question 5c, which left the listing and the gaps to this issue.
+- **2026-12-16** — Planned with the maintainer in two steps. A person's bound is not one
+  classification but what their clearances see, and for a caller limited to roles what the limit's
+  see as well; what flows into two classifications flows into one, `Classification::fitted_into`,
+  so the bound stays a set of classifications. Decided: the bound is `Clearances` - a set of
+  classifications, `public` among them - for a person and an agent alike, `Reading::Released`
+  holds it, and `ConfidentialityPolicy::cleared` answers how far someone is cleared (`Reading`) as
+  `copyable` does (issue 421). Step 1, without changing who reads what: `Clearances::up_to` and
+  `within`, `Reading::within`, `ConfidentialityQuestions::cleared_reading`, `channel_reading`
+  choosing only the bound by its basis. The security suite records a question that answers data
+  by its answer - `whole` or the bound - instead of `yes`. Step 2, still to decide in its details
+  (listing, gaps in the positions, acting, REST and web UI): a person reads a channel in part.

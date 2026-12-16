@@ -2959,9 +2959,12 @@ async fn asked_to_read_side(world: &World, main: &ChannelLoop, line: &str) -> Ve
 #[tokio::test]
 async fn an_agent_reads_another_channel_with_its_owners_rights_whoever_asked() {
     let (world, session, main) = with_a_reader_of(|world| world.alice, false).await;
-    let asked =
-        asked_to_read_side(&world, &main, "alice as reader, asked by bob: CopyInformation yes")
-            .await;
+    let asked = asked_to_read_side(
+        &world,
+        &main,
+        "alice as reader, asked by bob: CopyInformation internal",
+    )
+    .await;
     let readers: Vec<&String> = asked.iter().filter(|line| line.contains("as reader")).collect();
     assert!(
         readers.iter().all(|line| line.starts_with("alice as reader, asked by bob:")),
@@ -3198,7 +3201,7 @@ async fn an_agent_does_not_read_a_channel_its_owner_may_not_read() {
 #[tokio::test]
 async fn an_agent_reads_a_channel_it_takes_part_in_whose_owner_may_not() {
     let (world, session, main) = with_a_reader_of(|world| world.bob, true).await;
-    let asked = asked_to_read_side(&world, &main, "bob as reader: CopyInformation yes").await;
+    let asked = asked_to_read_side(&world, &main, "bob as reader: CopyInformation internal").await;
     assert!(
         asked.contains(&"bob as reader: GetChannel(alice's) yes".to_string()),
         "reached as taking part: {asked:?}"
@@ -3207,7 +3210,7 @@ async fn an_agent_reads_a_channel_it_takes_part_in_whose_owner_may_not() {
         asked
             .iter()
             .filter(|line| line.contains("CopyInformation"))
-            .all(|line| line.ends_with(" yes")),
+            .all(|line| line.ends_with(" internal")),
         "{asked:?}"
     );
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -3250,7 +3253,7 @@ async fn an_agent_reads_of_another_channel_what_the_policy_lets_it_copy() {
         .await
         .expect("hers to lower");
     let asked =
-        asked_to_read_side(&world, &main, "alice as reader, asked by bob: CopyInformation yes")
+        asked_to_read_side(&world, &main, "alice as reader, asked by bob: CopyInformation public")
             .await;
     assert!(
         asked.contains(&"alice as reader, asked by bob: GetChannel(alice's) yes".to_string()),
@@ -4246,9 +4249,9 @@ async fn making_a_session_needs_the_template_the_personalities_and_creating_what
         "alice: GetSession(alice's) yes",
         "alice: UpdateSession(alice's) yes",
         // The channel's founders join it, the agent's actor built.
-        "alice: Cleared(alice) yes",
+        "alice: Cleared(alice) internal",
         "alice as helper: GetPersonality(bob's) yes",
-        "alice: Cleared(helper) yes",
+        "alice: Cleared(helper) internal",
     ]), "the agent's personality is asked for in its name twice: as it is taken into the session, and as its actor is built");
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 
@@ -4466,7 +4469,7 @@ async fn adding_an_agent_needs_owning_the_channel_and_the_agent_its_personality(
             // Changing the channel; the agent: may it run, and is it cleared.
             "alice: UpdateChannel(alice's) yes",
             "alice as helper: GetPersonality(bob's) yes",
-            "alice: Cleared(helper) yes",
+            "alice: Cleared(helper) internal",
         ])
     );
 
@@ -4714,7 +4717,7 @@ async fn a_workspace_chosen_as_a_session_is_made_takes_the_place_of_its_template
             "alice: GetSessionTemplate(system's) yes",
             "alice: CreateSession(alice's) yes",
             "alice: GetWorkspace(alice's) yes",
-            "alice: Cleared(alice) yes",
+            "alice: Cleared(alice) internal",
             "alice: UpdateWorkspace(alice's) yes"
         ]),
         "{asked:?}"

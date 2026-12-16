@@ -1579,8 +1579,10 @@ async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
         matches!(refused, Some(ArtifactError::NotFound(id)) if id == artifact.id),
         "not handed out to who does not reach it: {refused:?}"
     );
-    let reached =
-        ["alice: GetArtifact(alice's) yes".to_string(), "alice: Cleared(alice) yes".to_string()];
+    let reached = [
+        "alice: GetArtifact(alice's) yes".to_string(),
+        "alice: Cleared(alice) internal".to_string(),
+    ];
     let reached_and_updated = [
         reached.as_slice(),
         reached.as_slice(),

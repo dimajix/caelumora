@@ -147,15 +147,14 @@ impl<'a> ReadingBasis<'a> {
     }
 }
 
-/// How `context` may read the channel with `channel` attributes, which lies
-/// `at` its place (issues 133, 264, 296, 304): not at all if it may not read
-/// it (`GetChannel`, the `AccessPolicy`'s). Beyond that, as the
-/// `ConfidentialityPolicy` decides: an agent reading from its place reads it
-/// as a whole if what is there may be copied into that place, and otherwise
-/// what of it may (`Reading`, issue 421), entry by entry; a user reads it as
-/// a whole if they are cleared for its classification, and not at all
-/// otherwise. What the views reach a channel by, and what an operation in a
-/// channel asks before it acts there.
+/// How `context` may read the channel with `channel` attributes, which lies `at` its place (issues
+/// 133, 264, 296, 304, 655): not at all if it may not read it (`GetChannel`, the `AccessPolicy`'s).
+/// Beyond that, as the `ConfidentialityPolicy` decides, by one rule: whoever reads within a bound
+/// that admits the channel's classification reads it as a whole, and otherwise what of it the bound
+/// admits (`Reading`, issue 421), entry by entry. The basis chooses the bound: an agent reading
+/// from its place reads what may be copied into that place, a user what they are cleared for -
+/// and, until persons read a channel in part, not at all what they cannot read whole. What the
+/// views reach a channel by, and what an operation in a channel asks before it acts there.
 pub(crate) async fn channel_reading(
     policies: &Policies,
     context: &SecurityContext,
@@ -166,27 +165,20 @@ pub(crate) async fn channel_reading(
     if !policies.access_policy().may::<Channel>(context, Verb::Get, channel).await {
         return None;
     }
+    let confidentiality = policies.confidentiality();
+    let bound = match basis {
+        ReadingBasis::From(from) => {
+            confidentiality.copyable_information(context, at.channel, &at.session, from)
+        }
+        ReadingBasis::Cleared => confidentiality.cleared_reading(context),
+    };
+    if bound.admits(&at.classification, confidentiality.compartments()) {
+        return Some(Reading::Whole);
+    }
     match basis {
-        ReadingBasis::From(from) => Some(
-            match policies.confidentiality().copyable_information(
-                context,
-                at.channel,
-                &at.session,
-                from,
-            ) {
-                reading
-                    if reading
-                        .admits(&at.classification, policies.confidentiality().compartments()) =>
-                {
-                    Reading::Whole
-                }
-                reading => reading,
-            },
-        ),
-        ReadingBasis::Cleared => policies
-            .confidentiality()
-            .cleared_for(context, &at.classification)
-            .then_some(Reading::Whole),
+        ReadingBasis::From(_) => Some(bound),
+        // A person reads a channel whole or not at all, until issue 655 lets them read in part.
+        ReadingBasis::Cleared => None,
     }
 }
 
