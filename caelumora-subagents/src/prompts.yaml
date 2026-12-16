@@ -2,7 +2,7 @@
 # rendered by `PromptCatalogue`; the conventions are those of the agents' file
 # (`caelumora-agents/src/prompts.yaml`). Names of tools are values.
 
-# The descriptions of the tools (`caelumora_agents::tool::described`); `start_subagent` is given
+# The descriptions of the tools (`caelumora_api::operation::described`); `start_subagent` is given
 # the `personalities` it may start an agent of, and the names of the other two, `ask` and `end`;
 # those two the name of `start`. `started`, `asked` and `ended`: what the results of the three tell
 # of what they did; `briefed_already`: why `ask_subagent` is refused in the turn that gave the

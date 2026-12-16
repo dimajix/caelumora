@@ -30,6 +30,8 @@ impl RemoveCommand {
             parameters: Parameters::new([
                 Parameter::required("participant").of_kind(ParameterKind::Participant)
             ]),
+            requires_approval: true,
+            heard: true,
             ..OperationDescription::new(OperationName::fixed(REMOVE_COMMAND_NAME))
         })
     }
@@ -67,9 +69,10 @@ impl ChannelCommand for RemoveCommand {
             |(name, _)| name,
             "in this channel",
         )?;
-        let (issuer, from) = (context.issuer.security_context(), Some(context.channel.id()));
+        let context_of_issuer = context.security_context();
+        let from = Some(context.channel().id());
         context
-            .carry_out(|session| LetGo::removed(&issuer, session, participant.id(), from))
+            .carry_out(|session| LetGo::removed(context_of_issuer, session, participant.id(), from))
             .await
             .map_err(|e| command_error(REMOVE_COMMAND_NAME, &e))?;
         Ok(CommandOutput::private(format!("Removed {name}.")))

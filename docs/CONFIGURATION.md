@@ -63,7 +63,7 @@ naming the backend: `the storage of workspaces 'files' (local)`, or for a chain 
 | `compartments` | The compartments a classification may name, each with a `name` and the compartments it `reads`; the read relation is closed transitively. See [CONFIDENTIALITY.md](CONFIDENTIALITY.md). | none - every classification is general |
 | `server` | Where the REST server listens (`address`). | `127.0.0.1:3000` - this machine only, as long as `accept_any` may be enabled |
 | `logging` | The log `format` (`text` or `json`) and an optional `file`. What is logged is selected with `RUST_LOG`. The terminal tells its agents the file where a personality wires `program_log` ([AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). See [CODING-GUIDELINES.md](CODING-GUIDELINES.md#logging). | `text`; stderr (REST server) or `tui.log` of the state directory (TUI) |
-| `commands` | The user commands every session has, as a list of components; a session template can add its own. An empty list switches them off; the kind `shell` adds `/workspace run`, the notes' `agent_notes` `/channel notes` (issue 607), in no default. See [COMMANDS.md](COMMANDS.md). | `help`, `participant`, `agent` and `channel` |
+| `commands` | The user commands every session has, as a list of components; a session template can add its own. An empty list switches them off; the kind `shell` adds `/workspace run`, the notes' `agent_notes` `/channel notes` (issue 607), a component that gives functions its functions - `calculator` `/calculate`, `echo` `/echo` of `caelumora-functions` (issue 645) -, in no default. See [COMMANDS.md](COMMANDS.md). | `help`, `participant`, `agent` and `channel` |
 | `approvals` | What the system restricts of tool calls everywhere: `rules`, each with a `matcher` (`tool`, `*` for every one, and optionally `arguments`, per argument a regular expression, `{ "shell": [words] }` for a command line, or `{ "equals": value }` for the whole value), a `decision` (`ask` or `deny` - the system never allows) and optionally `expires_at`. See [APPROVALS.md](APPROVALS.md#rules-of-a-place). | none |
 | `workspaces` | Where the files of workspaces lie: `storage`, the storages by name, each a [backend](#backends) - see [Workspace storages](#workspace-storages). A workspace names its storage when it is made. | no storage - no workspace can be made |
 | `content` | Where binary content lies - the versions of artifacts, the attachments of messages (issue 282): `storage`, the storages by name, each a [backend](#backends) - `type: local`, a file per key under `root`, or `type: home`, a key with what it names below `data_dir` where its key space is named in `spaces`, each with `destination` (the most what lies there may be classified; no bound unless given). See [STORAGE.md](STORAGE.md#content). | no storage - nothing can be kept |
@@ -112,7 +112,8 @@ told of a tool call - are the texts of the prompt catalogue (issue 57, see
 [AGENT-TURN.md](AGENT-TURN.md#the-prompt-catalogue)), compiled in, one file per namespace: the
 kernel's (`caelumora-domain/src/prompts.yaml`), the agents' (`caelumora-agents/src/prompts.yaml`),
 and those of the plugins and libraries (`skills`, `compaction`, `tool_workspace`, `tool_image`,
-`tool_attachment`, `tool_web`, `artifacts`, `decision`, each in its `src/prompts.yaml`).
+`tool_attachment`, `tool_web`, `functions`, `artifacts`, `decision`, each in its
+`src/prompts.yaml`).
 `prompts` names variants of them:
 
 ```yaml
@@ -131,6 +132,13 @@ read as `seed` is, from where the program runs. Which variant a model is given, 
 names (`prompt_texts` of `language_model`, `a2a_agent` and `decision_policy`): one that is not
 configured keeps the component from being built. The example configuration names one, `gemma4`
 in `examples/prompts/gemma4`, which the model of Sassy in the example seed is given.
+
+The texts of functions (`functions`, issue 645) are given a person as well as a model, so they are
+not varied by model: the variant `default` changes them, a model's variant does not - its
+`functions.yaml` is read and checked, but never applied. Since issue 645 the descriptions of
+`calculator` and `echo` are no longer the agents' texts: a variant whose `agents.yaml` still
+overrides `tools.calculator` or `tools.echo` keeps the kernel from starting (a text the defaults do
+not have); they belong in its `functions.yaml`.
 
 The variants are read when the kernel is built, after every plugin and library added its texts, and
 checked whole: a file of no namespace, a text the defaults do not have, a template that does not

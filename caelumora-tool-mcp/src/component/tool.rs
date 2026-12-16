@@ -17,6 +17,7 @@
 
 use super::{Discovered, McpServer, McpServerParams};
 use async_trait::async_trait;
+use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
     cut_to_preview, named_apart, Invocation, Tool, ToolError, ToolOutput, ToolResult, ToolSource,
     Undiscovered,
@@ -26,7 +27,7 @@ use caelumora_api::cache::ExpiringCache;
 use caelumora_api::operation::Operation;
 use caelumora_domain::operation::{OperationDescription, Parameters};
 use caelumora_domain::remote::RemoteEndpoint;
-use caelumora_domain::secret::{SecretError, Secrets};
+use caelumora_domain::secret::SecretError;
 use caelumora_domain::tool::ToolContent;
 use caelumora_domain::value::operation_name::OperationName;
 use rmcp::model::{CallToolRequestParams, CallToolResult, ErrorCode, ToolAnnotations};
@@ -82,12 +83,13 @@ fn read_only(annotations: Option<&ToolAnnotations>) -> bool {
 impl ToolSource for McpServer {
     type Discovery = Discovered;
 
-    /// The server's tools and what it says of itself, discovered in the name `secrets` are bound
-    /// to, within the endpoint's timeout.
-    async fn discover(&self, secrets: &dyn Secrets) -> Result<Discovered, Undiscovered> {
+    /// The server's tools and what it says of itself, discovered with the secrets of whoever acts
+    /// in `situation`, within the endpoint's timeout.
+    async fn discover(&self, situation: &Situation<'_>) -> Result<Discovered, Undiscovered> {
+        let secrets = situation.secrets();
         let discover = async {
             let endpoint = &self.params.endpoint;
-            let auth_header = endpoint.bearer_token(secrets, &endpoint.url).await?;
+            let auth_header = endpoint.bearer_token(&*secrets, &endpoint.url).await?;
             discover_tools(&self.descriptor_id, &self.params, auth_header).await
         };
         let discovered =

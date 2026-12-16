@@ -34,6 +34,7 @@ use caelumora_domain::agent::Personality;
 use caelumora_domain::component::ComponentBundle;
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::template::SessionTemplate;
+use caelumora_functions::library::FunctionsLibrary;
 use caelumora_kernel::controller::UserController;
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::kernel::{Kernel, KernelBuilder};
@@ -212,6 +213,7 @@ fn plugins() -> Vec<Box<dyn Plugin>> {
 fn libraries(log: LogTarget) -> Vec<Box<dyn Library>> {
     let mut libraries: Vec<Box<dyn Library>> = vec![
         Box::new(AgentsLibrary),
+        Box::new(FunctionsLibrary),
         Box::new(CompactionLibrary),
         Box::new(McpToolLibrary),
         Box::new(OpenApiToolLibrary),

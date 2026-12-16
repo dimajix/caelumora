@@ -23,11 +23,10 @@ use crate::extension::{SkillError, SkillReader, SkillWriter};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::tool::{
-    described, tool_text, ApprovalMode, FixedTools, Invocation, Tool, ToolError, ToolOutput,
-    ToolResult,
+    ApprovalMode, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolResult,
 };
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, Operation};
+use caelumora_api::operation::{self, described, tool_text, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::message::{Message, MessageId};
 use caelumora_domain::operation::{

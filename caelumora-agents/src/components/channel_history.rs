@@ -10,15 +10,12 @@
 //! time zone, in the same form.
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
-use crate::tool::{
-    described, tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
-    ToolResult,
-};
+use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{arguments, described, tool_text, Operation};
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::chain::Position;
 use caelumora_domain::confidentiality::Classification;

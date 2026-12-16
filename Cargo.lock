@@ -424,12 +424,12 @@ dependencies = [
  "caelumora-agents",
  "caelumora-api",
  "caelumora-domain",
+ "caelumora-functions",
  "caelumora-kernel",
  "caelumora-security",
  "caelumora-store",
  "chrono",
  "futures",
- "nanoexpr",
  "serde",
  "serde_json",
  "tempfile",
@@ -473,6 +473,7 @@ dependencies = [
  "caelumora-compaction",
  "caelumora-decision",
  "caelumora-domain",
+ "caelumora-functions",
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",
@@ -594,6 +595,21 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "caelumora-functions"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "caelumora-api",
+ "caelumora-domain",
+ "caelumora-kernel",
+ "nanoexpr",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1112,6 +1128,7 @@ dependencies = [
  "caelumora-compaction",
  "caelumora-decision",
  "caelumora-domain",
+ "caelumora-functions",
  "caelumora-kernel",
  "caelumora-logging",
  "caelumora-memory",

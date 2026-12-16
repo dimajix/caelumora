@@ -27,10 +27,11 @@ pub use scripted_agent::{Script, ScriptedAgent, ScriptedAgents};
 pub(crate) use stand_in::StandIn;
 pub use unasked_language_model::with_unasked_language_model;
 
-use crate::actor::user::ChannelWatch;
+use crate::actor::user::{ChannelWatch, UserActor};
 use crate::agent::AgentError;
 use crate::backend::Backends;
 use crate::channel::ChannelLoop;
+use crate::command::{CommandContext, CommandExecutor, SessionOperations};
 use crate::compensation::Compensation;
 use crate::component::ComponentRegistry;
 use crate::controller::WorkspaceController;
@@ -308,6 +309,21 @@ impl ConfidentialityPolicy for Recorder {
 
     fn roles(&self) -> Option<&Roles> {
         self.rules.roles()
+    }
+}
+
+/// What the tests of a command run alone are given.
+impl<'p> CommandContext<'p> {
+    /// A command `person` issued in `thread` of `channel`, the session's commands `executor`, as a
+    /// person's line runs it (`SessionOperations::of_person`): for a test that runs a command
+    /// outside the session's set.
+    pub fn of_person(
+        person: &'p UserActor,
+        channel: Arc<ChannelLoop>,
+        executor: Arc<CommandExecutor>,
+        thread: ThreadId,
+    ) -> Self {
+        SessionOperations::of_person(person, channel, executor).in_thread(thread)
     }
 }
 

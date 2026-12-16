@@ -2,14 +2,12 @@
 //! conversation - `stop`, `bye` and `silence`.
 
 use crate::prompt::{texts_of, writing_for_the_model, NAMESPACE};
-use crate::tool::{
-    described, tool_text, FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult,
-};
+use crate::tool::{FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::Operation;
+use caelumora_api::operation::{described, tool_text, Operation};
 use caelumora_domain::course::{Landing, Steering};
 use caelumora_domain::operation::{Access, Accesses, Invokers, OperationDescription};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};

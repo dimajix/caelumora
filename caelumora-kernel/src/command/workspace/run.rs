@@ -11,7 +11,7 @@ use caelumora_api::workspace::shell::{
 };
 use caelumora_api::workspace::StorageResult;
 use caelumora_domain::command::CommandOutput;
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{Invokers, OperationDescription, Parameter, Parameters};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::{ProcessState, ProcessStatus};
@@ -46,6 +46,7 @@ impl RunCommand {
             parameters: Parameters::new([Parameter::required("command")]),
             presentation: SHELL_PRESENTATION,
             heard: true,
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(RUN_COMMAND_NAME))
         })
     }
@@ -77,15 +78,12 @@ impl ChannelCommand for RunCommand {
             command: &'a str,
         }
         let Arguments { command } = arguments(self.description(), args)?;
+        let person = context.person(RUN_COMMAND_NAME)?;
         let failed = |e: Error| command_error(RUN_COMMAND_NAME, &e);
         let session = context.session_loop(RUN_COMMAND_NAME)?;
         let controller = session.workspace().map_err(|e| failed(e.into()))?;
         let (workspace, shell) = controller
-            .shell_in(
-                &context.issuer.security_context(),
-                &session.session(),
-                &context.channel.channel(),
-            )
+            .shell_in(context.security_context(), &session.session(), &context.channel().channel())
             .await
             .map_err(|e| failed(e.into()))?;
         let shell = shell.ok_or_else(|| CommandError::Failed {
@@ -114,7 +112,7 @@ impl ChannelCommand for RunCommand {
             finished_at: Some(Utc::now()),
             ..ToolCallResult::of(&call, ToolResultStatus::Ok, content, workspace.classification)
         };
-        context.issuer.send_call(context.thread, call, result).await.map_err(failed)?;
+        person.send_call(context.thread, call, result).await.map_err(failed)?;
         Ok(CommandOutput::private(ended))
     }
 }

@@ -13,12 +13,13 @@ use crate::agent_channel::AgentChannel;
 use crate::message::{EmitOutProcessor, PerceiveInProcessor};
 use crate::prompt::ContextProvider;
 use crate::tool::Interruption;
-use crate::tool::{unrun_results, ToolExecutor, ToolProvider};
+use crate::tool::{tool_providers, unrun_results, ToolExecutor, ToolProvider};
 use crate::turn::{Turn, TurnSnapshot};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Turns};
 use caelumora_api::component::ComponentImpl;
+use caelumora_api::function::FunctionProvider;
 use caelumora_api::model::{LanguageModelClient, ModelProfileProvider};
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::{EventReceiver, EventSender};
@@ -72,6 +73,7 @@ impl AgentActor {
         TypeKey::of::<dyn PerceiveInProcessor>(),
         TypeKey::of::<dyn EmitOutProcessor>(),
         TypeKey::of::<dyn ToolProvider>(),
+        TypeKey::of::<dyn FunctionProvider>(),
     ];
 
     /// The actor of the agent of `actor_runtime` (issue 516), built from its personality, in
@@ -101,7 +103,7 @@ impl AgentActor {
         let model_client = components.one::<dyn LanguageModelClient>().await?;
         let activities = components.get_all::<dyn ActivityProvider>()?;
         let emit_out_processors = components.get_all::<dyn EmitOutProcessor>()?;
-        let tool_executor = Arc::new(ToolExecutor::new(components.get_all::<dyn ToolProvider>()?)?);
+        let tool_executor = Arc::new(ToolExecutor::new(tool_providers(&components)?)?);
         // An operation a person's line cannot name, warned of once (issue 645): its tools as they
         // are now - one discovered later is left out unlogged.
         for left_out in tool_executor.for_persons().left_out {

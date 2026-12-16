@@ -108,8 +108,8 @@ impl ParticipantRuntime {
         self.runtime.channel_controller()
     }
 
-    /// The user commands of the actor's session. Only a `UserActor` runs
-    /// them: commands are for people, agents act through tools.
+    /// The commands of the actor's session: what a person's line issues through their actor; an
+    /// agent's model invokes them through its work (issue 645).
     pub(crate) fn command_executor(&self) -> &Arc<CommandExecutor> {
         &self.runtime.command_executor
     }

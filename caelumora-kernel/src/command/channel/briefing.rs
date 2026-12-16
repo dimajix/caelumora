@@ -26,6 +26,8 @@ impl BriefingCommand {
                 "Says what an agent should know before it works in this channel; without a text, removes it.".to_string(),
             ),
             parameters: Parameters::new([Parameter::optional("text")]),
+            requires_approval: true,
+            heard: true,
             ..OperationDescription::new(OperationName::fixed(BRIEFING_COMMAND_NAME))
         })
     }
@@ -60,12 +62,12 @@ impl ChannelCommand for BriefingCommand {
                 reason: e.to_string(),
             })?;
         }
-        let channel = context.channel.channel();
+        let channel = context.channel().channel();
         let summary = channel.summary.as_ref().map(|summary| summary.as_str());
         context
-            .channel
+            .channel()
             .controller()
-            .set_purpose(&context.issuer.security_context(), summary, briefing)
+            .set_purpose(context.security_context(), summary, briefing)
             .await
             .map_err(|e| command_error(BRIEFING_COMMAND_NAME, &e.into()))?;
         Ok(CommandOutput::private(match briefing {

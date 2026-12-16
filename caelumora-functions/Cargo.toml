@@ -1,0 +1,21 @@
+[package]
+name = "caelumora-functions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-api.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+nanoexpr.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+caelumora-kernel = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true

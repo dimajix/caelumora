@@ -1,0 +1,16 @@
+# The texts the functions give a model (issue 57), namespace `functions`: templates of
+# `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the agents' file
+# (`caelumora-agents/src/prompts.yaml`). Functions are not written per model: their texts are the
+# default variant's, as a person gives them as commands as well.
+
+# The descriptions of the functions (`caelumora_api::operation::described`).
+tools:
+  calculator:
+    description: Evaluate mathematical expressions.
+    calculate: Evaluates a mathematical expression
+    calculate.expression: Mathematical expression to evaluate (e.g., '2 + 2', 'sin(pi/2)', 'exp(1)')
+
+  echo:
+    description: Echo the input, for testing.
+    echo: Echoes the input back
+    echo.message: Input message to be echoed back

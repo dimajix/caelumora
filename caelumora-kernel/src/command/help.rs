@@ -7,8 +7,11 @@ use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::session_operations::SessionOperationsReader;
 use caelumora_domain::command::{self, help_topic, CommandOutput, HELP_KIND};
-use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -32,6 +35,7 @@ impl HelpCommand {
             parameters: Parameters::new([
                 Parameter::optional("topic").of_kind(ParameterKind::Command)
             ]),
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(HELP_COMMAND_NAME))
         })
     }
@@ -61,7 +65,7 @@ pub struct HelpArguments<'a> {
 /// The commands the agents of the channel carry out that the issuer may see (issue 269), by name,
 /// each with the handles of the agents that do (`command::agents_commands`).
 async fn agents_commands(context: &CommandContext<'_>) -> Vec<(OperationDescription, Vec<String>)> {
-    let agents = context.channel.agent_commands(&context.issuer.security_context()).await;
+    let agents = context.channel().agent_commands(context.security_context()).await;
     command::agents_commands(agents.into_iter().filter_map(|(agent, commands)| {
         agent.handle.map(|handle| (format!("@{handle}"), commands))
     }))
@@ -76,10 +80,7 @@ impl ChannelCommand for HelpCommand {
     ) -> CommandResult<CommandOutput> {
         let HelpArguments { topic } = arguments(self.description(), args)?;
         let wanted = topic.unwrap_or_default();
-        let visible = context
-            .executor
-            .visible(&context.issuer.security_context(), &context.channel.security_attributes())
-            .await;
+        let visible = context.operations().operations().await;
         let of_agents = agents_commands(context).await;
         // Unknown and invisible alike, as for running a command.
         let unknown = || CommandError::Unknown(wanted.trim_start_matches('/').to_string());

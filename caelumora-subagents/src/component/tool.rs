@@ -10,11 +10,9 @@ use crate::extension::{SubAgentError, SubAgentWriter};
 use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
-use caelumora_agents::tool::{
-    described, tool_text, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
-};
+use caelumora_agents::tool::{Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use caelumora_agents::turn::Turn;
-use caelumora_api::operation::{self, Operation};
+use caelumora_api::operation::{self, described, tool_text, Operation};
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
 use caelumora_domain::operation::{
     Invoker, OperationDescription, Parameter, ParameterKind, Parameters,

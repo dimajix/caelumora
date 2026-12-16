@@ -143,7 +143,7 @@ Proposed on 2026-12-11, not decided yet: the cut by hosts and the steps 2 and 3 
 - Of the commands - the channel's, the agents', the terminal's - only two take more than one
   parameter, `/agent create <personality> [as <name>]` and `/subagent <personality> <brief>`; the
   generic parser earns its keep with step 2, where a person's line becomes the arguments of a
-  call, and with step 3, where a model gives them as JSON. It conflicts with 28 ("handing the
+  call, and with step 4, where a model gives them as JSON. It conflicts with 28 ("handing the
   provider the raw remainder of the line ... is simpler and more general than a shared argument
   grammar") and keeps 583 ("where a command parses its arguments - finding whom they name - stays
   the command's") as long as it splits a line and resolves no names.
@@ -155,7 +155,7 @@ Proposed on 2026-12-11, not decided yet: the cut by hosts and the steps 2 and 3 
 - `CommandContext::issuer` becomes the acting participant: its id, its security context, a sender
   in its own name. Its uses, counted on 2026-12-11: `security_context` 20, `id` 3, `send_call` 1,
   `request_response` 1. `send_call` sends a person's call; an agent calls in its turn - "a sender
-  in its own name" exists for neither as it is. The change has its user in step 3, and is made
+  in its own name" exists for neither as it is. The change has its user in step 4, and is made
   there.
 
 ### A person's invocation of an agent's operation (646)
@@ -213,9 +213,19 @@ sends a command today, so nothing differs yet.
 2. **One operation in an agent's turn, invoked by a person too** (was 646). After
    [648](648-approvals-and-questions-are-implemented-twice.md), so that a request shows who caused
    the call.
-3. **The kernel's operations for agents** (was 647). The issuer becomes the acting participant;
-   the kernel offers its operations to agents. After
-   [652](652-a-person-is-told-by-the-chat-role.md), which says how a public act is heard.
+3. **Operations without a host.** What needs neither an agent's turn nor the kernel is a
+   `Function`, given by a component through `FunctionProvider`, which each host takes by one
+   bridge of its own: an agent's model calls it as a tool, a person gives it as a command. The
+   functions lie in `caelumora-functions`, which links neither the agents nor the kernel.
+4. **The kernel's operations for agents** (was 647). Through one generic proxy on the agent side
+   over an extension of the kernel, configured per personality by the operations it names; a call
+   carries where it was made, its thread and its message; the issuer becomes the acting
+   participant (`CommandContext` with the viewer it reads by and, for a person, their actor).
+   After [652](652-a-person-is-told-by-the-chat-role.md), which says how a public act is heard.
+5. **Tools that only wrap the kernel's work become its operations**: the workspace, the notes,
+   `read_channel` - each one operation of the kernel, given by a person and called by a model
+   through the proxy, so that no twin is left. The sub-agents are an open question of their own,
+   [690](690-sub-agents-as-operations-of-the-session.md).
 
 ## Done when
 
@@ -227,6 +237,7 @@ sends a command today, so nothing differs yet.
 - An agent can invoke the session's channel commands as calls, approved and published by the rules
   of calls; no command names a user's actor as its issuer; the security suite holds the approval
   of such a call.
+- An operation that needs no host is written once, a model's tool and a person's command alike.
 - COMMANDS.md, TOOLS.md and APPROVALS.md describe one model of operations.
 
 ## History
@@ -1168,3 +1179,108 @@ sends a command today, so nothing differs yet.
   names `T46` among the ways a turn is given up as its agent leaves. The entries the last one
   corrects are those of the review of questions 48 and 49 and of its review, not the two just
   before it. No behaviour change; no stored data breaks.
+- **2026-12-16** — The remaining steps cut anew with the maintainer. Three kinds of operation by
+  their host: the kernel's, an agent's, and those that need neither - a calculator borrowed from an
+  agent by a person made no sense. Step 3 is now the operations without a host: a `Function`
+  (`caelumora_api::function`), called with its arguments alone, its result made of them; a
+  component gives functions through `FunctionProvider` (`FixedFunctions`), and each host takes them
+  by one bridge - the agent side as tools (`tool::functions`, the result classified as the turn's
+  label), the kernel as commands of the channel where the component is among the commands
+  (`command::function`, the result told to the issuer alone, a function its model's alone no
+  command). No context and no classification of their own until a function needs them. The
+  operations of the kernel for agents become step 4: one generic proxy on the agent side over an
+  extension of the kernel, as tools of a remote side are, configured per personality by the
+  operations it names - never all or nothing -; the call carrying where it was made; the issuer the
+  acting participant as `CommandContext { viewer, person }` rather than a trait. Step 5 moves the
+  tools that only wrap the kernel's work - the sub-agents, the workspace, the notes,
+  `read_channel` - to operations of the kernel, so that no twin is left.
+- **2026-12-16** — Step 3 made. `Function`, `FunctionError`, `FunctionProvider` and `FixedFunctions`
+  in `caelumora_api::function`; `described` and `tool_text` moved from `caelumora_agents::tool` to
+  `caelumora_api::operation`, where a library that links no agents describes its operations too. The
+  agent asks its components for `FunctionProvider` beside `ToolProvider` and offers their functions
+  as tools; the session's commands are built for it too, and a library may bring it there - a
+  function reaches nothing but its arguments - while every other facet the kernel builds a session's
+  commands or a channel with stays the kernel's and its plugins' (issue 516). The new library
+  `caelumora-functions` (`FunctionsLibrary`, texts under `functions`) brings `calculator` and
+  `echo`, under their kinds as before, so that configurations stay valid; a person gives `/calculate
+  2 + 2` where `calculator` is among the commands, in no default. Behaviour that changes: the texts
+  of a function are the defaults, changed by the variant `default` alone, never by a model's - a
+  model's `functions.yaml` is read but not applied -; and since `calculator` and `echo` are no
+  longer the agents', a variant whose `agents.yaml` overrides `tools.calculator` or `tools.echo`
+  keeps the kernel from starting (a text the defaults do not have), so not every configuration stays
+  valid: such texts move to the variant's `functions.yaml`. A library brings functions to a
+  session's commands as long as their kind needs no other component, and the `Function` trait gives
+  a function no context: both hold the exception to issue 516. Decided with the maintainer in the
+  review: a function is its agent's model's tool alone - a person gives it as a command of the
+  session, never borrowed through an agent's call turn -; the calculator tells a whole number
+  without a fraction (`4`, `2.5` as it is), `echo` its message; `call` stays asynchronous, as a
+  function that reaches out awaits. The providers of tools and of commands stand in the order of the
+  configuration, whichever facet each provides (`ComponentContainer::get_all_or`). No stored data
+  breaks.
+- **2026-12-16** — Step 4, its three refactorings, decided with the maintainer, no step yet offering
+  the kernel's operations to an agent. A discovered source reads the situation of the work it is
+  discovered in (`ToolSource::discover(&Situation)`), and a set of discovered tools sends its
+  arguments to its destination or nowhere outside (`DiscoveredTools` with an optional destination).
+  The issuer of a command is the participant acting: what a command runs with is the operations of
+  the session as its issuer reaches them (`SessionOperations`: who issues it, the context its acts
+  are asked in, how what it reads is read, a person's actor through which it sends in their name -
+  `/participant nudge` and `/workspace run` refuse where none is -, the channel and the session's
+  commands) and the thread (`CommandContext`); which commands an issuer may invoke (`Invokers`) and
+  see (`ShowCommand`) these decide, the `CommandExecutor` keeps the set and runs a command
+  (`ExecuteCommand`). A channel is founded by the participant acting (`caller_id`), not by whoever
+  caused the chain, who is for the record. The reader and the writer of the session's operations
+  (`SessionOperationsReader`: `operations`, `begun_by`; `SessionOperationsWriter`: `invoke` by the
+  name alone) are the one interface a person's line goes through wholly: the operation it begins,
+  its arguments read by that operation's parameters, then invoked by its name. Accepted with it:
+  `ShowCommand` is asked twice for a typed line, in `begun_by` and in `invoke`, and of a command the
+  issuer may see but not run arguments it does not read are refused before the run is -
+  `InvalidArguments` before `Forbidden`. A command's own `Unknown` (`/help nonsense`) is answered,
+  never taken to the agents. Whether the issuer takes part in the thread named is checked on the
+  agents' path, with the step that offers it. The `Invokers` of a function is decided as every
+  command's, by the session's operations, no longer by the bridge: every function of a component
+  among the commands is in the session's set, and one a person may not invoke is a command hidden
+  from every person, as one `ShowCommand` hides - it takes its name, so that another command of that
+  name keeps the session from starting, and an agent's operation of that name is left out
+  (`told_apart`). A person's list of commands (`UserActor::visible_commands`) is read through the
+  running channel and answers none once it is gone; neither the REST API nor the terminal asks it
+  then, as both hold the channel's loop while they ask (`open_channel`, `Followed`). "Stage, then
+  commit" holds for a service that keeps what a turn changes until it completes; every other writer
+  acts as it is called. No stored data breaks.
+- **2026-12-16** — Step 4, the kernel's operations for agents: the session's operations are bound
+  to an agent's work as the workspace is (`SessionOperations::of_work`, reader and writer in the
+  kernel's extensions), in the work's context - the agent acting for its owner -, reading from its
+  place, invoked by its model (`Invoker::Model`) and only in a thread it takes part in. The
+  agents' component `session_operations` offers the operations its parameter `operations` names,
+  none unless named, discovered of the kernel as an MCP server's tools are (`DiscoveredTools`),
+  each its model's alone, its result the command's text, classified as the channel; what a
+  command fails with is told the model as a tool's failure (`From<CommandError> for ToolError`).
+  Declared at the commands: `help`, `agent wakeup`, `agent cancel`, `participant nudge`,
+  `workspace run` and the notes' `channel notes` are a person's alone; what changes the session
+  requires approval, read for a model's call alone; what acts in the channel it is invoked in is
+  heard there. `/channel leave` is worded for whoever leaves. Open, recorded here: making a
+  session is no command of a channel, so 647's agent that makes a session is not served yet; an
+  agent does not invoke another agent's operations (for
+  [617](617-epic-a-company-that-works-on-its-own.md)); a channel-wide answer is announced for a
+  person alone - the commands that answer so are persons'; a command answers a text, classified as
+  the channel for a model, not a value classified by what it read (a finding for step 5 or after).
+  An agent acting on itself ends its call without hanging: leaving its channel or removing itself
+  interrupts the call as its turn ends with the leave; deleting itself is answered, and it rests in
+  the channel. Step 5 follows.
+- **2026-12-16** — Decided with the maintainer: the approval of an agent's call of a session's
+  operation is obtained on the agent's side, as for every tool, and `invoke` does not ask for proof
+  of it - a library is trusted for its honesty (issue 516), and an external agent invokes no
+  operation of the session. Proof checked by the kernel would be a step of its own, once a library
+  runs outside the process or is trusted less.
+- **2026-12-16** — The sub-agents moved out of step 5 into
+  [690](690-sub-agents-as-operations-of-the-session.md), with the maintainer, as an open question:
+  given by persons directly, they reverse 596, and the plan raised where a person's thread hangs,
+  how the turn guard of `ask_subagent` survives and where the list of personalities lives. A survey
+  of the agents' tools for functions, at the maintainer's request: none is a function as the trait
+  is today - `sleep` alone needs nothing but its arguments, but its kind needs the model's profile
+  (`writing_for_the_model`) and it belongs to the model's own turn; `search_web`, `fetch_page`,
+  `generate_image` and the MCP and OpenAPI tools would be functions with a context - the secrets
+  of whoever acts, a check of where the arguments go, a store for what a result holds, a
+  classification beyond the arguments -, none of them with one of these alone, the discovered sets
+  also needing commands that change while a session runs. 18 tools wrap the kernel's work (step 5),
+  the rest change the agent's own state and stay tools.
+

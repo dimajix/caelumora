@@ -6,7 +6,6 @@ use crate::error::is_forbidden;
 use crate::procedure::participant::TakeIn;
 use crate::session::SessionError;
 use async_trait::async_trait;
-use caelumora_api::actor::Actor;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
@@ -32,6 +31,7 @@ impl JoinCommand {
             parameters: Parameters::new([
                 Parameter::required("channel").of_kind(ParameterKind::Channel)
             ]),
+            requires_approval: true,
             ..OperationDescription::new(OperationName::fixed(JOIN_COMMAND_NAME))
         })
     }
@@ -84,14 +84,16 @@ impl ChannelCommand for JoinCommand {
         let nowhere = || invalid(format!("no channel '{wanted}' you may join"));
         let session = context.session_loop(JOIN_COMMAND_NAME)?;
         let channel = session.channel_named(wanted).ok_or_else(nowhere)?;
-        let (issuer, name) = (context.issuer.id(), channel.name());
+        let issuer = context.issuer();
+        let name = channel.name();
         if channel.channel().lists(issuer) {
             return Ok(CommandOutput::private(format!("You take part in {name} already.")));
         }
         // Through the session, by a procedure that holds the participant (issues 590, 593).
-        let (context_of_issuer, into) = (context.issuer.security_context(), Some(channel.id()));
+        let context_of_issuer = context.security_context();
+        let into = Some(channel.id());
         let joining =
-            context.carry_out(|session| TakeIn::joining(&context_of_issuer, session, issuer, into));
+            context.carry_out(|session| TakeIn::joining(context_of_issuer, session, issuer, into));
         match joining.await {
             Ok(_) => Ok(CommandOutput::private(format!("Joined {name}."))),
             // Refused - the channel's entry, the session's for one no longer in it, a store's

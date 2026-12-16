@@ -36,6 +36,7 @@ impl CreateCommand {
                 Parameter::required("personality").of_kind(ParameterKind::Personality),
                 Parameter::optional("name").introduced_by("as"),
             ]),
+            requires_approval: true,
             ..OperationDescription::new(OperationName::fixed(CREATE_COMMAND_NAME))
         };
         Self { description, agents }
@@ -80,8 +81,8 @@ impl ChannelCommand for CreateCommand {
         let name = Name::new(name).map_err(|_| unusable(name))?;
         let failed = |e: Error| command_error(CREATE_COMMAND_NAME, &e);
         let views = context.views(CREATE_COMMAND_NAME)?;
-        let session_id = context.channel.session_id();
-        let place = Scope::ChannelScope { session_id, channel_id: context.channel.id() };
+        let session_id = context.channel().session_id();
+        let place = Scope::ChannelScope { session_id, channel_id: context.channel().id() };
         let personality = match views.personality_named(&personality, &place).await {
             Ok(personality) => personality,
             Err(e @ ViewError::NoPersonalityNamed(_)) => return Err(invalid(e.to_string())),
@@ -92,10 +93,8 @@ impl ChannelCommand for CreateCommand {
             _ => Scope::SessionScope { session_id },
         };
         let spec = AgentSpec::new(name.as_str(), scope, personality.id);
-        let agent = agents
-            .create(&context.issuer.security_context(), spec)
-            .await
-            .map_err(|e| failed(e.into()))?;
+        let agent =
+            agents.create(context.security_context(), spec).await.map_err(|e| failed(e.into()))?;
         Ok(CommandOutput::private(format!(
             "Made the agent {} of {}; /participant add brings it into a channel.",
             agent.name.name, personality.name.name

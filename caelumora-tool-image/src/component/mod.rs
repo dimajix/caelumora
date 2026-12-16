@@ -7,11 +7,12 @@ mod tool;
 
 use crate::NAMESPACE;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model};
-use caelumora_agents::tool::{tool_text, ApprovalMode, FixedTools, ToolProvider};
+use caelumora_agents::tool::{ApprovalMode, FixedTools, ToolProvider};
 use caelumora_api::component::{ComponentError, Params};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::image::ImageModelClient;
+use caelumora_api::operation::tool_text;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use serde::Deserialize;

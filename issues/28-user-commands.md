@@ -197,3 +197,10 @@ should contain.
   invoking an operation where the channel's approvals decide by `Any`, or where it has no
   approver; under `Majority` or `All` their call is put to the approver too (APPROVALS, "The policy
   of calls").
+- **2026-12-16** — Issue 645, step 3: an operation that needs no host is a `Function`, which a
+  model calls as a tool and a person gives as a command, written once - `calculator` is a person's
+  `/calculate` where it is among the commands, and an agent's tool where its personality names it.
+- **2026-12-16** — [645](645-tools-and-commands-are-described-twice.md), step 4: a model invokes the
+  session's operations as calls, those its personality names, approved by the rules of calls -
+  the concern of the decision above answered by those rules. A person still types commands; a
+  command that sends in the issuer's name stays a person's.

@@ -2,38 +2,37 @@
 //! (`Invocation`), the facet that gives an agent tools (`ToolProvider`, `FixedTools`, and
 //! `DiscoveredTools` for tools discovered of a remote side) with which of their calls require
 //! approval (`ApprovalMode`), and what goes with them, a module each: what a call fails with
-//! (`error`), what a tool gives back (`output`), the arguments tools share (`arguments`), how a
-//! tool is described by the prompt catalogue (`described`), what the model is given
-//! as a call's result (`result`), and the `ToolExecutor` that runs an agent's tool calls with the
-//! tools of its providers and with the checks the kernel keeps to itself (`executor`, issues 127,
-//! 280). Beside them what tools share: the workspace a tool reads or writes (`workspace_reader`,
-//! `workspace_writer`), how an entry of the notes or the memory is presented
-//! (`NOTE_PRESENTATION`), a text given a page at a time (`page_of`, issue 282), or kept whole
-//! beside a preview (`KeepWholeAbove`, issue 552); and the built-in tool components, one file per
-//! component kind. A component that offers tools along with another facet - a prompt part, say -
-//! stays in `components`.
+//! (`error`), what a tool gives back (`output`), the arguments and parameters tools share
+//! (`arguments`), what the model is given as a call's result (`result`), and the `ToolExecutor`
+//! that runs an agent's tool calls with the tools of its providers and with the checks the kernel
+//! keeps to itself (`executor`, issues 127, 280), and the bridge by which functions are an agent's
+//! tools (`functions`, issue 645). Beside them what tools share: the workspace a tool reads or
+//! writes (`workspace_reader`, `workspace_writer`), how an entry of the notes or the memory is
+//! presented (`NOTE_PRESENTATION`), a text given a page at a time (`page_of`, issue 282), or kept
+//! whole beside a preview (`KeepWholeAbove`, issue 552); and the built-in tool components, one file
+//! per component kind. A component that offers tools along with another facet - a prompt part,
+//! say - stays in `components`.
 
 mod arguments;
 pub mod ask_user;
-pub mod calculator;
-mod described;
 mod discovered;
-pub mod echo;
 mod error;
 mod executor;
+mod functions;
 mod kept;
 mod output;
 mod page;
 mod providers;
 mod result;
+pub mod session_operations;
 pub mod sleep;
 pub mod turn_end;
 
-pub use arguments::{classification_argument, id_argument, text_argument};
-pub use described::{described, reclassify_parameters, tool_text};
+pub use arguments::{classification_argument, id_argument, reclassify_parameters, text_argument};
 pub use discovered::{named_apart, DiscoveredTools, ToolSource, Undiscovered};
 pub use error::{ToolError, ToolResult};
 pub use executor::ToolExecutor;
+pub(crate) use functions::tool_providers;
 pub use kept::{cut_to_preview, KeepWholeAbove};
 pub use output::ToolOutput;
 pub use page::{page_of, page_parameters, TextPage, TextPosition};
@@ -253,8 +252,7 @@ impl TryFrom<Value> for ApprovalMode {
 /// `RegisteredTwice` if what it registers is registered already.
 pub fn register_all(registry: &mut LibraryComponents<'_>) -> Result<(), RegisteredTwice> {
     ask_user::register(registry)?;
-    calculator::register(registry)?;
-    echo::register(registry)?;
+    session_operations::register(registry)?;
     sleep::register(registry)?;
     turn_end::register(registry)?;
     Ok(())

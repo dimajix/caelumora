@@ -140,9 +140,11 @@ rewrite the past.
 
 ### Stage, then commit
 
-A turn stages what it changes and applies it as it completes, so that a failed turn leaves nothing
-behind; a system service's writer commits with the turn.
-**Not:** a turn writing a system service as it goes.
+A turn stages what it changes of a service that keeps what a turn changes until it completes - the
+agent's notes, its memory - and applies it as it completes, so that a failed turn leaves nothing
+behind: that service's writer commits with the turn. Every other writer acts as it is called - the
+workspace's, the skills', the artifacts', the sub-agents', the operations of a session.
+**Not:** a turn writing a service that keeps what it changes as it goes.
 [AGENT-TURN.md](AGENT-TURN.md#the-turnunderway),
 [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)
 
@@ -295,7 +297,10 @@ its own: every method of the API passes the test "would this work across a proce
 An agent is made of components, wired by type; a capability is a facet (`…Provider`), and what
 uses the ready providers has the permissions checked - for tools the `ToolExecutor`, for commands
 the `CommandExecutor`.
-**Not:** a new capability beside this pattern; a facet built in the kernel's name for a library.
+**Not:** a new capability beside this pattern; a facet built in the kernel's name for a library -
+but a function (`FunctionProvider`, issue 645), which a library may bring to a session's commands,
+as long as it has no context and its kind needs no other component: it reaches nothing but the
+arguments of its calls.
 [COMPONENTS.md](COMPONENTS.md), [TOOLS.md](TOOLS.md), [COMMANDS.md](COMMANDS.md)
 
 ### System service

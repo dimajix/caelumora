@@ -398,7 +398,8 @@ actors it is given and no others - but the delegates of its threads, which come 
 approver, nobody decides what needs approval, and tools that ask for it do not work there.
 
 The participants of a requested channel come from the session's participants, the creator always
-among them. Its moderator and classification default as in a template (see
+among them: the participant acting (`caller_id`), not whoever caused the request, which is for the
+record (issue 645). Its moderator and classification default as in a template (see
 [CONFIDENTIALITY.md](CONFIDENTIALITY.md) and [Moderators](#moderators)).
 
 A channel is built and stored empty, and its founders join it by the one way in, as anyone added
@@ -627,6 +628,13 @@ said or runs in, which the channel knows (`ChannelLoop::said_in`, `retryable_tur
 agent's questions, and to an approval, happens in the thread they were asked in, whose context they
 are of - the line shows the user both of another thread, which its calls wait for (see [Its
 threads](#its-threads)) -; a change of a message, which is of the whole channel, in the line.
+
+An agent acts on the session through the operations its personality names, which its model calls
+as tools (issue 645): the kernel carries each out as the agent acting for its owner, in the thread
+of the turn - one the agent takes part in -, as a command of a person's is carried out, and it is
+recorded as the agent's call, not as a command
+([COMMANDS.md](COMMANDS.md#the-sessions-operations-for-agents)). A channel it makes is founded by
+it, the participant acting.
 
 What the actor shows its user - what it is routed, and what its user says, as it forwards it - goes
 to the user's outbox in the channel, which the `OutboxManager` keeps across the actor's runs (issue

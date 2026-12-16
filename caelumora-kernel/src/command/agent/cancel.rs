@@ -6,7 +6,9 @@ use caelumora_api::command::CommandResult;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
-use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -29,6 +31,7 @@ impl CancelCommand {
             parameters: Parameters::new([
                 Parameter::optional("agent").of_kind(ParameterKind::Agent)
             ]),
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(CANCEL_COMMAND_NAME))
         })
     }
@@ -58,11 +61,11 @@ impl ChannelCommand for CancelCommand {
         let Arguments { agent } = arguments(self.description(), args)?;
         let Some(wanted) = agent else {
             // Issued in a thread, it ends the turns of that thread; in the line, of the channel.
-            let line = ThreadId::line(context.channel.id());
+            let line = ThreadId::line(context.channel().id());
             let thread = Some(context.thread).filter(|thread| *thread != line);
             let mut ended = context
-                .channel
-                .cancel(&context.issuer.security_context(), thread)
+                .channel()
+                .cancel(context.security_context(), thread)
                 .await
                 .map_err(|e| command_error(CANCEL_COMMAND_NAME, &e))?;
             ended.sort();
@@ -82,13 +85,13 @@ impl ChannelCommand for CancelCommand {
         let participant = named_one(
             CANCEL_COMMAND_NAME,
             wanted,
-            context.channel.participants(),
+            context.channel().participants(),
             |m| &m.name,
             "in this channel",
         )?;
         let had_a_turn = context
-            .channel
-            .cancel_actor(&context.issuer.security_context(), participant.id)
+            .channel()
+            .cancel_actor(context.security_context(), participant.id)
             .await
             .map_err(|e| command_error(CANCEL_COMMAND_NAME, &e))?;
         let text = if had_a_turn {

@@ -66,7 +66,7 @@ mod tests {
     use crate::actor::agent::AgentActor;
     use crate::actor::external_agent::ExternalAgentActor;
     use crate::testing::{self, test_registry};
-    use crate::tool::echo::ECHO_KIND;
+    use crate::tool::sleep::SLEEP_KIND;
     use caelumora_api::component::Services;
     use caelumora_domain::agent::PersonalityKind;
     use caelumora_domain::component::ComponentConfig;
@@ -118,21 +118,21 @@ mod tests {
             .build(&channel, ChannelLoop::COMPONENT_FACETS, &context)
             .await
             .expect("its moderator and what it needs");
-        let with_tool = config(&[("policy", ROUND_ROBIN_POLICY_KIND), ("echo", ECHO_KIND)]);
+        let with_tool = config(&[("policy", ROUND_ROBIN_POLICY_KIND), ("sleep", SLEEP_KIND)]);
         let error = builder
             .build(&with_tool, ChannelLoop::COMPONENT_FACETS, &context)
             .await
             .expect_err("a channel calls no tool");
         assert!(
-            error.to_string().contains("'echo'") && error.to_string().contains("ToolProvider"),
+            error.to_string().contains("'sleep'") && error.to_string().contains("ToolProvider"),
             "{error}"
         );
 
         builder
-            .build(&config(&[("echo", ECHO_KIND)]), AgentActor::COMPONENT_FACETS, &context)
+            .build(&config(&[("sleep", SLEEP_KIND)]), AgentActor::COMPONENT_FACETS, &context)
             .await
             .expect("an agent's tool");
-        let with_moderator = config(&[("echo", ECHO_KIND), ("moderator", POLICY_MODERATOR_KIND)]);
+        let with_moderator = config(&[("sleep", SLEEP_KIND), ("moderator", POLICY_MODERATOR_KIND)]);
         let error = builder
             .build(&with_moderator, AgentActor::COMPONENT_FACETS, &context)
             .await
@@ -156,7 +156,7 @@ mod tests {
         };
         // As in `examples/config.yaml`.
         assert!(manager(serde_json::json!([{"id": "context", "kind": "turn_context"}])).is_ok());
-        let refused = manager(serde_json::json!([{"id": "context", "kind": "calculator"}]))
+        let refused = manager(serde_json::json!([{"id": "context", "kind": "sleep"}]))
             .expect_err("provides no context");
         assert!(
             refused.to_string().contains("provides no facet of which there is one"),

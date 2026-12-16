@@ -5660,7 +5660,9 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         matches!(as_command_error(&refused), CommandError::Forbidden { .. }),
         "refused as such: {refused:?}"
     );
+    // Seen as the line is read and again as it is invoked by its name (issue 645).
     let reached = [
+        "bob: ShowCommand(alice's) yes",
         "bob: ShowCommand(alice's) yes",
         "bob: ExecuteCommand(alice's) yes",
         "bob: GetSession(alice's) yes",
@@ -6444,10 +6446,10 @@ async fn a_workspace_is_made_in_a_session_s_scope_only_by_who_may_read_the_sessi
 
 // --- Commands an agent carries out itself (issue 269) ------------------------
 
-/// A command of the session (issue 28) is seen and run by whoever reads the
-/// channel it is run in - bob, taking part -, asked of the channel's
-/// attributes as a command of an agent is of the agent's (issue 304): first
-/// whether he sees it, then whether he may run it, then, for `/help`, what
+/// A command of the session (issue 28) is seen and run by whoever reads the channel it is run in -
+/// bob, taking part -, asked of the channel's attributes as a command of an agent is of the agent's
+/// (issue 304): first whether he sees it - as the line is read, and again as the operation it
+/// begins is invoked by its name (issue 645) -, then whether he may run it, then, for `/help`, what
 /// else he sees.
 #[tokio::test]
 async fn a_command_of_the_session_is_seen_and_run_by_whoever_reads_the_channel() {
@@ -6466,6 +6468,7 @@ async fn a_command_of_the_session_is_seen_and_run_by_whoever_reads_the_channel()
     assert_eq!(
         about,
         [
+            "bob: ShowCommand(alice's) yes",
             "bob: ShowCommand(alice's) yes",
             "bob: ExecuteCommand(alice's) yes",
             // What /help lists, one for each command: /agent cancel, create, delete, list,

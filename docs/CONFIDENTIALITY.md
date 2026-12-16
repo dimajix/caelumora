@@ -546,8 +546,8 @@ it starts at `public` and rises with
     another channel's history by the join of the messages given, with the results of a person's
     calls in them (`Message::classification_with_results`),
 *   every tool result, once the model is given it. A built-in tool whose answer is derived only from
-    what the model asked - `calculate`, `echo`, `write_note`, `remember`, ... - classifies it as the
-    turn,
+    what the model asked - `write_note`, `remember`, ... - classifies it as the turn, and so does
+    every function called as a tool - `calculate`, `echo` ([TOOLS.md](TOOLS.md#functions)) -,
 *   every attachment the model is given along, by its own label, as it is given (issue 282): one it
     is only told of counts as its message does, whose note tells what the message says.
 

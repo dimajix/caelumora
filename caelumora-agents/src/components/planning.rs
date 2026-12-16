@@ -7,15 +7,12 @@ use crate::prompt::{
     PromptProvider,
 };
 use crate::situation::Situation;
-use crate::tool::{
-    described, tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider,
-    ToolResult,
-};
+use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{arguments, described, tool_text, Operation};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::course::Steering;
 use caelumora_domain::operation::{

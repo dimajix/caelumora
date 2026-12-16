@@ -17,6 +17,7 @@
 use super::document::{self, ApiOperation, DocumentError, Offered, Place, BODY};
 use super::{Discovered, DocumentSource, OpenApiServer};
 use async_trait::async_trait;
+use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
     cut_to_preview, named_apart, Invocation, Tool, ToolError, ToolOutput, ToolResult, ToolSource,
     Undiscovered,
@@ -80,11 +81,13 @@ impl From<DiscoveryError> for Undiscovered {
 impl ToolSource for OpenApiServer {
     type Discovery = Discovered;
 
-    /// The operations chosen of the server's document, and what it says of the server, read in
-    /// the name `secrets` are bound to.
-    async fn discover(&self, secrets: &dyn Secrets) -> Result<Discovered, Undiscovered> {
+    /// The operations chosen of the server's document, and what it says of the server, read with
+    /// the secrets of whoever acts in `situation`.
+    async fn discover(&self, situation: &Situation<'_>) -> Result<Discovered, Undiscovered> {
         let document = match self.params.document() {
-            DocumentSource::Served(path) => self.served_document(path, secrets).await?,
+            DocumentSource::Served(path) => {
+                self.served_document(path, &*situation.secrets()).await?
+            }
             DocumentSource::File(file) => file_document(file).await?,
         };
         let operations = document::operations(&document, self.params.operations.keys())

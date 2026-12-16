@@ -12,7 +12,7 @@ use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
 use crate::behind::{KeepsBehind, KeptBehind, States};
 use crate::channel::{ChannelLoop, Participation};
-use crate::command::CommandExecutor;
+use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
 use crate::controller::ControllerManager;
@@ -39,6 +39,7 @@ use caelumora_api::component::{ComponentResult, Services};
 use caelumora_api::directories::StoreDirectoriesReader;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
+use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
 use caelumora_api::staging::Committing;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
 use caelumora_domain::agent::{Agent, PersonalityKind};
@@ -392,9 +393,10 @@ impl KernelBuilder {
     }
 
     /// The kernel's own extensions (issue 516): the workspace a work may use in its channel, as a
-    /// reader and a writer, and where `directories`, the backend made beside the entity store where
-    /// its type has one, keep the work's session and channel on the host (issue 577) - a reader
-    /// bound also where there is none, which is offered nowhere then.
+    /// reader and a writer, the session's operations an agent's work reaches in its channel, as a
+    /// reader and a writer (issue 645), and where `directories`, the backend made beside the entity
+    /// store where its type has one, keep the work's session and channel on the host (issue 577) -
+    /// a reader bound also where there is none, which is offered nowhere then.
     fn kernel_extensions(directories: Option<Arc<dyn StoreDirectories>>) -> Result<Extensions> {
         let mut extensions = Extensions::default();
         let kernel = Origin::Kernel;
@@ -423,6 +425,22 @@ impl KernelBuilder {
             |session| async move {
                 WorkspaceUse::of_work(&session)
                     .map(|used| Arc::new(used) as Arc<dyn WorkspaceWriter>)
+            },
+        )?;
+        extensions.insert::<dyn SessionOperationsReader, _, _>(
+            Face::Reader,
+            kernel,
+            |session| async move {
+                SessionOperations::of_work(&session)
+                    .map(|operations| Arc::new(operations) as Arc<dyn SessionOperationsReader>)
+            },
+        )?;
+        extensions.insert::<dyn SessionOperationsWriter, _, _>(
+            Face::Writer,
+            kernel,
+            |session| async move {
+                SessionOperations::of_work(&session)
+                    .map(|operations| Arc::new(operations) as Arc<dyn SessionOperationsWriter>)
             },
         )?;
         Ok(extensions)
@@ -807,16 +825,19 @@ impl KernelBuilder {
     /// single of a facet the kernel builds in its own name - for a channel (`ChannelLoop`) or for
     /// the commands of a session (`CommandExecutor`) -, or a kind that uses a service that is
     /// neither a library's nor the texts: a library is trusted for its honesty alone, and its
-    /// components reach nothing of the kernel but through the interface they are given.
+    /// components reach nothing of the kernel but through the interface they are given. Functions
+    /// are no such facet, as long as their kind needs no other component: a function reaches
+    /// nothing but the arguments of its calls, so a library's is among the commands as among an
+    /// agent's tools (`CommandExecutor::LIBRARY_FACETS`, issue 645).
     ///
     /// # Errors
     /// As `ComponentRegistry::keeps_libraries_to_their_side`.
     fn libraries_keep_to_their_side(&self) -> Result<()> {
         let channel = ChannelLoop::COMPONENT_FACETS.iter();
-        let asked: Vec<TypeKey> =
-            channel.chain(CommandExecutor::COMPONENT_FACETS).copied().collect();
+        let asked: Vec<TypeKey> = channel.chain(CommandExecutor::KERNEL_FACETS).copied().collect();
         let texts = TypeKey::of::<PromptCatalogue>();
-        self.component_registry.keeps_libraries_to_their_side(&asked, |service| {
+        let needless = CommandExecutor::LIBRARY_FACETS;
+        self.component_registry.keeps_libraries_to_their_side(&asked, needless, |service| {
             service.id == texts.id
                 || self.services.origin_of(service).is_some_and(Origin::is_library)
         })
@@ -935,6 +956,7 @@ mod tests {
     use crate::testing::{Script, ScriptedAgents, TestKernel};
     use crate::user::Credential;
     use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
+    use caelumora_api::function::FunctionProvider;
     use caelumora_api::library::LibraryBuilder;
     use caelumora_api::model::LanguageModelClient;
     use caelumora_domain::channel::ThreadId;
@@ -1021,7 +1043,17 @@ mod tests {
             .expect("its own service and the texts");
         built(&Brings(|c| brought(c, |kind| kind.provides::<dyn LanguageModelClient>())))
             .expect("a model of its own, the agent's affair (issue 520)");
-        let refusing: [(Brings, &str); 6] = [
+        built(&Brings(|c| brought(c, |kind| kind.provides::<dyn FunctionProvider>())))
+            .expect("functions, which reach nothing but their arguments (issue 645)");
+        let refusing: [(Brings, &str); 7] = [
+            (
+                Brings(|c| {
+                    brought(c, |kind| {
+                        kind.provides::<dyn FunctionProvider>().needs::<dyn LanguageModelClient>()
+                    })
+                }),
+                "needs LanguageModelClient",
+            ),
             (Brings(|c| brought(c, |kind| kind.provides::<dyn Moderator>())), "provides Moderator"),
             (
                 Brings(|c| brought(c, |kind| kind.provides::<dyn ResponderPolicy>())),

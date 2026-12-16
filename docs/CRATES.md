@@ -45,6 +45,7 @@ flowchart TD
         tool_openapi["caelumora-tool-openapi"]
         tool_web["caelumora-tool-web"]
         tool_workspace["caelumora-tool-workspace"]
+        functions["caelumora-functions"]
     end
 
     api["caelumora-api"]
@@ -143,7 +144,9 @@ stores -, and a library that brings an agent tools on a subject that is another'
 `caelumora-tool-attachment` on the attachments of a channel, `caelumora-tool-mcp` on MCP servers,
 `caelumora-tool-openapi` on servers described by OpenAPI, `caelumora-tool-web` on the web. A plugin
 that brings a service of its own with its manager is named after its subject, though it brings tools
-as well, which are a part of it: `caelumora-skills`, `caelumora-artifacts`. The name of a crate's
+as well, which are a part of it: `caelumora-skills`, `caelumora-artifacts`. The library of the
+operations that need no host is named after what it holds, `caelumora-functions`: its functions are
+no agent's tools alone (issue 645). The name of a crate's
 plugin or library, and the namespace of its texts, is the crate's name without `caelumora-`, with
 `_` for `-` (`tool_image`); its type names the subject before the kind, then `Plugin` or `Library`
 (`ImageToolLibrary`, `OllamaModelPlugin`).

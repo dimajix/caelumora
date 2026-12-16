@@ -20,14 +20,13 @@ use caelumora_agents::prompt::{
 };
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    classification_argument, described, id_argument, reclassify_parameters, text_argument,
-    tool_text, FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
-    NOTE_PRESENTATION,
+    classification_argument, id_argument, reclassify_parameters, text_argument, FixedTools,
+    Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult, NOTE_PRESENTATION,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
-use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::operation::{arguments, described, tool_text, Operation};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;

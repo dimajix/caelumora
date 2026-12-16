@@ -52,7 +52,7 @@ impl ChannelCommand for ListCommand {
         if agents.is_empty() {
             return Ok(CommandOutput::private("This session has no agents."));
         }
-        let channel = context.channel.channel();
+        let channel = context.channel().channel();
         let mut text = String::from("The agents of this session:\n\n");
         for agent in agents {
             let actor = ActorId::Agent(agent.id());

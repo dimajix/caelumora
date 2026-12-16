@@ -6,7 +6,9 @@ use async_trait::async_trait;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::CommandOutput;
-use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -31,6 +33,7 @@ impl NudgeCommand {
             parameters: Parameters::new([
                 Parameter::required("participant").of_kind(ParameterKind::Participant)
             ]),
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(NUDGE_COMMAND_NAME))
         })
     }
@@ -58,20 +61,21 @@ impl ChannelCommand for NudgeCommand {
             participant: &'a str,
         }
         let Arguments { participant: wanted } = arguments(self.description(), args)?;
+        let person = context.person(NUDGE_COMMAND_NAME)?;
         let invalid = |reason: &str| CommandError::InvalidArguments {
             command: NUDGE_COMMAND_NAME.to_string(),
             reason: reason.to_string(),
         };
         // Of those who take part in the thread it is issued in (issue 602), where it asks.
         let there: Vec<_> = context
-            .channel
+            .channel()
             .participants()
             .into_iter()
-            .filter(|m| context.channel.runs_in(m.id, context.thread))
+            .filter(|m| context.channel().runs_in(m.id, context.thread))
             .collect();
         let participant =
             named_one(NUDGE_COMMAND_NAME, wanted, there, |m| &m.name, "in this thread")?;
-        match context.issuer.request_response(participant.id, Some(context.thread)).await {
+        match person.request_response(participant.id, Some(context.thread)).await {
             Ok(_) => Ok(CommandOutput::private(format!("Asked {} to respond.", participant.name))),
             Err(e) => match e.downcast_ref::<ChannelError>() {
                 Some(ChannelError::NudgesItself { .. }) => {

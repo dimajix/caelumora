@@ -16,11 +16,11 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    described, workspace_reader, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+    workspace_reader, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::error::ContentError;
-use caelumora_api::operation::{self, Operation};
+use caelumora_api::operation::{self, described, Operation};
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::operation::{CallPresentation, OperationDescription, Parameter, Parameters};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};

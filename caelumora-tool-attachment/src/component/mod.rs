@@ -7,9 +7,10 @@ mod tool;
 
 use crate::NAMESPACE;
 use caelumora_agents::prompt::{texts_of, writing_for_the_model};
-use caelumora_agents::tool::{tool_text, Tool, ToolProvider};
+use caelumora_agents::tool::{Tool, ToolProvider};
 use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};
 use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::tool_text;
 use caelumora_api::workspace::{WorkspaceReader, WorkspaceWriter};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use std::sync::Arc;

@@ -23,6 +23,8 @@ impl RenameCommand {
         Self(OperationDescription {
             summary: Some("Renames this channel.".to_string()),
             parameters: Parameters::new([Parameter::required("name")]),
+            requires_approval: true,
+            heard: true,
             ..OperationDescription::new(OperationName::fixed(RENAME_COMMAND_NAME))
         })
     }
@@ -55,9 +57,9 @@ impl ChannelCommand for RenameCommand {
         };
         Name::new(name).map_err(|e| invalid(e.to_string()))?;
         context
-            .channel
+            .channel()
             .controller()
-            .set_name(&context.issuer.security_context(), name)
+            .set_name(context.security_context(), name)
             .await
             .map_err(|e| command_error(RENAME_COMMAND_NAME, &e.into()))?;
         Ok(CommandOutput::private(format!("This channel is called {name} now.")))

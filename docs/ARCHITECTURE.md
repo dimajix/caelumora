@@ -155,6 +155,10 @@ drawn in [CRATES.md](CRATES.md):
     component kinds `web_fetch`, whose tool fetches a page by its URL and gives it as text, and
     `web_search`, whose tool searches the web with a provider (issue 544). See
     [TOOLS.md](TOOLS.md#pages-of-the-web) and [TOOLS.md](TOOLS.md#searching-the-web).
+*   **`caelumora-functions`** - the operations that need no host, a library that links neither the
+    agents nor the kernel and brings nothing but its component kinds `calculator` and `echo`, whose
+    functions an agent's model calls as tools and a person gives as commands (issue 645). See
+    [TOOLS.md](TOOLS.md#functions) and [COMMANDS.md](COMMANDS.md#functions).
 *   **`caelumora-tool-attachment`** - the tools on the attachments an agent heard, a library that
     brings nothing but its component kind `attachments`, whose tools reach them by the numbers its
     transcript gave them (issue 533). See [TOOLS.md](TOOLS.md#attachments).
@@ -193,9 +197,10 @@ The agents are the essential one (issue 370): `caelumora-agents` registers the k
 actors the channel builds (`AgentKinds`), and the kinds of their components; without it, the program
 is a chat between users. `caelumora-tool-mcp` ([TOOLS.md](TOOLS.md#mcp-servers)),
 `caelumora-tool-openapi`, `caelumora-a2a`, `caelumora-compaction`, `caelumora-tool-workspace`,
-`caelumora-tool-image`, `caelumora-tool-attachment` and `caelumora-tool-web` bring component kinds
-alone; they build on the
-agents' library, and a library that defines facets of its own for others to serve is built on in
+`caelumora-tool-image`, `caelumora-tool-attachment`, `caelumora-tool-web` and `caelumora-functions`
+bring component kinds alone; they build on the agents' library - but `caelumora-functions`, whose
+functions need neither the agents nor the kernel, and are an agent's tools and a person's commands
+alike (issue 645) -, and a library that defines facets of its own for others to serve is built on in
 turn: `caelumora-skills` and `caelumora-tool-workspace` serve the `KnowledgeRestorer` of
 `caelumora-compaction`. A service with a manager of its own that extends the kernel - skills,
 artifacts and an agent's memory, which plugins bring, the workspace, which the kernel brings
@@ -679,8 +684,7 @@ authority - are entries of [PATTERNS.md](PATTERNS.md); the ones below need the o
     history, the attachments of their messages and their approver, actors and their state, and
     persistence, with what they need around them - security with the secrets bound to a context, the
     event bus, projects -; the models the platform offers are a plugin's service beside it (issue
-    520); the workspace, skills, artifacts and memory are system
-    services that extend it (issue
+    520); the workspace, skills, artifacts and memory are system services that extend it (issue
     [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)) - the workspace the
     kernel's own, skills, artifacts and memory plugins'. A plugin that brings what is the kernel's -
     a backend, a kind of entity with its manager, views and routes, a component of a channel - is
@@ -691,18 +695,19 @@ authority - are entries of [PATTERNS.md](PATTERNS.md); the ones below need the o
     (`caelumora-app`, `caelumora` of `caelumora-tui`) link the kernel, its plugins and the
     libraries, and choose which are in. A library sees the kernel through the kernel's API alone -
     an actor its `ActorRuntime`, a component its `ComponentContext` and the `Turn` it is called
-    with -, and the kernel checks every call through it in the name of the actor it gave
-    it to. A library builds no `SecurityContext`, asks no policy and holds no manager, no store and
-    no controller of the kernel: what it needs decided, it asks the kernel to decide. A library
+    with -, and the kernel checks every call through it in the name of the actor it gave it to. A
+    library builds no `SecurityContext`, asks no policy and holds no manager, no store and no
+    controller of the kernel: what it needs decided, it asks the kernel to decide. A library
     registers with a `LibraryBuilder`, which offers nothing of the kernel, and the kernel is not
     built where a component kind of a library provides a facet the kernel builds in its own name or
     uses a service of the kernel but the texts (issue
-    [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)). A library links the API,
-    the domain and other libraries, never the kernel, `caelumora-security` or `caelumora-store` -
-    `scripts/library-deps.sh` checks its dependencies, run by the pre-commit hook -, so the compiler
-    refuses it what decides: a view, a manager, a controller, the runtime of a participant, the
-    `KernelBuilder`, a `SecurityContext`, a policy, the `SecretManager`, a store (issue
-    [517](../issues/517-the-model-offers-libraries-what-only-the-kernel-may-decide-by.md)).
+    [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)) - but a function, which
+    reaches nothing but its arguments, as long as its kind needs no other component (issue 645). A
+    library links the API, the domain and other libraries, never the kernel, `caelumora-security` or
+    `caelumora-store` - `scripts/library-deps.sh` checks its dependencies, run by the pre-commit
+    hook -, so the compiler refuses it what decides: a view, a manager, a controller, the runtime of
+    a participant, the `KernelBuilder`, a `SecurityContext`, a policy, the `SecretManager`, a store
+    (issue [517](../issues/517-the-model-offers-libraries-what-only-the-kernel-may-decide-by.md)).
 *   **The kernel enforces, a library is trusted for its honesty.** The guarantee between the
     kernel and the agent side has two levels (issue
     [656](../issues/656-a-library-is-promised-to-be-trusted-for-nothing.md)). The kernel enforces

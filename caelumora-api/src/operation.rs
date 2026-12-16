@@ -1,12 +1,15 @@
-//! What an operation is, whoever invokes it and wherever it runs (issues 583, 645): what it says
-//! of itself (`Operation`), and how its arguments are read (`arguments`). A model invokes one as a
-//! tool, the agents' `Tool`; a person as a command, of the kind of its host - a session's the
-//! kernel's `ChannelCommand`, the terminal's its `TerminalCommand` -, found in a `CommandSet`
-//! (`crate::command`), or as a call of an agent's tool (issue 645).
+//! What an operation is, whoever invokes it and wherever it runs (issues 583, 645): what it says of
+//! itself (`Operation`), how it is described by the texts of the prompt catalogue (`described`,
+//! `tool_text`), and how its arguments are read (`arguments`). A model invokes one as a tool, the
+//! agents' `Tool`; a person as a command, of the kind of its host - a session's the kernel's
+//! `ChannelCommand`, the terminal's its `TerminalCommand` -, found in a `CommandSet`
+//! (`crate::command`), or as a call of an agent's tool (issue 645); either invokes one that needs
+//! no host as its own kind (`crate::function`).
 
 use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fmt::Debug;
 
@@ -18,6 +21,46 @@ pub trait Operation: Send + Sync + Debug {
     /// The operation as it is offered - its names, its texts, what it takes, how its calls are
     /// approved and shown -, held by it.
     fn description(&self) -> &OperationDescription;
+}
+
+/// The text `key` of `prompts` about the operations the component kind `kind` offers (issue 57),
+/// among the texts of `namespace` - the agents' or a library's or plugin's -, rendered with
+/// `values`: `description` that of its set, `<operation>` that of an operation,
+/// `<operation>.<path>` that of a parameter (`Parameters::describe`), any other a text a result
+/// gives. The texts of operations are rendered once, when their component is made.
+///
+/// # Errors
+/// `PromptError` if the catalogue has no such text, or it cannot be rendered with `values`.
+pub fn tool_text(
+    prompts: &PromptTexts,
+    namespace: &str,
+    kind: &str,
+    key: &str,
+    values: impl Serialize,
+) -> Result<String, PromptError> {
+    prompts.render(&format!("{namespace}.tools.{kind}.{key}"), values)
+}
+
+/// `operation`, one of the component kind `kind`, with its instructions and the descriptions of
+/// its parameters not described yet from the texts of `namespace` in `prompts`, rendered with
+/// `values` (`tool_text`) - each found by the name a model is offered it by
+/// (`OperationDescription::tool_name`), as the catalogue keeps them.
+///
+/// # Errors
+/// As `tool_text`, for the first text that cannot be had.
+pub fn described(
+    prompts: &PromptTexts,
+    namespace: &str,
+    kind: &str,
+    mut operation: OperationDescription,
+    values: impl Serialize,
+) -> Result<OperationDescription, PromptError> {
+    let name = operation.tool_name();
+    operation.instructions = Some(tool_text(prompts, namespace, kind, &name, &values)?);
+    operation
+        .parameters
+        .describe(&name, &mut |path| tool_text(prompts, namespace, kind, path, &values))?;
+    Ok(operation)
 }
 
 /// Why the arguments of a call of `operation` are not what it reads (issue 645): serde's account

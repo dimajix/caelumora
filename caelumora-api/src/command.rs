@@ -76,8 +76,9 @@ impl From<ArgumentsError> for CommandError {
 /// line could not tell apart. Generic over the kind of command, since what a command is given to
 /// run with is its kind's; finding one and refusing two that collide are the same for every kind.
 /// Where the commands come from is up to whoever runs them: the kernel's components contribute a
-/// session's (`CommandProvider`), the terminal has its own. Who may see and run one is asked by
-/// whoever runs it: the `CommandExecutor` for the channel's (issue 516).
+/// session's (`CommandProvider`), the terminal has its own. Who may invoke, see and run one is
+/// asked by whoever finds and runs it: for the channel's, the session's operations as their issuer
+/// reaches them and the `CommandExecutor` (`SessionOperations`, issues 516, 645).
 #[derive(Debug)]
 pub struct CommandSet<C: ?Sized> {
     commands: Vec<Arc<C>>,
@@ -140,6 +141,12 @@ impl<C: ?Sized + Operation> CommandSet<C> {
     /// arguments (`OperationDescription::strip_from`); at most one, since none of the set collide.
     pub fn find<'a>(&self, line: &'a str) -> Option<(&Arc<C>, &'a str)> {
         self.commands.iter().find_map(|c| c.description().strip_from(line).map(|args| (c, args)))
+    }
+
+    /// The command named `name` - by its name, not an alias -, if the set has it: as an operation
+    /// of the session is invoked by its name (`SessionOperationsWriter::invoke`, issue 645).
+    pub fn named(&self, name: &OperationName) -> Option<&Arc<C>> {
+        self.commands.iter().find(|c| c.description().name == *name)
     }
 
     /// The descriptions of the commands, sorted by name: the order components are built in follows
@@ -234,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn a_line_finds_the_command_it_begins_with_by_its_name_or_an_alias() {
+    fn a_command_is_found_by_the_line_it_begins_and_by_its_name() {
         let commands = CommandSet::new(vec![
             origin("component 'participant'", vec![command("participant add", &["add"])]),
             origin("component 'help'", vec![command("help", &[])]),
@@ -248,6 +255,11 @@ mod tests {
         assert_eq!(found("help"), Some(("help".to_string(), "")));
         assert_eq!(found("participant"), None);
         assert_eq!(found("adder"), None);
+        let named = |name| {
+            commands.named(&OperationName::fixed(name)).map(|c| c.description().name.to_string())
+        };
+        assert_eq!(named("participant add"), Some("participant add".to_string()), "by its name");
+        assert_eq!(named("add"), None, "not by an alias");
     }
 
     #[test]

@@ -6,7 +6,9 @@ use caelumora_api::command::CommandResult;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
-use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, ParameterKind, Parameters,
+};
 use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
@@ -27,6 +29,7 @@ impl WakeupCommand {
             parameters: Parameters::new([
                 Parameter::optional("agent").of_kind(ParameterKind::Agent)
             ]),
+            invokers: Invokers::Person,
             ..OperationDescription::new(OperationName::fixed(WAKEUP_COMMAND_NAME))
         })
     }
@@ -55,11 +58,11 @@ impl ChannelCommand for WakeupCommand {
         let Arguments { agent } = arguments(self.description(), args)?;
         let Some(wanted) = agent else {
             // Issued in a thread, it wakes that thread; in the line, the whole channel (issue 595).
-            let line = ThreadId::line(context.channel.id());
+            let line = ThreadId::line(context.channel().id());
             let thread = Some(context.thread).filter(|thread| *thread != line);
             let mut woken = context
-                .channel
-                .wakeup(&context.issuer.security_context(), thread)
+                .channel()
+                .wakeup(context.security_context(), thread)
                 .await
                 .map_err(|e| command_error(WAKEUP_COMMAND_NAME, &e))?;
             woken.sort();
@@ -75,13 +78,13 @@ impl ChannelCommand for WakeupCommand {
         let participant = named_one(
             WAKEUP_COMMAND_NAME,
             wanted,
-            context.channel.participants(),
+            context.channel().participants(),
             |m| &m.name,
             "in this channel",
         )?;
         let was_asleep = context
-            .channel
-            .wakeup_actor(&context.issuer.security_context(), participant.id)
+            .channel()
+            .wakeup_actor(context.security_context(), participant.id)
             .await
             .map_err(|e| command_error(WAKEUP_COMMAND_NAME, &e))?;
         let text = if was_asleep {

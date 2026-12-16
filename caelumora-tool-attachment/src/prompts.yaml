@@ -2,7 +2,7 @@
 # templates of `minijinja`, rendered by `PromptCatalogue`; the conventions are those of the agents'
 # file (`caelumora-agents/src/prompts.yaml`).
 
-# The descriptions of the tools (`caelumora_agents::tool::described`) and the texts of their
+# The descriptions of the tools (`caelumora_api::operation::described`) and the texts of their
 # results.
 tools:
   # Issue 282. `copied_to`: where `copy_attachment` puts an attachment unless told; `attached`:

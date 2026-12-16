@@ -12,13 +12,13 @@ use crate::NAMESPACE;
 use async_trait::async_trait;
 use caelumora_agents::situation::Situation;
 use caelumora_agents::tool::{
-    described, page_of, page_parameters, tool_text, workspace_reader, workspace_writer, Invocation,
-    TextPosition, Tool, ToolError, ToolOutput, ToolProvider, ToolResult,
+    page_of, page_parameters, workspace_reader, workspace_writer, Invocation, TextPosition, Tool,
+    ToolError, ToolOutput, ToolProvider, ToolResult,
 };
 use caelumora_agents::turn::Turn;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::ContentError;
-use caelumora_api::operation::{self, Operation};
+use caelumora_api::operation::{self, described, tool_text, Operation};
 use caelumora_api::reader::ChannelReader;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};

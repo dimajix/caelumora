@@ -17,13 +17,15 @@ keeps a channel-wide answer, and what one sends in the issuer's name as theirs -
 `/workspace run` ([below](#a-command-run-in-the-workspace)); what an agent carried out on someone's
 word it keeps too (see [Operations of an agent](#operations-of-an-agent)).
 
-Commands are for people; a model invokes operations as tools. A command is always issued on behalf
-of a particular person, by that person's actor (`UserActor::execute_command`), as messages and
-approvals are; only `UserActor` issues commands - but for those the terminal carries out itself,
-which act on the terminal alone or through the same actor ([below](#commands-of-the-terminal)). What
-a command does to the channel goes through the channel's own, permission-checked methods; what it
-sends in the issuer's name, their actor sends, since an actor sends only in its own name; an
-operation of an agent is asked of the agent, which makes a call of it.
+A person types commands; a model invokes operations as tools - also the session's, where its
+personality names them ([below](#the-sessions-operations-for-agents), issue 645). A person's command
+is issued on their behalf by their actor (`UserActor::execute_command`), as messages and approvals
+are - but for those the terminal carries out itself, which act on the terminal alone or through the
+same actor ([below](#commands-of-the-terminal)). What a command does to the channel goes through the
+channel's own, permission-checked methods; what it sends in the issuer's name, their actor sends,
+since an actor sends only in its own name - so a command that sends something, `/participant nudge`
+and `/workspace run`, is a person's alone; an operation of an agent is asked of the agent, which
+makes a call of it.
 
 ### Recognised by the frontend
 
@@ -120,13 +122,17 @@ A command is an object of its own (issue 583): it holds its `OperationDescriptio
 it does in a sentence for a person (`summary`), what it takes -, the description a tool holds as
 well ([TOOLS.md](TOOLS.md#one-description-of-an-operation)), and gives it as an `Operation`, the
 trait every command implements (issue 645); how it is carried out is the trait of its kind, derived
-from `Operation`: `ChannelCommand` for one run on the channel, given the issuer's actor and the
-channel, `TerminalCommand` for one the terminal carries out itself in the user's `Talk`; what a
-person invokes of an agent is a `Tool` ([below](#operations-of-an-agent)). A component contributes
-commands of the channel through the facet `CommandProvider`, beside `ChannelCommand` in the kernel,
-as a list of them - mostly made as it is built, `Vec<Arc<dyn ChannelCommand>>` being one; the
-terminal's are its own, of no component. No provider dispatches by a command's name: whoever runs a
-command finds the command itself. The channel's commands come from two places:
+from `Operation`: `ChannelCommand` for one run on the channel, given who issued it - the participant
+acting, with the context its acts are asked in, how what it reads is read and, for a person, their
+actor, through which it sends in their name (`CommandContext`, issue 645) - and the channel,
+`TerminalCommand` for one the terminal carries out itself in the user's `Talk`; what a person
+invokes of an agent is a `Tool` ([below](#operations-of-an-agent)). A component contributes commands
+of the channel through the facet `CommandProvider`, beside `ChannelCommand` in the kernel, as a list
+of them - mostly made as it is built, `Vec<Arc<dyn ChannelCommand>>` being one; the terminal's are
+its own, of no component. A component that gives functions - operations that need no host
+([below](#functions)) - gives commands of the channel too, through `FunctionProvider`. No provider
+dispatches by a command's name: whoever runs a command finds the command itself. The channel's
+commands come from two places:
 
 *   `AppConfig::commands`, the global set - by default `/help` and the groups `participant`,
     `agent` and `channel`, a component each; an empty list switches them off (see
@@ -145,43 +151,56 @@ Both are built once per session, in the name of its owner
 ([COMPONENTS.md](COMPONENTS.md#what-a-component-may-reach)), into a `CommandExecutor` shared by the
 session's channels - the counterpart of an agent's `ToolExecutor`, which likewise receives ready
 providers and is no component. Two commands a line could not tell apart keep the session from
-starting. What the executor finds its commands in is a `CommandSet`, generic over the kind of
-command and holding the commands themselves: finding the command a line begins and refusing two that
-collide are the same whoever runs the commands, the terminal's too. An agent's operations are its
-tools, told apart for a line by the same rule (`told_apart`, [below](#operations-of-an-agent)). A
-command of the channel runs with the session, and its executor asks whether it may be seen and run
-(`ShowCommand`, `ExecuteCommand`); for an agent's operation the channel's door asks it as it admits
-the request (`InvokeOperation`, issues 516, 645). What a command takes is described by its
-parameters (issues 583, 645, `Parameters`), as a tool's are: each with its name, whether it is
-required, the word that introduces it, if one does - `as` of `/agent create <personality> [as
-<name>]` -, the last taking the rest of the line, and what it takes (`ParameterKind`, issue 579) -
-text, a participant or an agent by its handle, an agent of the session, a channel, a channel the
-user takes part in, a personality, a command, a session or a template -, which a frontend may
-complete it from. `/help` and the web UI write them from that (`Parameters::usage`).
+starting - also where one of them is hidden from every person, as a command `ShowCommand` hides or a
+function its model's alone is: it is in the set, and takes its name. What the session's commands are
+held in is a `CommandSet`, generic over the kind of command and holding the commands themselves:
+finding the command a line begins and refusing two that collide are the same whoever runs the
+commands, the terminal's too. An agent's operations are its tools, told apart for a line by the same
+rule (`told_apart`, [below](#operations-of-an-agent)). A command of the channel runs with the
+session: the operations of the session as its issuer reaches them find it and ask whether they may
+invoke and see it (`SessionOperations`: `Invokers`, `ShowCommand`), the executor whether they may
+run it (`ExecuteCommand`); for an agent's operation the channel's door asks it as it admits the
+request (`InvokeOperation`, issues 516, 645). What a command takes is described by its parameters
+(issues 583, 645, `Parameters`), as a tool's are: each with its name, whether it is required, the
+word that introduces it, if one does - `as` of `/agent create <personality> [as <name>]` -, the last
+taking the rest of the line, and what it takes (`ParameterKind`, issue 579) - text, a participant or
+an agent by its handle, an agent of the session, a channel, a channel the user takes part in, a
+personality, a command, a session or a template -, which a frontend may complete it from. `/help`
+and the web UI write them from that (`Parameters::usage`).
 
 A line is read by the parameters, by one rule for every command (`Parameters::read_line`, issue
 645): into the object of its arguments, each by its parameter's name, as a model gives a tool's
 call. The parameters are read in their order: one a keyword introduces is given after the keyword,
 where it stands as a word between two others, and the parameter before it takes what comes before
 the keyword's last such place, so that a name may hold the keyword; another followed by a parameter
-takes one word; the last takes the rest of the line. A value is typed as its parameter takes it -
-a text as it is written, a number or a boolean read as one -, and a parameter not given is left
-out. Whoever runs a command - the executor once it may be run, the channel's door as it admits a
-request of an agent's operation and the agent as it makes the call, the terminal - reads its
-arguments so (`read_arguments`), and
-refuses a line that gives arguments to a command without parameters, leaves out one that is
-required, gives a value its parameter does not take, or would give a list or an object, which a
-line does not write (`LineError`), so that no command splits its line or checks it itself; the
-command reads the object as a tool reads its call's (`caelumora_api::operation::arguments`), the
-terminal's too. A request for an agent's command keeps the line as it was typed, which the agent
-reads. What the arguments name - whom, which channel - the command finds itself. How a command
-runs is the command's business, and there is nothing about running commands to try out.
+takes one word; the last takes the rest of the line. A value is typed as its parameter takes it - a
+text as it is written, a number or a boolean read as one -, and a parameter not given is left out.
+Whoever runs a command - a person's line before the operation it begins is invoked, so before
+`ExecuteCommand` is asked, the channel's door as it admits a request of an agent's operation and the
+agent as it makes the call, the terminal - reads its arguments so (`read_arguments`), and refuses a
+line that gives arguments to a command without parameters, leaves out one that is required, gives a
+value its parameter does not take, or would give a list or an object, which a line does not write
+(`LineError`), so that no command splits its line or checks it itself; the command reads the object
+as a tool reads its call's (`caelumora_api::operation::arguments`), the terminal's too. A request
+for an agent's command keeps the line as it was typed, which the agent reads. What the arguments
+name - whom, which channel - the command finds itself. How a command runs is the command's business,
+and there is nothing about running commands to try out.
 
 ### Seeing and running
 
 Seeing and running a command are separate permissions: `ShowCommand` decides whether it appears in
 `/help` and in completion, `ExecuteCommand` whether it runs. Both carry the command and the
 channel's attributes. The ownership policy grants them whoever reads the channel.
+
+Both are asked through the operations of the session as their issuer reaches them
+(`SessionOperations`, issue 645), the one interface to them: `SessionOperationsReader` lists what
+the issuer may invoke (`Invokers`) and see - what `/help`, completion and the REST API's list of
+commands show - and finds the one a line begins (`begun_by`); `SessionOperationsWriter` carries one
+out by its name, in the issuer's context, as it is called. A person's line goes wholly through it:
+the operation it begins, as far as they may see it, its arguments read by that operation's
+parameters - which `/help` shows them anyway -, then the operation invoked by its name, which asks
+`ShowCommand` again and then `ExecuteCommand`; so a command they may see but not run refuses
+arguments it does not read before it refuses them.
 
 A command the user may not see is answered exactly like an unknown one, so hidden commands cannot be
 found by trying names, by their names and their short forms alike, nor listed in a group. Whatever
@@ -284,6 +303,61 @@ the process's output as the tool gives it, classified as the workspace. The othe
 agents too, and nobody is asked to respond (see [CHANNELS.md](CHANNELS.md#acting-in-a-channel)). It
 answers the issuer alone how the process ended. Dropped before, it kills the process, and nothing is
 sent.
+
+### Functions
+
+A function (`Function`, `caelumora_api::function`, issue 645) is an operation that needs no host:
+neither an agent's turn nor the kernel. It is carried out alike whoever invokes it - an agent's
+model calls it as a tool ([TOOLS.md](TOOLS.md#functions)), a person gives it as a command -, so a
+component that gives functions (`FunctionProvider`) is configured where either host takes it: for a
+personality, or among the commands (`AppConfig::commands`, `SessionTemplate::components`). Among the
+commands, every function of a component is a command of the channel
+(`command::function::FunctionCommand`), in the session's set: one a person may invoke (`Invokers`)
+is found by its name, seen and run as every command is (`ShowCommand`, `ExecuteCommand`), given the
+argument object its parameters read of the line, and its result told to the issuer alone, as the
+function words it for a person (`Function::tell`: by default a text as it is, anything else as
+JSON); what it fails with is the command's (`InvalidArguments`, `Failed`). `calculator` gives
+`/calculate 2 + 2` so, telling `4`, `echo` `/echo <message>`, telling the message; neither is among
+the default commands. A function an agent's personality names is its model's tool alone, never an
+operation of the agent a person has it carry out: a person who wants a function gives it as a
+command of the session, where it is among them. One a person may not invoke - its model's alone - is
+a hidden command there: never found nor listed by a person, but in the set, taking its name, so that
+another command of that name keeps the session from starting and an agent's operation of that name
+is left out (`told_apart`).
+
+### The session's operations for agents
+
+An agent's model is offered the session's operations its personality names (issue 645): the
+component `session_operations`, of the agents' library, with the parameter `operations`, the names
+a model calls them by (`channel_create`, `participant_add`) - none unless named, no "all". The
+component asks the kernel which of them the agent may invoke and see in its channel
+(`SessionOperationsReader`), as a remote side is asked for its tools, and each call is carried out
+by the kernel (`SessionOperationsWriter`), bound to the agent's work as the workspace's reader and
+writer are:
+
+*   **in the agent's context** - the agent acting for its owner -, `ShowCommand` and
+    `ExecuteCommand` asked as for a person, and whatever the command does asked so as well: an
+    agent does only what its owner may;
+*   **reading from its place**, as everything an agent's work reads: a channel its channel reads
+    nothing of is none it finds, one it reads in part shows what such a channel shows (see
+    [CONFIDENTIALITY.md](CONFIDENTIALITY.md#reading-a-channel-in-part));
+*   **in a thread it takes part in** - another is answered as an unknown operation;
+*   **as a call**, admitted and approved by the policy of calls
+    ([APPROVALS.md](APPROVALS.md#the-policy-of-calls)): what changes the session - `channel create`,
+    `delete`, `join`, `leave`, `rename`, `summary`, `briefing`, `participant add`, `remove`,
+    `agent create`, `delete` - declares that it needs approval, which only a model's call reads; a
+    place's rule holds as for every call. What it does in the channel it is invoked in -
+    `participant add`, `remove`, `channel rename`, `summary`, `briefing` - is heard there with its
+    result (`heard`, issue 652); the rest is work. Its result is what the command told, classified
+    as the channel.
+
+Bound to persons by their nature, and offered to no model (`Invokers::Person`): `/help` - a model
+has its tools -, `/agent wakeup` and `/agent cancel` - which end or begin a thread's quiet and an
+agent's own turn (issue 649) -, and what sends in the issuer's name, `/participant nudge` and
+`/workspace run`, besides `/channel notes`, whose counterpart is the agents' `read_notes`. A channel
+an agent makes is founded by the agent - the participant acting, not whoever began the chain -,
+owned by its owner. Not offered: making a session, which is no command of a channel; and the
+operations of other agents, which an agent does not invoke.
 
 ## Operations of an agent
 

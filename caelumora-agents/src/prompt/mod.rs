@@ -307,7 +307,7 @@ mod tests {
     use crate::prompt::request_reason::REQUEST_REASON_KIND;
     use crate::prompt::tool_sets::TOOL_SETS_KIND;
     use crate::testing::agent_runtime;
-    use crate::tool::calculator::CALCULATOR_KIND;
+    use crate::tool::sleep::SLEEP_KIND;
     use crate::tool::{unrun_results, ToolProvider};
     use caelumora_api::component::{ComponentError, ComponentFacets};
     use caelumora_api::model::{LanguageModelClient, ModelResult};
@@ -444,7 +444,7 @@ mod tests {
     #[tokio::test]
     async fn the_texts_are_given_in_the_variant_of_the_model() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("agents.yaml"), "current_time: |\n  [Now]\n  {{ time }}\ntools:\n  calculator:\n    calculate: Computes.\nresults:\n  denied: Declined.\n").unwrap();
+        fs::write(dir.path().join("agents.yaml"), "current_time: |\n  [Now]\n  {{ time }}\ntools:\n  sleep:\n    sleep: Waits.\nresults:\n  denied: Declined.\n").unwrap();
         let config = AppConfig {
             prompts: [("gemma4".to_string(), dir.path().to_path_buf())].into(),
             ..AppConfig::default()
@@ -455,7 +455,7 @@ mod tests {
             component_nodes: vec![
                 ComponentDescriptor::new("model", "gemma"),
                 ComponentDescriptor::new("time", CURRENT_TIME_KIND),
-                ComponentDescriptor::new("calculator", CALCULATOR_KIND),
+                ComponentDescriptor::new("sleep", SLEEP_KIND),
             ],
         };
         let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
@@ -468,15 +468,15 @@ mod tests {
             )
             .await
             .unwrap();
-        let calculator = built.get_all::<dyn ToolProvider>().unwrap().remove(0);
+        let sleep = built.get_all::<dyn ToolProvider>().unwrap().remove(0);
         assert_eq!(
-            calculator.tools()[0].description().told_a_model(),
-            "Computes.",
+            sleep.tools()[0].description().told_a_model(),
+            "Waits.",
             "the tool, in its model's variant"
         );
         assert_eq!(
-            calculator.description(),
-            "Evaluate mathematical expressions.",
+            sleep.description(),
+            "Wait for a while, for testing.",
             "what the variant leaves out, as the default"
         );
 

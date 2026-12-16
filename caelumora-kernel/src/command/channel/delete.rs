@@ -28,6 +28,7 @@ impl DeleteCommand {
             parameters: Parameters::new([
                 Parameter::required("channel").of_kind(ParameterKind::Channel)
             ]),
+            requires_approval: true,
             ..OperationDescription::new(OperationName::fixed(DELETE_COMMAND_NAME))
         })
     }
@@ -62,9 +63,10 @@ impl ChannelCommand for DeleteCommand {
             reason,
         };
         let channel = context.channel_named(DELETE_COMMAND_NAME, wanted).await?;
-        let (issuer, id) = (context.issuer.security_context(), channel.id());
+        let context_of_issuer = context.security_context();
+        let id = channel.id();
         let deleted = context
-            .carry_out(|session| Delete::new(&issuer, session, id))
+            .carry_out(|session| Delete::new(context_of_issuer, session, id))
             .await
             .map_err(|e| command_error(DELETE_COMMAND_NAME, &e))?;
         if !deleted {
