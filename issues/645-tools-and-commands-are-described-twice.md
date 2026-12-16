@@ -222,9 +222,10 @@ sends a command today, so nothing differs yet.
    carries where it was made, its thread and its message; the issuer becomes the acting
    participant (`CommandContext` with the viewer it reads by and, for a person, their actor).
    After [652](652-a-person-is-told-by-the-chat-role.md), which says how a public act is heard.
-5. **Tools that only wrap the kernel's work become its operations**: the sub-agents, the
-   workspace, the notes, `read_channel` - each one operation of the kernel, given by a person and
-   called by a model through the proxy, so that no twin is left.
+5. **Tools that only wrap the kernel's work become its operations**: the workspace, the notes,
+   `read_channel` - each one operation of the kernel, given by a person and called by a model
+   through the proxy, so that no twin is left. The sub-agents are an open question of their own,
+   [690](690-sub-agents-as-operations-of-the-session.md).
 
 ## Done when
 
@@ -1270,4 +1271,16 @@ sends a command today, so nothing differs yet.
   of it - a library is trusted for its honesty (issue 516), and an external agent invokes no
   operation of the session. Proof checked by the kernel would be a step of its own, once a library
   runs outside the process or is trusted less.
+- **2026-12-16** — The sub-agents moved out of step 5 into
+  [690](690-sub-agents-as-operations-of-the-session.md), with the maintainer, as an open question:
+  given by persons directly, they reverse 596, and the plan raised where a person's thread hangs,
+  how the turn guard of `ask_subagent` survives and where the list of personalities lives. A survey
+  of the agents' tools for functions, at the maintainer's request: none is a function as the trait
+  is today - `sleep` alone needs nothing but its arguments, but its kind needs the model's profile
+  (`writing_for_the_model`) and it belongs to the model's own turn; `search_web`, `fetch_page`,
+  `generate_image` and the MCP and OpenAPI tools would be functions with a context - the secrets
+  of whoever acts, a check of where the arguments go, a store for what a result holds, a
+  classification beyond the arguments -, none of them with one of these alone, the discovered sets
+  also needing commands that change while a session runs. 18 tools wrap the kernel's work (step 5),
+  the rest change the agent's own state and stay tools.
 
