@@ -1,23 +1,29 @@
 //! The operations of a session as one issuer reaches them (`SessionOperations`, issue 645): the
-//! session's commands, found and seen in the channel as the issuer may see them, and carried out
-//! in the issuer's context, reading as the issuer reads.
+//! kernel's side of `SessionOperationsReader` and `SessionOperationsWriter`, by which a person's
+//! line is found and carried out - the session's commands, as the issuer may invoke and see them,
+//! carried out in the issuer's context, reading as the issuer reads.
 
 use super::{ChannelCommand, CommandContext, CommandError, CommandExecutor, CommandResult};
 use crate::actor::user::UserActor;
 use crate::channel::ChannelLoop;
 use crate::view::Viewer;
+use async_trait::async_trait;
+use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{Invoker, OperationDescription};
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_security::{ActionType, SecurityContext};
+use serde_json::Value;
 use std::sync::Arc;
 
 /// The operations of the session `channel` belongs to - its commands, `executor` - as one issuer
 /// reaches them in it: in the context of `viewer`, reading as it reads, and, where a person issues
-/// them, through their actor (`person`). Each is shown the issuer only if they may see it in the
-/// channel (`ShowCommand`). The channel and the executor are held as they are shared, so that what
-/// holds them is bound to no borrow but a person's actor.
+/// them, through their actor (`person`). Each is shown the issuer only if they may invoke it
+/// (`Invokers`), asked first, and see it in the channel (`ShowCommand`). The channel and the
+/// executor are held as they are shared, so that what holds them is bound to no borrow but a
+/// person's actor.
 #[derive(Clone)]
 pub(crate) struct SessionOperations<'p> {
     viewer: Viewer,
@@ -75,57 +81,71 @@ impl<'p> SessionOperations<'p> {
         })
     }
 
-    /// The commands the issuer may see in the channel (`shows`), sorted by name.
-    pub(crate) async fn visible(&self) -> Vec<OperationDescription> {
-        let mut visible = Vec::new();
-        for command in self.executor.commands().descriptions() {
-            if self.shows(&command).await {
-                visible.push(command);
-            }
-        }
-        visible
+    /// Who invokes them: the person a user is (`Invoker::Person`), anyone else as its model - an
+    /// agent invokes them by its model's calls (`Invoker::Model`).
+    fn invoker(&self) -> Invoker {
+        let user = self.issuer().as_user_id();
+        user.map_or(Invoker::Model, Invoker::Person)
     }
 
-    /// The command `line` begins with - by its name or an alias - and the rest of the line, its
-    /// arguments (`CommandSet::find`), if the issuer may see it (`shows`): one they may not see is
-    /// unknown to them, and the line is answered as one no command begins.
-    pub(crate) async fn find<'l>(
-        &self,
-        line: &'l str,
-    ) -> Option<(&Arc<dyn ChannelCommand>, &'l str)> {
-        let (command, args) = self.executor.commands().find(line)?;
-        self.shows(command.description()).await.then_some((command, args))
+    /// The command named `name` - by its name, not an alias (`CommandSet::named`) -, if the issuer
+    /// may invoke and see it (`shows`).
+    async fn named(&self, name: &OperationName) -> Option<&Arc<dyn ChannelCommand>> {
+        let command = self.executor.commands().named(name)?;
+        self.shows(command.description()).await.then_some(command)
     }
 
-    /// Whether `line` is the session's as the issuer sees it (`visible`): it begins with one of the
-    /// commands they may see, by its name or an alias, or its first word is the first of one's
+    /// Whether `line` is the session's as the issuer sees it (`operations`): it begins with one of
+    /// the commands they may see, by its name or an alias, or its first word is the first of one's
     /// name - a group of them, as `/help agent` lists it. A line begun by a command they may not
     /// see is not, so that it is answered as one no command begins (issue 645).
     pub(crate) async fn begins(&self, line: &str) -> bool {
         let first = super::first_word(line);
-        self.visible().await.iter().any(|command| {
+        self.operations().await.iter().any(|command| {
             command.strip_from(line).is_some() || super::first_word(command.name.as_str()) == first
         })
     }
 
-    /// Whether the issuer may see `command` in the channel (`ShowCommand`).
+    /// Whether the issuer may invoke `command` (`Invokers`) and see it in the channel
+    /// (`ShowCommand`) - asked only of what they may invoke.
     async fn shows(&self, command: &OperationDescription) -> bool {
         let channel = &self.channel.security_attributes();
         let show = ActionType::ShowCommand { command, channel };
-        self.executor.access_policy().check(self.security_context(), show).await
+        command.invokers.admits(&self.invoker())
+            && self.executor.access_policy().check(self.security_context(), show).await
+    }
+}
+
+#[async_trait]
+impl SessionOperationsReader for SessionOperations<'_> {
+    async fn operations(&self) -> Vec<OperationDescription> {
+        let mut shown = Vec::new();
+        for command in self.executor.commands().descriptions() {
+            if self.shows(&command).await {
+                shown.push(command);
+            }
+        }
+        shown
     }
 
-    /// Runs `command`, found by `find`, in `thread` with the arguments `line` - the rest of its
-    /// line - gives it (`CommandExecutor::execute`).
-    ///
-    /// # Errors
-    /// As `CommandExecutor::execute`.
-    pub(crate) async fn execute(
+    async fn begun_by<'l>(&self, line: &'l str) -> Option<(OperationDescription, &'l str)> {
+        let (command, rest) = self.executor.commands().find(line)?;
+        let description = command.description();
+        self.shows(description).await.then(|| (description.clone(), rest))
+    }
+}
+
+#[async_trait]
+impl SessionOperationsWriter for SessionOperations<'_> {
+    async fn invoke(
         &self,
-        command: &dyn ChannelCommand,
-        line: &str,
+        operation: &OperationName,
+        arguments: &Value,
         thread: ThreadId,
     ) -> CommandResult<CommandOutput> {
-        self.executor.execute(command, line, &self.clone().in_thread(thread)).await
+        let command = self.named(operation).await;
+        let command = command.ok_or_else(|| CommandError::Unknown(operation.to_string()))?;
+        let context = self.clone().in_thread(thread);
+        self.executor.execute(command.as_ref(), arguments, &context).await
     }
 }

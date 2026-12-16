@@ -7,6 +7,7 @@ use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::component::{ComponentFacets, ComponentKind};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{arguments, Operation};
+use caelumora_api::session_operations::SessionOperationsReader;
 use caelumora_domain::command::{self, help_topic, CommandOutput, HELP_KIND};
 use caelumora_domain::operation::{OperationDescription, Parameter, ParameterKind, Parameters};
 use caelumora_domain::value::operation_name::OperationName;
@@ -76,7 +77,7 @@ impl ChannelCommand for HelpCommand {
     ) -> CommandResult<CommandOutput> {
         let HelpArguments { topic } = arguments(self.description(), args)?;
         let wanted = topic.unwrap_or_default();
-        let visible = context.operations().visible().await;
+        let visible = context.operations().operations().await;
         let of_agents = agents_commands(context).await;
         // Unknown and invisible alike, as for running a command.
         let unknown = || CommandError::Unknown(wanted.trim_start_matches('/').to_string());

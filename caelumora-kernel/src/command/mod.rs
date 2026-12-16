@@ -1,14 +1,15 @@
 //! User commands (issue 28): components contribute the commands run on the channel
-//! (`ChannelCommand`, issue 583) through `CommandProvider`, and a session's `CommandExecutor` finds
-//! and runs them on behalf of a user. What a person asks of an agent is an operation of its tools,
+//! (`ChannelCommand`, issue 583) through `CommandProvider`, a session's `CommandExecutor` holds and
+//! runs them, and the operations of the session as their issuer reaches them find them
+//! (`SessionOperations`, issue 645). What a person asks of an agent is an operation of its tools,
 //! which the agent makes a call of in a turn of its own once the channel admitted the request
 //! (issues 269, 645).
 //!
-//! Commands are for people - agents act through tools. They are issued
-//! through `UserActor::execute_command`, on behalf of the user the actor
-//! stands for, and never enter the conversation as something said; what one
-//! sends in their name - a call they made, `/workspace run` (issue 587) -
-//! does, as theirs.
+//! Commands are for people - agents act through tools. A person's line goes wholly through the one
+//! interface of the session's operations (`SessionOperationsReader`, `SessionOperationsWriter`),
+//! issued through `UserActor::execute_command` on behalf of the user the actor stands for, and
+//! never enters the conversation as something said; what one sends in their name - a call they
+//! made, `/workspace run` (issue 587) - does, as theirs.
 //!
 //! A component's functions, operations that need no host, are commands of the channel too
 //! (`function`, issue 645). The built-in command components live here too, one file per command,
@@ -38,7 +39,7 @@ use crate::session::{SessionError, SessionLoop};
 use crate::view::{ChannelView, ParticipantView, SessionView, Views};
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_api::command::{read_arguments, CommandError, CommandResult, CommandSet};
+use caelumora_api::command::{CommandError, CommandResult, CommandSet};
 use caelumora_api::component::{ComponentImpl, ComponentResult};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::function::FunctionProvider;
@@ -263,14 +264,14 @@ impl CommandProvider for Vec<Arc<dyn ChannelCommand>> {
     }
 }
 
-/// Finds and runs the commands of the channel - the session's set, run in
-/// each of its channels - with the permission checks for seeing and running
-/// them: `ShowCommand` and `ExecuteCommand`, with the attributes of the
-/// channel they are run in (issue 304), as the `ToolExecutor` does for an
-/// agent's tools. Like it, it is no component: how a command runs is the
-/// command's own business, and there is nothing about running them to try
-/// out. An agent's commands are admitted at the channel's door, with the
-/// agent's attributes besides (issue 516).
+/// Holds and runs the commands of the channel - the session's set, run in each of its channels -,
+/// asking whether the issuer may run each (`ExecuteCommand`, with the attributes of the channel it
+/// is run in, issue 304), as the `ToolExecutor` does for an agent's tools; which of them an issuer
+/// may invoke and see, the session's operations as the issuer reaches them decide
+/// (`SessionOperations`, issue 645). Like the `ToolExecutor`, it is no component: how a command
+/// runs is the command's own business, and there is nothing about running them to try out. An
+/// agent's commands are admitted at the channel's door, with the agent's attributes besides (issue
+/// 516).
 #[derive(Debug)]
 pub struct CommandExecutor {
     access_policy: Arc<dyn AccessPolicy>,
@@ -326,17 +327,16 @@ impl CommandExecutor {
         self.access_policy.as_ref()
     }
 
-    /// Runs `command`, found for the issuer of `context` (`SessionOperations::find`), with the
-    /// arguments `line`, the rest of
-    /// its line, gives it: `Forbidden` if the issuer may see but not run it; `InvalidArguments` if
-    /// its parameters read no arguments of `line` (`read_arguments`).
+    /// Runs `command`, found for the issuer of `context` (`SessionOperations`), with `arguments`,
+    /// the object its parameters name: `Forbidden` if the issuer may see but not run it
+    /// (`ExecuteCommand`).
     ///
     /// # Errors
     /// As above; otherwise whatever the command reports.
     pub(crate) async fn execute(
         &self,
         command: &dyn ChannelCommand,
-        line: &str,
+        arguments: &Value,
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let description = command.description();
@@ -351,8 +351,7 @@ impl CommandExecutor {
                 },
             )
             .await?;
-        let args = read_arguments(description, line)?;
-        command.execute(&args, context).await
+        command.execute(arguments, context).await
     }
 }
 

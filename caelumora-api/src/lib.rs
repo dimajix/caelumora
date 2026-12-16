@@ -19,6 +19,7 @@ pub mod model;
 pub mod operation;
 pub mod reader;
 pub mod runtime;
+pub mod session_operations;
 pub mod staging;
 pub mod transport;
 pub mod workspace;

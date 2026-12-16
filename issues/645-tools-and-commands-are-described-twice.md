@@ -1216,3 +1216,32 @@ sends a command today, so nothing differs yet.
   function that reaches out awaits. The providers of tools and of commands stand in the order of the
   configuration, whichever facet each provides (`ComponentContainer::get_all_or`). No stored data
   breaks.
+- **2026-12-16** — Step 4, its three refactorings, decided with the maintainer, no step yet offering
+  the kernel's operations to an agent. A discovered source reads the situation of the work it is
+  discovered in (`ToolSource::discover(&Situation)`), and a set of discovered tools sends its
+  arguments to its destination or nowhere outside (`DiscoveredTools` with an optional destination).
+  The issuer of a command is the participant acting: what a command runs with is the operations of
+  the session as its issuer reaches them (`SessionOperations`: who issues it, the context its acts
+  are asked in, how what it reads is read, a person's actor through which it sends in their name -
+  `/participant nudge` and `/workspace run` refuse where none is -, the channel and the session's
+  commands) and the thread (`CommandContext`); which commands an issuer may invoke (`Invokers`) and
+  see (`ShowCommand`) these decide, the `CommandExecutor` keeps the set and runs a command
+  (`ExecuteCommand`). A channel is founded by the participant acting (`caller_id`), not by whoever
+  caused the chain, who is for the record. The reader and the writer of the session's operations
+  (`SessionOperationsReader`: `operations`, `begun_by`; `SessionOperationsWriter`: `invoke` by the
+  name alone) are the one interface a person's line goes through wholly: the operation it begins,
+  its arguments read by that operation's parameters, then invoked by its name. Accepted with it:
+  `ShowCommand` is asked twice for a typed line, in `begun_by` and in `invoke`, and of a command the
+  issuer may see but not run arguments it does not read are refused before the run is -
+  `InvalidArguments` before `Forbidden`. A command's own `Unknown` (`/help nonsense`) is answered,
+  never taken to the agents. Whether the issuer takes part in the thread named is checked on the
+  agents' path, with the step that offers it. The `Invokers` of a function is decided as every
+  command's, by the session's operations, no longer by the bridge: every function of a component
+  among the commands is in the session's set, and one a person may not invoke is a command hidden
+  from every person, as one `ShowCommand` hides - it takes its name, so that another command of that
+  name keeps the session from starting, and an agent's operation of that name is left out
+  (`told_apart`). A person's list of commands (`UserActor::visible_commands`) is read through the
+  running channel and answers none once it is gone; neither the REST API nor the terminal asks it
+  then, as both hold the channel's loop while they ask (`open_channel`, `Followed`). "Stage, then
+  commit" holds for a service that keeps what a turn changes until it completes; every other writer
+  acts as it is called. No stored data breaks.

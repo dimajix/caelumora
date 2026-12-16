@@ -12,7 +12,8 @@ use crate::kernel::ParticipantRuntime;
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
-use caelumora_api::command::CommandError;
+use caelumora_api::command::{read_arguments, CommandError};
+use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
 use caelumora_api::transport::{EventReceiver, EventSender, TransportError};
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, Envelope, RetryTarget, SpanId,
@@ -656,14 +657,16 @@ impl UserActor {
     /// 28), in `thread` - the line if `None` (issue 602): where what it sends happens. Commands are
     /// for people, so only a `UserActor` issues them.
     ///
-    /// A command of the channel - the one `line` begins with, by its name or an alias
-    /// (`CommandExecutor::find`, issue 560) - runs here and answers either this user alone or the
-    /// whole channel; in the latter case this actor announces it as a `CommandExecuted`, in its own
-    /// name, by the command's name, whichever it was issued by. The answer is returned in both
-    /// cases. A line no command of the session's set begins, as this user sees them, is looked for
-    /// among the agents of the channel (`request_command`, issue 269). A channel-wide answer enters
-    /// the history with its announcement (issue 417), a private one does not; what a command sends
-    /// in the issuer's name - a call they made (`send_call`, issue 587) - enters it as theirs.
+    /// A command of the channel - the one `line` begins with, by its name or an alias, as this user
+    /// may see it (`SessionOperationsReader::begun_by`, issues 560, 645) - is invoked by its name
+    /// with the arguments the rest of the line gives it (`SessionOperationsWriter::invoke`), and
+    /// answers either this user alone or the whole channel; in the latter case this actor announces
+    /// it as a `CommandExecuted`, in its own name, by the command's name, whichever it was issued
+    /// by. The answer is returned in both cases. A line no command of the session's set begins, as
+    /// this user sees them, is looked for among the agents of the channel (`request_command`, issue
+    /// 269). A channel-wide answer enters the history with its announcement (issue 417), a private
+    /// one does not; what a command sends in the issuer's name - a call they made (`send_call`,
+    /// issue 587) - enters it as theirs.
     ///
     /// # Errors
     /// A `CommandError` if the line is empty, or the command is unknown, refused or fails; an error
@@ -679,12 +682,13 @@ impl UserActor {
         let channel = self.channel_loop()?;
         let thread = self.in_thread(thread);
         let operations = self.operations(&channel);
-        let Some((command, args)) = operations.find(line).await else {
+        let Some((command, args)) = operations.begun_by(line).await else {
             return self.request_command(&channel, thread, line).await;
         };
-        let name = &command.description().name;
+        let name = &command.name;
         debug!("UserActor {} runs /{}", self.id, name);
-        let output = operations.execute(command.as_ref(), args, thread).await?;
+        let arguments = read_arguments(&command, args)?;
+        let output = operations.invoke(name, &arguments, thread).await?;
         if output.visibility == CommandVisibility::Channel {
             let event = ActorEvent::CommandExecuted {
                 command: name.to_string(),
@@ -707,7 +711,7 @@ impl UserActor {
     /// could be an agent's operation and names one agent there that carries out no operation this
     /// user may invoke - an external agent carries out none (issue 645) -, that it does not;
     /// otherwise the command is unknown. A line that is the session's as this user sees it
-    /// (`CommandExecutor::begins`) - begun by one of the commands they may see, or by one of
+    /// (`SessionOperations::begins`) - begun by one of the commands they may see, or by one of
     /// their groups - is not refused as an agent's; one begun by a command they may not see is
     /// answered as one no command begins, so that a hidden command cannot be found by trying
     /// names. Whom it names is the word after the operation, as `addressed` reads it; the agent
@@ -843,7 +847,7 @@ impl UserActor {
     /// is gone.
     pub async fn visible_commands(&self) -> Vec<OperationDescription> {
         let Ok(channel) = self.channel_loop() else { return Vec::new() };
-        self.operations(&channel).visible().await
+        self.operations(&channel).operations().await
     }
 
     /// The operations of the session as this user reaches them in `channel`.

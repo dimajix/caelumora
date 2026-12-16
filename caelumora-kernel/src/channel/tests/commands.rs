@@ -7,6 +7,7 @@ use super::*;
 use crate::error::is_forbidden;
 use crate::testing::{attributes, shown, World};
 use caelumora_api::command::CommandError;
+use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
 use caelumora_domain::actor::Rejection;
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::command::CommandVisibility;
@@ -15,8 +16,10 @@ use caelumora_domain::query::Query;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::value::text::{Briefing, Summary};
 use caelumora_security::{Verb, CANCEL, WAKE};
+use serde_json::json;
 use std::time::Duration;
 use tokio::sync::broadcast::Receiver;
 use tokio::time;
@@ -128,6 +131,53 @@ async fn a_line_is_the_sessions_where_it_begins_with_a_command_or_a_group_its_is
     for line in ["agent wakeup @hermes", "agent anything @hermes", "xyzzy @hermes"] {
         assert!(!operations.begins(line).await, "{line}: as a line no command begins");
     }
+}
+
+/// Issue 645: an operation of the session is invoked by its name alone, as its issuer may - one
+/// they may not see is unknown, as is one named by an alias; one they may see but not run is
+/// refused -, and a line begun by one they may not see is begun by none they reach.
+#[tokio::test]
+async fn an_operation_is_invoked_by_its_name_as_its_issuer_may() {
+    let alice = make_user("alice");
+    // `/agent wakeup` is hidden from everybody, `/agent list` shown but run by nobody.
+    let policy = Policy(|action| match action {
+        ActionType::ShowCommand { command, .. } => command.name.as_str() != "agent wakeup",
+        ActionType::ExecuteCommand { command, .. } => command.name.as_str() != "agent list",
+        _ => true,
+    });
+    let channel = channel_with(&[&alice], Arc::new(policy)).await;
+    let actor = channel.user_actor(alice.id).unwrap();
+    let operations = actor.operations(&channel);
+    let thread = ThreadId::line(channel.id());
+    let nothing = json!({});
+    let invoked =
+        async |name| operations.invoke(&OperationName::fixed(name), &nothing, thread).await;
+
+    let names: Vec<String> =
+        operations.operations().await.into_iter().map(|o| o.name.to_string()).collect();
+    assert!(names.contains(&"help".to_string()), "{names:?}");
+    assert!(!names.contains(&"agent wakeup".to_string()), "not what they may not see");
+    let helped = invoked("help").await.expect("hers to invoke");
+    assert_eq!(helped.visibility, CommandVisibility::Private);
+    for unknown in ["agent wakeup", "add", "agent wakeupx"] {
+        let error = invoked(unknown).await.expect_err(unknown);
+        assert!(matches!(&error, CommandError::Unknown(name) if name == unknown), "{error}");
+    }
+    let refused = invoked("agent list").await.expect_err("shown, not run");
+    assert!(matches!(refused, CommandError::Forbidden { .. }), "{refused}");
+    // A person's line has its arguments read before the operation it begins is invoked: of one
+    // shown but not run, arguments it does not read are refused before the run is.
+    let unread = actor.execute_command(None, "agent list everyone").await.expect_err("none taken");
+    let unread = as_command_error(&unread);
+    assert!(matches!(unread, CommandError::InvalidArguments { .. }), "{unread}");
+    let refused = actor.execute_command(None, "agent list").await.expect_err("shown, not run");
+    let refused = as_command_error(&refused);
+    assert!(matches!(refused, CommandError::Forbidden { .. }), "{refused}");
+
+    assert!(operations.begun_by("agent wakeup @hermes").await.is_none(), "as if none began it");
+    let begun =
+        operations.begun_by("add Bob Smith").await.map(|(c, rest)| (c.name.to_string(), rest));
+    assert_eq!(begun, Some(("participant add".to_string(), "Bob Smith")), "by its short form");
 }
 
 /// A command of the channel is issued by its name or its short form, and `/help` tells both,

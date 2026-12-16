@@ -29,8 +29,9 @@ pub(crate) fn command_providers(
     })
 }
 
-/// The functions of a component as commands of the channel (issue 645): those a person may give
-/// (`Invokers::admits_persons`) - one its model's alone is no command.
+/// The functions of a component as commands of the channel (issue 645): every one of them, as an
+/// operation of the session - which of them a person may give, the session's operations decide as
+/// they decide it of every command (`Invokers`, `SessionOperations`).
 #[derive(Debug)]
 struct FunctionCommands(Arc<dyn FunctionProvider>);
 
@@ -38,7 +39,6 @@ impl CommandProvider for FunctionCommands {
     fn commands(&self) -> Vec<Arc<dyn ChannelCommand>> {
         let functions = self.0.functions().into_iter();
         functions
-            .filter(|function| function.description().invokers.admits_persons())
             .map(|function| Arc::new(FunctionCommand(function)) as Arc<dyn ChannelCommand>)
             .collect()
     }
@@ -187,6 +187,8 @@ mod tests {
                 if command == "double" && reason.contains("number"))
         };
         assert!(invalid(as_command_error(&refused)), "the function's own refusal: {refused:?}");
+        let commands = alice.visible_commands().await;
+        assert!(!commands.iter().any(|c| c.name.as_str() == "secret"), "no person's command");
         let unknown = alice.execute_command(None, "secret").await.expect_err("its model's alone");
         assert!(matches!(as_command_error(&unknown), CommandError::Unknown(_)), "{unknown:?}");
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -213,5 +215,33 @@ mod tests {
         let ids: Vec<String> =
             command_providers(&built).unwrap().into_iter().map(|provider| provider.id).collect();
         assert_eq!(ids, ["doubling", "help"]);
+    }
+
+    /// Issue 645: a function its model's alone is among the session's commands as a command
+    /// hidden from every person is - it takes its name: another command of that name keeps the
+    /// session's commands from being built.
+    #[tokio::test]
+    async fn a_function_a_person_may_not_give_takes_its_name_among_the_commands() {
+        let kernel = TestKernel { libraries: vec![&Doubling], ..Default::default() }.build();
+        let context = BuildContext::new(SecurityContext::system(), kernel.services().clone());
+        let config = ComponentConfig {
+            component_nodes: vec![ComponentDescriptor::new("doubling", "doubling")],
+        };
+        let built = kernel
+            .component_builder()
+            .build(&config, CommandExecutor::COMPONENT_FACETS, &context)
+            .await
+            .unwrap();
+        let mut providers = command_providers(&built).unwrap();
+        let persons = OperationDescription::new(OperationName::of_tool_name("secret"));
+        let functions = FixedFunctions::new("Tells.".to_string(), vec![Arc::new(Double(persons))]);
+        providers.push(ComponentImpl {
+            id: "telling".to_string(),
+            fail_policy: Default::default(),
+            facet: Arc::new(FunctionCommands(Arc::new(functions))),
+        });
+        let error = CommandExecutor::new(Arc::clone(kernel.access_policy()), providers)
+            .expect_err("two commands named `secret`");
+        assert!(error.to_string().contains("/secret"), "{error}");
     }
 }
