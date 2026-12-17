@@ -6,13 +6,14 @@
 
 use async_trait::async_trait;
 use caelumora_domain::channel::{ThreadId, ThreadOrigin};
+use caelumora_domain::work::TurnId;
 
 /// What an agent's work does with sub-agents: starts one on a brief, asks it again, ends it.
 #[async_trait]
 pub trait SubAgentWriter: Send + Sync {
-    /// Starts an agent of the personality `personality` on `brief`, in a thread of its own opened
-    /// at `origin`; returns the thread at once. What comes of the brief is given back to read where
-    /// the thread was opened.
+    /// Starts an agent of the personality `personality` on `brief`, given by the work's `turn`, in
+    /// a thread of its own opened at `origin`; returns the thread at once. What comes of the brief
+    /// is given back to read where the thread was opened.
     ///
     /// # Errors
     /// `UnknownPersonality`; `ClearedWider` if the personality's agents would be cleared wider
@@ -24,23 +25,31 @@ pub trait SubAgentWriter: Send + Sync {
         personality: &str,
         origin: ThreadOrigin,
         brief: String,
+        turn: TurnId,
     ) -> SubAgentResult<ThreadId>;
 
-    /// Gives the sub-agent of `thread` `text` to read and asks it to respond, once it answered
-    /// what it was given before - asked in the turn that read that answer, or it is let go then
-    /// (issue 598).
+    /// Gives the sub-agent of `thread` `text` to read, given by the work's `turn` in the thread
+    /// `from`, and asks it to respond, once it answered what it was given before - asked in the
+    /// turn that read that answer, or it is let go then (issue 598).
     ///
     /// # Errors
-    /// `NoSubAgent` if `thread` holds none the work started, or one let go; `Forbidden` or
-    /// `Failed` as for `start`.
-    async fn ask(&self, thread: ThreadId, text: String) -> SubAgentResult<()>;
+    /// `NoSubAgent` if `thread` holds none the work started, or one let go; `NotWhereStarted` if
+    /// `from` is not the thread it was started in (issue 690); `BriefedInTurn` if `turn` gave it a
+    /// brief already (issue 616); `Forbidden` or `Failed` as for `start`.
+    async fn ask(
+        &self,
+        thread: ThreadId,
+        text: String,
+        from: ThreadId,
+        turn: TurnId,
+    ) -> SubAgentResult<()>;
 
-    /// Ends the sub-agent of `thread`: let go from its channel and its session, its thread closed,
-    /// the agent deleted - never purged: what it did is kept.
+    /// Ends the sub-agent of `thread`, from the thread `from`: let go from its channel and its
+    /// session, its thread closed, the agent deleted - never purged: what it did is kept.
     ///
     /// # Errors
-    /// As `ask`.
-    async fn end(&self, thread: ThreadId) -> SubAgentResult<()>;
+    /// As `ask`, but for `BriefedInTurn`.
+    async fn end(&self, thread: ThreadId, from: ThreadId) -> SubAgentResult<()>;
 }
 
 /// What the operations on sub-agents fail with (issue 558).
@@ -57,6 +66,14 @@ pub enum SubAgentError {
     /// A thread that holds no sub-agent the work started.
     #[error("thread {0} holds no sub-agent of yours")]
     NoSubAgent(ThreadId),
+    /// A sub-agent asked or ended from another thread than the one it was started in (issue 690):
+    /// what it answers is given back there.
+    #[error("the sub-agent of thread {0} was started in another thread: ask or end it there")]
+    NotWhereStarted(ThreadId),
+    /// A sub-agent given a brief in the turn that asks it again (issue 616): its answer cannot come
+    /// before that turn ends.
+    #[error("the sub-agent of thread {0} was given a brief in this turn already")]
+    BriefedInTurn(ThreadId),
     /// As many sub-agents open in the work's tree as allowed, the number allowed (issue 597).
     #[error("as many sub-agents are open as allowed, {0}: end one, or wait for one to end")]
     TooMany(usize),

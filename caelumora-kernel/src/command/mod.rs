@@ -84,16 +84,17 @@ pub struct CommandReply {
 /// them - who issued it, the participant acting, with the context its acts are asked in and how
 /// what it reads is read, the channel and the session's other commands (`SessionOperations`, issue
 /// 645) -, the thread it is issued in (issue 602), and the id of the message that carries its call
-/// (issue 690). Deliberately no `Turn` - such a command runs outside of any agent's turn, often
-/// because none is running.
+/// (issue 690). It holds no `Turn` - such a command runs outside of any agent's turn, often because
+/// none is running -, and is told of a model's call, where a model made it, only the message that
+/// carries it (`InvokedIn`).
 pub struct CommandContext<'p> {
     operations: SessionOperations<'p>,
     /// The thread of the channel it is issued in (issue 602): where what it sends happens.
     pub thread: ThreadId,
-    /// The id the message carrying its call is recorded under (issue 690), made as it is issued,
-    /// so that what the command does can hang at it before it is recorded: a message only once one
-    /// is recorded (`record_call`). For an agent's call it names no message: its call is carried by
-    /// a message of the agent's turn.
+    /// The id of the message that carries its call (issue 690): a model's call's, its turn's
+    /// message (`InvokedIn`); for a person's, the id their call is recorded under, made as it is
+    /// issued, so that what the command does can hang at it before it is recorded - a message
+    /// only once one is recorded (`record_call`).
     calling_message: MessageId,
 }
 

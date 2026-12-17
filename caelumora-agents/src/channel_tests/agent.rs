@@ -1639,6 +1639,7 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
         initiator: alice,
         briefs: VecDeque::from([briefed]),
         word: Word::NotDue,
+        briefed_in: None,
     };
     channel.forge_delegate(delegation, given).await;
 

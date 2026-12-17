@@ -8,8 +8,10 @@ use crate::command::CommandResult;
 use async_trait::async_trait;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
+use caelumora_domain::message::MessageId;
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::value::operation_name::OperationName;
+use caelumora_domain::work::TurnId;
 use serde_json::Value;
 
 /// What an issuer reads of the operations of its session (issue 645).
@@ -33,17 +35,38 @@ pub trait SessionOperationsReader: Send + Sync {
 #[async_trait]
 pub trait SessionOperationsWriter: Send + Sync {
     /// Carries out the operation named `operation` - by its name, not an alias - with `arguments`,
-    /// the object its parameters name, in `thread` of the issuer's channel, and answers the
-    /// command's output and whom it is for, which whoever invoked it tells.
+    /// the object its parameters name, where `invoked` says - in its thread of the issuer's
+    /// channel, as the call it names, if a model made it -, and answers the command's output and
+    /// whom it is for, which whoever invoked it tells.
     ///
     /// # Errors
     /// `CommandError::Unknown` for one the issuer may not invoke or see, or where an agent invokes
-    /// it in a thread it takes no part in; `Forbidden` if they may see but not run it; otherwise
-    /// whatever the operation reports.
+    /// it in a thread it takes no part in; `Forbidden` if they may see but not run it; `Failed` for
+    /// a model's invocation without its call, or a person's with one; otherwise whatever the
+    /// operation reports.
     async fn invoke(
         &self,
         operation: &OperationName,
         arguments: &Value,
-        thread: ThreadId,
+        invoked: InvokedIn,
     ) -> CommandResult<CommandOutput>;
+}
+
+/// Where an operation of the session is invoked (issue 690): the thread of the issuer's channel
+/// and, for a model's call, the turn's call - what an operation hangs what it does at, as an
+/// agent's tool knows it from its turn.
+#[derive(Debug, Clone, Copy)]
+pub struct InvokedIn {
+    pub thread: ThreadId,
+    /// The turn's call where a model invokes it, `None` where a person does: what the kernel
+    /// refuses to mix up (`CommandError::Failed`).
+    pub turn_call: Option<TurnCall>,
+}
+
+/// The call of an operation an agent's turn made for its model (issue 690): the message that
+/// carries it and the turn that made it.
+#[derive(Debug, Clone, Copy)]
+pub struct TurnCall {
+    pub message: MessageId,
+    pub turn: TurnId,
 }

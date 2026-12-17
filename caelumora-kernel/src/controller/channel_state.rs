@@ -272,7 +272,8 @@ impl ChannelStateController {
     /// 621) -, stored together, as `open` opens a thread, and else the briefs are stored alone - a
     /// store that fails is logged. The delegation as it now stands, with its announcement if one
     /// was made; `None` where the briefs were not taken: a thread the channel does not have,
-    /// delegated otherwise, or whose delegation was let go (issue 598).
+    /// delegated otherwise, whose delegation was let go (issue 598), or whose last brief the turn
+    /// that gives them gave (issue 616).
     pub(crate) async fn delegate(
         &self,
         thread: ThreadId,
@@ -686,7 +687,8 @@ mod tests {
         let (giver, recipient) = (ActorId::System, ActorId::System);
         let briefs = VecDeque::new();
         let word = Word::NotDue;
-        let delegation = Delegation { giver, recipient, initiator: giver, briefs, word };
+        let delegation =
+            Delegation { giver, recipient, initiator: giver, briefs, word, briefed_in: None };
         let name = "system".to_string();
         let taken = state.delegate(thread, delegation, &announcing, name).await;
         let (_, begun) = taken.expect("taken");

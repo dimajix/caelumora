@@ -285,8 +285,14 @@ pub(super) async fn with_a_delegate(alice: &User, bob: &User) -> (Arc<ChannelLoo
     };
     let brief = Brief { message, stage: BriefStage::Given { at: Position::START } };
     let briefs = VecDeque::from([brief]);
-    let delegation =
-        Delegation { giver: his, recipient: hers, initiator: hers, briefs, word: Word::NotDue };
+    let delegation = Delegation {
+        giver: his,
+        recipient: hers,
+        initiator: hers,
+        briefs,
+        word: Word::NotDue,
+        briefed_in: None,
+    };
     let thread = channel.forge_delegate(delegation, |_| Vec::new()).await;
     (channel, thread)
 }

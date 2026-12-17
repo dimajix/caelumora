@@ -1439,8 +1439,16 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
         .unwrap();
 
     let carol = World::as_user(world.carol);
-    let (refused, asked) =
-        world.asked(main.delegate(&carol, thread, bobs_helper, "mine".to_string())).await;
+    let (refused, asked) = world
+        .asked(main.delegate(
+            &carol,
+            thread,
+            bobs_helper,
+            "mine".to_string(),
+            ThreadId::line(main.id()),
+            None,
+        ))
+        .await;
     assert!(denied(&refused.expect_err("carol does not read the channel")));
     assert_eq!(
         asked.permissions(),
@@ -1448,8 +1456,16 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
         "asked as reading it"
     );
 
-    let (delegated, asked) =
-        world.asked(main.delegate(&bob, thread, bobs_helper, "look it up".to_string())).await;
+    let (delegated, asked) = world
+        .asked(main.delegate(
+            &bob,
+            thread,
+            bobs_helper,
+            "look it up".to_string(),
+            ThreadId::line(main.id()),
+            None,
+        ))
+        .await;
     delegated.expect("bob reads the channel");
     // Delegating waits until the brief is recorded (issue 598): what the delegate gives is admitted
     // meanwhile, in its own context; in bob's, nothing is asked beyond reading the channel.
@@ -1944,8 +1960,14 @@ async fn the_end_of_a_turn_is_let_in_from_an_actor_with_turns_of_its_own_alone()
     };
     let brief = Brief { message, stage: BriefStage::Given { at: Position::START } };
     let briefs = VecDeque::from([brief]);
-    let delegation =
-        Delegation { giver: his, recipient: hers, initiator: hers, briefs, word: Word::NotDue };
+    let delegation = Delegation {
+        giver: his,
+        recipient: hers,
+        initiator: hers,
+        briefs,
+        word: Word::NotDue,
+        briefed_in: None,
+    };
 
     let thread = main
         .forge_delegate(delegation, |thread| {

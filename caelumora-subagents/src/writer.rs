@@ -18,6 +18,7 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::value::name::Name;
+use caelumora_domain::work::TurnId;
 use caelumora_kernel::agent::{AgentError, AgentManager, AgentSpec};
 use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
 use caelumora_kernel::compensation::Compensation;
@@ -174,6 +175,7 @@ impl SubAgentWriter for SubAgents {
         personality: &str,
         origin: ThreadOrigin,
         brief: String,
+        turn: TurnId,
     ) -> SubAgentResult<ThreadId> {
         let unknown = || SubAgentError::UnknownPersonality(personality.to_string());
         let personality = Name::new(personality).map_err(|_| unknown())?;
@@ -183,6 +185,7 @@ impl SubAgentWriter for SubAgents {
             personality,
             origin,
             brief,
+            turn,
             session: context.session_id,
             channel: context.channel_id,
             thread: ThreadId::new(),
@@ -191,24 +194,35 @@ impl SubAgentWriter for SubAgents {
     }
 
     /// One whose delegation was let go (issue 598) - the work's agent left it without a word in
-    /// the turn that read its answer - is none.
-    async fn ask(&self, thread: ThreadId, text: String) -> SubAgentResult<()> {
+    /// the turn that read its answer - is none; one asked from another thread than it was started
+    /// in (issue 690), or one `turn` gave a brief already (issue 616), the channel refuses.
+    async fn ask(
+        &self,
+        thread: ThreadId,
+        text: String,
+        from: ThreadId,
+        turn: TurnId,
+    ) -> SubAgentResult<()> {
         let (_, channel) = self.running().await?;
         let agent = self.sub_agent(&channel, thread).await?;
         let context = self.context();
-        let asking = channel.delegate(context, thread, ActorId::Agent(agent), text).await;
+        let recipient = ActorId::Agent(agent);
+        let asking = channel.delegate(context, thread, recipient, text, from, Some(turn)).await;
         asking.map_err(|error| match error.downcast_ref::<ChannelError>() {
             Some(ChannelError::DelegationLetGo { .. }) => SubAgentError::NoSubAgent(thread),
+            Some(ChannelError::NotWhereOpened { .. }) => SubAgentError::NotWhereStarted(thread),
+            Some(ChannelError::BriefedInTurn { .. }) => SubAgentError::BriefedInTurn(thread),
             _ => told(error),
         })
     }
 
     /// Closing its thread, with the agent it owns (`procedure::thread::Close`), one procedure as
     /// `start`, so that no sub-agent is left half ended; one closed meanwhile by another end is
-    /// none.
-    async fn end(&self, thread: ThreadId) -> SubAgentResult<()> {
+    /// none. Ended from where it was started alone (`require_ended_from`, issue 690).
+    async fn end(&self, thread: ThreadId, from: ThreadId) -> SubAgentResult<()> {
         let (_, channel) = self.running().await?;
         let agent = self.sub_agent(&channel, thread).await?;
+        require_ended_from(&channel, thread, from)?;
         let context = self.context();
         let closing = thread::Close::new(context, context.session_id, context.channel_id, thread);
         let closed = self.procedures()?.run(closing).await.map_err(|e| told(e.untyped()))?;
@@ -220,6 +234,25 @@ impl SubAgentWriter for SubAgents {
     }
 }
 
+/// Requires that the sub-agent of `thread` is ended from `from`, the thread it was started in
+/// (issue 690), as the thread's opening in `channel` says: where it is asked, and what it answers
+/// is given back, so that it is ended where its work is followed.
+///
+/// # Errors
+/// `NotWhereStarted` for another `from`; `NoSubAgent` for a thread not open.
+fn require_ended_from(
+    channel: &ChannelLoop,
+    thread: ThreadId,
+    from: ThreadId,
+) -> SubAgentResult<()> {
+    let opening = channel.opening_of(thread).ok_or(SubAgentError::NoSubAgent(thread))?;
+    if opening.origin.thread == from {
+        Ok(())
+    } else {
+        Err(SubAgentError::NotWhereStarted(thread))
+    }
+}
+
 /// Starting a sub-agent (issue 558) as one procedure (issue 593): an agent of `personality` made, a
 /// thread opened at `origin` with it as its founder, which owns it (`procedure::thread::open`,
 /// issue 598), `brief` delegated into it - undone by its compensation, the last first, if a step
@@ -228,13 +261,14 @@ impl SubAgentWriter for SubAgents {
 /// sub-agent as deep as allowed, or as many sub-agents are open in the work's tree as allowed; and
 /// once its thread is opened, if more are open than allowed - counted with its own, so that two
 /// started at once never pass the limit, at worst both refused. Holds the new thread, its id chosen
-/// before, and the thread it is opened at; the agent it makes nobody knows before it is made, so
-/// that it holds none of it.
+/// before, the thread it is opened at, and the work's turn that gives the brief; the agent it makes
+/// nobody knows before it is made, so that it holds none of it.
 struct Starting {
     work: SubAgents,
     personality: Name,
     origin: ThreadOrigin,
     brief: String,
+    turn: TurnId,
     session: SessionId,
     channel: ChannelId,
     thread: ThreadId,
@@ -257,7 +291,7 @@ impl Procedure for Starting {
         kernel: &Kernel,
         log: &mut Compensation,
     ) -> SubAgentResult<ThreadId> {
-        let Self { work, personality, origin, brief, channel, thread, .. } = self;
+        let Self { work, personality, origin, brief, turn, channel, thread, .. } = self;
         let (session, channel_loop) = work.running().await?;
         let SubagentsConfig { max_open, max_depth } = work.limits;
         let giver = work.context().caller_id;
@@ -297,7 +331,10 @@ impl Procedure for Starting {
         if channel_loop.owned_in_tree(giver).await > max_open {
             return Err(SubAgentError::TooMany(max_open));
         }
-        channel_loop.delegate(&context, thread, founder, brief).await.map_err(told)?;
+        // Given from where it was opened, as every brief of it is (issue 690).
+        let from = origin.thread;
+        let delegating = channel_loop.delegate(&context, thread, founder, brief, from, Some(turn));
+        delegating.await.map_err(told)?;
         info!("Sub-agent {} started in thread {} by {}", agent, thread, context.caller_id);
         Ok(thread)
     }

@@ -483,6 +483,7 @@ async fn an_external_agent_is_given_what_a_delegate_gives_it_to_read_and_answers
         initiator: alice,
         briefs: VecDeque::from([briefed]),
         word: Word::NotDue,
+        briefed_in: None,
     };
     channel.forge_delegate(delegation, given).await;
     let second = answered(&mut events, agent).await;

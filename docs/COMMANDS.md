@@ -196,11 +196,15 @@ Both are asked through the operations of the session as their issuer reaches the
 (`SessionOperations`, issue 645), the one interface to them: `SessionOperationsReader` lists what
 the issuer may invoke (`Invokers`) and see - what `/help`, completion and the REST API's list of
 commands show - and finds the one a line begins (`begun_by`); `SessionOperationsWriter` carries one
-out by its name, in the issuer's context, as it is called. A person's line goes wholly through it:
-the operation it begins, as far as they may see it, its arguments read by that operation's
-parameters - which `/help` shows them anyway -, then the operation invoked by its name, which asks
-`ShowCommand` again and then `ExecuteCommand`; so a command they may see but not run refuses
-arguments it does not read before it refuses them.
+out by its name, in the issuer's context, as it is called, where it was invoked (`InvokedIn`, issue
+690): in a thread of the issuer's channel and, for a model's call, the turn's call - the message
+that carries it and the turn that made it (`TurnCall`) -, what a command is given to hang what it
+does at, as an agent's tool knows it from its turn; a person's call is recorded as their message
+only where the command records it, under an id made as it is issued (`CommandContext::record_call`).
+A person's line goes wholly through it: the operation it begins, as far as they may see it, its
+arguments read by that operation's parameters - which `/help` shows them anyway -, then the
+operation invoked by its name, which asks `ShowCommand` again and then `ExecuteCommand`; so a
+command they may see but not run refuses arguments it does not read before it refuses them.
 
 A command the user may not see is answered exactly like an unknown one, so hidden commands cannot be
 found by trying names, by their names and their short forms alike, nor listed in a group. Whatever

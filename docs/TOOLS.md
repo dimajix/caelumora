@@ -37,20 +37,20 @@ calls alike says better than the default.
 **A call reads its turn, and changes nothing of it** (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it
 stood when the call started (`Turn`, read from a copy, `TurnSnapshot`): where the turn's work stands
-(`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the results of
-its calls so far and the message whose calls run (`tool_results`, `calling_message`), what the agent
-last knew of a place and whether something is given to it already (`last_known`, `given_already`),
-the attachments its transcript numbers - never the agent's transcript itself, but for the branch an
-activity's operation works on (`Turn::branch`, issue 645). What a call changes of its turn comes
-with its output, which the executor hands back beside the result, and the agent takes it over where
-the model is given the result (`TurnUnderWay::take_call`): what it stages for a system service
-(`ToolOutput::stage`), what it gives the agent to read (`give`), what it puts aside for the answer
-(`put_aside`), what it asks of the turn's course (`steer`: a plan, the turn's end, issue 668), kept
-with its result, and what replaces the start of the turn's branch (`replace`), written before the
-rest by the one path every compaction takes (`TurnUnderWay::take_changes`). A call that fails, is
-broken off or whose result is withheld leaves nothing. What a call does in the world - a file
-written, a request sent - it does itself, through the writers the view hands out in the turn's name
-(`Turn::writer`), and that is not undone ([20](../issues/20-transactional-effects.md)).
+(`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the message
+whose calls run (`calling_message`), what the agent last knew of a place and whether something is
+given to it already (`last_known`, `given_already`), the attachments its transcript numbers - never
+the agent's transcript itself, but for the branch an activity's operation works on (`Turn::branch`,
+issue 645). What a call changes of its turn comes with its output, which the executor hands back
+beside the result, and the agent takes it over where the model is given the result
+(`TurnUnderWay::take_call`): what it stages for a system service (`ToolOutput::stage`), what it
+gives the agent to read (`give`), what it puts aside for the answer (`put_aside`), what it asks of
+the turn's course (`steer`: a plan, the turn's end, issue 668), kept with its result, and what
+replaces the start of the turn's branch (`replace`), written before the rest by the one path every
+compaction takes (`TurnUnderWay::take_changes`). A call that fails, is broken off or whose result is
+withheld leaves nothing. What a call does in the world - a file written, a request sent - it does
+itself, through the writers the view hands out in the turn's name (`Turn::writer`), and that is not
+undone ([20](../issues/20-transactional-effects.md)).
 
 What a call does, as its tool describes it, is the call's: the agent stamps it on the call as the
 executor admits it (`ToolCall::description`, issue 586), whoever decides on the call is shown it,
@@ -841,24 +841,29 @@ block: the call returns the thread at once, telling the agent that nothing more 
 answer, and what the sub-agent answers is given to the agent to read in a later turn, where the
 thread was opened, once it is there - as the kernel's delegate gives it (see
 [CHANNELS.md](CHANNELS.md#delegating-into-a-thread)): the answer of its turn alone - its last
-message, calling no tool -, bounded in length (issue 619), never the remarks it made on the way,
-so that the agent's context holds the result and not the steps of the work. The sub-agent is told
-so with each brief (see [AGENT-TURN.md](AGENT-TURN.md#what-is-given-to-read)); an answer it writes
-in a message that calls a tool ending its turn (`turn_end`: `stop`, `bye`) is no answer and is not
-given back, so the terminal's helper has none of them. `ask_subagent` gives it more to read - in
-the turn that read its answer: one left without a word then is let go (issue 598), asked again
-`NoSubAgent`, to be ended with its thread -, `end_subagent` ends it: its thread, which owns it,
-closed with it (`procedure::thread::Close`, issue 598) - let go from its channel and its session,
-the agent deleted, never purged, the thread closed last. A brief still open as it is ended is
-dropped - if its leave came first, the agent is given back that it left before it answered. Asked
-before it answered, what a sub-agent is given waits behind the brief and is answered after it, on
-its own. In the turn that gave it a brief, by `start_subagent` or `ask_subagent`, the tool refuses
-to ask it - its answer cannot come before that turn ends -, told the model as a failure with what
-to do instead (issue 616): the tool reads what the turn did from the results of its calls
-(`Turn::tool_results`), and the channel's delegation stays a queue of briefs for every giver. A
-sub-agent may be an external agent too (issue 591): where its remote task outlives the request it
-was given the brief in, the agent is first given back that the answer follows - no word of its own
-due on that -, and the task's end later as the answer.
+message, calling no tool -, bounded in length (issue 619), never the remarks it made on the way, so
+that the agent's context holds the result and not the steps of the work. The sub-agent is told so
+with each brief (see [AGENT-TURN.md](AGENT-TURN.md#what-is-given-to-read)); an answer it writes in a
+message that calls a tool ending its turn (`turn_end`: `stop`, `bye`) is no answer and is not given
+back, so the terminal's helper has none of them. `ask_subagent` gives it more to read - in the turn
+that read its answer: one left without a word then is let go (issue 598), asked again `NoSubAgent`,
+to be ended with its thread -, `end_subagent` ends it: its thread, which owns it, closed with it
+(`procedure::thread::Close`, issue 598) - let go from its channel and its session, the agent
+deleted, never purged, the thread closed last. A brief still open as it is ended is dropped - if its
+leave came first, the agent is given back that it left before it answered. Asked before it answered,
+what a sub-agent is given waits behind the brief and is answered after it, on its own. A sub-agent
+is asked from the thread it was started in alone, as the channel gives a delegated thread briefs
+from where it was opened alone, where what it answers is given back (issue 690); and it is ended
+from there alone, the sub-agents' own rule (`require_ended_from` of its writer), so that it is ended
+where its work is followed. Elsewhere, the model is told as a failure to do it there. In the turn
+that gave it a brief, by `start_subagent` or `ask_subagent`, asking it is refused - its answer
+cannot come before that turn ends -, told the model as a failure with what to do instead (issue
+616): the tools give the turn and the thread with each brief, and the channel's delegation, which
+keeps the turn that gave its last (`Delegation::briefed_in`), refuses a further brief from it (see
+[CHANNELS.md](CHANNELS.md#delegating-into-a-thread)). A sub-agent may be an external agent too
+(issue 591): where its remote task outlives the request it was given the brief in, the agent is
+first given back that the answer follows - no word of its own due on that -, and the task's end
+later as the answer.
 
 They are offered where the work's session runs, and act through the `SubAgentWriter` the plugin
 binds to the turn's work (issue 516), in its context: the agent gives, its owner owns the sub-agent,

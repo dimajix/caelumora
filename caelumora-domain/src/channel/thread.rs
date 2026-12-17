@@ -6,6 +6,7 @@ use crate::actor::ActorId;
 use crate::agent::AgentId;
 use crate::chain::Position;
 use crate::message::{Message, MessageId};
+use crate::work::TurnId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 
@@ -53,6 +54,28 @@ pub struct Opening {
     pub owned: Vec<AgentId>,
 }
 
+impl Opening {
+    /// Requires that a brief delegated into the thread is given from `from`, the thread it was
+    /// opened at (issue 690): what comes of a brief is given back there. Asked ahead alone: where a
+    /// thread was opened never changes.
+    ///
+    /// # Errors
+    /// `NotWhereOpened` for another `from`.
+    pub fn require_given_from(&self, from: ThreadId) -> Result<(), NotWhereOpened> {
+        if self.origin.thread == from {
+            Ok(())
+        } else {
+            Err(NotWhereOpened)
+        }
+    }
+}
+
+/// What `Opening::require_given_from` refuses (issue 690): a brief given from another thread than
+/// the one the thread delegated into was opened at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a thread is given briefs only from the thread it was opened at")]
+pub struct NotWhereOpened;
+
 /// Whether who takes part in a thread may grow (issues 557, 602), fixed as it is opened: the one
 /// thing that tells an open thread from a closed one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,17 +118,24 @@ impl ThreadState {
 
     /// Takes `delegation` in: as its delegation if it has none (`Delegated::Begun`), or its briefs
     /// behind those of the delegation held (`Delegated::Queued`) - its giver's word on what came of
-    /// the last one given so (issue 598). Nothing is taken (`Delegated::Refused`) if it is
-    /// delegated otherwise (`delegates_alike`), or its delegation was let go.
+    /// the last one given so (issue 598) -, the turn that gave them its last brief's
+    /// (`Delegation::briefed_in`). Nothing is taken (`Delegated::Refused`) if it is delegated
+    /// otherwise (`delegates_alike`), its delegation was let go, or the turn that gives them gave
+    /// its last brief already (`Delegation::require_one_brief_per_turn`, asked again here as the
+    /// channel records the briefs).
     pub fn delegate(&mut self, delegation: Delegation) -> Delegated {
         if !self.delegates_alike(delegation.giver, delegation.recipient) {
             return Delegated::Refused;
         }
         match &mut self.delegation {
             Some(held) if held.is_let_go() => Delegated::Refused,
+            Some(held) if held.require_one_brief_per_turn(delegation.briefed_in).is_err() => {
+                Delegated::Refused
+            }
             Some(held) => {
                 held.briefs.extend(delegation.briefs);
                 held.word = Word::NotDue;
+                held.briefed_in = delegation.briefed_in;
                 Delegated::Queued
             }
             None => {
@@ -126,11 +156,11 @@ impl ThreadState {
 
 /// What was delegated into a thread (issue 557): who gives, who works on it, the root of the chain
 /// that delegated - what both directions carry as their initiator -, the briefs, the first the one
-/// open, and the giver's word on what came of the last (issue 598, `Word`). The thread's delegate
-/// carries it out; the channel alone writes it, by the controller of its state, following what the
-/// delegate gives as the channel records it (`follow`), its recipient's turn ending with its answer
-/// deferred (`follow_deferred`, issue 591), and what the giver does with what came back
-/// (`follow_read`, `follow_turn_end`).
+/// open, the giver's word on what came of the last (issue 598, `Word`), and the turn that gave the
+/// last (issue 616, `briefed_in`). The thread's delegate carries it out; the channel alone writes
+/// it, by the controller of its state, following what the delegate gives as the channel records it
+/// (`follow`), its recipient's turn ending with its answer deferred (`follow_deferred`, issue 591),
+/// and what the giver does with what came back (`follow_read`, `follow_turn_end`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Delegation {
     pub giver: ActorId,
@@ -139,7 +169,18 @@ pub struct Delegation {
     pub briefs: VecDeque<Brief>,
     /// Its giver's word on what came of the last brief (issue 598).
     pub word: Word,
+    /// The giver's turn that gave its last brief, if a turn gave it - a person's brief none -, kept
+    /// once the brief is answered: what a further brief is asked against
+    /// (`require_one_brief_per_turn`, issue 616).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub briefed_in: Option<TurnId>,
 }
+
+/// What `Delegation::require_one_brief_per_turn` refuses (issue 616): a brief from the giver's
+/// turn that gave the last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the turn gave the thread its last brief already")]
+pub struct BriefedInTurn;
 
 /// What a thread took of a delegation (`ThreadState::delegate`, issue 621).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +189,8 @@ pub enum Delegated {
     Begun,
     /// Its briefs wait behind those of the delegation the thread holds.
     Queued,
-    /// Nothing: the thread is delegated otherwise, or its delegation was let go.
+    /// Nothing: the thread is delegated otherwise, its delegation was let go, or the turn that
+    /// gives the briefs gave its last brief already.
     Refused,
 }
 
@@ -262,6 +304,21 @@ impl Delegation {
         self.word == Word::LetGo
     }
 
+    /// Requires that a brief is not given by `turn`, the giver's turn that gives it, if that turn
+    /// gave the last brief (issue 616): what comes of a brief is given to read only between the
+    /// giver's turns, so that a further brief from the same turn could only ask before the answer
+    /// can come. A brief no turn gives - a person's - is never refused. Asked ahead and again as
+    /// the channel records the brief (`ThreadState::delegate`).
+    ///
+    /// # Errors
+    /// `BriefedInTurn` if `turn` gave the last brief.
+    pub fn require_one_brief_per_turn(&self, turn: Option<TurnId>) -> Result<(), BriefedInTurn> {
+        match turn {
+            Some(turn) if self.briefed_in == Some(turn) => Err(BriefedInTurn),
+            _ => Ok(()),
+        }
+    }
+
     /// Follows `reader` reading `message` (issue 598): the answer its giver's word is due on, read
     /// by the giver, once. Whether it moved on.
     pub(crate) fn follow_read(&mut self, reader: ActorId, message: MessageId) -> bool {
@@ -329,8 +386,14 @@ mod tests {
         };
         let (first, second) = (brief("first"), brief("second"));
         let briefs = VecDeque::from([first.clone(), second.clone()]);
-        let mut delegation =
-            Delegation { giver, recipient, initiator: giver, briefs, word: Word::NotDue };
+        let mut delegation = Delegation {
+            giver,
+            recipient,
+            initiator: giver,
+            briefs,
+            word: Word::NotDue,
+            briefed_in: None,
+        };
         let answer = Message {
             sender_id: recipient,
             content: None,
@@ -378,6 +441,7 @@ mod tests {
                 stage: BriefStage::Waiting,
             }]),
             word: Word::NotDue,
+            briefed_in: None,
         };
         let mut thread = ThreadState { opening: None, closed: false, delegation: None };
         assert_eq!(thread.delegate(briefed(giver, recipient)), Delegated::Begun, "the first");
@@ -391,6 +455,37 @@ mod tests {
         assert_eq!(refused, Delegated::Refused, "not another giver");
         assert!(!thread.delegates_alike(giver, other), "nor to another recipient");
         assert_eq!(thread.delegation.map(|held| held.briefs.len()), Some(2), "behind each other");
+    }
+
+    /// Issue 616: a thread takes one brief of a turn - another from the turn that gave its last is
+    /// refused, one of a later turn, or of none, waits behind it -, the answer to the last kept
+    /// apart.
+    #[test]
+    fn a_thread_takes_one_brief_of_a_turn() {
+        let giver = ActorId::Agent(AgentId::new());
+        let recipient = ActorId::Agent(AgentId::new());
+        let briefed = |briefed_in| Delegation {
+            giver,
+            recipient,
+            initiator: giver,
+            briefs: VecDeque::from([Brief {
+                message: Message::new(Classification::CHANNEL_DEFAULT),
+                stage: BriefStage::Waiting,
+            }]),
+            word: Word::NotDue,
+            briefed_in,
+        };
+        let (first, later) = (TurnId::new(), TurnId::new());
+        let mut thread = ThreadState { opening: None, closed: false, delegation: None };
+        assert_eq!(thread.delegate(briefed(Some(first))), Delegated::Begun, "the first");
+        assert_eq!(thread.delegate(briefed(Some(first))), Delegated::Refused, "not again");
+        assert_eq!(thread.delegate(briefed(Some(later))), Delegated::Queued, "a later turn's");
+        assert_eq!(thread.delegate(briefed(None)), Delegated::Queued, "one no turn gives");
+        assert_eq!(thread.delegate(briefed(None)), Delegated::Queued, "and another");
+        let held = thread.delegation.expect("delegated");
+        assert_eq!(held.briefs.len(), 4, "behind each other");
+        let refused = held.require_one_brief_per_turn(Some(later));
+        assert_eq!(refused, Ok(()), "the last given by none");
     }
 
     /// Issue 598: once what came of its last brief is given back, a delegation waits for its
@@ -411,6 +506,7 @@ mod tests {
             initiator: giver,
             briefs: (0..briefs).map(|_| brief()).collect(),
             word: Word::NotDue,
+            briefed_in: None,
         };
         let answer = || Message {
             sender_id: recipient,
@@ -469,8 +565,14 @@ mod tests {
             stage: BriefStage::Waiting,
         };
         let briefs = VecDeque::from([brief.clone()]);
-        let mut delegation =
-            Delegation { giver, recipient, initiator: giver, briefs, word: Word::NotDue };
+        let mut delegation = Delegation {
+            giver,
+            recipient,
+            initiator: giver,
+            briefs,
+            word: Word::NotDue,
+            briefed_in: None,
+        };
         let back =
             || Message { sender_id: recipient, content: None, ..make_message(MessageId::new()) };
         let at = Position::new;

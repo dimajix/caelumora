@@ -1517,7 +1517,16 @@ mod tests {
             ..ThreadSpec::new(origin)
         };
         let delegated = session.open_thread(&alice, channel, founded).await.unwrap();
-        main.delegate(&alice, delegated, helper, "look it up".to_string()).await.unwrap();
+        main.delegate(
+            &alice,
+            delegated,
+            helper,
+            "look it up".to_string(),
+            ThreadId::line(main.id()),
+            None,
+        )
+        .await
+        .unwrap();
         let shown = || async {
             let views = world.kernel.views(Viewer::new(alice.clone()));
             let view = views.channel(id, channel).await.unwrap();

@@ -7,7 +7,9 @@ use super::*;
 use crate::error::is_forbidden;
 use crate::testing::{attributes, shown, World};
 use caelumora_api::command::CommandError;
-use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
+use caelumora_api::session_operations::{
+    InvokedIn, SessionOperationsReader, SessionOperationsWriter, TurnCall,
+};
 use caelumora_domain::actor::Rejection;
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::command::CommandVisibility;
@@ -150,8 +152,8 @@ async fn an_operation_is_invoked_by_its_name_as_its_issuer_may() {
     let operations = actor.operations(&channel);
     let thread = ThreadId::line(channel.id());
     let nothing = json!({});
-    let invoked =
-        async |name| operations.invoke(&OperationName::fixed(name), &nothing, thread).await;
+    let line = InvokedIn { thread, turn_call: None };
+    let invoked = async |name| operations.invoke(&OperationName::fixed(name), &nothing, line).await;
 
     let names: Vec<String> =
         operations.operations().await.into_iter().map(|o| o.name.to_string()).collect();
@@ -165,6 +167,12 @@ async fn an_operation_is_invoked_by_its_name_as_its_issuer_may() {
     }
     let refused = invoked("agent list").await.expect_err("shown, not run");
     assert!(matches!(refused, CommandError::Forbidden { .. }), "{refused}");
+    // Issue 690: a person's line never passes for a model's call.
+    let call = TurnCall { message: MessageId::new(), turn: TurnId::new() };
+    let as_a_call = InvokedIn { thread, turn_call: Some(call) };
+    let help = OperationName::fixed("help");
+    let mixed = operations.invoke(&help, &nothing, as_a_call).await.expect_err("not a call");
+    assert!(matches!(mixed, CommandError::Failed { .. }), "{mixed}");
     // A person's line has its arguments read before the operation it begins is invoked: of one
     // shown but not run, arguments it does not read are refused before the run is.
     let unread = actor.execute_command(None, "agent list everyone").await.expect_err("none taken");
@@ -228,7 +236,9 @@ async fn an_agent_reaches_the_sessions_operations_through_its_work() {
     let writer = work.writer::<dyn SessionOperationsWriter>().await.expect("bound to its work");
     let line = ThreadId::line(main.id());
     let invoked = async |name, arguments: Value, thread| {
-        writer.invoke(&OperationName::fixed(name), &arguments, thread).await
+        let call = TurnCall { message: MessageId::new(), turn: TurnId::new() };
+        let invoked = InvokedIn { thread, turn_call: Some(call) };
+        writer.invoke(&OperationName::fixed(name), &arguments, invoked).await
     };
 
     let names: Vec<String> =
@@ -252,6 +262,14 @@ async fn an_agent_reaches_the_sessions_operations_through_its_work() {
     assert!(
         matches!(&elsewhere, Err(CommandError::Unknown(_))),
         "not in a thread it takes no part in: {elsewhere:?}"
+    );
+    // Issue 690: a model's call is told with the message that carries it.
+    let list = OperationName::fixed("channel list");
+    let uncalled =
+        writer.invoke(&list, &json!({}), InvokedIn { thread: line, turn_call: None }).await;
+    assert!(
+        matches!(&uncalled, Err(CommandError::Failed { .. })),
+        "not without its call: {uncalled:?}"
     );
     world.kernel.stop_session(&hers, session.id()).await.unwrap();
 }

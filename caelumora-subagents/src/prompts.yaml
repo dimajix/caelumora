@@ -6,7 +6,8 @@
 # the `personalities` it may start an agent of, and the names of the other two, `ask` and `end`;
 # those two the name of `start`. `started`, `asked` and `ended`: what the results of the three tell
 # of what they did; `briefed_already`: why `ask_subagent` is refused in the turn that gave the
-# sub-agent a brief (issue 616).
+# sub-agent a brief (issue 616); `not_where_started`: why `ask_subagent` and `end_subagent` are
+# refused in another thread than the one the sub-agent was started in (issue 690).
 tools:
   subagents:
     description: >-
@@ -42,6 +43,9 @@ tools:
       The sub-agent was given a brief in this turn already, and its answer cannot come before your
       turn ends: finish your other work and end your turn - its answer will be given to you to read
       in a later turn, and you can ask it again then.
+    not_where_started: >-
+      You started this sub-agent in another thread of this channel, where its answer is given back
+      to you: ask it again or end it from there.
     end_subagent: >-
       End a sub-agent you started, once its work is done: it is let go and its thread closed.
     end_subagent.thread: The thread of the sub-agent, as {{ start }} returned it

@@ -13,7 +13,9 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
 use caelumora_api::command::{read_arguments, CommandError};
-use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
+use caelumora_api::session_operations::{
+    InvokedIn, SessionOperationsReader, SessionOperationsWriter,
+};
 use caelumora_api::transport::{EventReceiver, EventSender, TransportError};
 use caelumora_domain::actor::{
     ActorDescription, ActorEvent, ActorId, Envelope, RetryTarget, SpanId,
@@ -691,7 +693,8 @@ impl UserActor {
         let name = &command.name;
         debug!("UserActor {} runs /{}", self.id, name);
         let arguments = read_arguments(&command, args)?;
-        let output = operations.invoke(name, &arguments, thread).await?;
+        let invoked = InvokedIn { thread, turn_call: None };
+        let output = operations.invoke(name, &arguments, invoked).await?;
         if output.visibility == CommandVisibility::Channel {
             let event = ActorEvent::CommandExecuted {
                 command: name.to_string(),

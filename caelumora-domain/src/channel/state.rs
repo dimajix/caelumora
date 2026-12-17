@@ -386,6 +386,7 @@ mod tests {
             initiator: giver,
             briefs: VecDeque::from([given]),
             word: Word::NotDue,
+            briefed_in: None,
         };
         let thread = ThreadId::new();
         let held = ThreadState { opening: None, closed: false, delegation: Some(delegation) };
@@ -443,6 +444,7 @@ mod tests {
                 initiator: giver,
                 briefs: VecDeque::from([brief]),
                 word: Word::NotDue,
+                briefed_in: None,
             };
             delegation.follow(giver, &answer, at(2));
             let origin = ThreadOrigin { thread: line, message: MessageId::new() };
@@ -539,6 +541,7 @@ mod tests {
             initiator: lead,
             briefs: VecDeque::new(),
             word: Word::LetGo,
+            briefed_in: None,
         };
         state.threads.get_mut(&let_go_thread).expect("opened").delegation = Some(delegation);
 

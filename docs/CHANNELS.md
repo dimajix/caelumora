@@ -1323,15 +1323,23 @@ circle is closed (`OpenCircle` otherwise, issue 602); the recipient has turns of
 (`Actor::turns`) and runs in the thread, the giver where it was opened. What a thread was delegated
 is the thread's part of the channel's state (`Delegation`): the giver, the recipient, the root of
 the chain that delegated, and the briefs, the first the one open - a further brief waits behind it;
-a thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`). Whom it was
-delegated to is announced in the line once, in the giver's name, as its first brief is recorded and
-before its delegate gives it (`ThreadDelegated`, issue 621): of the whole channel and told to its
-users, as the opening of a thread is, so that a frontend that keeps the threads from the stream need
-not guess it. The channel alone writes the delegation, by the controller of its state, one change
-after the other in `run`: a brief recorded as it is delegated - dropped, logged, and refused to the
-giver, if the thread is no longer open by then, or its delegation was let go meanwhile -, given as
-the channel records it, answered as the channel records what came of it (`Delegation::follow`),
-dropped with what came of it if that cannot reach the giver, gone from where the thread was opened
+a thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`). A brief is given
+from the thread the thread delegated into was opened at alone (`Opening::require_given_from`,
+`NotWhereOpened`, issue 690), where what comes of it is given back. A brief is not given by the
+giver's turn that gave the last (`Delegation::require_one_brief_per_turn`, `BriefedInTurn`, issue
+616), since what comes of a brief is given to read only between the giver's turns: the delegation
+keeps that turn, if a turn gave it (`Delegation::briefed_in`) - a person's brief none -, and asks
+ahead and again as `run` records the brief. Together the two rules keep a turn to one brief: the
+giver runs one turn at a time in the thread it gives from, so that the last brief's turn is the only
+one that could give another. Whom it was delegated to is announced in the line once, in the giver's
+name, as its first brief is recorded and before its delegate gives it (`ThreadDelegated`, issue
+621): of the whole channel and told to its users, as the opening of a thread is, so that a frontend
+that keeps the threads from the stream need not guess it. The channel alone writes the delegation,
+by the controller of its state, one change after the other in `run`: a brief recorded as it is
+delegated - dropped, logged, and refused to the giver, if the thread is no longer open by then, its
+delegation was let go meanwhile, or the turn gave it a brief meanwhile -, given as the channel
+records it, answered as the channel records what came of it (`Delegation::follow`), dropped with
+what came of it if that cannot reach the giver, gone from where the thread was opened
 (`Delegation::refused`), and dropped as the thread is closed. A brief given whose answer the
 recipient's turn deferred (`deferred` of `TurnFinished`, issue 591) is deferred as the channel
 records that end (`Delegation::follow_deferred`, `BriefStage`): what is given back of it first only

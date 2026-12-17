@@ -396,9 +396,7 @@ brings a replacement, it is written by one path before the rest is taken over
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
 belong to one turn can be told from the messages alone. It is not covered by the transcript's
 digest, and a modification does not take it over: a changed message stays in the turn it was
-produced in. What the turn's calls gave so far (`Turn::tool_results`, issue 616) is read by it: the
-results of its earlier steps from its messages in the transcript, those of the current step from its
-calls - a step a compaction replaced in the middle of the turn is not among them.
+produced in.
 
 Beside its state, a turn reaches its session through its readers (`Situation::session`), from which
 components read other channels as the confidentiality rules allow - at the classification the turn

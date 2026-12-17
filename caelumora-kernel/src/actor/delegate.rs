@@ -399,8 +399,14 @@ mod tests {
         let giver = ActorId::User(UserId::new());
         let recipient = ActorId::Agent(AgentId::new());
         let briefs = VecDeque::from(briefs(giver));
-        let delegation =
-            Delegation { giver, recipient, initiator: giver, briefs, word: Word::NotDue };
+        let delegation = Delegation {
+            giver,
+            recipient,
+            initiator: giver,
+            briefs,
+            word: Word::NotDue,
+            briefed_in: None,
+        };
         let mut prompts = PromptCatalogue::new();
         prompts.add(KERNEL, KERNEL_PROMPTS).expect("the kernel's texts");
         let delegate = Arc::new(DelegateActor::new(

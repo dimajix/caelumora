@@ -31,6 +31,7 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::work::TurnId;
 use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::component::ComponentRegistry;
@@ -285,16 +286,23 @@ async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_le
     assert_eq!(ask["asked"], told("asked"), "the result says what to do meanwhile");
 
     let writer = writer_of(&main, lead, world.alice).await;
-    let refused = writer.ask(thread, "Still there?".to_string()).await.unwrap_err();
+    let refused = writer
+        .ask(thread, "Still there?".to_string(), ThreadId::line(main.id()), TurnId::new())
+        .await
+        .unwrap_err();
     assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "none to ask: {refused}");
-    let refused = writer.end(thread).await.unwrap_err();
+    let refused = writer.end(thread, ThreadId::line(main.id())).await.unwrap_err();
     assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "nor to end: {refused}");
 
     let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let refused = writer.start("nobody", origin, "Find it.".to_string()).await.unwrap_err();
+    let refused =
+        writer.start("nobody", origin, "Find it.".to_string(), TurnId::new()).await.unwrap_err();
     assert!(matches!(refused, SubAgentError::UnknownPersonality(_)), "{refused}");
     let elsewhere = ThreadId::new();
-    let refused = writer.ask(elsewhere, "Hello?".to_string()).await.unwrap_err();
+    let refused = writer
+        .ask(elsewhere, "Hello?".to_string(), ThreadId::line(main.id()), TurnId::new())
+        .await
+        .unwrap_err();
     assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "{refused}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -427,8 +435,9 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
 
     let writer = writer_of(&main, lead, world.bob).await;
     let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let (started, asked) =
-        world.asked(writer.start("researcher", origin, "Find it.".to_string())).await;
+    let (started, asked) = world
+        .asked(writer.start("researcher", origin, "Find it.".to_string(), TurnId::new()))
+        .await;
     let asked = asked.lines();
     started.expect("started");
     for line in [
@@ -452,11 +461,14 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
         })
         .expect("opened");
     let theirs = writer_of(&main, ActorId::Agent(other), world.bob).await;
-    let refused = theirs.ask(thread, "Mine now?".to_string()).await.unwrap_err();
+    let refused = theirs
+        .ask(thread, "Mine now?".to_string(), ThreadId::line(main.id()), TurnId::new())
+        .await
+        .unwrap_err();
     assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "not another's to ask: {refused}");
-    let refused = theirs.end(thread).await.unwrap_err();
+    let refused = theirs.end(thread, ThreadId::line(main.id())).await.unwrap_err();
     assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "nor to end: {refused}");
-    let (ended, asked) = world.asked(writer.end(thread)).await;
+    let (ended, asked) = world.asked(writer.end(thread, ThreadId::line(main.id()))).await;
     let asked = asked.lines();
     ended.expect("ended by bob's agent");
     for asks in [": LeaveSession(", ": DeleteAgent("] {
@@ -494,8 +506,9 @@ async fn an_agent_whose_owner_may_not_read_the_channel_starts_a_sub_agent_in_it(
     let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
 
     let writer = writer_of(&main, ActorId::Agent(lead), carol).await;
-    let (started, asked) =
-        world.asked(writer.start("researcher", origin, "Find it.".to_string())).await;
+    let (started, asked) = world
+        .asked(writer.start("researcher", origin, "Find it.".to_string(), TurnId::new()))
+        .await;
     let asked = asked.lines();
     started.expect("started");
     let opening = "carol as carols-lead: OpenThreadChannel(alice's) yes".to_string();
@@ -538,9 +551,13 @@ async fn a_personality_is_found_from_the_channel_innermost_first() {
 
     let writer = writer_of(&main, lead, world.alice).await;
     let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let refused = writer.start("secret", origin, "Find it.".to_string()).await.unwrap_err();
+    let refused =
+        writer.start("secret", origin, "Find it.".to_string(), TurnId::new()).await.unwrap_err();
     assert!(matches!(refused, SubAgentError::UnknownPersonality(_)), "not hers: {refused}");
-    let thread = writer.start("researcher", origin, "Find it.".to_string()).await.expect("started");
+    let thread = writer
+        .start("researcher", origin, "Find it.".to_string(), TurnId::new())
+        .await
+        .expect("started");
     let sub_agent = main.delegation(thread).await.and_then(|held| held.recipient.as_agent_id());
     let agents = world.entity_store::<Agent>();
     let stored = agents.get(&World::system(), sub_agent.expect("started")).await.unwrap();
@@ -571,7 +588,10 @@ async fn a_start_that_fails_leaves_no_agent() {
     let before = agents().await;
 
     let nowhere = ThreadOrigin { thread: ThreadId::new(), message: MessageId::new() };
-    writer.start("researcher", nowhere, "Find it.".to_string()).await.expect_err("not open");
+    writer
+        .start("researcher", nowhere, "Find it.".to_string(), TurnId::new())
+        .await
+        .expect_err("not open");
     assert_eq!(agents().await, before, "the agent it made is deleted again");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -600,7 +620,8 @@ async fn an_external_sub_agent_cleared_for_what_is_public_alone_is_refused_and_l
     let before = agents().await;
 
     let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let refused = writer.start("remote", origin, "Find it.".to_string()).await.unwrap_err();
+    let refused =
+        writer.start("remote", origin, "Find it.".to_string(), TurnId::new()).await.unwrap_err();
     let not_cleared =
         matches!(&refused, SubAgentError::Failed(told) if told.contains("not cleared"));
     assert!(not_cleared, "refused as it is taken in: {refused:?}");
@@ -775,6 +796,37 @@ async fn a_sub_agent_is_asked_once_in_a_turn_whatever_another_is_given() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
+/// Issue 690: a sub-agent is asked and ended from the thread it was started in alone, where what
+/// it answers is given back - so that a turn of its giver elsewhere cannot brief it while the turn
+/// that started it waits, which would then pass the guard of issue 616 with a brief of its own.
+#[tokio::test]
+async fn a_sub_agent_is_asked_and_ended_from_where_it_was_started_alone() {
+    let world = world(Vec::new()).await;
+    let (session, main, lead) = silent_lead(&world).await;
+    let writer = writer_of(&main, lead, world.alice).await;
+    let line = ThreadId::line(main.id());
+    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
+    let waiting = TurnId::new();
+    let thread = writer.start("researcher", origin, "Find it.".to_string(), waiting).await;
+    let thread = thread.expect("started in the line");
+
+    let elsewhere = ThreadId::new();
+    let asked = writer.ask(thread, "And there?".to_string(), elsewhere, TurnId::new()).await;
+    assert!(matches!(asked, Err(SubAgentError::NotWhereStarted(_))), "not elsewhere: {asked:?}");
+    let asked = writer.ask(thread, "Done?".to_string(), line, waiting).await;
+    assert!(
+        matches!(asked, Err(SubAgentError::BriefedInTurn(_))),
+        "the turn that started it, going on, still gives it one brief: {asked:?}"
+    );
+    let ended = writer.end(thread, elsewhere).await;
+    assert!(
+        matches!(ended, Err(SubAgentError::NotWhereStarted(_))),
+        "nor ended elsewhere: {ended:?}"
+    );
+    writer.end(thread, line).await.expect("ended from where it was started");
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
 /// Issue 616: what a sub-agent is given before it answered waits behind its brief, and is answered
 /// after it, on its own: both answers are given back, one after the other.
 #[tokio::test]
@@ -784,8 +836,14 @@ async fn what_a_sub_agent_is_asked_before_it_answered_is_answered_after_it() {
     let lead = ActorId::Agent(lead);
     let writer = writer_of(&main, lead, world.alice).await;
     let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let thread = writer.start("researcher", origin, "Find it.".to_string()).await.expect("started");
-    writer.ask(thread, "And more?".to_string()).await.expect("waits behind the brief");
+    let thread = writer
+        .start("researcher", origin, "Find it.".to_string(), TurnId::new())
+        .await
+        .expect("started");
+    writer
+        .ask(thread, "And more?".to_string(), ThreadId::line(main.id()), TurnId::new())
+        .await
+        .expect("waits behind the brief");
 
     let given_back = |entries: &[Envelope]| -> Vec<Option<String>> {
         let given = entries.iter().filter_map(|e| match &e.event {
@@ -811,11 +869,14 @@ async fn a_sub_agent_starts_none_of_its_own_by_default() {
     let line = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
 
     let led = writer_of(&main, lead, world.alice).await;
-    let thread = led.start("researcher", line, "Find it.".to_string()).await.expect("started");
+    let thread = led
+        .start("researcher", line, "Find it.".to_string(), TurnId::new())
+        .await
+        .expect("started");
     let sub_agent = main.delegation(thread).await.expect("delegated").recipient;
     let theirs = writer_of(&main, sub_agent, world.alice).await;
     let origin = ThreadOrigin { thread, message: MessageId::new() };
-    let refused = theirs.start("researcher", origin, "And you?".to_string()).await;
+    let refused = theirs.start("researcher", origin, "And you?".to_string(), TurnId::new()).await;
     assert!(matches!(refused, Err(SubAgentError::TooDeep(1))), "{refused:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
@@ -841,22 +902,23 @@ async fn sub_agents_are_started_within_the_limits_the_operator_set() {
     let brief = || "Find it.".to_string();
 
     let led = writer_of(&main, lead, world.alice).await;
-    let first = led.start("researcher", line, brief()).await.expect("started");
+    let first = led.start("researcher", line, brief(), TurnId::new()).await.expect("started");
     let first_agent = main.delegation(first).await.expect("delegated").recipient;
     let firsts = writer_of(&main, first_agent, world.alice).await;
-    let second = firsts.start("researcher", origin(first), brief()).await.expect("two deep");
+    let second =
+        firsts.start("researcher", origin(first), brief(), TurnId::new()).await.expect("two deep");
     let second_agent = main.delegation(second).await.expect("delegated").recipient;
     let seconds = writer_of(&main, second_agent, world.alice).await;
     let before = (agents().await, deleted().await);
 
-    let refused = seconds.start("researcher", origin(second), brief()).await;
+    let refused = seconds.start("researcher", origin(second), brief(), TurnId::new()).await;
     assert!(matches!(refused, Err(SubAgentError::TooDeep(2))), "{refused:?}");
-    let refused = led.start("researcher", line, brief()).await;
+    let refused = led.start("researcher", line, brief(), TurnId::new()).await;
     assert!(matches!(refused, Err(SubAgentError::TooMany(2))), "two open in the tree: {refused:?}");
     assert_eq!((agents().await, deleted().await), before, "no agent made, nor deleted again");
 
-    firsts.end(second).await.expect("ended");
-    led.start("researcher", line, brief()).await.expect("room for another");
+    firsts.end(second, first).await.expect("ended");
+    led.start("researcher", line, brief(), TurnId::new()).await.expect("room for another");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -915,7 +977,7 @@ async fn a_sub_agent_let_go_counts_no_more() {
 
     let line = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
     let led = writer_of(&main, lead, world.alice).await;
-    led.start("researcher", line, "Find more.".to_string())
+    led.start("researcher", line, "Find more.".to_string(), TurnId::new())
         .await
         .expect("the one let go not counted");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -949,10 +1011,13 @@ async fn a_sub_agent_is_cleared_no_wider_than_the_agent_that_starts_it() {
     let writer = writer_of(&main, ActorId::Agent(lead), world.alice).await;
 
     for wider in ["unlimited", "other"] {
-        let refused = writer.start(wider, line, "Find it.".to_string()).await;
+        let refused = writer.start(wider, line, "Find it.".to_string(), TurnId::new()).await;
         assert!(matches!(refused, Err(SubAgentError::ClearedWider(_))), "{wider}: {refused:?}");
     }
-    writer.start("staff", line, "Find it.".to_string()).await.expect("limited as the lead");
+    writer
+        .start("staff", line, "Find it.".to_string(), TurnId::new())
+        .await
+        .expect("limited as the lead");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 

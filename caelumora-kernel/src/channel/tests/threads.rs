@@ -84,6 +84,7 @@ async fn a_closed_circle_draws_nobody_in_and_refuses_whoever_is_outside() {
         initiator: hers,
         briefs,
         word: Word::NotDue,
+        briefed_in: None,
     };
     let closed = channel.forge_delegate(delegation, |_| Vec::new()).await;
     let actor = channel.user_actor(alice_of(&context)).unwrap();
@@ -282,7 +283,14 @@ async fn a_brief_is_not_delegated_to_one_without_turns_of_its_own() {
     assert!(channel.runs_in(without, thread), "it takes part in the thread");
 
     // Refused at once: a brief taken would wait for `run`, which does not run here.
-    let delegated = channel.delegate(&context, thread, without, "look".to_string());
+    let delegated = channel.delegate(
+        &context,
+        thread,
+        without,
+        "look".to_string(),
+        ThreadId::line(channel.id()),
+        None,
+    );
     let refused = time::timeout(Duration::from_secs(5), delegated).await.expect("refused at once");
     let refused = refused.expect_err("not to one without turns");
     assert!(

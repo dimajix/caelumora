@@ -717,7 +717,17 @@ mod tests {
         let place = |name: &str, current, at_work| (name.to_string(), current, at_work);
         assert_eq!(places(&channels), [place("line", true, false), place("thread", false, false)]);
 
-        channel.delegate(&owner, thread, agent, "find it".to_string()).await.expect("delegated");
+        channel
+            .delegate(
+                &owner,
+                thread,
+                agent,
+                "find it".to_string(),
+                ThreadId::line(channel.id()),
+                None,
+            )
+            .await
+            .expect("delegated");
         until_threads(&mut channels, &[(thread, "Thread of helper")]).await;
         // Then by the agent it was delegated to, marked while one is at work there.
         channels.take_in(started(&channel, agent, thread)).await;

@@ -55,25 +55,6 @@ struct End {
     thread: ThreadId,
 }
 
-/// The thread a call of `start_subagent` or `ask_subagent` gave a brief into, as its result names
-/// it - beside what it tells of what it did. Read from what the model was given, which is the
-/// result itself as long as the tools are shown and do not classify what they give
-/// (`successful_result`): so `tool` makes them, and so they answer.
-#[derive(Deserialize)]
-struct Briefed {
-    thread: ThreadId,
-}
-
-/// Whether `turn` gave the sub-agent of `thread` a brief already (issue 616): a call of
-/// `start_subagent` or `ask_subagent` naming it, which succeeded.
-fn briefed_in(turn: &Turn<'_>, thread: ThreadId) -> bool {
-    turn.tool_results().iter().any(|result| {
-        [START_SUBAGENT, ASK_SUBAGENT].contains(&result.tool_name.as_str())
-            && result.status.is_ok()
-            && serde_json::from_str::<Briefed>(&result.content).is_ok_and(|b| b.thread == thread)
-    })
-}
-
 /// What starting, asking or ending a sub-agent failed of, as whoever invoked it is told it (issue
 /// 596): what they can correct - a personality, one cleared no wider, a thread, a sub-agent to end
 /// first - is a parameter; what is refused whatever they do - what the kernel refused, told without
@@ -89,7 +70,9 @@ impl From<SubAgentError> for ToolError {
             SubAgentError::TooDeep(_) | SubAgentError::Forbidden(_) => {
                 ToolError::PermissionDenied(told)
             }
-            SubAgentError::Failed(_) => ToolError::ExecutionFailed(told),
+            SubAgentError::NotWhereStarted(_)
+            | SubAgentError::BriefedInTurn(_)
+            | SubAgentError::Failed(_) => ToolError::ExecutionFailed(told),
         }
     }
 }
@@ -200,7 +183,8 @@ impl Tool for StartSubagentTool {
             ToolError::ExecutionFailed("no message calls to hang the thread at".to_string())
         })?;
         let origin = ThreadOrigin { thread: turn.situation().thread_id(), message };
-        let thread = writer(turn).await?.start(&personality, origin, brief).await?;
+        let writer = writer(turn).await?;
+        let thread = writer.start(&personality, origin, brief, turn.turn_id()).await?;
         Ok(json!({ "thread": thread, "started": self.started }).into())
     }
 }
@@ -215,6 +199,9 @@ pub(super) struct AskSubagentTool {
     /// Why a call in the turn that gave the sub-agent a brief is refused: its answer cannot come
     /// before the turn ends (issue 616).
     briefed_already: String,
+    /// Why a call in another thread than the one the sub-agent was started in is refused (issue
+    /// 690).
+    not_where_started: String,
 }
 
 impl AskSubagentTool {
@@ -237,7 +224,9 @@ impl AskSubagentTool {
         )?;
         let asked = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "asked", ())?;
         let briefed_already = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "briefed_already", ())?;
-        Ok(Self { description, asked, briefed_already })
+        let not_where_started =
+            tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "not_where_started", ())?;
+        Ok(Self { description, asked, briefed_already, not_where_started })
     }
 }
 
@@ -255,11 +244,19 @@ impl Tool for AskSubagentTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let Ask { thread, text } = operation::arguments(self.description(), invocation.arguments)?;
-        // Never answered within the turn: the answer is given to read between turns.
-        if briefed_in(turn, thread) {
-            return Err(ToolError::ExecutionFailed(self.briefed_already.clone()));
-        }
-        writer(turn).await?.ask(thread, text).await?;
+        // Never answered within the turn: the answer is given to read between turns, so that the
+        // kernel refuses a second brief from it - told the model with what to do instead.
+        let from = turn.situation().thread_id();
+        let asking = writer(turn).await?.ask(thread, text, from, turn.turn_id()).await;
+        asking.map_err(|error| match error {
+            SubAgentError::BriefedInTurn(_) => {
+                ToolError::ExecutionFailed(self.briefed_already.clone())
+            }
+            SubAgentError::NotWhereStarted(_) => {
+                ToolError::ExecutionFailed(self.not_where_started.clone())
+            }
+            other => other.into(),
+        })?;
         Ok(json!({ "thread": thread, "asked": self.asked }).into())
     }
 }
@@ -271,6 +268,9 @@ pub(super) struct EndSubagentTool {
     /// What its result tells of what it did: that the sub-agent is let go and its thread closed
     /// (issue 616).
     ended: String,
+    /// Why a call in another thread than the one the sub-agent was started in is refused (issue
+    /// 690).
+    not_where_started: String,
 }
 
 impl EndSubagentTool {
@@ -291,7 +291,9 @@ impl EndSubagentTool {
             values,
         )?;
         let ended = tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "ended", ())?;
-        Ok(Self { description, ended })
+        let not_where_started =
+            tool_text(prompts, NAMESPACE, SUBAGENTS_KIND, "not_where_started", ())?;
+        Ok(Self { description, ended, not_where_started })
     }
 }
 
@@ -309,7 +311,14 @@ impl Tool for EndSubagentTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let End { thread } = operation::arguments(self.description(), invocation.arguments)?;
-        writer(turn).await?.end(thread).await?;
+        let from = turn.situation().thread_id();
+        let ending = writer(turn).await?.end(thread, from).await;
+        ending.map_err(|error| match error {
+            SubAgentError::NotWhereStarted(_) => {
+                ToolError::ExecutionFailed(self.not_where_started.clone())
+            }
+            other => other.into(),
+        })?;
         Ok(json!({ "thread": thread, "ended": self.ended }).into())
     }
 }

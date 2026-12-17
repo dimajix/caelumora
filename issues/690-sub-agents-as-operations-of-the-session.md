@@ -107,6 +107,10 @@ With the maintainer on 2026-12-17:
   5. **A sub-agent is named by its name or its thread**, by persons and models alike: its name
      (`curious-researcher`) is unique in its channel, since no name the channel had is given
      again; its thread is what the start answers.
+  6. **A sub-agent is asked and ended only from the thread it was started in**, decided while its
+     first step was reviewed: what it answers is given back there, and its giver runs one turn at a
+     time there, so that keeping the turn of the last brief keeps the guard of 616 whole - a turn
+     of the giver in another thread could brief it while the turn that started it waits.
 
 ## Steps
 
@@ -120,7 +124,7 @@ With the maintainer on 2026-12-17:
       behaviour;
    2. an invocation carries where it was made (`InvokedIn`: the thread and, for a model's call, its
       message and turn), and the delegation refuses a brief from the turn that gave its last
-      (`Delegation::briefed_in`, 616);
+      (`Delegation::briefed_in`, 616), and one from another thread than it was opened at;
    3. the sub-agents as commands of a kernel component `subagents`, its parameter `personalities`
       required; the agent's component, its tools, `SubAgentWriter` and the library gone; the check
       that a person opens a thread at a message said there (`require_origin`) moved from
@@ -151,3 +155,12 @@ With the maintainer on 2026-12-17:
   decide and the steps; type `question` became `feature`. The questions left were decided the same
   day: each brief recorded as a message where it was given, an invocation carrying where it was
   made, the list of personalities the session's, a sub-agent named by its name or its thread.
+- **2026-12-17** — While the first step's second commit was reviewed, decided with the maintainer
+  (point 6 of *Decided*): a sub-agent is asked and ended only from the thread it was started in.
+  It closes a gap the guard of 616 left once it moved into the delegation, which keeps only the turn
+  of the last brief: a turn of the giver in another thread could brief the sub-agent while the turn
+  that started it waited for a person, and that turn, going on, could then brief it again. The
+  delegation refuses a brief from elsewhere (`Opening::require_given_from`), ending it from
+  elsewhere is the sub-agents' own rule. Renamed with it: `ModelCall` became `TurnCall`, and
+  `InvokedIn::call` became `InvokedIn::turn_call`, since `ModelCall` is the agents' model call
+  and `call` a `ToolCall` elsewhere.

@@ -2766,6 +2766,7 @@ mod tests {
             initiator: gone,
             briefs,
             word: Word::NotDue,
+            briefed_in: None,
         };
         let delegating = ChannelLoopChange::Delegate(ThreadId::new(), delegation, system.clone());
         let delegated = channel.request(delegating);
@@ -2813,8 +2814,14 @@ mod tests {
             let brief =
                 Brief { message: make_message(MessageId::new()), stage: BriefStage::Waiting };
             let briefs = VecDeque::from([brief]);
-            let delegation =
-                Delegation { giver, recipient, initiator: giver, briefs, word: Word::NotDue };
+            let delegation = Delegation {
+                giver,
+                recipient,
+                initiator: giver,
+                briefs,
+                word: Word::NotDue,
+                briefed_in: None,
+            };
             channel.request(ChannelLoopChange::Delegate(thread, delegation, system.clone()))
         };
 
