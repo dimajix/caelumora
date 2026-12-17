@@ -312,6 +312,20 @@ mod tests {
         tools.into_iter().filter(|tool| tool.description().invokers != Invokers::Person).collect()
     }
 
+    /// Issue 645: a person may have the agent remember, update, forget or reclassify what it
+    /// remembers - its own state, which nothing else reaches -, and `/memory` is theirs alone.
+    #[test]
+    fn changing_the_memory_is_anyones_telling_it_a_persons() {
+        for tool in tools(&prompts_with(NAMESPACE, PROMPTS)).unwrap().tools() {
+            let description = tool.description();
+            let invokers = match description.tool_name() == "memory" {
+                true => Invokers::Person,
+                false => Invokers::Anyone,
+            };
+            assert_eq!(description.invokers, invokers, "{}", description.tool_name());
+        }
+    }
+
     #[test]
     fn every_entry_acted_on_is_shown_as_a_note_to_the_owner_alone() {
         assert!(the_models().iter().map(|t| t.description()).all(|t| (

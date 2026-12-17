@@ -23,7 +23,9 @@ use caelumora_api::reader::ChannelReader;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_domain::content::{ContentId, ContentRef};
 use caelumora_domain::message::MessageId;
-use caelumora_domain::operation::{CallPresentation, OperationDescription, Parameter, Parameters};
+use caelumora_domain::operation::{
+    CallPresentation, Invokers, OperationDescription, Parameter, Parameters,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::value::operation_name::OperationName;
 use futures::TryStreamExt;
@@ -73,7 +75,9 @@ struct CopyTo {
 }
 
 /// `tool`, a tool of this component, described for a model by its texts from `prompts`
-/// (`described`).
+/// (`described`) - its model's alone (issue 645): an attachment is named by the number the agent's
+/// transcript gives it, which only its model knows, and a person reads and keeps the attachments
+/// of a channel in their own name, through the REST server and the web UI.
 ///
 /// # Errors
 /// `PromptError` if one of its texts cannot be had.
@@ -81,6 +85,7 @@ fn described_as(
     prompts: &PromptTexts,
     tool: OperationDescription,
 ) -> Result<OperationDescription, PromptError> {
+    let tool = OperationDescription { invokers: Invokers::Model, ..tool };
     described(prompts, NAMESPACE, ATTACHMENTS_KIND, tool, context! { copied_to => COPIED_TO })
 }
 
@@ -513,6 +518,17 @@ mod tests {
 
     fn tool() -> AttachmentsComponent {
         AttachmentsComponent::new(&prompts()).unwrap()
+    }
+
+    /// Issue 645: every tool of the attachments is its agent's model's alone - it names an
+    /// attachment by the number the agent's transcript gives it, and a person reaches a channel's
+    /// attachments in their own name.
+    #[test]
+    fn every_tool_is_the_models_alone() {
+        for tool in tool().tools() {
+            let description = tool.description();
+            assert_eq!(description.invokers, Invokers::Model, "{}", description.tool_name());
+        }
     }
 
     /// A text of one line, longer than a page.

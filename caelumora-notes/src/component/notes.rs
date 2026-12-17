@@ -32,7 +32,7 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{KnowledgeRef, KnowledgeSource};
 use caelumora_domain::operation::{
-    Access, Accesses, CallPresentation, CallVisibility, OperationDescription, Parameter,
+    Access, Accesses, CallPresentation, CallVisibility, Invokers, OperationDescription, Parameter,
     Parameters, ValueSchema,
 };
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
@@ -86,11 +86,14 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
         RECLASSIFY_NOTE_TOOL_NAME,
     ];
     let mut tools = note_tools(prompts, NOTES_KIND, NoteKind::Public, names)?;
+    // The model's alone (issue 645): a person reads a channel's board by `/channel notes`, the
+    // REST server and the web UI, in their own name.
     let read_notes = OperationDescription {
         summary: Some("Reads what the agents noted in a channel of the session.".to_string()),
         parameters: Parameters::new([Parameter::optional("channel")]),
         presentation: NOTE_LIST_PRESENTATION,
         accesses: Accesses::Declared(vec![Access::read(NOTES)]),
+        invokers: Invokers::Model,
         ..OperationDescription::new(OperationName::of_tool_name(READ_NOTES_TOOL_NAME))
     };
     let description = described(prompts, NAMESPACE, NOTES_KIND, read_notes, ())?;
@@ -529,6 +532,22 @@ mod tests {
             after: MessageId::new(),
             origin: (),
             written_at: Utc::now(),
+        }
+    }
+
+    /// Issue 645: `read_notes` is its agent's model's alone - a person reads a channel's board in
+    /// their own name -, while the notes it keeps a person may have it write, as no other way
+    /// reaches them.
+    #[test]
+    fn reading_the_notes_is_the_models_alone_writing_them_anyones() {
+        let tools = tools(&prompts_with(NAMESPACE, PROMPTS)).unwrap().tools;
+        for tool in tools {
+            let description = tool.description();
+            let invokers = match description.tool_name() == READ_NOTES_TOOL_NAME {
+                true => Invokers::Model,
+                false => Invokers::Anyone,
+            };
+            assert_eq!(description.invokers, invokers, "{}", description.tool_name());
         }
     }
 

@@ -22,7 +22,9 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::context::{calls_in_words, KnowledgeRef, KnowledgeSource};
 use caelumora_domain::history::HistoryField;
 use caelumora_domain::message::Message;
-use caelumora_domain::operation::{OperationDescription, Parameter, Parameters, ValueSchema};
+use caelumora_domain::operation::{
+    Invokers, OperationDescription, Parameter, Parameters, ValueSchema,
+};
 use caelumora_domain::prompt_catalogue::{context, PromptError, PromptTexts};
 use caelumora_domain::query::Filter;
 use caelumora_domain::value::operation_name::OperationName;
@@ -63,6 +65,9 @@ fn tools(prompts: &PromptTexts) -> Result<FixedTools, PromptError> {
                     Parameter::optional("last").taking(ValueSchema::number()),
                     Parameter::optional("query"),
                 ]),
+                // The model's alone (issue 645): a person reads a channel's history in their own
+                // name, through the REST server, the web UI and the terminal.
+                invokers: Invokers::Model,
                 ..OperationDescription::new(OperationName::of_tool_name(READ_HISTORY_TOOL_NAME))
             },
             &values,
@@ -223,6 +228,16 @@ mod tests {
     /// A message saying `content`, recorded as the store keeps it.
     fn said(content: &str) -> Value {
         recorded(Message { content: Some(content.to_string()), ..make_message(MessageId::new()) })
+    }
+
+    /// Issue 645: reading another channel's history is its agent's model's alone - a person reads
+    /// a channel in their own name, through the REST server, the web UI and the terminal.
+    #[test]
+    fn every_tool_is_the_models_alone() {
+        for tool in tools(&testing::prompts()).unwrap().tools {
+            let description = tool.description();
+            assert_eq!(description.invokers, Invokers::Model, "{}", description.tool_name());
+        }
     }
 
     #[test]

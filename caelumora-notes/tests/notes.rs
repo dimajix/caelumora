@@ -713,6 +713,30 @@ async fn channel_notes_asks_what_reading_the_channel_asks() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
+/// Issue 645: reading the notes of a channel is an agent's model's alone - a person reads a
+/// channel's board in their own name, by `/channel notes`, the REST server and the web UI: a line
+/// that names the agent with `read_notes` is no operation of the agent's for them, unknown as the
+/// agent has others a person may invoke (writing a note).
+#[tokio::test]
+async fn a_person_does_not_have_an_agent_read_the_notes() {
+    let world = World::with(&[&NotesPlugin], &[&AgentsLibrary, &NotesLibrary], |registry| {
+        register_scripted(registry, "silent", vec![Message::new(Classification::PUBLIC)])?;
+        Ok(())
+    })
+    .await;
+    let noting = personality_with(&world, "noting", "silent", &[NOTES_KIND]).await;
+    let helper = world.agent("helper", world.alice, &noting).await;
+    let session = world.shared_session(&[helper], &[]).await;
+    let main = Arc::clone(&session.channels()[0]);
+    noted(&world, helper, main.id(), NoteKind::Public, &["tea"]).await;
+    let alice = main.user_actor(world.alice).unwrap();
+
+    let refused = alice.execute_command(None, "read notes @helper").await;
+    let refused = refused.expect_err("no operation of the agent's for her");
+    assert!(matches!(as_command_error(&refused), CommandError::Unknown(_)), "{refused}");
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
 /// `/private-notes` (issues 574, 645, 651) is a person's operation, whose result its invoker sees,
 /// as what the agent saw, and whoever may read the agent's context: alice, who answers for her
 /// `helper`, has it run unasked and is shown its private notes; bob, who takes part but does not

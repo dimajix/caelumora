@@ -353,6 +353,20 @@ mod tests {
         );
     }
 
+    /// Issue 645: a person may have the agent write, change, revoke or reclassify its private
+    /// notes - its own state, which nothing else reaches -, and `/private-notes` is theirs alone.
+    #[test]
+    fn writing_the_private_notes_is_anyones_telling_them_a_persons() {
+        for tool in tools(&prompts_with(NAMESPACE, PROMPTS)).unwrap().tools() {
+            let description = tool.description();
+            let invokers = match description.tool_name() == "private-notes" {
+                true => Invokers::Person,
+                false => Invokers::Anyone,
+            };
+            assert_eq!(description.invokers, invokers, "{}", description.tool_name());
+        }
+    }
+
     /// Every tool its model is offered shows the private note it acted on to the owner alone;
     /// `/private-notes`, a person's, is hidden too, seen by whoever invoked it (issue 645).
     #[test]

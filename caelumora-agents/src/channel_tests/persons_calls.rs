@@ -6,6 +6,7 @@ use super::*;
 use crate::tool::turn_end::TURN_END_KIND;
 use caelumora_api::command::CommandError;
 use caelumora_domain::channel::ThreadId;
+use caelumora_domain::component::ComponentDescriptor;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::transcript::TranscriptEntry;
@@ -20,7 +21,7 @@ async fn with_a_marking_agent(asleep: bool) -> Stuck {
 
 /// `with_a_marking_agent`, under `access_policy`.
 async fn with_a_marking_agent_under(access_policy: Arc<dyn AccessPolicy>, asleep: bool) -> Stuck {
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::ComponentConfig;
     use caelumora_domain::message::MessageRole;
     use caelumora_domain::tool::ToolCall;
     let stop = ToolCall {
@@ -202,26 +203,32 @@ async fn a_command_the_door_no_longer_lets_its_issuer_invoke_is_rejected_there()
     running.abort();
 }
 
-/// Issue 645: a function an agent's personality names is its model's tool alone - a person gives a
-/// function as a command of the session, never through the agent: a line that names the agent with
-/// it finds no operation of the agent.
-#[tokio::test]
-async fn a_function_is_no_operation_a_person_has_an_agent_carry_out() {
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+/// An agent whose personality has the component `descriptor` alone, idle in the channel once it
+/// greeted it.
+async fn with_an_idle_agent_of(descriptor: ComponentDescriptor) -> Stuck {
+    use caelumora_domain::component::ComponentConfig;
     use caelumora_domain::message::MessageRole;
-    use caelumora_functions::calculator::CALCULATOR_KIND;
     let hi = Message {
         role: MessageRole::Assistant,
         content: Some("Hi.".to_string()),
         ..make_message(MessageId::new())
     };
-    let components = ComponentConfig {
-        component_nodes: vec![ComponentDescriptor::new("calculator", CALCULATOR_KIND)],
-    };
+    let components = ComponentConfig { component_nodes: vec![descriptor] };
     let model = Arc::new(Scripted::new([hi]));
     let mut stuck = with_an_agent_under(Arc::new(AllowAllPolicy::new()), model, components).await;
     answered(&mut stuck.events, stuck.agent).await;
     settled(&stuck.helper, ActorState::Idle).await;
+    stuck
+}
+
+/// Issue 645: a function an agent's personality names is its model's tool alone - a person gives a
+/// function as a command of the session, never through the agent: a line that names the agent with
+/// it finds no operation of the agent.
+#[tokio::test]
+async fn a_function_is_no_operation_a_person_has_an_agent_carry_out() {
+    use caelumora_functions::calculator::CALCULATOR_KIND;
+    let stuck =
+        with_an_idle_agent_of(ComponentDescriptor::new("calculator", CALCULATOR_KIND)).await;
     let actor = stuck.channel.user_actor(alice_of(&stuck.context)).unwrap();
     let refused = actor.execute_command(None, "calculate @helper 2 + 2").await.expect_err("none");
     assert!(
@@ -229,6 +236,27 @@ async fn a_function_is_no_operation_a_person_has_an_agent_carry_out() {
             as_command_error(&refused),
             CommandError::InvalidArguments { command, reason }
                 if command == "calculate" && reason.contains("@helper carries out no operation")
+        ),
+        "{refused}"
+    );
+    stuck.running.abort();
+}
+
+/// Issue 645: reading another channel's history is an agent's model's alone - a person reads a
+/// channel in their own name, through the REST server, the web UI and the terminal: a line that
+/// names the agent with `read_history` finds no operation of the agent's.
+#[tokio::test]
+async fn reading_a_history_is_no_operation_a_person_has_an_agent_carry_out() {
+    use crate::components::channel_history::CHANNEL_HISTORY_KIND;
+    let stuck =
+        with_an_idle_agent_of(ComponentDescriptor::new("history", CHANNEL_HISTORY_KIND)).await;
+    let actor = stuck.channel.user_actor(alice_of(&stuck.context)).unwrap();
+    let refused = actor.execute_command(None, "read history @helper main").await.expect_err("none");
+    assert!(
+        matches!(
+            as_command_error(&refused),
+            CommandError::InvalidArguments { reason, .. }
+                if reason.contains("@helper carries out no operation")
         ),
         "{refused}"
     );
@@ -266,7 +294,7 @@ async fn a_line_naming_an_agent_that_carries_out_nothing_for_its_issuer_is_refus
 /// where both do, it names several, and the line is refused saying so.
 #[tokio::test]
 async fn a_handle_names_among_the_agents_that_carry_the_operation_out() {
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+    use caelumora_domain::component::ComponentConfig;
     use caelumora_security::Policies;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::EntityStores;

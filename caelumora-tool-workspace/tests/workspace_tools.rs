@@ -4,19 +4,27 @@
 //! (`caelumora_agents::testing`). The tests of an action that acts in someone's name assert what it
 //! asks, as the suite does for the kernel's.
 
-use caelumora_agents::components::channel_history::CHANNEL_HISTORY_KIND;
+use async_trait::async_trait;
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{
     asked_as_a_call_on_the_workspace, asked_for_a_call, calling, register_scripted, ONCE_MODEL_KIND,
 };
+use caelumora_agents::tool::{FixedTools, Invocation, Tool, ToolOutput, ToolProvider, ToolResult};
+use caelumora_agents::turn::Turn;
 use caelumora_api::command::CommandError;
+use caelumora_api::component::{ComponentFacets, ComponentKind};
+use caelumora_api::error::RegisteredTwice;
+use caelumora_api::operation::Operation;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::Personality;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
+use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::Grant;
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::UserId;
+use caelumora_domain::value::operation_name::OperationName;
+use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::testing::{Checks, World};
 use caelumora_kernel::view::Viewer;
 use caelumora_kernel::workspace::WorkspaceSpec;
@@ -260,11 +268,12 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
 /// carry out its tool with its owner's rights: a line naming the agent with one is refused, and
 /// nothing runs - so also for the agent's owner, where the session's commands hold no `shell`.
 /// `helper` has nothing else a person may invoke, so the line is refused saying it carries out no
-/// operation for them; `reader` has one (`read_history`), so the line is unknown.
+/// operation for them; `greeter` has one (`greet`), so the line is unknown.
 #[tokio::test]
 async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
     let world = World::with(&[], &[&AgentsLibrary, &WorkspaceToolLibrary], |registry| {
-        register_scripted(registry, ONCE_MODEL_KIND, Vec::new())
+        register_scripted(registry, ONCE_MODEL_KIND, Vec::new())?;
+        register_greeting(registry)
     })
     .await;
     let personality = async |name: &str, more: &[ComponentDescriptor]| {
@@ -290,10 +299,10 @@ async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
         personality
     };
     let working = personality("working", &[]).await;
-    let history = ComponentDescriptor::new("history", CHANNEL_HISTORY_KIND);
-    let reading = personality("reading", &[history]).await;
+    let greeting = ComponentDescriptor::new("greeting", GREETING_KIND);
+    let greeting = personality("greeting", &[greeting]).await;
     let helper = world.agent("helper", world.alice, &working).await;
-    let reader = world.agent("reader", world.alice, &reading).await;
+    let greeter = world.agent("greeter", world.alice, &greeting).await;
     let alice = World::as_user(world.alice);
     let docs = world
         .kernel
@@ -304,7 +313,7 @@ async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
         )
         .await
         .unwrap();
-    let session = world.shared_session(&[helper, reader], &[]).await;
+    let session = world.shared_session(&[helper, greeter], &[]).await;
     session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
     let main = Arc::clone(&session.channels()[0]);
     let actor = main.user_actor(world.alice).expect("she takes part");
@@ -325,10 +334,45 @@ async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
             "{line}: {refused}"
         );
     }
-    for line in ["run command @reader echo ran > ran.txt", "write file @reader ran.txt ran"] {
+    for line in ["run command @greeter echo ran > ran.txt", "write file @greeter ran.txt ran"] {
         let refused = refused(line).await;
         assert!(matches!(&refused, CommandError::Unknown(_)), "{line}: {refused}");
     }
     assert!(!place.join("ran.txt").exists(), "nothing ran, nothing written");
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
+}
+
+/// The kind of a component whose one tool, `greet`, a person may invoke as well as its model.
+const GREETING_KIND: &str = "test_greeting";
+
+/// The tool `greet`, which answers a greeting.
+#[derive(Debug)]
+struct Greet(OperationDescription);
+
+impl Operation for Greet {
+    fn description(&self) -> &OperationDescription {
+        &self.0
+    }
+}
+
+#[async_trait]
+impl Tool for Greet {
+    async fn execute(
+        &self,
+        _invocation: &Invocation<'_>,
+        turn: &Turn<'_>,
+    ) -> ToolResult<ToolOutput> {
+        Ok(ToolOutput::of_turn(Value::from("hello"), turn))
+    }
+}
+
+/// Registers `GREETING_KIND` with `registry`.
+fn register_greeting(registry: &mut ComponentRegistry) -> Result<(), RegisteredTwice> {
+    registry.register(ComponentKind::new(GREETING_KIND).provides::<dyn ToolProvider>(), |_, _| {
+        let greet = Greet(OperationDescription::new(OperationName::fixed("greet")));
+        let tools = FixedTools::new("Greets.".to_string(), vec![Arc::new(greet)]);
+        let mut facets = ComponentFacets::empty();
+        facets.insert::<dyn ToolProvider>(Arc::new(tools));
+        Ok(facets)
+    })
 }

@@ -30,10 +30,12 @@ impl Invoker {
 
 /// Who may invoke an operation (issue 645): anyone - the default -, its agent's model alone, or a
 /// person alone. An operation bound to one invoker by its nature says so: the course of the
-/// model's own turn - its end, its plan, a pause - is the model's, what only shows a person what
-/// the agent keeps is a person's. The agent itself invokes only the operation of an activity of
-/// its own (`ActivityProvider`), which any operation admits. A model is offered only what it may
-/// invoke, and a call of what its invoker may not invoke is answered as one of an unknown tool.
+/// model's own turn - its end, its plan, a pause - is the model's, and so is a tool that reaches
+/// an effect a person reaches in their own name, or that names what it reaches by the agent's
+/// transcript; what only shows a person what the agent keeps is a person's. The agent itself
+/// invokes only the operation of an activity of its own (`ActivityProvider`), which any operation
+/// admits. A model is offered only what it may invoke, and a call of what its invoker may not
+/// invoke is answered as one of an unknown tool.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Invokers {
