@@ -15,7 +15,7 @@ use caelumora_api::command::CommandError;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::{StorageError, WorkspaceError};
-use caelumora_domain::actor::{ActorEvent, ActorId, Rejection};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection};
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
 use caelumora_domain::channel::{
@@ -75,6 +75,7 @@ use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::broadcast::Receiver;
 use tokio::time;
 
 // --- Personalities and agents ---------------------------------------------
@@ -5676,7 +5677,29 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let bob = main.user_actor(world.bob).unwrap();
 
-    let (refused, asked) = world.asked(bob.execute_command(None, "workspace run touch his")).await;
+    // His call recorded as the command begins and its result once known, each a message of his
+    // the channel admits as every message (issue 690): asked as the channel takes each in, beside
+    // what the command asks - in no order between them, so counted apart.
+    let mut admitted = main.observe();
+    let both_admitted = async |admitted: &mut Receiver<Envelope>| {
+        let mut said = 0;
+        while said < 2 {
+            let event = admitted.recv().await.unwrap().event;
+            said += usize::from(matches!(event, ActorEvent::CompleteMessageGenerated(_)));
+        }
+    };
+    let publish = "bob: Publish yes";
+    let ordered = |asked: Vec<String>| -> (Vec<String>, usize) {
+        let published = asked.iter().filter(|line| *line == publish).count();
+        (asked.into_iter().filter(|line| line != publish).collect(), published)
+    };
+    let (refused, asked) = world
+        .asked(async {
+            let refused = bob.execute_command(None, "workspace run touch his").await;
+            both_admitted(&mut admitted).await;
+            refused
+        })
+        .await;
     let refused = refused.expect_err("not by who only reads its files");
     assert!(
         matches!(as_command_error(&refused), CommandError::Forbidden { .. }),
@@ -5691,27 +5714,23 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         "bob: GetChannel(alice's) yes",
         "bob: Cleared(bob) internal",
         "bob: GetWorkspace(alice's) yes",
-        "bob: Publish yes",
-        "bob: Publish yes",
     ];
+    // Two as the workspace is reached; his call's message, and the message of its result with
+    // the result it carries, may enter the channel.
+    let published = 2 + 1 + 2;
     assert_eq!(
-        asked.lines(),
-        lines(&[&reached[..], &["bob: WriteWorkspace(alice's) no"]].concat())
+        ordered(asked.lines()),
+        (lines(&[&reached[..], &["bob: WriteWorkspace(alice's) no"]].concat()), published)
     );
     workspace(&world, docs.id)
         .await
         .share(&alice, Subject::Group(GroupId::of_session(session.id())), Grant::Write)
         .await
         .unwrap();
-    let mut admitted = main.observe();
     let (ran, asked) = world
         .asked(async {
             let ran = bob.execute_command(None, "workspace run touch his").await;
-            // Until the channel let his call in.
-            while !matches!(
-                admitted.recv().await.unwrap().event,
-                ActorEvent::CompleteMessageGenerated(_)
-            ) {}
+            both_admitted(&mut admitted).await;
             ran
         })
         .await;
@@ -5719,14 +5738,9 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         ran.expect("by who may change them").output.as_deref(),
         Some("The command exited with 0.")
     );
-    let admitting = [
-        // His call, as every message of his: the message and its result may enter the channel.
-        "bob: Publish yes",
-        "bob: Publish yes",
-    ];
     assert_eq!(
-        asked.lines(),
-        lines(&[&reached[..], &["bob: WriteWorkspace(alice's) yes"], &admitting].concat()),
+        ordered(asked.lines()),
+        (lines(&[&reached[..], &["bob: WriteWorkspace(alice's) yes"]].concat()), published),
         "{asked:#?}"
     );
     world.kernel.stop_session(&alice, session.id()).await.unwrap();

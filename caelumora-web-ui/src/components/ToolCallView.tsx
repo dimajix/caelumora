@@ -8,12 +8,13 @@
 // only as whoever may read the agent's context is folded under its head until opened, as the
 // owner's reasoning is (`folded`, issue 651).
 
-import React, {useEffect, useState} from 'react';
-import {BookOpen, CheckCircle2, ChevronDown, ChevronRight, Download, EyeOff, Globe, ImageIcon, Package, Paperclip, File, Search, ShieldCheck, ShieldX, Square, StickyNote, FileDiff, FileDown, FileInput, FilePen, FileText, Folder, FolderOpen, TextSearch, Terminal, Wrench, XCircle} from 'lucide-react';
+import React, {useContext, useEffect, useState} from 'react';
+import {Bot, BookOpen, CheckCircle2, ChevronDown, ChevronRight, Download, EyeOff, Globe, ImageIcon, Package, Paperclip, File, Search, ShieldCheck, ShieldX, Square, StickyNote, FileDiff, FileDown, FileInput, FilePen, FileText, Folder, FolderOpen, TextSearch, Terminal, Wrench, XCircle} from 'lucide-react';
 import type {ApprovalDecision, ArtifactResponse, Question, ToolCall, CallPresentation, ToolResult, ToolResultStatus, CallVisibility} from '../types';
 import {api, type WorkspaceFiles} from '../api';
 import {ApiRequestError} from '../errors';
-import {processState, formatArguments, formatSize, formatTimestamp, operationOf, ownerOnly, presentationOf, type ProcessState} from '../messages';
+import {processState, formatArguments, formatSize, formatTimestamp, operationOf, ownerOnly, presentationOf, subAgentSentence, subAgentTold, type ProcessState} from '../messages';
+import {ChatChannelContext} from '../chatChannel';
 import {AnswersRecord, ChoiceRows, QuestionHeading} from './QuestionView';
 import {MarkdownMessage} from './MarkdownMessage';
 import {AttachmentList} from './AttachmentList';
@@ -1048,6 +1049,56 @@ const WebResultsToolCallContent: React.FC<ToolCallContentProps> = ({call, result
   );
 };
 
+/** What a call of `function_name` does with a sub-agent, as it is under way (issue 690). */
+function subAgentUnderWay(functionName: string, args: Record<string, unknown> | null): string {
+  const named = textOf(args, 'subagent') ?? 'a sub-agent';
+  switch (functionName) {
+    case 'start_subagent': return `Starting a sub-agent of ${textOf(args, 'personality') ?? '?'}`;
+    case 'ask_subagent': return `Asking ${named}`;
+    case 'end_subagent': return `Ending ${named}`;
+    default: return functionName;
+  }
+}
+
+/**
+ * A sub-agent started, asked or ended (issue 690): a sentence of its own, built of the result its
+ * model is given too - the sub-agent's name and what was done, and its thread, opened in its pane
+ * where the chat shows it and it is open -, not the words the model is told; what is under way
+ * until the result came, and the result as it is where it cannot be read.
+ */
+const SubAgentToolCallContent: React.FC<ToolCallContentProps> = ({call, result}) => {
+  const chat = useContext(ChatChannelContext);
+  if (result && result.status && result.status !== 'ok') return <FailedResult result={result} />;
+  if (resultHidden(result)) return <span className="text-[11px] italic opacity-60">Result not shown</span>;
+  const told = result ? subAgentTold(result) : null;
+  if (result && !told) {
+    return (
+      <pre className="text-[11px] font-mono whitespace-pre-wrap break-all bg-white dark:bg-gray-950 p-1.5 rounded-sm border border-gray-100 dark:border-gray-900">
+        {toolResultText(result)}
+      </pre>
+    );
+  }
+  const open = told && chat?.threads.some(thread => thread.id === told.thread)
+    ? () => chat.openThread(told.thread)
+    : null;
+  return (
+    <div className="flex items-start gap-1.5 text-[11px]">
+      <Bot size={12} className="mt-0.5 opacity-60 shrink-0" />
+      <span className="min-w-0">
+        {told ? subAgentSentence(told) : subAgentUnderWay(call.function_name, argumentsObject(call.arguments))}
+        {open && (
+          <>
+            {' · '}
+            <button type="button" onClick={open} title="Show its thread beside the line" className="text-blue-600 dark:text-blue-400 hover:underline">
+              its thread
+            </button>
+          </>
+        )}
+      </span>
+    </div>
+  );
+};
+
 /**
  * The handler of each presentation; one the server knows and this client does not falls back to the
  * default.
@@ -1072,6 +1123,7 @@ const PRESENTATIONS: Record<CallPresentation, React.FC<ToolCallContentProps>> = 
   image: ImageToolCallContent,
   web_page: WebPageToolCallContent,
   web_results: WebResultsToolCallContent,
+  subagent: SubAgentToolCallContent,
   // Left out of the chat while it runs and where it succeeded (`withoutQuietCalls`).
   quiet: DefaultToolCallContent,
 };

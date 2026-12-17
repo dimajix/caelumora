@@ -467,11 +467,11 @@ impl Followed {
 
     /// Whether `envelope` concerns the user wherever they talk: what concerns them wherever they
     /// look (`Envelope::concerns`, issue 594) - an approval, questions put to them, a message that
-    /// addresses them -, and what tells them of what they did themselves: an answer of theirs to
-    /// an approval (issue 566), a call they made (issue 587). Of the end of an approval, `take_in`
-    /// tells what concerns them: a withdrawal of one pending, an answer given by a rule of theirs.
-    /// What the view of the thread followed leaves out concerns them nowhere (`shows`, issues 557,
-    /// 595); the thread followed closing does.
+    /// addresses them -, and what tells them of what they did themselves: an answer of theirs to an
+    /// approval (issue 566), a call they made and its result (issues 587, 690). Of the end of an
+    /// approval, `take_in` tells what concerns them: a withdrawal of one pending, an answer given
+    /// by a rule of theirs. What the view of the thread followed leaves out concerns them nowhere
+    /// (`shows`, issues 557, 595); the thread followed closing does.
     pub(crate) fn concerns_user(&self, envelope: &Envelope) -> bool {
         if matches!(envelope.event, ActorEvent::ThreadClosed { thread } if thread == self.thread) {
             return true;
@@ -484,7 +484,7 @@ impl Followed {
                 envelope.context.sender_id == self.me()
             }
             ActorEvent::CompleteMessageGenerated(message) => {
-                message.sender_id == self.me() && !message.tool_calls.is_empty()
+                message.sender_id == self.me() && carries_calls(message)
             }
             _ => false,
         };
@@ -495,8 +495,9 @@ impl Followed {
     /// nothing, since what they typed is on the screen already, as typed - but for an answer of
     /// theirs to an approval, after which it is theirs to give no longer, as on the web UI, and
     /// which is told where a rule of theirs gave it (issue 13); and for a call they made
-    /// themselves (issue 587) - every message of theirs that carries calls -, which they typed as a
-    /// command and whose result they see only now, whether the others hear it or not.
+    /// themselves (issue 587) - every message of theirs that carries calls, or their results, which
+    /// follow apart (issue 690) -, which they typed as a command and whose result they see only
+    /// now, whether the others hear it or not.
     fn take_in_own(&mut self, event: &ActorEvent) -> Vec<Printed> {
         match event {
             ActorEvent::InquiryAnswered { id, answer: Answer::Approval { decision, .. } } => {
@@ -507,7 +508,7 @@ impl Followed {
                     .into_iter()
                     .collect()
             }
-            ActorEvent::CompleteMessageGenerated(message) if !message.tool_calls.is_empty() => {
+            ActorEvent::CompleteMessageGenerated(message) if carries_calls(message) => {
                 self.shown_message(message, Saying::Complete)
             }
             _ => Vec::new(),
@@ -1049,6 +1050,12 @@ impl Followed {
     async fn view(&self) -> ViewResult<ChannelView> {
         self.views.channel(self.channel.session_id(), self.channel_id()).await
     }
+}
+
+/// Whether `message` carries calls or their results - a person's call and its result come apart, as
+/// a model's (issue 690).
+fn carries_calls(message: &Message) -> bool {
+    !message.tool_calls.is_empty() || !message.tool_results.is_empty()
 }
 
 /// What the terminal prints of `envelope` that the user's commands need nothing of: what was taken

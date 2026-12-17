@@ -47,6 +47,12 @@ impl ChannelLoop {
         self.state.read(|state| state.ownership_depth(actor)).await
     }
 
+    /// The open thread that owns `actor` (issue 690, `ChannelState::owning_thread`), if one does: a
+    /// sub-agent's, by which it is found.
+    pub async fn owning_thread(&self, actor: ActorId) -> Option<ThreadId> {
+        self.state.read(|state| state.owning_thread(actor)).await
+    }
+
     /// How many agents are owned by open threads, not let go, in the tree `actor` belongs to (issue
     /// 597, `ChannelState::owned_in_tree`): the sub-agents open in it.
     pub async fn owned_in_tree(&self, actor: ActorId) -> usize {
@@ -210,13 +216,14 @@ impl ChannelLoop {
 
 /// Nothing if `context` may open a thread of `channel` at `origin`, the thread `origin` names open
 /// as `open` says - asked by `ChannelLoop::open_thread` as it opens it, and ahead by
-/// `procedure::thread::open`, before its founders are taken into the session: first whether they
+/// `procedure::thread::open` - and so by `procedure::thread::Open` -, before its founders are taken
+/// into the session: first whether they
 /// may open one at all (`OpenThreadChannel`, asked of `access`); then that the thread `origin`
 /// names is open - any thread, of a person as of an agent (issue 649): where a frontend lets a
 /// person branch is the frontend's choice. Whether its message is in that thread is not asked here:
 /// a tool opens a thread while the message with its call may still be on its way into the channel,
-/// which records it before the thread's opening all the same; of a person, the procedure asks it
-/// (`require_origin`, issue 595).
+/// which records it before the thread's opening all the same; of a person, the procedure
+/// `procedure::thread::Open` asks it (`require_origin`, issue 595).
 ///
 /// # Errors
 /// `ChannelError::Forbidden` or `ThreadNotOpen`.
@@ -248,9 +255,11 @@ pub(crate) async fn require_opening(
 /// That the message a person opens a thread at was said where it is to hang, in the history of
 /// `channel` as `histories` keep it, as far as their view of it reaches (issue 595) - but for the
 /// reasoning that is an agent's owner's, which a message of nothing else does not hang a thread at
-/// (issue 630); asked by `procedure::thread::open` beside `require_opening`, whether the channel
-/// runs or not. Not of an agent: a tool opens a thread while the message with its call may still be
-/// on its way. A store that cannot be read is logged, and the message not found.
+/// (issue 630); asked by the procedure whoever opens a thread at a message said already opens it
+/// by (`procedure::thread::Open`), whether the channel runs or not - not by the building block,
+/// which hangs a sub-agent's thread at the call that starts it, recorded after (issue 690). Not of
+/// an agent: a tool opens a thread while the message with its call may still be on its way. A store
+/// that cannot be read is logged, and the message not found.
 ///
 /// # Errors
 /// `ChannelError::MessageNotFound`.

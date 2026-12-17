@@ -62,7 +62,7 @@ impl ChannelCommand for CancelCommand {
         let Some(wanted) = agent else {
             // Issued in a thread, it ends the turns of that thread; in the line, of the channel.
             let line = ThreadId::line(context.channel().id());
-            let thread = Some(context.thread).filter(|thread| *thread != line);
+            let thread = Some(context.thread()).filter(|thread| *thread != line);
             let mut ended = context
                 .channel()
                 .cancel(context.security_context(), thread)

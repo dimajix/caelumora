@@ -285,7 +285,8 @@ mod tests {
     }
 
     /// Issue 587: a person's call - a command they ran - is read in the words a model is given it
-    /// in its own channel, classified with what it answered, and found by its description.
+    /// in its own channel, classified with what it answered, and found by its description - the
+    /// call and its result two messages, as a model's are (issue 690).
     #[tokio::test]
     async fn a_person_s_call_is_read_in_words_and_classified_with_its_result() {
         let with_shell = |config: &mut AppConfig| {
@@ -303,10 +304,11 @@ mod tests {
         let mut admitted = main.observe();
         let hers = main.user_actor(world.alice).unwrap();
         hers.execute_command(None, "workspace run echo notes.md").await.expect("hers to run");
-        while !matches!(
-            admitted.recv().await.unwrap().event,
-            ActorEvent::CompleteMessageGenerated(_)
-        ) {}
+        let mut said = 0;
+        while said < 2 {
+            let event = admitted.recv().await.unwrap().event;
+            said += usize::from(matches!(event, ActorEvent::CompleteMessageGenerated(_)));
+        }
         let tool =
             testing::tool_named(&tools(&testing::prompts()).unwrap(), READ_HISTORY_TOOL_NAME);
         let mut agent_channel = AgentChannel::default();
@@ -314,11 +316,9 @@ mod tests {
 
         let params = serde_json::json!({ "channel": main.name() });
         let read = tool.execute(&Invocation::by_model(&params), &turn.view()).await.unwrap();
-        let text = read.value["messages"][0]["text"].as_str().expect("her call");
-        assert!(
-            text.starts_with("I called `run_command` with ") && text.contains(r#"notes.md\n"#),
-            "{text}"
-        );
+        let text = |at: usize| read.value["messages"][at]["text"].as_str().unwrap_or_default();
+        assert!(text(0).starts_with("I called `run_command` with "), "her call: {}", text(0));
+        assert!(text(1).contains(r#"notes.md\n"#), "its result: {}", text(1));
         assert_eq!(
             read.classification,
             Classification::join_all([&main.classification(), &docs.classification]),

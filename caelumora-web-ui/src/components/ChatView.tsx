@@ -72,7 +72,7 @@ import type {Page} from '../page';
 import {ApiRequestError, reportError} from '../errors';
 import {cn} from '../classNames';
 import {ShownChannelContext, type ShownChannel} from '../shownChannel';
-import {formatArguments, formatTimestamp, formatTokens, formatTokensShort, isSaidInLine, isShownInLine, isShownInThread, operationOf} from '../messages';
+import {formatArguments, formatTimestamp, formatTokens, formatTokensShort, isSaidInLine, isShownInLine, isShownInThread, operationOf, subAgentSentence, subAgentToldIn} from '../messages';
 import {TokenGauge} from './TokenGauge';
 import {HoverCard} from './HoverCard';
 import {ActionMenu, type MenuAction} from './ActionMenu';
@@ -818,16 +818,19 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
 
   /**
    * Sends `input` into the line, or into the thread `thread` (issue 602): a command, whose answer
-   * for the user alone is shown at once where it was issued - one for the whole channel arrives
-   * on the stream -, or a message.
+   * for the user alone is shown at once where it was issued, as its operation presents its calls -
+   * of a sub-agent, the sentence its card tells (issue 690) -, one for the whole channel arriving
+   * on the stream; or a message.
    */
   const sendTo = (thread?: string) => async (input: UserInput, attached: string[], release: Classification | null) => {
     if (input.kind === 'command') {
       const reply = await api.executeCommand(sessionId, channelId, input.line, thread);
       if (reply.output !== null) {
+        const presentation = commands.find(command => command.name === reply.command)?.presentation;
+        const ofSubAgent = presentation === 'subagent' ? subAgentToldIn(reply.output) : null;
         const told: Message = {
           role: 'System',
-          content: reply.output,
+          content: ofSubAgent ? subAgentSentence(ofSubAgent) : reply.output,
           commandOutput: {command: reply.command, private: true},
           // Private output has no envelope: the time it arrived.
           timestamp: new Date().toISOString(),

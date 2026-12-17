@@ -115,7 +115,7 @@ With the maintainer on 2026-12-17:
 ## Steps
 
 1. **The sub-agents as operations of the session**, their interface first: start, ask and end,
-   their names and the alias kept, provided by the library of `caelumora-subagents`, an
+   their names and the alias kept, provided by `caelumora-subagents`, a plugin whole, an
    invocation carrying where it was made. Breaks personalities configuring `kind: subagents` (the
    terminal's `assistant.yaml` among them), which name the operations in `session_operations`
    instead, their lists of personalities becoming the session's. In three commits:
@@ -127,12 +127,13 @@ With the maintainer on 2026-12-17:
       (`Delegation::briefed_in`, 616), and one from another thread than it was opened at;
    3. the sub-agents as commands of a kernel component `subagents`, its parameter `personalities`
       required; the agent's component, its tools, `SubAgentWriter` and the library gone; the check
-      that a person opens a thread at a message said there (`require_origin`) moved from
-      `thread::Open` to the REST API's route.
+      that a person opens a thread at a message said there (`require_origin`) moved from the
+      building block `thread::open` to the procedure frontends open threads by, `thread::Open`.
 2. **The web UI shows a brief as a task**, in the thread where it was given: the brief, its state,
    its result - or that it ended without one, was given up, or the sub-agent left - and the actions
    on it. Whether the REST API tells a brief from what is given back, or the web UI derives it, is
-   settled with step 1's interface.
+   settled with step 1's interface. It builds on the presentation `subagent` of the three
+   operations' calls, which the web UI shows as a sentence of their result since step 1.
 3. **The web UI shows the sub-agent's thread by its briefs**, without a field to type into.
 
 ## Done when
@@ -164,3 +165,53 @@ With the maintainer on 2026-12-17:
   elsewhere is the sub-agents' own rule. Renamed with it: `ModelCall` became `TurnCall`, and
   `InvokedIn::call` became `InvokedIn::turn_call`, since `ModelCall` is the agents' model call
   and `call` a `ToolCall` elsewhere.
+- **2026-12-17** — The third commit of the first step: the sub-agents are commands of the
+  session's component `subagents`, its parameter `personalities` required, of the plugin
+  `caelumora-subagents`, which is a plugin whole now; the agent's component with its tools,
+  `SubAgentWriter` and the library are gone, and an agent's model reaches the operations through
+  `session_operations`. A person's start and ask are recorded as their call, at which a start's
+  thread hangs; the check that a person opens a thread at a message said there moved from the
+  building block `thread::open` to the procedure `thread::Open`, which frontends open threads by,
+  asked once the opener may open a thread there. A sub-agent is found by its name through the
+  thread that owns it (`ChannelLoop::owning_thread`). The component's parameter
+  `requires_approval` went with the tool, as nothing configured it; the test that a start failing
+  after its agent was made leaves no agent is held by the one of an external sub-agent refused as
+  its thread takes it in. Breaks: personalities configuring `kind: subagents` - the terminal's
+  `assistant.yaml` written on a first start before -, which name the operations in
+  `session_operations` instead, their list of personalities moved to the session's template.
+- **2026-12-17** — Of the third commit: the check that a person opens a thread at a message said
+  there went to the procedure `thread::Open` rather than to the REST API's route, as planned,
+  since the REST server only maps HTTP to the kernel and decides nothing of its own; it is asked
+  there once the opener reached the channel and may open a thread in it, so that a refusal keeps
+  its order.
+- **2026-12-17** — Decided with the maintainer on the review of the third commit, and built in it:
+  a person's call is recorded before what it does, as a model's turn records its calls - the
+  message carrying it sent as the command begins, its result a message of its own once known
+  (`CommandContext::record_call`, `CallRecord`), where nobody records it else, a named rule of the
+  context's (`records_its_call`); a command dropped before its result leaves its call answered as
+  interrupted. `/workspace run` records so too: its call appears as it starts, its output as it
+  ends. The context builds the call's result; the call itself the command makes of its operation
+  (`OperationDescription::call`), since `/workspace run` records a call of `run_command`, the
+  workspace's tool, not of its own operation's name. Starting a sub-agent needs no approval, an
+  exception COMMANDS.md states: it is bounded by the session's list of personalities and the
+  limits. The three operations answer a person and a model alike with one JSON object and are
+  presented `subagent`; the web UI and the terminal tell a person a sentence built of it, with the
+  way to its thread, and so the reply of the command, found by its operation's presentation. The
+  section *Sub-agents* moved from TOOLS.md to COMMANDS.md.
+- **2026-12-17** — The third review of the third commit, with the maintainer: a person's call is
+  recorded before what its command does, held so by two rules the kernel keeps anyway, not by a
+  wait for admission. The door's rule whether a participant may say something in a thread is a
+  named check (`ChannelLoop::require_may_say`), which `CommandContext::record_call` asks ahead, so
+  that a command whose call the channel would not take - a person's `/subagent` in a sub-agent's
+  closed thread - fails before it does anything; and the command goes on only once the person's
+  actor forwarded the call into the channel's inbox (`UserActor::until_forwarded`), shown to them
+  first as all they send, so that the channel, which takes what it is sent before the changes it
+  is asked for, records the call before the thread the command opens. What the asking ahead cannot
+  foresee leaves a thread hung at a message never recorded, which every reader of where a thread
+  hangs tolerates. A call the channel took and the command then failed stays recorded with how it
+  failed, as a model's refused call does. A dropped call is answered as interrupted by a task of
+  its own; one result per call (`CallRecord::ended`), one mapping of a command's failure to a
+  result (`CommandError::ended`), one type for what the operations on sub-agents tell
+  (`SubAgentTold`). The crate's names are spelt `SubAgent` throughout (`SubAgentsPlugin`,
+  `SubAgentsConfig`); the operations', the tools', the kind's, the configuration's and the
+  catalogue's names stay.

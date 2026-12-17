@@ -381,7 +381,12 @@ the channel: it is shown as it was fetched, and a change of it is seen on the ne
     reasoning is, in the chat and the context panel alike. A call without one, or with one
     this client does not know, shows what its tool says it does (`description`), its arguments and
     its result as they are; the approval card shows the description above the arguments. What each
-    handler shows is described with it in `ToolCallView.tsx`. A call presented `quiet` is left out
+    handler shows is described with it in `ToolCallView.tsx`. A call presented `subagent` - a
+    sub-agent started, asked or ended (issue 690) - is told in a sentence built of its result
+    (`subAgentTold`): "curious-researcher works on the brief", with a link that opens its thread in
+    its pane, not the words its model is told; so is the reply of its command, found by the
+    operation's presentation among the commands the user may run (`subAgentToldIn`), not by its
+    name ([COMMANDS.md](COMMANDS.md#sub-agents)). A call presented `quiet` is left out
     of the chat while it runs and where it succeeded, and a message that held nothing else with it
     (`withoutQuietCalls`): what it did shows elsewhere. The context and history panels show it as
     any other. What a result gave or showed its model is shown at the card, but in the chat what a
@@ -426,8 +431,8 @@ the channel: it is shown as it was fetched, and a change of it is seen on the ne
     opened, closed or delegated is a line of its own ("@lead has opened a thread", "@lead has
     delegated a thread to @helper"); what comes back from a thread to read stands where it came,
     under "Given back to read from a thread:".
-*   **A thread's pane** (issue 595). A thread is marked at the message it hangs at - one started
-    by `/subagent` at none shown, since it hangs at what its agent was given (issue 596) -, and
+*   **A thread's pane** (issue 595). A thread is marked at the message it hangs at - a
+    sub-agent's at the call that started it, a person's recorded as theirs (issue 690) -, and
     listed in the channel's panel: whose sub-agent's it is, who takes part, whether someone
     answers there. A participant opens one at a message said in the line ("Reply in a thread"; a
     message keeps the thread it was said in), choosing in a dialog agents of their own to found it

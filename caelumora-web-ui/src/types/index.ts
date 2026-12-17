@@ -338,7 +338,7 @@ export interface CallVisibility {
  * How the calls of an operation and their results are shown (issue 165), declared by its
  * description and stamped on each call; absent means `default`. Display only.
  */
-export type CallPresentation = 'default' | 'shell' | 'plan' | 'file_read' | 'file_write' | 'file_edit' | 'file_list' | 'file_search' | 'file_move' | 'questions' | 'file_publish' | 'artifact_publish' | 'skill' | 'skill_list' | 'note' | 'note_list' | 'image' | 'web_page' | 'web_results' | 'quiet';
+export type CallPresentation = 'default' | 'shell' | 'plan' | 'file_read' | 'file_write' | 'file_edit' | 'file_list' | 'file_search' | 'file_move' | 'questions' | 'file_publish' | 'artifact_publish' | 'skill' | 'skill_list' | 'note' | 'note_list' | 'image' | 'web_page' | 'web_results' | 'subagent' | 'quiet';
 
 /**
  * Who invoked a call (issue 645): its agent's model - absent -, a person by a command, or the

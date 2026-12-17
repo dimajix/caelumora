@@ -36,8 +36,10 @@ use tracing::{info, warn};
 
 /// Opens a thread of a channel as its spec says on behalf of `context`, with its founders - whom
 /// `context` acts for, or their own agents (`open`) -, the session running or not: one that does
-/// not run is not started (issue 659). Holds the new thread, its id chosen before it is opened,
-/// until its founders are taken in.
+/// not run is not started (issue 659). The entry point of whoever opens a thread at a message said
+/// already - a frontend -, which asks of a person that it was said where the thread is to hang
+/// (`require_origin`, issue 595). Holds the new thread, its id chosen before it is opened, until
+/// its founders are taken in.
 pub struct Open {
     context: SecurityContext,
     session: SessionId,
@@ -83,8 +85,13 @@ impl InSession for Open {
         Ok(())
     }
 
+    /// Asks of a person that the message the thread is to hang at was said there, once they reach
+    /// the channel and may open a thread there (`require_origin`, issue 595); then opens it as
+    /// `open` does. Not of an agent, whose tool opens a thread while the message with its call may
+    /// still be on its way.
+    ///
     /// # Errors
-    /// As `open`.
+    /// As `open` and `require_origin`.
     async fn carry_out(
         self,
         (): (),
@@ -93,7 +100,10 @@ impl InSession for Open {
         log: &mut Compensation,
     ) -> Result<ThreadId, SessionError> {
         let Self { context, channel, thread, spec, .. } = self;
-        open(log, kernel, &session, &context, channel, thread, &spec).await?;
+        let reached = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
+        require_opening_in(kernel, &reached, &context, &spec).await?;
+        require_origin(kernel.history_store().as_ref(), channel, &context, spec.origin).await?;
+        open_in(log, kernel, &session, &reached, &context, thread, &spec).await?;
         Ok(thread)
     }
 }
@@ -107,26 +117,25 @@ impl InSession for Open {
 /// new to the channel takes part in the thread alone; one who takes part in the channel already
 /// takes part in it as well (issue 602). Everything is asked before anything is stored - but the
 /// leaves the history of a channel that does not run missed, which reaching it records as it takes
-/// it over (`ChannelAt::stopped`): whether
-/// `context` may open it there (`require_opening` - a running channel asks it again as it opens
-/// it), that a person opens it at a message said where it is to hang (`require_origin`, issue 595),
-/// that each agent it is to own takes part in the session not yet, what taking each founder who
-/// takes part already into the thread asks (`participant::require_thread_entry`), and what taking
-/// each newcomer in asks, as each is taken into the session (`participant::take_into_session`);
-/// then the thread is opened - by a running channel (`ChannelLoop::open_thread`), in one that does
-/// not run recorded at once by its state in the name of `context` (`ChannelStateController::open`,
-/// issue 659) -, each newcomer taken into the channel as one (`participant::take_into_channel`) and
-/// each founder who takes part already into the thread (`participant::take_into_thread`). Each step
-/// is taken back by `log`, the last first, if a later step fails - a founder as if never taken in,
-/// the thread closed in the name of `context`, who opened it: by a running channel, refused while
-/// anyone takes part (`ChannelLoop::close_thread`), in one that does not run its closing recorded
-/// at once. Last, as nothing fails after it, the thread draws in the author of the message it hangs
-/// at, where its circle is open (`ChannelLoop::draw_in_author`, `draw_in_author`, issue 602).
+/// it over (`ChannelAt::stopped`): whether `context` may open it there (`require_opening` - a
+/// running channel asks it again as it opens it), that each agent it is to own takes part in the
+/// session not yet, what taking each founder who takes part already into the thread asks
+/// (`participant::require_thread_entry`), and what taking each newcomer in asks, as each is taken
+/// into the session (`participant::take_into_session`); then the thread is opened - by a running
+/// channel (`ChannelLoop::open_thread`), in one that does not run recorded at once by its state in
+/// the name of `context` (`ChannelStateController::open`, issue 659) -, each newcomer taken into
+/// the channel as one (`participant::take_into_channel`) and each founder who takes part already
+/// into the thread (`participant::take_into_thread`). Each step is taken back by `log`, the last
+/// first, if a later step fails - a founder as if never taken in, the thread closed in the name of
+/// `context`, who opened it: by a running channel, refused while anyone takes part
+/// (`ChannelLoop::close_thread`), in one that does not run its closing recorded at once. Last, as
+/// nothing fails after it, the thread draws in the author of the message it hangs at, where its
+/// circle is open (`ChannelLoop::draw_in_author`, `draw_in_author`, issue 602).
 ///
 /// # Errors
 /// `SessionError::ChannelNotFound` for a channel `context` may not read; `AlreadyParticipant` for
 /// an agent it is to own that takes part in the session already; as `require_opening`,
-/// `require_origin`, `participant::require_thread_entry`, `participant::take_into_session`,
+/// `participant::require_thread_entry`, `participant::take_into_session`,
 /// `ChannelLoop::open_thread`, `participant::take_into_channel` and
 /// `participant::take_into_thread`; what reading or storing the state of a channel that does not
 /// run reports.
@@ -140,11 +149,43 @@ pub async fn open(
     spec: &ThreadSpec,
 ) -> Result<(), SessionError> {
     let channel = session.channel_for(kernel, context, channel, Reaching::Reading).await?;
+    require_opening_in(kernel, &channel, context, spec).await?;
+    open_in(log, kernel, session, &channel, context, thread, spec).await
+}
+
+/// Whether `context` may open a thread as `spec` says in `channel`, reached already
+/// (`require_opening`).
+///
+/// # Errors
+/// As `require_opening`.
+async fn require_opening_in(
+    kernel: &Kernel,
+    channel: &ChannelAt,
+    context: &SecurityContext,
+    spec: &ThreadSpec,
+) -> Result<(), SessionError> {
     let listed = channel.controller().load();
     let open = channel.state().read(|state| state.is_open(spec.origin.thread)).await;
     let access = kernel.access_policy();
     require_opening(access.as_ref(), context, &listed, spec.origin, open).await?;
-    require_origin(kernel.history_store().as_ref(), listed.id, context, spec.origin).await?;
+    Ok(())
+}
+
+/// Opens `thread` of `channel`, reached by `context` already, which may open it there, as `open`
+/// does.
+///
+/// # Errors
+/// As `open`, but for `require_opening`.
+async fn open_in(
+    log: &mut Compensation,
+    kernel: &Kernel,
+    session: &SessionAt,
+    channel: &ChannelAt,
+    context: &SecurityContext,
+    thread: ThreadId,
+    spec: &ThreadSpec,
+) -> Result<(), SessionError> {
+    let listed = channel.controller().load();
     // What a thread owns, it lets go and deletes as it is closed (issue 598): no agent that takes
     // part in the session already.
     let in_session = session.controller().load();
@@ -166,7 +207,7 @@ pub async fn open(
         joining.push(asking.await?);
     }
     let founding = Entry::FoundingThread;
-    let into = Some(&channel);
+    let into = Some(channel);
     let mut asked = Vec::with_capacity(newcomers.len());
     for founder in newcomers {
         let taking_in = take_into_session(log, kernel, session, context, founder, founding, into);
@@ -174,7 +215,7 @@ pub async fn open(
     }
     // Opened before its founders are taken into it, as they take part in it; a channel that
     // stopped meanwhile refuses them as they are.
-    match &channel {
+    match channel {
         ChannelAt::Running(running) => {
             running.open_thread(context, thread, spec).await?.carried_out().await;
             let (running, context) = (Arc::clone(running), context.clone());
@@ -198,14 +239,14 @@ pub async fn open(
             });
         }
     }
-    let line = (&channel, HistoryAccess::None, thread);
+    let line = (channel, HistoryAccess::None, thread);
     for founder in asked {
         take_into_channel(log, kernel, session, context, founder, founding, line).await?;
     }
     for founder in joining {
-        take_into_thread(log, kernel, &channel, context, founder, thread).await?;
+        take_into_thread(log, kernel, channel, context, founder, thread).await?;
     }
-    match &channel {
+    match channel {
         ChannelAt::Running(running) => {
             running.draw_in_author(context, thread).await.carried_out().await;
         }

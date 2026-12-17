@@ -1,6 +1,7 @@
-//! Sub-agents through the whole kernel (issue 558): the plugin and the library joined to the world
-//! of the security suite (`caelumora_kernel::testing`), an agent starting a sub-agent by its tool,
-//! given back what it answered, asking it again and ending it through the writer bound to its work.
+//! Sub-agents through the whole kernel (issues 558, 690): the plugin joined to the world of the
+//! security suite (`caelumora_kernel::testing`), its operations a session's - an agent's model
+//! starting a sub-agent through `session_operations`, given back what it answered, asking it again
+//! and ending it; a person doing the same by command.
 #![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
 use caelumora_agents::external::testing::{register_remote, ScriptedExternalAgent};
@@ -9,10 +10,12 @@ use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{
     agent_runtime, calling, prompts_with, register_answering, register_scripted, work_for, Answer,
 };
-use caelumora_agents::tool::ToolProvider;
+use caelumora_agents::tool::session_operations::SESSION_OPERATIONS_KIND;
+use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
 use caelumora_api::operation::tool_text;
+use caelumora_api::session_operations::{InvokedIn, SessionOperationsWriter, TurnCall};
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::agent::{
     Agent, AgentChannelState, AgentId, Personality, PersonalityId, PersonalityKind,
@@ -24,30 +27,52 @@ use caelumora_domain::config::AppConfig;
 use caelumora_domain::external_agent::TaskId;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
-use caelumora_domain::operation::Invoker;
+use caelumora_domain::operation::{Invoker, Invokers};
 use caelumora_domain::query::Query;
 use caelumora_domain::role::RoleId;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
+use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
 use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
+use caelumora_kernel::command::CommandProvider;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::component::ComponentRegistry;
+use caelumora_kernel::procedure::testing::Held;
+use caelumora_kernel::procedure::Key;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::testing::{
-    approval_put, call_answered, participant_runtime_in, World, STAFF,
+use caelumora_kernel::testing::{participant_runtime_in, World, STAFF};
+use caelumora_subagents::command::{
+    ASK_SUBAGENT, END_SUBAGENT, PRESENTATION, START_SUBAGENT, SUBAGENTS_KIND, SUBAGENT_SHORT_FORM,
 };
-use caelumora_subagents::component::{
-    ASK_SUBAGENT, END_SUBAGENT, START_SUBAGENT, SUBAGENTS_KIND, SUBAGENT_SHORT_FORM,
-};
-use caelumora_subagents::extension::{SubAgentError, SubAgentWriter};
-use caelumora_subagents::library::SubagentsLibrary;
-use caelumora_subagents::plugin::SubagentsPlugin;
+use caelumora_subagents::plugin::SubAgentsPlugin;
 use caelumora_subagents::{NAMESPACE, PROMPTS, SUBAGENTS};
+use std::fmt::Debug;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Semaphore;
+use tokio::time;
+
+/// The names a model calls the operations by.
+const START: &str = "start_subagent";
+const ASK: &str = "ask_subagent";
+const END: &str = "end_subagent";
+
+/// The personalities a sub-agent may be of in every session of the world (issue 690): the
+/// session's, configured as the kernel's commands are.
+const PERSONALITIES: [&str; 9] = [
+    "researcher",
+    "remote",
+    "remarker",
+    "assistant",
+    "research assistant",
+    "secret",
+    "unlimited",
+    "other",
+    "staff",
+];
 
 fn said(text: &str) -> Message {
     Message {
@@ -55,6 +80,15 @@ fn said(text: &str) -> Message {
         content: Some(text.to_string()),
         classification: Classification::general(Confidentiality::Internal),
         ..make_message(MessageId::new())
+    }
+}
+
+/// The component of an agent's personality that offers its model the operations on sub-agents
+/// (`session_operations`, issue 690).
+fn operations() -> ComponentDescriptor {
+    ComponentDescriptor {
+        params: serde_json::json!({ "operations": [START, ASK, END] }),
+        ..ComponentDescriptor::new("subagents", SESSION_OPERATIONS_KIND)
     }
 }
 
@@ -74,13 +108,14 @@ async fn world_with_remote(leading: Vec<Answer>, remote: Arc<ScriptedExternalAge
 }
 
 /// The world `world` makes, with the kinds `register` registers too, its configuration changed by
-/// `configure` before the kernel is built.
+/// `configure` before the kernel is built - every session given the operations on sub-agents of
+/// `PERSONALITIES`, as the kernel's commands.
 async fn configured_world(
     leading: Vec<Answer>,
     register: impl FnOnce(&mut ComponentRegistry) -> Result<(), RegisteredTwice>,
     configure: impl FnOnce(&mut AppConfig),
 ) -> World {
-    let libraries: [&dyn Library; 2] = [&AgentsLibrary, &SubagentsLibrary];
+    let libraries: [&dyn Library; 1] = [&AgentsLibrary];
     let register = |registry: &mut ComponentRegistry| -> Result<(), RegisteredTwice> {
         register(registry)?;
         register_answering(registry, "leading", leading)?;
@@ -101,20 +136,26 @@ async fn configured_world(
         register_answering(registry, "silent", Vec::new())?;
         Ok(())
     };
-    World::configured(&[&SubagentsPlugin], &libraries, register, configure).await
+    let configure = |config: &mut AppConfig| {
+        let subagents = ComponentDescriptor {
+            params: serde_json::json!({ "personalities": PERSONALITIES }),
+            ..ComponentDescriptor::new("subagents", SUBAGENTS_KIND)
+        };
+        config.commands.component_nodes.push(subagents);
+        configure(config);
+    };
+    World::configured(&[&SubAgentsPlugin], &libraries, register, configure).await
 }
 
 /// What the model "leading" answers to start a researcher, ask it again in the turn that reads
 /// its first answer, and leave it without a word in the turn that reads its second.
 fn leading_a_researcher() -> Vec<Answer> {
     let fixed = |answer: Message| -> Answer { Box::new(move |_| answer.clone()) };
-    let start = calling(
-        START_SUBAGENT,
-        serde_json::json!({ "personality": "researcher", "brief": "Find it." }),
-    );
+    let start =
+        calling(START, serde_json::json!({ "personality": "researcher", "brief": "Find it." }));
     let ask_again: Answer = Box::new(|messages| {
         let thread = started(messages);
-        calling(ASK_SUBAGENT, serde_json::json!({ "thread": thread, "text": "And more?" }))
+        calling(ASK, serde_json::json!({ "subagent": thread, "text": "And more?" }))
     });
     vec![
         fixed(start),
@@ -135,7 +176,26 @@ fn result_of(messages: &[Message], name: &str) -> serde_json::Value {
 
 /// The thread `start_subagent` returned, as the model was given its result among `messages`.
 fn started(messages: &[Message]) -> ThreadId {
-    serde_json::from_value(result_of(messages, START_SUBAGENT)["thread"].clone()).unwrap()
+    serde_json::from_value(result_of(messages, START)["thread"].clone()).unwrap()
+}
+
+/// The thread `opener` opened among `entries`, where it hangs, and the message it hangs at: the one
+/// carrying the call that started a sub-agent (issue 690).
+fn opened_by(entries: &[Envelope], opener: ActorId) -> (ThreadId, ThreadOrigin, &Message) {
+    let opened = entries.iter().find_map(|e| match &e.event {
+        ActorEvent::ThreadOpened { thread, origin } if e.context.sender_id == opener => {
+            Some((*thread, *origin))
+        }
+        _ => None,
+    });
+    let (thread, origin) = opened.unwrap();
+    let calling = entries.iter().find_map(|e| match &e.event {
+        ActorEvent::CompleteMessageGenerated(message) if message.id == origin.message => {
+            Some(message)
+        }
+        _ => None,
+    });
+    (thread, origin, calling.unwrap())
 }
 
 /// The personality `name` of `owner`, with `components` and of `kind`.
@@ -156,16 +216,80 @@ async fn personality(
     personality
 }
 
-/// The writer of sub-agents bound to the work of `actor` in `main`, asked by `user`.
-async fn writer_of(
-    main: &Arc<ChannelLoop>,
-    actor: ActorId,
-    user: UserId,
-) -> Arc<dyn SubAgentWriter> {
-    let runtime = agent_runtime(participant_runtime_in(main, actor));
-    let internal = Classification::general(Confidentiality::Internal);
-    let work = runtime.work(&work_for(ActorId::User(user), internal));
-    work.writer::<dyn SubAgentWriter>().await.unwrap()
+/// The operations of the session as the model of `actor` in `main` invokes them, its work asked
+/// by `user` (issue 690): a giver of sub-agents, each call made in a turn of its own unless named.
+struct Giver(Arc<dyn SessionOperationsWriter>);
+
+impl Giver {
+    /// The giver the work of `actor` in `main` is, asked by `user`.
+    async fn of(main: &Arc<ChannelLoop>, actor: ActorId, user: UserId) -> Self {
+        let runtime = agent_runtime(participant_runtime_in(main, actor));
+        let internal = Classification::general(Confidentiality::Internal);
+        let work = runtime.work(&work_for(ActorId::User(user), internal));
+        Self(work.writer::<dyn SessionOperationsWriter>().await.unwrap())
+    }
+
+    /// The operation `name` invoked with `arguments` by a call of `turn` in the thread `from`, what
+    /// it told the model read as the tools' results were (issue 616).
+    async fn invoke(
+        &self,
+        name: &'static str,
+        arguments: serde_json::Value,
+        from: ThreadId,
+        turn: TurnId,
+    ) -> CommandResult<serde_json::Value> {
+        let turn_call = Some(TurnCall { message: MessageId::new(), turn });
+        let invoked = InvokedIn { thread: from, turn_call };
+        let told = self.0.invoke(&OperationName::fixed(name), &arguments, invoked).await?;
+        Ok(serde_json::from_str(&told.text).unwrap())
+    }
+
+    /// Starts a sub-agent of `personality` from `from` by a call of `turn`: its thread.
+    async fn start(
+        &self,
+        personality: &str,
+        from: ThreadId,
+        turn: TurnId,
+    ) -> CommandResult<ThreadId> {
+        let arguments = serde_json::json!({ "personality": personality, "brief": "Find it." });
+        let told = self.invoke(START_SUBAGENT, arguments, from, turn).await?;
+        Ok(serde_json::from_value(told["thread"].clone()).unwrap())
+    }
+
+    /// Gives the sub-agent `named` - by its name or its thread - `text` from `from`, by a call of
+    /// `turn`.
+    async fn ask(
+        &self,
+        named: &str,
+        text: &str,
+        from: ThreadId,
+        turn: TurnId,
+    ) -> CommandResult<()> {
+        let arguments = serde_json::json!({ "subagent": named, "text": text });
+        self.invoke(ASK_SUBAGENT, arguments, from, turn).await.map(|_| ())
+    }
+
+    /// Ends the sub-agent `named` from `from`.
+    async fn end(&self, named: &str, from: ThreadId) -> CommandResult<()> {
+        let arguments = serde_json::json!({ "subagent": named });
+        self.invoke(END_SUBAGENT, arguments, from, TurnId::new()).await.map(|_| ())
+    }
+}
+
+/// The text `key` of sub-agents, in the default variant.
+fn told(key: &str) -> String {
+    let prompts = prompts_with(NAMESPACE, PROMPTS);
+    tool_text(&prompts, NAMESPACE, SUBAGENTS_KIND, key, ()).unwrap()
+}
+
+/// Whether `refused` is an argument `command` cannot use, saying `wanted`.
+fn invalid(refused: &CommandResult<impl Debug>, wanted: &str) -> bool {
+    matches!(refused, Err(CommandError::InvalidArguments { reason, .. }) if reason.contains(wanted))
+}
+
+/// Whether `refused` failed, saying `told`.
+fn failed(refused: &CommandResult<impl Debug>, told: &str) -> bool {
+    matches!(refused, Err(CommandError::Failed { reason, .. }) if reason == told)
 }
 
 /// A session of alice's with a lead of hers, whose agents do not answer - no turn ends, so that no
@@ -192,13 +316,14 @@ async fn limited_world(leading: Vec<Answer>, max_open: usize, max_depth: usize) 
     configured_world(leading, |_| Ok(()), configure).await
 }
 
-/// Issue 558: an agent starts a sub-agent of a personality its tool lists - a new agent, named by
-/// an adjective and the personality, in a thread of its own at the call -, is given back to read
-/// what it answered, and asks it again in the turn that read it (issue 598), and is given that back
-/// too, each result telling it that nothing more is needed until the answer (issue 616); the turn
-/// that reads the second answer leaves it without a word, which lets it go: the session follower
-/// closes its thread with it - let go, the agent deleted -, and nothing is left to ask or to end. A
-/// thread without one of the work's is none to ask.
+/// Issue 558: an agent starts a sub-agent of a personality of the session's by its model's call of
+/// the session's operation (issue 690) - a new agent, named by an adjective and the personality,
+/// in a thread of its own hung at the message carrying the call -, is given back to read what it
+/// answered, and asks it again in the turn that read it (issue 598), and is given that back too,
+/// each result telling it that nothing more is needed until the answer (issue 616); the turn that
+/// reads the second answer leaves it without a word, which lets it go: the session follower closes
+/// its thread with it - let go, the agent deleted -, and nothing is left to ask or to end. A
+/// personality the session does not list, and a thread without one of the work's, are none.
 #[tokio::test]
 async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_lets_it_go() {
     let world = world(leading_a_researcher()).await;
@@ -206,16 +331,13 @@ async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_le
     let alice = world.alice;
     let internal = PersonalityKind::Internal;
     personality(&world, "researcher", alice, internal, vec![model("researching")]).await;
-    let subagents = ComponentDescriptor {
-        params: serde_json::json!({ "personalities": ["researcher"] }),
-        ..ComponentDescriptor::new("subagents", SUBAGENTS_KIND)
-    };
-    let leading =
-        personality(&world, "leading", alice, internal, vec![model("leading"), subagents]).await;
+    let components = vec![model("leading"), operations()];
+    let leading = personality(&world, "leading", alice, internal, components).await;
     let lead_id = world.agent("lead", world.alice, &leading).await;
     let session = world.session_of(&[], &[lead_id], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let lead = ActorId::Agent(lead_id);
+    let line = ThreadId::line(main.id());
 
     main.user_actor(world.alice)
         .expect("alice takes part")
@@ -239,13 +361,9 @@ async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_le
         )
     };
     let entries = main.history_once(|entries| entries.iter().any(closed)).await;
-    let thread = entries
-        .iter()
-        .find_map(|e| match &e.event {
-            ActorEvent::ThreadOpened { thread, .. } if e.context.sender_id == lead => Some(*thread),
-            _ => None,
-        })
-        .expect("opened by the lead");
+    let (thread, origin, calling) = opened_by(&entries, lead);
+    let calls: Vec<&str> = calling.tool_calls.iter().map(|c| c.function_name.as_str()).collect();
+    assert_eq!((origin.thread, calls), (line, vec![START]), "the message carrying the call");
     let briefs: Vec<(ActorId, Option<&str>)> = entries
         .iter()
         .filter_map(|e| match &e.event {
@@ -276,34 +394,26 @@ async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_le
     assert!(name.ends_with("-researcher"), "an adjective and the personality: {name}");
     assert!(!main.channel().lists(ActorId::Agent(sub_agent)), "let go");
     let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
-    let messages = state.unwrap().unwrap().record.transcript.messages(ThreadId::line(main.id()));
-    let prompts = prompts_with(NAMESPACE, PROMPTS);
-    let told = |key| tool_text(&prompts, NAMESPACE, SUBAGENTS_KIND, key, ()).unwrap();
-    let start = result_of(&messages, START_SUBAGENT);
+    let messages = state.unwrap().unwrap().record.transcript.messages(line);
+    let start = result_of(&messages, START);
     assert_eq!(start["started"], told("started"), "the result says what to do meanwhile");
-    let ask = result_of(&messages, ASK_SUBAGENT);
+    assert_eq!(start["subagent"], name, "and names it");
+    let ask = result_of(&messages, ASK);
     assert_eq!(ask["thread"], start["thread"], "asked the one started");
     assert_eq!(ask["asked"], told("asked"), "the result says what to do meanwhile");
 
-    let writer = writer_of(&main, lead, world.alice).await;
-    let refused = writer
-        .ask(thread, "Still there?".to_string(), ThreadId::line(main.id()), TurnId::new())
-        .await
-        .unwrap_err();
-    assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "none to ask: {refused}");
-    let refused = writer.end(thread, ThreadId::line(main.id())).await.unwrap_err();
-    assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "nor to end: {refused}");
-
-    let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let refused =
-        writer.start("nobody", origin, "Find it.".to_string(), TurnId::new()).await.unwrap_err();
-    assert!(matches!(refused, SubAgentError::UnknownPersonality(_)), "{refused}");
-    let elsewhere = ThreadId::new();
-    let refused = writer
-        .ask(elsewhere, "Hello?".to_string(), ThreadId::line(main.id()), TurnId::new())
-        .await
-        .unwrap_err();
-    assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "{refused}");
+    let giver = Giver::of(&main, lead, world.alice).await;
+    let refused = giver.ask(&thread.to_string(), "Still there?", line, TurnId::new()).await;
+    assert!(invalid(&refused, "names no sub-agent of yours"), "none to ask: {refused:?}");
+    let refused = giver.end(&name, line).await;
+    assert!(invalid(&refused, "names no sub-agent of yours"), "nor to end: {refused:?}");
+    let refused = giver.start("nobody", line, TurnId::new()).await;
+    assert!(invalid(&refused, "'nobody' is none of the personalities"), "{refused:?}");
+    let listed = PERSONALITIES.join(", ");
+    assert!(invalid(&refused, &listed), "a model told every personality: {refused:?}");
+    let elsewhere = ThreadId::new().to_string();
+    let refused = giver.ask(&elsewhere, "Hello?", line, TurnId::new()).await;
+    assert!(invalid(&refused, "names no sub-agent of yours"), "{refused:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -328,10 +438,7 @@ async fn an_external_sub_agent_s_late_answer_is_given_back_to_the_agent_that_sta
     let remote = ScriptedExternalAgent::answering(vec![request]).resuming(vec![task_end]);
     let remote = Arc::new(remote.gated(Arc::clone(&gate)));
     let fixed = |answer: Message| -> Answer { Box::new(move |_| answer.clone()) };
-    let start = calling(
-        START_SUBAGENT,
-        serde_json::json!({ "personality": "remote", "brief": "Find it." }),
-    );
+    let start = calling(START, serde_json::json!({ "personality": "remote", "brief": "Find it." }));
     let leading =
         vec![fixed(start), fixed(said("started")), fixed(said("noted")), fixed(said("thanks"))];
     let world = world_with_remote(leading, Arc::clone(&remote)).await;
@@ -344,11 +451,7 @@ async fn an_external_sub_agent_s_late_answer_is_given_back_to_the_agent_that_sta
     remote_one.roles = Some(vec![*STAFF]);
     let personalities = &world.kernel.entity_stores().personalities;
     personalities.update(&World::system(), &mut remote_one).await.unwrap();
-    let subagents = ComponentDescriptor {
-        params: serde_json::json!({ "personalities": ["remote"] }),
-        ..ComponentDescriptor::new("subagents", SUBAGENTS_KIND)
-    };
-    let components = vec![ComponentDescriptor::new("model", "leading"), subagents];
+    let components = vec![ComponentDescriptor::new("model", "leading"), operations()];
     let internal = PersonalityKind::Internal;
     let leading = personality(&world, "leading", alice, internal, components).await;
     let lead_id = world.agent("lead", alice, &leading).await;
@@ -420,7 +523,7 @@ async fn an_external_sub_agent_s_late_answer_is_given_back_to_the_agent_that_sta
 /// change the session or the channel; and it alone asks or ends it, not another of the same owner.
 #[tokio::test]
 async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
-    // A lead that does not answer: the sub-agents' work is its writer's alone.
+    // A lead that does not answer: the sub-agents' work is its giver's alone.
     let world = world(Vec::new()).await;
     let model = |kind: &str| ComponentDescriptor::new("model", kind);
     let bob = world.bob;
@@ -432,14 +535,12 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
     let session = world.shared_session(&[lead, other], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
     let lead = ActorId::Agent(lead);
+    let line = ThreadId::line(main.id());
 
-    let writer = writer_of(&main, lead, world.bob).await;
-    let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let (started, asked) = world
-        .asked(writer.start("researcher", origin, "Find it.".to_string(), TurnId::new()))
-        .await;
+    let giver = Giver::of(&main, lead, world.bob).await;
+    let (started, asked) = world.asked(giver.start("researcher", line, TurnId::new())).await;
     let asked = asked.lines();
-    started.expect("started");
+    let thread = started.expect("started").to_string();
     for line in [
         "bob as bobs-lead: CreateAgent(bob's) yes",
         "bob as bobs-lead: OpenThreadChannel(alice's) yes",
@@ -451,24 +552,12 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
         "neither the session nor the channel is changed in bob's name: {asked:?}"
     );
 
-    let thread = main
-        .history_entries()
-        .await
-        .iter()
-        .find_map(|e| match &e.event {
-            ActorEvent::ThreadOpened { thread, .. } => Some(*thread),
-            _ => None,
-        })
-        .expect("opened");
-    let theirs = writer_of(&main, ActorId::Agent(other), world.bob).await;
-    let refused = theirs
-        .ask(thread, "Mine now?".to_string(), ThreadId::line(main.id()), TurnId::new())
-        .await
-        .unwrap_err();
-    assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "not another's to ask: {refused}");
-    let refused = theirs.end(thread, ThreadId::line(main.id())).await.unwrap_err();
-    assert!(matches!(refused, SubAgentError::NoSubAgent(_)), "nor to end: {refused}");
-    let (ended, asked) = world.asked(writer.end(thread, ThreadId::line(main.id()))).await;
+    let theirs = Giver::of(&main, ActorId::Agent(other), world.bob).await;
+    let refused = theirs.ask(&thread, "Mine now?", line, TurnId::new()).await;
+    assert!(invalid(&refused, "names no sub-agent"), "not another's to ask: {refused:?}");
+    let refused = theirs.end(&thread, line).await;
+    assert!(invalid(&refused, "names no sub-agent"), "nor to end: {refused:?}");
+    let (ended, asked) = world.asked(giver.end(&thread, line)).await;
     let asked = asked.lines();
     ended.expect("ended by bob's agent");
     for asks in [": LeaveSession(", ": DeleteAgent("] {
@@ -486,7 +575,7 @@ async fn an_agent_of_one_who_does_not_own_the_session_starts_a_sub_agent() {
 /// its owner reaches not even the session.
 #[tokio::test]
 async fn an_agent_whose_owner_may_not_read_the_channel_starts_a_sub_agent_in_it() {
-    // A lead that does not answer: the sub-agents' work is its writer's alone.
+    // A lead that does not answer: the sub-agents' work is its giver's alone.
     let world = world(Vec::new()).await;
     let carol = world.carol;
     let silent = || vec![ComponentDescriptor::new("model", "leading")];
@@ -503,18 +592,17 @@ async fn an_agent_whose_owner_may_not_read_the_channel_starts_a_sub_agent_in_it(
     let lead = world.agent("carols-lead", carol, &leading).await;
     let session = world.session_of(&[], &[lead], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
-    let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
+    let line = ThreadId::line(main.id());
 
-    let writer = writer_of(&main, ActorId::Agent(lead), carol).await;
-    let (started, asked) = world
-        .asked(writer.start("researcher", origin, "Find it.".to_string(), TurnId::new()))
-        .await;
+    let giver = Giver::of(&main, ActorId::Agent(lead), carol).await;
+    let (started, asked) = world.asked(giver.start("researcher", line, TurnId::new())).await;
     let asked = asked.lines();
     started.expect("started");
     let opening = "carol as carols-lead: OpenThreadChannel(alice's) yes".to_string();
     assert!(asked.contains(&opening), "{asked:?}");
 
     let hers = World::as_user(carol);
+    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
     let (refused, asked) =
         world.asked(session.open_thread(&hers, main.id(), ThreadSpec::new(origin))).await;
     refused.expect_err("carol does not read the channel");
@@ -523,11 +611,11 @@ async fn an_agent_whose_owner_may_not_read_the_channel_starts_a_sub_agent_in_it(
 }
 
 /// Issue 558: the personality of a sub-agent is found as the kernel finds one by name from the
-/// work's channel - the innermost its owner may read, one of the channel's over a global one; one
+/// giver's channel - the innermost its owner may read, one of the channel's over a global one; one
 /// they may not read is none.
 #[tokio::test]
 async fn a_personality_is_found_from_the_channel_innermost_first() {
-    // A lead that does not answer: the sub-agents' work is its writer's alone.
+    // A lead that does not answer: the sub-agents' work is its giver's alone.
     let world = world(Vec::new()).await;
     let model = |kind: &str| ComponentDescriptor::new("model", kind);
     let internal = PersonalityKind::Internal;
@@ -548,16 +636,12 @@ async fn a_personality_is_found_from_the_channel_innermost_first() {
     };
     let personalities = &world.kernel.entity_stores().personalities;
     personalities.create(&World::system(), &mut inner).await.unwrap();
+    let line = ThreadId::line(main.id());
 
-    let writer = writer_of(&main, lead, world.alice).await;
-    let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let refused =
-        writer.start("secret", origin, "Find it.".to_string(), TurnId::new()).await.unwrap_err();
-    assert!(matches!(refused, SubAgentError::UnknownPersonality(_)), "not hers: {refused}");
-    let thread = writer
-        .start("researcher", origin, "Find it.".to_string(), TurnId::new())
-        .await
-        .expect("started");
+    let giver = Giver::of(&main, lead, world.alice).await;
+    let refused = giver.start("secret", line, TurnId::new()).await;
+    assert!(invalid(&refused, "no personality 'secret'"), "not hers: {refused:?}");
+    let thread = giver.start("researcher", line, TurnId::new()).await.expect("started");
     let sub_agent = main.delegation(thread).await.and_then(|held| held.recipient.as_agent_id());
     let agents = world.entity_store::<Agent>();
     let stored = agents.get(&World::system(), sub_agent.expect("started")).await.unwrap();
@@ -566,39 +650,10 @@ async fn a_personality_is_found_from_the_channel_innermost_first() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// Issue 593: starting a sub-agent is one procedure, undone if a step fails - here opening its
-/// thread, at a thread that is not open, after its agent was made: no agent of it is left.
-#[tokio::test]
-async fn a_start_that_fails_leaves_no_agent() {
-    // A lead that does not answer: the sub-agents' work is its writer's alone.
-    let world = world(Vec::new()).await;
-    let model = |kind: &str| ComponentDescriptor::new("model", kind);
-    let internal = PersonalityKind::Internal;
-    personality(&world, "researcher", world.alice, internal, vec![model("researching")]).await;
-    let leading =
-        personality(&world, "leading", world.alice, internal, vec![model("leading")]).await;
-    let lead = world.agent("lead", world.alice, &leading).await;
-    let session = world.session_of(&[], &[lead], &[]).await;
-    let main = Arc::clone(&session.channels()[0]);
-    let writer = writer_of(&main, ActorId::Agent(lead), world.alice).await;
-    let agents = || async {
-        let listed = world.entity_store::<Agent>().list(&World::system(), &Query::all()).await;
-        listed.unwrap().items.len()
-    };
-    let before = agents().await;
-
-    let nowhere = ThreadOrigin { thread: ThreadId::new(), message: MessageId::new() };
-    writer
-        .start("researcher", nowhere, "Find it.".to_string(), TurnId::new())
-        .await
-        .expect_err("not open");
-    assert_eq!(agents().await, before, "the agent it made is deleted again");
-    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
-}
-
-/// Issue 591: an external personality that names no roles is limited to what is public - started
-/// as a sub-agent in an internal channel, it is refused as its thread takes it in - told as a
-/// failure, since the writer does not ask it before -, and no agent of it is left.
+/// Issues 591, 593: an external personality that names no roles is limited to what is public -
+/// started as a sub-agent in an internal channel, it is refused as its thread takes it in - told as
+/// a failure, since its giver does not ask it before -; starting a sub-agent is one procedure,
+/// undone as that step fails after its agent was made: no agent of it is left.
 #[tokio::test]
 async fn an_external_sub_agent_cleared_for_what_is_public_alone_is_refused_and_leaves_no_agent() {
     let world = world_with_remote(Vec::new(), Arc::new(ScriptedExternalAgent::default())).await;
@@ -612,61 +667,58 @@ async fn an_external_sub_agent_cleared_for_what_is_public_alone_is_refused_and_l
     let lead = world.agent("lead", alice, &leading).await;
     let session = world.session_of(&[], &[lead], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
-    let writer = writer_of(&main, ActorId::Agent(lead), alice).await;
+    let giver = Giver::of(&main, ActorId::Agent(lead), alice).await;
     let agents = || async {
         let listed = world.entity_store::<Agent>().list(&World::system(), &Query::all()).await;
         listed.unwrap().items.len()
     };
     let before = agents().await;
 
-    let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let refused =
-        writer.start("remote", origin, "Find it.".to_string(), TurnId::new()).await.unwrap_err();
-    let not_cleared =
-        matches!(&refused, SubAgentError::Failed(told) if told.contains("not cleared"));
+    let refused = giver.start("remote", ThreadId::line(main.id()), TurnId::new()).await;
+    let not_cleared = matches!(
+        &refused,
+        Err(CommandError::Failed { reason, .. }) if reason.contains("not cleared")
+    );
     assert!(not_cleared, "refused as it is taken in: {refused:?}");
     assert_eq!(agents().await, before, "the agent it made is deleted again");
     world.kernel.stop_session(&World::as_user(alice), session.id()).await.unwrap();
 }
 
-/// Issue 558: starting a sub-agent asks for approval only where the component is configured so;
-/// asking and ending one never do; a component without a personality to start is no component.
+/// Issue 690: the session's component brings the three operations, anyone's - a person's commands,
+/// an agent's model's through `session_operations`; one without a personality to start is no
+/// component.
 #[tokio::test]
-async fn starting_a_sub_agent_asks_for_approval_as_configured() {
+async fn the_sessions_component_brings_the_operations_on_sub_agents() {
     let world = world(Vec::new()).await;
-    let tools = async |params: serde_json::Value| {
-        built::<dyn ToolProvider>(&world.kernel, descriptor("subagents", SUBAGENTS_KIND, params))
+    let commands = async |params: serde_json::Value| {
+        built::<dyn CommandProvider>(&world.kernel, descriptor("subagents", SUBAGENTS_KIND, params))
             .await
     };
-    let asks = async |mode: serde_json::Value| {
-        let params =
-            serde_json::json!({ "personalities": ["researcher"], "requires_approval": mode });
-        let provider = tools(params).await.unwrap();
-        provider.tools().iter().map(|tool| tool.description().requires_approval).collect::<Vec<_>>()
-    };
-    assert_eq!(asks(serde_json::json!(true)).await, [true, false, false], "start alone");
-    assert_eq!(asks(serde_json::json!("unless_read_only")).await, [true, false, false]);
-    assert_eq!(asks(serde_json::json!(false)).await, [false, false, false]);
-    let unconfigured = tools(serde_json::json!({ "personalities": ["researcher"] })).await.unwrap();
-    assert!(!unconfigured.tools()[0].description().requires_approval, "unless configured");
-    assert!(tools(serde_json::json!({ "personalities": [] })).await.is_err(), "one to start");
+    let provider = commands(serde_json::json!({ "personalities": ["researcher"] })).await.unwrap();
+    let operations = provider.commands();
+    let names: Vec<String> = operations.iter().map(|c| c.description().tool_name()).collect();
+    assert_eq!(names, [START, ASK, END], "called by a model as its tools were");
+    for operation in &operations {
+        let description = operation.description();
+        assert_eq!(description.invokers, Invokers::Anyone, "{}", description.name);
+        assert!(!description.heard, "a giver's work: {}", description.name);
+        assert!(description.instructions.is_some(), "told a model: {}", description.name);
+    }
+    assert!(commands(serde_json::json!({ "personalities": [] })).await.is_err(), "one to start");
 }
 
-/// Issue 616: an agent ends a sub-agent by its tool in the turn that read its answer, and is told
-/// so with the thread it ended - repeated here by its model -; the thread is closed.
+/// Issue 616: an agent ends a sub-agent by its model's call in the turn that read its answer, and
+/// is told so with the thread it ended - repeated here by its model -; the thread is closed.
 #[tokio::test]
-async fn an_agent_ends_a_sub_agent_by_its_tool_and_is_told_so() {
+async fn an_agent_ends_a_sub_agent_by_its_models_call_and_is_told_so() {
     let fixed = |answer: Message| -> Answer { Box::new(move |_| answer.clone()) };
-    let start = calling(
-        START_SUBAGENT,
-        serde_json::json!({ "personality": "researcher", "brief": "Find it." }),
-    );
-    let end: Answer = Box::new(|messages| {
-        calling(END_SUBAGENT, serde_json::json!({ "thread": started(messages) }))
-    });
+    let start =
+        calling(START, serde_json::json!({ "personality": "researcher", "brief": "Find it." }));
+    let end: Answer =
+        Box::new(|messages| calling(END, serde_json::json!({ "subagent": started(messages) })));
     let repeat: Answer = Box::new(|messages| {
-        let ended = result_of(messages, END_SUBAGENT);
-        let same = ended["thread"] == result_of(messages, START_SUBAGENT)["thread"];
+        let ended = result_of(messages, END);
+        let same = ended["thread"] == result_of(messages, START)["thread"];
         said(if same { ended["ended"].as_str().unwrap_or_default() } else { "another thread" })
     });
     let world = world(vec![fixed(start), fixed(said("started")), end, repeat]).await;
@@ -677,9 +729,7 @@ async fn an_agent_ends_a_sub_agent_by_its_tool_and_is_told_so() {
         .send_message(None, Some("@lead find it".to_string()), None, Vec::new())
         .await
         .expect("said");
-    let prompts = prompts_with(NAMESPACE, PROMPTS);
-    let told = tool_text(&prompts, NAMESPACE, SUBAGENTS_KIND, "ended", ()).unwrap();
-    main.thread_said_in(&told).await;
+    main.thread_said_in(&told("ended")).await;
     let closed = |e: &Envelope| matches!(&e.event, ActorEvent::ThreadClosed { .. });
     assert!(main.history_entries().await.iter().any(closed), "its thread closed");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -689,7 +739,7 @@ async fn an_agent_ends_a_sub_agent_by_its_tool_and_is_told_so() {
 /// they failed with and what the model was told.
 fn asked(messages: &[Message]) -> Vec<String> {
     let results = messages.iter().flat_map(|message| &message.tool_results);
-    let called = results.filter(|result| result.tool_name == ASK_SUBAGENT);
+    let called = results.filter(|result| result.tool_name == ASK);
     let told = called.map(|result| {
         serde_json::from_str::<serde_json::Value>(&result.content).unwrap_or_default()
     });
@@ -701,31 +751,23 @@ fn asked(messages: &[Message]) -> Vec<String> {
     ended.collect()
 }
 
-/// Why `ask_subagent` is refused in the turn that gave the sub-agent a brief.
-fn briefed_already() -> String {
-    let prompts = prompts_with(NAMESPACE, PROMPTS);
-    tool_text(&prompts, NAMESPACE, SUBAGENTS_KIND, "briefed_already", ()).unwrap()
-}
-
 /// Whether `ended`, how a call of `ask_subagent` ended (`asked`), is its refusal in the turn that
 /// gave the sub-agent a brief.
 fn refused_as_briefed(ended: &str) -> bool {
-    ended.starts_with("failed: ") && ended.ends_with(&briefed_already())
+    ended.starts_with("failed: ") && ended.ends_with(&told("briefed_already"))
 }
 
 /// Issue 616: an agent that asks its sub-agent again in the turn that started it is refused - the
 /// answer cannot come before the turn ends -, told so as a failure with what to do instead, and
-/// nothing more is delegated.
+/// nothing more is delegated: the turn of the model's call reaches the kernel (issue 690).
 #[tokio::test]
 async fn an_agent_asking_in_the_turn_that_started_its_sub_agent_is_refused_and_told_why() {
     let fixed = |answer: Message| -> Answer { Box::new(move |_| answer.clone()) };
-    let start = calling(
-        START_SUBAGENT,
-        serde_json::json!({ "personality": "researcher", "brief": "Find it." }),
-    );
+    let start =
+        calling(START, serde_json::json!({ "personality": "researcher", "brief": "Find it." }));
     let ask: Answer = Box::new(|messages| {
-        let asking = serde_json::json!({ "thread": started(messages), "text": "Are you done?" });
-        calling(ASK_SUBAGENT, asking)
+        let asking = serde_json::json!({ "subagent": started(messages), "text": "Are you done?" });
+        calling(ASK, asking)
     });
     let judge: Answer = Box::new(|messages| {
         let refused = matches!(asked(messages).as_slice(), [ended] if refused_as_briefed(ended));
@@ -759,16 +801,17 @@ async fn a_sub_agent_is_asked_once_in_a_turn_whatever_another_is_given() {
     let fixed = |answer: Message| -> Answer { Box::new(move |_| answer.clone()) };
     let starting = || {
         let start = serde_json::json!({ "personality": "researcher", "brief": "Find it." });
-        calling(START_SUBAGENT, start).tool_calls
+        calling(START, start).tool_calls
     };
     let start = Message { tool_calls: starting(), ..said("") };
     // Another sub-agent started, then the first asked twice, in one step.
     let start_and_ask_twice: Answer = Box::new(move |messages| {
-        let asking = |text: &str| serde_json::json!({ "thread": started(messages), "text": text });
+        let asking =
+            |text: &str| serde_json::json!({ "subagent": started(messages), "text": text });
         let calls = [
             starting(),
-            calling(ASK_SUBAGENT, asking("And more?")).tool_calls,
-            calling(ASK_SUBAGENT, asking("Anything else?")).tool_calls,
+            calling(ASK, asking("And more?")).tool_calls,
+            calling(ASK, asking("Anything else?")).tool_calls,
         ];
         let mut calls = calls.concat();
         for (id, call) in calls.iter_mut().enumerate() {
@@ -803,27 +846,28 @@ async fn a_sub_agent_is_asked_once_in_a_turn_whatever_another_is_given() {
 async fn a_sub_agent_is_asked_and_ended_from_where_it_was_started_alone() {
     let world = world(Vec::new()).await;
     let (session, main, lead) = silent_lead(&world).await;
-    let writer = writer_of(&main, lead, world.alice).await;
+    let giver = Giver::of(&main, lead, world.alice).await;
     let line = ThreadId::line(main.id());
-    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
     let waiting = TurnId::new();
-    let thread = writer.start("researcher", origin, "Find it.".to_string(), waiting).await;
-    let thread = thread.expect("started in the line");
+    let thread = giver.start("researcher", line, waiting).await.expect("started in the line");
+    let thread = thread.to_string();
+    // A thread of alice's the lead takes part in too.
+    let hers = World::as_user(world.alice);
+    let beside =
+        ThreadSpec { founders: vec![lead], ..ThreadSpec::new(main.at_the_line(world.alice).await) };
+    let elsewhere = main.open_thread_by_procedure(&hers, beside).await.expect("opened");
 
-    let elsewhere = ThreadId::new();
-    let asked = writer.ask(thread, "And there?".to_string(), elsewhere, TurnId::new()).await;
-    assert!(matches!(asked, Err(SubAgentError::NotWhereStarted(_))), "not elsewhere: {asked:?}");
-    let asked = writer.ask(thread, "Done?".to_string(), line, waiting).await;
+    let not_there = told("not_where_started");
+    let asked = giver.ask(&thread, "And there?", elsewhere, TurnId::new()).await;
+    assert!(failed(&asked, &not_there), "not elsewhere: {asked:?}");
+    let asked = giver.ask(&thread, "Done?", line, waiting).await;
     assert!(
-        matches!(asked, Err(SubAgentError::BriefedInTurn(_))),
+        failed(&asked, &told("briefed_already")),
         "the turn that started it, going on, still gives it one brief: {asked:?}"
     );
-    let ended = writer.end(thread, elsewhere).await;
-    assert!(
-        matches!(ended, Err(SubAgentError::NotWhereStarted(_))),
-        "nor ended elsewhere: {ended:?}"
-    );
-    writer.end(thread, line).await.expect("ended from where it was started");
+    let ended = giver.end(&thread, elsewhere).await;
+    assert!(failed(&ended, &not_there), "nor ended elsewhere: {ended:?}");
+    giver.end(&thread, line).await.expect("ended from where it was started");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -834,14 +878,11 @@ async fn what_a_sub_agent_is_asked_before_it_answered_is_answered_after_it() {
     let world = world(Vec::new()).await;
     let (session, main, lead) = commanded_lead(&world, "researching").await;
     let lead = ActorId::Agent(lead);
-    let writer = writer_of(&main, lead, world.alice).await;
-    let origin = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let thread = writer
-        .start("researcher", origin, "Find it.".to_string(), TurnId::new())
-        .await
-        .expect("started");
-    writer
-        .ask(thread, "And more?".to_string(), ThreadId::line(main.id()), TurnId::new())
+    let giver = Giver::of(&main, lead, world.alice).await;
+    let line = ThreadId::line(main.id());
+    let thread = giver.start("researcher", line, TurnId::new()).await.expect("started");
+    giver
+        .ask(&thread.to_string(), "And more?", line, TurnId::new())
         .await
         .expect("waits behind the brief");
 
@@ -860,24 +901,28 @@ async fn what_a_sub_agent_is_asked_before_it_answered_is_answered_after_it() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
+/// Whether `refused` is a refusal saying `wanted`.
+fn denied(refused: &CommandResult<impl Debug>, wanted: &str) -> bool {
+    matches!(
+        refused,
+        Err(CommandError::PermissionDenied { reason, .. }) if reason.contains(wanted)
+    )
+}
+
 /// Issue 597: unless the operator allows more, a sub-agent starts none of its own - refused before
 /// anything is made.
 #[tokio::test]
 async fn a_sub_agent_starts_none_of_its_own_by_default() {
     let world = world(Vec::new()).await;
     let (session, main, lead) = silent_lead(&world).await;
-    let line = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
+    let line = ThreadId::line(main.id());
 
-    let led = writer_of(&main, lead, world.alice).await;
-    let thread = led
-        .start("researcher", line, "Find it.".to_string(), TurnId::new())
-        .await
-        .expect("started");
+    let led = Giver::of(&main, lead, world.alice).await;
+    let thread = led.start("researcher", line, TurnId::new()).await.expect("started");
     let sub_agent = main.delegation(thread).await.expect("delegated").recipient;
-    let theirs = writer_of(&main, sub_agent, world.alice).await;
-    let origin = ThreadOrigin { thread, message: MessageId::new() };
-    let refused = theirs.start("researcher", origin, "And you?".to_string(), TurnId::new()).await;
-    assert!(matches!(refused, Err(SubAgentError::TooDeep(1))), "{refused:?}");
+    let theirs = Giver::of(&main, sub_agent, world.alice).await;
+    let refused = theirs.start("researcher", thread, TurnId::new()).await;
+    assert!(denied(&refused, "no deeper than 1"), "{refused:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -897,28 +942,25 @@ async fn sub_agents_are_started_within_the_limits_the_operator_set() {
         let listed = agents.list_deleted(&World::system(), &Query::all()).await;
         listed.unwrap().items.len()
     };
-    let origin = |thread| ThreadOrigin { thread, message: MessageId::new() };
-    let line = origin(ThreadId::line(main.id()));
-    let brief = || "Find it.".to_string();
+    let line = ThreadId::line(main.id());
 
-    let led = writer_of(&main, lead, world.alice).await;
-    let first = led.start("researcher", line, brief(), TurnId::new()).await.expect("started");
+    let led = Giver::of(&main, lead, world.alice).await;
+    let first = led.start("researcher", line, TurnId::new()).await.expect("started");
     let first_agent = main.delegation(first).await.expect("delegated").recipient;
-    let firsts = writer_of(&main, first_agent, world.alice).await;
-    let second =
-        firsts.start("researcher", origin(first), brief(), TurnId::new()).await.expect("two deep");
+    let firsts = Giver::of(&main, first_agent, world.alice).await;
+    let second = firsts.start("researcher", first, TurnId::new()).await.expect("two deep");
     let second_agent = main.delegation(second).await.expect("delegated").recipient;
-    let seconds = writer_of(&main, second_agent, world.alice).await;
+    let seconds = Giver::of(&main, second_agent, world.alice).await;
     let before = (agents().await, deleted().await);
 
-    let refused = seconds.start("researcher", origin(second), brief(), TurnId::new()).await;
-    assert!(matches!(refused, Err(SubAgentError::TooDeep(2))), "{refused:?}");
-    let refused = led.start("researcher", line, brief(), TurnId::new()).await;
-    assert!(matches!(refused, Err(SubAgentError::TooMany(2))), "two open in the tree: {refused:?}");
+    let refused = seconds.start("researcher", second, TurnId::new()).await;
+    assert!(denied(&refused, "no deeper than 2"), "{refused:?}");
+    let refused = led.start("researcher", line, TurnId::new()).await;
+    assert!(invalid(&refused, "as many sub-agents are open as allowed, 2"), "{refused:?}");
     assert_eq!((agents().await, deleted().await), before, "no agent made, nor deleted again");
 
-    firsts.end(second, first).await.expect("ended");
-    led.start("researcher", line, brief(), TurnId::new()).await.expect("room for another");
+    firsts.end(&second.to_string(), first).await.expect("ended");
+    led.start("researcher", line, TurnId::new()).await.expect("room for another");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -930,11 +972,7 @@ async fn a_sub_agent_let_go_counts_no_more() {
     let model = |kind: &str| ComponentDescriptor::new("model", kind);
     let internal = PersonalityKind::Internal;
     personality(&world, "researcher", world.alice, internal, vec![model("researching")]).await;
-    let subagents = ComponentDescriptor {
-        params: serde_json::json!({ "personalities": ["researcher"] }),
-        ..ComponentDescriptor::new("subagents", SUBAGENTS_KIND)
-    };
-    let components = vec![model("leading"), subagents];
+    let components = vec![model("leading"), operations()];
     let leading = personality(&world, "leading", world.alice, internal, components).await;
     let lead = world.agent("lead", world.alice, &leading).await;
     let session = world.session_of(&[], &[lead], &[]).await;
@@ -975,9 +1013,8 @@ async fn a_sub_agent_let_go_counts_no_more() {
     let delegation = main.delegation(thread).await.expect("not closed: nobody closes it");
     assert!(delegation.is_let_go(), "let go");
 
-    let line = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let led = writer_of(&main, lead, world.alice).await;
-    led.start("researcher", line, "Find more.".to_string(), TurnId::new())
+    let led = Giver::of(&main, lead, world.alice).await;
+    led.start("researcher", ThreadId::line(main.id()), TurnId::new())
         .await
         .expect("the one let go not counted");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -1007,23 +1044,19 @@ async fn a_sub_agent_is_cleared_no_wider_than_the_agent_that_starts_it() {
     let lead = world.agent("lead", world.alice, &leading).await;
     let session = world.session_of(&[], &[lead], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
-    let line = ThreadOrigin { thread: ThreadId::line(main.id()), message: MessageId::new() };
-    let writer = writer_of(&main, ActorId::Agent(lead), world.alice).await;
+    let line = ThreadId::line(main.id());
+    let giver = Giver::of(&main, ActorId::Agent(lead), world.alice).await;
 
     for wider in ["unlimited", "other"] {
-        let refused = writer.start(wider, line, "Find it.".to_string(), TurnId::new()).await;
-        assert!(matches!(refused, Err(SubAgentError::ClearedWider(_))), "{wider}: {refused:?}");
+        let refused = giver.start(wider, line, TurnId::new()).await;
+        assert!(invalid(&refused, "cleared wider"), "{wider}: {refused:?}");
     }
-    writer
-        .start("staff", line, "Find it.".to_string(), TurnId::new())
-        .await
-        .expect("limited as the lead");
+    giver.start("staff", line, TurnId::new()).await.expect("limited as the lead");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// A session of alice's with a lead of hers, that starts sub-agents of "researcher", "assistant"
-/// and "research assistant" - personalities nobody has, but the first - by its tools and its
-/// command, and a "researcher" of hers, whose model is `researching`: the session, its main
+/// A session of alice's, shared with bob, with a lead of hers, whose model calls the operations on
+/// sub-agents, and a "researcher" of hers, whose model is `researching`: the session, its main
 /// channel and the lead.
 async fn commanded_lead(
     world: &World,
@@ -1032,13 +1065,7 @@ async fn commanded_lead(
     let model = |kind: &str| ComponentDescriptor::new("model", kind);
     let internal = PersonalityKind::Internal;
     personality(world, "researcher", world.alice, internal, vec![model(researching)]).await;
-    let subagents = ComponentDescriptor {
-        params: serde_json::json!({
-            "personalities": ["researcher", "assistant", "research assistant"]
-        }),
-        ..ComponentDescriptor::new("subagents", SUBAGENTS_KIND)
-    };
-    let components = vec![model("leading"), subagents];
+    let components = vec![model("leading"), operations()];
     let leading = personality(world, "leading", world.alice, internal, components).await;
     let lead = world.agent("lead", world.alice, &leading).await;
     let session = world.shared_session(&[lead], &[]).await;
@@ -1046,140 +1073,279 @@ async fn commanded_lead(
     (session, main, lead)
 }
 
-/// Issues 596, 645: an agent's owner has it start a sub-agent by `/subagent`, the short form of
-/// `start_subagent` - her call, which the agent makes in a turn of its own, the thread hanging at
-/// the message carrying it, in the line it was issued in -; what the sub-agent answers is given
-/// back to the agent there, which responds, and, leaving it without a word, lets it go.
-#[tokio::test]
-async fn an_owner_has_an_agent_start_a_sub_agent_by_command() {
-    let thanks: Answer = Box::new(|_| said("thanks"));
-    let world = world(vec![thanks]).await;
-    let (session, main, lead_id) = commanded_lead(&world, "researching").await;
-    let lead = ActorId::Agent(lead_id);
-    let line = ThreadId::line(main.id());
-    let alice = main.user_actor(world.alice).unwrap();
-    let mut hers = alice.watch();
+/// The command `line` `user` issues in the line of `main`: what it answered them, or its error.
+async fn issued(main: &ChannelLoop, user: UserId, line: &str) -> CommandResult<String> {
+    let actor = main.user_actor(user).unwrap();
+    match actor.execute_command(None, line).await {
+        Ok(reply) => Ok(reply.output.unwrap_or_default()),
+        Err(error) => Err(error.downcast::<CommandError>().unwrap()),
+    }
+}
 
-    let line_of_command = format!("{SUBAGENT_SHORT_FORM} @lead researcher Find it.");
-    alice.execute_command(None, &line_of_command).await.expect("hers");
-    let started = call_answered(&mut hers).await;
-    assert!(started.status.is_ok() && started.content.contains("thread"), "{started:?}");
-    let closed = |e: &Envelope| {
-        matches!(
-            e.event,
-            ActorEvent::ThreadClosed { .. } if e.context.sender_id != lead
-        )
+/// Issue 690: a person starts a sub-agent by `/subagent`, the short form of `start subagent` -
+/// her call recorded as her message, which the agents do not hear, the thread hanging at it, in
+/// the line she issued it in -; what it answers is given back to her there, by its name she asks
+/// it again, and given that back too, and by its thread she ends it. Nothing lets a person's go
+/// meanwhile: she ends no turn.
+#[tokio::test]
+async fn a_person_starts_asks_and_ends_a_sub_agent() {
+    let world = world(Vec::new()).await;
+    let (session, main, lead) = commanded_lead(&world, "researching").await;
+    let alice = ActorId::User(world.alice);
+    let line = ThreadId::line(main.id());
+
+    let told =
+        issued(&main, world.alice, &format!("{SUBAGENT_SHORT_FORM} researcher Find it.")).await;
+    let told = told.expect("started");
+    let given_back = |text: &'static str| {
+        move |entries: &[Envelope]| {
+            entries.iter().any(|e| {
+                matches!(
+                    &e.event,
+                    ActorEvent::GivenToRead { recipient, message, .. }
+                        if *recipient == alice && message.content.as_deref() == Some(text)
+                )
+            })
+        }
     };
-    let entries = main.history_once(|entries| entries.iter().any(closed)).await;
-    let (thread, origin) = entries
-        .iter()
-        .find_map(|e| match &e.event {
-            ActorEvent::ThreadOpened { thread, origin } if e.context.sender_id == lead => {
-                Some((*thread, *origin))
-            }
-            _ => None,
+    // Her call's result recorded as the start returned: perhaps after the answer came.
+    let answered = |entries: &[Envelope]| {
+        entries.iter().any(|e| {
+            matches!(
+                &e.event,
+                ActorEvent::CompleteMessageGenerated(message)
+                    if message.sender_id == alice
+                        && message.tool_results.iter().any(|r| r.tool_name == START)
+            )
         })
-        .expect("opened by the lead");
-    assert_eq!(origin.thread, line, "where the command was issued");
-    let brief = entries.iter().any(|e| {
-        matches!(
-            &e.event,
-            ActorEvent::GivenToRead { message, .. }
-                if e.context.sender_id == ActorId::Delegate(thread)
-                    && message.sender_id == lead
-                    && message.content.as_deref() == Some("Find it.")
-        )
-    });
-    assert!(brief, "the brief delegated by the lead: {entries:?}");
-    let given_back = entries.iter().position(|e| {
-        matches!(
-            &e.event,
-            ActorEvent::GivenToRead { recipient, message, .. }
-                if *recipient == lead && message.content.as_deref() == Some("found it")
-        )
-    });
-    assert!(given_back.is_some(), "given back to the lead: {entries:?}");
-    assert_eq!(main.thread_said_in("thanks").await, line, "the lead responded in the line");
-    let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
-    let messages = state.unwrap().unwrap().record.transcript.messages(line);
-    let calling =
-        messages.iter().find(|m| m.id == origin.message).expect("hung at the call's message");
+    };
+    let entries =
+        main.history_once(|entries| given_back("found it")(entries) && answered(entries)).await;
+    let (thread, origin, calling) = opened_by(&entries, alice);
+    assert_eq!(origin.thread, line, "where she issued it");
+    // Issue 690: recorded as the command began, before the thread it opened.
+    let at = |found: &dyn Fn(&Envelope) -> bool| entries.iter().position(found).unwrap();
+    let call_at = at(&|e| e.event.said().is_some_and(|m| m.id == origin.message));
+    let opened_at = at(&|e| matches!(e.event, ActorEvent::ThreadOpened { .. }));
+    assert!(call_at < opened_at, "her call before the thread: {entries:?}");
+    assert!(calling.tool_results.is_empty(), "the call alone, its result apart");
+    assert_eq!(calling.tool_calls[0].presentation, PRESENTATION, "presented as a sub-agent's");
     let [call] = calling.tool_calls.as_slice() else { panic!("her call: {calling:?}") };
     assert_eq!(
-        (calling.sender_id, call.invoker, call.function_name.as_str()),
-        (lead, Invoker::Person(world.alice), START_SUBAGENT),
-        "the lead's, on her word"
+        (calling.sender_id, call.invoker, call.function_name.as_str(), call.heard),
+        (alice, Invoker::Person(world.alice), START, false),
+        "hers, which the agents do not hear"
     );
     let arguments = serde_json::json!({ "personality": "researcher", "brief": "Find it." });
     assert_eq!(call.arguments, arguments, "as her line gave them");
-    let recorded = entries.iter().any(|e| {
-        matches!(
-            &e.event,
-            ActorEvent::CompleteMessageGenerated(message) if message.id == origin.message
-        )
+    let sub_agent = main.delegation(thread).await.expect("delegated").recipient;
+    let name = main.participants().into_iter().find(|p| p.id == sub_agent).expect("its name").name;
+    let told: serde_json::Value = serde_json::from_str(&told).unwrap();
+    assert_eq!(
+        (&told["subagent"], &told["thread"], &told["started"]),
+        (
+            &serde_json::json!(name),
+            &serde_json::json!(thread),
+            &serde_json::json!(self::told("started"))
+        ),
+        "told as a model is"
+    );
+    let state = world.store.state_store().get::<AgentChannelState>((lead, main.id())).await;
+    let transcript = state.unwrap().map(|state| state.record.transcript);
+    let heard = transcript.map(|t| t.messages(line)).unwrap_or_default();
+    assert!(heard.iter().all(|m| m.id != origin.message), "the lead heard not her call: {heard:?}");
+
+    // By its name, as a participant is named: in another case, too.
+    let shouted = name.as_str().to_uppercase();
+    issued(&main, world.alice, &format!("{ASK_SUBAGENT} {shouted} And more?"))
+        .await
+        .expect("asked");
+    main.history_once(given_back("found more")).await;
+    issued(&main, world.alice, &format!("{END_SUBAGENT} {thread}"))
+        .await
+        .expect("ended by its thread");
+    let closed = |e: &Envelope| matches!(&e.event, ActorEvent::ThreadClosed { .. });
+    assert!(main.history_entries().await.iter().any(closed), "its thread closed");
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 690: a person's sub-agent is hers - made in her name, its thread opened in hers, neither
+/// the session nor the channel changed -, which another person in the channel can neither ask nor
+/// end; her ask is recorded as her call, as her start is.
+#[tokio::test]
+async fn a_persons_sub_agent_is_hers_alone() {
+    let world = world(Vec::new()).await;
+    let (session, main, _) = commanded_lead(&world, "silent").await;
+    let alice = ActorId::User(world.alice);
+
+    let line = format!("{SUBAGENT_SHORT_FORM} researcher Find it.");
+    let (started, asked) = world.asked(issued(&main, world.alice, &line)).await;
+    let asked = asked.lines();
+    started.expect("started");
+    for line in [
+        "alice: GetSession(alice's) yes",
+        "alice: CreateAgent(alice's) yes",
+        "alice: OpenThreadChannel(alice's) yes",
+    ] {
+        assert!(asked.contains(&line.to_string()), "{line}: {asked:?}");
+    }
+    assert!(
+        !asked.iter().any(|line| line.contains(": Update")),
+        "neither the session nor the channel is changed in her name: {asked:?}"
+    );
+    let called = |name: &'static str| {
+        move |entries: &[Envelope]| {
+            entries.iter().any(|e| {
+                matches!(
+                    &e.event,
+                    ActorEvent::CompleteMessageGenerated(message)
+                        if message.sender_id == alice
+                            && message.tool_calls.iter().any(|call| call.function_name == name)
+                )
+            })
+        }
+    };
+    let entries = main.history_once(called(START)).await;
+    let (thread, _, _) = opened_by(&entries, alice);
+    let thread = thread.to_string();
+
+    let ask = format!("{ASK_SUBAGENT} {thread} Mine now?");
+    let refused = issued(&main, world.bob, &ask).await;
+    assert!(invalid(&refused, "names no sub-agent"), "not bob's to ask: {refused:?}");
+    let refused = issued(&main, world.bob, &format!("{END_SUBAGENT} {thread}")).await;
+    assert!(invalid(&refused, "names no sub-agent"), "nor to end: {refused:?}");
+
+    issued(&main, world.alice, &format!("{ASK_SUBAGENT} {thread} And more?")).await.expect("hers");
+    main.history_once(called(ASK)).await;
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 690: a person's start dropped before its result - the request cancelled - leaves her
+/// call answered as interrupted; the start itself, one procedure carried out in a task of the
+/// executor's, runs on once it may, so that no sub-agent is left half started: the sub-agent is
+/// started all the same, its thread hung at her call.
+#[tokio::test]
+async fn a_persons_start_dropped_before_its_result_is_answered_as_interrupted() {
+    let world = world(Vec::new()).await;
+    let (session, main, _) = commanded_lead(&world, "silent").await;
+    let alice = ActorId::User(world.alice);
+    let line = ThreadId::line(main.id());
+    // The line held, so that the start waits in the executor's task.
+    let key = Key::Thread(session.id(), main.id(), line);
+    let held = Held::key(session.procedures(), key, true).await;
+    let actor = main.user_actor(world.alice).unwrap();
+    let starting = format!("{SUBAGENT_SHORT_FORM} researcher Find it.");
+    let mut running = Box::pin(actor.execute_command(None, &starting));
+    let ended = |status: Option<ToolResultStatus>| {
+        move |entries: &[Envelope]| {
+            entries.iter().filter_map(|e| e.event.said()).any(|message| {
+                message.sender_id == alice
+                    && match status {
+                        None => message.tool_calls.iter().any(|call| call.function_name == START),
+                        Some(status) => message.tool_results.iter().any(|r| r.status == status),
+                    }
+            })
+        }
+    };
+    // Her call recorded, the start waiting for the line: dropped then.
+    while !ended(None)(&main.history_entries().await) {
+        tokio::select! {
+            biased;
+            _ = &mut running => panic!("started while the line was held"),
+            () = time::sleep(Duration::from_millis(10)) => {}
+        }
+    }
+    drop(running);
+    main.history_once(ended(Some(ToolResultStatus::Interrupted))).await;
+
+    held.release().await;
+    let opened = |entries: &[Envelope]| {
+        let opened = entries.iter().find_map(|e| match &e.event {
+            ActorEvent::ThreadOpened { thread, .. } if e.context.sender_id == alice => {
+                Some(*thread)
+            }
+            _ => None,
+        });
+        opened.is_some()
+    };
+    let entries = main.history_once(opened).await;
+    let (thread, _, _) = opened_by(&entries, alice);
+    let delegated = main.delegation(thread).await;
+    assert!(delegated.is_some_and(|held| held.giver == alice), "started all the same");
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 690: a person's start in a thread whose circle is closed to her - a sub-agent's - is
+/// refused before anything happens, as asked ahead of the call it records, which the channel
+/// would not take: no call of hers, no sub-agent, no thread.
+#[tokio::test]
+async fn a_persons_start_where_she_may_not_speak_is_refused_before_anything_happens() {
+    let world = world(Vec::new()).await;
+    let (session, main, lead) = silent_lead(&world).await;
+    let giver = Giver::of(&main, lead, world.alice).await;
+    let line = ThreadId::line(main.id());
+    let closed = giver.start("researcher", line, TurnId::new()).await.expect("the lead's");
+    let agents = || async {
+        let listed = world.entity_store::<Agent>().list(&World::system(), &Query::all()).await;
+        listed.unwrap().items.len()
+    };
+    let before = agents().await;
+
+    let actor = main.user_actor(world.alice).unwrap();
+    let line_of_hers = format!("{SUBAGENT_SHORT_FORM} researcher Find it.");
+    let refused = actor.execute_command(Some(closed), &line_of_hers).await;
+    let refused = refused.expect_err("not hers to speak in").downcast::<CommandError>().unwrap();
+    assert!(
+        matches!(&refused, CommandError::PermissionDenied { reason, .. } if reason.contains("only those it was opened with")),
+        "{refused:?}"
+    );
+    assert_eq!(agents().await, before, "no sub-agent");
+    let alice = ActorId::User(world.alice);
+    let hers = main.history_entries().await.into_iter().filter(|e| e.context.sender_id == alice);
+    let acted = hers.filter(|e| {
+        matches!(e.event, ActorEvent::ThreadOpened { .. } | ActorEvent::CompleteMessageGenerated(_))
     });
-    assert!(recorded, "the call recorded: {entries:?}");
+    assert_eq!(acted.count(), 0, "no thread, no call of hers");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
 /// Issue 619: a sub-agent is given its brief framed as one, and of the turn it answers it in, the
-/// agent that started it is given back the answer alone, not the remark it made before calling a
+/// person that started it is given back the answer alone, not the remark it made before calling a
 /// tool.
 #[tokio::test]
 async fn a_sub_agent_gives_back_its_answer_without_its_remarks() {
-    let thanks: Answer = Box::new(|_| said("thanks"));
-    let world = world(vec![thanks]).await;
+    let world = world(Vec::new()).await;
     let model = |kind: &str| ComponentDescriptor::new("model", kind);
     let internal = PersonalityKind::Internal;
     personality(&world, "remarker", world.alice, internal, vec![model("remarking")]).await;
-    let subagents = ComponentDescriptor {
-        params: serde_json::json!({ "personalities": ["remarker"] }),
-        ..ComponentDescriptor::new("subagents", SUBAGENTS_KIND)
-    };
-    let components = vec![model("leading"), subagents];
-    let leading = personality(&world, "leading", world.alice, internal, components).await;
-    let lead_id = world.agent("lead", world.alice, &leading).await;
-    let session = world.shared_session(&[lead_id], &[]).await;
+    let session = world.shared_session(&[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
-    let lead = ActorId::Agent(lead_id);
+    let alice = ActorId::User(world.alice);
 
-    let alice = main.user_actor(world.alice).unwrap();
-    let line_of_command = format!("{SUBAGENT_SHORT_FORM} @lead remarker Find it.");
-    alice.execute_command(None, &line_of_command).await.expect("hers");
-    let closed = |e: &Envelope| {
-        matches!(
-            e.event,
-            ActorEvent::ThreadClosed { .. } if e.context.sender_id != lead
-        )
-    };
-    let entries = main.history_once(|entries| entries.iter().any(closed)).await;
-    let given_back: Vec<Option<&str>> = entries
-        .iter()
-        .filter_map(|e| match &e.event {
-            ActorEvent::GivenToRead { recipient, message, .. } if *recipient == lead => {
-                Some(message.content.as_deref())
+    let line = format!("{SUBAGENT_SHORT_FORM} remarker Find it.");
+    issued(&main, world.alice, &line).await.expect("started");
+    let given_back = |entries: &[Envelope]| -> Vec<Option<String>> {
+        let given = entries.iter().filter_map(|e| match &e.event {
+            ActorEvent::GivenToRead { recipient, message, .. } if *recipient == alice => {
+                Some(message.content.clone())
             }
             _ => None,
-        })
-        .collect();
-    assert_eq!(given_back, [Some("found it")], "the answer alone: {entries:?}");
+        });
+        given.collect()
+    };
+    let entries = main.history_once(|entries| !given_back(entries).is_empty()).await;
+    assert_eq!(given_back(&entries), [Some("found it".to_string())], "the answer alone");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// Issues 596, 645: arguments that name no personality the component lists, or give no brief, are
+/// Issues 596, 690: arguments that name no personality the session lists, or give no brief, are
 /// answered as invalid, saying what is wanted - a line gives the personality as its first word, so
-/// not one whose name holds a space -; a start the kernel refuses opens no thread; and bob, who
-/// takes part but does not answer for the agent, has his `/subagent` put to whoever does - nothing
-/// starts meanwhile.
+/// not one whose name holds a space -; a start the kernel refuses opens no thread.
 #[tokio::test]
 async fn a_sub_agent_is_started_by_command_on_a_listed_personality_alone() {
-    // A lead that does not answer: a call wakes nobody.
     let world = world(Vec::new()).await;
-    let (session, main, lead_id) = commanded_lead(&world, "researching").await;
-    world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
+    let (session, main, _) = commanded_lead(&world, "researching").await;
 
-    let alice = main.user_actor(world.alice).unwrap();
-    let mut hers = alice.watch();
     for (args, wanted) in [
         ("nobody Find it.", "'nobody' is none of the personalities to start a sub-agent of"),
         ("researcher", "it takes <personality> <brief>"),
@@ -1188,43 +1354,37 @@ async fn a_sub_agent_is_started_by_command_on_a_listed_personality_alone() {
         // Listed, but a personality nobody has, which the kernel does not find.
         ("assistant Find it.", "no personality 'assistant'"),
     ] {
-        let line = format!("{SUBAGENT_SHORT_FORM} @lead {args}");
-        alice.execute_command(None, &line).await.expect("sent");
-        let answered = call_answered(&mut hers).await;
+        let line = format!("{SUBAGENT_SHORT_FORM} {args}");
+        let refused = issued(&main, world.alice, &line).await;
+        assert!(invalid(&refused, wanted), "{line}: {refused:?}");
+        let Err(CommandError::InvalidArguments { reason, .. }) = refused else { unreachable!() };
         assert!(
-            !answered.status.is_ok() && answered.content.contains(wanted),
-            "{line}: {answered:?}"
+            !reason.contains("research assistant"),
+            "{line}: what a line gives alone: {reason}"
         );
-        let told = &answered.content;
-        assert!(!told.contains("research assistant"), "{line}: what a line gives alone: {told}");
     }
-    let bob = main.user_actor(world.bob).unwrap();
-    let line = format!("{SUBAGENT_SHORT_FORM} @lead researcher Find it.");
-    bob.execute_command(None, &line).await.expect("his to ask for");
-    approval_put(&mut hers).await;
-
-    let entries = main.history_entries().await;
+    // Issue 690: each call its command ran recorded as it began, and answered as it failed - not
+    // the one without a brief, whose line gave no arguments to run it with.
+    let statuses = |entries: &[Envelope]| -> Vec<ToolResultStatus> {
+        let results = entries.iter().filter_map(|e| e.event.said()).flat_map(|m| &m.tool_results);
+        results.map(|result| result.status).collect()
+    };
+    let entries = main.history_once(|entries| statuses(entries).len() == 3).await;
+    assert_eq!(statuses(&entries), [ToolResultStatus::InvalidArguments; 3], "{entries:?}");
     let opened = entries.iter().any(|e| matches!(&e.event, ActorEvent::ThreadOpened { .. }));
     assert!(!opened, "no thread opened: {entries:?}");
-    let state = world.store.state_store().get::<AgentChannelState>((lead_id, main.id())).await;
-    let transcript = state.unwrap().unwrap().record.transcript;
-    let given = transcript.messages(ThreadId::line(main.id()));
-    assert!(given.iter().all(|m| m.sender_id != ActorId::User(world.alice)), "{given:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// Issue 596: what the writer refuses a start by `/subagent` - here a depth the operator allows
-/// none at - is answered as a refusal, as the tool answers its model, not as a failure.
+/// Issue 596: what is refused a person's start - here a depth the operator allows none at - is
+/// answered as a refusal, as a model is told it, not as a failure.
 #[tokio::test]
 async fn a_start_by_command_refused_is_answered_as_a_refusal() {
     let world = limited_world(Vec::new(), 5, 0).await;
     let (session, main, _) = commanded_lead(&world, "researching").await;
-    let alice = main.user_actor(world.alice).unwrap();
-    let mut hers = alice.watch();
 
-    let line = format!("{SUBAGENT_SHORT_FORM} @lead researcher Find it.");
-    alice.execute_command(None, &line).await.expect("sent");
-    let answered = call_answered(&mut hers).await;
-    assert_eq!(answered.status, ToolResultStatus::Forbidden, "a refusal, not a failure");
+    let line = format!("{SUBAGENT_SHORT_FORM} researcher Find it.");
+    let refused = issued(&main, world.alice, &line).await;
+    assert!(denied(&refused, "no deeper than 0"), "a refusal, not a failure: {refused:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

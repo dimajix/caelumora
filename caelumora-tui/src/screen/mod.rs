@@ -13,6 +13,7 @@ mod words;
 
 pub(crate) use full::FullScreen;
 pub(crate) use line::LineScreen;
+pub(crate) use words::sub_agent_told;
 
 use crate::activity::{Activity, PlaceId};
 use crate::asking::Posed;

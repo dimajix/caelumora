@@ -1,18 +1,17 @@
 # The texts sub-agents give a model (issue 558), namespace `subagents`: templates of `minijinja`,
 # rendered by `PromptCatalogue`; the conventions are those of the agents' file
-# (`caelumora-agents/src/prompts.yaml`). Names of tools are values.
+# (`caelumora-agents/src/prompts.yaml`). Names of tools are values. The operations are the
+# session's (issue 690), built once for a session: their texts are read in the default variant.
 
-# The descriptions of the tools (`caelumora_api::operation::described`); `start_subagent` is given
-# the `personalities` it may start an agent of, and the names of the other two, `ask` and `end`;
-# those two the name of `start`. `started`, `asked` and `ended`: what the results of the three tell
-# of what they did; `briefed_already`: why `ask_subagent` is refused in the turn that gave the
-# sub-agent a brief (issue 616); `not_where_started`: why `ask_subagent` and `end_subagent` are
-# refused in another thread than the one the sub-agent was started in (issue 690).
+# What a model is told of the operations, by the names it calls them by
+# (`caelumora_api::operation::described`); each is given the `personalities` a sub-agent may be of,
+# and the names of the three, `start`, `ask` and `end`. `started`, `asked` and `ended`: what a
+# model is told the three did; `briefed_already`: why `ask_subagent` is refused in the turn that
+# gave the sub-agent a brief (issue 616); `not_where_started`: why `ask_subagent` and
+# `end_subagent` are refused in another thread than the one the sub-agent was started in (issue
+# 690), told a person as well.
 tools:
   subagents:
-    description: >-
-      Sub-agents: agents started for a task, each working on it apart, in a thread of its own,
-      giving back only what came of it.
     start_subagent: >-
       Start a sub-agent on a task: a new agent of one of the personalities {{ personalities | join(", ") }},
       in a thread of its own at this call. The brief is its whole task: it gets it at once and
@@ -33,7 +32,7 @@ tools:
       before its answer has come: in the turn that gave it a brief, the call is refused - its answer
       cannot come before that turn ends -; later, anything more waits until it has answered, and is
       answered after it on its own. What it answers is given to you to read.
-    ask_subagent.thread: The thread of the sub-agent, as {{ start }} returned it
+    ask_subagent.subagent: The sub-agent, by its name or its thread, as {{ start }} returned them
     ask_subagent.text: What it is given to read
     asked: >-
       The sub-agent is given what you gave it as soon as it has answered what it was given before.
@@ -48,5 +47,5 @@ tools:
       to you: ask it again or end it from there.
     end_subagent: >-
       End a sub-agent you started, once its work is done: it is let go and its thread closed.
-    end_subagent.thread: The thread of the sub-agent, as {{ start }} returned it
+    end_subagent.subagent: The sub-agent, by its name or its thread, as {{ start }} returned them
     ended: The sub-agent is let go and its thread closed.

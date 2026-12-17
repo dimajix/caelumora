@@ -221,11 +221,23 @@ impl ChannelState {
         in_tree.map(|opening| opening.owned.len()).sum()
     }
 
+    /// The open thread that owns `actor` (issue 598, `Opening::owned`), if one does: a sub-agent's,
+    /// by which it is found (issue 690).
+    pub fn owning_thread(&self, actor: ActorId) -> Option<ThreadId> {
+        self.owning(actor).map(|(thread, _)| thread)
+    }
+
     /// How the open thread that owns `actor` was opened, if one does.
     fn owner_of(&self, actor: ActorId) -> Option<&Opening> {
+        self.owning(actor).map(|(_, opening)| opening)
+    }
+
+    /// The open thread that owns `actor`, if one does, and how it was opened.
+    fn owning(&self, actor: ActorId) -> Option<(ThreadId, &Opening)> {
         let agent = actor.as_agent_id()?;
-        let open = self.threads.values().filter(|held| !held.closed);
-        open.filter_map(|held| held.opening.as_ref()).find(|opening| opening.owned.contains(&agent))
+        let open = self.threads.iter().filter(|(_, held)| !held.closed);
+        let mut openings = open.filter_map(|(id, held)| Some((*id, held.opening.as_ref()?)));
+        openings.find(|(_, opening)| opening.owned.contains(&agent))
     }
 
     /// Whom the chain of open threads owning `actor` begins with: the opener of the topmost, or

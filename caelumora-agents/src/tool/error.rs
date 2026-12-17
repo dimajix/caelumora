@@ -31,21 +31,20 @@ pub enum ToolError {
 /// What a tool, or what it uses, gives back or fails with.
 pub type ToolResult<T> = Result<T, ToolError>;
 
-/// What an operation of the session failed with, as the model is told it (issue 645): one it may
-/// not see or invoke as an unknown tool - named as the kernel named it; the tool that called it
-/// names it by its own name -, a refusal as denied, arguments as invalid, else as failed, each by
-/// what the kernel said, not as a person is told it.
+/// What an operation of the session failed with, as the model is told it (issue 645): by the one
+/// status and reason a person's call of it is answered with too (`CommandError::ended`, issue
+/// 690): a refusal as denied, arguments as invalid, else as failed, each by what the kernel said.
+/// One it may not see or invoke is told an unknown tool, named as the kernel named it - the tool
+/// that called it names it by its own name -, where a person's line is answered as a command
+/// unknown: the one deliberate difference, of what each was offered.
 impl From<CommandError> for ToolError {
     fn from(error: CommandError) -> Self {
-        match error {
-            CommandError::Unknown(name) => ToolError::UnknownTool(name),
-            CommandError::Forbidden { refused, .. } => {
-                ToolError::PermissionDenied(refused.to_string())
-            }
-            CommandError::PermissionDenied { reason, .. } => ToolError::PermissionDenied(reason),
-            CommandError::InvalidArguments { reason, .. } => ToolError::InvalidParameter(reason),
-            CommandError::Failed { reason, .. } => ToolError::ExecutionFailed(reason),
-            CommandError::Empty => ToolError::ExecutionFailed(error.to_string()),
+        let (status, reason) = error.ended();
+        match status {
+            ToolResultStatus::UnknownTool => ToolError::UnknownTool(reason),
+            ToolResultStatus::Forbidden => ToolError::PermissionDenied(reason),
+            ToolResultStatus::InvalidArguments => ToolError::InvalidParameter(reason),
+            _ => ToolError::ExecutionFailed(reason),
         }
     }
 }

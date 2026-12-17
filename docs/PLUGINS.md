@@ -45,18 +45,18 @@ trusted as the kernel: it is given what the kernel has, the stores, the policies
 controllers, the system's context. What runs an agent or brings components for an agent's facets is
 no plugin but a library of the agent side, trusted for its honesty alone (see [What a library
 is](#what-a-library-is) and [ARCHITECTURE.md](ARCHITECTURE.md#principles)). `caelumora-skills`,
-`caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-subagents` stand on
-both levels, cut by
-Cargo features (issue [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): what
-an agent's work does with their kind is the crate's part of the API (`api`: the faces, and the
-errors of their own), their manager and, where they have them, views and routes are the kernel's -
-a plugin (`kernel`, and `server` for the routes: `SkillsPlugin`, `ArtifactsPlugin`, `MemoryPlugin`,
-`NotesPlugin`, `SubagentsPlugin`, which has no manager of its own), which binds the faces -, and
-their components a library's (`library`: `SkillsLibrary`, `ArtifactsLibrary`, `MemoryLibrary`,
-`NotesLibrary`, `SubagentsLibrary`). Each side builds without the other - the plugin without the
-agents (`kernel` alone), the library without the plugin (`library` alone), the entity and the wire
-types without either -, which the pre-commit hook checks. A program lists both; the library alone
-keeps the kernel from being built, as no plugin binds what its component reaches.
+`caelumora-artifacts`, `caelumora-memory` and `caelumora-notes` stand on both levels, cut by Cargo
+features (issue [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): what an
+agent's work does with their kind is the crate's part of the API (`api`: the faces, and the errors
+of their own), their manager and, where they have them, views and routes are the kernel's - a plugin
+(`kernel`, and `server` for the routes: `SkillsPlugin`, `ArtifactsPlugin`, `MemoryPlugin`,
+`NotesPlugin`), which binds the faces -, and their components a library's (`library`:
+`SkillsLibrary`, `ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`). `caelumora-subagents` is a
+plugin whole: its operations are commands of the session, which an agent's model reaches through
+`session_operations` (issue 690). Each side builds without the other - the plugin without the agents
+(`kernel` alone), the library without the plugin (`library` alone), the entity and the wire types
+without either -, which the pre-commit hook checks. A program lists both; the library alone keeps
+the kernel from being built, as no plugin binds what its component reaches.
 
 A test builds the kernel with `testing::TestKernel`, naming the plugins and the libraries it needs
 (issue 375). A test of the agents' logic names the agents' library; the kernel's own tests name
@@ -121,26 +121,25 @@ The node of its kind is an `EntityView`, reached as the kernel's kinds are (issu
 (`Views::entity`), listed (`entities`, as the kind narrows what is listed: `EntityView::listed`), by
 a condition (`entities_where`) and as deleted (`deleted`), answering what is not there with the
 views' `NotFound`. What else its views offer is an extension trait on `Views`, built from what
-`Views` opens: the `viewer` - their `context` and the place they read from -, whom they are named
-as in access lists (`subjects`), the `access_policy` and `confidentiality` policies, its manager as
-a `service`, what the directory of names answers - `scope_snapshot`, by which it answers where
-something of its kind lies, as every kind answers it, and `access_snapshots`, by which it shows
-whom an access list names -, and what the rule of reaching answers: where a channel named by its
-session and id leads, there, gone or never (`channel_of`), whether what a place holds may be copied
-into the viewer's (`may_copy_from`), and a session's privacy (`privacy_of`).
-What a channel's view lists of its kind - the artifacts published in it, say - is an extension trait
-on `ChannelView`, which opens its `views`, how its viewer reads it (`reading`), whether an entry of
-a channel read in part may be read (`may_read_entry`): whether the viewer reads the channel
-stays the channel's to decide (issue 328) - one read in part is reached only where a message
-of it was released, and what of it a plugin lists may be empty (issue 655). What lies in a project
-is listed the same way, by an extension trait on `ProjectView` (issue 467). What an agent's work
-does with its kind - loads a skill, publishes an artifact - the plugin offers as its extensions, a
-reader and a writer (see
-[What a system service offers an agent's work](#what-a-system-service-offers-an-agents-work)). Its
-routes come from `caelumora_rest_server::plugin::RestPlugin`, a `Plugin` that builds a `Router` with
-the `AppState`; the API serves them behind the same login as the kernel's (`routes::api`). A plugin
-that brings a component of a channel alone, such as `caelumora-decision` (issue 403), registers its
-kind in `register`. One that brings backends alone, such as `caelumora-open-terminal` (issue 327) or
+`Views` opens: the `viewer` - their `context` and the place they read from -, whom they are named as
+in access lists (`subjects`), the `access_policy` and `confidentiality` policies, its manager as a
+`service`, what the directory of names answers - `scope_snapshot`, by which it answers where
+something of its kind lies, as every kind answers it, and `access_snapshots`, by which it shows whom
+an access list names -, and what the rule of reaching answers: where a channel named by its session
+and id leads, there, gone or never (`channel_of`), whether what a place holds may be copied into the
+viewer's (`may_copy_from`), and a session's privacy (`privacy_of`). What a channel's view lists of
+its kind - the artifacts published in it, say - is an extension trait on `ChannelView`, which opens
+its `views`, how its viewer reads it (`reading`), whether an entry of a channel read in part may be
+read (`may_read_entry`): whether the viewer reads the channel stays the channel's to decide (issue
+328) - one read in part is reached only where a message of it was released, and what of it a plugin
+lists may be empty (issue 655). What lies in a project is listed the same way, by an extension trait
+on `ProjectView` (issue 467). What an agent's work does with its kind - loads a skill, publishes an
+artifact - the plugin offers as its extensions, a reader and a writer (see [What a system service
+offers an agent's work](#what-a-system-service-offers-an-agents-work)). Its routes come from
+`caelumora_rest_server::plugin::RestPlugin`, a `Plugin` that builds a `Router` with the `AppState`;
+the API serves them behind the same login as the kernel's (`routes::api`). A plugin that brings a
+component of a channel alone, such as `caelumora-decision` (issue 403), registers its kind in
+`register`. One that brings backends alone, such as `caelumora-open-terminal` (issue 327) or
 `caelumora-store-json` (issue 446), registers them in `backends` and nothing in `register`. A plugin
 may depend on another plugin to bring a backend of that plugin's service - `caelumora-model-ollama`
 on `caelumora-model` (issue 520) - or to build a backend on one of that plugin's, as it depends on
@@ -148,13 +147,13 @@ the kernel to bring one of the kernel's. Where the faces of a plugin's service l
 whether the service belongs to the platform, not by which crate brings it: the models the platform
 offers - language, image and decision models - give their faces in the kernel's API
 (`caelumora_api::model`, `image`, `decision`), though a plugin brings them; an optional feature,
-which a program may leave out and still be whole - skills, artifacts, memory, notes, sub-agents -,
-gives them in its own crate's API (feature `api`), as `caelumora-skills` does. A backend of the
-stores runs the store suite in its own tests (`caelumora_store::suite`, feature `test-support`). A
-plugin's tests use the world of the security suite - the kernel with the recording ownership policy
-and three users -, `caelumora_kernel::testing`, as a dev-dependency with the feature
-`test-support`. That world runs no agent unless a library brings them
-(`World::with(plugins, libraries, …)`).
+which a program may leave out and still be whole - skills, artifacts, memory, notes -, gives them in
+its own crate's API (feature `api`), as `caelumora-skills` does; sub-agents give none, being
+operations of the session. A backend of the stores runs the store suite in its own tests
+(`caelumora_store::suite`, feature `test-support`). A plugin's tests use the world of the security
+suite - the kernel with the recording ownership policy and three users -,
+`caelumora_kernel::testing`, as a dev-dependency with the feature `test-support`. That world runs no
+agent unless a library brings them (`World::with(plugins, libraries, …)`).
 
 ## What a library is
 
@@ -163,30 +162,27 @@ the agent side: what runs an agent - `caelumora-agents`, the essential one, whic
 of agent and the built-in components (issue 370) - or brings components for an agent's facets -
 `caelumora-tool-mcp` (issue 325), `caelumora-tool-openapi` (issue 252), `caelumora-a2a` (issue 326),
 `caelumora-tool-workspace` (issue 428), `caelumora-compaction` (issue 464), `caelumora-tool-image`
-(issue 525), `caelumora-tool-attachment` (issue 533), `caelumora-tool-web` (issue 544), or
-functions for an agent's tools and a person's commands alike - `caelumora-functions` (issue 645) -,
-and the
-library sides of `caelumora-skills`, `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes`
-and `caelumora-subagents` (`SkillsLibrary`, `ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`,
-`SubagentsLibrary`). It is linked into the program as a plugin is, but trusted for its honesty
-alone: the kernel enforces access to its resources in the name of the library's actors, and what
-the library states - the labels and content of what it writes, the bounds it checks on its side,
-an agent's transcript - is its word, and it is reviewed as kernel code is (see
-[SECURITY.md](SECURITY.md#where-permission-checks-go)). It is designed as if it ran in a process
-of its own and reached the kernel through the API alone; what the API offers a library has to pass
-the test "would this work across a process boundary?" (see
-[ARCHITECTURE.md](ARCHITECTURE.md#principles)). A library links the kernel's API
-(`caelumora-api`), the domain and other libraries, never the kernel, `caelumora-security` or
-`caelumora-store`: they are dev-dependencies of its tests alone, which build
-the kernel's world - for `caelumora-agents` its `testing` too, under `test-support` -, which
-`scripts/library-deps.sh` checks, run by the pre-commit hook. It implements
-`caelumora_api::library::Library` - a name for messages and `register` -, and the programs list it
-in `libraries()`, the agents' library first, and register each with `KernelBuilder::library` once
-their plugins registered. A library may be built with what only the program knows: `ProgramLibrary`
-of `caelumora-agents` with the file the program logs to, which a program lists only where it logs to
-a file (see [AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). A library registers with a
-`LibraryBuilder`, a trait of the API the kernel implements, which offers what a library registers
-and nothing of the kernel - no store, no policy, no secret, no controller:
+(issue 525), `caelumora-tool-attachment` (issue 533), `caelumora-tool-web` (issue 544), or functions
+for an agent's tools and a person's commands alike - `caelumora-functions` (issue 645) -, and the
+library sides of `caelumora-skills`, `caelumora-artifacts`, `caelumora-memory` and `caelumora-notes`
+(`SkillsLibrary`, `ArtifactsLibrary`, `MemoryLibrary`, `NotesLibrary`). It is linked into the
+program as a plugin is, but trusted for its honesty alone: the kernel enforces access to its
+resources in the name of the library's actors, and what the library states - the labels and content
+of what it writes, the bounds it checks on its side, an agent's transcript - is its word, and it is
+reviewed as kernel code is (see [SECURITY.md](SECURITY.md#where-permission-checks-go)). It is
+designed as if it ran in a process of its own and reached the kernel through the API alone; what the
+API offers a library has to pass the test "would this work across a process boundary?" (see
+[ARCHITECTURE.md](ARCHITECTURE.md#principles)). A library links the kernel's API (`caelumora-api`),
+the domain and other libraries, never the kernel, `caelumora-security` or `caelumora-store`: they
+are dev-dependencies of its tests alone, which build the kernel's world - for `caelumora-agents` its
+`testing` too, under `test-support` -, which `scripts/library-deps.sh` checks, run by the pre-commit
+hook. It implements `caelumora_api::library::Library` - a name for messages and `register` -, and
+the programs list it in `libraries()`, the agents' library first, and register each with
+`KernelBuilder::library` once their plugins registered. A library may be built with what only the
+program knows: `ProgramLibrary` of `caelumora-agents` with the file the program logs to, which a
+program lists only where it logs to a file (see [AGENT-TURN.md](AGENT-TURN.md#the-programs-log)). A
+library registers with a `LibraryBuilder`, a trait of the API the kernel implements, which offers
+what a library registers and nothing of the kernel - no store, no policy, no secret, no controller:
 
 *   its component kinds (`components()`, a `LibraryComponents`), marked as a library's;
 *   its kinds of agent (`register_agent_kind`): for a kind of personality, what builds its agents'
@@ -257,10 +253,10 @@ does with its kind it offers as **extensions**, by one pattern:
     (`procedure::thread::open`) and the methods of its objects (`ChannelLoop::delegate`), given the
     kernel as the executor hands it over, carried out by that executor, which the running session
     hands out (`SessionLoop::procedures`), and answering the face's error type, into which it
-    translates what the executor fails with (`From<ProcedureError>`) - the sub-agents' writer (issue
-    558). No method of a face takes a context or an identity, and what it hands out is data, not an
-    object of the kernel - but for a handle, named as one, that carries a right beyond the call: the
-    workspace's files and shell.
+    translates what the executor fails with (`From<ProcedureError>`) - as a plugin's command does
+    too, the sub-agents' start (`Starting`, issues 558, 690). No method of a face takes a context
+    or an identity, and what it hands out is data, not an object of the kernel - but for a handle,
+    named as one, that carries a right beyond the call: the workspace's files and shell.
 *   **Asked for where it is used, never kept.** A face acts in the context of the call that asked
     for it - the rights as they are at each call -, so a component asks for it again each time.
 *   **Staged, then committed.** What a turn changes of a service that keeps what a turn changes

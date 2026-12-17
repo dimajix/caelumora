@@ -61,10 +61,12 @@ impl<'p> SessionOperations<'p> {
     }
 
     /// What a command of them runs with, invoked where `invoked` says: in its thread, the message
-    /// that carries its call the model's where a model made it, else an id made for it.
+    /// that carries its call and the turn that made it the model's where a model made it, else an
+    /// id made for the message and no turn.
     pub(crate) fn invoked_in(self, invoked: InvokedIn) -> CommandContext<'p> {
         let calling_message = invoked.turn_call.map_or_else(MessageId::new, |call| call.message);
-        CommandContext { operations: self, thread: invoked.thread, calling_message }
+        let turn = invoked.turn_call.map(|call| call.turn);
+        CommandContext { operations: self, thread: invoked.thread, calling_message, turn }
     }
 
     /// The participant who issues them.
@@ -101,7 +103,7 @@ impl<'p> SessionOperations<'p> {
 
     /// Who invokes them: the person a user is (`Invoker::Person`), anyone else as its model - an
     /// agent invokes them by its model's calls (`Invoker::Model`).
-    fn invoker(&self) -> Invoker {
+    pub(crate) fn invoker(&self) -> Invoker {
         let user = self.issuer().as_user_id();
         user.map_or(Invoker::Model, Invoker::Person)
     }

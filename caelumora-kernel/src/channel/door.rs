@@ -8,7 +8,7 @@ use caelumora_api::command::read_arguments;
 use caelumora_domain::actor::{
     ActorEvent, ActorId, Envelope, EventContext, Rejection, RetryTarget,
 };
-use caelumora_domain::channel::{Channel, ChannelState, Circle};
+use caelumora_domain::channel::{Channel, ChannelState, Circle, ThreadId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::inquiry::Answer;
 use caelumora_domain::message::Message;
@@ -19,6 +19,7 @@ use caelumora_security::{
     ActionType, Enforcement, SecurityContext, Verb, ANSWER, RECLASSIFY, RETRY,
 };
 use std::iter;
+use std::sync::Arc;
 
 /// An event an actor sent into the channel, as the channel admitted it (`ChannelLoop::admit`): the
 /// envelope, its mentions resolved, the context of its sender the channel built to admit it, and
@@ -158,13 +159,7 @@ impl ChannelLoop {
         has_turns: bool,
     ) -> Result<(), Rejection> {
         // In a thread of the channel, and one still open (issue 557).
-        let thread = event.context.thread_id;
-        let Some(there) = self.thread(thread) else {
-            let closed =
-                |state: &ChannelState| state.threads.get(&thread).is_some_and(|t| t.closed);
-            let closed = self.state.read(closed).await;
-            return Err(if closed { Rejection::ThreadClosed } else { Rejection::Invalid });
-        };
+        let there = self.thread_open(event.context.thread_id).await?;
         // The channel as it is as the event is taken in, read once.
         let channel = self.security_attributes();
         let classification = self.classification();
@@ -196,6 +191,55 @@ impl ChannelLoop {
                 .ok_or(Rejection::Invalid),
             None => Ok(()),
         }
+    }
+
+    /// The open thread `thread` (issue 557).
+    ///
+    /// # Errors
+    /// `Rejection::ThreadClosed` for one closed, `Invalid` for one the channel does not have.
+    async fn thread_open(&self, thread: ThreadId) -> Result<Arc<Thread>, Rejection> {
+        if let Some(there) = self.thread(thread) {
+            return Ok(there);
+        }
+        let closed = |state: &ChannelState| state.threads.get(&thread).is_some_and(|t| t.closed);
+        let closed = self.state.read(closed).await;
+        Err(if closed { Rejection::ThreadClosed } else { Rejection::Invalid })
+    }
+
+    /// Requires that `sender` is within the circle of `thread`, `there`, to say something there
+    /// (issues 262, 602): a thread whose circle is open, or one `sender` takes part in - one
+    /// outside a closed circle, whose actor runs and takes no part there, says nothing in it; one
+    /// leaving still says what it says until its task has ended. Asked by the door of every message
+    /// (`precondition`), and ahead by whoever sends one on a person's word before acting on it
+    /// (`require_may_say`).
+    ///
+    /// # Errors
+    /// `Rejection::ClosedCircle`.
+    fn require_in_circle(
+        &self,
+        sender: ActorId,
+        thread: ThreadId,
+        there: &Thread,
+    ) -> Result<(), Rejection> {
+        let outside = self.actors.get(sender).is_some_and(|actor| !actor.takes_part_in(thread));
+        (there.circle() == Circle::Open || !outside).then_some(()).ok_or(Rejection::ClosedCircle)
+    }
+
+    /// Requires, ahead, that `sender` may say something in `thread` as the channel stands (issue
+    /// 690): the thread open (`thread_open`), and its circle theirs to speak in
+    /// (`require_in_circle`) - what the door asks again as the message comes, of the channel as it
+    /// is then. For a command that records a person's call before what it does
+    /// (`CommandContext::record_call`).
+    ///
+    /// # Errors
+    /// `Rejection::ThreadClosed`, `Invalid` or `ClosedCircle`.
+    pub(crate) async fn require_may_say(
+        &self,
+        sender: ActorId,
+        thread: ThreadId,
+    ) -> Result<(), Rejection> {
+        let there = self.thread_open(thread).await?;
+        self.require_in_circle(sender, thread, &there)
     }
 
     /// The message `event` changes or asks to be answered again, as the history holds it; `None`
@@ -231,14 +275,8 @@ impl ChannelLoop {
         let given = |holds: bool| holds.then_some(()).ok_or(Rejection::Invalid);
         let changed = |holds: bool| holds.then_some(()).ok_or(Rejection::MessageUnchangeable);
         match &event.event {
-            // One outside it runs and takes no part there; one leaving still says what it says
-            // until its task has ended (issue 262).
             ActorEvent::CompleteMessageGenerated(_) => {
-                let outside =
-                    self.actors.get(sender).is_some_and(|actor| !actor.takes_part_in(thread));
-                (there.circle() == Circle::Open || !outside)
-                    .then_some(())
-                    .ok_or(Rejection::ClosedCircle)
+                self.require_in_circle(sender, thread, there)
             }
             ActorEvent::MessageModified(modified) => changed(about()?.modify(modified)),
             ActorEvent::MessageRevoked { at, .. } => changed(about()?.revoke(*at)),

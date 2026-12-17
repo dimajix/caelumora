@@ -13,6 +13,7 @@ use caelumora_domain::text::shortened;
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::workspace::ProcessStatus;
+use caelumora_subagents::command::{Done, SubAgentTold};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -116,11 +117,26 @@ pub(super) fn to_decide(call: &ToolCall) -> String {
     }
 }
 
+/// What a person is told of a sub-agent an operation started, asked or ended (issue 690), as the
+/// web UI tells it - its name and what was done -, and its thread, by the beginning of its id, as
+/// `/thread follow` takes it: not the words its model is told.
+pub(crate) fn sub_agent_told(told: &SubAgentTold) -> String {
+    let done = match told.done {
+        Done::Started(_) => "works on the brief",
+        Done::Asked(_) => "was asked",
+        Done::Ended(_) => "was ended",
+    };
+    format!("{} {done}, in thread {}", told.name, short_id(&told.thread.into()))
+}
+
 /// How the call of `result` ended, in words that follow its operation, and whether it failed -
 /// the call, or the process it ran: of a process (`process_state`), where it stands and how much it
-/// printed; else what it answered, shortened to its first line - or that it is not shown -, or why
-/// it did not.
+/// printed; of a sub-agent (`SubAgentTold`), what was done with it; else what it answered,
+/// shortened to its first line - or that it is not shown -, or why it did not.
 pub(super) fn outcome(result: &ToolCallResult) -> (String, bool) {
+    if let Some(told) = SubAgentTold::of_result(result) {
+        return (format!("→ {}", sub_agent_told(&told)), false);
+    }
     if let Some(state) = process_state(result) {
         let stands = match (state.status, state.exit_code) {
             (ProcessStatus::Running, _) => format!("still running as {}", state.id),
@@ -314,9 +330,11 @@ fn one_line(text: &str) -> String {
 mod tests {
     use super::*;
     use caelumora_api::workspace::shell::SHELL_PRESENTATION;
+    use caelumora_domain::channel::ThreadId;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::workspace::testing::make_process_state;
     use caelumora_domain::workspace::ProcessState;
+    use caelumora_subagents::command::PRESENTATION;
 
     /// A process failed where it could not run or ended by another exit code than 0, a call where
     /// it did not answer.
@@ -338,5 +356,25 @@ mod tests {
         assert!(process(ProcessStatus::Failed, None));
         assert!(!failed(ToolResultStatus::Ok, "plain".to_string()));
         assert!(failed(ToolResultStatus::Failed, "no shell here".to_string()));
+    }
+
+    /// Issue 690: of a sub-agent started, asked or ended, a person is told its name, what was done
+    /// and its thread - not the words its model is told -; a result that cannot be read so is
+    /// told as it is.
+    #[test]
+    fn a_sub_agent_is_told_by_its_name_what_was_done_and_its_thread() {
+        let call = ToolCall { presentation: PRESENTATION, ..make_tool_call("start_subagent") };
+        let thread = ThreadId::new();
+        let told = |content: String| {
+            outcome(&ToolCallResult::of(&call, ToolResultStatus::Ok, content, Default::default()))
+        };
+        let started = serde_json::json!({
+            "subagent": "curious-researcher", "thread": thread, "started": "For the model."
+        });
+        let short = short_id(&thread.into());
+        let expected = format!("→ curious-researcher works on the brief, in thread {short}");
+        assert_eq!(told(started.to_string()), (expected, false));
+        let (plain, _) = told("not JSON".to_string());
+        assert_eq!(plain, "answered: not JSON", "as it is");
     }
 }

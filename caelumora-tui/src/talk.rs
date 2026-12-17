@@ -23,6 +23,7 @@ use crate::commands::{commands, terminal_help, TerminalCommand};
 use crate::followed::Followed;
 use crate::id_prefix::beginning_with;
 use crate::printed::{ErrorKind, Printed};
+use crate::screen::sub_agent_told;
 use crate::sessions::{listing, Opening, Sessions, SessionsError};
 use crate::typeable::{read_input, Typeable};
 use anyhow::Result;
@@ -46,6 +47,7 @@ use caelumora_kernel::error::user_message;
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::view::Views;
+use caelumora_subagents::command::{self as subagents, SubAgentTold};
 use std::future;
 use std::sync::Arc;
 use tokio_util::task::AbortOnDropHandle;
@@ -904,7 +906,10 @@ impl Talk {
             UserInput::Command(line) => Ok(match actor.execute_command(thread, line).await {
                 // Also for an answer to the whole channel: its announcement is not routed back to
                 // its sender.
-                Ok(reply) => told(reply.output, help, told_as),
+                Ok(reply) => {
+                    let output = as_presented(&actor, reply).await;
+                    told(output, help, told_as)
+                }
                 Err(e) if help.is_some() && is_unknown(&e) => told(None, help, told_as),
                 // The line is not logged: what follows the command may be what was said. The error
                 // names the command.
@@ -1003,6 +1008,20 @@ fn told(
     }
 }
 
+/// What `reply` answered, as its command's operation presents its calls (issue 690): of a
+/// sub-agent (`PRESENTATION` of `caelumora-subagents`), the sentence a person is told of it, as its
+/// call tells it in the history; else as it is.
+async fn as_presented(actor: &UserActor, reply: CommandReply) -> Option<String> {
+    let output = reply.output?;
+    let operations = actor.visible_commands().await;
+    let operation = operations.iter().find(|operation| operation.name.as_str() == reply.command);
+    let told = operation.filter(|operation| operation.presentation == subagents::PRESENTATION);
+    match told.and_then(|_| SubAgentTold::read(&output)) {
+        Some(told) => Some(sub_agent_told(&told)),
+        None => Some(output),
+    }
+}
+
 /// Whether `error` says that the channel knows no command of the line.
 fn is_unknown(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| matches!(cause.downcast_ref(), Some(CommandError::Unknown(_))))
@@ -1050,6 +1069,7 @@ mod tests {
     use caelumora_domain::inquiry::{Answer, Asked, Inquiry};
     use caelumora_domain::question::Choice;
     use caelumora_domain::question::Questions;
+    use caelumora_domain::tool::ToolResultStatus;
     use caelumora_kernel::actor::Shown;
     use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::kernel::Kernel;
@@ -1735,7 +1755,7 @@ mod tests {
     }
 
     /// Issue 587: one command runs at a time, and the user talks on meanwhile; Ctrl-C ends it,
-    /// which kills it, and nothing is told of it in the channel.
+    /// which kills it, and its call, recorded as it began, is answered as interrupted (issue 690).
     #[tokio::test]
     async fn a_command_runs_alone_until_it_is_ended() {
         let (mut talk, session_loop, _running) =
@@ -1764,11 +1784,16 @@ mod tests {
 
         time::sleep(Duration::from_secs(2)).await;
         assert!(!ended.exists(), "the command was killed");
-        assert!(!holds_a_call(&channel).await, "nothing told");
+        assert!(holds_a_call(&channel).await, "its call recorded as it began");
+        let results = channel.history_entries().await;
+        let interrupted = results.iter().filter_map(|entry| entry.event.said()).any(|message| {
+            message.tool_results.iter().any(|r| r.status == ToolResultStatus::Interrupted)
+        });
+        assert!(interrupted, "and answered as interrupted");
     }
 
     /// Issue 587: the user talks on in another channel while a shell command runs; how it ended,
-    /// and the call they made, are told as of the channel it ran in.
+    /// and the result of the call they made, are told as of the channel it ran in.
     #[tokio::test]
     async fn a_command_ended_is_told_of_its_channel_where_another_is_talked_in() {
         let (mut talk, _session_loop, _running) =
@@ -1791,7 +1816,8 @@ mod tests {
         assert!(!printed.concat().contains("exited"), "ended before: {printed:?}");
         File::create(&go).unwrap();
 
-        let until = ["In main: The command exited with 0", "In main: owner calls run command"];
+        // Its call was told as it started, in main; its result is told as of main (issue 690).
+        let until = ["In main: The command exited with 0", "In main: run command exit code 0"];
         printed_until(&mut talk, &until).await;
     }
 
@@ -1808,7 +1834,7 @@ mod tests {
     }
 
     /// Issue 587: a shell command refused or failing is told as an error - given none, as it is
-    /// typed; the storage running none, once the channel answers so.
+    /// typed; the storage running none, once the channel answers so, its call answered as failed.
     #[tokio::test]
     async fn a_command_that_cannot_run_is_told() {
         let answering = Script::Answers("ok".to_string());
@@ -1820,8 +1846,10 @@ mod tests {
         assert_eq!(stage, Stage::Warned, "nothing under way");
 
         assert_eq!(typed(&mut talk, "!ls").await, ["The command runs: Ctrl-C ends it"]);
-        let printed = printed_until(&mut talk, &["runs no commands"]).await;
-        assert!(printed.iter().any(|line| line.starts_with("Error: ")), "{printed:?}");
+        // Its call answered as it failed (issue 690), and the error told.
+        let printed = printed_until(&mut talk, &["run command failed", "Error: "]).await;
+        let told = printed.iter().find(|line| line.starts_with("Error: "));
+        assert!(told.is_some_and(|line| line.contains("runs no commands")), "{printed:?}");
     }
 
     /// Issue 587: where the channel offers no `/workspace run` - a configuration that leaves it

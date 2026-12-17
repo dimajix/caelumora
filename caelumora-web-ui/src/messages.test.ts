@@ -4,7 +4,7 @@
 
 import {describe, expect, it} from 'vitest';
 import type {Message} from './types';
-import {isHeard, isOwnersAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, threadOrigins, withoutQuietCalls} from './messages';
+import {isHeard, isOwnersAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, subAgentSentence, subAgentTold, threadOrigins, withoutQuietCalls} from './messages';
 import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, call, envelope, message, participant, result} from './testing';
 
 describe('isShownInLine', () => {
@@ -151,5 +151,30 @@ describe('onWordOf', () => {
     expect(onWordOf(call('c1'), message('m1', AGENT), taking_part)).toBeUndefined();
     expect(onWordOf(theirs, message('m1', alice), taking_part)).toBeUndefined();
     expect(onWordOf({...theirs, invoker: {person: 'user-gone'}}, message('m1', AGENT), taking_part)).toBeUndefined();
+  });
+});
+
+describe('subAgentTold', () => {
+  // Issue 690: a person is told what was done with a sub-agent in a sentence of its own, built of
+  // the result its model is given too.
+  const told = (content: string, status: 'ok' | 'failed' = 'ok') =>
+    subAgentTold({...result('c1', status, 'subagent'), content});
+
+  it('reads the name, the thread and what was done', () => {
+    const started = told(JSON.stringify({subagent: 'curious-researcher', thread: 't-1', started: 'For the model.'}));
+    expect(started).toEqual({name: 'curious-researcher', thread: 't-1', done: 'started'});
+    expect(subAgentSentence(started!)).toBe('curious-researcher works on the brief');
+    const asked = told(JSON.stringify({subagent: 'curious-researcher', thread: 't-1', asked: '…'}));
+    expect(subAgentSentence(asked!)).toBe('curious-researcher was asked');
+    const ended = told(JSON.stringify({subagent: 'curious-researcher', thread: 't-1', ended: '…'}));
+    expect(subAgentSentence(ended!)).toBe('curious-researcher was ended');
+  });
+
+  it('reads nothing of a failure, of another presentation, or of what it cannot read', () => {
+    const content = JSON.stringify({subagent: 'x', thread: 't-1', started: '…'});
+    expect(told(content, 'failed')).toBeNull();
+    expect(subAgentTold({...result('c1', 'ok', 'shell'), content})).toBeNull();
+    expect(told('not JSON')).toBeNull();
+    expect(told(JSON.stringify({subagent: 'x', thread: 't-1'}))).toBeNull();
   });
 });

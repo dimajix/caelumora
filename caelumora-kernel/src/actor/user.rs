@@ -33,21 +33,22 @@ use caelumora_domain::mention::{handle_of, is_group_handle};
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::session::SessionId;
-use caelumora_domain::tool::{ToolCall, ToolCallResult};
+use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
 use caelumora_domain::value::name::{named, Name};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
 use caelumora_security::{ActionType, SecurityContext, Verb};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use open_inquiries::OpenInquiries;
 use std::future;
 use std::sync;
 use std::sync::{Arc, PoisonError};
+use tokio::runtime::Handle;
 use tokio::sync::broadcast::error::RecvError;
 #[cfg(any(test, feature = "test-support"))]
 use tokio::sync::broadcast::error::TryRecvError;
 use tokio::sync::mpsc::{Receiver, Sender};
-use tokio::sync::{broadcast, mpsc, Mutex, MutexGuard};
+use tokio::sync::{broadcast, mpsc, oneshot, Mutex, MutexGuard};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
@@ -61,8 +62,8 @@ pub struct UserActor {
     channel: Arc<ChannelController>,
     // Envelopes built by `send_message` / `answer`, forwarded into the
     // channel by `run`.
-    user_rx: Mutex<Receiver<Envelope>>,
-    user_tx: Sender<Envelope>,
+    user_rx: Mutex<Receiver<Outgoing>>,
+    user_tx: Sender<Outgoing>,
     /// Where what the actor shows its user goes, to everyone who follows it (issues 220, 386): what
     /// it is routed and says, between the start and the end of each run. Its user's outbox in the
     /// channel, which outlives this actor (`OutboxManager`).
@@ -336,14 +337,15 @@ impl UserActor {
     }
 
     /// Sends `call`, a call this user made themselves - a command they ran in the workspace (issue
-    /// 587) -, with its `result` as their message `message` - its id made as the command they made
-    /// it with was issued (`CommandContext::record_call`, issue 690) -, both marked as theirs
-    /// (`Invoker::Person`, issue 645), in `thread` (issue 602), classified as the channel: the
-    /// others hear the call with its result as the call is stamped heard, as what the user did,
-    /// and it asks nobody to respond, saying nothing in words (`Message::says_something`); nor
-    /// does it wake anyone. Whether the result may enter the channel is the channel's to decide as
-    /// it admits the message. The kernel's alone: what a frontend hands over as a result would be
-    /// its word for what came out.
+    /// 587), a sub-agent they started (issue 690) -, as their message `message`, as the command
+    /// they made it with begins - its id made as it was issued (`CommandContext::record_call`) -,
+    /// marked as theirs (`Invoker::Person`, issue 645), in `thread` (issue 602), classified as the
+    /// channel; its result follows as a message of its own, as a model's turn sends its results
+    /// (`CallUnderWay`). The others hear the call and its result as the call is stamped heard, as
+    /// what the user did, and it asks nobody to respond, saying nothing in words
+    /// (`Message::says_something`); nor does it wake anyone. Whether the result may enter the
+    /// channel is the channel's to decide as it admits it. The kernel's alone: what a frontend
+    /// hands over as a result would be its word for what came out.
     ///
     /// # Errors
     /// An error if the channel is gone.
@@ -352,24 +354,40 @@ impl UserActor {
         message: MessageId,
         thread: ThreadId,
         call: ToolCall,
-        result: ToolCallResult,
-    ) -> Result<()> {
+    ) -> Result<CallUnderWay> {
         let channel_loop = self.channel_loop()?;
-        let invoker = Invoker::Person(self.user.id());
-        let call = ToolCall { invoker, ..call };
-        let result = ToolCallResult { invoker, ..result };
+        let classification = channel_loop.classification();
+        let call = ToolCall { invoker: Invoker::Person(self.user.id()), ..call };
         let msg = Message {
             role: MessageRole::User,
             content: None,
-            tool_calls: vec![call],
-            tool_results: vec![result],
+            tool_calls: vec![call.clone()],
             id: message,
             sender_id: self.id(),
             sender_name: self.name().to_string(),
-            ..Message::new(channel_loop.classification())
+            ..Message::new(classification.clone())
         };
+        let answering =
+            Answering::own(self.session_id, self.channel_id, thread, self.id(), self.name())
+                .with_span(SpanId::new());
         let said = ActorEvent::CompleteMessageGenerated(msg);
-        self.send(self.envelope(said, SpanId::new(), thread)).await
+        let forwarding = self.queue_forwarded(answering.envelope(said)).await?;
+        // Under way once queued, so that a command dropped while it waits answers it as
+        // interrupted; a call never queued is answered by nothing.
+        let mut under_way = CallUnderWay {
+            user_tx: self.user_tx.clone(),
+            answering,
+            call,
+            started_at: Utc::now(),
+            classification,
+            answered: false,
+        };
+        if let Err(e) = self.until_forwarded(forwarding).await {
+            // Never forwarded, so never recorded: nothing to answer.
+            under_way.answered = true;
+            return Err(e);
+        }
+        Ok(under_way)
     }
 
     /// Modifies this user's message `message` to read `content` from now on (issue 234), with the
@@ -565,8 +583,36 @@ impl UserActor {
     /// Hands `envelope` to `run`, which shows it and forwards it into the
     /// channel (`forward`).
     async fn send(&self, envelope: Envelope) -> Result<()> {
-        self.user_tx.send(envelope).await?;
+        self.user_tx.send(Outgoing { envelope, forwarded: None }).await?;
         Ok(())
+    }
+
+    /// Hands `envelope` to `run` as `send` does, and answers what tells once `run` forwarded it
+    /// into the channel's inbox (`until_forwarded`, issue 690).
+    ///
+    /// # Errors
+    /// An error if the actor's queue is closed - its run over.
+    async fn queue_forwarded(&self, envelope: Envelope) -> Result<oneshot::Receiver<()>> {
+        let (forwarded, forwarding) = oneshot::channel();
+        self.user_tx.send(Outgoing { envelope, forwarded: Some(forwarded) }).await?;
+        Ok(forwarding)
+    }
+
+    /// Waits until `run` forwarded what `forwarding` tells of into the channel's inbox (issue
+    /// 690): taken in by the channel before whatever the caller then asks of it, since the
+    /// channel takes what it is sent before the changes it is asked for. Nothing waits once the
+    /// run is over: its end drops what is still queued (`EndOfRun`), and the actor's end is waited
+    /// on beside it.
+    ///
+    /// # Errors
+    /// An error if the actor ended before it forwarded it.
+    async fn until_forwarded(&self, forwarding: oneshot::Receiver<()>) -> Result<()> {
+        let never = || anyhow!("The actor of {} ended before it forwarded it", self.id());
+        tokio::select! {
+            biased;
+            forwarded = forwarding => forwarded.map_err(|_| never()),
+            () = self.ended.cancelled() => Err(never()),
+        }
     }
 
     /// Shows `shown` to whoever follows this actor. An error only says that
@@ -952,13 +998,23 @@ enum Run {
 /// (issue 90), and whoever follows the actor is told, after everything it
 /// showed (issue 386).
 struct EndOfRun<'a> {
-    queue: MutexGuard<'a, Receiver<Envelope>>,
+    queue: MutexGuard<'a, Receiver<Outgoing>>,
     actor: &'a UserActor,
 }
 
+/// What the user sends, queued for `run` to show and forward (`UserActor::send`), and whom to tell
+/// once it is forwarded, where someone waits for it (`UserActor::until_forwarded`).
+struct Outgoing {
+    envelope: Envelope,
+    forwarded: Option<oneshot::Sender<()>>,
+}
+
 impl Drop for EndOfRun<'_> {
+    /// Closes the queue and drops what is still in it, so that nobody waits for it to be
+    /// forwarded (`UserActor::until_forwarded`).
     fn drop(&mut self) {
         self.queue.close();
+        while self.queue.try_recv().is_ok() {}
         self.actor.ended.cancel();
         self.actor.end_run(Run::Running);
     }
@@ -970,6 +1026,99 @@ impl UserActor {
     /// admitted in the context the channel builds for them (issue 516).
     pub(crate) fn security_context(&self) -> SecurityContext {
         self.participant_runtime.acting_for(self.id)
+    }
+}
+
+/// A call a user made themselves, sent as their message as the command they made it with began
+/// (`UserActor::send_call`, issue 690), its result still to come: sent as a message of its own
+/// once it is known (`answer`), as a model's turn sends its results - or, dropped before, as
+/// interrupted, as a model's call is answered whose turn ended while it ran.
+pub(crate) struct CallUnderWay {
+    user_tx: Sender<Outgoing>,
+    /// The user's context in the thread the call was made in, in its span.
+    answering: Answering,
+    call: ToolCall,
+    started_at: DateTime<Utc>,
+    /// The channel's classification as the call was made: that of every message of a result it
+    /// sends, and what an interrupted result is classified as.
+    classification: Classification,
+    answered: bool,
+}
+
+impl CallUnderWay {
+    /// Sends the call's result: `content`, classified `classification`, ended as `status`.
+    ///
+    /// # Errors
+    /// An error if the channel is gone.
+    pub(crate) async fn answer(
+        mut self,
+        status: ToolResultStatus,
+        content: String,
+        classification: Classification,
+    ) -> Result<()> {
+        let envelope = self.result(status, content, classification);
+        self.user_tx.send(Outgoing { envelope, forwarded: None }).await?;
+        self.answered = true;
+        Ok(())
+    }
+
+    /// The classification of the channel the call was made in, as it was made: that of every
+    /// message of a result it sends.
+    pub(crate) fn classification(&self) -> &Classification {
+        &self.classification
+    }
+
+    /// The message carrying the call's result - `content`, classified `classification`, ended as
+    /// `status` -, the user's, without words.
+    fn result(
+        &self,
+        status: ToolResultStatus,
+        content: String,
+        classification: Classification,
+    ) -> Envelope {
+        let result = ToolCallResult {
+            started_at: Some(self.started_at),
+            finished_at: Some(Utc::now()),
+            ..ToolCallResult::of(&self.call, status, content, classification)
+        };
+        let context = &self.answering.event_context;
+        let msg = Message {
+            role: MessageRole::Tool,
+            content: None,
+            tool_results: vec![result],
+            id: MessageId::new(),
+            sender_id: context.sender_id,
+            sender_name: context.sender_name.clone(),
+            ..Message::new(self.classification.clone())
+        };
+        self.answering.envelope(ActorEvent::CompleteMessageGenerated(msg))
+    }
+}
+
+impl Drop for CallUnderWay {
+    /// Answers a call dropped before its result as interrupted (`ToolResultStatus::Interrupted`):
+    /// what it did before is done, whether it took effect unknown. A drop cannot wait, so the
+    /// answer is sent by a task of its own on the runtime it was dropped in; where none runs - the
+    /// program ending -, it is logged, and the call stays unanswered in the history.
+    fn drop(&mut self) {
+        if self.answered {
+            return;
+        }
+        let status = ToolResultStatus::Interrupted;
+        let result = self.result(status, status.as_content(None), self.classification.clone());
+        let call = self.call.id.clone();
+        match Handle::try_current() {
+            Ok(runtime) => {
+                let user_tx = self.user_tx.clone();
+                runtime.spawn(async move {
+                    let outgoing = Outgoing { envelope: result, forwarded: None };
+                    if let Err(e) = user_tx.send(outgoing).await {
+                        warn!("The interrupted call {:?} could not be answered: {}", call, e);
+                    }
+                });
+            }
+            Err(_) => warn!("The interrupted call {:?} is left unanswered: no runtime runs", call),
+        }
     }
 }
 
@@ -1036,8 +1185,11 @@ impl Actor for UserActor {
                 maybe_event = rx.recv() => {
                     if self.handle_actor_envelope(maybe_event, &*tx).await { break }
                 }
-                Some(envelope) = run.queue.recv() => {
+                Some(Outgoing { envelope, forwarded }) = run.queue.recv() => {
                     if !self.forward(envelope, &*tx).await { break }
+                    if let Some(forwarded) = forwarded {
+                        let _ = forwarded.send(());
+                    }
                 }
                 _ = self.ended.cancelled() => break,
             }
@@ -1096,11 +1248,13 @@ mod tests {
     use caelumora_domain::inquiry::testing::make_asked_questions;
     use caelumora_domain::question::{QuestionError, Questions, Response};
     use caelumora_domain::session::testing::bare_session;
+    use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserId;
     use caelumora_store::testing::record_users;
     use std::iter;
     use std::time::Duration;
+    use tokio::task;
     use tokio::time;
 
     /// A user's actor, with the channel it is in - to be kept while the
@@ -1133,6 +1287,23 @@ mod tests {
         .await
         .unwrap();
         (actor, channel_loop)
+    }
+
+    /// Issue 690: a call queued for an actor that ends before its run forwards it - here stopped
+    /// before it ran - fails the command that sent it rather than keep it waiting: nothing waits
+    /// on the queue once the run is over.
+    #[tokio::test]
+    async fn a_call_queued_for_an_actor_that_ends_fails_and_does_not_wait() {
+        let (actor, channel) = user_actor().await;
+        let call = make_tool_call("run_command");
+        let sending = actor.send_call(MessageId::new(), ThreadId::line(channel.id()), call);
+        let stopping = async {
+            task::yield_now().await;
+            actor.stop();
+        };
+        let (sent, ()) = tokio::join!(time::timeout(Duration::from_secs(5), sending), stopping);
+        let refused = sent.expect("it does not wait").err().expect("it fails");
+        assert!(refused.to_string().contains("ended before it forwarded it"), "{refused}");
     }
 
     fn envelope_from(sender: ActorId) -> Envelope {

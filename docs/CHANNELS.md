@@ -273,15 +273,22 @@ person and an agent alike open a thread at any open thread, the line or another 
 person may branch is the frontends' choice - the REST API opens a thread at a message of the line
 alone (see [REST-SERVER.md](REST-SERVER.md)), and the web UI follows it. A person opens it at a
 message said there (`MessageNotFound` otherwise, as far as their view of the history reaches, issue
-595). Of an agent, whether the origin's message is in its thread is not asked: a tool opens a thread
-while the message with its call may still be on its way into the channel, which takes what was sent
-first and so records it before the opening - also where a person's `/subagent` has the agent call
-`start_subagent`, hanging the thread at the agent's message carrying the call (issues 596, 645). The
-opening and the closing of a thread are announced in the line (`ThreadOpened`, `ThreadClosed`), of
-the whole channel and told to its users; every thread is kept in the channel's state
-(`ChannelState::threads`), the closed ones as closed, from which the channel builds the open ones
-again as it starts; every actor starts again in the threads its ranges of attendance hold open, in
-the line if each of them was closed - and one without such a range joins where it last took part
+595), asked by the procedure a frontend opens a thread by (`procedure::thread::Open`), not by the
+building block a plugin opens one of: a sub-agent's thread hangs at the call that starts it. Of an
+agent, whether the origin's message is in its thread is not asked there: a tool opens a thread while
+the message with its call may still be on its way into the channel, which takes what was sent first
+and so records it before the opening. So does a person's command, which sends the message with their
+call as it begins and goes on once their actor forwarded it into the channel's inbox - failing where
+the actor ends before - (issue 690), having asked ahead whether they may say something in the thread
+(`require_may_say`), as the channel asks again as the message comes; a refusal the asking ahead
+cannot foresee - the channel lowered or the thread closed between the two - leaves the thread hung
+at a message never recorded, which every reader of where a thread hangs takes as it takes one gone:
+the agent's branch forks whole (`Transcript::fork`), nobody is drawn in, a frontend marks the thread
+at no message. The opening and the closing of a thread are announced in the line (`ThreadOpened`,
+`ThreadClosed`), of the whole channel and told to its users; every thread is kept in the channel's
+state (`ChannelState::threads`), the closed ones as closed, from which the channel builds the open
+ones again as it starts; every actor starts again in the threads its ranges of attendance hold open,
+in the line if each of them was closed - and one without such a range joins where it last took part
 (`ChannelLoop::start_member`, issue 659). Every founder new to the channel is asked before the
 thread is there; one that cannot be taken in after all - whose actor cannot start - rolls the
 opening back: whoever was taken in is taken out again as if never taken in, the thread closed in the
@@ -317,7 +324,7 @@ as it is asked again. Following each owned agent to its thread's opener, the cha
 answers how deep an agent lies below owning threads (`ChannelState::ownership_depth`) and how many
 agents are owned in the tree of a first opener, delegations let go not counted
 (`ChannelState::owned_in_tree`, issue 597) - what bounds sub-agents (see
-[TOOLS.md](TOOLS.md#sub-agents)).
+[COMMANDS.md](COMMANDS.md#sub-agents)).
 
 A participant of the channel is **taken into a further thread** of it, and **let go from one
 thread** alone, staying in its others (issue 602): `procedure::participant::TakeIntoThread` - added
@@ -724,13 +731,17 @@ same way; an operation of an agent a person invokes is asked of that agent, whic
 it in a turn of its own. See [COMMANDS.md](COMMANDS.md#operations-of-an-agent).
 
 A person can make a call themselves, as an agent calls a tool: `/workspace run` runs a command in
-the workspace and records it as theirs (`CommandContext::record_call`, issue 587) - a message of the
-person without words, carrying the call of `run_command` and its result. It is admitted as every
-message, its result as a tool's (`may_publish`), wakes nobody and asks nobody to respond (see
-[Moderators](#moderators)). The others hear it with its result: it is what the person did in the
-channel, a public act, as the command declares its call (`OperationDescription::heard`, issue 652) -
-where an agent's calls are the work its answer tells of, unless their operation declares them heard
-(see [TOOLS.md](TOOLS.md#one-description-of-an-operation)).
+the workspace, `/subagent` starts a sub-agent ([COMMANDS.md](COMMANDS.md#sub-agents)), each
+recorded as theirs (`CommandContext::record_call`, issues 587, 690) as a model's turn records its
+calls - a message of the person without words carrying the call, sent as the command begins, before
+what it does, and its result in a message of its own once it is known, or answered as interrupted
+where the command is dropped before. Each is admitted as every message, the result as a tool's
+(`may_publish`), wakes nobody and asks nobody to respond (see [Moderators](#moderators)). The others
+hear the call with its result where it is what the person did in the channel, a public act, as the
+command declares its call (`OperationDescription::heard`, issue 652) - `/workspace run`'s; a
+sub-agent's start is the giver's work, which every person sees and no agent hears - where an
+agent's calls are the work its answer tells of, unless their operation declares them heard (see
+[TOOLS.md](TOOLS.md#one-description-of-an-operation)).
 
 ## What a message carries
 
@@ -1369,10 +1380,10 @@ events before changes -, delegating returns only once `run` recorded the brief.
 
 The channel knows nothing of what delegates: it offers the building blocks - opening a thread with
 its founders, delegating into it, closing it - and sub-agents are made of them, in a crate of their
-own (`caelumora-subagents`, issue 558; see [TOOLS.md](TOOLS.md#sub-agents)): an agent made for a
-brief, the thread founded with it - at the call, also of a person's `/subagent` - and owning
-it, the brief delegated to it by the agent that started it, which is given back what came of it,
-and the thread closed with it as it ends.
+own (`caelumora-subagents`, issue 558; see [COMMANDS.md](COMMANDS.md#sub-agents)): an agent made for
+a brief, the thread founded with it at the call that starts it and owning it, the brief delegated to
+it by whoever started it - a person or an agent, as operations of the session (issue 690) -, who is
+given back what came of it, and the thread closed with it as it ends.
 
 The **delegate** of the thread carries it out (`ActorId::Delegate`, named by the thread it
 delegates into; `DelegateActor`). It is no participant but an internal actor of the channel, which

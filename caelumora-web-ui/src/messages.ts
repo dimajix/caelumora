@@ -218,6 +218,52 @@ export function processState(result: ToolResult): ProcessState | null {
   }
 }
 
+/** What was done with a sub-agent, as its operation's result names it (issue 690). */
+export type SubAgentDone = 'started' | 'asked' | 'ended';
+
+/** A sub-agent started, asked or ended, as its operation's result tells of it (issue 690). */
+export interface SubAgentTold {
+  /** The sub-agent's name. */
+  name: string;
+  /** The thread that owns it. */
+  thread: string;
+  done: SubAgentDone;
+}
+
+/**
+ * What `result` tells of a sub-agent: of a call presented `subagent` that answered, its name, its
+ * thread and what was done - the key the catalogue's text for its model stands under -; `null` for
+ * any other, or one that cannot be read (issue 690).
+ */
+export function subAgentTold(result: ToolResult): SubAgentTold | null {
+  if (result.presentation !== 'subagent' || (result.status && result.status !== 'ok')) return null;
+  return subAgentToldIn(result.content);
+}
+
+/**
+ * What `content` - an operation's result presented `subagent`, or the reply of its command - tells
+ * of a sub-agent; `null` where it cannot be read (issue 690).
+ */
+export function subAgentToldIn(content: string): SubAgentTold | null {
+  try {
+    const parsed = JSON.parse(content);
+    const done = (['started', 'asked', 'ended'] as const).find(key => typeof parsed?.[key] === 'string');
+    if (typeof parsed?.subagent !== 'string' || typeof parsed?.thread !== 'string' || !done) return null;
+    return {name: parsed.subagent, thread: parsed.thread, done};
+  } catch {
+    return null;
+  }
+}
+
+/** The sentence a person is told of `told` (issue 690): what was done with the sub-agent named. */
+export function subAgentSentence(told: SubAgentTold): string {
+  switch (told.done) {
+    case 'started': return `${told.name} works on the brief`;
+    case 'asked': return `${told.name} was asked`;
+    case 'ended': return `${told.name} was ended`;
+  }
+}
+
 /**
  * The processes that results among `messages` show ended (issue 294): those of a result presented
  * `shell` (`processState`) not `running`.
