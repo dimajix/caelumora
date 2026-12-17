@@ -1,7 +1,7 @@
 # 690 — Whether sub-agents become operations of the session, given by persons directly
 
-**Status:** open
-**Type:** question
+**Status:** in progress
+**Type:** feature
 **Priority:** medium
 **Area:** Sessions and channels
 **Epic:** [632](632-epic-architecture-of-the-core.md)
@@ -58,6 +58,69 @@ Found while planning, on the branch of 645 as it stood on 2026-12-16:
 - **Breaks:** personalities configuring `kind: subagents` (the terminal's `assistant.yaml` among
   them), variants of the sub-agents' texts; texts in the default variant only.
 
+## Decided
+
+With the maintainer on 2026-12-17:
+
+- **A person gives sub-agents directly.** Starting, asking and ending a sub-agent become operations
+  of the session, one implementation for whoever gives them: a person invokes them as commands, an
+  agent's model through `session_operations`. The agent's tools and `SubAgentWriter` go. This
+  reverses 596: a person who has a sub-agent work keeps their thread's context small, as an agent
+  keeps its own; the answer is seen once, by the giver; the closed circle stays on purpose (below);
+  the view of threads 596's gain stood in for exists since 595. Above all, a person no longer
+  borrows the operation from an agent, which 645 ended for every operation.
+- **The mechanics of delegation stay as they are.** The sub-agent's thread is a closed circle:
+  nobody says anything in it, its giver neither - that sets a sub-agent apart from an agent taking
+  part. What answers a brief is the last message of the turn that answers it (619), given back to
+  the giver where the thread was opened (`GivenToRead`): of the agents, the giver alone hears it;
+  every person sees it in the line, as today. Whether the others are to know it, the giver decides,
+  by saying it themselves.
+- **A person's sub-agent waits.** Once it answered, it waits for a further brief or for its end:
+  the person decides whether the work is done, may pass the answer on, and either ends the
+  sub-agent or gives it another brief, whose answer is again the last message of its turn.
+- **A brief is a task, not a line of a conversation**, and the web UI shows it so: in the thread
+  where it was given, the brief with its state and the answer as its result - with the actions to
+  pass the result on, to give a further brief and to end the sub-agent -; in the sub-agent's
+  thread, the work done for each brief, without a field to type into.
+- **Queuing.** The kernel keeps the queue of briefs a delegation is, for every giver: an agent
+  needs it - asking after it was told that the answer follows (591), or from a later turn before
+  the answer came. The web UI offers a further brief only at a result, so that no brief waits
+  there unseen: a brief waiting behind another is recorded in the delegation alone - only the
+  first is announced (`ThreadDelegated`) -, and shown nowhere until it is given.
+- **What was left to decide**, on 2026-12-17 as well:
+  1. **Every brief is recorded where it was given, and anchors what comes of it.** A person's
+     start and ask are recorded as their message carrying the call, as `/workspace run` records
+     it (`UserActor::send_call`), not heard by the agents (`heard: false`), seen by every person;
+     an agent's is its message carrying the call, as today. The sub-agent's thread hangs at the
+     start's, and the web UI's task hangs at each. `require_origin` moves from `thread::open` to
+     the procedure of the frontends.
+  2. **An invocation carries where it was made** - the thread, the message that carries the call
+     and, for a model's call, its turn -, so that the operation of the kernel knows what the
+     agent's tool knew. The delegation keeps the turn of its last brief and refuses an ask from
+     that turn (616); a person's ask has no turn and waits behind the brief. The queue of briefs
+     stays.
+  3. **A person's sub-agent stays** until the person ends it or leaves the thread it was opened
+     at; `max_open` bounds how many are open.
+  4. **The personalities a sub-agent may be of are the session's**: a parameter of the kernel's
+     component, one list for everyone in the session, persons included, in place of each
+     personality's list of its component `subagents`.
+  5. **A sub-agent is named by its name or its thread**, by persons and models alike: its name
+     (`curious-researcher`) is unique in its channel, since no name the channel had is given
+     again; its thread is what the start answers.
+
+## Steps
+
+1. **The sub-agents as operations of the session**, their interface first: start, ask and end,
+   their names and the alias kept, provided by the library of `caelumora-subagents`, an
+   invocation carrying where it was made. Breaks personalities configuring `kind: subagents` (the
+   terminal's `assistant.yaml` among them), which name the operations in `session_operations`
+   instead, their lists of personalities becoming the session's.
+2. **The web UI shows a brief as a task**, in the thread where it was given: the brief, its state,
+   its result - or that it ended without one, was given up, or the sub-agent left - and the actions
+   on it. Whether the REST API tells a brief from what is given back, or the web UI derives it, is
+   settled with step 1's interface.
+3. **The web UI shows the sub-agent's thread by its briefs**, without a field to type into.
+
 ## Done when
 
 - The maintainer decided whether a person gives sub-agents directly; if so, the sub-agents are
@@ -69,3 +132,12 @@ Found while planning, on the branch of 645 as it stood on 2026-12-16:
 - **2026-12-16** — Opened from step 5 of [645](645-tools-and-commands-are-described-twice.md), with
   the maintainer, as an open question: the plan for moving the sub-agents to operations of the
   session raised the reversal of 596 and the questions above.
+- **2026-12-17** — Decided with the maintainer, after comparing Claude Code, where a person never
+  gives a sub-agent a brief directly - the main model writes it and is given the answer -: a person
+  gives sub-agents directly, by the mechanics of delegation as they are. Considered and dropped:
+  letting the giver talk in the sub-agent's thread, which would need the answer reported by an
+  explicit act of the sub-agent instead of its turn's end, and letting every participant of the
+  thread where it was opened hear the answer. Recorded under *Decided*, with the questions left to
+  decide and the steps; type `question` became `feature`. The questions left were decided the same
+  day: each brief recorded as a message where it was given, an invocation carrying where it was
+  made, the list of personalities the session's, a sub-agent named by its name or its thread.

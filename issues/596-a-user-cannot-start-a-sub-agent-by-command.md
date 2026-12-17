@@ -137,3 +137,6 @@ Two findings in the code around the command, planned by the maintainer as a step
   `/skill` did, in twelve more places - dropped, with the imports of `Utc` that only they used, and
   `chrono` a dev-dependency of `caelumora-compaction` and `caelumora-model-ollama`, whose tests
   alone use it now.
+- **2026-12-17** — Its decision that no command of the channel starts a sub-agent is reversed by
+  [690](690-sub-agents-as-operations-of-the-session.md), with the maintainer: a person gives
+  sub-agents directly, as operations of the session, by the mechanics of delegation as they are.
