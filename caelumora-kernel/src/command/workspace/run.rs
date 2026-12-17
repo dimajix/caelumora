@@ -7,9 +7,8 @@ use async_trait::async_trait;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_api::workspace::shell::{
-    kill_on_drop, run_description, Shell, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
+    run, run_description, Until, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
 };
-use caelumora_api::workspace::StorageResult;
 use caelumora_domain::command::CommandOutput;
 use caelumora_domain::operation::{Invokers, OperationDescription, Parameter, Parameters};
 use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
@@ -18,15 +17,10 @@ use caelumora_domain::workspace::{ProcessState, ProcessStatus};
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::Arc;
-use std::time::Duration;
 use uuid::Uuid;
 
 /// The name of `/workspace run`, which the terminal gives the short form `!` (issue 587).
 pub const RUN_COMMAND_NAME: &str = "workspace run";
-
-/// How long one wait for a process's output lasts before it is asked for again.
-const FOLLOW_FOR: Duration = Duration::from_secs(30);
 
 /// `/workspace run <command>`: runs a shell command in the session's workspace, until it ends, and
 /// tells the channel - the agents too - as a call the issuer made, with its result.
@@ -91,11 +85,8 @@ impl ChannelCommand for RunCommand {
             reason: "the workspace's storage runs no commands".to_string(),
         })?;
         let started_at = Utc::now();
-        let id = shell.start(command).await.map_err(|e| failed(e.into()))?;
-        let guard = kill_on_drop(Arc::clone(&shell), id.clone());
-        let state = followed(&*shell, &id).await;
-        guard.disarm();
-        let state = state.map_err(|e| failed(e.into()))?;
+        let until = Until::Ended { keep: MAX_OUTPUT_BYTES };
+        let state = run(&shell, command, until).await.map_err(|e| failed(e.into()))?;
         let ended = ended(&state);
         let mut call = ToolCall {
             description: Some(run_description(command)),
@@ -117,21 +108,6 @@ impl ChannelCommand for RunCommand {
     }
 }
 
-/// The process `id` of `shell`, followed until it ended, with the end of all it printed.
-///
-/// # Errors
-/// A `StorageError` of reaching it.
-async fn followed(shell: &dyn Shell, id: &str) -> StorageResult<ProcessState> {
-    let mut state = shell.output(id, 0, FOLLOW_FOR).await?.keeping_last(MAX_OUTPUT_BYTES);
-    while state.status == ProcessStatus::Running {
-        let next = shell.output(id, state.next_offset, FOLLOW_FOR).await?;
-        let output = state.output + &next.output;
-        let truncated = state.truncated || next.truncated;
-        state = ProcessState { output, truncated, ..next }.keeping_last(MAX_OUTPUT_BYTES);
-    }
-    Ok(state)
-}
-
 /// How the process of `state` ended, in words for the issuer.
 fn ended(state: &ProcessState) -> String {
     match (state.status, state.exit_code) {
@@ -149,14 +125,14 @@ mod tests {
     use crate::testing::World;
     use crate::workspace::testing::session_with_workspace;
     use crate::workspace::WorkspaceSpec;
-    use caelumora_api::workspace::StorageError;
     use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::config::AppConfig;
     use caelumora_domain::operation::Invoker;
     use caelumora_domain::scope::Scope;
     use serde_json::Value;
-    use std::sync::Mutex;
+    use std::sync::Arc;
+    use std::time::Duration;
     use tokio::time;
 
     #[tokio::test]
@@ -214,49 +190,6 @@ mod tests {
             (&state["status"], &state["exit_code"], &state["output"]),
             (&json!("completed"), &json!(0), &json!("draft\n"))
         );
-    }
-
-    /// A shell whose process printed `chunks`, one each time it is asked, running until the last.
-    #[derive(Debug)]
-    struct Printing {
-        chunks: Mutex<Vec<String>>,
-    }
-
-    #[async_trait]
-    impl Shell for Printing {
-        async fn start(&self, _command: &str) -> StorageResult<String> {
-            Ok("x".to_string())
-        }
-
-        async fn output(&self, id: &str, offset: u64, _: Duration) -> StorageResult<ProcessState> {
-            let mut chunks = self.chunks.lock().unwrap();
-            let output = chunks.remove(0);
-            let ended = chunks.is_empty();
-            Ok(ProcessState {
-                id: id.to_string(),
-                status: if ended { ProcessStatus::Completed } else { ProcessStatus::Running },
-                exit_code: ended.then_some(0),
-                next_offset: offset + output.len() as u64,
-                output,
-                truncated: false,
-            })
-        }
-
-        async fn kill(&self, id: &str, _offset: u64) -> StorageResult<ProcessState> {
-            Err(StorageError::UnknownProcess(id.to_string()))
-        }
-    }
-
-    #[tokio::test]
-    async fn a_process_is_followed_until_it_ended_and_the_end_of_its_output_kept() {
-        let half = MAX_OUTPUT_BYTES * 2 / 3;
-        let chunks = vec!["a".repeat(half), "b".repeat(half), "c".to_string()];
-        let shell = Printing { chunks: Mutex::new(chunks) };
-        let state = followed(&shell, "x").await.unwrap();
-        assert_eq!((state.status, state.exit_code), (ProcessStatus::Completed, Some(0)));
-        assert_eq!(state.output.len(), MAX_OUTPUT_BYTES, "as much as a result keeps");
-        assert!(state.output.ends_with(&format!("{}c", "b".repeat(half))), "its end");
-        assert!(state.truncated, "and that its beginning was dropped");
     }
 
     /// Where the channel uses no workspace, or its storage runs no commands, the command is refused
