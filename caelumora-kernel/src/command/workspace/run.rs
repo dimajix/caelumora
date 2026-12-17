@@ -58,10 +58,10 @@ impl ChannelCommand for RunCommand {
     /// channel, which asks what an agent's `run_command` asks, in the issuer's name
     /// (`WorkspaceController::shell_in`) - the workspace usable here, its files theirs to change.
     /// It follows the process until it ends; dropped before, it kills the process, and nothing is
-    /// told. Then it sends the call, `run_command` described as the workspace's tool describes it
-    /// (`run_description`) with the end of the process's output, as the issuer's
-    /// (`UserActor::send_call`), classified as the workspace, and answers the issuer alone how the
-    /// process ended.
+    /// recorded. Then it records the call, `run_command` described as the workspace's tool
+    /// describes it (`run_description`) with the end of the process's output, as the issuer's
+    /// (`CommandContext::record_call`), classified as the workspace, and answers the issuer alone
+    /// how the process ended.
     async fn execute(
         &self,
         args: &Value,
@@ -72,7 +72,6 @@ impl ChannelCommand for RunCommand {
             command: &'a str,
         }
         let Arguments { command } = arguments(self.description(), args)?;
-        let person = context.person(RUN_COMMAND_NAME)?;
         let failed = |e: Error| command_error(RUN_COMMAND_NAME, &e);
         let session = context.session_loop(RUN_COMMAND_NAME)?;
         let controller = session.workspace().map_err(|e| failed(e.into()))?;
@@ -103,7 +102,7 @@ impl ChannelCommand for RunCommand {
             finished_at: Some(Utc::now()),
             ..ToolCallResult::of(&call, ToolResultStatus::Ok, content, workspace.classification)
         };
-        person.send_call(context.thread, call, result).await.map_err(failed)?;
+        context.record_call(RUN_COMMAND_NAME, call, result).await?;
         Ok(CommandOutput::private(ended))
     }
 }

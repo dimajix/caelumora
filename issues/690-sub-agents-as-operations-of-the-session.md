@@ -114,7 +114,17 @@ With the maintainer on 2026-12-17:
    their names and the alias kept, provided by the library of `caelumora-subagents`, an
    invocation carrying where it was made. Breaks personalities configuring `kind: subagents` (the
    terminal's `assistant.yaml` among them), which name the operations in `session_operations`
-   instead, their lists of personalities becoming the session's.
+   instead, their lists of personalities becoming the session's. In three commits:
+   1. a command knows the id of the message that carries its call, and records a person's call
+      under it (`CommandContext::record_call`), which `/workspace run` uses - no change of
+      behaviour;
+   2. an invocation carries where it was made (`InvokedIn`: the thread and, for a model's call, its
+      message and turn), and the delegation refuses a brief from the turn that gave its last
+      (`Delegation::briefed_in`, 616);
+   3. the sub-agents as commands of a kernel component `subagents`, its parameter `personalities`
+      required; the agent's component, its tools, `SubAgentWriter` and the library gone; the check
+      that a person opens a thread at a message said there (`require_origin`) moved from
+      `thread::Open` to the REST API's route.
 2. **The web UI shows a brief as a task**, in the thread where it was given: the brief, its state,
    its result - or that it ended without one, was given up, or the sub-agent left - and the actions
    on it. Whether the REST API tells a brief from what is given back, or the web UI derives it, is

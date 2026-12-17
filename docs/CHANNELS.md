@@ -724,13 +724,13 @@ same way; an operation of an agent a person invokes is asked of that agent, whic
 it in a turn of its own. See [COMMANDS.md](COMMANDS.md#operations-of-an-agent).
 
 A person can make a call themselves, as an agent calls a tool: `/workspace run` runs a command in
-the workspace and sends it as theirs (`UserActor::send_call`, issue 587) - a message of the person
-without words, carrying the call of `run_command` and its result. It is admitted as every message,
-its result as a tool's (`may_publish`), wakes nobody and asks nobody to respond (see
+the workspace and records it as theirs (`CommandContext::record_call`, issue 587) - a message of the
+person without words, carrying the call of `run_command` and its result. It is admitted as every
+message, its result as a tool's (`may_publish`), wakes nobody and asks nobody to respond (see
 [Moderators](#moderators)). The others hear it with its result: it is what the person did in the
-channel, a public act, as the command declares its call (`OperationDescription::heard`, issue
-652) - where an agent's calls are the work its answer tells of, unless their operation declares
-them heard (see [TOOLS.md](TOOLS.md#one-description-of-an-operation)).
+channel, a public act, as the command declares its call (`OperationDescription::heard`, issue 652) -
+where an agent's calls are the work its answer tells of, unless their operation declares them heard
+(see [TOOLS.md](TOOLS.md#one-description-of-an-operation)).
 
 ## What a message carries
 

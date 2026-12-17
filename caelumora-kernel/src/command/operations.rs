@@ -13,6 +13,7 @@ use caelumora_api::session_operations::{SessionOperationsReader, SessionOperatio
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
+use caelumora_domain::message::MessageId;
 use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_security::{ActionType, SecurityContext};
@@ -58,9 +59,10 @@ impl<'p> SessionOperations<'p> {
         Self { viewer, person: Some(person), channel, executor }
     }
 
-    /// What a command of them runs with, issued in `thread`.
+    /// What a command of them runs with, issued in `thread`, the id of the message that carries its
+    /// call made for it.
     pub(crate) fn in_thread(self, thread: ThreadId) -> CommandContext<'p> {
-        CommandContext { operations: self, thread }
+        CommandContext { operations: self, thread, calling_message: MessageId::new() }
     }
 
     /// The participant who issues them.
@@ -84,7 +86,7 @@ impl<'p> SessionOperations<'p> {
     }
 
     /// The issuing person's actor, for what the command `command` sends in their name - a call
-    /// they make (`/workspace run`), their nudge.
+    /// they make (`CommandContext::record_call`), their nudge.
     ///
     /// # Errors
     /// `CommandError::Failed` where no person issued it.

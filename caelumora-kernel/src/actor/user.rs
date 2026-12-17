@@ -334,17 +334,20 @@ impl UserActor {
     }
 
     /// Sends `call`, a call this user made themselves - a command they ran in the workspace (issue
-    /// 587) -, with its `result` as their message, both marked as theirs (`Invoker::Person`, issue
-    /// 645), in `thread` (issue 602), classified as the channel: the others hear the call with its
-    /// result, as what the user did, and it asks nobody to respond, saying nothing in words
-    /// (`Message::says_something`); nor does it wake anyone. Whether the result may enter the
-    /// channel is the channel's to decide as it admits the message. The kernel's alone: what a
-    /// frontend hands over as a result would be its word for what came out.
+    /// 587) -, with its `result` as their message `message` - its id made as the command they made
+    /// it with was issued (`CommandContext::record_call`, issue 690) -, both marked as theirs
+    /// (`Invoker::Person`, issue 645), in `thread` (issue 602), classified as the channel: the
+    /// others hear the call with its result as the call is stamped heard, as what the user did,
+    /// and it asks nobody to respond, saying nothing in words (`Message::says_something`); nor
+    /// does it wake anyone. Whether the result may enter the channel is the channel's to decide as
+    /// it admits the message. The kernel's alone: what a frontend hands over as a result would be
+    /// its word for what came out.
     ///
     /// # Errors
     /// An error if the channel is gone.
     pub(crate) async fn send_call(
         &self,
+        message: MessageId,
         thread: ThreadId,
         call: ToolCall,
         result: ToolCallResult,
@@ -358,7 +361,7 @@ impl UserActor {
             content: None,
             tool_calls: vec![call],
             tool_results: vec![result],
-            id: MessageId::new(),
+            id: message,
             sender_id: self.id(),
             sender_name: self.name().to_string(),
             ..Message::new(channel_loop.classification())
@@ -665,7 +668,7 @@ impl UserActor {
     /// by. The answer is returned in both cases. A line no command of the session's set begins, as
     /// this user sees them, is looked for among the agents of the channel (`request_command`, issue
     /// 269). A channel-wide answer enters the history with its announcement (issue 417), a private
-    /// one does not; what a command sends in the issuer's name - a call they made (`send_call`,
+    /// one does not; what a command records in the issuer's name - a call they made (`record_call`,
     /// issue 587) - enters it as theirs.
     ///
     /// # Errors

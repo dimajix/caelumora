@@ -299,13 +299,13 @@ channel's, bounded and ended as every process there ([WORKSPACE.md](WORKSPACE.md
 run it the one way a command is run (`caelumora_api::workspace::shell::run`): the tool follows it
 for a while and hands one still running back, this command until it ends. They are two operations
 over that one effect - the model's work and a person's act told to the channel -, and stay two
-([TOOLS.md](TOOLS.md#the-workspace)). `/workspace run` sends the command as a call the issuer made
-(`UserActor::send_call`): their message without words, carrying the call of `run_command` - its
-presentation `shell`, its description the tool's (`run_description`) - and its result, the end of
-the process's output as the tool gives it, classified as the workspace. The others hear it, the
+([TOOLS.md](TOOLS.md#the-workspace)). `/workspace run` records the command as a call the issuer made
+(`CommandContext::record_call`): their message without words, carrying the call of `run_command` -
+its presentation `shell`, its description the tool's (`run_description`) - and its result, the end
+of the process's output as the tool gives it, classified as the workspace. The others hear it, the
 agents too, and nobody is asked to respond (see [CHANNELS.md](CHANNELS.md#acting-in-a-channel)). It
 answers the issuer alone how the process ended. Dropped before, it kills the process, and nothing is
-sent.
+recorded.
 
 ### Functions
 

@@ -9,9 +9,9 @@
 //! personality names them (`session_operations`, issue 645). Both go through the one interface of
 //! the session's operations (`SessionOperationsReader`, `SessionOperationsWriter`): a person's
 //! line issued through `UserActor::execute_command` on behalf of the user the actor stands for,
-//! which never enters the conversation as something said - what one sends in their name, a call
-//! they made, `/workspace run` (issue 587), does, as theirs -; an agent's call through its work,
-//! bound to it as the workspace is.
+//! which never enters the conversation as something said - what a command records in their name,
+//! a call they made, `/workspace run` (issue 587), does, as theirs -; an agent's call through its
+//! work, bound to it as the workspace is.
 //!
 //! A component's functions, operations that need no host, are commands of the channel too
 //! (`function`, issue 645). The built-in command components live here too, one file per command,
@@ -50,8 +50,10 @@ use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::{ActorId, SpanId};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::{CommandOutput, CommandVisibility};
+use caelumora_domain::message::MessageId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
+use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{named, Name};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
@@ -81,12 +83,18 @@ pub struct CommandReply {
 /// What a command of the channel runs with: the operations of the session as its issuer reaches
 /// them - who issued it, the participant acting, with the context its acts are asked in and how
 /// what it reads is read, the channel and the session's other commands (`SessionOperations`, issue
-/// 645) -, and the thread it is issued in (issue 602). Deliberately no `Turn` - such a command runs
-/// outside of any agent's turn, often because none is running.
+/// 645) -, the thread it is issued in (issue 602), and the id of the message that carries its call
+/// (issue 690). Deliberately no `Turn` - such a command runs outside of any agent's turn, often
+/// because none is running.
 pub struct CommandContext<'p> {
     operations: SessionOperations<'p>,
     /// The thread of the channel it is issued in (issue 602): where what it sends happens.
     pub thread: ThreadId,
+    /// The id the message carrying its call is recorded under (issue 690), made as it is issued,
+    /// so that what the command does can hang at it before it is recorded: a message only once one
+    /// is recorded (`record_call`). For an agent's call it names no message: its call is carried by
+    /// a message of the agent's turn.
+    calling_message: MessageId,
 }
 
 impl<'p> CommandContext<'p> {
@@ -111,12 +119,33 @@ impl<'p> CommandContext<'p> {
     }
 
     /// The issuing person's actor, for what the command `command` sends in their name - a call
-    /// they make (`/workspace run`), their nudge.
+    /// they make (`record_call`), their nudge.
     ///
     /// # Errors
     /// `CommandError::Failed` where no person issued it.
     pub(crate) fn person(&self, command: &str) -> CommandResult<&'p UserActor> {
         self.operations.person(command)
+    }
+
+    /// Records the one call the person who issued the command `command` made, `call` with its
+    /// `result`, as their message that carries it, under `calling_message` (`UserActor::send_call`,
+    /// issue 587): heard or not as the command declared it in stamping the call
+    /// (`OperationDescription::stamp`). A command records at most one call.
+    ///
+    /// # Errors
+    /// `CommandError::Failed` where no person issued it, or the channel is gone.
+    pub(crate) async fn record_call(
+        &self,
+        command: &str,
+        call: ToolCall,
+        result: ToolCallResult,
+    ) -> CommandResult<()> {
+        let person = self.person(command)?;
+        let message = self.calling_message;
+        person
+            .send_call(message, self.thread, call, result)
+            .await
+            .map_err(|e| command_error(command, &e))
     }
 
     /// The running session the channel belongs to, for the command `command`: what a command acts
