@@ -5,7 +5,7 @@ use caelumora_domain::actor::{
     ActorEvent, ActorId, Envelope, Rejection, RequestReason, RetryTarget,
 };
 use caelumora_domain::chain::Position;
-use caelumora_domain::channel::{ThreadId, ThreadOrigin};
+use caelumora_domain::channel::{GivenBack, ThreadId, ThreadOrigin};
 use caelumora_domain::digest::Digest;
 use caelumora_domain::history::{HistoryField, HistoryPage};
 use caelumora_domain::message::{Message, MessageId};
@@ -104,12 +104,14 @@ pub enum HistoryItemResponse<M> {
         at: DateTime<Utc>,
     },
     /// `by`, the delegate of a thread, gave `recipient` `message` to read and asked it to respond
-    /// (issue 557): a brief, or what came of one given back; the message's sender is whoever gave
-    /// it.
+    /// (issue 557): a brief, or what came of one given back - then `back`, the brief it is of and
+    /// what came of it (issue 690); the message's sender is whoever gave it.
     GivenToRead {
         recipient: ActorId,
         by: ActorId,
         message: M,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        back: Option<GivenBack>,
         at: DateTime<Utc>,
     },
     /// The thread `thread` was opened at `origin` by `by`, called `by_name` then (issue 557).
@@ -274,8 +276,9 @@ impl<M> HistoryItemResponse<M> {
             ActorEvent::ParticipantLeft { participant, name, .. } => {
                 Some(Self::ParticipantLeft { participant, name, by: actor, by_name, at })
             }
-            ActorEvent::GivenToRead { recipient, message } => {
-                Some(Self::GivenToRead { recipient, by: actor, message: said(message), at })
+            ActorEvent::GivenToRead { recipient, message, back } => {
+                let message = said(message);
+                Some(Self::GivenToRead { recipient, by: actor, message, back, at })
             }
             ActorEvent::ThreadOpened { thread, origin } => {
                 Some(Self::ThreadOpened { thread, origin, by: actor, by_name, at })
@@ -410,6 +413,7 @@ pub struct HistoryMessageResponse {
 mod tests {
     use super::*;
     use caelumora_domain::actor::EventContext;
+    use caelumora_domain::channel::Outcome;
     use caelumora_domain::confidentiality::Classification;
     use caelumora_domain::digest;
     use caelumora_domain::user::UserId;
@@ -453,7 +457,8 @@ mod tests {
             json.as_object().unwrap().keys().next().unwrap().clone()
         };
         let recipient = ActorId::default();
-        assert_eq!(kind_of(ActorEvent::GivenToRead { recipient, message }), "given_to_read");
+        let given = ActorEvent::GivenToRead { recipient, message, back: None };
+        assert_eq!(kind_of(given), "given_to_read");
         let origin = ThreadOrigin { thread: ThreadId::new(), message: MessageId::new() };
         assert_eq!(kind_of(ActorEvent::ThreadOpened { thread, origin }), "thread_opened");
         assert_eq!(kind_of(ActorEvent::ThreadClosed { thread }), "thread_closed");
@@ -525,8 +530,15 @@ mod tests {
         };
         assert_eq!(field(alice, refused, "event_refused", "by"), by, "who did not take it");
         let message = Message::new(Classification::CHANNEL_DEFAULT);
-        let given = ActorEvent::GivenToRead { recipient: bob, message };
-        assert_eq!(field(alice, given, "given_to_read", "by"), by, "who gave it");
+        let brief =
+            ActorEvent::GivenToRead { recipient: bob, message: message.clone(), back: None };
+        assert_eq!(field(alice, brief.clone(), "given_to_read", "by"), by, "who gave it");
+        let of_none = field(alice, brief, "given_to_read", "back");
+        assert!(of_none.is_null(), "a brief tells of no brief");
+        let back = GivenBack { calling_message: MessageId::new(), outcome: Outcome::Answered };
+        let given = ActorEvent::GivenToRead { recipient: bob, message, back: Some(back) };
+        let of = field(alice, given, "given_to_read", "back");
+        assert_eq!(of, serde_json::to_value(back).unwrap(), "what is given back, of its brief");
         let stopped = Utc::now() - Duration::seconds(60);
         let withdrawn = ActorEvent::MessageWithdrawn { message: MessageId::new(), at: stopped };
         assert_eq!(

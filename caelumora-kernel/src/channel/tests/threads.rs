@@ -3,6 +3,7 @@
 //! what taking someone in and closing a thread make of someone drawn in meanwhile.
 
 use super::*;
+use crate::channel::testing::given_from;
 use crate::testing::shown;
 use caelumora_domain::actor::Rejection;
 use caelumora_domain::channel::{Delegation, ThreadOrigin, Word};
@@ -288,7 +289,7 @@ async fn a_brief_is_not_delegated_to_one_without_turns_of_its_own() {
         thread,
         without,
         "look".to_string(),
-        ThreadId::line(channel.id()),
+        given_from(ThreadId::line(channel.id())),
         None,
     );
     let refused = time::timeout(Duration::from_secs(5), delegated).await.expect("refused at once");

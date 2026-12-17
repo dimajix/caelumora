@@ -7,7 +7,9 @@ use async_trait::async_trait;
 use caelumora_api::actor::{Actor, Answering};
 use caelumora_api::transport::{EventReceiver, EventSender};
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, EventContext};
-use caelumora_domain::channel::{Brief, BriefStage, ChannelId, Delegation, ThreadId};
+use caelumora_domain::channel::{
+    Brief, BriefStage, ChannelId, Delegation, GivenBack, Outcome, ThreadId,
+};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::history::Heard;
 use caelumora_domain::message::{Message, MessageId, MessageRole};
@@ -138,51 +140,56 @@ impl DelegateActor {
             return;
         }
         if let BriefStage::Deferred { told: false, .. } = open.stage {
-            if carrying.told != Some(open.message.id) {
-                let text = self.told("kernel.delegation_deferred", context! {});
-                if self.send_back(&open, text, None, tx).await {
+            let to_tell = carrying.told != Some(open.message.id);
+            if let Some(text) = self.told(Outcome::Deferred, context! {}).filter(|_| to_tell) {
+                if self.send_back(&open, Outcome::Deferred, text, None, tx).await {
                     carrying.told = Some(open.message.id);
                 }
             }
             return;
         }
         if carrying.gone {
-            let text = self.told("kernel.delegation_left", context! {});
-            self.give_back(carrying, &open, text, None, tx).await;
+            if let Some(text) = self.told(Outcome::Left, context! {}) {
+                self.give_back(carrying, &open, Outcome::Left, text, None, tx).await;
+            }
             return;
         }
         if open.stage != BriefStage::Waiting || carrying.briefed == Some(open.message.id) {
             return;
         }
         let recipient = self.delegation().recipient;
-        let given = ActorEvent::GivenToRead { recipient, message: open.message.clone() };
+        let given =
+            ActorEvent::GivenToRead { recipient, message: open.message.clone(), back: None };
         match tx.send(Envelope::new(self.context(self.thread), given)).await {
             Ok(()) => carrying.briefed = Some(open.message.id),
             Err(e) => warn!("Delegate of thread {} could not give a brief: {:#}", self.thread, e),
         }
     }
 
-    /// Gives `text`, what came of `open`, back to the giver where the thread was opened
-    /// (`send_back`), once: the channel takes the brief as answered as it records it, or drops it
-    /// if it refuses.
+    /// Gives `text`, telling that `outcome` came of `open`, back to the giver where the thread was
+    /// opened (`send_back`), once: the channel takes the brief as answered as it records it, or
+    /// drops it if it refuses.
     async fn give_back(
         &self,
         carrying: &mut Carrying,
         open: &Brief,
+        outcome: Outcome,
         text: String,
         classification: Option<Classification>,
         tx: &dyn EventSender,
     ) {
-        if self.send_back(open, text, classification, tx).await {
+        if self.send_back(open, outcome, text, classification, tx).await {
             carrying.answered = Some(open.message.id);
         }
     }
 
-    /// Sends `text`, of `open`, back to the giver where the thread was opened - of the recipient,
-    /// classified `classification`, else as the brief. Whether it was sent.
+    /// Sends `text`, telling that `outcome` came of `open`, back to the giver where the thread was
+    /// opened - of the recipient, classified `classification`, else as the brief -, naming the
+    /// brief by the message carrying its call (`GivenBack`, issue 690). Whether it was sent.
     async fn send_back(
         &self,
         open: &Brief,
+        outcome: Outcome,
         text: String,
         classification: Option<Classification>,
         tx: &dyn EventSender,
@@ -200,7 +207,8 @@ impl DelegateActor {
             content: Some(text),
             ..Message::new(classification)
         };
-        let given = ActorEvent::GivenToRead { recipient: giver, message };
+        let back = Some(GivenBack { calling_message: open.calling_message, outcome });
+        let given = ActorEvent::GivenToRead { recipient: giver, message, back };
         match tx.send(Envelope::new(self.context(self.origin), given)).await {
             Ok(()) => true,
             Err(e) => {
@@ -210,8 +218,14 @@ impl DelegateActor {
         }
     }
 
-    /// The text of the kernel's `key`, with `values`, for what came of a brief.
-    fn told(&self, key: &str, values: impl Serialize) -> String {
+    /// The kernel's text telling that `outcome` came of a brief, with `values`
+    /// (`Outcome::told_key`); none for an answer, which is told by its own words.
+    fn told(&self, outcome: Outcome, values: impl Serialize) -> Option<String> {
+        outcome.told_key().map(|key| self.text(&key, values))
+    }
+
+    /// The text of the kernel's `key`, with `values`.
+    fn text(&self, key: &str, values: impl Serialize) -> String {
         self.prompts.render(key, values).unwrap_or_else(|e| {
             warn!("Delegate of thread {} cannot render {}: {}", self.thread, key, e);
             String::new()
@@ -230,9 +244,11 @@ impl DelegateActor {
         match envelope.event {
             ActorEvent::EventRejected { message: Some(refused), reason, .. } => {
                 warn!("Delegate of thread {} was refused a brief: {:?}", self.thread, reason);
-                if let Some(open) = open.filter(|open| open.message.id == refused) {
-                    let text = self.told("kernel.delegation_not_asked", context! {});
-                    self.give_back(carrying, &open, text, None, tx).await;
+                let refused = open.filter(|open| open.message.id == refused);
+                if let (Some(open), Some(text)) =
+                    (refused, self.told(Outcome::NotAsked, context! {}))
+                {
+                    self.give_back(carrying, &open, Outcome::NotAsked, text, None, tx).await;
                 }
             }
             // Announced in the name of whoever let it go.
@@ -251,43 +267,48 @@ impl DelegateActor {
             ActorEvent::TurnFinished { deferred: true, .. } => {}
             ActorEvent::TurnFinished { turn_id, .. } => {
                 let last = carrying.said.remove(&turn_id);
-                if let Some(open) = open.filter(|_| answers) {
-                    let (text, classification) = self.answer(last);
-                    self.give_back(carrying, &open, text, classification, tx).await;
+                if let (Some(open), Some((outcome, text, classification))) =
+                    (open.filter(|_| answers), self.answer(last))
+                {
+                    self.give_back(carrying, &open, outcome, text, classification, tx).await;
                 }
             }
             ActorEvent::TurnGivenUp { turn_id, reason } => {
                 carrying.said.remove(&turn_id);
-                if let Some(open) = open.filter(|_| answers) {
-                    let cause = reason.cause();
-                    let text = self.told("kernel.delegation_given_up", context! { cause });
-                    self.give_back(carrying, &open, text, None, tx).await;
+                let cause = reason.cause();
+                if let (Some(open), Some(text)) =
+                    (open.filter(|_| answers), self.told(Outcome::GivenUp, context! { cause }))
+                {
+                    self.give_back(carrying, &open, Outcome::GivenUp, text, None, tx).await;
                 }
             }
             _ => {}
         }
     }
 
-    /// What came of the open brief, of what the turn answering it said `last` (issue 619): its
-    /// words if it is the turn's answer (`Message::is_answer`), bounded (`bounded`) and classified
-    /// as they are; else that the turn ended without one - its remarks before tool calls are steps
-    /// of its work, not what came of it -, classified as the brief. A remark whose calls only its
-    /// sender sees - private notes, the agent's memory - is published without them
-    /// (`Message::published`), and looks like an answer where the turn ends after them without
-    /// words, or is cancelled before it says any.
-    fn answer(&self, last: Option<Message>) -> (String, Option<Classification>) {
+    /// What came of the open brief, of what the turn answering it said `last` (issue 619), and
+    /// how it is told: its words if it is the turn's answer (`Message::is_answer`), bounded
+    /// (`bounded`) and classified as they are; else that the turn ended without one - its remarks
+    /// before tool calls are steps of its work, not what came of it -, classified as the brief. A
+    /// remark whose calls only its sender sees - private notes, the agent's memory - is published
+    /// without them (`Message::published`), and looks like an answer where the turn ends after
+    /// them without words, or is cancelled before it says any.
+    fn answer(&self, last: Option<Message>) -> Option<(Outcome, String, Option<Classification>)> {
         match last.filter(Message::is_answer) {
             Some(Message { content: Some(text), classification, .. }) if !text.is_empty() => {
-                (self.bounded(&text), Some(classification))
+                Some((Outcome::Answered, self.bounded(&text), Some(classification)))
             }
-            _ => (self.told("kernel.delegation_unanswered", context! {}), None),
+            _ => {
+                let told = self.told(Outcome::Unanswered, context! {});
+                told.map(|text| (Outcome::Unanswered, text, None))
+            }
         }
     }
 
     /// `text` cut after `MAX_ANSWER` characters, with a notice that it was, if it is longer - the
     /// notice rendered whether or not it is needed.
     fn bounded(&self, text: &str) -> String {
-        let notice = self.told("kernel.delegation_cut", context! { limit => MAX_ANSWER });
+        let notice = self.text("kernel.delegation_cut", context! { limit => MAX_ANSWER });
         shortened(text, MAX_ANSWER, &format!("\n\n{notice}"))
     }
 }
@@ -382,6 +403,8 @@ mod tests {
         run: JoinHandle<Result<()>>,
         thread: ThreadId,
         line: ThreadId,
+        /// What each message it gave tells of a brief (issue 690), by the message's id.
+        backs: HashMap<MessageId, Option<GivenBack>>,
     }
 
     fn brief(giver: ActorId, text: &str, stage: BriefStage) -> Brief {
@@ -390,7 +413,7 @@ mod tests {
             content: Some(text.to_string()),
             ..make_message(MessageId::new())
         };
-        Brief { message, stage }
+        Brief { message, calling_message: MessageId::new(), stage }
     }
 
     fn running(briefs: impl FnOnce(ActorId) -> Vec<Brief>) -> Running {
@@ -427,7 +450,7 @@ mod tests {
                 delegate.run(rx, Box::new(InMemoryEventSender::new(tx))).await
             }
         });
-        Running { delegate, delegation, to_it, given, run, thread, line }
+        Running { delegate, delegation, to_it, given, run, thread, line, backs: HashMap::new() }
     }
 
     impl Running {
@@ -437,10 +460,16 @@ mod tests {
                 .await
                 .expect("given in time")
                 .expect("running");
-            let ActorEvent::GivenToRead { recipient, message } = envelope.event else {
+            let ActorEvent::GivenToRead { recipient, message, back } = envelope.event else {
                 panic!("gave something else: {:?}", envelope.event);
             };
+            self.backs.insert(message.id, back);
             (envelope.context.thread_id, recipient, message, envelope.context.initiator_id)
+        }
+
+        /// What `message`, which it gave, tells of a brief (issue 690).
+        fn back_of(&self, message: &Message) -> Option<GivenBack> {
+            self.backs.get(&message.id).copied().flatten()
         }
 
         /// Whether it gives nothing for a while.
@@ -450,7 +479,8 @@ mod tests {
 
         /// The channel recording what it gave, `recipient` given `message`, at `at`.
         fn recorded(&mut self, recipient: ActorId, message: &Message, at: u64) {
-            self.delegation.follow(recipient, message, Position::new(at));
+            let back = self.back_of(message);
+            self.delegation.follow(recipient, message, back.as_ref(), Position::new(at));
             self.delegate.sync(self.delegation.clone());
         }
 
@@ -535,8 +565,10 @@ mod tests {
             ]
         });
         let (giver, recipient) = (delegate.delegation.giver, delegate.delegation.recipient);
+        let calls: Vec<_> = delegate.delegation.briefs.iter().map(|b| b.calling_message).collect();
         let (thread, to, first, chain) = delegate.gives().await;
         assert_eq!((thread, to, chain), (delegate.thread, recipient, giver), "in its thread");
+        assert_eq!(delegate.back_of(&first), None, "a brief tells of no brief");
         assert!(delegate.gives_nothing().await, "once");
 
         delegate.answers(TurnId::new(), "before", 2).await;
@@ -546,6 +578,8 @@ mod tests {
         let (thread, to, answer, chain) = delegate.gives().await;
         assert_eq!((thread, to, answer.sender_id, chain), (delegate.line, giver, recipient, giver));
         assert_eq!(answer.content.as_deref(), Some("found it"), "the turn's answer");
+        let answered = GivenBack { calling_message: calls[0], outcome: Outcome::Answered };
+        assert_eq!(delegate.back_of(&answer), Some(answered), "of the first brief, answered");
         assert!(delegate.gives_nothing().await, "given back once, until the channel follows");
 
         delegate.recorded(giver, &answer, 9);
@@ -561,6 +595,8 @@ mod tests {
             "that it was given up: {:?}",
             message.content
         );
+        let given_up = GivenBack { calling_message: calls[1], outcome: Outcome::GivenUp };
+        assert_eq!(delegate.back_of(&message), Some(given_up), "of the second, given up");
         delegate.run.abort();
     }
 
@@ -597,12 +633,16 @@ mod tests {
         let answered = vec![remark.clone(), result.clone(), answer];
         let back = delegate.gives_back(answered, 100).await;
         assert_eq!(back.content.as_deref(), Some("Found it."), "the answer alone");
+        let told = delegate.back_of(&back).map(|back| back.outcome);
+        assert_eq!(told, Some(Outcome::Answered), "told as answered");
         assert_eq!(back.classification, confidential, "classified as the answer");
 
         let unanswered = vec![remark.clone(), result];
         let back = delegate.gives_back(unanswered, 200).await;
         let ended = Some("It ended its turn without an answer.");
         assert_eq!(back.content.as_deref(), ended, "ending on a tool's message");
+        let told = delegate.back_of(&back).map(|back| back.outcome);
+        assert_eq!(told, Some(Outcome::Unanswered), "told as unanswered");
         assert_eq!(back.classification, Classification::CHANNEL_DEFAULT, "as the brief");
 
         let long = "ä".repeat(MAX_ANSWER + 1);
@@ -631,6 +671,7 @@ mod tests {
     async fn a_delegate_tells_that_a_deferred_answer_follows_and_gives_it_back_later() {
         let mut delegate = running(|giver| vec![brief(giver, "look it up", BriefStage::Waiting)]);
         let (giver, recipient) = (delegate.delegation.giver, delegate.delegation.recipient);
+        let call = delegate.delegation.briefs[0].calling_message;
         let (_, _, first, _) = delegate.gives().await;
         delegate.recorded(recipient, &first, 5);
         let turn = TurnId::new();
@@ -645,6 +686,8 @@ mod tests {
         let follows =
             Some("It is still working on it; its answer is given to you once it is done.");
         assert_eq!(told.content.as_deref(), follows, "that the answer follows");
+        let deferred = GivenBack { calling_message: call, outcome: Outcome::Deferred };
+        assert_eq!(delegate.back_of(&told), Some(deferred), "told as deferred");
         assert!(delegate.gives_nothing().await, "once");
         delegate.recorded(giver, &told, 7);
         assert!(delegate.gives_nothing().await, "and not again once the giver was told");
@@ -652,6 +695,8 @@ mod tests {
         delegate.answers(turn, "found it", 8).await;
         let (_, to, answer, _) = delegate.gives().await;
         assert_eq!((to, answer.content.as_deref()), (giver, Some("found it")), "the answer");
+        let answered = GivenBack { calling_message: call, outcome: Outcome::Answered };
+        assert_eq!(delegate.back_of(&answer), Some(answered), "then answered, of the same brief");
         delegate.run.abort();
     }
 
@@ -687,6 +732,8 @@ mod tests {
         delegate.recorded(giver, &first, 10);
         let (_, _, then, _) = delegate.gives().await;
         assert_eq!(then.content.as_deref(), Some("It left before it answered."), "then its leave");
+        let told = delegate.back_of(&then).map(|back| back.outcome);
+        assert_eq!(told, Some(Outcome::Left), "told as left");
         delegate.run.abort();
     }
 
@@ -705,6 +752,9 @@ mod tests {
         let (thread, to, message, _) = delegate.gives().await;
         assert_eq!((thread, to), (delegate.line, delegate.delegation.giver), "back to the giver");
         assert_eq!(message.content.as_deref(), Some("It could not be asked."));
+        let call = delegate.delegation.briefs[0].calling_message;
+        let not_asked = GivenBack { calling_message: call, outcome: Outcome::NotAsked };
+        assert_eq!(delegate.back_of(&message), Some(not_asked), "told as not asked");
         delegate.run.abort();
     }
 
@@ -735,9 +785,12 @@ mod tests {
         };
         delegate.hears(giver, 9, left).await;
         for brief in ["look it up", "and this"] {
+            let call = delegate.delegation.briefs[0].calling_message;
             let (thread, to, message, _) = delegate.gives().await;
             assert_eq!((thread, to), (delegate.line, giver), "back to the giver, for {brief}");
             assert_eq!(message.content.as_deref(), Some("It left before it answered."));
+            let left = GivenBack { calling_message: call, outcome: Outcome::Left };
+            assert_eq!(delegate.back_of(&message), Some(left), "of each brief, for {brief}");
             delegate.recorded(giver, &message, 10);
         }
         assert!(delegate.gives_nothing().await, "and nothing more to one gone");

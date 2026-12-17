@@ -70,8 +70,9 @@ use std::sync::Arc;
 pub struct CommandReply {
     /// The command's name, without the slash.
     pub command: String,
-    /// What it answered: the answer of a command of the channel; for one
-    /// sent to agents, which of them were not asked, if any were left out.
+    /// What it answered: the answer of a command of the channel - none for one that answers by
+    /// the call it recorded (`CommandVisibility::Call`, issue 690); for one sent to agents, which
+    /// of them were not asked, if any were left out.
     pub output: Option<String>,
     /// `Channel` if the answer was also announced to the channel as a
     /// `CommandExecuted`. The issuer gets it here either way: the channel
@@ -310,7 +311,8 @@ impl<'p> CommandContext<'p> {
 /// The call a command was issued by, recorded as the command began (`CommandContext::record_call`,
 /// issue 690), whose result it records once it is known (`ended`): as a message of its own, a
 /// person's - a model's call its turn answers, where it records nothing. Dropped before, a
-/// person's call is answered as interrupted.
+/// person's call is answered as interrupted. A command whose call it recorded answers by that
+/// call alone (`CommandVisibility::Call`).
 pub struct CallRecord {
     /// The command, for what fails.
     command: String,
@@ -318,33 +320,35 @@ pub struct CallRecord {
 }
 
 impl CallRecord {
-    /// Records how the call came to an end, `outcome`, as its result, and hands `outcome` on: what
-    /// a success gave, as `result` makes its content and classification of it, or how it failed,
-    /// by the status and the reason a failure is answered with (`CommandError::ended`), classified
-    /// as the channel the call was made in.
+    /// What the command answers of how its call came to an end, `outcome` - what it gave, with its
+    /// classification, or how it failed. Where it recorded the call, it records `outcome` as the
+    /// call's result - a failure by the status and the reason it is answered with
+    /// (`CommandError::ended`), classified as the channel the call was made in - and answers by
+    /// that call alone, whatever the outcome (`CommandVisibility::Call`, issue 690): nothing beside
+    /// it, a failure neither. Where a model's turn records it, it answers what the call gave, or
+    /// hands its failure on, as that turn answers every call.
     ///
     /// # Errors
-    /// What `outcome` failed with; `CommandError::Failed` if the channel is gone.
-    pub async fn ended<T>(
+    /// What `outcome` failed with, where a model's turn records the call; `CommandError::Failed`
+    /// if the channel is gone.
+    pub async fn ended(
         self,
-        outcome: CommandResult<T>,
-        result: impl FnOnce(&T) -> (String, Classification),
-    ) -> CommandResult<T> {
-        let Some(under_way) = self.under_way else { return outcome };
-        let (status, content, classification) = match &outcome {
-            Ok(value) => {
-                let (content, classification) = result(value);
-                (ToolResultStatus::Ok, content, classification)
-            }
+        outcome: CommandResult<(String, Classification)>,
+    ) -> CommandResult<CommandOutput> {
+        let Some(under_way) = self.under_way else {
+            return outcome.map(|(content, _)| CommandOutput::private(content));
+        };
+        let (status, content, classification) = match outcome {
+            Ok((content, classification)) => (ToolResultStatus::Ok, content, classification),
             Err(error) => {
                 let (status, told) = error.ended();
                 let classification = under_way.classification().clone();
                 (status, status.as_content(Some(&told)), classification)
             }
         };
-        let answering = under_way.answer(status, content, classification);
+        let answering = under_way.answer(status, content.clone(), classification);
         answering.await.map_err(|e| command_error(&self.command, &e))?;
-        outcome
+        Ok(CommandOutput { text: content, visibility: CommandVisibility::Call })
     }
 }
 
@@ -360,7 +364,8 @@ pub trait ChannelCommand: Operation {
     /// # Errors
     /// `CommandError::InvalidArguments` for arguments it cannot use,
     /// `CommandError::Forbidden` if the action it performs is refused, and
-    /// `CommandError::Failed` otherwise.
+    /// `CommandError::Failed` otherwise - none of them where it recorded its call, whose result
+    /// tells how it failed (`CallRecord::ended`, issue 690).
     async fn execute(
         &self,
         args: &Value,

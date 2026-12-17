@@ -116,12 +116,13 @@ impl ChannelState {
     /// Follows what a thread's delegate gave, as `given` records it at `at` (issue 557,
     /// `Delegation::follow`); the thread whose delegation it moved on, if it moved one on.
     pub fn follow_given(&mut self, given: &Envelope, at: Position) -> Option<ThreadId> {
-        let (ActorEvent::GivenToRead { recipient, message }, ActorId::Delegate(thread)) =
+        let (ActorEvent::GivenToRead { recipient, message, back }, ActorId::Delegate(thread)) =
             (&given.event, given.context.sender_id)
         else {
             return None;
         };
-        self.delegation(thread)?.follow(*recipient, message, at).then_some(thread)
+        let delegation = self.delegation(thread)?;
+        delegation.follow(*recipient, message, back.as_ref(), at).then_some(thread)
     }
 
     /// Follows a turn ending with its answer deferred, as `ended` records it in its thread (issue
@@ -138,12 +139,12 @@ impl ChannelState {
     /// Follows the channel refusing what a thread's delegate gave in `given` (issue 557,
     /// `Delegation::refused`); the thread whose delegation it moved on, if it moved one on.
     pub fn follow_refused(&mut self, given: &Envelope) -> Option<ThreadId> {
-        let (ActorEvent::GivenToRead { recipient, message }, ActorId::Delegate(thread)) =
+        let (ActorEvent::GivenToRead { recipient, message, back }, ActorId::Delegate(thread)) =
             (&given.event, given.context.sender_id)
         else {
             return None;
         };
-        self.delegation(thread)?.refused(*recipient, message).then_some(thread)
+        self.delegation(thread)?.refused(*recipient, message, back.as_ref()).then_some(thread)
     }
 
     /// Follows its sender reading what came of a brief of theirs, as `read` records it (issue 598,
@@ -380,7 +381,7 @@ mod tests {
         use super::super::{Brief, BriefStage, Word};
         use crate::agent::AgentId;
         use crate::confidentiality::Classification;
-        use crate::message::Message;
+        use crate::message::{Message, MessageId};
         use crate::work::TurnId;
         use std::collections::VecDeque;
 
@@ -390,6 +391,7 @@ mod tests {
         let recipient = ActorId::Agent(AgentId::new());
         let given = Brief {
             message: Message::new(Classification::CHANNEL_DEFAULT),
+            calling_message: MessageId::new(),
             stage: BriefStage::Given { at: Position::new(3) },
         };
         let delegation = Delegation {
@@ -423,7 +425,9 @@ mod tests {
     /// does one whose giver's turn ends in another thread, or is given up.
     #[test]
     fn a_channel_lets_go_what_its_giver_left_without_a_word() {
-        use super::super::{Brief, BriefStage, Circle, Opening, ThreadOrigin, Word};
+        use super::super::{
+            Brief, BriefStage, Circle, GivenBack, Opening, Outcome, ThreadOrigin, Word,
+        };
         use crate::agent::AgentId;
         use crate::confidentiality::Classification;
         use crate::message::{Message, MessageId};
@@ -448,8 +452,11 @@ mod tests {
             };
             let brief = Brief {
                 message: Message::new(Classification::CHANNEL_DEFAULT),
+                calling_message: MessageId::new(),
                 stage: BriefStage::Waiting,
             };
+            let back =
+                GivenBack { calling_message: brief.calling_message, outcome: Outcome::Answered };
             let mut delegation = Delegation {
                 giver,
                 recipient: ActorId::Agent(recipient),
@@ -458,7 +465,7 @@ mod tests {
                 word: Word::NotDue,
                 briefed_in: None,
             };
-            delegation.follow(giver, &answer, at(2));
+            delegation.follow(giver, &answer, Some(&back), at(2));
             let origin = ThreadOrigin { thread: line, message: MessageId::new() };
             let owned = if owns { vec![recipient] } else { Vec::new() };
             let opening = Opening { origin, by: giver, circle: Circle::Closed, owned };

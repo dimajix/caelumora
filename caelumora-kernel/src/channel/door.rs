@@ -8,7 +8,7 @@ use caelumora_api::command::read_arguments;
 use caelumora_domain::actor::{
     ActorEvent, ActorId, Envelope, EventContext, Rejection, RetryTarget,
 };
-use caelumora_domain::channel::{Channel, ChannelState, Circle, ThreadId};
+use caelumora_domain::channel::{Channel, ChannelState, Circle, GivenBack, ThreadId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::inquiry::Answer;
 use caelumora_domain::message::Message;
@@ -324,8 +324,9 @@ impl ChannelLoop {
             ActorEvent::NudgeRequested { participant } => {
                 given(*participant != sender && self.runs_in(*participant, thread))
             }
-            ActorEvent::GivenToRead { recipient, message } => {
-                self.admit_given(event, *recipient, message, context, classification).await
+            ActorEvent::GivenToRead { recipient, message, back } => {
+                let given = (*recipient, message, back.as_ref());
+                self.admit_given(event, given, context, classification).await
             }
             ActorEvent::MessageGiven { message } => self
                 .policies
@@ -383,19 +384,20 @@ impl ChannelLoop {
         Ok(())
     }
 
-    /// Nothing if `event`, sent in `context`, may give `recipient` `message` to read (issue 557);
-    /// why not otherwise. It comes from the delegate of a thread opened - no thread delegates into
-    /// the line - and gives what that thread's delegation says (`Delegation`): into the thread, the
-    /// open brief to the recipient, unless the thread is quiet; back into the thread it was opened
+    /// Nothing if `event`, sent in `context`, may give `recipient` `message` to read, telling of a
+    /// brief as `back` says (issue 557); why not otherwise. It comes from the delegate of a thread
+    /// opened - no thread delegates into the line - and gives what that thread's delegation says
+    /// (`Delegation`): into the thread, the open brief to the recipient, telling of no brief
+    /// (`Delegation::gives_brief`), unless the thread is quiet; back into the thread it was opened
     /// at, what came of the open brief - answered, refused, its recipient gone -, of the recipient
-    /// to the giver; in the name of the chain that delegated (its initiator), to whom runs there;
-    /// and the message is a text - no attachment, which only a message said claims, no tool call or
-    /// result -, classified so that it may enter the channel (`require_parts`).
+    /// to the giver, naming that brief (`Delegation::gives_back`, issue 690); in the name of the
+    /// chain that delegated (its initiator), to whom runs there; and the message is a text - no
+    /// attachment, which only a message said claims, no tool call or result -, classified so that
+    /// it may enter the channel (`require_parts`).
     async fn admit_given(
         &self,
         event: &Envelope,
-        recipient: ActorId,
-        message: &Message,
+        (recipient, message, back): (ActorId, &Message, Option<&GivenBack>),
         context: &SecurityContext,
         classification: &Classification,
     ) -> Result<(), Rejection> {
@@ -412,10 +414,16 @@ impl ChannelLoop {
                 // A brief into a quiet thread would ask no agent, not even once it is woken:
                 // refused, its delegate gives back that the recipient could not be asked (issue
                 // 557).
-                let gives = if event.is_brief() {
-                    delegation.gives_brief(recipient, message) && !self.is_quiet(thread)
-                } else {
-                    thread == origin.thread && delegation.gives_back(recipient, message)
+                // What it claims to be - a brief, or what is given back - is what it tells of: a
+                // brief of no brief, what is given back of the brief it is of (issue 690).
+                let gives = match (event.is_brief(), back) {
+                    (true, None) => {
+                        delegation.gives_brief(recipient, message) && !self.is_quiet(thread)
+                    }
+                    (false, Some(back)) => {
+                        thread == origin.thread && delegation.gives_back(recipient, message, back)
+                    }
+                    _ => false,
                 };
                 gives && event.context.initiator_id == delegation.initiator
             })
@@ -554,7 +562,8 @@ mod tests {
     use caelumora_api::error::AttachmentError;
     use caelumora_domain::actor::{ActorState, EventContext};
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::channel::{ChannelId, ThreadId};
+    use caelumora_domain::chain::Position;
+    use caelumora_domain::channel::{BriefStage, ChannelId, Outcome, ThreadId};
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::content::ContentRef;
     use caelumora_domain::message::testing::make_message;
@@ -566,6 +575,7 @@ mod tests {
     use caelumora_domain::work::TurnId;
     use caelumora_security::AllowAllPolicy;
     use chrono::Utc;
+    use std::collections::BTreeSet;
     use std::slice;
     use std::sync::Arc;
     use std::time::Duration;
@@ -748,23 +758,33 @@ mod tests {
 
     /// Issue 557: what a delegate gives is admitted as its thread's delegation says - what came of
     /// a brief given, back where the thread was opened, of its recipient to its giver, in the
-    /// delegating chain's name -, from the delegate of a thread opened alone, to whom runs there,
-    /// as a text of a classification the channel may hold.
+    /// delegating chain's name, naming that brief (issue 690) -, from the delegate of a thread
+    /// opened alone, to whom runs there, as a text of a classification the channel may hold.
     #[tokio::test]
     async fn a_delegate_gives_what_its_delegation_says_alone() {
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let (channel, thread) = with_a_delegate(&alice, &bob).await;
+        let stage = BriefStage::Given { at: Position::START };
+        let (channel, thread) = with_a_delegate(&alice, &bob, stage).await;
+        let answered = told_of_open(&channel, thread, Outcome::Answered).await;
         let hers = ActorId::User(alice.id);
         let his = ActorId::User(bob.id);
         let line = ThreadId::line(channel.id);
         let delegate = ActorId::Delegate(thread);
-        let given = |sender, thread_id, recipient, giver, classification| {
-            given(&channel, sender, thread_id, recipient, giver, classification)
-        };
         let fits = Classification::CHANNEL_DEFAULT;
+        // Back where the thread was opened, telling of a brief as `back` says.
+        let telling = |back| given(&channel, delegate, line, his, hers, fits.clone(), back);
+        let given = |sender, thread_id, recipient, giver, classification| {
+            let told = Some(answered);
+            given(&channel, sender, thread_id, recipient, giver, classification, told)
+        };
         let back = given(delegate, line, his, hers, fits.clone());
         assert_eq!(channel.try_admit(&back).await, Ok(()), "back where the thread was opened");
+        let another = GivenBack { calling_message: MessageId::new(), ..answered };
+        let follows = GivenBack { outcome: Outcome::Deferred, ..answered };
         let refused = [
+            (telling(None), "back without telling of the brief it is of"),
+            (telling(Some(another)), "back telling of another brief"),
+            (telling(Some(follows)), "back telling that an answer follows not deferred"),
             (given(hers, line, his, hers, fits.clone()), "from one who is no delegate"),
             (
                 given(ActorId::Delegate(ThreadId::new()), line, his, hers, fits.clone()),
@@ -795,6 +815,7 @@ mod tests {
                             classification: fits.clone(),
                             ..make_message(MessageId::new())
                         },
+                        back: Some(answered),
                     },
                     ..back.clone()
                 },
@@ -809,6 +830,41 @@ mod tests {
             channel.try_admit(&given(delegate, line, his, hers, above)).await,
             Err(Rejection::ClassificationRefused),
             "nor what may not flow in"
+        );
+    }
+
+    /// Issue 690: a brief tells of no brief - the open brief, given to its recipient in the thread
+    /// delegated into, is refused with what is given back of one, as it is admitted without.
+    #[tokio::test]
+    async fn a_brief_telling_of_a_brief_is_refused() {
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let (channel, thread) = with_a_delegate(&alice, &bob, BriefStage::Waiting).await;
+        let delegation = channel.delegation(thread).await.expect("delegated");
+        let open = delegation.briefs.front().expect("a brief open").message.clone();
+        let context = EventContext {
+            sender_id: ActorId::Delegate(thread),
+            initiator_id: delegation.initiator,
+            thread_id: thread,
+            ..channel.event_context()
+        };
+        let recipient = delegation.recipient;
+        // Taking part in the thread delegated into, as a sub-agent founds it.
+        let running = channel.actors.get(recipient).expect("its recipient runs");
+        running.threads.rcu(|threads| {
+            let mut threads = BTreeSet::clone(threads);
+            threads.insert(thread);
+            threads
+        });
+        let briefing = |back| {
+            let given = ActorEvent::GivenToRead { recipient, message: open.clone(), back };
+            Envelope::new(context.clone(), given)
+        };
+        assert_eq!(channel.try_admit(&briefing(None)).await, Ok(()), "the open brief");
+        let told = told_of_open(&channel, thread, Outcome::Answered).await;
+        assert_eq!(
+            channel.try_admit(&briefing(Some(told))).await,
+            Err(Rejection::Invalid),
+            "not telling of a brief"
         );
     }
 

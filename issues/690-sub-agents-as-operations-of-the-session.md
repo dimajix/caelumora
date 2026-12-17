@@ -131,9 +131,22 @@ With the maintainer on 2026-12-17:
       building block `thread::open` to the procedure frontends open threads by, `thread::Open`.
 2. **The web UI shows a brief as a task**, in the thread where it was given: the brief, its state,
    its result - or that it ended without one, was given up, or the sub-agent left - and the actions
-   on it. Whether the REST API tells a brief from what is given back, or the web UI derives it, is
-   settled with step 1's interface. It builds on the presentation `subagent` of the three
-   operations' calls, which the web UI shows as a sentence of their result since step 1.
+   on it. It builds on the presentation `subagent` of the three operations' calls, which the web UI
+   shows as a sentence of their result since step 1. In two commits:
+   1. what is given back names its brief and what came of it, so that the web UI need not derive
+      it: a brief knows the message carrying the call that gave it (`Brief::calling_message`),
+      `ChannelLoop::delegate` is given that place (`from: ThreadOrigin`), and the delegate gives
+      back with `GivenToRead::back` (`GivenBack { calling_message, outcome }`, `Outcome`), which
+      the door checks against the open brief and the REST API's history carries; `ask subagent`'s
+      `text` becomes `brief`; a command that records its call answers by that call alone - its
+      issuer is told nothing beside it. Stored channel states whose delegation holds a brief are
+      to be deleted;
+   2. the web UI's task, from the conversation it has, no state of its own: the result shown where
+      it comes, as the task's result, headed by its brief and its state; for its giver the
+      actions: passing the result on, which appends it to what they are writing, a further brief,
+      by a dialog, offered at a result, and ending the sub-agent, offered also while it works;
+      could not be asked (`not_asked`) a state of its own; the commands issued as lines, in the
+      thread the task stands in.
 3. **The web UI shows the sub-agent's thread by its briefs**, without a field to type into.
 
 ## Done when
@@ -215,3 +228,33 @@ With the maintainer on 2026-12-17:
   (`SubAgentTold`). The crate's names are spelt `SubAgent` throughout (`SubAgentsPlugin`,
   `SubAgentsConfig`); the operations', the tools', the kind's, the configuration's and the
   catalogue's names stay.
+- **2026-12-17** — Step 2 planned with the maintainer: the web UI cannot tell from what it receives
+  which brief a given-back answers - briefs queue, a deferred answer comes back twice, the loaded
+  history may not reach the start - nor what came of it but by reading the catalogue's words. So
+  what is given back names its brief by the message carrying its call and says what came of it
+  (`GivenBack`), as a field of `GivenToRead` rather than an event of its own, which would double
+  every match on it; `ChannelLoop::delegate` takes where the brief is given (`ThreadOrigin`) rather
+  than one more parameter. Also decided: `ask subagent`'s parameter `text` becomes `brief`, one
+  name for one concept; the web UI issues the operations as lines, no second way through the REST
+  API; a command that records its call answers by that call alone, `/workspace run` included, so
+  that a person is not told twice. The result is shown where it comes, not moved up to its call,
+  so that the conversation stays in order; ending is offered also while the sub-agent works;
+  passing a result on appends it to a draft. Step 2 split in two commits accordingly.
+- **2026-12-17** — Step 2.1 built: what a thread's delegate gives back names its brief and says
+  what came of it (`GivenToRead::back`, `GivenBack { calling_message, outcome }`, `Outcome`), the
+  brief keeping the message carrying the call that gave it (`Brief::calling_message`), which
+  `ChannelLoop::delegate` is given (`from: ThreadOrigin`); the door admits a given-back only naming
+  the open brief and telling what may be told of it then - that its answer follows only while it
+  is deferred and its giver not told so, nothing else then (`Delegation::gives_back`,
+  `Brief::may_tell`) -, a brief only telling of none, and the delegation follows what it tells
+  (`Outcome::Deferred`); the REST API's history carries it. `ask subagent`'s `text` became
+  `brief`. A command that records its call answers by that call alone, how it failed included
+  (`CommandVisibility::Call`, `CallRecord::ended`): the issuer is answered nothing beside it, no
+  error either - `/workspace run` and the operations on sub-agents. Stored data: a channel state
+  whose delegation holds a brief no longer reads - a brief needs the message carrying its call, no
+  compatibility kept -, and is to be deleted; one whose delegation holds no brief reads. A
+  channel's history needs nothing deleted: what is given back reads without `back` from an earlier
+  history, and nothing takes it for a brief - a brief is told by its sender and its thread
+  (`Envelope::is_brief`), not by `back`, by the agents as by the door -, and nothing follows a
+  delegation from the history again: the channel's state follows what is given as it is recorded.
+  Such a given-back stays unpaired with its brief in the web UI.

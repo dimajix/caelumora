@@ -705,7 +705,7 @@ names (`admit_command`) -, then whether what it carries may flow in:
 | `RetryRequested` | `RetryChannel` of the channel; a message, not taken back, or a turn that can be answered again, of an agent taking part in the thread it is made in - the message's, the turn's (issue 602) |
 | `CommandRequested` | sent by a user, naming an agent taking part in the thread it is sent in (issue 602) |
 | `NudgeRequested` | sent by anyone, a user or an agent (issue 649), naming someone else taking part in the thread it is sent in (issue 602) |
-| `GivenToRead` | sent by the delegate of a thread opened, as its delegation says - the open brief into the thread, what came of it back where the thread was opened -, in the delegating chain's name, to whom runs there; a text, which may flow in (issue 557) |
+| `GivenToRead` | sent by the delegate of a thread opened, as its delegation says - the open brief into the thread, telling of none, what came of it back where the thread was opened, naming that brief (issue 690) -, in the delegating chain's name, to whom runs there; a text, which may flow in (issue 557) |
 | `InquiryAnswered` | sent by a user (issue 649): to questions, `AnswerChannel` of the channel - whether the sender was asked is the agent's to check -; to an approval, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`), is the approver's to tell, which holds the approval (issues 312, 567) |
 | `InquiryDecided` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
@@ -1407,9 +1407,19 @@ given what goes to the watchers and happens in its thread or the whole channel
     before its tool calls, which are steps of its work -, that it ended without an answer,
     that it was given up and why, that the recipient could not be asked - the brief refused, the
     recipient gone before it was given -, or that it left, for the open brief and for each that
-    waited behind it (`kernel.delegation_*`), as the recipient's message. Both directions carry the
-    delegating chain's initiator, so that the turns that answer them act in the authority the chain
-    began in. Then the next brief is open.
+    waited behind it (`kernel.delegation_*`), as the recipient's message. What is given back tells
+    of its brief (`GivenBack`, issue 690): the message carrying the call that gave it
+    (`calling_message`, as the brief keeps it, where every brief is recorded - see
+    [COMMANDS.md](COMMANDS.md#sub-agents)), and what came of it (`Outcome`: answered, unanswered,
+    given up, not asked, left, or deferred - its answer follows), so that whoever reads it knows
+    which brief it is of and how it ended without reading its words; a brief given tells of none.
+    A brief is told apart by that message and the thread delegated into - whose delegate gives
+    back -, since one message of a model may carry the calls of two sub-agents. What it tells is
+    what may be told of the brief then (`Brief::may_tell`): that its answer follows only while the
+    brief is deferred and its giver not told so, nothing else then, and the channel follows the
+    delegation by it.
+    Both directions carry the delegating chain's initiator, so that the turns that answer them act
+    in the authority the chain began in. Then the next brief is open.
 
     The delegate takes the answer from what the recipient says, not from the end of its turn,
     whose messages the history does not keep for a delegate reading on after a restart. It is
@@ -1432,10 +1442,11 @@ left, and the brief is not given again to be refused.
 What a delegate gives:
 
 *   **What the channel admits.** What the thread's delegation says, from the delegate of a thread
-    opened alone - the open brief into the thread to its recipient, what came of the open brief back
-    where the thread was opened, of the recipient to the giver -, in the delegating chain's name, to
-    whom runs there; a text alone, of a classification the channel may hold (see
-    [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)).
+    opened alone - the open brief into the thread to its recipient, telling of no brief
+    (`Delegation::gives_brief`); what came of the open brief back where the thread was opened, of
+    the recipient to the giver, naming that brief (`Delegation::gives_back`, issue 690) -, in the
+    delegating chain's name, to whom runs there; a text alone, of a classification the channel may
+    hold (see [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)).
 *   **Whom it reaches.** It is recorded to the recipient by name and to the watchers; no other agent
     hears it. The moderator asks the recipient alone to respond, as for a person's nudge - no policy
     consulted, no hop counted, never cut off, since a delegate has no turns of its own

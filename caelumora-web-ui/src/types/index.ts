@@ -293,6 +293,18 @@ export type ReadingKind = 'whole' | 'released';
 /** Whether who takes part in a thread may grow (issue 602): `closed` for a sub-agent's. */
 export type Circle = 'open' | 'closed';
 
+/** What came of a brief, as its thread's delegate gives it back (issue 690). */
+export type Outcome = 'answered' | 'unanswered' | 'given_up' | 'not_asked' | 'left' | 'deferred';
+
+/**
+ * What is given back of a brief tells of it (issue 690): the message carrying the call that gave
+ * it, and what came of it. A brief is told apart by that message and the thread delegated into.
+ */
+export interface GivenBack {
+  calling_message: string;
+  outcome: Outcome;
+}
+
 /** An open thread of a channel (issue 595). */
 export interface ChannelThread {
   id: string;
@@ -1041,9 +1053,10 @@ export interface ActorEvent {
   ThreadDelegated?: { thread: string; recipient: ActorId; recipient_name: string };
   /**
    * The delegate of a thread gave `recipient` `message` to read and asked it to respond (issue
-   * 557): the message's sender is whoever gave it. In the line, what came back from a thread.
+   * 557): the message's sender is whoever gave it. In the line, what came back from a thread,
+   * telling of the brief it is of (`back`, issue 690).
    */
-  GivenToRead?: { recipient: ActorId; message: Message };
+  GivenToRead?: { recipient: ActorId; message: Message; back?: GivenBack };
   /**
    * A chain between agents reached its limit (issue 200): the response ending
    * in `message` was delivered, but nobody was asked to respond to it -
@@ -1616,7 +1629,7 @@ export type HistoryItemKind<M> =
    * `by`, the delegate of a thread, gave `recipient` `message` to read (issue 557): in the line,
    * what came back from a thread; the message's sender is whoever gave it.
    */
-  | {given_to_read: {recipient: ActorId; by: ActorId; message: M; at: string}}
+  | {given_to_read: {recipient: ActorId; by: ActorId; message: M; back?: GivenBack; at: string}}
   /** The thread `thread` was opened at `origin` by `by`, called `by_name` then (issue 557). */
   | {thread_opened: {thread: string; origin: {thread: string; message: string}; by: ActorId; by_name: string; at: string}}
   /** The thread `thread` was closed by `by`, called `by_name` then (issue 557). */

@@ -687,6 +687,7 @@ mod tests {
     async fn the_threads_open_are_kept_with_whom_they_were_delegated_to() {
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::channel::Circle;
+        use caelumora_kernel::channel::testing::given_from;
         use caelumora_kernel::channel::ThreadSpec;
         use caelumora_store::testing::stored_agent;
         let (mut channels, session_loop, owner, kernel) = alone().await;
@@ -723,7 +724,7 @@ mod tests {
                 thread,
                 agent,
                 "find it".to_string(),
-                ThreadId::line(channel.id()),
+                given_from(ThreadId::line(channel.id())),
                 None,
             )
             .await

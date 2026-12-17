@@ -33,7 +33,7 @@ tools:
       cannot come before that turn ends -; later, anything more waits until it has answered, and is
       answered after it on its own. What it answers is given to you to read.
     ask_subagent.subagent: The sub-agent, by its name or its thread, as {{ start }} returned them
-    ask_subagent.text: What it is given to read
+    ask_subagent.brief: What it is given to read
     asked: >-
       The sub-agent is given what you gave it as soon as it has answered what it was given before.
       Its answer to it will be given to you to read on its own, in a later turn; nothing more is

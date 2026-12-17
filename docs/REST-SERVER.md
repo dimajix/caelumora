@@ -359,7 +359,8 @@ it could not be decided who responds (`responder_undecided`), whom their message
 but its thread did not draw in (`not_drawn_in`, issue 602), something of theirs not let in
 (`event_rejected`) or not taken (`event_refused`), a request to respond (`response_requested`) -,
 what a thread's delegate gave to read (`given_to_read`, in the channel's history alone - an agent's
-holds it as what it was given), threads opened and closed (`thread_opened`, `thread_closed`, issue
+holds it as what it was given -, what is given back of a brief with `back`, the brief it is of and
+what came of it, issue 690), threads opened and closed (`thread_opened`, `thread_closed`, issue
 557) and delegated (`thread_delegated`, issue 621), and - in an agent's history only - compactions
 of its context, what it was given to read, as said items, and where it stopped reading a prompt part
 given (`withdrawn`), an item of its own, since what it read stays as it read it. A reader is given

@@ -74,9 +74,10 @@ A line beginning with `!` is `/workspace run` with the rest of it, in the termin
 writes a `/`. Nothing after `!` is completed. The terminal runs the command beside the channels it
 follows, so that the user talks on until it ends - in another channel too, where how it ended and
 the call's result are told as of the channel it ran in; one at a time. Its call is told as it
-starts, its result once it ended (issue 690). Ctrl-C ends the command under way (below), its call
-answered as interrupted; a switch to another session ends it too. `/help` tells of `!` after the
-terminal's commands, also where the channel does not offer `/workspace run`, which `!` then says.
+starts, its result once it ended - how it ended, or how it failed, told by the result alone (issue
+690). Ctrl-C ends the command under way (below), its call answered as interrupted; a switch to
+another session ends it too. `/help` tells of `!` after the terminal's commands, also where the
+channel does not offer `/workspace run`, which `!` then says.
 
 Two keys of the terminal end what is under way (issue
 [627](../issues/627-no-key-of-the-terminal-ends-a-turn.md), `Talk::interrupt`). Ctrl-C ends the
@@ -224,7 +225,11 @@ is asked for, records the call before the thread the command then opens. A refus
 cannot foresee - the channel lowered or the thread closed between the two - leaves what the command
 did without its call ([CHANNELS.md](CHANNELS.md#its-threads)). A call the channel took and the
 command then failed stays recorded with how it failed (heard by the agents where its operation is
-heard, as `/workspace run`'s is), as a model's refused call stays in its transcript.
+heard, as `/workspace run`'s is), as a model's refused call stays in its transcript. **A command
+that records its call answers by that call alone** (issue 690): its result is what it tells, so its
+issuer is told nothing beside it, how it failed neither - the reply carries no output and no error
+(`CommandVisibility::Call`, as `CallRecord::ended` answers); a model's call is answered by its
+result as every call of its model.
 
 A person's line goes wholly through the session's operations: the operation it begins, as far as
 they may see it, its arguments read by that operation's parameters - which `/help` shows them
@@ -275,15 +280,18 @@ do.
 ### Private or channel-wide answers
 
 A command answers the issuer alone (`/help`, `/participant list`, `/participant nudge`,
-`/participant add`, `/participant remove`, `/agent list`, `/agent create`, `/agent delete`,
-`/agent usage`, the group `channel`, `/workspace run`) or the whole channel (`/agent wakeup`,
-`/agent cancel`): that `/participant add` brought someone in or `/participant remove` took someone
-out, the channel tells everyone anyway. A channel-wide answer is announced by the issuer's actor as
-`CommandExecuted`, forwarded to the users only, and kept in the history. The issuer gets the answer
-back from `execute_command` either way, since the channel never routes an envelope back to its
-sender; the REST response carries it only when it is private, since the web UI receives the
-announcement on its stream. An operation of an agent answers later, on the stream, as the call's
-result; what only its invoker sees is routed to them, and to whoever may read the agent's context.
+`/participant add`, `/participant remove`, `/agent list`, `/agent create`, `/agent delete`, `/agent
+usage`, the group `channel`), the whole channel (`/agent wakeup`, `/agent cancel`), or by the call
+it recorded (`/workspace run`, `/start subagent`, `/ask subagent`, `/end subagent`, issue 690): its
+result, where the call was made, how it failed included - the issuer is answered nothing beside it,
+no error either (`CommandVisibility::Call`). That `/participant add` brought someone in or
+`/participant remove` took someone out, the channel tells everyone anyway. A channel-wide answer is
+announced by the issuer's actor as `CommandExecuted`, forwarded to the users only, and kept in the
+history. The issuer gets the answer back from `execute_command` either way, since the channel never
+routes an envelope back to its sender; the REST response carries it only when it is private, since
+the web UI receives the announcement on its stream. An operation of an agent answers later, on the
+stream, as the call's result; what only its invoker sees is routed to them, and to whoever may read
+the agent's context.
 
 ### Naming an agent
 
@@ -334,8 +342,8 @@ as it starts (`CommandContext::record_call`): their message without words, carry
 `run_command` - its presentation `shell`, its description the tool's (`run_description`) -, and
 once the process ended its result in a message of its own, the end of the process's output as the
 tool gives it, classified as the workspace - or how it failed. The others hear both, the agents
-too, and nobody is asked to respond (see [CHANNELS.md](CHANNELS.md#acting-in-a-channel)). It answers
-the issuer alone how the process ended. Dropped before, it kills the process, and the call is
+too, and nobody is asked to respond (see [CHANNELS.md](CHANNELS.md#acting-in-a-channel)). It
+answers the issuer by that call alone. Dropped before, it kills the process, and the call is
 answered as interrupted.
 
 ### Functions
@@ -415,21 +423,24 @@ writes in a message that calls a tool ending its turn (`turn_end`: `stop`, `bye`
 is not given back, so the terminal's helper has none of them. `ask subagent` gives it more to read,
 `end subagent` ends it: its thread, which owns it, closed with it (`procedure::thread::Close`, issue
 598) - let go from its channel and its session, the agent deleted, never purged, the thread closed
-last. Both name the sub-agent by its name (`curious-researcher`, unique in its channel, since no
-name the channel had is given again) or by its thread. An agent asks again in the turn that read its
-answer: one it leaves without a word then is let go (issue 598), named again `NoSubAgent`, to be
-ended with its thread; a person ends no turn, so theirs waits for a further brief or its end - until
-they end it or leave the thread it was opened at. A brief still open as it is ended is dropped - if
-its leave came first, the giver is given back that it left before it answered. Asked before it
-answered, what a sub-agent is given waits behind the brief and is answered after it, on its own. A
-sub-agent is asked from the thread it was started in alone, as the channel gives a delegated thread
-briefs from where it was opened alone, where what it answers is given back (issue 690); and it is
-ended from there alone, the sub-agents' own rule (`require_ended_from`), so that it is ended where
-its work is followed. Elsewhere, its giver is told as a failure to do it there. In the turn that
-gave it a brief, asking it is refused - its answer cannot come before that turn ends -, told the
-model as a failure with what to do instead (issue 616): an invocation carries the turn of a model's
-call (`TurnCall`), which the channel's delegation keeps for its last brief
-(`Delegation::briefed_in`) and refuses a further brief from (see
+last. What is given back names the brief it is of, by the message carrying the call that gave it,
+and what came of it (`GivenBack`, see [CHANNELS.md](CHANNELS.md#delegating-into-a-thread)), so that
+a frontend shows each brief with what came of it - told apart by that message and the sub-agent's
+thread, since one message of a model may carry the calls of two sub-agents. Both name the sub-agent
+by its name (`curious-researcher`, unique in its channel, since no name the channel had is given
+again) or by its thread. An agent asks again in the turn that read its answer: one it leaves without
+a word then is let go (issue 598), named again `NoSubAgent`, to be ended with its thread; a person
+ends no turn, so theirs waits for a further brief or its end - until they end it or leave the thread
+it was opened at. A brief still open as it is ended is dropped - if its leave came first, the giver
+is given back that it left before it answered. Asked before it answered, what a sub-agent is given
+waits behind the brief and is answered after it, on its own. A sub-agent is asked from the thread it
+was started in alone, as the channel gives a delegated thread briefs from where it was opened alone,
+where what it answers is given back (issue 690); and it is ended from there alone, the sub-agents'
+own rule (`require_ended_from`), so that it is ended where its work is followed. Elsewhere, its
+giver is told as a failure to do it there. In the turn that gave it a brief, asking it is refused -
+its answer cannot come before that turn ends -, told the model as a failure with what to do instead
+(issue 616): an invocation carries the turn of a model's call (`TurnCall`), which the channel's
+delegation keeps for its last brief (`Delegation::briefed_in`) and refuses a further brief from (see
 [CHANNELS.md](CHANNELS.md#delegating-into-a-thread)); a person's brief has no turn. A sub-agent may
 be an external agent too (issue 591): where its remote task outlives the request it was given the
 brief in, the giver is first given back that the answer follows - no word of its own due on that -,
@@ -470,16 +481,16 @@ changes - a deliberate exception (issue 690): it is bounded by the session's lis
 and by the operator's limits (`max_open`, `max_depth`). A place's rules can still ask for a call of
 it, as for every call ([APPROVALS.md](APPROVALS.md#the-policy-of-calls)).
 
-**One result, told two ways.** The three answer a person and a model alike with one JSON object:
-the sub-agent's name (`subagent`), its thread (`thread`), and under `started`, `asked` or `ended`
-the catalogue's text that tells its model what to do meanwhile (issue 616). Their calls are
-presented `subagent` (`PRESENTATION`): where a frontend shows such a call, or the reply of its
-command - found by the operation's presentation, not by its name -, it builds a person's sentence of
-the JSON - "curious-researcher works on the brief", "… was asked", "… was ended" -, with the way to
-its thread - a link to its pane in the web UI, the beginning of its id in the terminal -, not the
-words the model is told (`SubAgentTold` of `caelumora-subagents`); the JSON as it is only where it
-cannot be read. This difference is deliberate: a person and a model are given the same result, each
-in the words that serve them.
+**One result, told two ways.** The three answer a person and a model alike with one JSON object: the
+sub-agent's name (`subagent`), its thread (`thread`), and under `started`, `asked` or `ended` the
+catalogue's text that tells its model what to do meanwhile (issue 616) - a person by their recorded
+call alone, as every command that records its call. Their calls are presented `subagent`
+(`PRESENTATION`): where a frontend shows such a call - found by the operation's presentation, not by
+its name -, it builds a person's sentence of the JSON - "curious-researcher works on the brief", "…
+was asked", "… was ended" -, with the way to its thread - a link to its pane in the web UI, the
+beginning of its id in the terminal -, not the words the model is told (`SubAgentTold` of
+`caelumora-subagents`); the JSON as it is only where it cannot be read. This difference is
+deliberate: a person and a model are given the same result, each in the words that serve them.
 
 ## Operations of an agent
 
@@ -583,10 +594,10 @@ a person's own.
 | `/channel rename` | - | the channel | `channel` | `<name>` | private | Renames this channel. |
 | `/channel summary` | - | the channel | `channel` | `[text]` | private | Says in a line what this channel is for, its briefing kept; without a text, removes it. |
 | `/channel briefing` | - | the channel | `channel` | `[text]` | private | Says what an agent should know before it works in this channel, its summary kept; without a text, removes it. |
-| `/workspace run` | `!` in the terminal | the channel | `shell` | `<command>` | private | Runs a shell command in the session's workspace until it ends, and puts it with its output into the channel as the user's call ([above](#a-command-run-in-the-workspace)). In no default but the terminal's. |
-| `/start subagent` | `/subagent` | the channel | `subagents` | `<personality> <brief>` | private | Starts a sub-agent of a personality the session's component lists on the brief, in a thread of its own hung at the issuer's call, recorded as theirs; what it answers is given back to them there ([Sub-agents](#sub-agents)). |
-| `/ask subagent` | - | the channel | `subagents` | `<subagent> <text>` | private | Gives a sub-agent the issuer started more to read, named by its name or its thread, from where it was started; the call recorded as theirs. |
-| `/end subagent` | - | the channel | `subagents` | `<subagent>` | private | Ends a sub-agent the issuer started, named by its name or its thread, from where it was started: let go, its thread closed. |
+| `/workspace run` | `!` in the terminal | the channel | `shell` | `<command>` | its call | Runs a shell command in the session's workspace until it ends, and puts it with its output into the channel as the user's call ([above](#a-command-run-in-the-workspace)). In no default but the terminal's. |
+| `/start subagent` | `/subagent` | the channel | `subagents` | `<personality> <brief>` | its call | Starts a sub-agent of a personality the session's component lists on the brief, in a thread of its own hung at the issuer's call, recorded as theirs; what it answers is given back to them there ([Sub-agents](#sub-agents)). |
+| `/ask subagent` | - | the channel | `subagents` | `<subagent> <brief>` | its call | Gives a sub-agent the issuer started more to read, named by its name or its thread, from where it was started; the call recorded as theirs. |
+| `/end subagent` | - | the channel | `subagents` | `<subagent>` | its call | Ends a sub-agent the issuer started, named by its name or its thread, from where it was started: let go, its thread closed. |
 | `/load skill` | `/skill` | the agent | `skills` | `@agent <name>` | channel-wide | A person's call of `load_skill`: gives the agent a skill, its text into the agent's transcript in the issuer's name ([SKILLS.md](SKILLS.md)). |
 | `/list skills` | `/skills` | the agent | `skills` | `@agent` | channel-wide | A person's call of `list_skills`: lists the skills the agent may load here. |
 | `/private-notes` | - | the agent | `private_notes` | `@agent` | the invoker, and whoever may read the agent's context | A person's call of `private-notes`: shows the private notes it recalls here - of this channel, and of the session's other channels as far as they may be told here ([MEMORY.md](MEMORY.md#private-notes)). |

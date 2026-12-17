@@ -42,6 +42,7 @@ use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult, Stored};
 use caelumora_domain::tool::testing::make_tool_call;
+use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::{UserId, UserProfile};
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
@@ -49,7 +50,7 @@ use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, WorkspaceId};
 use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::agent::{AgentError, AgentSpec};
-use caelumora_kernel::channel::testing::as_command_error;
+use caelumora_kernel::channel::testing::{as_command_error, given_from};
 use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
 use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
@@ -1446,7 +1447,7 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
             thread,
             bobs_helper,
             "mine".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         ))
         .await;
@@ -1463,7 +1464,7 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
             thread,
             bobs_helper,
             "look it up".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         ))
         .await;
@@ -1959,7 +1960,8 @@ async fn the_end_of_a_turn_is_let_in_from_an_actor_with_turns_of_its_own_alone()
         content: Some("look".to_string()),
         ..make_message(MessageId::new())
     };
-    let brief = Brief { message, stage: BriefStage::Given { at: Position::START } };
+    let given = BriefStage::Given { at: Position::START };
+    let brief = Brief { message, calling_message: MessageId::new(), stage: given };
     let briefs = VecDeque::from([brief]);
     let delegation = Delegation {
         giver: his,
@@ -5700,11 +5702,14 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
             refused
         })
         .await;
-    let refused = refused.expect_err("not by who only reads its files");
-    assert!(
-        matches!(as_command_error(&refused), CommandError::Forbidden { .. }),
-        "refused as such: {refused:?}"
-    );
+    // Refused by his call's result alone (issue 690).
+    let told = refused.expect("answered by his call").output;
+    assert_eq!(told, None, "nothing beside his call");
+    let entries = main.history_entries().await;
+    let results = entries.iter().filter_map(|entry| entry.event.said());
+    let refused = results.flat_map(|message| message.tool_results.clone()).last();
+    let status = refused.map(|result| result.status);
+    assert_eq!(status, Some(ToolResultStatus::Forbidden), "not by who only reads its files");
     // Seen as the line is read and again as it is invoked by its name (issue 645).
     let reached = [
         "bob: ShowCommand(alice's) yes",
@@ -5734,10 +5739,8 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
             ran
         })
         .await;
-    assert_eq!(
-        ran.expect("by who may change them").output.as_deref(),
-        Some("The command exited with 0.")
-    );
+    let told = ran.expect("by who may change them").output;
+    assert_eq!(told, None, "answered by his call alone (issue 690)");
     assert_eq!(
         ordered(asked.lines()),
         (lines(&[&reached[..], &["bob: WriteWorkspace(alice's) yes"]].concat()), published),

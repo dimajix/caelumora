@@ -70,13 +70,18 @@ pub fn agents_commands(
     by_name.into_values().collect()
 }
 
-/// Who sees what a command answers.
+/// How what a command answers reaches whom: its issuer alone, the whole channel, or its recorded
+/// call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CommandVisibility {
-    /// Only the user who issued the command, e.g. `/help`.
+    /// Told the user who issued the command alone, e.g. `/help`.
     Private,
-    /// Everybody in the channel, e.g. `/wakeup`, whose effect concerns all.
+    /// Told everybody in the channel, e.g. `/wakeup`, whose effect concerns all.
     Channel,
+    /// Told by the call it recorded, e.g. `/workspace run` (issue 690): a command that records the
+    /// call it was issued by answers by that call's result alone, where the call was made - how it
+    /// failed too -, and tells its issuer nothing beside it.
+    Call,
 }
 
 /// What a command answers.

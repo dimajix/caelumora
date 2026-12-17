@@ -120,7 +120,7 @@ pub(super) fn to_decide(call: &ToolCall) -> String {
 /// What a person is told of a sub-agent an operation started, asked or ended (issue 690), as the
 /// web UI tells it - its name and what was done -, and its thread, by the beginning of its id, as
 /// `/thread follow` takes it: not the words its model is told.
-pub(crate) fn sub_agent_told(told: &SubAgentTold) -> String {
+fn sub_agent_told(told: &SubAgentTold) -> String {
     let done = match told.done {
         Done::Started(_) => "works on the brief",
         Done::Asked(_) => "was asked",

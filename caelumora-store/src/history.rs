@@ -947,7 +947,11 @@ mod tests {
             // A change of bob's message, as his message; a message given to read, which holds no
             // call (issue 651).
             ActorEvent::MessageModified(bobs_call(4)),
-            ActorEvent::GivenToRead { recipient: ActorId::System, message: make_message(id(6)) },
+            ActorEvent::GivenToRead {
+                recipient: ActorId::System,
+                message: make_message(id(6)),
+                back: None,
+            },
         ]
     }
 

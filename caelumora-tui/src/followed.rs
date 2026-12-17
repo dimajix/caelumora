@@ -1586,7 +1586,8 @@ mod tests {
             ActorEvent::ThreadDelegated { thread: thread_id, recipient, recipient_name };
         let printed = lines(&followed.take_in(&from(&channel, agent, delegated)).await);
         assert_eq!(printed, [format!("{agent} delegated a thread to helper")], "issue 621");
-        let given = ActorEvent::GivenToRead { recipient, message: message(agent, "found it") };
+        let found = message(agent, "found it");
+        let given = ActorEvent::GivenToRead { recipient, message: found, back: None };
         let delegate = ActorId::Delegate(thread_id);
         assert_eq!(
             lines(&followed.take_in(&from(&channel, delegate, given)).await),
@@ -2547,14 +2548,14 @@ mod tests {
         let thread = ThreadId::new();
         let (recipient, by) = (agent, ActorId::Delegate(thread));
         let found = message(ActorId::Agent(AgentId::new()), "found it");
-        let given = ActorEvent::GivenToRead { recipient, message: found.clone() };
+        let given = ActorEvent::GivenToRead { recipient, message: found.clone(), back: None };
         let envelope = from(&channel, by, given);
         let page = HistoryPage { items: vec![envelope], earlier: None, digest: None };
         assert_eq!(
             lines(&followed.history_printed(&page)),
             ["Earlier in main", "Given back to read from a thread:", "other: found it"]
         );
-        let live = ActorEvent::GivenToRead { recipient, message: found };
+        let live = ActorEvent::GivenToRead { recipient, message: found, back: None };
         assert!(followed.take_in(&from(&channel, by, live)).await.is_empty(), "printed already");
     }
 

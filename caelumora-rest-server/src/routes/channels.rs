@@ -1397,7 +1397,8 @@ mod tests {
         let states = state.kernel.state_store();
         let mut channel_state = states.get::<ChannelState>(channel).await.unwrap().unwrap();
         channel_state.enter(in_line(alice, ActorEvent::CompleteMessageGenerated(said)));
-        let given_to_read = ActorEvent::GivenToRead { recipient, message: given.clone() };
+        let given_to_read =
+            ActorEvent::GivenToRead { recipient, message: given.clone(), back: None };
         channel_state.enter(in_line(delegate, given_to_read));
         channel_state.enter(in_line(recipient, ActorEvent::MessageGiven { message: given }));
         states.put(channel, &mut channel_state).await.unwrap();

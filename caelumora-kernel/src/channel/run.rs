@@ -1112,7 +1112,7 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::ApprovalStatus;
     use caelumora_domain::channel::{
-        Brief, BriefStage, ChannelId, ChannelState, Circle, Delegation, Opening, ThreadId,
+        Brief, BriefStage, ChannelId, ChannelState, Circle, Delegation, Opening, Outcome, ThreadId,
         ThreadOrigin, Word,
     };
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
@@ -2811,8 +2811,11 @@ mod tests {
         let giver = ActorId::User(alice.id);
         let recipient = ActorId::Agent(AgentId::new());
         let delegating = |thread: ThreadId| {
-            let brief =
-                Brief { message: make_message(MessageId::new()), stage: BriefStage::Waiting };
+            let brief = Brief {
+                message: make_message(MessageId::new()),
+                calling_message: MessageId::new(),
+                stage: BriefStage::Waiting,
+            };
             let briefs = VecDeque::from([brief]);
             let delegation = Delegation {
                 giver,
@@ -3465,7 +3468,9 @@ mod tests {
     #[tokio::test]
     async fn something_given_to_read_asks_its_recipient_alone() {
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let (channel, thread) = with_a_delegate(&alice, &bob).await;
+        let stage = BriefStage::Given { at: Position::START };
+        let (channel, thread) = with_a_delegate(&alice, &bob, stage).await;
+        let answered = told_of_open(&channel, thread, Outcome::Answered).await;
         let hers = ActorId::User(alice.id);
         let his = ActorId::User(bob.id);
         let delegate = ActorId::Delegate(thread);
@@ -3473,7 +3478,8 @@ mod tests {
         let mut alices = handing(&mut actors, hers, Takes::Channel).await;
         let mut bobs = handing(&mut actors, his, Takes::Channel).await;
         let line = ThreadId::line(channel.id);
-        let back = given(&channel, delegate, line, his, hers, Classification::CHANNEL_DEFAULT);
+        let fits = Classification::CHANNEL_DEFAULT;
+        let back = given(&channel, delegate, line, his, hers, fits, Some(answered));
         channel.process_envelope(back, &actors).await;
         let kinds = async |inbox: &mut Box<dyn EventReceiver>| {
             let mut kinds = Vec::new();

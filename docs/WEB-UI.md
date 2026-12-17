@@ -384,9 +384,8 @@ the channel: it is shown as it was fetched, and a change of it is seen on the ne
     handler shows is described with it in `ToolCallView.tsx`. A call presented `subagent` - a
     sub-agent started, asked or ended (issue 690) - is told in a sentence built of its result
     (`subAgentTold`): "curious-researcher works on the brief", with a link that opens its thread in
-    its pane, not the words its model is told; so is the reply of its command, found by the
-    operation's presentation among the commands the user may run (`subAgentToldIn`), not by its
-    name ([COMMANDS.md](COMMANDS.md#sub-agents)). A call presented `quiet` is left out
+    its pane, not the words its model is told; its command answers by that call alone, with no
+    reply of its own ([COMMANDS.md](COMMANDS.md#sub-agents)). A call presented `quiet` is left out
     of the chat while it runs and where it succeeded, and a message that held nothing else with it
     (`withoutQuietCalls`): what it did shows elsewhere. The context and history panels show it as
     any other. What a result gave or showed its model is shown at the card, but in the chat what a

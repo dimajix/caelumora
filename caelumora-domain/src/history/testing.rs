@@ -418,7 +418,7 @@ pub fn recorded_events(agent: ActorId, user: ActorId) -> Vec<(ActorId, ActorEven
         ),
         (
             ActorId::Delegate(ThreadId::new()),
-            ActorEvent::GivenToRead { recipient: agent, message: heard.clone() },
+            ActorEvent::GivenToRead { recipient: agent, message: heard.clone(), back: None },
         ),
         (approver, decided(ApprovalStatus::Approved)),
         (approver, decided(ApprovalStatus::Denied)),

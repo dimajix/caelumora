@@ -193,11 +193,12 @@ impl SubAgents {
         Err(SubAgentError::NoSubAgent(text.to_string()))
     }
 
-    /// Gives `sub_agent` `text` to read, given by `turn` - the giver's, where a model gives it - in
-    /// the thread `from`, and asks it to respond, once it answered what it was given before. One
-    /// whose delegation was let go (issue 598) - its giver left it without a word in the turn that
-    /// read its answer - is none; one asked from another thread than it was started in (issue
-    /// 690), or one `turn` gave a brief already (issue 616), the channel refuses.
+    /// Gives `sub_agent` `brief` to read, given by `turn` - the giver's, where a model gives it -
+    /// at `from`, the message carrying its call in the thread it is given from, and asks it to
+    /// respond, once it answered what it was given before. One whose delegation was let go (issue
+    /// 598) - its giver left it without a word in the turn that read its answer - is none; one
+    /// asked from another thread than it was started in (issue 690), or one `turn` gave a brief
+    /// already (issue 616), the channel refuses.
     ///
     /// # Errors
     /// `NoSubAgent` for one let go; `NotWhereStarted`; `BriefedInTurn`; `Forbidden` or `Failed`
@@ -205,14 +206,14 @@ impl SubAgents {
     pub(crate) async fn ask(
         &self,
         sub_agent: &SubAgent,
-        text: String,
-        from: ThreadId,
+        brief: String,
+        from: ThreadOrigin,
         turn: Option<TurnId>,
     ) -> SubAgentResult<()> {
         let (_, channel) = self.running().await?;
         let SubAgent { thread, agent, name } = sub_agent;
         let recipient = ActorId::Agent(*agent);
-        let asking = channel.delegate(self.context(), *thread, recipient, text, from, turn).await;
+        let asking = channel.delegate(self.context(), *thread, recipient, brief, from, turn).await;
         asking.map_err(|error| match error.downcast_ref::<ChannelError>() {
             Some(ChannelError::DelegationLetGo { .. }) => {
                 SubAgentError::NoSubAgent(name.to_string())
@@ -422,9 +423,9 @@ impl Procedure for Starting {
         if channel_loop.owned_in_tree(giver_id).await > max_open {
             return Err(SubAgentError::TooMany(max_open));
         }
-        // Given from where it was opened, as every brief of it is (issue 690).
-        let from = origin.thread;
-        let delegating = channel_loop.delegate(&context, thread, founder, brief, from, turn);
+        // Given where it was opened, at the message carrying the call, as every brief of it is
+        // given from there (issue 690).
+        let delegating = channel_loop.delegate(&context, thread, founder, brief, origin, turn);
         delegating.await.map_err(told)?;
         info!("Sub-agent {} started in thread {} by {}", agent, thread, context.caller_id);
         Ok(SubAgent { thread, agent, name })

@@ -475,7 +475,7 @@ async fn close(
 #[cfg(test)]
 mod tests {
     use super::{Close, Open};
-    use crate::channel::testing::settled;
+    use crate::channel::testing::{given_from, settled};
     use crate::channel::{require_opening, ChannelError, ThreadSpec};
     use crate::event::EventSubscription;
     use crate::procedure::follower::SessionFollower;
@@ -690,7 +690,7 @@ mod tests {
             thread,
             helper,
             "look it up".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -738,7 +738,7 @@ mod tests {
             thread,
             helper,
             "look it up".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -749,7 +749,7 @@ mod tests {
             thread,
             helper,
             "and this".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -869,7 +869,7 @@ mod tests {
             thread,
             helper,
             "look it up".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -921,9 +921,10 @@ mod tests {
             .expect("alice opens a thread with her agent");
 
         let line = ThreadId::line(main.id());
-        main.delegate(&alice, thread, helper, "look it up".to_string(), line, None)
-            .await
-            .expect("delegated");
+        let delegating = |by, into, to, brief: &str| {
+            main.delegate(by, into, to, brief.to_string(), given_from(line), None)
+        };
+        delegating(&alice, thread, helper, "look it up").await.expect("delegated");
         let back = |e: &Envelope| {
             matches!(
                 &e.event,
@@ -964,21 +965,18 @@ mod tests {
         assert!(main.mentions().lookup("delegate").is_empty(), "nor can it be mentioned");
 
         let bob = World::as_user(world.bob);
-        let refused =
-            main.delegate(&bob, thread, helper, "mine".to_string(), line, None).await.unwrap_err();
+        let refused = delegating(&bob, thread, helper, "mine").await.unwrap_err();
         assert!(
             matches!(channel_error(&refused), Some(ChannelError::DelegatedOtherwise { .. })),
             "by another giver: {refused}"
         );
         let his = ActorId::User(world.bob);
-        let refused =
-            main.delegate(&alice, thread, his, "yours".to_string(), line, None).await.unwrap_err();
+        let refused = delegating(&alice, thread, his, "yours").await.unwrap_err();
         assert!(
             matches!(channel_error(&refused), Some(ChannelError::NotInThread { .. })),
             "to one outside the thread: {refused}"
         );
-        let refused =
-            main.delegate(&alice, line, hers, "here".to_string(), line, None).await.unwrap_err();
+        let refused = delegating(&alice, line, hers, "here").await.unwrap_err();
         assert!(
             matches!(channel_error(&refused), Some(ChannelError::ThreadNotOpen { .. })),
             "into the line, which nobody opened: {refused}"
@@ -1038,7 +1036,7 @@ mod tests {
             thread,
             helper,
             "look it up".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -1048,7 +1046,7 @@ mod tests {
             thread,
             helper,
             "and this".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -1083,8 +1081,9 @@ mod tests {
             ..ThreadSpec::new(main.at_the_line(world.alice).await)
         };
         let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
-        let brief =
-            |text: &str, from| main.delegate(&alice, thread, helper, text.to_string(), from, None);
+        let brief = |text: &str, from| {
+            main.delegate(&alice, thread, helper, text.to_string(), given_from(from), None)
+        };
 
         for elsewhere in [thread, ThreadId::new()] {
             let refused = brief("from here", elsewhere).await.unwrap_err();
@@ -1119,7 +1118,14 @@ mod tests {
         };
         let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
         let brief = |text: &str, turn| {
-            main.delegate(&alice, thread, helper, text.to_string(), ThreadId::line(main.id()), turn)
+            main.delegate(
+                &alice,
+                thread,
+                helper,
+                text.to_string(),
+                given_from(ThreadId::line(main.id())),
+                turn,
+            )
         };
         let first = Some(TurnId::new());
 
@@ -1185,7 +1191,7 @@ mod tests {
             thread,
             helper,
             "look it up".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -1195,7 +1201,7 @@ mod tests {
             thread,
             helper,
             "and this".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -1238,7 +1244,7 @@ mod tests {
                 thread,
                 helper,
                 "more".to_string(),
-                ThreadId::line(main.id()),
+                given_from(ThreadId::line(main.id())),
                 None,
             )
         };
@@ -1286,7 +1292,7 @@ mod tests {
             thread,
             helper,
             "look it up".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -1420,7 +1426,7 @@ mod tests {
             thread,
             helper,
             "look it up".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await
@@ -1727,9 +1733,16 @@ mod tests {
         );
         let delegated = closed.await.expect("alice opens a closed one");
         let brief = "look it up".to_string();
-        main.delegate(&alice, delegated, helper, brief, ThreadId::line(main.id()), None)
-            .await
-            .expect("delegated");
+        main.delegate(
+            &alice,
+            delegated,
+            helper,
+            brief,
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("delegated");
         let refused = session.take_into_thread(&alice, id, delegated, bob).await;
         let refused = refused.expect_err("a closed circle");
         assert!(

@@ -12,7 +12,7 @@ use anyhow::{anyhow, Result};
 use arc_swap::ArcSwap;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{
-    Brief, BriefStage, ChannelState, Circle, Delegation, Opening, ThreadId, Word,
+    Brief, BriefStage, ChannelState, Circle, Delegation, Opening, ThreadId, ThreadOrigin, Word,
 };
 use caelumora_domain::message::{Message, MessageId, MessageRole};
 use caelumora_domain::work::TurnId;
@@ -24,20 +24,21 @@ use tracing::{debug, warn};
 
 impl ChannelLoop {
     /// Has the delegate of `thread` give its recipient `recipient` the brief `brief` to read on
-    /// behalf of whom `context` acts for - its caller, the giver -, given from the thread `from`,
-    /// and bring what came of it back to them where the thread was opened; it waits behind a brief
-    /// still open. Asked: that the giver reads the channel; that the thread is not closed and was
-    /// opened at another, its circle closed (issue 602); that `from` is the thread it was opened
-    /// at, where what comes of the brief is given back (`Opening::require_given_from`, issue 690);
-    /// that the recipient has turns of
-    /// its own and runs in it, and the giver where it was opened; that a thread delegated into
-    /// before is delegated by the same giver to the same recipient, and was not let go (issue 598);
-    /// that the thread is not quiet after a cancel; that `turn`, the giver's turn that gives it, if
-    /// a turn gives it, did not give the thread's last brief (issue 616) - what comes of a brief is
-    /// given to read between the giver's turns, so that a turn gives a thread one brief. The brief
-    /// is classified as the channel is, and both directions answer the chain `context` belongs to
-    /// (its initiator). Returns once `run` has recorded the brief, so that one delegated in the
-    /// turn that read what came of the last is the giver's word before that turn ends.
+    /// behalf of whom `context` acts for - its caller, the giver -, given at `from`, the message
+    /// carrying its call in the thread it is given from, and bring what came of it back to them
+    /// where the thread was opened, naming that message (`GivenBack`, issue 690); it waits behind a
+    /// brief still open. Asked: that the giver reads the channel; that the thread is not closed and
+    /// was opened at another, its circle closed (issue 602); that it is given from the thread it
+    /// was opened at, where what comes of the brief is given back (`Opening::require_given_from`,
+    /// issue 690); that the recipient has turns of its own and runs in it, and the giver where it
+    /// was opened; that a thread delegated into before is delegated by the same giver to the same
+    /// recipient, and was not let go (issue 598); that the thread is not quiet after a cancel; that
+    /// `turn`, the giver's turn that gives it, if a turn gives it, did not give the thread's last
+    /// brief (issue 616) - what comes of a brief is given to read between the giver's turns, so
+    /// that a turn gives a thread one brief. The brief is classified as the channel is, and both
+    /// directions answer the chain `context` belongs to (its initiator). Returns once `run` has
+    /// recorded the brief, so that one delegated in the turn that read what came of the last is the
+    /// giver's word before that turn ends.
     ///
     /// # Errors
     /// `ChannelError::Forbidden`, `ThreadNotOpen`, `OpenCircle`, `NotInThread`, `ThreadQuiet`,
@@ -48,7 +49,7 @@ impl ChannelLoop {
         thread: ThreadId,
         recipient: ActorId,
         brief: String,
-        from: ThreadId,
+        from: ThreadOrigin,
         turn: Option<TurnId>,
     ) -> Result<()> {
         self.require(context, Verb::Get, "delegating in").await?;
@@ -61,7 +62,7 @@ impl ChannelLoop {
         }
         // Where a thread was opened never changes: asked here once, not again by `run`.
         let elsewhere = || ChannelError::NotWhereOpened { thread, channel: self.id };
-        opening.require_given_from(from).map_err(|_| elsewhere())?;
+        opening.require_given_from(from.thread).map_err(|_| elsewhere())?;
         let giver = context.caller_id;
         let origin = opening.origin.thread;
         let not_in = |participant, thread| ChannelError::NotInThread {
@@ -100,7 +101,7 @@ impl ChannelLoop {
             content: Some(brief),
             ..Message::new(self.classification())
         };
-        let brief = Brief { message, stage: BriefStage::Waiting };
+        let brief = Brief { message, calling_message: from.message, stage: BriefStage::Waiting };
         let briefs = VecDeque::from([brief]);
         let delegation = Delegation {
             giver,

@@ -20,7 +20,7 @@ use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::agent::{
     Agent, AgentChannelState, AgentId, Personality, PersonalityId, PersonalityKind,
 };
-use caelumora_domain::channel::{ThreadId, ThreadOrigin};
+use caelumora_domain::channel::{GivenBack, Outcome, ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::{Classification, Confidentiality};
 use caelumora_domain::config::AppConfig;
@@ -155,7 +155,7 @@ fn leading_a_researcher() -> Vec<Answer> {
         calling(START, serde_json::json!({ "personality": "researcher", "brief": "Find it." }));
     let ask_again: Answer = Box::new(|messages| {
         let thread = started(messages);
-        calling(ASK, serde_json::json!({ "subagent": thread, "text": "And more?" }))
+        calling(ASK, serde_json::json!({ "subagent": thread, "brief": "And more?" }))
     });
     vec![
         fixed(start),
@@ -265,7 +265,7 @@ impl Giver {
         from: ThreadId,
         turn: TurnId,
     ) -> CommandResult<()> {
-        let arguments = serde_json::json!({ "subagent": named, "text": text });
+        let arguments = serde_json::json!({ "subagent": named, "brief": text });
         self.invoke(ASK_SUBAGENT, arguments, from, turn).await.map(|_| ())
     }
 
@@ -367,7 +367,7 @@ async fn an_agent_starts_a_sub_agent_asks_it_again_as_it_reads_its_answer_and_le
     let briefs: Vec<(ActorId, Option<&str>)> = entries
         .iter()
         .filter_map(|e| match &e.event {
-            ActorEvent::GivenToRead { recipient, message }
+            ActorEvent::GivenToRead { recipient, message, .. }
                 if e.context.sender_id == ActorId::Delegate(thread)
                     && message.sender_id == lead =>
             {
@@ -494,7 +494,7 @@ async fn an_external_sub_agent_s_late_answer_is_given_back_to_the_agent_that_sta
         .iter()
         .enumerate()
         .filter_map(|(at, e)| match &e.event {
-            ActorEvent::GivenToRead { recipient, message }
+            ActorEvent::GivenToRead { recipient, message, .. }
                 if *recipient == lead && matches!(e.context.sender_id, ActorId::Delegate(_)) =>
             {
                 Some((at, message.content.as_deref()))
@@ -766,7 +766,7 @@ async fn an_agent_asking_in_the_turn_that_started_its_sub_agent_is_refused_and_t
     let start =
         calling(START, serde_json::json!({ "personality": "researcher", "brief": "Find it." }));
     let ask: Answer = Box::new(|messages| {
-        let asking = serde_json::json!({ "subagent": started(messages), "text": "Are you done?" });
+        let asking = serde_json::json!({ "subagent": started(messages), "brief": "Are you done?" });
         calling(ASK, asking)
     });
     let judge: Answer = Box::new(|messages| {
@@ -807,7 +807,7 @@ async fn a_sub_agent_is_asked_once_in_a_turn_whatever_another_is_given() {
     // Another sub-agent started, then the first asked twice, in one step.
     let start_and_ask_twice: Answer = Box::new(move |messages| {
         let asking =
-            |text: &str| serde_json::json!({ "subagent": started(messages), "text": text });
+            |text: &str| serde_json::json!({ "subagent": started(messages), "brief": text });
         let calls = [
             starting(),
             calling(ASK, asking("And more?")).tool_calls,
@@ -872,7 +872,8 @@ async fn a_sub_agent_is_asked_and_ended_from_where_it_was_started_alone() {
 }
 
 /// Issue 616: what a sub-agent is given before it answered waits behind its brief, and is answered
-/// after it, on its own: both answers are given back, one after the other.
+/// after it, on its own: both answers are given back, one after the other, each naming the call
+/// that gave its brief (issue 690).
 #[tokio::test]
 async fn what_a_sub_agent_is_asked_before_it_answered_is_answered_after_it() {
     let world = world(Vec::new()).await;
@@ -880,24 +881,36 @@ async fn what_a_sub_agent_is_asked_before_it_answered_is_answered_after_it() {
     let lead = ActorId::Agent(lead);
     let giver = Giver::of(&main, lead, world.alice).await;
     let line = ThreadId::line(main.id());
-    let thread = giver.start("researcher", line, TurnId::new()).await.expect("started");
-    giver
-        .ask(&thread.to_string(), "And more?", line, TurnId::new())
-        .await
-        .expect("waits behind the brief");
+    // Each brief by a call of its own message, which what is given back of it names (issue 690).
+    let (starting, asking) = (MessageId::new(), MessageId::new());
+    let invoked = |message| InvokedIn {
+        thread: line,
+        turn_call: Some(TurnCall { message, turn: TurnId::new() }),
+    };
+    let start = serde_json::json!({ "personality": "researcher", "brief": "Find it." });
+    let name = OperationName::fixed;
+    let told = giver.0.invoke(&name(START_SUBAGENT), &start, invoked(starting)).await;
+    let told: serde_json::Value = serde_json::from_str(&told.expect("started").text).unwrap();
+    let ask = serde_json::json!({ "subagent": told["thread"], "brief": "And more?" });
+    let asked = giver.0.invoke(&name(ASK_SUBAGENT), &ask, invoked(asking)).await;
+    asked.expect("waits behind the brief");
 
-    let given_back = |entries: &[Envelope]| -> Vec<Option<String>> {
+    let given_back = |entries: &[Envelope]| -> Vec<(Option<String>, Option<GivenBack>)> {
         let given = entries.iter().filter_map(|e| match &e.event {
-            ActorEvent::GivenToRead { recipient, message, .. } if *recipient == lead => {
-                Some(message.content.clone())
+            ActorEvent::GivenToRead { recipient, message, back } if *recipient == lead => {
+                Some((message.content.clone(), *back))
             }
             _ => None,
         });
         given.collect()
     };
     let entries = main.history_once(|entries| given_back(entries).len() == 2).await;
-    let answers = [Some("found it".to_string()), Some("found more".to_string())];
-    assert_eq!(given_back(&entries), answers, "each on its own, in order");
+    let of = |calling_message| Some(GivenBack { calling_message, outcome: Outcome::Answered });
+    let answers = [
+        (Some("found it".to_string()), of(starting)),
+        (Some("found more".to_string()), of(asking)),
+    ];
+    assert_eq!(given_back(&entries), answers, "each on its own, in order, naming its own call");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
@@ -1073,20 +1086,37 @@ async fn commanded_lead(
     (session, main, lead)
 }
 
-/// The command `line` `user` issues in the line of `main`: what it answered them, or its error.
-async fn issued(main: &ChannelLoop, user: UserId, line: &str) -> CommandResult<String> {
+/// The command `line` `user` issues in the line of `main`: what it answered them - none where it
+/// answers by the call it recorded -, or its error.
+async fn issued(main: &ChannelLoop, user: UserId, line: &str) -> CommandResult<Option<String>> {
     let actor = main.user_actor(user).unwrap();
     match actor.execute_command(None, line).await {
-        Ok(reply) => Ok(reply.output.unwrap_or_default()),
+        Ok(reply) => Ok(reply.output),
         Err(error) => Err(error.downcast::<CommandError>().unwrap()),
     }
 }
 
+/// What the results of the calls `sender` made in `main` tell, in order, once there are `n`: how
+/// each ended and what it said - where a person's command answers by its call alone (issue 690).
+async fn results_of(
+    main: &ChannelLoop,
+    sender: ActorId,
+    n: usize,
+) -> Vec<(ToolResultStatus, String)> {
+    let results = |entries: &[Envelope]| -> Vec<(ToolResultStatus, String)> {
+        let theirs = entries.iter().filter(|e| e.context.sender_id == sender);
+        let said = theirs.filter_map(|e| e.event.said());
+        said.flat_map(|m| &m.tool_results).map(|r| (r.status, r.content.clone())).collect()
+    };
+    results(&main.history_once(|entries| results(entries).len() >= n).await)
+}
+
 /// Issue 690: a person starts a sub-agent by `/subagent`, the short form of `start subagent` -
 /// her call recorded as her message, which the agents do not hear, the thread hanging at it, in
-/// the line she issued it in -; what it answers is given back to her there, by its name she asks
-/// it again, and given that back too, and by its thread she ends it. Nothing lets a person's go
-/// meanwhile: she ends no turn.
+/// the line she issued it in, answering her by that call alone -; what it answers is given back to
+/// her there, naming her call, by its name she asks it again, and given that back too, naming
+/// that call, and by its thread she ends it. Nothing lets a person's go meanwhile: she ends no
+/// turn.
 #[tokio::test]
 async fn a_person_starts_asks_and_ends_a_sub_agent() {
     let world = world(Vec::new()).await;
@@ -1096,18 +1126,20 @@ async fn a_person_starts_asks_and_ends_a_sub_agent() {
 
     let told =
         issued(&main, world.alice, &format!("{SUBAGENT_SHORT_FORM} researcher Find it.")).await;
-    let told = told.expect("started");
-    let given_back = |text: &'static str| {
-        move |entries: &[Envelope]| {
-            entries.iter().any(|e| {
-                matches!(
-                    &e.event,
-                    ActorEvent::GivenToRead { recipient, message, .. }
-                        if *recipient == alice && message.content.as_deref() == Some(text)
-                )
-            })
-        }
+    assert_eq!(told.expect("started"), None, "answered by her call alone");
+    // What is given back saying `text`, and what it tells of its brief.
+    let back_of = |entries: &[Envelope], text: &str| {
+        entries.iter().find_map(|e| match &e.event {
+            ActorEvent::GivenToRead { recipient, message, back }
+                if *recipient == alice && message.content.as_deref() == Some(text) =>
+            {
+                Some(*back)
+            }
+            _ => None,
+        })
     };
+    let given_back =
+        |text: &'static str| move |entries: &[Envelope]| back_of(entries, text).is_some();
     // Her call's result recorded as the start returned: perhaps after the answer came.
     let answered = |entries: &[Envelope]| {
         entries.iter().any(|e| {
@@ -1140,7 +1172,14 @@ async fn a_person_starts_asks_and_ends_a_sub_agent() {
     assert_eq!(call.arguments, arguments, "as her line gave them");
     let sub_agent = main.delegation(thread).await.expect("delegated").recipient;
     let name = main.participants().into_iter().find(|p| p.id == sub_agent).expect("its name").name;
-    let told: serde_json::Value = serde_json::from_str(&told).unwrap();
+    let result = entries.iter().find_map(|e| match &e.event {
+        ActorEvent::CompleteMessageGenerated(message) if message.sender_id == alice => {
+            message.tool_results.iter().find(|r| r.tool_name == START)
+        }
+        _ => None,
+    });
+    let told: serde_json::Value =
+        serde_json::from_str(&result.expect("its result").content).unwrap();
     assert_eq!(
         (&told["subagent"], &told["thread"], &told["started"]),
         (
@@ -1148,8 +1187,10 @@ async fn a_person_starts_asks_and_ends_a_sub_agent() {
             &serde_json::json!(thread),
             &serde_json::json!(self::told("started"))
         ),
-        "told as a model is"
+        "its result as a model is told it"
     );
+    let answered = GivenBack { calling_message: origin.message, outcome: Outcome::Answered };
+    assert_eq!(back_of(&entries, "found it"), Some(Some(answered)), "given back, naming her call");
     let state = world.store.state_store().get::<AgentChannelState>((lead, main.id())).await;
     let transcript = state.unwrap().map(|state| state.record.transcript);
     let heard = transcript.map(|t| t.messages(line)).unwrap_or_default();
@@ -1160,7 +1201,18 @@ async fn a_person_starts_asks_and_ends_a_sub_agent() {
     issued(&main, world.alice, &format!("{ASK_SUBAGENT} {shouted} And more?"))
         .await
         .expect("asked");
-    main.history_once(given_back("found more")).await;
+    let entries = main.history_once(given_back("found more")).await;
+    let asking = entries.iter().find_map(|e| match &e.event {
+        ActorEvent::CompleteMessageGenerated(message)
+            if message.sender_id == alice
+                && message.tool_calls.iter().any(|call| call.function_name == ASK) =>
+        {
+            Some(message.id)
+        }
+        _ => None,
+    });
+    let asked = GivenBack { calling_message: asking.expect("her ask"), outcome: Outcome::Answered };
+    assert_eq!(back_of(&entries, "found more"), Some(Some(asked)), "naming her ask");
     issued(&main, world.alice, &format!("{END_SUBAGENT} {thread}"))
         .await
         .expect("ended by its thread");
@@ -1209,11 +1261,16 @@ async fn a_persons_sub_agent_is_hers_alone() {
     let (thread, _, _) = opened_by(&entries, alice);
     let thread = thread.to_string();
 
+    // Refused as his calls' results alone, which tell him why (issue 690).
     let ask = format!("{ASK_SUBAGENT} {thread} Mine now?");
     let refused = issued(&main, world.bob, &ask).await;
-    assert!(invalid(&refused, "names no sub-agent"), "not bob's to ask: {refused:?}");
-    let refused = issued(&main, world.bob, &format!("{END_SUBAGENT} {thread}")).await;
-    assert!(invalid(&refused, "names no sub-agent"), "nor to end: {refused:?}");
+    assert!(matches!(refused, Ok(None)), "answered by his call alone: {refused:?}");
+    issued(&main, world.bob, &format!("{END_SUBAGENT} {thread}")).await.expect("answered");
+    let bob = ActorId::User(world.bob);
+    for (status, said) in results_of(&main, bob, 2).await {
+        assert_eq!(status, ToolResultStatus::InvalidArguments, "not his to ask nor end: {said}");
+        assert!(said.contains("names no sub-agent"), "{said}");
+    }
 
     issued(&main, world.alice, &format!("{ASK_SUBAGENT} {thread} And more?")).await.expect("hers");
     main.history_once(called(ASK)).await;
@@ -1346,45 +1403,50 @@ async fn a_sub_agent_is_started_by_command_on_a_listed_personality_alone() {
     let world = world(Vec::new()).await;
     let (session, main, _) = commanded_lead(&world, "researching").await;
 
-    for (args, wanted) in [
-        ("nobody Find it.", "'nobody' is none of the personalities to start a sub-agent of"),
-        ("researcher", "it takes <personality> <brief>"),
+    // A line that gives no brief gives no arguments to run the command with: refused as such.
+    let line = format!("{SUBAGENT_SHORT_FORM} researcher");
+    let refused = issued(&main, world.alice, &line).await;
+    assert!(invalid(&refused, "it takes <personality> <brief>"), "{line}: {refused:?}");
+    // Issue 690: each other call its command ran recorded as it began, and answered as it failed,
+    // by its result alone.
+    let wanted = [
+        "'nobody' is none of the personalities to start a sub-agent of",
         // Listed, but a line gives its first word alone.
-        ("research assistant Find it.", "'research' is none of the personalities"),
+        "'research' is none of the personalities",
         // Listed, but a personality nobody has, which the kernel does not find.
-        ("assistant Find it.", "no personality 'assistant'"),
-    ] {
+        "no personality 'assistant'",
+    ];
+    for args in ["nobody Find it.", "research assistant Find it.", "assistant Find it."] {
         let line = format!("{SUBAGENT_SHORT_FORM} {args}");
-        let refused = issued(&main, world.alice, &line).await;
-        assert!(invalid(&refused, wanted), "{line}: {refused:?}");
-        let Err(CommandError::InvalidArguments { reason, .. }) = refused else { unreachable!() };
-        assert!(
-            !reason.contains("research assistant"),
-            "{line}: what a line gives alone: {reason}"
-        );
+        let told = issued(&main, world.alice, &line).await;
+        assert!(matches!(told, Ok(None)), "{line}: by its call alone: {told:?}");
     }
-    // Issue 690: each call its command ran recorded as it began, and answered as it failed - not
-    // the one without a brief, whose line gave no arguments to run it with.
-    let statuses = |entries: &[Envelope]| -> Vec<ToolResultStatus> {
-        let results = entries.iter().filter_map(|e| e.event.said()).flat_map(|m| &m.tool_results);
-        results.map(|result| result.status).collect()
-    };
-    let entries = main.history_once(|entries| statuses(entries).len() == 3).await;
-    assert_eq!(statuses(&entries), [ToolResultStatus::InvalidArguments; 3], "{entries:?}");
+    let alice = ActorId::User(world.alice);
+    for ((status, said), wanted) in results_of(&main, alice, 3).await.into_iter().zip(wanted) {
+        assert_eq!(status, ToolResultStatus::InvalidArguments, "{said}");
+        assert!(said.contains(wanted), "{wanted}: {said}");
+        assert!(!said.contains("research assistant"), "what a line gives alone: {said}");
+    }
+    let entries = main.history_entries().await;
     let opened = entries.iter().any(|e| matches!(&e.event, ActorEvent::ThreadOpened { .. }));
     assert!(!opened, "no thread opened: {entries:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
 /// Issue 596: what is refused a person's start - here a depth the operator allows none at - is
-/// answered as a refusal, as a model is told it, not as a failure.
+/// answered as a refusal, as a model is told it, not as a failure: by her call's result alone
+/// (issue 690).
 #[tokio::test]
 async fn a_start_by_command_refused_is_answered_as_a_refusal() {
     let world = limited_world(Vec::new(), 5, 0).await;
     let (session, main, _) = commanded_lead(&world, "researching").await;
 
     let line = format!("{SUBAGENT_SHORT_FORM} researcher Find it.");
-    let refused = issued(&main, world.alice, &line).await;
-    assert!(denied(&refused, "no deeper than 0"), "a refusal, not a failure: {refused:?}");
+    let told = issued(&main, world.alice, &line).await;
+    assert!(matches!(told, Ok(None)), "by her call alone: {told:?}");
+    let results = results_of(&main, ActorId::User(world.alice), 1).await;
+    let [(status, said)] = results.as_slice() else { panic!("her call's result: {results:?}") };
+    assert_eq!(*status, ToolResultStatus::Forbidden, "a refusal, not a failure: {said}");
+    assert!(said.contains("no deeper than 0"), "{said}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }

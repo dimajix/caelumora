@@ -1499,6 +1499,7 @@ mod tests {
     /// session stopped shows them as it did running, and is not started to show them.
     #[tokio::test]
     async fn a_channel_shows_its_threads_and_who_takes_part_where_whether_it_runs_or_not() {
+        use crate::channel::testing::given_from;
         use crate::channel::ThreadSpec;
         use caelumora_domain::channel::Circle;
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
@@ -1522,7 +1523,7 @@ mod tests {
             delegated,
             helper,
             "look it up".to_string(),
-            ThreadId::line(main.id()),
+            given_from(ThreadId::line(main.id())),
             None,
         )
         .await

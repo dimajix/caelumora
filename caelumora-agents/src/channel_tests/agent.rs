@@ -1581,7 +1581,9 @@ async fn a_sleeping_agent_woken_by_a_mention_answers_it() {
 #[tokio::test]
 async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
     use caelumora_domain::chain::Position;
-    use caelumora_domain::channel::{Brief, BriefStage, Delegation, ThreadId, Word};
+    use caelumora_domain::channel::{
+        Brief, BriefStage, Delegation, GivenBack, Outcome, ThreadId, Word,
+    };
     use caelumora_domain::tool::ToolCall;
     use std::collections::VecDeque;
 
@@ -1617,6 +1619,9 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
         content: Some("Look this up.".to_string()),
         ..make_message(MessageId::new())
     };
+    // What it is given back of: the brief, by the message carrying its call (issue 690).
+    let calling_message = MessageId::new();
+    let back = Some(GivenBack { calling_message, outcome: Outcome::Answered });
     let given = |thread| {
         let context = EventContext {
             sender_id: ActorId::Delegate(thread),
@@ -1625,12 +1630,13 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
             ..channel.event_context()
         };
         let message = brief.clone();
-        let given = ActorEvent::GivenToRead { recipient: ActorId::Agent(agent), message };
+        let given = ActorEvent::GivenToRead { recipient: ActorId::Agent(agent), message, back };
         vec![Envelope::new(context, given)]
     };
     // Delegated by the agent to alice, as far as its delegate goes: alice's answer comes back.
     let briefed = Brief {
         message: Message::new(Classification::CHANNEL_DEFAULT),
+        calling_message,
         stage: BriefStage::Given { at: Position::START },
     };
     let delegation = Delegation {

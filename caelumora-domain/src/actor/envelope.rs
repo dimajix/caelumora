@@ -519,10 +519,10 @@ impl Envelope {
             ActorEvent::ChannelFitted { channel } => {
                 format!("ChannelFitted(sender_id={}, channel={:?})", ctx.sender_id, channel)
             }
-            ActorEvent::GivenToRead { recipient, message } => {
+            ActorEvent::GivenToRead { recipient, message, back } => {
                 format!(
-                    "GivenToRead(sender_id={}, recipient={}, giver={}, mid={})",
-                    ctx.sender_id, recipient, message.sender_id, message.id
+                    "GivenToRead(sender_id={}, recipient={}, giver={}, mid={}, back={:?})",
+                    ctx.sender_id, recipient, message.sender_id, message.id, back
                 )
             }
             ActorEvent::ChainCutOff { message, max_agent_hops, not_asked } => {
@@ -761,8 +761,11 @@ mod tests {
         };
         let back = EventContext { thread_id: ThreadId::line(channel), ..in_thread.clone() };
         let by_another = EventContext { sender_id: recipient, ..in_thread.clone() };
-        let given =
-            || ActorEvent::GivenToRead { recipient, message: make_message(MessageId::new()) };
+        let given = || ActorEvent::GivenToRead {
+            recipient,
+            message: make_message(MessageId::new()),
+            back: None,
+        };
         let envelope = |context: &EventContext, event| Envelope::new(context.clone(), event);
 
         assert!(envelope(&in_thread, given()).is_brief());

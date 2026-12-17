@@ -75,13 +75,7 @@ impl SubAgentTold {
     /// one that cannot be read.
     pub fn of_result(result: &ToolCallResult) -> Option<Self> {
         let told = result.presentation == PRESENTATION && result.status.is_ok();
-        told.then(|| Self::read(&result.content)).flatten()
-    }
-
-    /// What `content` tells - the result of such a call, or the reply of its command -; none where
-    /// it cannot be read.
-    pub fn read(content: &str) -> Option<Self> {
-        serde_json::from_str(content).ok()
+        told.then(|| serde_json::from_str(&result.content).ok()).flatten()
     }
 }
 
@@ -110,7 +104,7 @@ impl Params for SubAgentsParams {
 struct Texts {
     /// That the sub-agent works on the brief, and nothing more is needed until its answer.
     started: String,
-    /// That the sub-agent is given the text once it answered what it was given before.
+    /// That the sub-agent is given the brief once it answered what it was given before.
     asked: String,
     /// That the sub-agent is let go and its thread closed.
     ended: String,
@@ -185,20 +179,19 @@ fn told_of(sub_agent: &SubAgent, done: Done) -> String {
     serde_json::to_string(&told).unwrap_or_default()
 }
 
-/// What `call` - recorded as its command began - came to, `outcome`, recorded as its result
-/// (`CallRecord::ended`), classified as the channel of `context`, and answered: what it told, or
-/// how it failed.
+/// What `call` - recorded as its command began - came to, `outcome`, classified as the channel of
+/// `context`, as `CallRecord::ended` answers it: by the recorded call alone, a person's; what it
+/// told, or how it failed, a model's.
 ///
 /// # Errors
-/// What `outcome` failed with; `CommandError::Failed` if the result cannot be recorded.
+/// As `CallRecord::ended`.
 async fn answered(
     call: CallRecord,
     outcome: CommandResult<String>,
     context: &CommandContext<'_>,
 ) -> CommandResult<CommandOutput> {
     let classification = context.channel().classification();
-    let told = call.ended(outcome, |told| (told.clone(), classification)).await?;
-    Ok(CommandOutput::private(told))
+    call.ended(outcome.map(|told| (told, classification))).await
 }
 
 /// `operation`, described for a model by its texts from `prompts`, rendered with the names a model
@@ -285,12 +278,13 @@ impl Operation for StartSubAgent {
 impl ChannelCommand for StartSubAgent {
     /// Starts a sub-agent of the personality `args` names on the brief, its call recorded as it
     /// begins and its result once known (`CommandContext::record_call`): a person's, at which the
-    /// thread hangs.
+    /// thread hangs, and which answers her alone, how it failed too (`CallRecord::ended`).
     ///
     /// # Errors
-    /// `CommandError::InvalidArguments` for a personality not listed or not found, or one cleared
-    /// wider than the giver, or a tree as full as allowed; `PermissionDenied` for a depth not
-    /// allowed or what the kernel refused; `Failed` otherwise.
+    /// Of a model's call: `CommandError::InvalidArguments` for a personality not listed or not
+    /// found, or one cleared wider than the giver, or a tree as full as allowed; `PermissionDenied`
+    /// for a depth not allowed or what the kernel refused; `Failed` otherwise. Of a person's, what
+    /// `record_call` refuses alone.
     async fn execute(
         &self,
         args: &Value,
@@ -312,7 +306,7 @@ struct AskSubAgent {
 }
 
 impl AskSubAgent {
-    /// Gives the sub-agent `args` names - by its name or its thread - the text, from the thread it
+    /// Gives the sub-agent `args` names - by its name or its thread - the brief, from the thread it
     /// is issued in, given by the model's turn where a model gives it: what it tells of it.
     ///
     /// # Errors
@@ -321,13 +315,14 @@ impl AskSubAgent {
         #[derive(Deserialize)]
         struct Ask {
             subagent: String,
-            text: String,
+            brief: String,
         }
-        let Ask { subagent, text } = arguments(self.description(), args)?;
+        let Ask { subagent, brief } = arguments(self.description(), args)?;
         let refused = |e| self.texts.refusal(ASK_SUBAGENT, e);
         let giver = giver(context, ASK_SUBAGENT, &self.agents, self.limits).await?;
         let sub_agent = giver.named(&subagent).await.map_err(refused)?;
-        let asking = giver.ask(&sub_agent, text, context.thread(), context.turn()).await;
+        let from = ThreadOrigin { thread: context.thread(), message: context.calling_message() };
+        let asking = giver.ask(&sub_agent, brief, from, context.turn()).await;
         asking.map_err(refused)?;
         Ok(told_of(&sub_agent, Done::Asked(self.texts.asked.clone())))
     }
@@ -341,13 +336,15 @@ impl Operation for AskSubAgent {
 
 #[async_trait]
 impl ChannelCommand for AskSubAgent {
-    /// Gives the sub-agent `args` names the text, its call recorded as it begins and its result
-    /// once known (`CommandContext::record_call`).
+    /// Gives the sub-agent `args` names the brief, its call recorded as it begins and its result
+    /// once known (`CommandContext::record_call`), which answers a person alone, how it failed too
+    /// (`CallRecord::ended`).
     ///
     /// # Errors
-    /// `CommandError::InvalidArguments` for none of the giver's; `Failed` for one asked from
-    /// another thread than it was started in, or in the turn that gave it a brief, or what failed;
-    /// `PermissionDenied` for what the kernel refused.
+    /// Of a model's call: `CommandError::InvalidArguments` for none of the giver's; `Failed` for
+    /// one asked from another thread than it was started in, or in the turn that gave it a brief,
+    /// or what failed; `PermissionDenied` for what the kernel refused. Of a person's, what
+    /// `record_call` refuses alone.
     async fn execute(
         &self,
         args: &Value,
@@ -397,12 +394,13 @@ impl Operation for EndSubAgent {
 #[async_trait]
 impl ChannelCommand for EndSubAgent {
     /// Ends the sub-agent `args` names, its call recorded as it begins and its result once known
-    /// (`CommandContext::record_call`).
+    /// (`CommandContext::record_call`), which answers a person alone, how it failed too
+    /// (`CallRecord::ended`).
     ///
     /// # Errors
-    /// `CommandError::InvalidArguments` for none of the giver's; `Failed` for one ended from
-    /// another thread than it was started in, or what failed; `PermissionDenied` for what the
-    /// kernel refused.
+    /// Of a model's call: `CommandError::InvalidArguments` for none of the giver's; `Failed` for
+    /// one ended from another thread than it was started in, or what failed; `PermissionDenied`
+    /// for what the kernel refused. Of a person's, what `record_call` refuses alone.
     async fn execute(
         &self,
         args: &Value,
@@ -438,7 +436,7 @@ fn commands(
     };
     let ask = OperationDescription {
         summary: Some("Gives a sub-agent you started more to read.".to_string()),
-        parameters: Parameters::new([subagent(), Parameter::required("text")]),
+        parameters: Parameters::new([subagent(), Parameter::required("brief")]),
         presentation: PRESENTATION,
         ..OperationDescription::new(OperationName::fixed(ASK_SUBAGENT))
     };
@@ -503,10 +501,14 @@ pub(crate) fn register(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use caelumora_domain::confidentiality::Classification;
+    use caelumora_domain::operation::CallPresentation;
+    use caelumora_domain::tool::ToolResultStatus;
     use serde_json::json;
 
     /// Issue 690: what an operation tells of a sub-agent is the agreed object - its name, its
-    /// thread, and the text under what was done -, read back as it was written.
+    /// thread, and the text under what was done -, read back as it was written from the result of
+    /// a call presented so that succeeded, and from no other.
     #[test]
     fn what_is_told_of_a_sub_agent_is_read_back_as_written() {
         let told = SubAgentTold {
@@ -518,7 +520,26 @@ mod tests {
         let thread = told.thread.to_string();
         let agreed = json!({ "subagent": "curious-researcher", "thread": thread, "asked": "For the model." });
         assert_eq!(written, agreed);
-        assert_eq!(SubAgentTold::read(&written.to_string()), Some(told));
-        assert_eq!(SubAgentTold::read("{\"subagent\": \"x\"}"), None, "nothing done");
+        let presented = OperationDescription {
+            presentation: PRESENTATION,
+            ..OperationDescription::new(OperationName::fixed(ASK_SUBAGENT))
+        };
+        let call = presented.call(json!({}));
+        let result = |status, content: &str| {
+            let classification = Classification::CHANNEL_DEFAULT;
+            ToolCallResult::of(&call, status, content.to_string(), classification)
+        };
+        let told_back =
+            SubAgentTold::of_result(&result(ToolResultStatus::Ok, &written.to_string()));
+        assert_eq!(told_back, Some(told), "read back");
+        let undone = result(ToolResultStatus::Ok, "{\"subagent\": \"x\"}");
+        assert_eq!(SubAgentTold::of_result(&undone), None, "nothing done");
+        let failed = result(ToolResultStatus::Failed, &written.to_string());
+        assert_eq!(SubAgentTold::of_result(&failed), None, "nor of a call that failed");
+        let other = ToolCallResult {
+            presentation: CallPresentation::DEFAULT,
+            ..result(ToolResultStatus::Ok, &written.to_string())
+        };
+        assert_eq!(SubAgentTold::of_result(&other), None, "nor of another presentation");
     }
 }

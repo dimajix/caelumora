@@ -711,17 +711,20 @@ impl UserActor {
     /// A command of the channel - the one `line` begins with, by its name or an alias, as this user
     /// may see it (`SessionOperationsReader::begun_by`, issues 560, 645) - is invoked by its name
     /// with the arguments the rest of the line gives it (`SessionOperationsWriter::invoke`), and
-    /// answers either this user alone or the whole channel; in the latter case this actor announces
-    /// it as a `CommandExecuted`, in its own name, by the command's name, whichever it was issued
-    /// by. The answer is returned in both cases. A line no command of the session's set begins, as
-    /// this user sees them, is looked for among the agents of the channel (`request_command`, issue
-    /// 269). A channel-wide answer enters the history with its announcement (issue 417), a private
-    /// one does not; what a command records in the issuer's name - a call they made (`record_call`,
-    /// issue 587) - enters it as theirs.
+    /// answers this user alone, the whole channel, or by the call it recorded
+    /// (`CommandVisibility`); for the whole channel this actor announces it as a `CommandExecuted`,
+    /// in its own name, by the command's name, whichever it was issued by. The answer is returned
+    /// but for one that answers by its call - a call they made (`record_call`, issues 587, 690),
+    /// which enters the history as theirs with its result, how it failed included, and which tells
+    /// them nothing beside it. A line no command of the session's set begins, as this user sees
+    /// them, is looked for among the agents of the channel (`request_command`, issue 269). A
+    /// channel-wide answer enters the history with its announcement (issue 417), a private one does
+    /// not.
     ///
     /// # Errors
-    /// A `CommandError` if the line is empty, or the command is unknown, refused or fails; an error
-    /// if the channel is gone.
+    /// A `CommandError` if the line is empty, or the command is unknown, refused or fails - not
+    /// where it answers by the call it recorded, whose result tells how it failed -; an error if
+    /// the channel is gone.
     pub async fn execute_command(
         &self,
         thread: Option<ThreadId>,
@@ -751,9 +754,11 @@ impl UserActor {
             };
             self.send(self.envelope(event, SpanId::new(), thread)).await?;
         }
+        // One that records its call answers by that call alone (issue 690).
+        let told = (output.visibility != CommandVisibility::Call).then_some(output.text);
         Ok(CommandReply {
             command: name.to_string(),
-            output: Some(output.text),
+            output: told,
             visibility: output.visibility,
             span_id: None,
         })

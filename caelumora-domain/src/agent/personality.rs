@@ -486,6 +486,7 @@ mod tests {
                     ActorEvent::GivenToRead {
                         recipient: ActorId::None,
                         message: Message::new(Classification::CHANNEL_DEFAULT),
+                        back: None,
                     },
                 ),
                 false,

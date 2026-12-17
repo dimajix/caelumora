@@ -237,16 +237,8 @@ export interface SubAgentTold {
  */
 export function subAgentTold(result: ToolResult): SubAgentTold | null {
   if (result.presentation !== 'subagent' || (result.status && result.status !== 'ok')) return null;
-  return subAgentToldIn(result.content);
-}
-
-/**
- * What `content` - an operation's result presented `subagent`, or the reply of its command - tells
- * of a sub-agent; `null` where it cannot be read (issue 690).
- */
-export function subAgentToldIn(content: string): SubAgentTold | null {
   try {
-    const parsed = JSON.parse(content);
+    const parsed = JSON.parse(result.content);
     const done = (['started', 'asked', 'ended'] as const).find(key => typeof parsed?.[key] === 'string');
     if (typeof parsed?.subagent !== 'string' || typeof parsed?.thread !== 'string' || !done) return null;
     return {name: parsed.subagent, thread: parsed.thread, done};
