@@ -39,7 +39,7 @@ use caelumora_agents::turn::Turn;
 use caelumora_api::operation::described;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;
-use caelumora_domain::operation::OperationDescription;
+use caelumora_domain::operation::{Invokers, OperationDescription};
 use caelumora_domain::prompt_catalogue::{PromptError, PromptTexts};
 use caelumora_domain::workspace::Workspace;
 use serde::Serialize;
@@ -61,7 +61,9 @@ pub(super) fn tools(
 }
 
 /// `tool`, a tool of this component, described for a model by its texts (issue 57), rendered with
-/// `values`, as the model is offered it (`described`).
+/// `values`, as the model is offered it (`described`) - the model's alone (`Invokers::Model`, issue
+/// 645): a person reaches the workspace in their own name, by `/workspace run` and the REST
+/// server's files, never by having an agent carry out its tool with its owner's rights.
 ///
 /// # Errors
 /// `PromptError` if one of its texts cannot be had.
@@ -70,6 +72,7 @@ fn tool(
     tool: OperationDescription,
     values: impl Serialize,
 ) -> Result<OperationDescription, PromptError> {
+    let tool = OperationDescription { invokers: Invokers::Model, ..tool };
     described(prompts, NAMESPACE, WORKSPACE_KIND, tool, values)
 }
 
@@ -333,5 +336,15 @@ mod tests {
                 || [COMMAND_OUTPUT, KILL_COMMAND, PUBLISH_FILE].contains(&t.tool_name().as_str())),
             "all that may, unless configured"
         );
+    }
+
+    /// Issue 645: every tool of the workspace is its agent's model's alone - a person reaches the
+    /// workspace by `/workspace run` and the REST server's files, never through an agent's tool.
+    #[test]
+    fn every_tool_is_the_models_alone() {
+        for tool in component(json!({})).tools() {
+            let description = tool.description();
+            assert_eq!(description.invokers, Invokers::Model, "{}", description.tool_name());
+        }
     }
 }

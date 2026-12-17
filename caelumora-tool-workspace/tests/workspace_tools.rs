@@ -4,10 +4,12 @@
 //! (`caelumora_agents::testing`). The tests of an action that acts in someone's name assert what it
 //! asks, as the suite does for the kernel's.
 
+use caelumora_agents::components::channel_history::CHANNEL_HISTORY_KIND;
 use caelumora_agents::library::AgentsLibrary;
 use caelumora_agents::testing::{
     asked_as_a_call_on_the_workspace, asked_for_a_call, calling, register_scripted, ONCE_MODEL_KIND,
 };
+use caelumora_api::command::CommandError;
 use caelumora_domain::actor::{ActorEvent, ActorId};
 use caelumora_domain::agent::Personality;
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
@@ -250,5 +252,83 @@ async fn an_agent_is_offered_the_workspace_tools_its_list_lets_it_call_in_its_ch
         (Vec::new(), Some("there is no workspace you can use in this channel".to_string())),
         "none where the channel uses none"
     );
+    world.kernel.stop_session(&alice, session.id()).await.unwrap();
+}
+
+/// Issue 645: the workspace's tools are an agent's model's alone - a person reaches the workspace
+/// by `/workspace run` and the REST server's files, in their own name, never by having the agent
+/// carry out its tool with its owner's rights: a line naming the agent with one is refused, and
+/// nothing runs - so also for the agent's owner, where the session's commands hold no `shell`.
+/// `helper` has nothing else a person may invoke, so the line is refused saying it carries out no
+/// operation for them; `reader` has one (`read_history`), so the line is unknown.
+#[tokio::test]
+async fn a_person_does_not_have_an_agent_carry_out_a_tool_of_the_workspace() {
+    let world = World::with(&[], &[&AgentsLibrary, &WorkspaceToolLibrary], |registry| {
+        register_scripted(registry, ONCE_MODEL_KIND, Vec::new())
+    })
+    .await;
+    let personality = async |name: &str, more: &[ComponentDescriptor]| {
+        let mut nodes = vec![
+            ComponentDescriptor::new("model", ONCE_MODEL_KIND),
+            ComponentDescriptor {
+                params: serde_json::json!({ "requires_approval": false }),
+                ..ComponentDescriptor::new("workspace", WORKSPACE_KIND)
+            },
+        ];
+        nodes.extend_from_slice(more);
+        let mut personality = Personality {
+            components: ComponentConfig { component_nodes: nodes },
+            ..world.personality(name, None, &[]).await
+        };
+        world
+            .kernel
+            .entity_stores()
+            .personalities
+            .update(&World::system(), &mut personality)
+            .await
+            .unwrap();
+        personality
+    };
+    let working = personality("working", &[]).await;
+    let history = ComponentDescriptor::new("history", CHANNEL_HISTORY_KIND);
+    let reading = personality("reading", &[history]).await;
+    let helper = world.agent("helper", world.alice, &working).await;
+    let reader = world.agent("reader", world.alice, &reading).await;
+    let alice = World::as_user(world.alice);
+    let docs = world
+        .kernel
+        .workspace_manager()
+        .create(
+            &alice,
+            WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "shell"),
+        )
+        .await
+        .unwrap();
+    let session = world.shared_session(&[helper, reader], &[]).await;
+    session.attach_workspace(&alice, docs.id, Some(Grant::Write)).await.unwrap();
+    let main = Arc::clone(&session.channels()[0]);
+    let actor = main.user_actor(world.alice).expect("she takes part");
+    let place = world.files.path().join("shell").join(docs.id.to_string());
+    let refused = async |line: &str| {
+        let refused = actor.execute_command(None, line).await.expect_err("refused");
+        refused.downcast::<CommandError>().expect("a command's error")
+    };
+
+    for line in ["run command @helper echo ran > ran.txt", "write file @helper ran.txt ran"] {
+        let refused = refused(line).await;
+        assert!(
+            matches!(
+                &refused,
+                CommandError::InvalidArguments { reason, .. }
+                    if reason.contains("@helper carries out no operation")
+            ),
+            "{line}: {refused}"
+        );
+    }
+    for line in ["run command @reader echo ran > ran.txt", "write file @reader ran.txt ran"] {
+        let refused = refused(line).await;
+        assert!(matches!(&refused, CommandError::Unknown(_)), "{line}: {refused}");
+    }
+    assert!(!place.join("ran.txt").exists(), "nothing ran, nothing written");
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
 }
