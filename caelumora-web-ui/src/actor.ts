@@ -23,6 +23,14 @@ export function agentIdOf(id: ActorId): string | null {
   return typeof id !== 'string' && 'Agent' in id ? id.Agent : null;
 }
 
+/**
+ * The thread the delegate `id` delegates into (issue 557), or `null` for an actor that is no
+ * delegate.
+ */
+export function delegatedThreadOf(id: ActorId): string | null {
+  return typeof id !== 'string' && 'Delegate' in id ? id.Delegate : null;
+}
+
 /** The name every approver goes by (`ActorId::APPROVER_NAME`). */
 export const APPROVER_NAME = 'Approver';
 

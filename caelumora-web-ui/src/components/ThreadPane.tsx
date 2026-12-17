@@ -39,7 +39,7 @@ export const ThreadPane: React.FC<ThreadPaneProps> = ({thread, conversation, onL
   // A closed circle is a sub-agent's: nobody outside says anything in it (issue 602).
   const cannotWrite = cannotWriteIn(channel, takesPart)
     ?? (thread.opening.circle === 'closed'
-      ? 'Only those it was opened with speak in this thread: what it should do otherwise, tell the agent that started it.'
+      ? 'Only those it was opened with speak in this thread: whoever started its sub-agent gives it a further brief, or ends it, where they started it.'
       : undefined);
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">

@@ -264,3 +264,14 @@ With the maintainer on 2026-12-17:
   delivers that event, and the delegate carries what its brief waits for - the notice that the
   answer follows - before it takes in the next; so also after a restart. CHANNELS.md states the
   guarantee, and the test of 591 holds it, asserting what came of each given-back. No rule added.
+- **2026-12-17** — Step 2.2: the web UI shows a brief as a task (`tasks.ts`), derived from the
+  conversation alone - the call that gave it, what its delegate gave back naming it, its thread's
+  closing -: at the call, the brief and where it stands; what is given back stands where it came,
+  headed by its task, the last with what its giver may do (`GivenNotice`): pass the answer on into
+  the field to write in, a further brief in a dialog (`BriefDialog`) once something came of the
+  newest, and the end, also while at work and asked once more - each by its line, in the
+  conversation where the brief was given, offered only where its operation is among the channel's
+  commands. A brief queued behind one still under way waits. That a sub-agent's thread closed is
+  read from its notice: the threads listed are not given to a reader of part of the channel. A brief
+  given in a sub-agent's thread is no longer headed as given back; what was given back before step
+  2.1 stays unpaired. Not checked in a browser.

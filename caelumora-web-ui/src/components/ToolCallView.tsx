@@ -13,12 +13,14 @@ import {Bot, BookOpen, CheckCircle2, ChevronDown, ChevronRight, Download, EyeOff
 import type {ApprovalDecision, ArtifactResponse, Question, ToolCall, CallPresentation, ToolResult, ToolResultStatus, CallVisibility} from '../types';
 import {api, type WorkspaceFiles} from '../api';
 import {ApiRequestError} from '../errors';
-import {processState, formatArguments, formatSize, formatTimestamp, operationOf, ownerOnly, presentationOf, subAgentSentence, subAgentTold, type ProcessState} from '../messages';
+import {argumentsObject, processState, formatArguments, formatSize, formatTimestamp, operationOf, ownerOnly, presentationOf, subAgentSentence, subAgentTold, textOf, type ProcessState} from '../messages';
 import {ChatChannelContext} from '../chatChannel';
 import {AnswersRecord, ChoiceRows, QuestionHeading} from './QuestionView';
 import {MarkdownMessage} from './MarkdownMessage';
 import {AttachmentList} from './AttachmentList';
 import {useShownChannel} from '../shownChannel';
+import {subAgentOperationOf, taskKey} from '../tasks';
+import {TaskView} from './TaskView';
 
 const TOOL_STATUS_LABELS: Record<Exclude<ToolResultStatus, 'ok'>, string> = {
   denied: 'Denied',
@@ -67,12 +69,15 @@ function toolResultText(result: ToolResult): string {
 }
 
 /**
- * What a presentation's handler is given: the call and its result once it has one. What it needs of
- * the channel it reads where it is shown (`useShownChannel`).
+ * What a presentation's handler is given: the call, its result once it has one, and the message
+ * holding the call (`messageId`) where it is known. What it needs of the channel it reads where it
+ * is shown (`useShownChannel`).
  */
 export interface ToolCallContentProps {
   call: ToolCall;
   result?: ToolResult;
+  /** The message holding the call, where it is known. */
+  messageId?: string;
 }
 
 /**
@@ -106,21 +111,6 @@ const DefaultToolCallContent: React.FC<ToolCallContentProps> = ({call, result}) 
     )}
   </>
 );
-
-/**
- * A call's arguments as an object, whether they came as one or as its JSON text; `null` if neither.
- */
-function argumentsObject(args: unknown): Record<string, unknown> | null {
-  let value = args;
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return null;
-    }
-  }
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
-}
 
 /** The words that tell where `process` stands, as its result says. */
 function processStatusLabel(process: ProcessState): string {
@@ -240,12 +230,6 @@ function resultObject(result: ToolResult | undefined): Record<string, unknown> |
 /** Whether `result` was emptied for the channel: it is the owner's (issues 133, 281). */
 function resultHidden(result: ToolResult | undefined): boolean {
   return !!result && result.content === '' && (result.visibility?.result ?? 'channel') !== 'channel';
-}
-
-/** A field of `fields` if it is a string, else `null`. */
-function textOf(fields: Record<string, unknown> | null, key: string): string | null {
-  const value = fields?.[key];
-  return typeof value === 'string' ? value : null;
 }
 
 /** A field of `fields` if it is a number, else `null`. */
@@ -1049,14 +1033,18 @@ const WebResultsToolCallContent: React.FC<ToolCallContentProps> = ({call, result
   );
 };
 
-/** What a call of `function_name` does with a sub-agent, as it is under way (issue 690). */
-function subAgentUnderWay(functionName: string, args: Record<string, unknown> | null): string {
+/**
+ * What `call` does with a sub-agent, as it is under way (issue 690), told by the operation it is of
+ * (`subAgentOperationOf`).
+ */
+function subAgentUnderWay(call: ToolCall): string {
+  const args = argumentsObject(call.arguments);
   const named = textOf(args, 'subagent') ?? 'a sub-agent';
-  switch (functionName) {
-    case 'start_subagent': return `Starting a sub-agent of ${textOf(args, 'personality') ?? '?'}`;
-    case 'ask_subagent': return `Asking ${named}`;
-    case 'end_subagent': return `Ending ${named}`;
-    default: return functionName;
+  switch (subAgentOperationOf(call)) {
+    case 'start': return `Starting a sub-agent of ${textOf(args, 'personality') ?? '?'}`;
+    case 'ask': return `Asking ${named}`;
+    case 'end': return `Ending ${named}`;
+    case null: return operationOf(call.function_name);
   }
 }
 
@@ -1064,10 +1052,13 @@ function subAgentUnderWay(functionName: string, args: Record<string, unknown> | 
  * A sub-agent started, asked or ended (issue 690): a sentence of its own, built of the result its
  * model is given too - the sub-agent's name and what was done, and its thread, opened in its pane
  * where the chat shows it and it is open -, not the words the model is told; what is under way
- * until the result came, and the result as it is where it cannot be read.
+ * until the result came, and the result as it is where it cannot be read. Where the chat shows it,
+ * the brief it gave as a task (`TaskView`): where it stands, and what its giver may do with it
+ * until something was given back of it, which then heads that (`GivenNotice`).
  */
-const SubAgentToolCallContent: React.FC<ToolCallContentProps> = ({call, result}) => {
+const SubAgentToolCallContent: React.FC<ToolCallContentProps> = ({call, result, messageId}) => {
   const chat = useContext(ChatChannelContext);
+  const {tasks} = useShownChannel();
   if (result && result.status && result.status !== 'ok') return <FailedResult result={result} />;
   if (resultHidden(result)) return <span className="text-[11px] italic opacity-60">Result not shown</span>;
   const told = result ? subAgentTold(result) : null;
@@ -1081,20 +1072,24 @@ const SubAgentToolCallContent: React.FC<ToolCallContentProps> = ({call, result})
   const open = told && chat?.threads.some(thread => thread.id === told.thread)
     ? () => chat.openThread(told.thread)
     : null;
+  const task = told && messageId ? tasks?.get(taskKey(messageId, told.thread)) : undefined;
   return (
     <div className="flex items-start gap-1.5 text-[11px]">
       <Bot size={12} className="mt-0.5 opacity-60 shrink-0" />
-      <span className="min-w-0">
-        {told ? subAgentSentence(told) : subAgentUnderWay(call.function_name, argumentsObject(call.arguments))}
-        {open && (
-          <>
-            {' · '}
-            <button type="button" onClick={open} title="Show its thread beside the line" className="text-blue-600 dark:text-blue-400 hover:underline">
-              its thread
-            </button>
-          </>
-        )}
-      </span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div>
+          {told ? subAgentSentence(told) : subAgentUnderWay(call)}
+          {open && (
+            <>
+              {' · '}
+              <button type="button" onClick={open} title="Show its thread beside the line" className="text-blue-600 dark:text-blue-400 hover:underline">
+                its thread
+              </button>
+            </>
+          )}
+        </div>
+        {task && <TaskView task={task} actions={!task.result} />}
+      </div>
     </div>
   );
 };
@@ -1235,7 +1230,7 @@ export const ToolCallView: React.FC<ToolCallViewProps> = ({call, result, message
         </div>
       </div>
       {open && <div className="p-2">
-        <Content call={call} result={result} />
+        <Content call={call} result={result} messageId={messageId} />
         {result && kept.length > 0 && (
           <AttachmentList items={kept} messageId={result.message_id ?? messageId} attachments={attachments} classification={result.classification} />
         )}

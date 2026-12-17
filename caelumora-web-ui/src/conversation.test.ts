@@ -157,6 +157,14 @@ describe('withEvent', () => {
     expect(withEvent(said, envelope({CompleteMessageGenerated: message('m2')}))).toBe(said);
   });
 
+  it('heads what a delegate gave to read by what it is, a brief or what it gave back (issue 690)', () => {
+    const brief = envelope({GivenToRead: {recipient: OTHER_AGENT, message: message('m1', ME)}}, {Delegate: THREAD}, THREAD);
+    expect(withEvent(NO_CONVERSATION, brief).messages[0].given).toEqual({kind: 'brief'});
+    const back = {calling_message: 'c1', outcome: 'answered' as const};
+    const given = envelope({GivenToRead: {recipient: ME, message: message('m2'), back}}, {Delegate: THREAD});
+    expect(withEvent(NO_CONVERSATION, given).messages[0].given).toEqual({kind: 'back', from: THREAD, message: 'm2', back});
+  });
+
   it('shows a notice of a nudge, and none of a request for a mention, live or read', () => {
     // Issue 649: a user mentioned is asked to respond too; the message shows the mention itself.
     const asked = (reason: 'nudged' | 'mentioned', position: number) => {

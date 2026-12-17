@@ -1,8 +1,8 @@
 // Helpers for showing messages, shared by the chat and the context panel.
 
-import type {ActorId, ChannelParticipant, Envelope, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, CallPresentation, ToolResult, CallVisibility} from './types';
+import type {ActorId, ChannelParticipant, Envelope, GivenBack, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, CallPresentation, ToolResult, CallVisibility} from './types';
 import {classificationLabel} from './confidentiality';
-import {actorKey, isSystem, sameActor} from './actor';
+import {actorKey, delegatedThreadOf, isSystem, sameActor} from './actor';
 import {handleOf} from './mention';
 import type {Said} from './globalEvents';
 
@@ -42,6 +42,27 @@ export function addresses(message: Message, me: ActorId): boolean {
   return (message.addressees ?? []).some(addressed => sameActor(addressed, me));
 }
 
+/**
+ * A call's arguments as an object, whether they came as one or as its JSON text; `null` if neither.
+ */
+export function argumentsObject(args: unknown): Record<string, unknown> | null {
+  let value = args;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** A field of `fields` if it is a string, else `null`. */
+export function textOf(fields: Record<string, unknown> | null, key: string): string | null {
+  const value = fields?.[key];
+  return typeof value === 'string' ? value : null;
+}
+
 export function formatArguments(args: unknown): string {
   return typeof args === 'string' ? args : JSON.stringify(args);
 }
@@ -58,14 +79,18 @@ export function ownerOnly(visibility: CallVisibility | undefined): string | null
   return owners.length > 0 ? owners.join(' and ') : null;
 }
 
+/** Whether `me` invoked `call` (issue 645): a person's call, of theirs. */
+export function isInvokedBy(call: ToolCall, me: ActorId): boolean {
+  return typeof call.invoker === 'object' && sameActor({User: call.invoker.person}, me);
+}
+
 /**
  * Whether `call` is shown to `me` only as whoever may read the agent's context is given it (issue
  * 651): hidden from the channel, and not invoked by them - a call `me` invoked is theirs to see
  * (issue 645).
  */
 export function isOwnersCall(call: ToolCall, me: ActorId): boolean {
-  const invoked = typeof call.invoker === 'object' && sameActor({User: call.invoker.person}, me);
-  return call.visibility?.call === 'owner' && !invoked;
+  return call.visibility?.call === 'owner' && !isInvokedBy(call, me);
 }
 
 /**
@@ -522,6 +547,7 @@ export function threadNotice(change: 'opened' | 'closed', thread: string, by: Ac
     sender_id: by,
     sender_name: byName,
     timestamp: at,
+    ...(change === 'closed' ? {closedThread: thread} : {}),
   };
 }
 
@@ -541,17 +567,22 @@ export function delegationNotice(thread: string, recipientName: string, by: Acto
   };
 }
 
+/** What a thread's delegate gave to read, as the notice heading it marks it (`Message.given`). */
+export type Given = NonNullable<Message['given']>;
+
 /**
- * The chat's messages for `message`, given back to read from a thread (issue 557): a notice that
- * it came back, and the message itself - both kept once by the message's id.
+ * The chat's messages for `message`, which the delegate `by` gave to read in `thread` (issues 557,
+ * 690): a notice heading it, whose words the chat draws of what it marks (`Given`), and the
+ * message itself - both kept once by the message's id. Given in the thread the delegate delegates
+ * into it is a brief, as the kernel's `Envelope::is_brief` tells it; else it is given back from
+ * there, telling of its brief where `back` says.
  */
-export function givenBack(message: Message): Message[] {
-  const notice: Message = {
-    id: `given-back:${message.id}`,
-    role: 'System',
-    content: 'Given back to read from a thread:',
-    timestamp: message.timestamp,
-  };
+export function givenToRead(message: Message, by: ActorId, thread: string | undefined, back?: GivenBack): Message[] {
+  const from = delegatedThreadOf(by) ?? undefined;
+  const given: Given = from !== undefined && from === thread
+    ? {kind: 'brief'}
+    : {kind: 'back', from, message: message.id, back};
+  const notice: Message = {id: `given:${message.id}`, role: 'System', content: null, timestamp: message.timestamp, given};
   return [notice, message];
 }
 
@@ -673,7 +704,10 @@ export function chatMessages(items: HistoryItem<Message>[], nameOf: (actor: Acto
       const {participant, name, by, by_name, at} = item.participant_left;
       return [participantNotice('left', participant, name, by, by_name, at)];
     }
-    if ('given_to_read' in item) return givenBack(item.given_to_read.message);
+    if ('given_to_read' in item) {
+      const {message, by, back} = item.given_to_read;
+      return givenToRead(message, by, item.thread, back);
+    }
     if ('thread_opened' in item) {
       const {thread, by, by_name, at} = item.thread_opened;
       return [threadNotice('opened', thread, by, by_name, at)];

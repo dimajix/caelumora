@@ -907,6 +907,13 @@ export interface Message {
   // UI only: a step of the plan of the turn `turn_id` began here (issue
   // 263) - not shown itself, but heading the messages of the step.
   planStep?: PlanStep;
+  // UI only: the notice heading what a thread's delegate gave to read (issues 557, 690): a brief
+  // given in its sub-agent's thread, or what it gave back from the thread `from` - the message
+  // `message`, telling of its brief where `back` says, which what was given back before issue 690
+  // does not.
+  given?: {kind: 'brief'} | {kind: 'back'; from?: string; message?: string; back?: GivenBack};
+  // UI only: the thread this notice tells was closed (issues 557, 690).
+  closedThread?: string;
   /** The measures of the model call that produced it (issue 514); absent if no call did. */
   measures?: CallMeasures;
   [key: string]: unknown;

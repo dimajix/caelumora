@@ -4,7 +4,7 @@
 
 import {describe, expect, it} from 'vitest';
 import type {Message} from './types';
-import {isHeard, isOwnersAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, subAgentSentence, subAgentTold, threadOrigins, withoutQuietCalls} from './messages';
+import {chatMessages, givenToRead, isHeard, isOwnersAlone, isSaidInLine, onWordOf, operationOf, isShownInLine, isShownInThread, mergeToolResults, subAgentSentence, subAgentTold, threadOrigins, withoutQuietCalls} from './messages';
 import {AGENT, CHANNEL, ME, OTHER_AGENT, THREAD, call, envelope, message, participant, result} from './testing';
 
 describe('isShownInLine', () => {
@@ -176,5 +176,29 @@ describe('subAgentTold', () => {
     expect(subAgentTold({...result('c1', 'ok', 'shell'), content})).toBeNull();
     expect(told('not JSON')).toBeNull();
     expect(told(JSON.stringify({subagent: 'x', thread: 't-1'}))).toBeNull();
+  });
+});
+
+describe('givenToRead', () => {
+  it('marks a brief given in its delegate\'s own thread, and what it gave back elsewhere', () => {
+    const [brief] = givenToRead(message('m1', ME), {Delegate: THREAD}, THREAD);
+    expect(brief.given).toEqual({kind: 'brief'});
+    expect(brief.content).toBeNull();
+    const back = {calling_message: 'c1', outcome: 'answered' as const};
+    const [notice, given] = givenToRead(message('m2'), {Delegate: THREAD}, CHANNEL, back);
+    expect(notice.given).toEqual({kind: 'back', from: THREAD, message: 'm2', back});
+    expect(notice.id).toBe('given:m2');
+    expect(given.id).toBe('m2');
+  });
+
+  it('marks them alike from the history', () => {
+    const at = '2026-11-23T12:00:00Z';
+    const items = [
+      {seq: 1, thread: THREAD, given_to_read: {recipient: OTHER_AGENT, by: {Delegate: THREAD}, message: message('m1', ME), at}},
+      {seq: 2, thread: CHANNEL, given_to_read: {recipient: ME, by: {Delegate: THREAD}, message: message('m2', AGENT), back: {calling_message: 'c1', outcome: 'answered' as const}, at}},
+    ];
+    const read = chatMessages(items, () => undefined);
+    expect(read[0].given).toEqual({kind: 'brief'});
+    expect(read[2].given).toMatchObject({kind: 'back', from: THREAD, back: {calling_message: 'c1'}});
   });
 });

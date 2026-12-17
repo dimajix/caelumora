@@ -40,6 +40,9 @@ import {Composer, StopButton} from './Composer';
 import {ThreadMark} from './ThreadMark';
 import type {UserInput} from '../command';
 import {ApiRequestError, reportError} from '../errors';
+import {askLine, endLine, tasksOf, type Task} from '../tasks';
+import {BriefDialog} from './BriefDialog';
+import {GivenNotice} from './GivenNotice';
 import {readUpTo} from '../unread';
 
 /** Why an agent did not answer again (issue 234), as this page words it. */
@@ -177,6 +180,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return ids;
   }, [merged, byUser]);
   const digestsByTurn = useMemo(() => attachedByTurn(shown), [shown]);
+  // The briefs given here, as tasks (issue 690).
+  const tasks = useMemo(() => tasksOf(merged), [merged]);
 
   // The newest message of someone else shown is what the user read (issue 404, `readUpTo`), marked
   // while the tab is visible: as the conversation is opened, as messages arrive and as the tab
@@ -211,7 +216,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
   }, [readMark, marksRead]);
-  const shownChannel: ShownChannel = {...outer, endedProcesses: ended, digestsByTurn};
   const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
   // The user's own message being edited, and the one whose taking back waits for a second click
   // (issue 234).
@@ -228,6 +232,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const send = (input: UserInput, attached: string[], release: Classification | null) => {
     following.current = true;
     return onSend(input, attached, release);
+  };
+  // The task whose sub-agent is being given a further brief (issue 690).
+  const [furtherBriefFor, setFurtherBriefFor] = useState<Task | null>(null);
+  // A task's sub-agent is given more and ended by its line, here, where it was started (issue 690).
+  const endSubAgent = (task: Task) => {
+    send({kind: 'command', line: endLine(task.thread)}, [], null)
+      .catch(error => reportError('Failed to end the sub-agent', error));
+  };
+  const passOn = (text: string) => composer.setText(written => written.trim() ? `${written.trimEnd()}\n\n${text}` : text);
+  const shownChannel: ShownChannel = {
+    ...outer, endedProcesses: ended, digestsByTurn, tasks, onPassOn: passOn, onBriefAgain: setFurtherBriefFor, onEndSubAgent: endSubAgent,
   };
   // At once, not smoothly: an answer streaming in grows with every token, and a scroll still under
   // way would read as the user's own.
@@ -372,7 +387,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   // One message of the conversation, as its kind shows it; `key` for the list it is rendered in,
   // `inTurn` where it stands among the messages of its turn shown together (issue 415).
-  const renderMessage = (msg: Message, key: React.Key, inTurn?: {first: boolean; last: boolean}) => msg.participant ? (
+  const renderMessage = (msg: Message, key: React.Key, inTurn?: {first: boolean; last: boolean}) => msg.given ? (
+    <GivenNotice key={key} message={msg} />
+  ) : msg.participant ? (
     <div
       key={key}
       className="flex items-center justify-center gap-2 text-xs text-gray-500 dark:text-gray-400"
@@ -755,6 +772,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           )}
         </div>
       </div>
+      {furtherBriefFor && (
+        <BriefDialog
+          name={furtherBriefFor.name}
+          onSubmit={brief => send({kind: 'command', line: askLine(furtherBriefFor.thread, brief)}, [], null)}
+          onClose={() => setFurtherBriefFor(null)}
+        />
+      )}
     </ShownChannelContext>
   );
 };

@@ -6,6 +6,7 @@
 import {createContext, useContext} from 'react';
 import type {ChannelArtifacts, ChannelAttachments, WorkspaceFiles} from './api';
 import type {Page} from './page';
+import type {Task} from './tasks';
 
 /**
  * What the messages shown of a channel need of it; what is absent, they do without. Outside the
@@ -44,6 +45,20 @@ export interface ShownChannel {
    * leave it to them (issue 535); absent outside the chat.
    */
   digestsByTurn?: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * The briefs of the conversation shown, as tasks by `taskKey` (issue 690); absent outside the
+   * chat.
+   */
+  tasks?: ReadonlyMap<string, Task>;
+  /**
+   * Puts `text` into the field to write in, after what is written there, to be said as the user's
+   * own (issue 690); absent outside the chat.
+   */
+  onPassOn?: (text: string) => void;
+  /** Asks for a further brief of the sub-agent of `task` (issue 690); absent outside the chat. */
+  onBriefAgain?: (task: Task) => void;
+  /** Ends the sub-agent of `task` (issue 690); absent outside the chat. */
+  onEndSubAgent?: (task: Task) => void;
 }
 
 /** The channel the messages below are shown of; without a provider, nothing of it. */

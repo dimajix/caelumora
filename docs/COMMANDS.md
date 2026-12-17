@@ -490,7 +490,9 @@ its name -, it builds a person's sentence of the JSON - "curious-researcher work
 was asked", "… was ended" -, with the way to its thread - a link to its pane in the web UI, the
 beginning of its id in the terminal -, not the words the model is told (`SubAgentTold` of
 `caelumora-subagents`); the JSON as it is only where it cannot be read. This difference is
-deliberate: a person and a model are given the same result, each in the words that serve them.
+deliberate: a person and a model are given the same result, each in the words that serve them. The
+web UI shows the brief a start or an ask gave as a task, with where it stands and what its giver
+may do with it, as what is given back of it says ([WEB-UI.md](WEB-UI.md#a-channel)).
 
 ## Operations of an agent
 
