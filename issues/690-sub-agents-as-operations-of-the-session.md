@@ -258,3 +258,9 @@ With the maintainer on 2026-12-17:
   (`Envelope::is_brief`), not by `back`, by the agents as by the door -, and nothing follows a
   delegation from the history again: the channel's state follows what is given as it is recorded.
   Such a given-back stays unpaired with its brief in the web UI.
+- **2026-12-17** — A race suspected after step 2.1 - an answer given back before the delegate saw
+  that it was deferred, refused by `Brief::may_tell` and lost - examined and found unreachable: the
+  channel brings a delegate in step with each change an event makes of its delegation before it
+  delivers that event, and the delegate carries what its brief waits for - the notice that the
+  answer follows - before it takes in the next; so also after a restart. CHANNELS.md states the
+  guarantee, and the test of 591 holds it, asserting what came of each given-back. No rule added.

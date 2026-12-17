@@ -1388,7 +1388,10 @@ given back what came of it, and the thread closed with it as it ends.
 The **delegate** of the thread carries it out (`ActorId::Delegate`, named by the thread it
 delegates into; `DelegateActor`). It is no participant but an internal actor of the channel, which
 no configuration names (`Channel::is_internal`): started with the first brief, built from the
-channel's state and kept in step with it by `run` (`sync`), acting in a context of its own
+channel's state and kept in step with it by `run` (`sync`) - each change an event makes of a
+delegation before that event is delivered, and the delegate carries what its brief waits for before
+it takes in the next, so that what it gives back always fits the stage the channel holds (a notice
+that the answer follows before the answer, `Brief::may_tell`) -, acting in a context of its own
 answered for by the channel's owner, as the approver's is (`SecurityContext::of_delegate`). It is
 given what goes to the watchers and happens in its thread or the whole channel
 (`Recipients::reaches`), and:

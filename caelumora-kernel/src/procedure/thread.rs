@@ -492,7 +492,8 @@ mod tests {
     use caelumora_domain::agent::{Agent, PersonalityKind};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{
-        Channel, Circle, Delegation, HistoryAccess, ThreadId, ThreadOrigin, Word, DELEGATION_LET_GO,
+        Channel, Circle, Delegation, HistoryAccess, Outcome, ThreadId, ThreadOrigin, Word,
+        DELEGATION_LET_GO,
     };
     use caelumora_domain::event::GlobalEvent;
     use caelumora_domain::history::{Attended, Reader};
@@ -840,7 +841,11 @@ mod tests {
     }
 
     /// Issue 591: a brief whose answer its recipient's turn deferred comes back as an answer that
-    /// follows, the brief kept open and no word due, and then as what the turn answered later.
+    /// follows, the brief kept open and no word due, and then as what the turn answered later -
+    /// each told as what came of it (issue 690), the channel admitting both: the recipient sends
+    /// its deferred turn's end and its answer back to back, and the delegate, kept in step with
+    /// the deferral before it is delivered anything after it, tells that the answer follows
+    /// before it gives the answer back.
     #[tokio::test]
     async fn a_deferred_answer_comes_back_after_its_giver_was_told_that_it_follows() {
         let deferring = ScriptedAgents(Script::Defers("found it".to_string()));
@@ -875,18 +880,20 @@ mod tests {
         .await
         .expect("delegated");
         let back = |e: &Envelope| match &e.event {
-            ActorEvent::GivenToRead { recipient, message, .. }
+            ActorEvent::GivenToRead { recipient, message, back: Some(back) }
                 if *recipient == hers && message.sender_id == helper =>
             {
-                message.content.clone()
+                Some((message.content.clone()?, back.outcome))
             }
             _ => None,
         };
         let entries =
             main.history_once(|entries| entries.iter().filter_map(back).count() == 2).await;
-        let given_back: Vec<String> = entries.iter().filter_map(back).collect();
+        let given_back: Vec<(String, Outcome)> = entries.iter().filter_map(back).collect();
         let follows = "It is still working on it; its answer is given to you once it is done.";
-        assert_eq!(given_back, [follows, "found it"], "that it follows, then the answer");
+        let expected =
+            [(follows.to_string(), Outcome::Deferred), ("found it".to_string(), Outcome::Answered)];
+        assert_eq!(given_back, expected, "that it follows, then the answer");
         let held = main.delegation(thread).await.expect("delegated into");
         assert!(held.briefs.is_empty(), "its brief answered");
         assert!(matches!(held.word, Word::Due { .. }), "alice's word due on the answer alone");
