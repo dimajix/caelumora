@@ -18,6 +18,11 @@ All three kinds of memory work alike:
     number, once given, is not given again, and an entry updated keeps its own.
 *   **Only the author changes them.** An agent notes, updates, revokes, remembers and forgets only
     its own entries.
+*   **A person may have the agent change them.** What an agent keeps a person may have it write,
+    change, revoke or reclassify by its operations (`/write note @agent …`, `/remember @agent …` and
+    their kin, see [COMMANDS.md](COMMANDS.md#operations-of-an-agent), issue 645), as nothing else
+    reaches them: the agent writes them still, in the person's call, approved as any call is (see
+    [APPROVALS.md](APPROVALS.md#the-policy-of-calls)).
 *   **Commit, don't write.** A tool stages its change on the turn; the change is applied when the
     turn is taken over, and a turn that fails leaves none. The one thing written at once is the
     number of a new entry, which its plugin reserves (below).
@@ -223,7 +228,9 @@ rules.
     heard in it - a command a person ran - are read as an agent in the channel hears them, in the
     same words (`calls_in_words`, issues 587, 652), found by a text in their description
     (`Filter::with_a_heard_call_containing`), and classified with what they answered
-    (`Message::classification_with_results`).
+    (`Message::classification_with_results`). Both are the model's alone (issue 645): a person
+    reads a channel's board and its history in their own name, by `/channel notes`, the REST
+    server, the web UI and the terminal.
 
 ## Recording what was read
 

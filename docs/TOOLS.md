@@ -98,11 +98,13 @@ person as a command ([COMMANDS.md](COMMANDS.md)). Both are described alike, by a
     (`told_a_person`, `told_a_model`).
 *   **Who may invoke it** (`Invokers`): anyone, unless it is bound to one by its nature - what
     belongs to the model's own course, its turn's end, its plan, its questions, is the model's
-    alone; the operation that compacts the agent's context is a person's, `/compact`. A model is
-    offered only what it may invoke, and a call of a tool not offered to its invoker is answered
-    as one of an unknown tool, before the kernel is asked anything (`ToolExecutor`). The agent
-    itself invokes only the operation of an activity of its own
-    ([AGENT-TURN.md](AGENT-TURN.md#compaction)), which every operation admits.
+    alone, as is a tool that reaches an effect a person reaches in their own name, or that names
+    what it reaches by the agent's transcript (see
+    [COMMANDS.md](COMMANDS.md#operations-of-an-agent), issue 645); the operation that compacts the
+    agent's context is a person's, `/compact`. A model is offered only what it may invoke, and a
+    call of a tool not offered to its invoker is answered as one of an unknown tool, before the
+    kernel is asked anything (`ToolExecutor`). The agent itself invokes only the operation of an
+    activity of its own ([AGENT-TURN.md](AGENT-TURN.md#compaction)), which every operation admits.
 *   **Its parameters** in their order (`Parameters`), offered to a model as one object and read from
     a person's line by the same description (below, and
     [COMMANDS.md](COMMANDS.md#commands-are-components)).
@@ -773,7 +775,9 @@ attachment (`AttachmentIndex::named`), read through the view of the agent's chan
 (`ChannelView::attachment`): one a change removed is not found, and its label is the current one.
 They are offered from the first turn on, since a tool may give one in the turn under way, whose
 tools are fixed as it begins; `view_attachment` only to a model that sees, `copy_attachment` only
-where a workspace may be written to.
+where a workspace may be written to. They are the model's alone (`Invokers::Model`, issue 645): the
+numbers are its transcript's, and a person reads and keeps a channel's attachments in their own
+name, through the REST server and the web UI.
 
 *   `view_attachment` gives the model an image again: its result shows it (`ToolOutput::shown`,
     `ToolCallResult::shown`), and the model is given it along with the result as it is given an

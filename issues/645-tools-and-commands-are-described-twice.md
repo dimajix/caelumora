@@ -1,6 +1,6 @@
 # 645 — Tools and commands are two models of one operation, each open to one kind of invoker
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** Tools and approvals
@@ -222,12 +222,14 @@ sends a command today, so nothing differs yet.
    carries where it was made, its thread and its message; the issuer becomes the acting
    participant (`CommandContext` with the viewer it reads by and, for a person, their actor).
    After [652](652-a-person-is-told-by-the-chat-role.md), which says how a public act is heard.
-5. **Tools that only wrap the kernel's work become its operations**: the notes, `read_channel` -
-   each one operation of the kernel, given by a person and called by a model through the proxy, so
-   that no twin is left. The sub-agents are an open question of their own,
-   [690](690-sub-agents-as-operations-of-the-session.md). The workspace's tools stay tools, the
-   model's alone: what `run_command` and `/workspace run` share is written once
-   (`caelumora_api::workspace::shell::run`), and a person no longer has an agent carry one out.
+5. **Each operation is bound to its invoker.** Where an agent's tool and a person's own route reach
+   one effect of the kernel, they share its procedure and each is bound to its invoker - the tool is
+   its model's (the workspace's, `read_notes`, `read_history`, the attachments', which name an
+   attachment by the agent's transcript); a person invokes an agent's operation where it acts on
+   what the agent alone keeps or knows (its memory, notes, skills, context; the sub-agents are
+   [690](690-sub-agents-as-operations-of-the-session.md)'s), and where no route of their own reaches
+   it yet: the tools that reach outside, until they become functions with a context,
+   `publish_artifact`, and `create_skill` and `update_skill`, no twins of the REST server's skills.
 
 ## Done when
 
@@ -240,6 +242,9 @@ sends a command today, so nothing differs yet.
   of calls; no command names a user's actor as its issuer; the security suite holds the approval
   of such a call.
 - An operation that needs no host is written once, a model's tool and a person's command alike.
+- Where a tool and a person's own route reach one effect of the kernel, they share its procedure,
+  and the tool is its model's alone: the workspace's, `read_notes`, `read_history`, the
+  attachments'.
 - COMMANDS.md, TOOLS.md and APPROVALS.md describe one model of operations.
 
 ## History
@@ -1305,4 +1310,21 @@ sends a command today, so nothing differs yet.
   (`Invokers::Model`), set once where the component describes its tools, and such a line is
   refused. Behaviour that changes: a person no
   longer runs a workspace tool through an agent. No configuration or stored data breaks.
+- **2026-12-17** — Step 5 finished, decided with the maintainer: `read_notes` and `read_history`
+  are the model's alone, as a person reads a channel's board and its history in their own name -
+  by `/channel notes`, the REST server, the web UI and the terminal -; so are the tools of the
+  attachments, which name an attachment by the number the agent's transcript gives it; a person
+  keeps having an agent write, change, revoke or reclassify its notes, private notes and memory, its
+  own state, which nothing else reaches - now documented in COMMANDS.md and MEMORY.md. Notes and
+  history share their procedure already, as the workspace did not: the board
+  (`AgentNotesBoard::notes`) and `history_page_of`; there is nothing to write once. Step 5 reworded
+  as an operation bound to its invoker. Left out of this issue by the maintainer, as no part of
+  what it asks, and not tracked further until a need brings them up again: a person has no search
+  of a channel's history; the terminal reads no channel the user does not take part in;
+  `create_skill` and `update_skill` are no true twins of the REST server's skills, as the tool
+  writes a skill of the agent's owner's with a scope, and stay anyone's; `publish_artifact` is the
+  only route to an artifact, and stays anyone's; the tools that reach outside - the web's, the
+  images', MCP and OpenAPI - stay a person's operations of an agent until they become functions
+  with a context. With it the issue is done: what it asks holds, and the sub-agents are
+  [690](690-sub-agents-as-operations-of-the-session.md)'s.
 

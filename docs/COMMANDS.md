@@ -370,15 +370,25 @@ itself, as the person's call of one of its operations (issue 645).
 
 An operation of the agent's tools a person may invoke (`Invokers`) - `/skill` gives it a skill,
 `/compact` compresses its context, `/subagent` has it start a sub-agent, `/memory` and
-`/private-notes` show what it recalls, to whoever invoked them and whoever may read its context - is
-one of its commands, by its name and its short forms. A request for it is carried out as the
-person's call of the operation, in a call turn of its own
-([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)): made with the arguments its parameters read of the
-line, admitted, approved, run, classified and withheld as a model's call is, the person who answers
-for the agent agreeing by invoking it ([APPROVALS.md](APPROVALS.md#the-policy-of-calls)), and
-recorded as the agent's message carrying the call and its result. The tools of the workspace are
-none: they are the model's alone, as a person reaches the workspace in their own name, by
-`/workspace run` and the REST server's files.
+`/private-notes` show what it recalls, to whoever invoked them and whoever may read its context,
+`/write note`, `/remember` and their kin write what it keeps - is one of its commands, by its name
+and its short forms. A request for it is carried out as the person's call of the operation, in a
+call turn of its own ([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)): made with the arguments its
+parameters read of the line, admitted, approved, run, classified and withheld as a model's call is,
+the person who answers for the agent agreeing by invoking it
+([APPROVALS.md](APPROVALS.md#the-policy-of-calls)), and recorded as the agent's message carrying the
+call and its result. Where a tool and a person's own route reach one effect of the kernel, or where
+a tool names what it reaches by the agent's transcript, the tool is the model's alone: the tools of
+the workspace, as a person reaches the workspace in their own name, by `/workspace run` and the REST
+server's files; the agent's reading of the notes and of another channel's history (`read_notes`,
+`read_history`), as a person reads a channel's board and its history in their own name, by `/channel
+notes`, the REST server, the web UI and the terminal; and the tools of the attachments, which name
+an attachment by the number the agent's transcript gives it. Others stay anyone's: what acts on what
+the agent alone keeps or knows - its memory, its notes, its skills, its context -; the tools that
+reach outside - the web's, the images', MCP and OpenAPI -, until they become functions with a
+context; `publish_artifact`, the only route to an artifact; and `create_skill` and `update_skill`,
+which write a skill of the agent's owner's with a scope, no twin of the REST server's, which writes
+a person's own.
 
 *   **Of its tools.** A component of the personality offers them as tools (`ToolProvider`), each
     declaring who may invoke it (`Invokers`); there is no other kind of an agent's command. Of the
@@ -459,6 +469,9 @@ none: they are the model's alone, as a person reaches the workspace in their own
 | `/list skills` | `/skills` | the agent | `skills` | `@agent` | channel-wide | A person's call of `list_skills`: lists the skills the agent may load here. |
 | `/private-notes` | - | the agent | `private_notes` | `@agent` | the invoker, and whoever may read the agent's context | A person's call of `private-notes`: shows the private notes it recalls here - of this channel, and of the session's other channels as far as they may be told here ([MEMORY.md](MEMORY.md#private-notes)). |
 | `/memory` | - | the agent | `agent_memory` | `@agent` | the invoker, and whoever may read the agent's context | A person's call of `memory`: shows what it recalls of its memory here, as far as it may be told here ([MEMORY.md](MEMORY.md#agent-memory)). |
+| `/write note`, `/update note`, `/revoke note`, `/reclassify note` | - | the agent | `notes` | `@agent …` | channel-wide | A person's call of `write_note` and its kin: has the agent write, change, revoke or reclassify a note on the channel's board, as its model would ([MEMORY.md](MEMORY.md#notes)). |
+| `/write private note`, `/update private note`, `/revoke private note`, `/reclassify private note` | - | the agent | `private_notes` | `@agent …` | the invoker, and whoever may read the agent's context | A person's call of `write_private_note` and its kin: has the agent change its private notes here ([MEMORY.md](MEMORY.md#private-notes)). |
+| `/remember`, `/update memory`, `/forget`, `/reclassify memory` | - | the agent | `agent_memory` | `@agent …` | the invoker, and whoever may read the agent's context | A person's call of `remember` and its kin: has the agent change its memory ([MEMORY.md](MEMORY.md#agent-memory)). |
 | `/compact` | - | the agent | `compaction` | `@agent` | channel-wide | A person's call of the operation `compact`: compacts the agent's context now rather than when it is too full, as the agent does on its own ([AGENT-TURN.md](AGENT-TURN.md#compaction)). |
 | `/start subagent` | `/subagent` | the agent | `subagents` | `@agent <personality> <brief>` | channel-wide | A person's call of `start_subagent`: has the agent start a sub-agent of a personality its component lists on the brief, its thread hung at the call; what the sub-agent answers is given back where it was issued ([TOOLS.md](TOOLS.md#sub-agents)). |
 | `/exit` | `/quit` | the terminal | - | - | - | Ends the program, the session shut down in order. |
