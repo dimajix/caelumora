@@ -687,6 +687,18 @@ views on every call all the same, before anything is sent: a call where there is
 list does not grant, fails and says so. Which calls need approval is configured as for `mcp_server`:
 all - the default -, none, or all but those that only read files.
 
+Every tool of `workspace` is its agent's model's alone (`Invokers::Model`, issue 645): a person
+reaches the workspace in their own name - its shell by `/workspace run`, its files through the REST
+server and the web UI -, never by having an agent carry out one of its tools with its owner's
+rights; a line naming an agent with one is refused (see
+[COMMANDS.md](COMMANDS.md#operations-of-an-agent)). They stay tools of the agent rather than
+operations of the session: the file tools keep what the agent knows of a file - its digest, by which
+a write is checked against what the agent last knew (`Turn::last_known`) -, which is the agent's
+own; and `run_command` and `/workspace run` are two operations over one effect - the model's work,
+followed for a while and handed back, and a person's act, followed to its end and told to the
+channel -, which share how a command is run (`caelumora_api::workspace::shell::run`) and the shell
+of the channel (`WorkspaceController::shell_in`).
+
 The kind lives in the library `caelumora-tool-workspace` (issue 428): the workspaces are the
 kernel's, what an agent is given to work on them is built on the public API of
 `caelumora_api::workspace`, the agents' tools and prompt parts and the compaction's
@@ -741,11 +753,12 @@ approved command covers the commands beginning with its first two words, however
 Following and ending a process need no approval, since only a process whose command was approved is
 followed or ended.
 
-A call dropped while it waits for its process - the turn cancelled or stopped - kills the process,
-in a task of its own, bounded and logged, that the drop does not await, as a tool ends what it
-started outside Caelumora (see [Running tool calls](#running-tool-calls)): a process lives with
-the storage, so that one handed back as running outlives the call, and one left running by a
-dropped call would go on writing into the workspace after the turn that started it.
+A call dropped while it waits for its process - the turn cancelled or stopped - kills the process
+(`run`, as `/workspace run` runs one), in a task of its own, bounded and logged, that the drop does
+not await, as a tool ends what it started outside Caelumora (see [Running tool
+calls](#running-tool-calls)): a process lives with the storage, so that one handed back as running
+outlives the call, and one left running by a dropped call would go on writing into the workspace
+after the turn that started it.
 
 A process handed back as running is ended by the model, or by a user who may change the workspace's
 files in the channel; the agent sees `killed` the next time it follows the process. How long a

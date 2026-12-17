@@ -295,8 +295,11 @@ takes a personality of one word.
 
 `/workspace run <command>` runs a shell command in the session's workspace, through the shell of the
 channel it is issued in (issue 587) - as an agent's `run_command` runs, so the process is the
-channel's, bounded and ended as every process there ([WORKSPACE.md](WORKSPACE.md#processes)). It
-follows the process until it ends, and sends the command as a call the issuer made
+channel's, bounded and ended as every process there ([WORKSPACE.md](WORKSPACE.md#processes)). Both
+run it the one way a command is run (`caelumora_api::workspace::shell::run`): the tool follows it
+for a while and hands one still running back, this command until it ends. They are two operations
+over that one effect - the model's work and a person's act told to the channel -, and stay two
+([TOOLS.md](TOOLS.md#the-workspace)). `/workspace run` sends the command as a call the issuer made
 (`UserActor::send_call`): their message without words, carrying the call of `run_command` - its
 presentation `shell`, its description the tool's (`run_description`) - and its result, the end of
 the process's output as the tool gives it, classified as the workspace. The others hear it, the
@@ -367,14 +370,15 @@ itself, as the person's call of one of its operations (issue 645).
 
 An operation of the agent's tools a person may invoke (`Invokers`) - `/skill` gives it a skill,
 `/compact` compresses its context, `/subagent` has it start a sub-agent, `/memory` and
-`/private-notes` show what it recalls, to whoever invoked them and whoever may read its context -
-is one of its commands, by its name and its short forms. A request for it is carried out as the
+`/private-notes` show what it recalls, to whoever invoked them and whoever may read its context - is
+one of its commands, by its name and its short forms. A request for it is carried out as the
 person's call of the operation, in a call turn of its own
 ([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)): made with the arguments its parameters read of the
-line, admitted, approved, run, classified and withheld as a model's call is, the person who
-answers for the agent agreeing by invoking it
-([APPROVALS.md](APPROVALS.md#the-policy-of-calls)), and recorded as the agent's message carrying
-the call and its result.
+line, admitted, approved, run, classified and withheld as a model's call is, the person who answers
+for the agent agreeing by invoking it ([APPROVALS.md](APPROVALS.md#the-policy-of-calls)), and
+recorded as the agent's message carrying the call and its result. The tools of the workspace are
+none: they are the model's alone, as a person reaches the workspace in their own name, by
+`/workspace run` and the REST server's files.
 
 *   **Of its tools.** A component of the personality offers them as tools (`ToolProvider`), each
     declaring who may invoke it (`Invokers`); there is no other kind of an agent's command. Of the

@@ -222,10 +222,12 @@ sends a command today, so nothing differs yet.
    carries where it was made, its thread and its message; the issuer becomes the acting
    participant (`CommandContext` with the viewer it reads by and, for a person, their actor).
    After [652](652-a-person-is-told-by-the-chat-role.md), which says how a public act is heard.
-5. **Tools that only wrap the kernel's work become its operations**: the workspace, the notes,
-   `read_channel` - each one operation of the kernel, given by a person and called by a model
-   through the proxy, so that no twin is left. The sub-agents are an open question of their own,
-   [690](690-sub-agents-as-operations-of-the-session.md).
+5. **Tools that only wrap the kernel's work become its operations**: the notes, `read_channel` -
+   each one operation of the kernel, given by a person and called by a model through the proxy, so
+   that no twin is left. The sub-agents are an open question of their own,
+   [690](690-sub-agents-as-operations-of-the-session.md). The workspace's tools stay tools, the
+   model's alone: what `run_command` and `/workspace run` share is written once
+   (`caelumora_api::workspace::shell::run`), and a person no longer has an agent carry one out.
 
 ## Done when
 
@@ -1283,4 +1285,24 @@ sends a command today, so nothing differs yet.
   classification beyond the arguments -, none of them with one of these alone, the discovered sets
   also needing commands that change while a session runs. 18 tools wrap the kernel's work (step 5),
   the rest change the agent's own state and stay tools.
+- **2026-12-17** — Step 5, the workspace, decided with the maintainer: its tools stay tools of the
+  agent, and become its model's alone. The file tools keep what the agent knows of a file - the
+  digest by which a write is checked against what it last knew (`Turn::last_known`), recorded by
+  `read_file` -, which is the agent's own; a person reaches the files through the REST server and
+  the web UI, never through a channel (WORKSPACE.md), so file commands would have no user.
+  `run_command` and `/workspace run` are two operations over one effect, not one written twice:
+  the model's work, followed for `wait_secs` and handed back with its id, approved by the places'
+  rules and the rules on command lines; and a person's act, followed to its end and told to the
+  channel as their heard call, asking the policy alone. One operation would need a result that
+  carries a value and its classification, `describe` and `matcher` in the proxy, `heard` by
+  invoker, the shell's configuration in the session, and would silently void the rules on
+  `run_command`. What they share is written once: `caelumora_api::workspace::shell::run`
+  starts a command and follows it - `Until::Waited` for the tool, `Until::Ended` for the command -,
+  killing the process if the run is dropped; `kill_on_drop` and the command's own following are
+  gone. Found while planning: none of the workspace's tools declared who may invoke it, so a person
+  could have an agent carry one out - `/run command @helper ls` -, with its owner's rights, also
+  where the operator left `shell` out of the session's commands; now every one is the model's alone
+  (`Invokers::Model`), set once where the component describes its tools, and such a line is
+  refused. Behaviour that changes: a person no
+  longer runs a workspace tool through an agent. No configuration or stored data breaks.
 

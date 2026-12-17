@@ -150,7 +150,8 @@ started. A shell is made for one scope - for the kernel, the channel - and sees 
 started under it. A storage knows the processes it started, so that none is started past it, and
 ends one when told, without asking anything. Agents start commands with their tool, people with
 `/workspace run` (see [COMMANDS.md](COMMANDS.md#a-command-run-in-the-workspace)), both through the
-channel's shell.
+channel's shell and run the one way (`caelumora_api::workspace::shell::run`); a person
+does not have an agent run one for them - the workspace's tools are the model's alone.
 
 **Processes live with the storage**, not with a call or a turn: a process handed back to an agent as
 running outlives the call that started it. A process is its channel's, not its starter's: it runs on
