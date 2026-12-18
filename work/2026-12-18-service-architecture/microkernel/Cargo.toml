@@ -1,0 +1,16 @@
+[package]
+name = "microkernel"
+description = "Finds the services and components of a program and wires them, by type and by reach"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[package.metadata.reach]
+link = ["Microkernel", "Platform", "Agent"]
+
+[lints]
+workspace = true

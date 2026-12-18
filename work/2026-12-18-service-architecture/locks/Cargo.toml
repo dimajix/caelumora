@@ -1,0 +1,13 @@
+[package]
+name = "locks"
+description = "The lock service: what holds an object against other changes, and its proof"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain = { path = "../domain" }
+microkernel = { path = "../microkernel" }
+
+[lints]
+workspace = true

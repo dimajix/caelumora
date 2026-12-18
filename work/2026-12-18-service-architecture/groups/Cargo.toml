@@ -1,0 +1,18 @@
+[package]
+name = "groups"
+description = "The groups service: groups of users, read in someone's name"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain = { path = "../domain" }
+entity = { path = "../entity" }
+store = { path = "../store" }
+identity = { path = "../identity/service" }
+locks = { path = "../locks" }
+microkernel = { path = "../microkernel" }
+security = { path = "../security" }
+
+[lints]
+workspace = true
