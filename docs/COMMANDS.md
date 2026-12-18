@@ -65,8 +65,12 @@ In a channel, the terminal follows one thread at a time (issue 595): its line, o
 its id. It prints what the view of that thread shows (`Envelope::is_shown_in_line`,
 `Envelope::is_shown_in_thread`), and, wherever it follows, the approvals and questions waiting for
 the user, which they answer from any thread, and what addresses them; what is typed goes to the
-thread followed. A thread followed that closes - or found closed as the channel is caught up with -
-leaves the user in the line again, told so, also from a channel not talked in.
+thread followed. Following a thread whose circle is closed - a sub-agent's -, the user is told that
+only those it was opened with speak there (issue 690): its giver gives a further brief, or ends it,
+where they started it. The terminal offers its field all the same, for commands; a message typed
+there is refused as it is sent, with the channel's reason (`UserActor::send_message`). A thread
+followed that closes - or found closed as the channel is caught up with - leaves the user in the
+line again, told so, also from a channel not talked in.
 
 A line beginning with `!` is `/workspace run` with the rest of it, in the terminal alone (issue
 [587](../issues/587-a-person-cannot-run-a-command-in-the-workspace.md), `read_input`): the rule

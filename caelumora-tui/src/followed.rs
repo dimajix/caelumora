@@ -10,7 +10,7 @@ use caelumora_api::reader::ViewResult;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::approval::Approval;
-use caelumora_domain::channel::{ChannelId, ThreadId};
+use caelumora_domain::channel::{ChannelId, Circle, ThreadId};
 use caelumora_domain::command::agents_commands;
 use caelumora_domain::history::HistoryPage;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
@@ -128,6 +128,9 @@ pub(crate) struct OpenThread {
     delegated_to: Option<String>,
     /// The message it hangs at.
     hangs_at: MessageId,
+    /// Whether others than those it was opened with say anything in it (issue 602): a
+    /// sub-agent's is closed.
+    circle: Circle,
 }
 
 impl OpenThread {
@@ -142,6 +145,21 @@ impl OpenThread {
             Some(name) => format!("Thread of {name}"),
             None => "Thread".to_string(),
         }
+    }
+
+    /// What tells the user following it that they only read it (issue 690), where its circle is
+    /// closed - a sub-agent's, which its giver gives a further brief, or ends, where they started
+    /// it: what they type there the channel does not let in. `None` where they may write in it. A
+    /// closed circle is a sub-agent's, as only the plugin that delegates into a thread opens one
+    /// (`caelumora-subagents`, CHANNELS.md).
+    fn only_read(&self) -> Option<Printed> {
+        (self.circle == Circle::Closed).then(|| {
+            Printed::Notice(
+                "Only those it was opened with speak in this thread: whoever started its \
+                 sub-agent gives it a further brief, or ends it, where they started it"
+                    .to_string(),
+            )
+        })
     }
 }
 
@@ -265,8 +283,12 @@ impl Followed {
         if thread == self.line() {
             return self.follow_called(thread, "the line").await;
         }
-        match self.threads.iter().find(|open| open.id == thread).map(OpenThread::title) {
-            Some(title) => self.follow_called(thread, &title).await,
+        match self.threads.iter().find(|open| open.id == thread).cloned() {
+            Some(open) => {
+                let mut printed = self.follow_called(thread, &open.title()).await;
+                printed.extend(open.only_read());
+                printed
+            }
             None => vec![Printed::Notice("That thread is no longer open".to_string())],
         }
     }
@@ -359,6 +381,7 @@ impl Followed {
                 id: thread.id,
                 delegated_to: thread.recipient.and_then(name_of),
                 hangs_at: thread.opening.origin.message,
+                circle: thread.opening.circle,
             })
             .collect();
     }
@@ -392,9 +415,10 @@ impl Followed {
         let mut printed = self.history().await;
         printed.push(Printed::Notice(format!("Talking in {} now", self.name())));
         if self.thread != self.line() {
-            let title = self.threads.iter().find(|t| t.id == self.thread).map(OpenThread::title);
-            let title = title.unwrap_or_else(|| "a thread".to_string());
+            let open = self.threads.iter().find(|t| t.id == self.thread);
+            let title = open.map(OpenThread::title).unwrap_or_else(|| "a thread".to_string());
             printed.push(Printed::Notice(format!("Following {title}: /thread line for the line")));
+            printed.extend(open.and_then(OpenThread::only_read));
         }
         printed.extend(self.who_answers().await);
         printed.extend(self.waiting().await);

@@ -317,3 +317,7 @@ With the maintainer on 2026-12-17:
   not the channel's `500 command_failed`. `record_call`'s reason is now the `ChannelError`'s
   text, naming the thread and the channel by their ids, and no longer telling a thread closed
   from one the channel does not have.
+- **2026-12-18** — Step 4.2. The plan for the terminal changed: it keeps its field in a sub-agent's
+  thread, since commands are typed in it, and tells instead, as the user follows the thread or
+  comes back to its channel, that only those it was opened with speak there; a line typed there is
+  answered by the kernel's refusal of 4.1, and the terminal does not check the circle itself.

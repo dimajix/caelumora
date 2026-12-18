@@ -1367,10 +1367,11 @@ mod tests {
         assert_eq!(followed.map(|place| place.id), Some(PlaceId::Thread(line)), "still the line");
     }
 
-    /// Issue 690: a line typed in a thread whose circle is closed - a sub-agent's - is not let in,
+    /// Issue 690: following a thread whose circle is closed - a sub-agent's - tells that it is only
+    /// read there, also as the user comes back to its channel; a line typed there is not let in,
     /// and the terminal tells why as it sends it, the user's actor having asked ahead.
     #[tokio::test]
-    async fn a_line_typed_in_a_closed_circle_is_told_why_it_is_not_let_in() {
+    async fn a_closed_circle_is_told_as_followed_and_a_line_typed_there_why_it_is_not_let_in() {
         let (mut talk, session_loop, running) = talking().await;
         let channel = session_loop.channels().into_iter().next().expect("its first channel");
         let (thread, _) = closed_circle_in(&running.kernel, &channel, &running.owner).await;
@@ -1381,7 +1382,15 @@ mod tests {
             }
         };
         time::timeout(Duration::from_secs(5), listing).await.expect("listed");
-        typed(&mut talk, "/thread follow 1").await;
+        let only_read = "Only those it was opened with speak in this thread: whoever started its \
+                         sub-agent gives it a further brief, or ends it, where they started it";
+        let followed = typed(&mut talk, "/thread follow 1").await;
+        assert_eq!(followed.last().map(String::as_str), Some(only_read), "{followed:?}");
+        // Told again as the user comes back to the channel, the thread followed still.
+        let back = lines(&talk.go_to(PlaceId::Channel(channel.id())).await);
+        let told = back.iter().position(|line| line.starts_with("Following Thread"));
+        let after = told.and_then(|at| back.get(at + 1)).map(String::as_str);
+        assert_eq!(after, Some(only_read), "{back:?}");
 
         let refused = ChannelError::ClosedCircle { thread, channel: channel.id() };
         assert_eq!(typed(&mut talk, "hello").await, [format!("Rejected: {refused}")]);
