@@ -42,20 +42,21 @@ impl EventReceiver for InMemoryEventReceiver {
     }
 
     async fn recv_matching(&mut self, pred: &EventPredicate<'_>) -> Option<Envelope> {
-        let found = match self.buffer.iter().position(pred).and_then(|i| self.buffer.remove(i)) {
-            Some(event) => event,
+        let put_aside = self.buffer.iter().position(pred);
+        // Ahead of what it put aside before it, if anything is; in order otherwise.
+        let (found, ahead) = match put_aside.and_then(|i| Some((self.buffer.remove(i)?, i > 0))) {
+            Some(found) => found,
             None => loop {
                 let event = self.rx.recv().await?;
                 if pred(&event) {
-                    break event;
+                    break (event, !self.buffer.is_empty());
                 }
                 self.buffer.push_back(event);
             },
         };
-        // Ahead of what it put aside, if anything is; in order otherwise.
-        match (self.buffer.is_empty(), found.context.position) {
-            (false, Some(seq)) => self.heard.took_ahead(seq),
-            (true, Some(seq)) => self.heard.took(seq),
+        match (ahead, found.context.position) {
+            (true, Some(seq)) => self.heard.took_ahead(seq),
+            (false, Some(seq)) => self.heard.took(seq),
             (_, None) => {}
         }
         Some(found)
@@ -303,6 +304,21 @@ mod tests {
         }
         assert_eq!(left, [Some(0), Some(2), Some(3), Some(4)], "the rest, in order");
         assert_eq!(receiver.heard(), Heard::at(Position::new(5)));
+    }
+
+    /// What it takes first of what it put aside is taken in order, not ahead: nothing it put aside
+    /// lies before it.
+    #[tokio::test]
+    async fn what_is_taken_first_of_what_was_put_aside_is_taken_in_order() {
+        let (tx, rx) = mpsc::channel(4);
+        let mut receiver = InMemoryEventReceiver::new(rx);
+        // Past where it stands, so that taking in order and taking ahead differ.
+        tx.try_send(at(3, ActorEvent::WakeupRequested)).expect("room");
+        tx.try_send(at(5, ActorEvent::ResponseStarted { turn_id: TurnId::new() })).expect("room");
+        assert!(receiver.try_recv_if(&|_| Pick::PassOver).await.is_none(), "both put aside");
+        let woken = |e: &Envelope| matches!(e.event, ActorEvent::WakeupRequested);
+        receiver.recv_matching(&woken).await.expect("the first put aside");
+        assert_eq!(receiver.heard().next(), Position::new(4), "taken in order");
     }
 
     #[tokio::test]
