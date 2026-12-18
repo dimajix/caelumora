@@ -249,8 +249,19 @@ Where a finding lies between these, ask rather than guess. The summary lists wha
 the way, under *Fixed along the way*, so that nothing changes unseen.
 
 A finding about a rare case says how it arises - which actions, in which order - and how likely it
-is. Documenting the behaviour and holding it by a test is an option beside restructuring; choose by
-what the code looks like afterwards.
+is. Then it asks why the rules let it arise at all. The aim is a small set of simple, general rules,
+not special cases, and rules independent of each other - each says one thing, none restates or
+presupposes another, so that each can be read, checked and changed on its own. A rare case that does
+harm is mostly the sign of a rule missing or drawn too wide, and is answered by sharpening the rules
+so that it cannot arise, not by a check built around it - a sub-agent asked from another thread than
+the one it was started in let a second brief of a turn slip past the guard of issue 616, and asking
+it only from there closed the gap without a state of its own (issue 690). Where the rules still let
+a harmful case through, they are questioned again. A rule is recognizable in the code as such: a
+check of its own, named for what it requires (`require_…` where it refuses), on the type whose data
+it reads, its doc comment stating the rule and why it holds - so that a reader finds the rules,
+rather than reconstructing them from conditions spread over their callers. Documenting the behaviour
+and holding it by a test is the answer only where no simpler rule prevents the case and it does no
+harm; choose by what the code looks like afterwards.
 
 ### Corrections become rules
 

@@ -1,6 +1,5 @@
 //! The inquiries shown to a user that are open, as their actor keeps them (issues 165, 594, 603,
-//! 648): what waits for them, what they may answer and in which thread, and what a message of
-//! theirs declines.
+//! 648): what waits for them, and what they may answer and in which thread.
 
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
@@ -22,10 +21,10 @@ pub(super) struct OpenInquiries {
 }
 
 /// An inquiry shown to a user that is open: the thread it was put in (issue 602), where the user
-/// answers it, and whether they did - by their hand or their rule, or questions by a message of
-/// theirs -, after which it waits for them no more and is answered no more. Put anew, an approval
-/// stays answered, for the approver keeps the answer; questions are open again, for the agent that
-/// asks them anew has none (issue 580).
+/// answers it, and whether they did - by their hand or their rule -, after which it waits for them
+/// no more and is answered no more; questions a message of theirs declined wait until the agent
+/// that asked closes them (issue 690). Put anew, an approval stays answered, for the approver keeps
+/// the answer; questions are open again, for the agent that asks them anew has none (issue 580).
 #[derive(Debug)]
 struct OpenInquiry {
     inquiry: Inquiry,
@@ -127,20 +126,21 @@ impl OpenInquiries {
         Ok((asked.agent_id, *thread))
     }
 
-    /// Marks the questions waiting for the user declined, and answers each with the agent that
-    /// asked and the thread it was put in: a message of theirs declines them all, each in its
-    /// thread; an approval waits on.
-    pub(super) fn decline_questions(&self) -> Vec<(InquiryId, AgentId, ThreadId)> {
-        let mut open = self.lock();
-        let waiting = open.iter_mut().filter(|open| open.waits_for(self.user));
-        let questions = waiting.filter_map(|open| match &open.inquiry {
-            Inquiry::Questions(asked) => {
-                open.answered = true;
-                Some((asked.id, asked.agent_id, open.thread))
-            }
-            Inquiry::Approval(_) => None,
+    /// The questions shown to the user that wait for their answers in `thread` - put to them, open
+    /// and not answered by them -, the oldest first: those a message of theirs said there declines
+    /// instead of answering them (`Message::declines`, issues 165, 690). Only as the actor knows
+    /// them, so that a message said before they were put declines none of them; and never
+    /// sensitive questions, which are shown to whom they are put to alone: their id never goes
+    /// onto a message everyone reading the thread sees (the agent declines none of them by a
+    /// message either, `ToolStep::declined_by`).
+    pub(super) fn shown_in(&self, thread: ThreadId) -> Vec<InquiryId> {
+        let open = self.lock();
+        let questions = open.iter().filter(|open| {
+            open.thread == thread
+                && open.waits_for(self.user)
+                && matches!(&open.inquiry, Inquiry::Questions(asked) if !asked.asks.sensitive)
         });
-        questions.collect()
+        questions.map(|open| open.inquiry.id()).collect()
     }
 
     /// The open inquiries, to read or change.
@@ -190,6 +190,28 @@ mod tests {
 
     fn ids(open: &OpenInquiries) -> Vec<InquiryId> {
         open.to_answer().iter().map(Inquiry::id).collect()
+    }
+
+    /// Issue 690: a message of the user's names as declined the questions waiting for them in its
+    /// thread - not an approval, not questions put to another, nor those asked in another thread,
+    /// nor sensitive ones, nor those they answered.
+    #[test]
+    fn a_message_declines_the_questions_waiting_for_the_user_in_its_thread() {
+        let Kept { open, mine, agent, .. } = kept();
+        let Inquiry::Questions(asked) = &mine else { unreachable!("questions") };
+        let line = ThreadId::line(asked.channel_id);
+        let elsewhere = ThreadId::new();
+        let questions =
+            || make_asked_questions(asked.session_id, asked.channel_id, asked.agent_id, open.user);
+        let there = Inquiry::Questions(questions());
+        open.put(&there, agent, elsewhere);
+        let mut sensitive = questions();
+        sensitive.asks.sensitive = true;
+        open.put(&Inquiry::Questions(sensitive), agent, line);
+        assert_eq!(open.shown_in(line), [mine.id()], "hers, of the line");
+        assert_eq!(open.shown_in(elsewhere), [there.id()], "hers, of the other thread");
+        open.answered_questions(mine.id(), None).expect("declined by hand");
+        assert!(open.shown_in(line).is_empty(), "nothing once answered");
     }
 
     #[test]
@@ -253,14 +275,5 @@ mod tests {
         assert!(open.answered_questions(mine.id(), Some(&text)).is_ok());
         assert_eq!(open.answered_questions(mine.id(), None), Err(QuestionError::NotOpen), "once");
         assert_eq!(open.answered_approval(InquiryId::new()), None, "an approval it does not keep");
-    }
-
-    #[test]
-    fn a_message_declines_the_questions_waiting_for_the_user_and_no_approval() {
-        let Kept { open, approval, mine, .. } = kept();
-        let declined: Vec<InquiryId> = open.decline_questions().iter().map(|d| d.0).collect();
-        assert_eq!(declined, [mine.id()], "not those put to another");
-        assert_eq!(ids(&open), [approval.id()], "the approval waits on");
-        assert!(open.decline_questions().is_empty(), "declined once");
     }
 }

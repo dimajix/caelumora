@@ -230,7 +230,11 @@ impl<T: Stored> Lifecycle<T> {
         let Err(gone) = guard.holders.still_there(&(guard.scope_of)(document)).await else {
             return Ok(());
         };
-        info!(kind = %T::KIND, id = %document.id(), "Taken back: what holds its scope went while it was made");
+        info!(
+            kind = %T::KIND,
+            id = %document.id(),
+            "Taken back: what holds its scope went while it was made"
+        );
         let system = SecurityContext::system();
         self.delete(&system, document, &Removal::now(ActorId::System)).await?;
         if !self.purge(&system, document.id()).await? {
@@ -377,7 +381,11 @@ impl<T: Stored> Lifecycle<T> {
         if guard.holders.still_there(&(guard.scope_of)(&document)).await.is_ok() {
             return Ok(document);
         }
-        info!(kind = %T::KIND, id = %document.id(), "Stays deleted: what holds its scope went while it was restored");
+        info!(
+            kind = %T::KIND,
+            id = %document.id(),
+            "Stays deleted: what holds its scope went while it was restored"
+        );
         // Announced deleted again, as it was announced restored.
         self.delete(&SecurityContext::system(), &document, removal).await?;
         Err(StoreError::NotFound { entity: T::KIND.name(), id: document.id().to_string() })

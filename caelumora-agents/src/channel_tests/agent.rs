@@ -15,7 +15,7 @@ use caelumora_domain::agent::testing::{asked_in, requested_operation};
 use caelumora_domain::agent::{
     AgentChannelRecord, AgentChannelState, AgentId, BatchTaken, HearsDuringTurn, HearsFrom, Taking,
 };
-use caelumora_domain::approval::{Approval, ApprovalStatus, ApprovalStrategy};
+use caelumora_domain::approval::{ApprovalStatus, ApprovalStrategy};
 use caelumora_domain::channel::{HistoryAccess, ThreadId, ThreadOrigin};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
 use caelumora_domain::confidentiality::Classification;
@@ -23,7 +23,7 @@ use caelumora_domain::context::ModelProfile;
 use caelumora_domain::course::{ToolStep, MAX_MODEL_CALLS};
 use caelumora_domain::history::{Reader, Takes, EVERY_POSITION};
 use caelumora_domain::inquiry::InquiryId;
-use caelumora_domain::inquiry::{Asked, Inquiry, InquiryReply};
+use caelumora_domain::inquiry::{Inquiry, InquiryReply};
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::message::{MessageEvent, MessageId, MessageRole};
 use caelumora_domain::operation::OperationDescription;
@@ -47,7 +47,6 @@ use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::Instant;
 use tokio::sync::broadcast::Receiver;
-use tokio::sync::Semaphore;
 use tokio::time;
 
 #[tokio::test]
@@ -245,34 +244,6 @@ async fn asking_a_gated_model(answers: &[&str]) -> (Stuck, Arc<Gated>) {
     let stuck = with_an_agent(Arc::<Gated>::clone(&model), Default::default()).await;
     asked(&model, 1).await;
     (stuck, model)
-}
-
-/// Until `model` was asked `calls` times.
-async fn asked(model: &Gated, calls: usize) {
-    time::timeout(Duration::from_secs(5), async {
-        while model.seen.lock().unwrap().len() < calls {
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("the model is asked {calls} times"));
-}
-
-/// Until `text` is said in `channel`, as `alice` sees it - read from the
-/// store, since the channel holds a window of its history alone -: what
-/// she sees said then.
-async fn until_said(channel: &ChannelLoop, alice: UserId, text: &str) -> Vec<Message> {
-    time::timeout(Duration::from_secs(10), async {
-        loop {
-            let said = channel.visible_messages(ActorId::User(alice), Takes::Channel).await;
-            if said.iter().any(|m| m.content.as_deref() == Some(text)) {
-                break said;
-            }
-            time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("{text:?} is said in the channel"))
 }
 
 /// The state of `agent` as stored once no turn is under way and its
@@ -486,57 +457,6 @@ async fn an_older_answer_asked_for_again_leaves_the_answer_under_way_alone() {
         "nothing taken back"
     );
     running.abort();
-}
-
-/// A model that answers each call with the next of its answers only once
-/// `gate` lets it, and remembers the contents each call was given.
-#[derive(Debug)]
-struct Gated {
-    answers: Mutex<VecDeque<Message>>,
-    gate: Arc<Semaphore>,
-    seen: Mutex<Vec<Vec<String>>>,
-}
-
-impl Gated {
-    /// A gated model that gives `answers`, the first `permits` of them at once.
-    fn new(answers: impl IntoIterator<Item = Message>, permits: usize) -> Self {
-        Self {
-            answers: Mutex::new(answers.into_iter().collect()),
-            gate: Arc::new(Semaphore::new(permits)),
-            seen: Default::default(),
-        }
-    }
-
-    /// A gated model that says `answers`, the first `permits` of them at once.
-    fn saying(answers: &[&str], permits: usize) -> Self {
-        Self::new(answers.iter().map(|answer| saying(answer)), permits)
-    }
-}
-
-#[async_trait::async_trait]
-impl LanguageModelClient for Gated {
-    async fn chat_completion(
-        &self,
-        _: ActorId,
-        messages: &[Message],
-        _: &[OperationDescription],
-    ) -> BoxStream<'static, ModelResult<MessageEvent>> {
-        self.seen.lock().unwrap().push(messages.iter().filter_map(|m| m.content.clone()).collect());
-        let Some(answer) = self.answers.lock().unwrap().pop_front() else {
-            return Box::pin(stream::pending());
-        };
-        let gate = Arc::clone(&self.gate);
-        Box::pin(stream::once(async move {
-            gate.acquire().await.unwrap().forget();
-            Ok(MessageEvent::Complete(answer))
-        }))
-    }
-}
-
-impl ModelProfileProvider for Gated {
-    fn profile(&self) -> ModelProfile {
-        Default::default()
-    }
 }
 
 #[tokio::test]
@@ -1581,7 +1501,9 @@ async fn a_sleeping_agent_woken_by_a_mention_answers_it() {
 #[tokio::test]
 async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
     use caelumora_domain::chain::Position;
-    use caelumora_domain::channel::{Brief, BriefStage, Delegation, ThreadId, Word};
+    use caelumora_domain::channel::{
+        Brief, BriefStage, Delegation, GivenBack, Outcome, ThreadId, Word,
+    };
     use caelumora_domain::tool::ToolCall;
     use std::collections::VecDeque;
 
@@ -1617,6 +1539,9 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
         content: Some("Look this up.".to_string()),
         ..make_message(MessageId::new())
     };
+    // What it is given back of: the brief, by the message carrying its call (issue 690).
+    let calling_message = MessageId::new();
+    let back = Some(GivenBack { calling_message, outcome: Outcome::Answered });
     let given = |thread| {
         let context = EventContext {
             sender_id: ActorId::Delegate(thread),
@@ -1625,12 +1550,13 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
             ..channel.event_context()
         };
         let message = brief.clone();
-        let given = ActorEvent::GivenToRead { recipient: ActorId::Agent(agent), message };
+        let given = ActorEvent::GivenToRead { recipient: ActorId::Agent(agent), message, back };
         vec![Envelope::new(context, given)]
     };
     // Delegated by the agent to alice, as far as its delegate goes: alice's answer comes back.
     let briefed = Brief {
         message: Message::new(Classification::CHANNEL_DEFAULT),
+        calling_message,
         stage: BriefStage::Given { at: Position::START },
     };
     let delegation = Delegation {
@@ -1639,6 +1565,7 @@ async fn an_agent_given_something_to_read_wakes_takes_it_in_and_answers() {
         initiator: alice,
         briefs: VecDeque::from([briefed]),
         word: Word::NotDue,
+        briefed_in: None,
     };
     channel.forge_delegate(delegation, given).await;
 
@@ -2140,7 +2067,10 @@ async fn a_plan_whose_steps_need_more_calls_than_a_turn_runs_to_its_end() {
         role: MessageRole::Assistant,
         tool_calls: vec![ToolCall {
             id: Some("plan".to_string()),
-            arguments: serde_json::json!({ "summary": "two steps", "steps": [{ "description": "first" }, { "description": "second" }] }),
+            arguments: serde_json::json!({
+                "summary": "two steps",
+                "steps": [{ "description": "first" }, { "description": "second" }],
+            }),
             ..make_tool_call("create_plan")
         }],
         content: None,
@@ -2213,7 +2143,10 @@ async fn a_plan_runs_its_steps_as_internal_messages_and_ends_with_the_final_answ
         role: MessageRole::Assistant,
         tool_calls: vec![ToolCall {
             id: Some("1".to_string()),
-            arguments: serde_json::json!({ "summary": "two steps", "steps": [{ "description": "first" }, { "description": "second" }] }),
+            arguments: serde_json::json!({
+                "summary": "two steps",
+                "steps": [{ "description": "first" }, { "description": "second" }],
+            }),
             ..make_tool_call("create_plan")
         }],
         content: None,
@@ -2347,7 +2280,10 @@ async fn every_message_of_a_turn_carries_the_turn_its_start_announced() {
         role: MessageRole::Assistant,
         tool_calls: vec![ToolCall {
             id: Some("1".to_string()),
-            arguments: serde_json::json!({ "summary": "one step", "steps": [{ "description": "first" }] }),
+            arguments: serde_json::json!({
+                "summary": "one step",
+                "steps": [{ "description": "first" }],
+            }),
             ..make_tool_call("create_plan")
         }],
         content: None,
@@ -3409,24 +3345,6 @@ async fn an_approval_waits_no_more_for_a_user_who_left() {
     .await
     .expect("decided by alice alone, bob gone");
     assert_eq!(decided, id);
-}
-
-/// The approval the approver asks the users for, from `events`.
-async fn approval_requested(events: &mut broadcast::Receiver<Envelope>) -> Asked<Approval> {
-    time::timeout(Duration::from_secs(5), async {
-        loop {
-            let envelope = events.recv().await.expect("the channel is running");
-            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
-                envelope.event
-            {
-                if matches!(envelope.context.sender_id, ActorId::Approver(_)) {
-                    break approval;
-                }
-            }
-        }
-    })
-    .await
-    .expect("the users are asked")
 }
 
 #[tokio::test]

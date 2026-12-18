@@ -434,7 +434,9 @@ async fn an_external_agent_is_given_what_was_said_since_it_was_last_asked_and_an
 async fn an_external_agent_is_given_what_a_delegate_gives_it_to_read_and_answers() {
     use crate::external::ExternalEvent;
     use caelumora_domain::chain::Position;
-    use caelumora_domain::channel::{Brief, BriefStage, Delegation, ThreadId, Word};
+    use caelumora_domain::channel::{
+        Brief, BriefStage, Delegation, GivenBack, Outcome, ThreadId, Word,
+    };
     use std::collections::VecDeque;
 
     let remote = Arc::new(ScriptedExternalAgent::answering(vec![
@@ -461,6 +463,9 @@ async fn an_external_agent_is_given_what_a_delegate_gives_it_to_read_and_answers
         content: Some("Look this up.".to_string()),
         ..make_message(MessageId::new())
     };
+    // What it is given back of: the brief, by the message carrying its call (issue 690).
+    let calling_message = MessageId::new();
+    let back = Some(GivenBack { calling_message, outcome: Outcome::Answered });
     let given = |thread| {
         let context = EventContext {
             sender_id: ActorId::Delegate(thread),
@@ -469,12 +474,13 @@ async fn an_external_agent_is_given_what_a_delegate_gives_it_to_read_and_answers
             ..channel.event_context()
         };
         let message = brief;
-        let given = ActorEvent::GivenToRead { recipient: ActorId::Agent(agent), message };
+        let given = ActorEvent::GivenToRead { recipient: ActorId::Agent(agent), message, back };
         vec![Envelope::new(context, given)]
     };
     // Delegated by the agent to alice, as far as its delegate goes: alice's answer comes back.
     let briefed = Brief {
         message: Message::new(Classification::CHANNEL_DEFAULT),
+        calling_message,
         stage: BriefStage::Given { at: Position::START },
     };
     let delegation = Delegation {
@@ -483,6 +489,7 @@ async fn an_external_agent_is_given_what_a_delegate_gives_it_to_read_and_answers
         initiator: alice,
         briefs: VecDeque::from([briefed]),
         word: Word::NotDue,
+        briefed_in: None,
     };
     channel.forge_delegate(delegation, given).await;
     let second = answered(&mut events, agent).await;

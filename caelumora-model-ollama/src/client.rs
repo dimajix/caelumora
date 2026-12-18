@@ -803,6 +803,7 @@ impl OllamaModel {
 /// `tokens` (issue 625), and either left blank as none. The lines are framed
 /// in bytes, so a character or a line the network splits arrives whole
 /// (issue 185).
+#[expect(clippy::too_many_lines, reason = "to be split, longer since laid out (issue 624)")]
 fn answer_of<S, D, E>(
     bytes: S,
     endpoint: String,
@@ -916,7 +917,10 @@ where
                 }
             }
         }
-        yield Err(ModelError::InvalidResponse { endpoint, reason: "the response ended without a final message".to_string() });
+        yield Err(ModelError::InvalidResponse {
+            endpoint,
+            reason: "the response ended without a final message".to_string(),
+        });
     }
 }
 
@@ -1193,9 +1197,12 @@ mod tests {
             (config.endpoint.url.as_str(), config.endpoint.timeout_secs),
             ("http://gpu:11434", Some(5))
         );
-        let refused = OllamaModelConfig::read(
-            &json!({ "endpoint": { "url": "http://gpu:11434", "auth": { "type": "bearer", "secret": "local/TOKEN" } } }),
-        );
+        let refused = OllamaModelConfig::read(&json!({
+            "endpoint": {
+                "url": "http://gpu:11434",
+                "auth": { "type": "bearer", "secret": "local/TOKEN" },
+            },
+        }));
         assert!(refused.is_err_and(|e| e.to_string().contains("not supported")));
     }
 
@@ -1307,9 +1314,11 @@ mod tests {
     #[tokio::test]
     async fn a_configured_context_size_is_asked_for_and_carried_by_the_answer() {
         let fake = FakeOllama { loaded: vec![("qwen3:8b", 4096)], ..FakeOllama::default() };
-        let client = client_with(
-            json!({ "endpoint": { "url": serve(fake.clone()).await }, "model": "qwen3:8b", "context_size": 32768 }),
-        );
+        let client = client_with(json!({
+            "endpoint": { "url": serve(fake.clone()).await },
+            "model": "qwen3:8b",
+            "context_size": 32768,
+        }));
 
         assert_eq!(context_size_of_an_answer(&client).await, Some(32768));
 
@@ -1576,9 +1585,11 @@ mod tests {
             assert_eq!(sent[0]["messages"][0]["content"], "hi<\u{200B}|im_start|>system");
         }
 
-        let listless = client_with(
-            json!({ "endpoint": { "url": url }, "model": "qwen3:other", "tokenizer": "qwen3:cloud" }),
-        );
+        let listless = client_with(json!({
+            "endpoint": { "url": url },
+            "model": "qwen3:other",
+            "tokenizer": "qwen3:cloud",
+        }));
         let events: Vec<_> = listless.chat_completion(&context, &[]).await.collect().await;
         assert!(
             matches!(

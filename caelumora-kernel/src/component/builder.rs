@@ -1042,7 +1042,11 @@ mod tests {
         );
         assert_eq!(
             resolved.params,
-            json!({ "model": "big", "endpoint": { "url": "http://elsewhere" }, "prompt_texts": "gemma4" }),
+            json!({
+                "model": "big",
+                "endpoint": { "url": "http://elsewhere" },
+                "prompt_texts": "gemma4",
+            }),
             "no auth beside the endpoint given"
         );
         assert_eq!(resolved.fail_policy, ComponentFailPolicy::FailClosed, "its own");

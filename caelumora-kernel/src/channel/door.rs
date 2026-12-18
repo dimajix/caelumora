@@ -3,12 +3,12 @@
 
 use super::invocations::AdmittedInvocation;
 use super::thread::Thread;
-use super::ChannelLoop;
+use super::{ChannelError, ChannelLoop};
 use caelumora_api::command::read_arguments;
 use caelumora_domain::actor::{
     ActorEvent, ActorId, Envelope, EventContext, Rejection, RetryTarget,
 };
-use caelumora_domain::channel::{Channel, ChannelState, Circle};
+use caelumora_domain::channel::{Channel, ChannelState, Circle, GivenBack, ThreadId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::inquiry::Answer;
 use caelumora_domain::message::Message;
@@ -19,6 +19,7 @@ use caelumora_security::{
     ActionType, Enforcement, SecurityContext, Verb, ANSWER, RECLASSIFY, RETRY,
 };
 use std::iter;
+use std::sync::Arc;
 
 /// An event an actor sent into the channel, as the channel admitted it (`ChannelLoop::admit`): the
 /// envelope, its mentions resolved, the context of its sender the channel built to admit it, and
@@ -75,8 +76,10 @@ impl ChannelLoop {
     /// `event` admitted, its mentions resolved (`resolve_mentions`) - or, with it, why it may not
     /// enter the channel (issue 304): the channel's one decision of what enters it, made here, in
     /// order, against the channel as it is when the event is taken in, so that nothing changed
-    /// between a check and the entry. Actors ask nothing for what they send; who sent what is not
-    /// let in is told (`EventRejected`). Whether whoever sends it may act so is asked before the
+    /// between a check and the entry. Actors ask nothing for what they send - but a person's, which
+    /// asks ahead whether they may say anything in the thread before their word acts on others
+    /// (`require_may_say`), asked again here; who sent what is not let in is told
+    /// (`EventRejected`). Whether whoever sends it may act so is asked before the
     /// flow of what it carries. In order: its thread; its sender, as the event says who may send it
     /// (`ActorEvent::sent_by`, issue 658); the message it is about, if any; the action it asks of
     /// the access policy (`action`); what it needs of the channel as it stands (`precondition`);
@@ -101,9 +104,10 @@ impl ChannelLoop {
     ///   nothing after it, in that thread (`retryable_turn`, issue 567);
     /// - an answer to an inquiry (`InquiryAnswered`) comes from a user (issue 649): to an agent's
     ///   questions (`AnswerChannel`, issue 165) - whether its sender was asked is the agent's to
-    ///   check -; to an approval, with their part alone - which agent asked, and whether they may
-    ///   approve its calls (`ApproveAgent`, issues 14, 312), the approver asks, which holds the
-    ///   approval (issue 567); a decision comes from an approver alone;
+    ///   check -, as does a message that declines some (`Message::declines`, issue 690); to an
+    ///   approval, with their part alone - which agent asked, and whether they may approve its
+    ///   calls (`ApproveAgent`, issues 14, 312), the approver asks, which holds the approval
+    ///   (issue 567); a decision comes from an approver alone;
     /// - what an actor did not take (`EventRefused`, issue 567), from that actor in its own name,
     ///   to someone else in the channel;
     /// - an operation asked of an agent (issues 269, 645) comes from a user, names an agent taking
@@ -158,13 +162,7 @@ impl ChannelLoop {
         has_turns: bool,
     ) -> Result<(), Rejection> {
         // In a thread of the channel, and one still open (issue 557).
-        let thread = event.context.thread_id;
-        let Some(there) = self.thread(thread) else {
-            let closed =
-                |state: &ChannelState| state.threads.get(&thread).is_some_and(|t| t.closed);
-            let closed = self.state.read(closed).await;
-            return Err(if closed { Rejection::ThreadClosed } else { Rejection::Invalid });
-        };
+        let there = self.thread_open(event.context.thread_id).await?;
         // The channel as it is as the event is taken in, read once.
         let channel = self.security_attributes();
         let classification = self.classification();
@@ -196,6 +194,69 @@ impl ChannelLoop {
                 .ok_or(Rejection::Invalid),
             None => Ok(()),
         }
+    }
+
+    /// Whether `context` may answer questions in the channel (`answering_questions`), asked ahead
+    /// by a person's actor before their message names the questions it declines
+    /// (`UserActor::send_message`, issue 690) - what the door asks again as the message comes, so
+    /// that a message whose writer may not answer names none.
+    pub(crate) async fn may_answer_questions(&self, context: &SecurityContext) -> bool {
+        let channel = self.security_attributes();
+        self.policies.access_policy().check(context, answering_questions(&channel)).await
+    }
+
+    /// The open thread `thread` (issue 557).
+    ///
+    /// # Errors
+    /// `Rejection::ThreadClosed` for one closed, `Invalid` for one the channel does not have.
+    async fn thread_open(&self, thread: ThreadId) -> Result<Arc<Thread>, Rejection> {
+        if let Some(there) = self.thread(thread) {
+            return Ok(there);
+        }
+        let closed = |state: &ChannelState| state.threads.get(&thread).is_some_and(|t| t.closed);
+        let closed = self.state.read(closed).await;
+        Err(if closed { Rejection::ThreadClosed } else { Rejection::Invalid })
+    }
+
+    /// Requires that `sender` is within the circle of `thread`, `there`, to say something there
+    /// (issues 262, 602): a thread whose circle is open, or one `sender` takes part in - one
+    /// outside a closed circle, whose actor runs and takes no part there, says nothing in it; one
+    /// leaving still says what it says until its task has ended. Asked by the door of every message
+    /// (`precondition`), and ahead by whoever sends one on a person's word before acting on it
+    /// (`require_may_say`).
+    ///
+    /// # Errors
+    /// `Rejection::ClosedCircle`.
+    fn require_in_circle(
+        &self,
+        sender: ActorId,
+        thread: ThreadId,
+        there: &Thread,
+    ) -> Result<(), Rejection> {
+        let outside = self.actors.get(sender).is_some_and(|actor| !actor.takes_part_in(thread));
+        (there.circle() == Circle::Open || !outside).then_some(()).ok_or(Rejection::ClosedCircle)
+    }
+
+    /// Requires, ahead, that `sender` may say something in `thread` as the channel stands (issue
+    /// 690): the thread open (`require_thread_open`), and its circle theirs to speak in
+    /// (`require_in_circle`) - what the door asks again as the message comes, of the channel as it
+    /// is then. Asked by whatever a person's word sends before it acts on others: a message of
+    /// theirs before it wakes anyone (`UserActor::send_message`), a command of theirs before it is
+    /// looked for (`UserActor::execute_command`) - said in its thread, as a message is.
+    /// Answered in the frontends' terms, as what a person asked for fails.
+    ///
+    /// # Errors
+    /// `ChannelError::ThreadNotOpen` for a thread closed or not the channel's, `ClosedCircle` for
+    /// one whose circle is closed to `sender`.
+    pub(crate) fn require_may_say(
+        &self,
+        sender: ActorId,
+        thread: ThreadId,
+    ) -> Result<(), ChannelError> {
+        let there = self.require_thread_open(thread)?;
+        let channel = self.id;
+        self.require_in_circle(sender, thread, &there)
+            .map_err(|_| ChannelError::ClosedCircle { thread, channel })
     }
 
     /// The message `event` changes or asks to be answered again, as the history holds it; `None`
@@ -231,14 +292,8 @@ impl ChannelLoop {
         let given = |holds: bool| holds.then_some(()).ok_or(Rejection::Invalid);
         let changed = |holds: bool| holds.then_some(()).ok_or(Rejection::MessageUnchangeable);
         match &event.event {
-            // One outside it runs and takes no part there; one leaving still says what it says
-            // until its task has ended (issue 262).
             ActorEvent::CompleteMessageGenerated(_) => {
-                let outside =
-                    self.actors.get(sender).is_some_and(|actor| !actor.takes_part_in(thread));
-                (there.circle() == Circle::Open || !outside)
-                    .then_some(())
-                    .ok_or(Rejection::ClosedCircle)
+                self.require_in_circle(sender, thread, there)
             }
             ActorEvent::MessageModified(modified) => changed(about()?.modify(modified)),
             ActorEvent::MessageRevoked { at, .. } => changed(about()?.revoke(*at)),
@@ -286,8 +341,9 @@ impl ChannelLoop {
             ActorEvent::NudgeRequested { participant } => {
                 given(*participant != sender && self.runs_in(*participant, thread))
             }
-            ActorEvent::GivenToRead { recipient, message } => {
-                self.admit_given(event, *recipient, message, context, classification).await
+            ActorEvent::GivenToRead { recipient, message, back } => {
+                let given = (*recipient, message, back.as_ref());
+                self.admit_given(event, given, context, classification).await
             }
             ActorEvent::MessageGiven { message } => self
                 .policies
@@ -345,19 +401,20 @@ impl ChannelLoop {
         Ok(())
     }
 
-    /// Nothing if `event`, sent in `context`, may give `recipient` `message` to read (issue 557);
-    /// why not otherwise. It comes from the delegate of a thread opened - no thread delegates into
-    /// the line - and gives what that thread's delegation says (`Delegation`): into the thread, the
-    /// open brief to the recipient, unless the thread is quiet; back into the thread it was opened
+    /// Nothing if `event`, sent in `context`, may give `recipient` `message` to read, telling of a
+    /// brief as `back` says (issue 557); why not otherwise. It comes from the delegate of a thread
+    /// opened - no thread delegates into the line - and gives what that thread's delegation says
+    /// (`Delegation`): into the thread, the open brief to the recipient, telling of no brief
+    /// (`Delegation::gives_brief`), unless the thread is quiet; back into the thread it was opened
     /// at, what came of the open brief - answered, refused, its recipient gone -, of the recipient
-    /// to the giver; in the name of the chain that delegated (its initiator), to whom runs there;
-    /// and the message is a text - no attachment, which only a message said claims, no tool call or
-    /// result -, classified so that it may enter the channel (`require_parts`).
+    /// to the giver, naming that brief (`Delegation::gives_back`, issue 690); in the name of the
+    /// chain that delegated (its initiator), to whom runs there; and the message is a text - no
+    /// attachment, which only a message said claims, no tool call or result -, classified so that
+    /// it may enter the channel (`require_parts`).
     async fn admit_given(
         &self,
         event: &Envelope,
-        recipient: ActorId,
-        message: &Message,
+        (recipient, message, back): (ActorId, &Message, Option<&GivenBack>),
         context: &SecurityContext,
         classification: &Classification,
     ) -> Result<(), Rejection> {
@@ -374,10 +431,16 @@ impl ChannelLoop {
                 // A brief into a quiet thread would ask no agent, not even once it is woken:
                 // refused, its delegate gives back that the recipient could not be asked (issue
                 // 557).
-                let gives = if event.is_brief() {
-                    delegation.gives_brief(recipient, message) && !self.is_quiet(thread)
-                } else {
-                    thread == origin.thread && delegation.gives_back(recipient, message)
+                // What it claims to be - a brief, or what is given back - is what it tells of: a
+                // brief of no brief, what is given back of the brief it is of (issue 690).
+                let gives = match (event.is_brief(), back) {
+                    (true, None) => {
+                        delegation.gives_brief(recipient, message) && !self.is_quiet(thread)
+                    }
+                    (false, Some(back)) => {
+                        thread == origin.thread && delegation.gives_back(recipient, message, back)
+                    }
+                    _ => false,
                 };
                 gives && event.context.initiator_id == delegation.initiator
             })
@@ -479,10 +542,21 @@ fn action<'a>(
             Some(ActionType::custom(Channel::KIND, &RETRY, channel))
         }
         ActorEvent::InquiryAnswered { answer, .. } if answer.asker().is_some() => {
-            Some(ActionType::custom(Channel::KIND, &ANSWER, channel))
+            Some(answering_questions(channel))
+        }
+        ActorEvent::CompleteMessageGenerated(message) if !message.declines.is_empty() => {
+            Some(answering_questions(channel))
         }
         _ => None,
     })
+}
+
+/// What answering questions in the channel of `channel` asks (`AnswerChannel`, issue 165): of an
+/// answer to an agent's questions, and of a message that declines some (`Message::declines`, issue
+/// 690) - declining is answering. Asked by the door of both, and ahead by a person's actor before
+/// its message names what it declines (`ChannelLoop::may_answer_questions`).
+fn answering_questions(channel: &SecurityAttributes) -> ActionType<'_> {
+    ActionType::custom(Channel::KIND, &ANSWER, channel)
 }
 
 /// What the tests do with the channel's door past its own API: let an event in as admitted,
@@ -516,7 +590,8 @@ mod tests {
     use caelumora_api::error::AttachmentError;
     use caelumora_domain::actor::{ActorState, EventContext};
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::channel::{ChannelId, ThreadId};
+    use caelumora_domain::chain::Position;
+    use caelumora_domain::channel::{BriefStage, ChannelId, Outcome, ThreadId};
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::content::ContentRef;
     use caelumora_domain::message::testing::make_message;
@@ -528,10 +603,40 @@ mod tests {
     use caelumora_domain::work::TurnId;
     use caelumora_security::AllowAllPolicy;
     use chrono::Utc;
+    use std::collections::BTreeSet;
     use std::slice;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::time;
+
+    /// Issue 690: declining is answering - a message that names questions it declines is asked
+    /// `AnswerChannel` as an answer is, and where that is refused rejected whole (`Forbidden`),
+    /// never let in without what it names; one naming none asks nothing of it.
+    #[tokio::test]
+    async fn a_message_that_declines_questions_is_rejected_whole_where_its_writer_may_not_answer() {
+        use crate::channel::testing::Policy;
+        use caelumora_domain::inquiry::InquiryId;
+        let refuse_answering = Policy(|action| {
+            !matches!(
+                action,
+                ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == ANSWER
+            )
+        });
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(refuse_answering)).await;
+        let her = ActorId::User(alice.id);
+        let said = |declines: Vec<InquiryId>| {
+            let message = Message { sender_id: her, declines, ..make_message(MessageId::new()) };
+            let context = EventContext { sender_id: her, ..channel.event_context() };
+            Envelope::new(context, ActorEvent::CompleteMessageGenerated(message))
+        };
+        assert_eq!(
+            channel.try_admit(&said(vec![InquiryId::new()])).await,
+            Err(Rejection::Forbidden),
+            "naming what she may not decline"
+        );
+        assert_eq!(channel.try_admit(&said(Vec::new())).await, Ok(()), "naming nothing");
+    }
 
     /// What the channel records of a turn besides its messages comes from an actor that answers in
     /// turns of its own, as it tells (`Actor::turns`): not from a user, nor from an actor that has
@@ -710,23 +815,33 @@ mod tests {
 
     /// Issue 557: what a delegate gives is admitted as its thread's delegation says - what came of
     /// a brief given, back where the thread was opened, of its recipient to its giver, in the
-    /// delegating chain's name -, from the delegate of a thread opened alone, to whom runs there,
-    /// as a text of a classification the channel may hold.
+    /// delegating chain's name, naming that brief (issue 690) -, from the delegate of a thread
+    /// opened alone, to whom runs there, as a text of a classification the channel may hold.
     #[tokio::test]
     async fn a_delegate_gives_what_its_delegation_says_alone() {
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let (channel, thread) = with_a_delegate(&alice, &bob).await;
+        let stage = BriefStage::Given { at: Position::START };
+        let (channel, thread) = with_a_delegate(&alice, &bob, stage).await;
+        let answered = told_of_open(&channel, thread, Outcome::Answered).await;
         let hers = ActorId::User(alice.id);
         let his = ActorId::User(bob.id);
         let line = ThreadId::line(channel.id);
         let delegate = ActorId::Delegate(thread);
-        let given = |sender, thread_id, recipient, giver, classification| {
-            given(&channel, sender, thread_id, recipient, giver, classification)
-        };
         let fits = Classification::CHANNEL_DEFAULT;
+        // Back where the thread was opened, telling of a brief as `back` says.
+        let telling = |back| given(&channel, delegate, line, his, hers, fits.clone(), back);
+        let given = |sender, thread_id, recipient, giver, classification| {
+            let told = Some(answered);
+            given(&channel, sender, thread_id, recipient, giver, classification, told)
+        };
         let back = given(delegate, line, his, hers, fits.clone());
         assert_eq!(channel.try_admit(&back).await, Ok(()), "back where the thread was opened");
+        let another = GivenBack { calling_message: MessageId::new(), ..answered };
+        let follows = GivenBack { outcome: Outcome::Deferred, ..answered };
         let refused = [
+            (telling(None), "back without telling of the brief it is of"),
+            (telling(Some(another)), "back telling of another brief"),
+            (telling(Some(follows)), "back telling that an answer follows not deferred"),
             (given(hers, line, his, hers, fits.clone()), "from one who is no delegate"),
             (
                 given(ActorId::Delegate(ThreadId::new()), line, his, hers, fits.clone()),
@@ -757,6 +872,7 @@ mod tests {
                             classification: fits.clone(),
                             ..make_message(MessageId::new())
                         },
+                        back: Some(answered),
                     },
                     ..back.clone()
                 },
@@ -771,6 +887,41 @@ mod tests {
             channel.try_admit(&given(delegate, line, his, hers, above)).await,
             Err(Rejection::ClassificationRefused),
             "nor what may not flow in"
+        );
+    }
+
+    /// Issue 690: a brief tells of no brief - the open brief, given to its recipient in the thread
+    /// delegated into, is refused with what is given back of one, as it is admitted without.
+    #[tokio::test]
+    async fn a_brief_telling_of_a_brief_is_refused() {
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let (channel, thread) = with_a_delegate(&alice, &bob, BriefStage::Waiting).await;
+        let delegation = channel.delegation(thread).await.expect("delegated");
+        let open = delegation.briefs.front().expect("a brief open").message.clone();
+        let context = EventContext {
+            sender_id: ActorId::Delegate(thread),
+            initiator_id: delegation.initiator,
+            thread_id: thread,
+            ..channel.event_context()
+        };
+        let recipient = delegation.recipient;
+        // Taking part in the thread delegated into, as a sub-agent founds it.
+        let running = channel.actors.get(recipient).expect("its recipient runs");
+        running.threads.rcu(|threads| {
+            let mut threads = BTreeSet::clone(threads);
+            threads.insert(thread);
+            threads
+        });
+        let briefing = |back| {
+            let given = ActorEvent::GivenToRead { recipient, message: open.clone(), back };
+            Envelope::new(context.clone(), given)
+        };
+        assert_eq!(channel.try_admit(&briefing(None)).await, Ok(()), "the open brief");
+        let told = told_of_open(&channel, thread, Outcome::Answered).await;
+        assert_eq!(
+            channel.try_admit(&briefing(Some(told))).await,
+            Err(Rejection::Invalid),
+            "not telling of a brief"
         );
     }
 

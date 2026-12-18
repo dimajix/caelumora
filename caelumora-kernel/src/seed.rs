@@ -73,11 +73,25 @@ impl SeedPersonality {
     /// # Errors
     /// If a role it names is not configured.
     fn resolved(&self, confidentiality: &dyn ConfidentialityPolicy) -> Result<Personality> {
-        let roles = self.roles.as_ref()
-            .map(|names| names.iter()
-                .map(|name| confidentiality.roles().and_then(|roles| roles.id_of(name).ok())
-                    .with_context(|| format!("personality {} names the role '{name}', which is not configured", self.personality.name)))
-                .collect::<Result<Vec<_>>>())
+        let roles = self
+            .roles
+            .as_ref()
+            .map(|names| {
+                names
+                    .iter()
+                    .map(|name| {
+                        confidentiality
+                            .roles()
+                            .and_then(|roles| roles.id_of(name).ok())
+                            .with_context(|| {
+                                format!(
+                        "personality {} names the role '{name}', which is not configured",
+                        self.personality.name
+                    )
+                            })
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })
             .transpose()?;
         Ok(Personality { roles, ..self.personality.clone() })
     }

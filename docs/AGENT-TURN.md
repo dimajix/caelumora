@@ -164,13 +164,15 @@ its thread (see [The transcript as a tree](#the-transcript-as-a-tree)):
     once they have ended. A cancel or stop interrupts every call that runs, each answered as
     interrupted, and starts no further one.
 *   **`WaitingForUser`** waits for an approval decided or timed out, or questions answered or
-    declined, and returns to `ExecutingTools`. It also takes whoever leaves (issue 482): no longer
-    asked, and a call whose questions nobody asked is left to answer goes unanswered (see
-    [APPROVALS.md](APPROVALS.md#questions)). Their leave is noted at once, ahead of what is queued
-    before it and whatever the turn hears, after the step's results like what is given (below).
-    The turn **waits** (issue 602): stored at this step in its thread, the agent works on it no
-    more (`Doing::Nothing`) and goes on between turns - it answers in its
-    other threads meanwhile, one turn at a time. What happens in the waiting turn's thread stays
+    declined - also by a message one asked says in the turn's thread naming them, peeked at, not
+    taken, and heard as anything said where a turn waits (issue 690) -, and returns to
+    `ExecutingTools`. It also takes whoever leaves (issue 482): no longer asked, and a call whose
+    questions nobody asked is left to answer goes unanswered (see
+    [APPROVALS.md](APPROVALS.md#questions)). Their leave is noted at once, ahead of what is
+    queued before it and whatever the turn hears, after the step's results like what is given
+    (below). The turn **waits** (issue 602): stored at this step in its thread, the agent works
+    on it no more (`Doing::Nothing`) and goes on between turns - it answers in its other threads
+    meanwhile, one turn at a time. What happens in the waiting turn's thread stays
     queued - what is said, a request, a command, its own leave of the thread - but what settles the
     turn, which is taken in as it comes, in a batch of its own (`Intake::settles`); a change of
     a message of the whole channel reaches the waiting branch after the step
@@ -396,9 +398,7 @@ brings a replacement, it is written by one path before the rest is taken over
 is the same turn. Every message the turn produces carries it (`Message::turn_id`), so which messages
 belong to one turn can be told from the messages alone. It is not covered by the transcript's
 digest, and a modification does not take it over: a changed message stays in the turn it was
-produced in. What the turn's calls gave so far (`Turn::tool_results`, issue 616) is read by it: the
-results of its earlier steps from its messages in the transcript, those of the current step from its
-calls - a step a compaction replaced in the middle of the turn is not among them.
+produced in.
 
 Beside its state, a turn reaches its session through its readers (`Situation::session`), from which
 components read other channels as the confidentiality rules allow - at the classification the turn

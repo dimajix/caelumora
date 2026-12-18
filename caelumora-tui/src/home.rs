@@ -315,7 +315,8 @@ mod tests {
 
     /// Issue 609: the default session started from the files of a first start, in a kernel built
     /// as the program builds it, has an assistant offered to start sub-agents of the helper
-    /// written beside it, and the helper can be built.
+    /// written beside it - an operation of the session, which its personality names (issue 690) -,
+    /// and the helper can be built.
     #[tokio::test]
     async fn the_assistant_of_a_first_start_is_offered_sub_agents_of_its_helper() {
         use crate::sessions::Opening;
@@ -327,7 +328,6 @@ mod tests {
         use caelumora_logging::LogTarget;
         use caelumora_model_ollama::plugin::with_local_model;
         use caelumora_security::SecurityContext;
-        use caelumora_subagents::component::START_SUBAGENT;
         let dir = tempfile::tempdir().unwrap();
         let home = home(dir.path());
         let here = dir.path().join("here");
@@ -348,7 +348,7 @@ mod tests {
         let tool_sets = assistant.expect("the assistant").tool_sets().await.unwrap();
         let subagents = tool_sets.iter().find(|set| set.name == "subagents").expect("its set");
         assert!(subagents.unavailable.is_none(), "available: {:?}", subagents.unavailable);
-        let start = subagents.tools.iter().find(|tool| tool.is_tool_named(START_SUBAGENT));
+        let start = subagents.tools.iter().find(|tool| tool.is_tool_named("start_subagent"));
         let start = start.expect("starting one");
         assert!(start.told_a_model().contains("helper"), "of the helper: {}", start.told_a_model());
         // The helper found by its name, as a sub-agent's personality is, and built as its actor

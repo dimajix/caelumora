@@ -31,7 +31,8 @@ pub(crate) async fn write(
         let about: Vec<Option<String>> =
             folded.items.iter().map(|item| item.about.map(|id| id.to_string())).collect();
         let items: Vec<Value> = folded.items.into_iter().map(|item| item.item).collect();
-        let upsert = "INSERT INTO state_folded_items (kind, channel_id, holder, part, seq, about, item) \
+        let upsert =
+            "INSERT INTO state_folded_items (kind, channel_id, holder, part, seq, about, item) \
             SELECT $1, $2, $3, $4, seq, about, item FROM UNNEST($5::bigint[], $6::text[], $7::jsonb[]) AS given(seq, about, item) \
             ON CONFLICT (kind, channel_id, holder, part, seq) DO UPDATE SET about = EXCLUDED.about, item = EXCLUDED.item";
         let mut query = sqlx::query(upsert);

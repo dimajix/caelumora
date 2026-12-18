@@ -20,7 +20,9 @@ use caelumora_api::component::{
 };
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::operation::{tool_text, Operation};
-use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
+use caelumora_api::session_operations::{
+    InvokedIn, SessionOperationsReader, SessionOperationsWriter, TurnCall,
+};
 use caelumora_domain::operation::{Invokers, OperationDescription};
 use serde::Deserialize;
 use serde_json::Value;
@@ -118,8 +120,10 @@ impl Operation for SessionOperationTool {
 
 #[async_trait]
 impl Tool for SessionOperationTool {
-    /// Has the kernel carry the operation out with the call's arguments in the thread of the turn;
-    /// the result is what it told, classified as the channel by the executor.
+    /// Has the kernel carry the operation out with the call's arguments in the thread of the turn,
+    /// as the call the turn made - the message that carries it and the turn (`TurnCall`) -; fails
+    /// outside a step of calls, where no message carries it. The result is what it told,
+    /// classified as the channel by the executor.
     async fn execute(
         &self,
         invocation: &Invocation<'_>,
@@ -130,8 +134,12 @@ impl Tool for SessionOperationTool {
                 "the session's operations cannot be invoked here".to_string(),
             )
         })?;
-        let thread = turn.situation().thread_id();
-        let told = writer.invoke(&self.description.name, invocation.arguments, thread).await;
+        let message = turn
+            .calling_message()
+            .ok_or_else(|| ToolError::ExecutionFailed("no message carries the call".to_string()))?;
+        let call = TurnCall { message, turn: turn.turn_id() };
+        let invoked = InvokedIn { thread: turn.situation().thread_id(), turn_call: Some(call) };
+        let told = writer.invoke(&self.description.name, invocation.arguments, invoked).await;
         // Named as the model called it, not as the kernel names the operation.
         let told = told.map_err(|error| match error {
             CommandError::Unknown(_) => ToolError::UnknownTool(self.description.tool_name()),

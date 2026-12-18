@@ -597,7 +597,12 @@ impl ChannelLoop {
                 .is_some_and(|actor| actor.turns().is_some_and(|turns| turns.retry_turn(*turn)));
             let thread = event.context.thread_id;
             if !interrupted && !self.given_up_last(*author, *turn, thread).await {
-                warn!(to = %author, "Dropped {}: turn {} is neither under way nor the last given up", event.describe(), turn);
+                warn!(
+                    to = %author,
+                    "Dropped {}: turn {} is neither under way nor the last given up",
+                    event.describe(),
+                    turn
+                );
                 return;
             }
         }
@@ -1112,7 +1117,7 @@ mod tests {
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::ApprovalStatus;
     use caelumora_domain::channel::{
-        Brief, BriefStage, ChannelId, ChannelState, Circle, Delegation, Opening, ThreadId,
+        Brief, BriefStage, ChannelId, ChannelState, Circle, Delegation, Opening, Outcome, ThreadId,
         ThreadOrigin, Word,
     };
     use caelumora_domain::confidentiality::{Classification, Confidentiality};
@@ -2739,6 +2744,89 @@ mod tests {
         *channel.requests_rx.lock().unwrap() = Some(requests);
     }
 
+    /// Issue 602: one outside a thread whose circle is closed says nothing there - the door's rule
+    /// (`Rejection::ClosedCircle`, asked ahead of a person's message too, issue 690): what they
+    /// say is not let in, and draws in nobody, neither them nor whom they mention; the same said in
+    /// a thread whose circle is open enters, and draws in both.
+    #[tokio::test]
+    async fn what_one_outside_a_closed_circle_says_is_not_let_in_and_draws_in_nobody() {
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let channel = channel_with(&[&alice, &bob], Arc::new(AllowAllPolicy::new())).await;
+        let (hers, his) = (ActorId::User(alice.id), ActorId::User(bob.id));
+        let system = SecurityContext::system();
+        let (event_tx, _event_rx) = mpsc::channel(10);
+        let mut running = channel.running_actors(event_tx);
+        let line = ThreadId::line(channel.id);
+        let opened = async |circle| {
+            let thread = ThreadId::new();
+            let origin = ThreadOrigin { thread: line, message: MessageId::new() };
+            let opening = Opening { origin, by: system.caller_id, circle, owned: Vec::new() };
+            let moderator = channel.moderator().await.unwrap();
+            let moderated = Arc::new(Thread::new(moderator, Some(opening.clone())));
+            let opening = ChannelLoopChange::Open(thread, opening, moderated, system.clone());
+            drop(channel.request(opening));
+            thread
+        };
+        let (open, closed) = (opened(Circle::Open).await, opened(Circle::Closed).await);
+        carry_out_requests(&channel, &mut running).await;
+        let said_in = |thread, text: &str| {
+            let said = Message {
+                sender_id: hers,
+                content: Some(text.to_string()),
+                ..make_message(MessageId::new())
+            };
+            let context =
+                EventContext { sender_id: hers, thread_id: thread, ..channel.event_context() };
+            Envelope::new(context, ActorEvent::CompleteMessageGenerated(said))
+        };
+
+        channel.process_envelope(said_in(open, "@bob, here"), &running).await;
+        assert!(channel.runs_in(hers, open) && channel.runs_in(his, open), "both drawn in");
+        channel.process_envelope(said_in(closed, "@bob, there"), &running).await;
+        assert!(!channel.runs_in(hers, closed), "she is not drawn in");
+        assert!(!channel.runs_in(his, closed), "nor whom she mentions");
+        let said: Vec<_> = channel.history().await.into_iter().filter_map(|m| m.content).collect();
+        assert_eq!(said, ["@bob, here"], "what she said in the closed circle is not let in");
+    }
+
+    /// Issue 602: nobody is taken into a closed circle - the circle's rule, beside the door's
+    /// (`ChannelStateController::entering`): what one inside it says there enters, and whom it
+    /// mentions is not drawn in.
+    #[tokio::test]
+    async fn whom_one_inside_a_closed_circle_mentions_is_not_drawn_in() {
+        let (alice, bob) = (make_user("alice"), make_user("bob"));
+        let channel = channel_with(&[&alice, &bob], Arc::new(AllowAllPolicy::new())).await;
+        let his = ActorId::User(bob.id);
+        let system = SecurityContext::system();
+        let (event_tx, _event_rx) = mpsc::channel(10);
+        let mut running = channel.running_actors(event_tx);
+        let closed = ThreadId::new();
+        let origin = ThreadOrigin { thread: ThreadId::line(channel.id), message: MessageId::new() };
+        let opening =
+            Opening { origin, by: system.caller_id, circle: Circle::Closed, owned: Vec::new() };
+        let moderator = channel.moderator().await.unwrap();
+        let moderated = Arc::new(Thread::new(moderator, Some(opening.clone())));
+        drop(channel.request(ChannelLoopChange::Open(closed, opening, moderated, system.clone())));
+        carry_out_requests(&channel, &mut running).await;
+        let inside = ActorId::Agent(AgentId::new());
+        let participant = ResolvedParticipant::approver(channel.session_id, channel.id);
+        let its = Arc::new(StandIn::without_turns(inside, "inside"));
+        channel.adopt(its, participant, in_thread_alone(closed), None, None).await;
+        let said = Message {
+            sender_id: inside,
+            content: Some("@bob, come".to_string()),
+            ..make_message(MessageId::new())
+        };
+        let context =
+            EventContext { sender_id: inside, thread_id: closed, ..channel.event_context() };
+        let saying = Envelope::new(context, ActorEvent::CompleteMessageGenerated(said));
+
+        channel.process_envelope(saying, &running).await;
+        let said: Vec<_> = channel.history().await.into_iter().filter_map(|m| m.content).collect();
+        assert_eq!(said, ["@bob, come"], "said inside, it enters");
+        assert!(!channel.runs_in(his, closed), "whom it mentions is not drawn in");
+    }
+
     /// Issue 593: `run` answers a leave of one without an actor, an opening, a brief - one it drops
     /// as not taken (issue 598) - and a closing at once.
     #[tokio::test]
@@ -2766,6 +2854,7 @@ mod tests {
             initiator: gone,
             briefs,
             word: Word::NotDue,
+            briefed_in: None,
         };
         let delegating = ChannelLoopChange::Delegate(ThreadId::new(), delegation, system.clone());
         let delegated = channel.request(delegating);
@@ -2810,11 +2899,20 @@ mod tests {
         let giver = ActorId::User(alice.id);
         let recipient = ActorId::Agent(AgentId::new());
         let delegating = |thread: ThreadId| {
-            let brief =
-                Brief { message: make_message(MessageId::new()), stage: BriefStage::Waiting };
+            let brief = Brief {
+                message: make_message(MessageId::new()),
+                calling_message: MessageId::new(),
+                stage: BriefStage::Waiting,
+            };
             let briefs = VecDeque::from([brief]);
-            let delegation =
-                Delegation { giver, recipient, initiator: giver, briefs, word: Word::NotDue };
+            let delegation = Delegation {
+                giver,
+                recipient,
+                initiator: giver,
+                briefs,
+                word: Word::NotDue,
+                briefed_in: None,
+            };
             channel.request(ChannelLoopChange::Delegate(thread, delegation, system.clone()))
         };
 
@@ -3458,7 +3556,9 @@ mod tests {
     #[tokio::test]
     async fn something_given_to_read_asks_its_recipient_alone() {
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let (channel, thread) = with_a_delegate(&alice, &bob).await;
+        let stage = BriefStage::Given { at: Position::START };
+        let (channel, thread) = with_a_delegate(&alice, &bob, stage).await;
+        let answered = told_of_open(&channel, thread, Outcome::Answered).await;
         let hers = ActorId::User(alice.id);
         let his = ActorId::User(bob.id);
         let delegate = ActorId::Delegate(thread);
@@ -3466,7 +3566,8 @@ mod tests {
         let mut alices = handing(&mut actors, hers, Takes::Channel).await;
         let mut bobs = handing(&mut actors, his, Takes::Channel).await;
         let line = ThreadId::line(channel.id);
-        let back = given(&channel, delegate, line, his, hers, Classification::CHANNEL_DEFAULT);
+        let fits = Classification::CHANNEL_DEFAULT;
+        let back = given(&channel, delegate, line, his, hers, fits, Some(answered));
         channel.process_envelope(back, &actors).await;
         let kinds = async |inbox: &mut Box<dyn EventReceiver>| {
             let mut kinds = Vec::new();

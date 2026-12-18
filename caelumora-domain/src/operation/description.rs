@@ -7,8 +7,10 @@ use crate::confidentiality::Classification;
 use crate::tool::ToolCall;
 use crate::value::operation_name::OperationName;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::iter;
 use std::ops::Not;
+use uuid::Uuid;
 
 /// An operation as it is offered (issue 645): to a model as a tool - by `tool_name`, told
 /// `told_a_model` -, to a person as a command - by its name and its short forms, told its `summary`
@@ -96,6 +98,16 @@ impl OperationDescription {
         call.visibility = self.visibility;
         call.presentation = self.presentation;
         call.heard = self.heard;
+    }
+
+    /// A call of it with `arguments`, by the name a model calls it by (`tool_name`), with an id of
+    /// its own, stamped as it declares its calls (`stamp`): what a command records a person's call
+    /// of it as (issue 690).
+    pub fn call(&self, arguments: Value) -> ToolCall {
+        let id = Some(Uuid::new_v4().to_string());
+        let mut call = ToolCall::new(id, self.tool_name(), arguments);
+        self.stamp(&mut call);
+        call
     }
 
     /// The name a model is offered it by, and gives its calls: its words joined by `_` -

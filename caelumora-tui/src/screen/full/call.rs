@@ -3,8 +3,9 @@
 //! it, what its result's presentation shows of the call and its result.
 //!
 //! The terminal knows the presentation `shell`, whose result it reads as the `ProcessState` the
-//! tool gave its model; every other is shown as `default` - and so is a call before its result
-//! came, and one of `shell` whose result is no such state, one that failed or was refused.
+//! tool gave its model, and `subagent`, whose result it reads as what was done with a sub-agent
+//! (`SubAgentTold`, issue 690); every other is shown as `default` - and so is a call before its
+//! result came, and one whose result is no such thing, one that failed or was refused.
 
 use super::styled::{of_channel, Look, Voice};
 use crate::screen::words::{arguments, operation, outcome, owner_only, Called};
@@ -13,7 +14,9 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::operation::CallPresentation;
 use caelumora_domain::tool::{ToolCall, ToolCallResult};
 use caelumora_domain::value::name::Name;
+use caelumora_subagents::command::{self as subagents, SubAgentTold};
 use ratatui::text::{Line, Span};
+use serde_json::Value;
 
 /// How far what a call unfolds to is indented under its head.
 const INDENT: &str = "      ";
@@ -183,7 +186,8 @@ type Presenter = fn(&ToolCall, &ToolCallResult) -> Option<Vec<Line<'static>>>;
 
 /// The presentations the terminal knows beside `default`, by name, as the web UI keeps its own:
 /// each shows a call and its result where it can, and leaves it to `default` where not.
-const PRESENTATIONS: [(CallPresentation, Presenter); 1] = [(SHELL_PRESENTATION, shell)];
+const PRESENTATIONS: [(CallPresentation, Presenter); 2] =
+    [(SHELL_PRESENTATION, shell), (subagents::PRESENTATION, subagent)];
 
 /// The line that tells how the call of `result` ended (`outcome`) - as `Look::Secondary`, as
 /// `Look::Failed` where it failed -, shown under its call or alone where its call was not shown.
@@ -225,6 +229,15 @@ fn shell(call: &ToolCall, result: &ToolCallResult) -> Option<Vec<Line<'static>>>
     }
     body.extend(rows(&state.output, Look::Plain));
     Some(body)
+}
+
+/// The presentation `subagent` (issue 690), unfolded, of a call that started, asked or ended a
+/// sub-agent (`SubAgentTold`) - none for one that failed or answered something else -: what it gave
+/// the sub-agent, its brief or its text, where it gave any; how it ended its head tells.
+fn subagent(call: &ToolCall, result: &ToolCallResult) -> Option<Vec<Line<'static>>> {
+    SubAgentTold::of_result(result)?;
+    let given = arguments(call).and_then(|given| given.get("brief").or_else(|| given.get("text")));
+    Some(given.and_then(Value::as_str).map(|given| rows(given, Look::Plain)).unwrap_or_default())
 }
 
 /// The rows of `text`, indented under the head, in `look`.

@@ -7,7 +7,9 @@ use super::*;
 use crate::error::is_forbidden;
 use crate::testing::{attributes, shown, World};
 use caelumora_api::command::CommandError;
-use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
+use caelumora_api::session_operations::{
+    InvokedIn, SessionOperationsReader, SessionOperationsWriter, TurnCall,
+};
 use caelumora_domain::actor::Rejection;
 use caelumora_domain::agent::{AgentChannelState, AgentId, Personality};
 use caelumora_domain::command::CommandVisibility;
@@ -150,8 +152,8 @@ async fn an_operation_is_invoked_by_its_name_as_its_issuer_may() {
     let operations = actor.operations(&channel);
     let thread = ThreadId::line(channel.id());
     let nothing = json!({});
-    let invoked =
-        async |name| operations.invoke(&OperationName::fixed(name), &nothing, thread).await;
+    let line = InvokedIn { thread, turn_call: None };
+    let invoked = async |name| operations.invoke(&OperationName::fixed(name), &nothing, line).await;
 
     let names: Vec<String> =
         operations.operations().await.into_iter().map(|o| o.name.to_string()).collect();
@@ -165,6 +167,12 @@ async fn an_operation_is_invoked_by_its_name_as_its_issuer_may() {
     }
     let refused = invoked("agent list").await.expect_err("shown, not run");
     assert!(matches!(refused, CommandError::Forbidden { .. }), "{refused}");
+    // Issue 690: a person's line never passes for a model's call.
+    let call = TurnCall { message: MessageId::new(), turn: TurnId::new() };
+    let as_a_call = InvokedIn { thread, turn_call: Some(call) };
+    let help = OperationName::fixed("help");
+    let mixed = operations.invoke(&help, &nothing, as_a_call).await.expect_err("not a call");
+    assert!(matches!(mixed, CommandError::Failed { .. }), "{mixed}");
     // A person's line has its arguments read before the operation it begins is invoked: of one
     // shown but not run, arguments it does not read are refused before the run is.
     let unread = actor.execute_command(None, "agent list everyone").await.expect_err("none taken");
@@ -228,7 +236,9 @@ async fn an_agent_reaches_the_sessions_operations_through_its_work() {
     let writer = work.writer::<dyn SessionOperationsWriter>().await.expect("bound to its work");
     let line = ThreadId::line(main.id());
     let invoked = async |name, arguments: Value, thread| {
-        writer.invoke(&OperationName::fixed(name), &arguments, thread).await
+        let call = TurnCall { message: MessageId::new(), turn: TurnId::new() };
+        let invoked = InvokedIn { thread, turn_call: Some(call) };
+        writer.invoke(&OperationName::fixed(name), &arguments, invoked).await
     };
 
     let names: Vec<String> =
@@ -252,6 +262,14 @@ async fn an_agent_reaches_the_sessions_operations_through_its_work() {
     assert!(
         matches!(&elsewhere, Err(CommandError::Unknown(_))),
         "not in a thread it takes no part in: {elsewhere:?}"
+    );
+    // Issue 690: a model's call is told with the message that carries it.
+    let list = OperationName::fixed("channel list");
+    let uncalled =
+        writer.invoke(&list, &json!({}), InvokedIn { thread: line, turn_call: None }).await;
+    assert!(
+        matches!(&uncalled, Err(CommandError::Failed { .. })),
+        "not without its call: {uncalled:?}"
     );
     world.kernel.stop_session(&hers, session.id()).await.unwrap();
 }
@@ -464,13 +482,10 @@ async fn cancel_ends_the_turn_of_the_agent_named_and_leaves_it_in_the_channel() 
 /// issued in the line, those of the whole channel. It names whose turns it ended.
 #[tokio::test]
 async fn cancel_ends_the_turns_of_the_thread_it_is_issued_in_or_of_the_channel() {
-    use caelumora_domain::channel::ThreadOrigin;
     let Stuck { channel, context, helper, running, .. } = stuck_in_a_turn().await;
     let actor = channel.user_actor(alice_of(&context)).unwrap();
     let line = ThreadId::line(channel.id());
-    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
-    let thread =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
+    let thread = aside(&channel, &context).await;
 
     let reply = actor.execute_command(Some(thread), "agent cancel").await.expect("it runs");
     assert_eq!(
@@ -582,17 +597,13 @@ async fn a_nudged_agent_responds_in_the_name_of_who_nudged_it_and_the_history_ke
 /// which asks whom it names there - and is rejected where they take no part.
 #[tokio::test]
 async fn a_user_says_and_nudges_in_the_thread_they_name() {
-    use caelumora_domain::channel::ThreadOrigin;
     let Stuck { channel, context, agent, helper, mut events, running } =
         start(scripted_channel(Script::Answers("Here.".to_string())).await).await;
     let (alice, helper_id) = (alice_of(&context), ActorId::Agent(agent));
     answered(&mut events, agent).await;
     settled(&helper, ActorState::Idle).await;
-    let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
-    let thread =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
-    let elsewhere =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
+    let thread = aside(&channel, &context).await;
+    let elsewhere = aside(&channel, &context).await;
     channel.take_into_thread_by_procedure(&context, thread, helper_id).await.expect("taken in");
     let actor = channel.user_actor(alice).unwrap();
 
@@ -651,17 +662,48 @@ async fn a_user_says_and_nudges_in_the_thread_they_name() {
     running.abort();
 }
 
+/// Issue 690: a person's command is said in its thread, as a message is: it runs only where they
+/// may say something. In a thread closed, or one the channel does not have, it fails as a message
+/// there does (`ChannelError::ThreadNotOpen`), and in a closed circle they are outside of
+/// (`ClosedCircle`), before it is looked for - not with what the command itself would answer, a
+/// nudge of one who takes no part there (`InvalidArguments`).
+#[tokio::test]
+async fn a_persons_command_runs_only_where_they_may_say_something() {
+    use caelumora_domain::channel::Circle;
+    let Stuck { channel, context, agent, helper, mut events, running } =
+        start(scripted_channel(Script::Answers("Here.".to_string())).await).await;
+    answered(&mut events, agent).await;
+    settled(&helper, ActorState::Idle).await;
+    let closed = aside(&channel, &context).await;
+    assert!(channel.close_thread_by_procedure(&context, closed).await.expect("closed"));
+    let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
+    let circle = ThreadSpec { circle: Circle::Closed, ..ThreadSpec::new(origin) };
+    let circle = channel.open_thread_by_procedure(&context, circle).await.expect("opened");
+    let actor = channel.user_actor(alice_of(&context)).unwrap();
+
+    let not_open: fn(Option<&ChannelError>) -> bool =
+        |refused| matches!(refused, Some(ChannelError::ThreadNotOpen { .. }));
+    let outside: fn(Option<&ChannelError>) -> bool =
+        |refused| matches!(refused, Some(ChannelError::ClosedCircle { .. }));
+    for (thread, refused_so) in [(closed, not_open), (ThreadId::new(), not_open), (circle, outside)]
+    {
+        for line in ["help", "nudge @helper"] {
+            let refused = actor.execute_command(Some(thread), line).await.expect_err("not said");
+            let refused = refused.downcast_ref::<ChannelError>();
+            assert!(refused_so(refused), "/{line}: {refused:?}");
+        }
+    }
+    running.abort();
+}
+
 /// Issue 602: a nudge ends the quiet of the thread it names alone, not of every thread of whom it
 /// asks; and a request to answer a turn again is made in the thread the turn runs in.
 #[tokio::test]
 async fn a_nudge_ends_the_quiet_of_its_thread_and_a_turn_is_asked_again_where_it_runs() {
-    use caelumora_domain::channel::ThreadOrigin;
     let Stuck { channel, context, agent, running, .. } = stuck_in_a_turn().await;
     let (alice, helper_id) = (alice_of(&context), ActorId::Agent(agent));
     let line = ThreadId::line(channel.id());
-    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
-    let thread =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
+    let thread = aside(&channel, &context).await;
     channel.take_into_thread_by_procedure(&context, thread, helper_id).await.expect("taken in");
     channel.cancel_actors(None);
     let quiet = |thread| channel.thread(thread).is_some_and(|held| held.is_quiet());
@@ -702,7 +744,6 @@ async fn a_nudge_ends_the_quiet_of_its_thread_and_a_turn_is_asked_again_where_it
 /// line, of the whole channel.
 #[tokio::test]
 async fn wakeup_ends_the_quiet_of_the_thread_it_is_issued_in_or_of_the_channel() {
-    use caelumora_domain::channel::ThreadOrigin;
     let alice = make_user("alice");
     let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
     let running = tokio::spawn({
@@ -712,9 +753,7 @@ async fn wakeup_ends_the_quiet_of_the_thread_it_is_issued_in_or_of_the_channel()
     let context =
         SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
     let line = ThreadId::line(channel.id());
-    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
-    let thread =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
+    let thread = aside(&channel, &context).await;
     channel.cancel(&context, None).await.expect("permitted");
     assert!(channel.is_quiet(line) && channel.is_quiet(thread), "both quiet after the cancel");
 

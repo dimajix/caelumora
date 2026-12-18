@@ -58,8 +58,10 @@ components:
   kind: artifacts
   fail_policy: FailClosed
 - id: subagents
-  kind: subagents
+  kind: session_operations
   params:
-    personalities:
-    - helper
+    operations:
+    - start_subagent
+    - ask_subagent
+    - end_subagent
   fail_policy: FailClosed

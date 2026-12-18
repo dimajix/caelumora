@@ -41,7 +41,10 @@ impl KnowledgeRestorer for WorkspaceComponent {
         let (workspace, files) = match reader.files().await {
             Ok(reached) => reached,
             Err(error) => {
-                warn!(workspace = %reader.id(), "Giving again the files of a workspace failed: {error}");
+                warn!(
+                    workspace = %reader.id(),
+                    "Giving again the files of a workspace failed: {error}"
+                );
                 return Ok(Vec::new());
             }
         };
@@ -58,7 +61,10 @@ impl KnowledgeRestorer for WorkspaceComponent {
                 // Gone, no text, too large: the model reads it again if it needs it.
                 Err(ToolError::InvalidParameter(_)) => continue,
                 Err(error) => {
-                    warn!(workspace = %workspace.id, "Giving again a file of a workspace failed: {error}");
+                    warn!(
+                        workspace = %workspace.id,
+                        "Giving again a file of a workspace failed: {error}"
+                    );
                     continue;
                 }
             };

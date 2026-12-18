@@ -164,8 +164,16 @@ mod tests {
         assert!(matches!(typo.check(&compartments), Err(RoleError::UnknownCompartment { .. })));
         let id = RoleId::new();
         let written: Roles = serde_json::from_value(serde_json::json!([
-            {"id": id, "name": "hr", "clearances": [{"level": "confidential", "compartment": "hr"}, {"level": "internal"}]}
-        ])).unwrap();
+            {
+                "id": id,
+                "name": "hr",
+                "clearances": [
+                    {"level": "confidential", "compartment": "hr"},
+                    {"level": "internal"},
+                ],
+            }
+        ]))
+        .unwrap();
         assert!(written
             .clearances_of(&[id])
             .admits(&Classification::general(Internal), &compartments));

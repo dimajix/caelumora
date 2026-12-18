@@ -116,12 +116,13 @@ impl ChannelState {
     /// Follows what a thread's delegate gave, as `given` records it at `at` (issue 557,
     /// `Delegation::follow`); the thread whose delegation it moved on, if it moved one on.
     pub fn follow_given(&mut self, given: &Envelope, at: Position) -> Option<ThreadId> {
-        let (ActorEvent::GivenToRead { recipient, message }, ActorId::Delegate(thread)) =
+        let (ActorEvent::GivenToRead { recipient, message, back }, ActorId::Delegate(thread)) =
             (&given.event, given.context.sender_id)
         else {
             return None;
         };
-        self.delegation(thread)?.follow(*recipient, message, at).then_some(thread)
+        let delegation = self.delegation(thread)?;
+        delegation.follow(*recipient, message, back.as_ref(), at).then_some(thread)
     }
 
     /// Follows a turn ending with its answer deferred, as `ended` records it in its thread (issue
@@ -138,12 +139,12 @@ impl ChannelState {
     /// Follows the channel refusing what a thread's delegate gave in `given` (issue 557,
     /// `Delegation::refused`); the thread whose delegation it moved on, if it moved one on.
     pub fn follow_refused(&mut self, given: &Envelope) -> Option<ThreadId> {
-        let (ActorEvent::GivenToRead { recipient, message }, ActorId::Delegate(thread)) =
+        let (ActorEvent::GivenToRead { recipient, message, back }, ActorId::Delegate(thread)) =
             (&given.event, given.context.sender_id)
         else {
             return None;
         };
-        self.delegation(thread)?.refused(*recipient, message).then_some(thread)
+        self.delegation(thread)?.refused(*recipient, message, back.as_ref()).then_some(thread)
     }
 
     /// Follows its sender reading what came of a brief of theirs, as `read` records it (issue 598,
@@ -221,11 +222,23 @@ impl ChannelState {
         in_tree.map(|opening| opening.owned.len()).sum()
     }
 
+    /// The open thread that owns `actor` (issue 598, `Opening::owned`), if one does: a sub-agent's,
+    /// by which it is found (issue 690).
+    pub fn owning_thread(&self, actor: ActorId) -> Option<ThreadId> {
+        self.owning(actor).map(|(thread, _)| thread)
+    }
+
     /// How the open thread that owns `actor` was opened, if one does.
     fn owner_of(&self, actor: ActorId) -> Option<&Opening> {
+        self.owning(actor).map(|(_, opening)| opening)
+    }
+
+    /// The open thread that owns `actor`, if one does, and how it was opened.
+    fn owning(&self, actor: ActorId) -> Option<(ThreadId, &Opening)> {
         let agent = actor.as_agent_id()?;
-        let open = self.threads.values().filter(|held| !held.closed);
-        open.filter_map(|held| held.opening.as_ref()).find(|opening| opening.owned.contains(&agent))
+        let open = self.threads.iter().filter(|(_, held)| !held.closed);
+        let mut openings = open.filter_map(|(id, held)| Some((*id, held.opening.as_ref()?)));
+        openings.find(|(_, opening)| opening.owned.contains(&agent))
     }
 
     /// Whom the chain of open threads owning `actor` begins with: the opener of the topmost, or
@@ -368,7 +381,7 @@ mod tests {
         use super::super::{Brief, BriefStage, Word};
         use crate::agent::AgentId;
         use crate::confidentiality::Classification;
-        use crate::message::Message;
+        use crate::message::{Message, MessageId};
         use crate::work::TurnId;
         use std::collections::VecDeque;
 
@@ -378,6 +391,7 @@ mod tests {
         let recipient = ActorId::Agent(AgentId::new());
         let given = Brief {
             message: Message::new(Classification::CHANNEL_DEFAULT),
+            calling_message: MessageId::new(),
             stage: BriefStage::Given { at: Position::new(3) },
         };
         let delegation = Delegation {
@@ -386,6 +400,7 @@ mod tests {
             initiator: giver,
             briefs: VecDeque::from([given]),
             word: Word::NotDue,
+            briefed_in: None,
         };
         let thread = ThreadId::new();
         let held = ThreadState { opening: None, closed: false, delegation: Some(delegation) };
@@ -410,7 +425,9 @@ mod tests {
     /// does one whose giver's turn ends in another thread, or is given up.
     #[test]
     fn a_channel_lets_go_what_its_giver_left_without_a_word() {
-        use super::super::{Brief, BriefStage, Circle, Opening, ThreadOrigin, Word};
+        use super::super::{
+            Brief, BriefStage, Circle, GivenBack, Opening, Outcome, ThreadOrigin, Word,
+        };
         use crate::agent::AgentId;
         use crate::confidentiality::Classification;
         use crate::message::{Message, MessageId};
@@ -435,16 +452,20 @@ mod tests {
             };
             let brief = Brief {
                 message: Message::new(Classification::CHANNEL_DEFAULT),
+                calling_message: MessageId::new(),
                 stage: BriefStage::Waiting,
             };
+            let back =
+                GivenBack { calling_message: brief.calling_message, outcome: Outcome::Answered };
             let mut delegation = Delegation {
                 giver,
                 recipient: ActorId::Agent(recipient),
                 initiator: giver,
                 briefs: VecDeque::from([brief]),
                 word: Word::NotDue,
+                briefed_in: None,
             };
-            delegation.follow(giver, &answer, at(2));
+            delegation.follow(giver, &answer, Some(&back), at(2));
             let origin = ThreadOrigin { thread: line, message: MessageId::new() };
             let owned = if owns { vec![recipient] } else { Vec::new() };
             let opening = Opening { origin, by: giver, circle: Circle::Closed, owned };
@@ -539,6 +560,7 @@ mod tests {
             initiator: lead,
             briefs: VecDeque::new(),
             word: Word::LetGo,
+            briefed_in: None,
         };
         state.threads.get_mut(&let_go_thread).expect("opened").delegation = Some(delegation);
 

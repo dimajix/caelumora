@@ -36,8 +36,10 @@ use tracing::{info, warn};
 
 /// Opens a thread of a channel as its spec says on behalf of `context`, with its founders - whom
 /// `context` acts for, or their own agents (`open`) -, the session running or not: one that does
-/// not run is not started (issue 659). Holds the new thread, its id chosen before it is opened,
-/// until its founders are taken in.
+/// not run is not started (issue 659). The entry point of whoever opens a thread at a message said
+/// already - a frontend -, which asks of a person that it was said where the thread is to hang
+/// (`require_origin`, issue 595). Holds the new thread, its id chosen before it is opened, until
+/// its founders are taken in.
 pub struct Open {
     context: SecurityContext,
     session: SessionId,
@@ -83,8 +85,13 @@ impl InSession for Open {
         Ok(())
     }
 
+    /// Asks of a person that the message the thread is to hang at was said there, once they reach
+    /// the channel and may open a thread there (`require_origin`, issue 595); then opens it as
+    /// `open` does. Not of an agent, whose tool opens a thread while the message with its call may
+    /// still be on its way.
+    ///
     /// # Errors
-    /// As `open`.
+    /// As `open` and `require_origin`.
     async fn carry_out(
         self,
         (): (),
@@ -93,7 +100,10 @@ impl InSession for Open {
         log: &mut Compensation,
     ) -> Result<ThreadId, SessionError> {
         let Self { context, channel, thread, spec, .. } = self;
-        open(log, kernel, &session, &context, channel, thread, &spec).await?;
+        let reached = session.channel_for(kernel, &context, channel, Reaching::Reading).await?;
+        require_opening_in(kernel, &reached, &context, &spec).await?;
+        require_origin(kernel.history_store().as_ref(), channel, &context, spec.origin).await?;
+        open_in(log, kernel, &session, &reached, &context, thread, &spec).await?;
         Ok(thread)
     }
 }
@@ -107,26 +117,25 @@ impl InSession for Open {
 /// new to the channel takes part in the thread alone; one who takes part in the channel already
 /// takes part in it as well (issue 602). Everything is asked before anything is stored - but the
 /// leaves the history of a channel that does not run missed, which reaching it records as it takes
-/// it over (`ChannelAt::stopped`): whether
-/// `context` may open it there (`require_opening` - a running channel asks it again as it opens
-/// it), that a person opens it at a message said where it is to hang (`require_origin`, issue 595),
-/// that each agent it is to own takes part in the session not yet, what taking each founder who
-/// takes part already into the thread asks (`participant::require_thread_entry`), and what taking
-/// each newcomer in asks, as each is taken into the session (`participant::take_into_session`);
-/// then the thread is opened - by a running channel (`ChannelLoop::open_thread`), in one that does
-/// not run recorded at once by its state in the name of `context` (`ChannelStateController::open`,
-/// issue 659) -, each newcomer taken into the channel as one (`participant::take_into_channel`) and
-/// each founder who takes part already into the thread (`participant::take_into_thread`). Each step
-/// is taken back by `log`, the last first, if a later step fails - a founder as if never taken in,
-/// the thread closed in the name of `context`, who opened it: by a running channel, refused while
-/// anyone takes part (`ChannelLoop::close_thread`), in one that does not run its closing recorded
-/// at once. Last, as nothing fails after it, the thread draws in the author of the message it hangs
-/// at, where its circle is open (`ChannelLoop::draw_in_author`, `draw_in_author`, issue 602).
+/// it over (`ChannelAt::stopped`): whether `context` may open it there (`require_opening` - a
+/// running channel asks it again as it opens it), that each agent it is to own takes part in the
+/// session not yet, what taking each founder who takes part already into the thread asks
+/// (`participant::require_thread_entry`), and what taking each newcomer in asks, as each is taken
+/// into the session (`participant::take_into_session`); then the thread is opened - by a running
+/// channel (`ChannelLoop::open_thread`), in one that does not run recorded at once by its state in
+/// the name of `context` (`ChannelStateController::open`, issue 659) -, each newcomer taken into
+/// the channel as one (`participant::take_into_channel`) and each founder who takes part already
+/// into the thread (`participant::take_into_thread`). Each step is taken back by `log`, the last
+/// first, if a later step fails - a founder as if never taken in, the thread closed in the name of
+/// `context`, who opened it: by a running channel, refused while anyone takes part
+/// (`ChannelLoop::close_thread`), in one that does not run its closing recorded at once. Last, as
+/// nothing fails after it, the thread draws in the author of the message it hangs at, where its
+/// circle is open (`ChannelLoop::draw_in_author`, `draw_in_author`, issue 602).
 ///
 /// # Errors
 /// `SessionError::ChannelNotFound` for a channel `context` may not read; `AlreadyParticipant` for
 /// an agent it is to own that takes part in the session already; as `require_opening`,
-/// `require_origin`, `participant::require_thread_entry`, `participant::take_into_session`,
+/// `participant::require_thread_entry`, `participant::take_into_session`,
 /// `ChannelLoop::open_thread`, `participant::take_into_channel` and
 /// `participant::take_into_thread`; what reading or storing the state of a channel that does not
 /// run reports.
@@ -140,11 +149,43 @@ pub async fn open(
     spec: &ThreadSpec,
 ) -> Result<(), SessionError> {
     let channel = session.channel_for(kernel, context, channel, Reaching::Reading).await?;
+    require_opening_in(kernel, &channel, context, spec).await?;
+    open_in(log, kernel, session, &channel, context, thread, spec).await
+}
+
+/// Whether `context` may open a thread as `spec` says in `channel`, reached already
+/// (`require_opening`).
+///
+/// # Errors
+/// As `require_opening`.
+async fn require_opening_in(
+    kernel: &Kernel,
+    channel: &ChannelAt,
+    context: &SecurityContext,
+    spec: &ThreadSpec,
+) -> Result<(), SessionError> {
     let listed = channel.controller().load();
     let open = channel.state().read(|state| state.is_open(spec.origin.thread)).await;
     let access = kernel.access_policy();
     require_opening(access.as_ref(), context, &listed, spec.origin, open).await?;
-    require_origin(kernel.history_store().as_ref(), listed.id, context, spec.origin).await?;
+    Ok(())
+}
+
+/// Opens `thread` of `channel`, reached by `context` already, which may open it there, as `open`
+/// does.
+///
+/// # Errors
+/// As `open`, but for `require_opening`.
+async fn open_in(
+    log: &mut Compensation,
+    kernel: &Kernel,
+    session: &SessionAt,
+    channel: &ChannelAt,
+    context: &SecurityContext,
+    thread: ThreadId,
+    spec: &ThreadSpec,
+) -> Result<(), SessionError> {
+    let listed = channel.controller().load();
     // What a thread owns, it lets go and deletes as it is closed (issue 598): no agent that takes
     // part in the session already.
     let in_session = session.controller().load();
@@ -166,7 +207,7 @@ pub async fn open(
         joining.push(asking.await?);
     }
     let founding = Entry::FoundingThread;
-    let into = Some(&channel);
+    let into = Some(channel);
     let mut asked = Vec::with_capacity(newcomers.len());
     for founder in newcomers {
         let taking_in = take_into_session(log, kernel, session, context, founder, founding, into);
@@ -174,7 +215,7 @@ pub async fn open(
     }
     // Opened before its founders are taken into it, as they take part in it; a channel that
     // stopped meanwhile refuses them as they are.
-    match &channel {
+    match channel {
         ChannelAt::Running(running) => {
             running.open_thread(context, thread, spec).await?.carried_out().await;
             let (running, context) = (Arc::clone(running), context.clone());
@@ -198,14 +239,14 @@ pub async fn open(
             });
         }
     }
-    let line = (&channel, HistoryAccess::None, thread);
+    let line = (channel, HistoryAccess::None, thread);
     for founder in asked {
         take_into_channel(log, kernel, session, context, founder, founding, line).await?;
     }
     for founder in joining {
-        take_into_thread(log, kernel, &channel, context, founder, thread).await?;
+        take_into_thread(log, kernel, channel, context, founder, thread).await?;
     }
-    match &channel {
+    match channel {
         ChannelAt::Running(running) => {
             running.draw_in_author(context, thread).await.carried_out().await;
         }
@@ -434,7 +475,7 @@ async fn close(
 #[cfg(test)]
 mod tests {
     use super::{Close, Open};
-    use crate::channel::testing::settled;
+    use crate::channel::testing::{given_from, settled};
     use crate::channel::{require_opening, ChannelError, ThreadSpec};
     use crate::event::EventSubscription;
     use crate::procedure::follower::SessionFollower;
@@ -451,12 +492,14 @@ mod tests {
     use caelumora_domain::agent::{Agent, PersonalityKind};
     use caelumora_domain::chain::Position;
     use caelumora_domain::channel::{
-        Channel, Circle, Delegation, HistoryAccess, ThreadId, ThreadOrigin, Word, DELEGATION_LET_GO,
+        Channel, Circle, Delegation, HistoryAccess, Outcome, ThreadId, ThreadOrigin, Word,
+        DELEGATION_LET_GO,
     };
     use caelumora_domain::event::GlobalEvent;
     use caelumora_domain::history::{Attended, Reader};
     use caelumora_domain::message::MessageId;
     use caelumora_domain::store::StoreError;
+    use caelumora_domain::work::TurnId;
     use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Duration;
@@ -643,7 +686,16 @@ mod tests {
         };
         let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
 
-        main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
+        main.delegate(
+            &alice,
+            thread,
+            helper,
+            "look it up".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("delegated");
         let said = |e: &Envelope| match &e.event {
             ActorEvent::CompleteMessageGenerated(message) if message.sender_id == helper => {
                 Some(message.clone())
@@ -682,9 +734,27 @@ mod tests {
                 )
             }
         };
-        main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
+        main.delegate(
+            &alice,
+            thread,
+            helper,
+            "look it up".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("delegated");
         main.history_once(|entries| entries.iter().any(given_to(hers))).await;
-        main.delegate(&alice, thread, helper, "and this".to_string()).await.expect("again");
+        main.delegate(
+            &alice,
+            thread,
+            helper,
+            "and this".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("again");
         let answered = |entries: &[Envelope]| entries.iter().filter(|e| given_to(hers)(e)).count();
         let entries = main.history_once(|entries| answered(entries) == 2).await;
         let delegated = |e: &Envelope| match &e.event {
@@ -771,7 +841,11 @@ mod tests {
     }
 
     /// Issue 591: a brief whose answer its recipient's turn deferred comes back as an answer that
-    /// follows, the brief kept open and no word due, and then as what the turn answered later.
+    /// follows, the brief kept open and no word due, and then as what the turn answered later -
+    /// each told as what came of it (issue 690), the channel admitting both: the recipient sends
+    /// its deferred turn's end and its answer back to back, and the delegate, kept in step with
+    /// the deferral before it is delivered anything after it, tells that the answer follows
+    /// before it gives the answer back.
     #[tokio::test]
     async fn a_deferred_answer_comes_back_after_its_giver_was_told_that_it_follows() {
         let deferring = ScriptedAgents(Script::Defers("found it".to_string()));
@@ -795,20 +869,31 @@ mod tests {
             .await
             .expect("alice opens a thread with her agent");
 
-        main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
+        main.delegate(
+            &alice,
+            thread,
+            helper,
+            "look it up".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("delegated");
         let back = |e: &Envelope| match &e.event {
-            ActorEvent::GivenToRead { recipient, message, .. }
+            ActorEvent::GivenToRead { recipient, message, back: Some(back) }
                 if *recipient == hers && message.sender_id == helper =>
             {
-                message.content.clone()
+                Some((message.content.clone()?, back.outcome))
             }
             _ => None,
         };
         let entries =
             main.history_once(|entries| entries.iter().filter_map(back).count() == 2).await;
-        let given_back: Vec<String> = entries.iter().filter_map(back).collect();
+        let given_back: Vec<(String, Outcome)> = entries.iter().filter_map(back).collect();
         let follows = "It is still working on it; its answer is given to you once it is done.";
-        assert_eq!(given_back, [follows, "found it"], "that it follows, then the answer");
+        let expected =
+            [(follows.to_string(), Outcome::Deferred), ("found it".to_string(), Outcome::Answered)];
+        assert_eq!(given_back, expected, "that it follows, then the answer");
         let held = main.delegation(thread).await.expect("delegated into");
         assert!(held.briefs.is_empty(), "its brief answered");
         assert!(matches!(held.word, Word::Due { .. }), "alice's word due on the answer alone");
@@ -842,7 +927,11 @@ mod tests {
             .await
             .expect("alice opens a thread with her agent");
 
-        main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
+        let line = ThreadId::line(main.id());
+        let delegating = |by, into, to, brief: &str| {
+            main.delegate(by, into, to, brief.to_string(), given_from(line), None)
+        };
+        delegating(&alice, thread, helper, "look it up").await.expect("delegated");
         let back = |e: &Envelope| {
             matches!(
                 &e.event,
@@ -883,19 +972,18 @@ mod tests {
         assert!(main.mentions().lookup("delegate").is_empty(), "nor can it be mentioned");
 
         let bob = World::as_user(world.bob);
-        let refused = main.delegate(&bob, thread, helper, "mine".to_string()).await.unwrap_err();
+        let refused = delegating(&bob, thread, helper, "mine").await.unwrap_err();
         assert!(
             matches!(channel_error(&refused), Some(ChannelError::DelegatedOtherwise { .. })),
             "by another giver: {refused}"
         );
         let his = ActorId::User(world.bob);
-        let refused = main.delegate(&alice, thread, his, "yours".to_string()).await.unwrap_err();
+        let refused = delegating(&alice, thread, his, "yours").await.unwrap_err();
         assert!(
             matches!(channel_error(&refused), Some(ChannelError::NotInThread { .. })),
             "to one outside the thread: {refused}"
         );
-        let line = ThreadId::line(main.id());
-        let refused = main.delegate(&alice, line, hers, "here".to_string()).await.unwrap_err();
+        let refused = delegating(&alice, line, hers, "here").await.unwrap_err();
         assert!(
             matches!(channel_error(&refused), Some(ChannelError::ThreadNotOpen { .. })),
             "into the line, which nobody opened: {refused}"
@@ -950,8 +1038,26 @@ mod tests {
                 )
             }
         };
-        main.delegate(&bob, thread, helper, "look it up".to_string()).await.expect("delegated");
-        main.delegate(&bob, thread, helper, "and this".to_string()).await.expect("waits");
+        main.delegate(
+            &bob,
+            thread,
+            helper,
+            "look it up".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("delegated");
+        main.delegate(
+            &bob,
+            thread,
+            helper,
+            "and this".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("waits");
         main.history_once(|entries| entries.iter().any(briefed("look it up"))).await;
 
         session.leave(&bob, ActorId::User(world.bob)).await.expect("bob leaves");
@@ -961,6 +1067,101 @@ mod tests {
             entries.iter().any(|e| matches!(&e.event, ActorEvent::EventRejected { .. })),
             "what came of the first could not reach bob: {entries:?}"
         );
+        world.kernel.stop_session(&alice, session.id()).await.unwrap();
+    }
+
+    /// Issue 690: a thread is given briefs from the thread it was opened at alone, where what comes
+    /// of them is given back - from another, refused before anything is recorded.
+    #[tokio::test]
+    async fn a_thread_is_given_briefs_from_where_it_was_opened_alone() {
+        let hanging = ScriptedAgents(Script::Hangs);
+        let world = World::with(&[], &[&hanging], |_| Ok(())).await;
+        let personality = world.personality("helper", Some(world.alice), &[]).await;
+        let lead = world.agent("lead", world.alice, &personality).await;
+        let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[], &[lead], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let spec = ThreadSpec {
+            circle: Circle::Closed,
+            founders: vec![helper],
+            ..ThreadSpec::new(main.at_the_line(world.alice).await)
+        };
+        let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
+        let brief = |text: &str, from| {
+            main.delegate(&alice, thread, helper, text.to_string(), given_from(from), None)
+        };
+
+        for elsewhere in [thread, ThreadId::new()] {
+            let refused = brief("from here", elsewhere).await.unwrap_err();
+            assert!(
+                matches!(channel_error(&refused), Some(ChannelError::NotWhereOpened { .. })),
+                "{refused:#}"
+            );
+        }
+        assert!(main.delegation(thread).await.is_none(), "nothing delegated");
+        brief("look it up", ThreadId::line(main.id())).await.expect("from where it was opened");
+        assert!(main.delegation(thread).await.is_some(), "delegated");
+        world.kernel.stop_session(&alice, session.id()).await.unwrap();
+    }
+
+    /// Issue 616: a turn gives a thread one brief - a second from the turn that gave the last is
+    /// refused, one of a later turn waits behind it -, and a brief no turn gives is never refused;
+    /// of two of one turn issued together, one is taken.
+    #[tokio::test]
+    async fn a_turn_gives_a_thread_one_brief() {
+        let hanging = ScriptedAgents(Script::Hangs);
+        let world = World::with(&[], &[&hanging], |_| Ok(())).await;
+        let personality = world.personality("helper", Some(world.alice), &[]).await;
+        let lead = world.agent("lead", world.alice, &personality).await;
+        let helper = ActorId::Agent(world.agent("helper", world.alice, &personality).await);
+        let alice = World::as_user(world.alice);
+        let session = world.session_of(&[], &[lead], &[]).await;
+        let main = Arc::clone(&session.channels()[0]);
+        let spec = ThreadSpec {
+            circle: Circle::Closed,
+            founders: vec![helper],
+            ..ThreadSpec::new(main.at_the_line(world.alice).await)
+        };
+        let thread = session.open_thread(&alice, main.id(), spec).await.expect("opened");
+        let brief = |text: &str, turn| {
+            main.delegate(
+                &alice,
+                thread,
+                helper,
+                text.to_string(),
+                given_from(ThreadId::line(main.id())),
+                turn,
+            )
+        };
+        let first = Some(TurnId::new());
+
+        brief("look it up", first).await.expect("delegated");
+        let refused = brief("are you done?", first).await.unwrap_err();
+        assert!(
+            matches!(channel_error(&refused), Some(ChannelError::BriefedInTurn { .. })),
+            "{refused:#}"
+        );
+        brief("and this", Some(TurnId::new())).await.expect("a later turn's waits");
+        brief("and that", None).await.expect("one no turn gives");
+        brief("and more", None).await.expect("is never refused");
+        let delegation = main.delegation(thread).await.expect("delegated");
+        let briefs: Vec<_> =
+            delegation.briefs.iter().map(|brief| brief.message.content.as_deref()).collect();
+        let waiting = [Some("look it up"), Some("and this"), Some("and that"), Some("and more")];
+        assert_eq!(briefs, waiting, "behind each other, the refused one not among them");
+
+        // Two briefs of one turn issued together: one is taken, the other refused.
+        let at_once = Some(TurnId::new());
+        let (one, two) = tokio::join!(brief("one", at_once), brief("two", at_once));
+        one.expect("the first recorded is taken");
+        let refused = two.unwrap_err();
+        assert!(
+            matches!(channel_error(&refused), Some(ChannelError::BriefedInTurn { .. })),
+            "the other refused: {refused:#}"
+        );
+        let delegation = main.delegation(thread).await.expect("delegated");
+        assert_eq!(delegation.briefs.len(), 5, "the first of them alone taken");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
     }
 
@@ -992,8 +1193,26 @@ mod tests {
             )
             .await
             .expect("opened");
-        main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
-        main.delegate(&alice, thread, helper, "and this".to_string()).await.expect("waits");
+        main.delegate(
+            &alice,
+            thread,
+            helper,
+            "look it up".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("delegated");
+        main.delegate(
+            &alice,
+            thread,
+            helper,
+            "and this".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("waits");
         let says = async |text: &str| {
             let user = main.user_actor(world.alice).expect("alice runs");
             user.send_message(None, Some(text.to_string()), None, Vec::new()).await.expect("said");
@@ -1026,7 +1245,16 @@ mod tests {
         let quiet = |refused: &Error| {
             matches!(channel_error(refused), Some(ChannelError::ThreadQuiet { .. }))
         };
-        let brief = || main.delegate(&alice, thread, helper, "more".to_string());
+        let brief = || {
+            main.delegate(
+                &alice,
+                thread,
+                helper,
+                "more".to_string(),
+                given_from(ThreadId::line(main.id())),
+                None,
+            )
+        };
         assert!(quiet(&brief().await.unwrap_err()), "a brief into it is refused");
         says("still there?").await;
         assert!(quiet(&brief().await.unwrap_err()), "what is said in the line wakes it not");
@@ -1066,7 +1294,16 @@ mod tests {
             ..ThreadSpec::new(origin)
         };
         let thread = session.open_thread(&bob, main.id(), owning).await.expect("opened");
-        main.delegate(&bob, thread, helper, "look it up".to_string()).await.expect("delegated");
+        main.delegate(
+            &bob,
+            thread,
+            helper,
+            "look it up".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("delegated");
         let back = |e: &Envelope| {
             matches!(
                 &e.event,
@@ -1191,7 +1428,16 @@ mod tests {
             )
             .await
             .expect("opened");
-        main.delegate(&alice, thread, helper, "look it up".to_string()).await.expect("delegated");
+        main.delegate(
+            &alice,
+            thread,
+            helper,
+            "look it up".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("delegated");
         let briefed = |e: &Envelope| {
             matches!(
                 &e.event,
@@ -1494,7 +1740,16 @@ mod tests {
         );
         let delegated = closed.await.expect("alice opens a closed one");
         let brief = "look it up".to_string();
-        main.delegate(&alice, delegated, helper, brief).await.expect("delegated");
+        main.delegate(
+            &alice,
+            delegated,
+            helper,
+            brief,
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .expect("delegated");
         let refused = session.take_into_thread(&alice, id, delegated, bob).await;
         let refused = refused.expect_err("a closed circle");
         assert!(

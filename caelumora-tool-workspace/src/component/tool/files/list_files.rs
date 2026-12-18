@@ -29,7 +29,12 @@ struct At {
 }
 
 fn entry(entry: &FileEntry) -> Value {
-    json!({ "name": entry.name, "is_dir": entry.is_dir, "size": entry.size, "modified": entry.modified })
+    json!({
+        "name": entry.name,
+        "is_dir": entry.is_dir,
+        "size": entry.size,
+        "modified": entry.modified,
+    })
 }
 
 /// A directory listed (issue 265): its `path`, and the `entries` of its
@@ -92,7 +97,11 @@ impl Tool for ListFilesTool {
         )?;
         let entries = files.list(&at).await?;
         let listed: Vec<Value> = entries.iter().take(MAX_ENTRIES).map(entry).collect();
-        let value = json!({ "path": at.to_string(), "entries": listed, "complete": entries.len() <= MAX_ENTRIES });
+        let value = json!({
+            "path": at.to_string(),
+            "entries": listed,
+            "complete": entries.len() <= MAX_ENTRIES,
+        });
         Ok(of_file(turn, workspace, &at, None, value))
     }
 

@@ -84,8 +84,21 @@ use std::sync::Arc;
 macro_rules! lifecycle {
     ($store:expr, $value:expr, $key:expr, $($field:ident).+, $entity:literal,
      $create:ident, $get:ident, $update:ident, $delete:ident, $list:ident) => {
-        lifecycle!($store, $value, $key, $($field).+ = "renamed".to_string().try_into().expect(concat!($entity, ": a valid value")), $entity,
-            $create, $get, $update, $delete, $list)
+        lifecycle!(
+            $store,
+            $value,
+            $key,
+            $($field).+ = "renamed"
+                .to_string()
+                .try_into()
+                .expect(concat!($entity, ": a valid value")),
+            $entity,
+            $create,
+            $get,
+            $update,
+            $delete,
+            $list
+        )
     };
     ($store:expr, $value:expr, $key:expr, $($field:ident).+ = $new:expr, $entity:literal,
      $create:ident, $get:ident, $update:ident, $delete:ident, $list:ident) => {{
@@ -95,27 +108,67 @@ macro_rules! lifecycle {
 
         store.$create(&ctx, &mut value).await.expect(concat!($entity, ": create"));
         let conflict = store.$create(&ctx, &mut value).await;
-        assert!(matches!(conflict, Err(StoreError::Conflict(_))), concat!($entity, ": creating twice is a conflict - its id before its name -, got {:?}"), conflict);
+        assert!(
+            matches!(conflict, Err(StoreError::Conflict(_))),
+            concat!($entity, ": creating twice is a conflict - its id before its name -, got {:?}"),
+            conflict
+        );
 
         value.$($field).+ = $new;
         store.$update(&ctx, &mut value).await.expect(concat!($entity, ": update"));
         let found = store.$get(&ctx, ($key)(&value)).await.expect(concat!($entity, ": get"));
         assert_eq!(found.$($field).+, value.$($field).+, concat!($entity, ": get sees the update"));
 
-        let listed = store.$list(&ctx, &Query::all()).await.map(|page| page.items).expect(concat!($entity, ": list"));
+        let listed = store
+            .$list(&ctx, &Query::all())
+            .await
+            .map(|page| page.items)
+            .expect(concat!($entity, ": list"));
         assert_eq!(listed.len(), 1, concat!($entity, ": list holds exactly what was created"));
         assert!(($key)(&listed[0]) == ($key)(&value), concat!($entity, ": list holds the entity"));
 
-        assert!(store.$delete(&ctx, ($key)(&value), &Removal::now(ctx.caller_id)).await.expect(concat!($entity, ": delete")), concat!($entity, ": delete reports the removal"));
-        assert!(!store.$delete(&ctx, ($key)(&value), &Removal::now(ctx.caller_id)).await.expect(concat!($entity, ": delete again")), concat!($entity, ": deleting again removes nothing"));
+        assert!(
+            store
+                .$delete(&ctx, ($key)(&value), &Removal::now(ctx.caller_id))
+                .await
+                .expect(concat!($entity, ": delete")),
+            concat!($entity, ": delete reports the removal")
+        );
+        assert!(
+            !store
+                .$delete(&ctx, ($key)(&value), &Removal::now(ctx.caller_id))
+                .await
+                .expect(concat!($entity, ": delete again")),
+            concat!($entity, ": deleting again removes nothing")
+        );
 
         let gone = store.$get(&ctx, ($key)(&value)).await;
-        assert!(matches!(gone, Err(StoreError::NotFound { entity: $entity, .. })), concat!($entity, ": get after delete is NotFound, got {:?}"), gone);
+        assert!(
+            matches!(gone, Err(StoreError::NotFound { entity: $entity, .. })),
+            concat!($entity, ": get after delete is NotFound, got {:?}"),
+            gone
+        );
         let gone = store.$update(&ctx, &mut value).await;
-        assert!(matches!(gone, Err(StoreError::NotFound { entity: $entity, .. })), concat!($entity, ": update after delete is NotFound, got {:?}"), gone);
-        assert!(store.$list(&ctx, &Query::all()).await.map(|page| page.items).expect(concat!($entity, ": list")).is_empty(), concat!($entity, ": list is empty after delete"));
+        assert!(
+            matches!(gone, Err(StoreError::NotFound { entity: $entity, .. })),
+            concat!($entity, ": update after delete is NotFound, got {:?}"),
+            gone
+        );
+        assert!(
+            store
+                .$list(&ctx, &Query::all())
+                .await
+                .map(|page| page.items)
+                .expect(concat!($entity, ": list"))
+                .is_empty(),
+            concat!($entity, ": list is empty after delete")
+        );
         let taken = store.$create(&ctx, &mut value).await;
-        assert!(matches!(taken, Err(StoreError::Conflict(_))), concat!($entity, ": its id stays taken once it is deleted, got {:?}"), taken);
+        assert!(
+            matches!(taken, Err(StoreError::Conflict(_))),
+            concat!($entity, ": its id stays taken once it is deleted, got {:?}"),
+            taken
+        );
     }};
 }
 
@@ -849,22 +902,51 @@ macro_rules! unique_by_name {
         let mut first = ($make)("Helper");
         store.$create(&ctx, &mut first).await.expect(concat!($entity, ": create"));
         let mut second = ($make)("helper");
-        assert!(taken(store.$create(&ctx, &mut second).await), concat!($entity, ": a name taken in its name space, compared as names are"));
-        $(store.$create(&ctx, &mut ($elsewhere)("helper")).await.expect(concat!($entity, ": the name is free in another name space"));)?
+        assert!(
+            taken(store.$create(&ctx, &mut second).await),
+            concat!($entity, ": a name taken in its name space, compared as names are")
+        );
+        $(
+            store
+                .$create(&ctx, &mut ($elsewhere)("helper"))
+                .await
+                .expect(concat!($entity, ": the name is free in another name space"));
+        )?
 
         let mut other = ($make)("Other");
         store.$create(&ctx, &mut other).await.expect(concat!($entity, ": create"));
-        assert!(taken(store.$update(&ctx, &mut ($rename)(other.clone(), "HELPER")).await), concat!($entity, ": nor renamed to it"));
+        assert!(
+            taken(store.$update(&ctx, &mut ($rename)(other.clone(), "HELPER")).await),
+            concat!($entity, ": nor renamed to it")
+        );
         other = ($rename)(other, "other");
-        store.$update(&ctx, &mut other).await.expect(concat!($entity, ": renamed to what is still its own name"));
+        store
+            .$update(&ctx, &mut other)
+            .await
+            .expect(concat!($entity, ": renamed to what is still its own name"));
         other = ($rename)(other, "Another");
         store.$update(&ctx, &mut other).await.expect(concat!($entity, ": renamed to a free one"));
 
-        store.$delete(&ctx, first.id, &Removal::now(ctx.caller_id)).await.expect(concat!($entity, ": delete"));
-        store.$create(&ctx, &mut second).await.expect(concat!($entity, ": what is deleted holds no name"));
-        assert!(taken(store.$restore(&ctx, first.id).await.map(drop)), concat!($entity, ": and is not restored under one taken meanwhile"));
-        store.$update(&ctx, &mut ($rename)(second, "Helper 2")).await.expect(concat!($entity, ": rename"));
-        store.$restore(&ctx, first.id).await.expect(concat!($entity, ": once it is free again, it is"));
+        store
+            .$delete(&ctx, first.id, &Removal::now(ctx.caller_id))
+            .await
+            .expect(concat!($entity, ": delete"));
+        store
+            .$create(&ctx, &mut second)
+            .await
+            .expect(concat!($entity, ": what is deleted holds no name"));
+        assert!(
+            taken(store.$restore(&ctx, first.id).await.map(drop)),
+            concat!($entity, ": and is not restored under one taken meanwhile")
+        );
+        store
+            .$update(&ctx, &mut ($rename)(second, "Helper 2"))
+            .await
+            .expect(concat!($entity, ": rename"));
+        store
+            .$restore(&ctx, first.id)
+            .await
+            .expect(concat!($entity, ": once it is free again, it is"));
     }};
 }
 
@@ -1117,6 +1199,7 @@ pub async fn states_behave(states: Arc<dyn StateStore>) {
     a_kind_of_its_own_is_kept_as_any(store).await;
     history_store_behaves(store, &histories).await;
     heard_calls_are_found_in_a_history(store, &histories).await;
+    what_a_message_declines_is_kept(store, &histories).await;
     transcript_store_behaves(store, &transcripts).await;
     transcripts_keep_a_branch_per_thread(store).await;
     given_store_behaves(store, &transcripts).await;
@@ -1636,6 +1719,26 @@ async fn heard_calls_are_found_in_a_history(states: &dyn StateStore, histories: 
     let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, Some(&heard));
     let kept: Vec<_> = page.await.unwrap().events().map(|e| e.said().map(|m| m.id)).collect();
     assert_eq!(kept, [Some(id(1)), Some(id(2))], "the heard call and the heard result alone");
+}
+
+/// Issue 690: what a message declines - the questions it names (`Message::declines`) - comes back
+/// with it from the history, as the agent that asked hears it after a restart.
+async fn what_a_message_declines_is_kept(states: &dyn StateStore, histories: &dyn HistoryStore) {
+    use caelumora_domain::inquiry::InquiryId;
+    use caelumora_domain::message::testing::id;
+    let channel = ChannelId::new();
+    let context = context_in(channel);
+    let declined = InquiryId::new();
+    let mut state = ChannelState::new(channel);
+    state.push(&context, Message { declines: vec![declined], ..make_message(id(1)) });
+    state.push(&context, make_message(id(2)));
+    states.put(channel, &mut state).await.expect("put");
+    let declines = |at| async move {
+        let said = histories.said(channel, &Reader::Channel, at).await.unwrap();
+        said.and_then(|(_, item)| item.event().said().map(|m| m.declines.clone()))
+    };
+    assert_eq!(declines(id(1)).await, Some(vec![declined]), "named, kept");
+    assert_eq!(declines(id(2)).await, Some(Vec::new()), "naming none");
 }
 
 /// The histories a store keeps with the states (issue 379): written by the

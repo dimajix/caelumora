@@ -133,9 +133,9 @@ plugins:
   # (`keep_in`).
   artifacts:
     max_bytes: 52428800
-  # Sub-agents (issue 597): how many may be open at once in a tree - an agent
-  # and all that descend from it -, and how deep they may lie: 1 for
-  # sub-agents that start none of their own.
+  # Sub-agents (issue 597): how many may be open at once in a tree - a giver,
+  # person or agent, and all that descend from it -, and how deep they may
+  # lie: 1 for sub-agents that start none of their own.
   subagents:
     max_open: 5
     max_depth: 1

@@ -159,7 +159,11 @@ impl DecisionModelBackend for SystemOneModel {
             questions: questions.iter().map(|(name, q)| (name.as_str(), q.into())).collect(),
             keep_alive: self.keep_alive.as_deref(),
         };
-        trace!(endpoint = %self.endpoint.shown(), "Asking a decision model: {}", serde_json::to_string(&body).unwrap_or_default());
+        trace!(
+            endpoint = %self.endpoint.shown(),
+            "Asking a decision model: {}",
+            serde_json::to_string(&body).unwrap_or_default()
+        );
         let url = self
             .endpoint
             .url_of(&PATH)
@@ -321,7 +325,11 @@ mod tests {
 
     /// An answer to `question`, as the contract writes it, with what it does not need besides.
     fn answered() -> Value {
-        json!({ "model": "nimble", "usage": {}, "answers": { "fits": { "type": "noul", "noul": 0.7 } } })
+        json!({
+            "model": "nimble",
+            "usage": {},
+            "answers": { "fits": { "type": "noul", "noul": 0.7 } },
+        })
     }
 
     async fn asked(model: &SystemOneModel) -> ModelResult<HashMap<String, Answer>> {
@@ -371,9 +379,9 @@ mod tests {
         let fake = FakeServer::answering(answered());
         let url = serve(fake.clone()).await;
         let with = |secret: &str| {
-            model(
-                json!({ "endpoint": { "url": url, "auth": { "type": "bearer", "secret": secret } } }),
-            )
+            model(json!({
+                "endpoint": { "url": url, "auth": { "type": "bearer", "secret": secret } },
+            }))
         };
 
         asked(&with("test/DECIDE")).await.unwrap();

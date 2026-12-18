@@ -576,7 +576,12 @@ persistence:
         let config = AppConfig::from_yaml("workspaces:\n  storage:\n    dev:\n      type: local\n      root: x\n      shell: true\n      destination: { level: internal }\n      max_file_bytes: 1024\n").expect("a local storage");
         let expected = BackendConfig::new(
             "local",
-            serde_json::json!({ "root": "x", "shell": true, "destination": { "level": "internal" }, "max_file_bytes": 1024 }),
+            serde_json::json!({
+                "root": "x",
+                "shell": true,
+                "destination": { "level": "internal" },
+                "max_file_bytes": 1024,
+            }),
         );
         assert_eq!(config.workspaces.storage.get("dev"), Some(&expected));
         // What the parameters are is the factory's to say, when the kernel is built: a type nobody

@@ -390,7 +390,10 @@ impl Within<Project> for SessionsOf {
         let with_it = match sessions.list_deleted_with(&system, removal.id, &in_it).await {
             Ok(with_it) => with_it.items,
             Err(e) => {
-                warn!(project = %project.id, "The sessions deleted with a project stay deleted: {e}");
+                warn!(
+                    project = %project.id,
+                    "The sessions deleted with a project stay deleted: {e}"
+                );
                 return;
             }
         };
@@ -399,7 +402,11 @@ impl Within<Project> for SessionsOf {
                 restore_session(log, kernel, ctx, session.id).await
             });
             if let Err(e) = restored.await {
-                info!(project = %project.id, session = %session.id, "A session of a restored project stays deleted: {e}");
+                info!(
+                    project = %project.id,
+                    session = %session.id,
+                    "A session of a restored project stays deleted: {e}"
+                );
             }
         }
     }

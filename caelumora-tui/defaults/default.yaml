@@ -2,6 +2,13 @@
 # assistant, in the directory the program was started in. Written on the first start; change it as
 # you like - the program never writes it again.
 description: You and an assistant, working on the files of this directory
+components:
+- id: subagents
+  kind: subagents
+  params:
+    personalities:
+    - helper
+  fail_policy: FailClosed
 participants:
 - User:
     name: user

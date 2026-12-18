@@ -10,7 +10,7 @@ use caelumora_api::reader::ViewResult;
 use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
 use caelumora_domain::agent::AgentId;
 use caelumora_domain::approval::Approval;
-use caelumora_domain::channel::{ChannelId, ThreadId};
+use caelumora_domain::channel::{ChannelId, Circle, ThreadId};
 use caelumora_domain::command::agents_commands;
 use caelumora_domain::history::HistoryPage;
 use caelumora_domain::inquiry::{Answer, Asked, Inquiry, InquiryId, InquiryReply};
@@ -28,6 +28,7 @@ use caelumora_domain::work::TurnId;
 use caelumora_kernel::actor::user::{ChannelWatch, Lagged, UserActor};
 use caelumora_kernel::actor::Shown;
 use caelumora_kernel::channel::{ChannelLoop, ChannelParticipant};
+use caelumora_kernel::command::ended_told;
 use caelumora_kernel::view::{ChannelView, Views};
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -128,6 +129,9 @@ pub(crate) struct OpenThread {
     delegated_to: Option<String>,
     /// The message it hangs at.
     hangs_at: MessageId,
+    /// Whether others than those it was opened with say anything in it (issue 602): a
+    /// sub-agent's is closed.
+    circle: Circle,
 }
 
 impl OpenThread {
@@ -142,6 +146,21 @@ impl OpenThread {
             Some(name) => format!("Thread of {name}"),
             None => "Thread".to_string(),
         }
+    }
+
+    /// What tells the user following it that they only read it (issue 690), where its circle is
+    /// closed - a sub-agent's, which its giver gives a further brief, or ends, where they started
+    /// it: what they type there the channel does not let in. `None` where they may write in it. A
+    /// closed circle is a sub-agent's, as only the plugin that delegates into a thread opens one
+    /// (`caelumora-subagents`, CHANNELS.md).
+    fn only_read(&self) -> Option<Printed> {
+        (self.circle == Circle::Closed).then(|| {
+            Printed::Notice(
+                "Only those it was opened with speak in this thread: whoever started its \
+                 sub-agent gives it a further brief, or ends it, where they started it"
+                    .to_string(),
+            )
+        })
     }
 }
 
@@ -265,8 +284,12 @@ impl Followed {
         if thread == self.line() {
             return self.follow_called(thread, "the line").await;
         }
-        match self.threads.iter().find(|open| open.id == thread).map(OpenThread::title) {
-            Some(title) => self.follow_called(thread, &title).await,
+        match self.threads.iter().find(|open| open.id == thread).cloned() {
+            Some(open) => {
+                let mut printed = self.follow_called(thread, &open.title()).await;
+                printed.extend(open.only_read());
+                printed
+            }
             None => vec![Printed::Notice("That thread is no longer open".to_string())],
         }
     }
@@ -359,6 +382,7 @@ impl Followed {
                 id: thread.id,
                 delegated_to: thread.recipient.and_then(name_of),
                 hangs_at: thread.opening.origin.message,
+                circle: thread.opening.circle,
             })
             .collect();
     }
@@ -392,9 +416,10 @@ impl Followed {
         let mut printed = self.history().await;
         printed.push(Printed::Notice(format!("Talking in {} now", self.name())));
         if self.thread != self.line() {
-            let title = self.threads.iter().find(|t| t.id == self.thread).map(OpenThread::title);
-            let title = title.unwrap_or_else(|| "a thread".to_string());
+            let open = self.threads.iter().find(|t| t.id == self.thread);
+            let title = open.map(OpenThread::title).unwrap_or_else(|| "a thread".to_string());
             printed.push(Printed::Notice(format!("Following {title}: /thread line for the line")));
+            printed.extend(open.and_then(OpenThread::only_read));
         }
         printed.extend(self.who_answers().await);
         printed.extend(self.waiting().await);
@@ -411,6 +436,20 @@ impl Followed {
             "Moderator: {moderator}, responders: {}",
             view.responder_policy().unwrap_or_else(unknown)
         )))
+    }
+
+    /// Ends the turns under way in the thread followed - in the line, those of the whole channel -
+    /// in the user's name, as the web UI's stop does (`ChannelLoop::cancel`, issues 627, 690): an
+    /// act on the channel, not said in the thread, so also where its circle is closed to them, and
+    /// announced as no command. Keeps what it ended quiet until someone speaks, and answers what
+    /// tells whose turn it ended, as `/agent cancel` words it (`ended_told`).
+    ///
+    /// # Errors
+    /// As `ChannelLoop::cancel`: the user may not cancel the channel, or the thread closed since.
+    pub(crate) async fn cancel_turns(&self) -> Result<Printed> {
+        let thread = Some(self.thread).filter(|thread| *thread != self.line());
+        let ended = self.channel.cancel(self.views.context(), thread).await?;
+        Ok(Printed::Output(ended_told(ended, thread)))
     }
 
     /// The user's actor in the channel, through which what they say, run and answer goes, if a run
@@ -467,11 +506,11 @@ impl Followed {
 
     /// Whether `envelope` concerns the user wherever they talk: what concerns them wherever they
     /// look (`Envelope::concerns`, issue 594) - an approval, questions put to them, a message that
-    /// addresses them -, and what tells them of what they did themselves: an answer of theirs to
-    /// an approval (issue 566), a call they made (issue 587). Of the end of an approval, `take_in`
-    /// tells what concerns them: a withdrawal of one pending, an answer given by a rule of theirs.
-    /// What the view of the thread followed leaves out concerns them nowhere (`shows`, issues 557,
-    /// 595); the thread followed closing does.
+    /// addresses them -, and what tells them of what they did themselves: an answer of theirs to an
+    /// approval (issue 566), a call they made and its result (issues 587, 690). Of the end of an
+    /// approval, `take_in` tells what concerns them: a withdrawal of one pending, an answer given
+    /// by a rule of theirs. What the view of the thread followed leaves out concerns them nowhere
+    /// (`shows`, issues 557, 595); the thread followed closing does.
     pub(crate) fn concerns_user(&self, envelope: &Envelope) -> bool {
         if matches!(envelope.event, ActorEvent::ThreadClosed { thread } if thread == self.thread) {
             return true;
@@ -484,7 +523,7 @@ impl Followed {
                 envelope.context.sender_id == self.me()
             }
             ActorEvent::CompleteMessageGenerated(message) => {
-                message.sender_id == self.me() && !message.tool_calls.is_empty()
+                message.sender_id == self.me() && carries_calls(message)
             }
             _ => false,
         };
@@ -495,8 +534,9 @@ impl Followed {
     /// nothing, since what they typed is on the screen already, as typed - but for an answer of
     /// theirs to an approval, after which it is theirs to give no longer, as on the web UI, and
     /// which is told where a rule of theirs gave it (issue 13); and for a call they made
-    /// themselves (issue 587) - every message of theirs that carries calls -, which they typed as a
-    /// command and whose result they see only now, whether the others hear it or not.
+    /// themselves (issue 587) - every message of theirs that carries calls, or their results, which
+    /// follow apart (issue 690) -, which they typed as a command and whose result they see only
+    /// now, whether the others hear it or not.
     fn take_in_own(&mut self, event: &ActorEvent) -> Vec<Printed> {
         match event {
             ActorEvent::InquiryAnswered { id, answer: Answer::Approval { decision, .. } } => {
@@ -507,7 +547,7 @@ impl Followed {
                     .into_iter()
                     .collect()
             }
-            ActorEvent::CompleteMessageGenerated(message) if !message.tool_calls.is_empty() => {
+            ActorEvent::CompleteMessageGenerated(message) if carries_calls(message) => {
                 self.shown_message(message, Saying::Complete)
             }
             _ => Vec::new(),
@@ -1051,6 +1091,12 @@ impl Followed {
     }
 }
 
+/// Whether `message` carries calls or their results - a person's call and its result come apart, as
+/// a model's (issue 690).
+fn carries_calls(message: &Message) -> bool {
+    !message.tool_calls.is_empty() || !message.tool_results.is_empty()
+}
+
 /// What the terminal prints of `envelope` that the user's commands need nothing of: what was taken
 /// back of what was said, and what was done in the channel.
 fn shown(envelope: &Envelope) -> Vec<Printed> {
@@ -1203,18 +1249,19 @@ pub(crate) mod testing {
     use caelumora_domain::agent::testing::{make_personality, waiting_for_approval};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::{Approval, ApprovalDecision, ApprovalRuleId};
-    use caelumora_domain::channel::{ChannelId, HistoryAccess};
+    use caelumora_domain::channel::{ChannelId, Circle, HistoryAccess, ThreadId};
     use caelumora_domain::inquiry::testing::make_asked_approval;
     use caelumora_domain::inquiry::{Answer, Asked, InquiryId};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_kernel::actor::Shown;
-    use caelumora_kernel::channel::ChannelLoop;
+    use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
     use caelumora_kernel::kernel::Kernel;
     use caelumora_kernel::session::SessionLoop;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::stored_agent;
+    use std::sync::Arc;
 
     /// What the tests do with a channel followed past its own API: read every answer under way.
     impl Followed {
@@ -1288,6 +1335,28 @@ pub(crate) mod testing {
             .await
             .expect("the owner takes it in");
         agent
+    }
+
+    /// A thread of `channel` at its line whose circle is closed, opened by the user of `owner` with
+    /// an agent of theirs, stored in `kernel`, which it owns - as a sub-agent's is; answers the
+    /// thread and the agent.
+    pub(crate) async fn closed_circle_in(
+        kernel: &Kernel,
+        channel: &Arc<ChannelLoop>,
+        owner: &SecurityContext,
+    ) -> (ThreadId, ActorId) {
+        let ActorId::User(user) = owner.caller_id else { unreachable!("a user") };
+        let stores = kernel.entity_stores();
+        let personality = make_personality("helper");
+        let agent = stored_agent(stores, "helper", personality, owner.caller_id).await.id;
+        let agent = ActorId::Agent(agent);
+        let spec = ThreadSpec {
+            circle: Circle::Closed,
+            founders: vec![agent],
+            owns_founders: true,
+            ..ThreadSpec::new(channel.at_the_line(user).await)
+        };
+        (channel.open_thread_by_procedure(owner, spec).await.expect("opened"), agent)
     }
 
     /// Stores a turn of `agent` in `channel` that waits for the approval of one call, as the agent
@@ -1579,7 +1648,8 @@ mod tests {
             ActorEvent::ThreadDelegated { thread: thread_id, recipient, recipient_name };
         let printed = lines(&followed.take_in(&from(&channel, agent, delegated)).await);
         assert_eq!(printed, [format!("{agent} delegated a thread to helper")], "issue 621");
-        let given = ActorEvent::GivenToRead { recipient, message: message(agent, "found it") };
+        let found = message(agent, "found it");
+        let given = ActorEvent::GivenToRead { recipient, message: found, back: None };
         let delegate = ActorId::Delegate(thread_id);
         assert_eq!(
             lines(&followed.take_in(&from(&channel, delegate, given)).await),
@@ -2540,14 +2610,14 @@ mod tests {
         let thread = ThreadId::new();
         let (recipient, by) = (agent, ActorId::Delegate(thread));
         let found = message(ActorId::Agent(AgentId::new()), "found it");
-        let given = ActorEvent::GivenToRead { recipient, message: found.clone() };
+        let given = ActorEvent::GivenToRead { recipient, message: found.clone(), back: None };
         let envelope = from(&channel, by, given);
         let page = HistoryPage { items: vec![envelope], earlier: None, digest: None };
         assert_eq!(
             lines(&followed.history_printed(&page)),
             ["Earlier in main", "Given back to read from a thread:", "other: found it"]
         );
-        let live = ActorEvent::GivenToRead { recipient, message: found };
+        let live = ActorEvent::GivenToRead { recipient, message: found, back: None };
         assert!(followed.take_in(&from(&channel, by, live)).await.is_empty(), "printed already");
     }
 

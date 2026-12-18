@@ -203,9 +203,10 @@ mod tests {
     #[test]
     fn approval_is_read_as_one_of_its_modes_and_nothing_else() {
         let configured = |approval: Value| {
-            serde_json::from_value::<McpServerParams>(
-                json!({ "endpoint": { "url": "http://mcp.example" }, "requires_approval": approval }),
-            )
+            serde_json::from_value::<McpServerParams>(json!({
+                "endpoint": { "url": "http://mcp.example" },
+                "requires_approval": approval,
+            }))
             .map(|c| c.requires_approval)
         };
         assert_eq!(configured(json!("unless_read_only")).unwrap(), ApprovalMode::UnlessReadOnly);

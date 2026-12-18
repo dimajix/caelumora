@@ -133,10 +133,13 @@ mod tests {
     #[test]
     fn the_agent_is_told_the_language_by_its_names_and_its_tag() {
         let prompts = testing::prompts();
-        assert_eq!(render(&prompts, language("de-CH").as_ref()).unwrap(), "[Language of this channel]\n\
+        assert_eq!(
+            render(&prompts, language("de-CH").as_ref()).unwrap(),
+            "[Language of this channel]\n\
             This channel's conversation is held in German - Deutsch, BCP 47 tag \"de-CH\". \
             Write everything in German - your answers, your messages to the others and what you note down - \
-            whatever language your instructions, your tools or earlier messages are in.\n");
+            whatever language your instructions, your tools or earlier messages are in.\n"
+        );
         assert!(
             render(&prompts, language("en").as_ref())
                 .unwrap()

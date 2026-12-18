@@ -143,7 +143,7 @@ rewrite the past.
 A turn stages what it changes of a service that keeps what a turn changes until it completes - the
 agent's notes, its memory - and applies it as it completes, so that a failed turn leaves nothing
 behind: that service's writer commits with the turn. Every other writer acts as it is called - the
-workspace's, the skills', the artifacts', the sub-agents', the operations of a session.
+workspace's, the skills', the artifacts', the operations of a session - the sub-agents' among them.
 **Not:** a turn writing a service that keeps what it changes as it goes.
 [AGENT-TURN.md](AGENT-TURN.md#the-turnunderway),
 [PLUGINS.md](PLUGINS.md#what-a-system-service-offers-an-agents-work)

@@ -129,7 +129,7 @@ list (`AccessEntry`), is a bare UUID.
 | `PUT …/channels/{cid}/classification`, `…/language`, `…/purpose`, `…/uses-workspace`, `…/approval-rules` | Change a channel: reclassify it, its language, what it is for, whether it uses the session's workspace, what it restricts of tool calls |
 | `GET …/channels/{cid}/artifacts` | The artifacts with a version published in the channel (the plugin's) |
 | `POST …/channels/{cid}/processes/{process_id}/kill` | End a process of the workspace's shell started in the channel, with what it started |
-| `GET …/history`, `POST …/messages` | A page of the channel's history as items; write a message - its `content`, the `attachments` it carries by their ids, or both -, in the thread `thread` names, the line if none, which draws the writer and whom it mentions by name into it unless its circle is closed (issue 602) |
+| `GET …/history`, `POST …/messages` | A page of the channel's history as items; write a message - its `content`, the `attachments` it carries by their ids, or both -, in the thread `thread` names, the line if none, which draws the writer and whom it mentions by name into it unless its circle is closed (issue 602); failing at once where the writer may say nothing there (issue 690): `404 thread_not_found` for a thread closed or not the channel's, `409 closed_circle` for one whose circle is closed to them |
 | `POST …/attachments?name=&level=&compartments=` | Upload a file for a message the user is about to write (issue 282): the body, with its `Content-Length` (`411 length_required` without), classified by `level` and `compartments` (comma-separated) - the channel's if no level is given -; answers `201` with the reference a message names by its `id` |
 | `GET …/messages/{mid}/attachments/{aid}` | Download an attachment of a message the user sees in the history, or what one of its tool results the user is shown gave or showed its model: a png, jpeg or webp image inline, anything else as a download |
 | `PUT …/read` | Mark the channel's line read up to a message (`message_id`): the newest of someone else the user was shown; `404 message_not_found` for one their view of the history does not reach |
@@ -148,7 +148,7 @@ list (`AccessEntry`), is a bare UUID.
 | `GET …/notes` | The notes the channel's agents published - served by the notes plugin (issue 607) |
 | `GET …/actors/{aid}/messages/{mid}/context` | What an agent's model saw when it wrote a message, its transcript read from the store on whichever branch: `403 agent_forbidden`, `404 context_not_recorded` (not produced by that actor), `404 context_unavailable` (recorded, no longer resolvable), `500 context_failed` (the store could not be read) |
 | `GET …/actors/{aid}/history`, `…/components`, `…/tools` | A page of all that was offered to an agent and what it said; the components it was built from in the channel; the tools it has now |
-| `GET`, `POST …/commands` | The commands of the channel the user may see; issue one, as the line after the slash (`line`), in the thread `thread` names, the line if none - where what it sends happens, a nudge among it (issue 602) |
+| `GET`, `POST …/commands` | The commands of the channel the user may see; issue one, as the line after the slash (`line`), in the thread `thread` names, the line if none - where what it sends happens, a nudge among it (issue 602); said in its thread, as a message is, and refused as one there is, asked before the command is looked for (issue 690): `404 thread_not_found` for a thread closed or not the channel's, `409 closed_circle` for one whose circle is closed to the user |
 | `GET …/channels/{cid}/events`, `GET /events` | The channel's stream; the global stream |
 
 Some rules hold across the endpoints:
@@ -359,7 +359,8 @@ it could not be decided who responds (`responder_undecided`), whom their message
 but its thread did not draw in (`not_drawn_in`, issue 602), something of theirs not let in
 (`event_rejected`) or not taken (`event_refused`), a request to respond (`response_requested`) -,
 what a thread's delegate gave to read (`given_to_read`, in the channel's history alone - an agent's
-holds it as what it was given), threads opened and closed (`thread_opened`, `thread_closed`, issue
+holds it as what it was given -, what is given back of a brief with `back`, the brief it is of and
+what came of it, issue 690), threads opened and closed (`thread_opened`, `thread_closed`, issue
 557) and delegated (`thread_delegated`, issue 621), and - in an agent's history only - compactions
 of its context, what it was given to read, as said items, and where it stopped reading a prompt part
 given (`withdrawn`), an item of its own, since what it read stays as it read it. A reader is given
@@ -392,7 +393,8 @@ their actor shows: what the moderator routes to the user, what it says for them,
 did not let in what the user sent (`EventRejected` with its reason), and why the actor it went to
 did not take it (`EventRefused` with its reason - the approver an answer it does not count, issue
 567). A request that sends something into the channel is answered once it is on its way, so a
-rejection or a refusal arrives on the stream, after what the user sent. Any number of streams may
+rejection or a refusal arrives on the stream, after what the user sent - but a message where they
+may say nothing, which fails at once (`POST …/messages`, issue 690). Any number of streams may
 follow one actor - two tabs, two devices; one that falls too far behind loses the oldest events and
 is sent a snapshot instead, if it asked for snapshots.
 

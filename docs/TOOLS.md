@@ -37,20 +37,20 @@ calls alike says better than the default.
 **A call reads its turn, and changes nothing of it** (issue
 [667](../issues/667-an-agents-state-machine-is-implicit.md)). It is given a view of its turn as it
 stood when the call started (`Turn`, read from a copy, `TurnSnapshot`): where the turn's work stands
-(`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the results of
-its calls so far and the message whose calls run (`tool_results`, `calling_message`), what the agent
-last knew of a place and whether something is given to it already (`last_known`, `given_already`),
-the attachments its transcript numbers - never the agent's transcript itself, but for the branch an
-activity's operation works on (`Turn::branch`, issue 645). What a call changes of its turn comes
-with its output, which the executor hands back beside the result, and the agent takes it over where
-the model is given the result (`TurnUnderWay::take_call`): what it stages for a system service
-(`ToolOutput::stage`), what it gives the agent to read (`give`), what it puts aside for the answer
-(`put_aside`), what it asks of the turn's course (`steer`: a plan, the turn's end, issue 668), kept
-with its result, and what replaces the start of the turn's branch (`replace`), written before the
-rest by the one path every compaction takes (`TurnUnderWay::take_changes`). A call that fails, is
-broken off or whose result is withheld leaves nothing. What a call does in the world - a file
-written, a request sent - it does itself, through the writers the view hands out in the turn's name
-(`Turn::writer`), and that is not undone ([20](../issues/20-transactional-effects.md)).
+(`Situation`), what the turn staged, how many steps its plan has (`planned_steps`), the message
+whose calls run (`calling_message`), what the agent last knew of a place and whether something is
+given to it already (`last_known`, `given_already`), the attachments its transcript numbers - never
+the agent's transcript itself, but for the branch an activity's operation works on (`Turn::branch`,
+issue 645). What a call changes of its turn comes with its output, which the executor hands back
+beside the result, and the agent takes it over where the model is given the result
+(`TurnUnderWay::take_call`): what it stages for a system service (`ToolOutput::stage`), what it
+gives the agent to read (`give`), what it puts aside for the answer (`put_aside`), what it asks of
+the turn's course (`steer`: a plan, the turn's end, issue 668), kept with its result, and what
+replaces the start of the turn's branch (`replace`), written before the rest by the one path every
+compaction takes (`TurnUnderWay::take_changes`). A call that fails, is broken off or whose result is
+withheld leaves nothing. What a call does in the world - a file written, a request sent - it does
+itself, through the writers the view hands out in the turn's name (`Turn::writer`), and that is not
+undone ([20](../issues/20-transactional-effects.md)).
 
 What a call does, as its tool describes it, is the call's: the agent stamps it on the call as the
 executor admits it (`ToolCall::description`, issue 586), whoever decides on the call is shown it,
@@ -130,7 +130,7 @@ namespace of the agents or of the library that brings it (`<namespace>.tools.<ki
 list, and the entries of a list of objects are described by their fields under the list's path. A
 parameter described already keeps its text, as the parameters every reclassifying tool shares
 (`tool::reclassify_parameters`). A text a tool's result gives - what it did, what to do next - has a
-path of its own there (`subagents.started`). The texts are rendered once, when the component is
+path of its own there (`attachments.attached`). The texts are rendered once, when the component is
 made; a text missing keeps it from being built. A tool of a generic provider, an MCP server's, is
 described as it describes itself, its parameters read of the JSON Schema it gives
 (`Parameters::from_json_schema`): the properties of its object, by the order of their names.
@@ -830,59 +830,3 @@ version and shares it. An artifact lives as long as its project: with the sessio
 is the session's own, beyond it where it is shared - kept by lifting the session's own project,
 never by moving an artifact (see [PROJECTS.md](PROJECTS.md), [STORAGE.md](STORAGE.md) and
 [SECURITY.md](SECURITY.md#ownership)).
-
-### Sub-agents
-
-`start_subagent`, `ask_subagent` and `end_subagent` (component `subagents`, of the library of
-`caelumora-subagents`, issue 558) hand a task to a sub-agent: a new agent of one of the
-personalities the component is configured with (`personalities`), which works on the brief apart, in
-a thread of its own opened at the call, and gives back only what came of it. Starting does not
-block: the call returns the thread at once, telling the agent that nothing more is needed until the
-answer, and what the sub-agent answers is given to the agent to read in a later turn, where the
-thread was opened, once it is there - as the kernel's delegate gives it (see
-[CHANNELS.md](CHANNELS.md#delegating-into-a-thread)): the answer of its turn alone - its last
-message, calling no tool -, bounded in length (issue 619), never the remarks it made on the way,
-so that the agent's context holds the result and not the steps of the work. The sub-agent is told
-so with each brief (see [AGENT-TURN.md](AGENT-TURN.md#what-is-given-to-read)); an answer it writes
-in a message that calls a tool ending its turn (`turn_end`: `stop`, `bye`) is no answer and is not
-given back, so the terminal's helper has none of them. `ask_subagent` gives it more to read - in
-the turn that read its answer: one left without a word then is let go (issue 598), asked again
-`NoSubAgent`, to be ended with its thread -, `end_subagent` ends it: its thread, which owns it,
-closed with it (`procedure::thread::Close`, issue 598) - let go from its channel and its session,
-the agent deleted, never purged, the thread closed last. A brief still open as it is ended is
-dropped - if its leave came first, the agent is given back that it left before it answered. Asked
-before it answered, what a sub-agent is given waits behind the brief and is answered after it, on
-its own. In the turn that gave it a brief, by `start_subagent` or `ask_subagent`, the tool refuses
-to ask it - its answer cannot come before that turn ends -, told the model as a failure with what
-to do instead (issue 616): the tool reads what the turn did from the results of its calls
-(`Turn::tool_results`), and the channel's delegation stays a queue of briefs for every giver. A
-sub-agent may be an external agent too (issue 591): where its remote task outlives the request it
-was given the brief in, the agent is first given back that the answer follows - no word of its own
-due on that -, and the task's end later as the answer.
-
-They are offered where the work's session runs, and act through the `SubAgentWriter` the plugin
-binds to the turn's work (issue 516), in its context: the agent gives, its owner owns the sub-agent,
-made in the channel's scope, of the personality of that name the owner finds from the channel - the
-innermost they may read, as `/agent create` finds one -, cleared no wider than the agent that starts
-it (issue 597: where that agent is limited, every role the personality names is named by its limit
-too; refused as a parameter, since another personality may do), named by an adjective and the
-personality (`curious-researcher`), never by a name the channel has had. Only the agent that started
-a sub-agent asks or ends it. Starting one asks for approval only where the component is configured
-so (`requires_approval`), and is bounded by the limits the operator sets in the plugin's section of
-the configuration (`plugins.subagents`, issue 597): no more sub-agents open at once in a tree of a
-channel - an agent and all that descend from it there, those let go not counted - than `max_open`,
-refused as a parameter, since ending one makes room; none deeper than `max_depth`, refused as not
-permitted - by default, a sub-agent starts none of its own. The writer checks them, on the kernel's
-side: a component's parameters are the agent side's word. What the access policy refuses is answered
-as a refusal, saying what was refused and not by which rule; anything else as users are told it - a
-work that may not reach its own channel among them, which is not found, as a channel one may not
-reach is.
-
-A person has the agent start one by `/subagent @agent <personality> <brief>` (issues 596, 645),
-the short form of `start_subagent`: their call of it, which the agent makes in a call turn
-([AGENT-TURN.md](AGENT-TURN.md#a-call-turn)) - put to whoever answers for the agent unless they do.
-The line names the personality by its first word, compared as names are; the rest is the brief, so
-that a personality whose name holds a space is started by the model alone. The thread hangs at the
-message that carries the call, in the thread it was issued in, where what the sub-agent answers is
-given back and the agent responds. A start that fails gives nothing.
-

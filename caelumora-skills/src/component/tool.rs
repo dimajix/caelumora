@@ -255,7 +255,16 @@ impl Tool for ListSkillsTool {
         turn: &Turn<'_>,
     ) -> ToolResult<ToolOutput> {
         let skills = tool_reader(turn).await?.usable_skills().await?;
-        let listed: Vec<Value> = skills.iter().map(|s| serde_json::json!({ "name": s.name.name.as_str(), "description": s.description.as_str(), "skill_id": s.id })).collect();
+        let listed: Vec<Value> = skills
+            .iter()
+            .map(|s| {
+                serde_json::json!({
+                    "name": s.name.name.as_str(),
+                    "description": s.description.as_str(),
+                    "skill_id": s.id,
+                })
+            })
+            .collect();
         Ok(ToolOutput::classified(
             serde_json::json!({ "skills": listed }),
             joined(&skills, &turn.situation().classification()),
@@ -319,7 +328,11 @@ impl Tool for LoadSkillTool {
         let given_already = turn.given_already(&given, &knowledge.source);
         let status = if given_already { "given above" } else { "loaded" };
         let output = ToolOutput::classified(
-            serde_json::json!({ "status": status, "name": skill.name.name.as_str(), "skill_id": skill.id }),
+            serde_json::json!({
+                "status": status,
+                "name": skill.name.name.as_str(),
+                "skill_id": skill.id,
+            }),
             skill.classification.clone(),
         );
         Ok(output.give(given, Some(knowledge)))
@@ -362,7 +375,11 @@ impl Tool for CreateSkillTool {
             .create(name.trim(), scope, &description, &body, turn.situation().label())
             .await?;
         Ok(ToolOutput::of_turn(
-            serde_json::json!({ "status": "created", "name": made.name.name.as_str(), "skill_id": made.id }),
+            serde_json::json!({
+                "status": "created",
+                "name": made.name.name.as_str(),
+                "skill_id": made.id,
+            }),
             turn,
         ))
     }
@@ -413,7 +430,12 @@ impl Tool for UpdateSkillTool {
             skills.rewrite(skill.id, &body).await?;
         }
         Ok(ToolOutput::of_turn(
-            serde_json::json!({ "status": "updated", "name": skill.name.name.as_str(), "skill_id": skill.id, "classification": raised.to_string() }),
+            serde_json::json!({
+                "status": "updated",
+                "name": skill.name.name.as_str(),
+                "skill_id": skill.id,
+                "classification": raised.to_string(),
+            }),
             turn,
         ))
     }

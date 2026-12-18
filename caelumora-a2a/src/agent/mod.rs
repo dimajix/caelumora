@@ -395,11 +395,21 @@ mod tests {
             // A server that takes the request and never answers.
             Some((true, Value::Null)) => future::pending().await,
             Some((true, Value::Array(results))) => {
-                let body: String = results.iter().map(|r| format!("data: {}\n\n", json!({ "jsonrpc": "2.0", "id": "1", "result": r }))).collect();
+                let body: String = results
+                    .iter()
+                    .map(|r| {
+                        format!("data: {}\n\n", json!({ "jsonrpc": "2.0", "id": "1", "result": r }))
+                    })
+                    .collect();
                 ([(CONTENT_TYPE, "text/event-stream")], body).into_response()
             }
             Some((_, answer)) => Json(answer).into_response(),
-            None => Json(json!({ "jsonrpc": "2.0", "id": "1", "error": { "code": -32601, "message": "no such method" } })).into_response(),
+            None => Json(json!({
+                "jsonrpc": "2.0",
+                "id": "1",
+                "error": { "code": -32601, "message": "no such method" },
+            }))
+            .into_response(),
         }
     }
 
@@ -415,7 +425,11 @@ mod tests {
         let stub: Shared = Arc::new(Mutex::new(Stub {
             card: json!({
                 "name": "stub",
-                "supportedInterfaces": [{ "url": format!("http://{address}/a2a"), "protocolBinding": "JSONRPC", "protocolVersion": version }],
+                "supportedInterfaces": [{
+                    "url": format!("http://{address}/a2a"),
+                    "protocolBinding": "JSONRPC",
+                    "protocolVersion": version,
+                }],
                 "capabilities": { "streaming": streaming },
             }),
             answers: answers.into_iter().map(|(m, sse, v)| (m.to_string(), (sse, v))).collect(),
@@ -432,7 +446,15 @@ mod tests {
     /// The component that reaches the agent at `url`, its card kept for
     /// `refresh_secs` - by default if `None`.
     fn component(url: &str, refresh_secs: Option<u64>) -> A2aAgent {
-        let params: A2aAgentParams = serde_json::from_value(json!({ "endpoint": { "url": url, "auth": { "type": "bearer", "secret": "test/HERMES_TOKEN" }, "timeout_secs": 2, "refresh_secs": refresh_secs } })).unwrap();
+        let params: A2aAgentParams = serde_json::from_value(json!({
+            "endpoint": {
+                "url": url,
+                "auth": { "type": "bearer", "secret": "test/HERMES_TOKEN" },
+                "timeout_secs": 2,
+                "refresh_secs": refresh_secs,
+            },
+        }))
+        .unwrap();
         A2aAgent::new("hermes".to_string(), params).unwrap()
     }
 
@@ -474,7 +496,13 @@ mod tests {
             "told who said what (issue 135)"
         );
         assert!(params.message_times, "and when (issue 424)");
-        let params: A2aAgentParams = serde_json::from_value(json!({ "endpoint": { "url": "http://agent.example" }, "sender_format": "none", "sender_style": "name", "message_times": false })).unwrap();
+        let params: A2aAgentParams = serde_json::from_value(json!({
+            "endpoint": { "url": "http://agent.example" },
+            "sender_format": "none",
+            "sender_style": "name",
+            "message_times": false,
+        }))
+        .unwrap();
         assert_eq!(
             (params.sender_format, params.sender_style, params.message_times),
             (SenderFormat::None, SenderStyle::Name, false)
@@ -498,13 +526,57 @@ mod tests {
     #[tokio::test]
     async fn a_streamed_answer_is_told_as_it_comes_and_what_was_said_is_sent_with_version_and_token(
     ) {
-        let (agent, stub) = agent("1.0", true, vec![("SendStreamingMessage", true, json!([
-            { "task": { "id": "t-1", "contextId": "c-1", "status": { "state": "TASK_STATE_SUBMITTED" } } },
-            { "statusUpdate": { "taskId": "t-1", "contextId": "c-1", "status": { "state": "TASK_STATE_WORKING", "message": { "parts": [{ "text": "thinking" }] } } } },
-            { "artifactUpdate": { "taskId": "t-1", "contextId": "c-1", "artifact": { "artifactId": "a", "parts": [{ "text": "Hel" }] } } },
-            { "artifactUpdate": { "taskId": "t-1", "contextId": "c-1", "artifact": { "artifactId": "a", "parts": [{ "text": "lo." }] }, "append": true, "lastChunk": true } },
-            { "statusUpdate": { "taskId": "t-1", "contextId": "c-1", "status": { "state": "TASK_STATE_COMPLETED" } } },
-        ]))]).await;
+        let (agent, stub) = agent(
+            "1.0",
+            true,
+            vec![(
+                "SendStreamingMessage",
+                true,
+                json!([
+                    {
+                        "task": {
+                            "id": "t-1",
+                            "contextId": "c-1",
+                            "status": { "state": "TASK_STATE_SUBMITTED" },
+                        },
+                    },
+                    {
+                        "statusUpdate": {
+                            "taskId": "t-1",
+                            "contextId": "c-1",
+                            "status": {
+                                "state": "TASK_STATE_WORKING",
+                                "message": { "parts": [{ "text": "thinking" }] },
+                            },
+                        },
+                    },
+                    {
+                        "artifactUpdate": {
+                            "taskId": "t-1",
+                            "contextId": "c-1",
+                            "artifact": { "artifactId": "a", "parts": [{ "text": "Hel" }] },
+                        },
+                    },
+                    {
+                        "artifactUpdate": {
+                            "taskId": "t-1",
+                            "contextId": "c-1",
+                            "artifact": { "artifactId": "a", "parts": [{ "text": "lo." }] },
+                            "append": true,
+                            "lastChunk": true,
+                        },
+                    },
+                    {
+                        "statusUpdate": {
+                            "taskId": "t-1",
+                            "contextId": "c-1",
+                            "status": { "state": "TASK_STATE_COMPLETED" },
+                        },
+                    },
+                ]),
+            )],
+        )
+        .await;
 
         let events = all(agent.send(secrets(), None, hello()).await.unwrap()).await;
         assert_eq!(
@@ -534,9 +606,25 @@ mod tests {
 
     #[tokio::test]
     async fn without_streaming_the_answer_is_waited_for_and_a_reply_continues_the_task() {
-        let (agent, stub) = agent("1.0", false, vec![("SendMessage", false, json!({ "jsonrpc": "2.0", "id": "1", "result": {
-            "task": { "id": "t-1", "contextId": "c-1", "status": { "state": "TASK_STATE_INPUT_REQUIRED", "message": { "role": "ROLE_AGENT", "parts": [{ "text": "Which city?" }] } } }
-        } }))]).await;
+        let (agent, stub) = agent(
+            "1.0",
+            false,
+            vec![(
+                "SendMessage",
+                false,
+                json!({ "jsonrpc": "2.0", "id": "1", "result": {
+            "task": {
+                "id": "t-1",
+                "contextId": "c-1",
+                "status": {
+                    "state": "TASK_STATE_INPUT_REQUIRED",
+                    "message": { "role": "ROLE_AGENT", "parts": [{ "text": "Which city?" }] },
+                },
+            }
+        } }),
+            )],
+        )
+        .await;
         let conversation = ConversationId("c-1".to_string());
         let reply = OutboundMessage { answers: Some(task("t-1")), ..hello() };
 
@@ -610,10 +698,35 @@ mod tests {
 
     #[tokio::test]
     async fn a_task_is_resumed_cancelled_and_a_task_past_cancelling_is_no_error() {
-        let (agent, _) = agent("1.0", true, vec![
-            ("SubscribeToTask", true, json!([{ "statusUpdate": { "taskId": "t-1", "status": { "state": "TASK_STATE_COMPLETED", "message": { "parts": [{ "text": "Done." }] } } } }])),
-            ("CancelTask", false, json!({ "jsonrpc": "2.0", "id": "1", "error": { "code": TASK_NOT_CANCELABLE, "message": "it has ended" } })),
-        ]).await;
+        let (agent, _) = agent(
+            "1.0",
+            true,
+            vec![
+                (
+                    "SubscribeToTask",
+                    true,
+                    json!([{
+                        "statusUpdate": {
+                            "taskId": "t-1",
+                            "status": {
+                                "state": "TASK_STATE_COMPLETED",
+                                "message": { "parts": [{ "text": "Done." }] },
+                            },
+                        },
+                    }]),
+                ),
+                (
+                    "CancelTask",
+                    false,
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": "1",
+                        "error": { "code": TASK_NOT_CANCELABLE, "message": "it has ended" },
+                    }),
+                ),
+            ],
+        )
+        .await;
         assert_eq!(
             all(agent.resume(secrets(), &task("t-1")).await.unwrap()).await,
             vec![ExternalEvent::Message("Done.".to_string()), ExternalEvent::Completed]
@@ -623,8 +736,30 @@ mod tests {
 
     #[tokio::test]
     async fn without_streaming_a_long_task_is_answered_at_once_and_followed_until_it_ends() {
-        let task_in = |state: &str, artifacts: Value| json!({ "jsonrpc": "2.0", "id": "1", "result": { "task": { "id": "t-1", "contextId": "c-1", "status": { "state": state }, "artifacts": artifacts } } });
-        let ended = json!({ "jsonrpc": "2.0", "id": "1", "result": { "id": "t-1", "contextId": "c-1", "status": { "state": "TASK_STATE_COMPLETED" }, "artifacts": [{ "artifactId": "a", "parts": [{ "text": "Done." }] }] } });
+        let task_in = |state: &str, artifacts: Value| {
+            json!({
+                "jsonrpc": "2.0",
+                "id": "1",
+                "result": {
+                    "task": {
+                        "id": "t-1",
+                        "contextId": "c-1",
+                        "status": { "state": state },
+                        "artifacts": artifacts,
+                    },
+                },
+            })
+        };
+        let ended = json!({
+            "jsonrpc": "2.0",
+            "id": "1",
+            "result": {
+                "id": "t-1",
+                "contextId": "c-1",
+                "status": { "state": "TASK_STATE_COMPLETED" },
+                "artifacts": [{ "artifactId": "a", "parts": [{ "text": "Done." }] }],
+            },
+        });
         let (agent, stub) = agent(
             "1.0",
             false,
@@ -658,7 +793,18 @@ mod tests {
 
     #[tokio::test]
     async fn without_streaming_a_task_is_resumed_by_asking_until_it_ends() {
-        let task_in = |state: &str| json!({ "jsonrpc": "2.0", "id": "1", "result": { "id": "t-1", "contextId": "c-1", "status": { "state": state }, "artifacts": [{ "artifactId": "a", "parts": [{ "text": "Done." }] }] } });
+        let task_in = |state: &str| {
+            json!({
+                "jsonrpc": "2.0",
+                "id": "1",
+                "result": {
+                    "id": "t-1",
+                    "contextId": "c-1",
+                    "status": { "state": state },
+                    "artifacts": [{ "artifactId": "a", "parts": [{ "text": "Done." }] }],
+                },
+            })
+        };
         let (agent, stub) = agent(
             "1.0",
             false,
@@ -749,7 +895,20 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_request_says_why() {
-        let (agent, _) = agent("1.0", false, vec![("SendMessage", false, json!({ "jsonrpc": "2.0", "id": "1", "error": { "code": -32603, "message": "boom" } }))]).await;
+        let (agent, _) = agent(
+            "1.0",
+            false,
+            vec![(
+                "SendMessage",
+                false,
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": "1",
+                    "error": { "code": -32603, "message": "boom" },
+                }),
+            )],
+        )
+        .await;
         let refused =
             agent.send(secrets(), None, hello()).await.err().expect("refused").to_string();
         assert!(refused.contains("rejected the request: boom (-32603)"), "{refused}");

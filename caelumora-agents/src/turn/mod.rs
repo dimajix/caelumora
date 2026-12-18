@@ -157,20 +157,16 @@ impl<'a> TurnUnderWay<'a> {
     }
 
     /// The turn as a step of it reads it, copied as the step starts (`TurnSnapshot`, issue 667):
-    /// its working state, the tool sets it was offered, the results of its earlier steps, what the
-    /// agent knows on its branch and the numbers of the attachments - no transcript.
+    /// its working state, the tool sets it was offered, what the agent knows on its branch and the
+    /// numbers of the attachments - no transcript.
     pub(crate) fn snapshot(&self) -> TurnSnapshot {
         let agent_channel = &*self.agent_channel;
         let turn = self.current();
-        let turn_id = Some(turn.work.turn_id);
-        let messages = agent_channel.state().record.transcript.messages(self.thread).into_iter();
-        let earlier = messages.filter(|message| message.turn_id == turn_id);
         TurnSnapshot {
             agent_name: self.agent_name.clone(),
             thread: self.thread,
             turn: turn.clone(),
             tool_sets: agent_channel.state().record.tool_sets(&turn.work).to_vec(),
-            earlier_results: earlier.flat_map(|message| message.tool_results).collect(),
             known: agent_channel.known(self.thread),
             attachments: agent_channel.state().record.attachments.clone(),
         }

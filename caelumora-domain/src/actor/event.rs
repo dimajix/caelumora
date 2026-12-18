@@ -6,7 +6,7 @@
 use super::{ActorId, ActorState};
 use crate::approval::{ApprovalStatus, ApprovalVerdict};
 use crate::chain::Position;
-use crate::channel::{ThreadId, ThreadOrigin};
+use crate::channel::{GivenBack, ThreadId, ThreadOrigin};
 use crate::confidentiality::{Classification, Visibility};
 use crate::digest::Digest;
 use crate::inquiry::{Answer, Inquiry, InquiryId};
@@ -387,6 +387,10 @@ pub enum ActorEvent {
     GivenToRead {
         recipient: ActorId,
         message: Message,
+        /// What it tells of a brief, where it is given back where the thread was opened (issue
+        /// 690): the brief it is of and what came of it; `None` for a brief given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        back: Option<GivenBack>,
     },
     /// The agent no longer has `message` to read, given to it before
     /// (`MessageGiven`), from `at` on (issue 537) - a prompt part that no
@@ -541,8 +545,9 @@ impl ActorEvent {
                     deferred: *deferred,
                 })
             }
-            ActorEvent::GivenToRead { recipient, message } => seen(message)
-                .map(|message| ActorEvent::GivenToRead { recipient: *recipient, message }),
+            ActorEvent::GivenToRead { recipient, message, back } => seen(message).map(|message| {
+                ActorEvent::GivenToRead { recipient: *recipient, message, back: *back }
+            }),
             ActorEvent::MessageGiven { .. }
             | ActorEvent::MessageWithdrawn { .. }
             | ActorEvent::ContextCompacted { .. } => None,
@@ -1367,7 +1372,10 @@ mod tests {
             (ActorEvent::NudgeRequested { participant: agent }, SentBy::Anyone),
             (ActorEvent::InquiryAnswered { id: InquiryId::new(), answer: declined }, SentBy::User),
             (ActorEvent::MessageGiven { message: said.clone() }, SentBy::Turns),
-            (ActorEvent::GivenToRead { recipient: agent, message: said }, SentBy::Delegate),
+            (
+                ActorEvent::GivenToRead { recipient: agent, message: said, back: None },
+                SentBy::Delegate,
+            ),
         ];
         for (event, rule) in &rules {
             assert_eq!(event.sent_by(), *rule, "{}", event.kind());
@@ -1439,8 +1447,10 @@ mod tests {
         let thread = ThreadId::new();
         let recipient = ActorId::Agent(AgentId::new());
         let message = make_message(id(1));
-        let given = ActorEvent::GivenToRead { recipient, message: message.clone() };
+        let given = ActorEvent::GivenToRead { recipient, message: message.clone(), back: None };
         assert!(given.is_of_thread(), "of its thread");
+        let written = serde_json::to_value(&given).expect("written");
+        assert!(written["GivenToRead"].get("back").is_none(), "a brief tells of no brief");
         assert!(given.is_item(), "an item");
         let by = EventContext {
             sender_id: ActorId::Delegate(thread),
@@ -1463,7 +1473,7 @@ mod tests {
         assert!(
             matches!(
                 given.as_recorded(),
-                Some(ActorEvent::GivenToRead { recipient: r, message: m })
+                Some(ActorEvent::GivenToRead { recipient: r, message: m, .. })
                     if r == recipient && m.id == message.id
             ),
             "recorded as it was"

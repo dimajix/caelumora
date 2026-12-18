@@ -97,15 +97,43 @@ impl EventContext {
 }
 
 /// What is done with an envelope an actor looks at in its inbox, looking for the next it takes
-/// without waiting (`EventReceiver::try_recv_if` of the kernel, issue 435).
+/// (`EventReceiver::recv_picked` and `try_recv_if`, issues 435, 602).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
     /// It is taken - ahead of what was passed over before it, if anything was.
     Take,
     /// It stays where it is, to be taken later, and what follows it is looked at.
     PassOver,
-    /// It stays where it is, and so does everything behind it: nothing past it is taken.
+    /// It stays where it is, and so does everything behind it: nothing past it is taken. Waiting
+    /// (`recv_picked`), a stop answers `None`, as a closed input does: what waits takes, peeks at
+    /// or passes over only.
     Stop,
+    /// It stays where it is, and so does everything behind it, but a copy of it is given
+    /// (`Picked::Peeked`, issue 690): what settles a turn that waits for a person and is heard as
+    /// anything said there, a message that declines questions of its turn. Peeked at again, it is
+    /// given again: what peeks at an envelope is to have changed what it decides of it before it
+    /// looks again, or it peeks at it forever.
+    Peek,
+}
+
+/// What an actor's inbox gave of what it picked (`Pick`, issue 690).
+#[derive(Debug, Clone)]
+pub enum Picked {
+    /// Taken (`Pick::Take`): the actor's, gone from the inbox.
+    Taken(Envelope),
+    /// Peeked at (`Pick::Peek`): a copy - the envelope stays where it was, with what is behind it,
+    /// and where the actor stands in the history is unchanged.
+    Peeked(Envelope),
+}
+
+impl Picked {
+    /// The envelope, if it was taken; `None` for one peeked at - for a pick that never peeks.
+    pub fn taken(self) -> Option<Envelope> {
+        match self {
+            Picked::Taken(envelope) => Some(envelope),
+            Picked::Peeked(_) => None,
+        }
+    }
 }
 
 /// An event in a channel, with when it was sent and where it happens and in which chain
@@ -519,10 +547,10 @@ impl Envelope {
             ActorEvent::ChannelFitted { channel } => {
                 format!("ChannelFitted(sender_id={}, channel={:?})", ctx.sender_id, channel)
             }
-            ActorEvent::GivenToRead { recipient, message } => {
+            ActorEvent::GivenToRead { recipient, message, back } => {
                 format!(
-                    "GivenToRead(sender_id={}, recipient={}, giver={}, mid={})",
-                    ctx.sender_id, recipient, message.sender_id, message.id
+                    "GivenToRead(sender_id={}, recipient={}, giver={}, mid={}, back={:?})",
+                    ctx.sender_id, recipient, message.sender_id, message.id, back
                 )
             }
             ActorEvent::ChainCutOff { message, max_agent_hops, not_asked } => {
@@ -761,8 +789,11 @@ mod tests {
         };
         let back = EventContext { thread_id: ThreadId::line(channel), ..in_thread.clone() };
         let by_another = EventContext { sender_id: recipient, ..in_thread.clone() };
-        let given =
-            || ActorEvent::GivenToRead { recipient, message: make_message(MessageId::new()) };
+        let given = || ActorEvent::GivenToRead {
+            recipient,
+            message: make_message(MessageId::new()),
+            back: None,
+        };
         let envelope = |context: &EventContext, event| Envelope::new(context.clone(), event);
 
         assert!(envelope(&in_thread, given()).is_brief());

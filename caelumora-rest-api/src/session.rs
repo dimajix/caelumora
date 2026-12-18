@@ -326,22 +326,25 @@ mod tests {
         );
         let id = WorkspaceId::new();
         assert_eq!(
-            parse(
-                serde_json::json!({ "template_id": template, "workspace": { "kind": "existing", "workspace_id": id } })
-            ),
+            parse(serde_json::json!({
+                "template_id": template,
+                "workspace": { "kind": "existing", "workspace_id": id },
+            })),
             Some(WorkspaceChoice::Existing { id, share: None })
         );
         assert_eq!(
-            parse(
-                serde_json::json!({ "template_id": template, "workspace": { "kind": "existing", "workspace_id": id, "share": "write" } })
-            ),
+            parse(serde_json::json!({
+                "template_id": template,
+                "workspace": { "kind": "existing", "workspace_id": id, "share": "write" },
+            })),
             Some(WorkspaceChoice::Existing { id, share: Some(Grant::Write) }),
             "shared with its members"
         );
         assert_eq!(
-            parse(
-                serde_json::json!({ "template_id": template, "workspace": { "kind": "new", "storage": "sandbox" } })
-            ),
+            parse(serde_json::json!({
+                "template_id": template,
+                "workspace": { "kind": "new", "storage": "sandbox" },
+            })),
             Some(WorkspaceChoice::New {
                 storage: "sandbox".to_string(),
                 classification: Classification::CHANNEL_DEFAULT

@@ -685,29 +685,15 @@ mod tests {
     /// with the sub-agent it was delegated to - and closes.
     #[tokio::test]
     async fn the_threads_open_are_kept_with_whom_they_were_delegated_to() {
-        use caelumora_domain::agent::testing::make_personality;
-        use caelumora_domain::channel::Circle;
-        use caelumora_kernel::channel::ThreadSpec;
-        use caelumora_store::testing::stored_agent;
+        use crate::followed::testing::closed_circle_in;
+        use caelumora_kernel::channel::testing::given_from;
         let (mut channels, session_loop, owner, kernel) = alone().await;
         let channel_id = channels.talked_in().expect("talked in").channel_id();
         let channel = session_loop.channel(channel_id).expect("its first channel");
         // Not in the session yet: a closed thread takes in those it is founded with alone, and one
         // that owns them is closed with them.
-        let stores = kernel.entity_stores();
-        let personality = make_personality("helper");
-        let agent = stored_agent(stores, "helper", personality, owner.caller_id).await.id;
-        let agent = ActorId::Agent(agent);
-        let ActorId::User(user) = owner.caller_id else { unreachable!("a user") };
         let line = ThreadId::line(channel_id);
-        let origin = channel.at_the_line(user).await;
-        let spec = ThreadSpec {
-            circle: Circle::Closed,
-            founders: vec![agent],
-            owns_founders: true,
-            ..ThreadSpec::new(origin)
-        };
-        let thread = channel.open_thread_by_procedure(&owner, spec).await.expect("opened");
+        let (thread, agent) = closed_circle_in(&kernel, &channel, &owner).await;
         until_threads(&mut channels, &[(thread, "Thread")]).await;
         // In the footer as a thread, until it is delegated.
         let places = |channels: &Channels| -> Vec<(String, bool, bool)> {
@@ -717,7 +703,17 @@ mod tests {
         let place = |name: &str, current, at_work| (name.to_string(), current, at_work);
         assert_eq!(places(&channels), [place("line", true, false), place("thread", false, false)]);
 
-        channel.delegate(&owner, thread, agent, "find it".to_string()).await.expect("delegated");
+        channel
+            .delegate(
+                &owner,
+                thread,
+                agent,
+                "find it".to_string(),
+                given_from(ThreadId::line(channel.id())),
+                None,
+            )
+            .await
+            .expect("delegated");
         until_threads(&mut channels, &[(thread, "Thread of helper")]).await;
         // Then by the agent it was delegated to, marked while one is at work there.
         channels.take_in(started(&channel, agent, thread)).await;

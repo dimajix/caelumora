@@ -316,9 +316,14 @@ impl WorkspaceStorage for LocalStorage {
     async fn shutdown(&self) {
         join_all(self.processes().into_iter().map(|key| async move {
             if let Err(e) = self.end_process(&key).await {
-                warn!(workspace = %key.0, process = %key.2, "A process could not be ended as Caelumora ends: {e}");
+                warn!(
+                    workspace = %key.0,
+                    process = %key.2,
+                    "A process could not be ended as Caelumora ends: {e}"
+                );
             }
-        })).await;
+        }))
+        .await;
     }
 
     fn destination(&self) -> Option<&Classification> {

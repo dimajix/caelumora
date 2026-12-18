@@ -663,7 +663,14 @@ mod tests {
         let (session, _) = built(&template, id, owner, language("fr")).unwrap();
         assert_eq!(session.language, language("fr"), "the one asked for before the template's");
 
-        let named: SessionTemplate = serde_json::from_value(serde_json::json!({"id": Uuid::new_v4(), "name": "s", "language": "de", "participants": [], "channels": []})).unwrap();
+        let named: SessionTemplate = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(),
+            "name": "s",
+            "language": "de",
+            "participants": [],
+            "channels": [],
+        }))
+        .unwrap();
         assert_eq!(named.language, language("de"), "a seed names it by its tag");
     }
 
@@ -693,7 +700,14 @@ mod tests {
             "the one asked for before the template's"
         );
 
-        let named: SessionTemplate = serde_json::from_value(serde_json::json!({"id": Uuid::new_v4(), "name": "s", "time_zone": "Europe/Berlin", "participants": [], "channels": []})).unwrap();
+        let named: SessionTemplate = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(),
+            "name": "s",
+            "time_zone": "Europe/Berlin",
+            "participants": [],
+            "channels": [],
+        }))
+        .unwrap();
         assert_eq!(named.time_zone, zone("Europe/Berlin"), "a seed names it by its IANA name");
     }
 

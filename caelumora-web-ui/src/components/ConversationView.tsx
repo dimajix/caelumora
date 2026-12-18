@@ -1,6 +1,7 @@
 // A conversation of a channel as the chat shows it (issue 595) - the line, or a thread: its
-// messages, notices, steps of plans and answers under way, its earlier pages and the mark of what
-// is new, with what the user may do with each message.
+// messages, notices, steps of plans and answers under way - a sub-agent's thread grouped by its
+// briefs -, its earlier pages and the mark of what is new, with what the user may do with each
+// message.
 
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
@@ -20,6 +21,7 @@ import {
   Unlink,
   UserMinus,
   UserPlus,
+  Wrench,
 } from 'lucide-react';
 import type {ActorId, Message, Rejection, RetryRefused} from '../types';
 import {labelOtherThan, type Classification} from '../confidentiality';
@@ -30,7 +32,8 @@ import {MessageView, Reasoning} from './MessageView';
 import {Notice} from './Notice';
 import {Timestamp} from './Timestamp';
 import {PlanSteps} from './PlanSteps';
-import {attachedByTurn, chatRows, endedProcesses, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, threadOrigins, turnGroups, withoutQuietCalls, type ChatRow} from '../messages';
+import {Fold} from './Fold';
+import {attachedByTurn, briefGroups, chatRows, endedProcesses, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, threadOrigins, turnGroups, withoutQuietCalls, type ChatRow, type TurnGroup} from '../messages';
 import {actorKey, sameActor} from '../actor';
 import type {Answer, Conversation} from '../conversation';
 import {ShownChannelContext, useShownChannel, type ShownChannel} from '../shownChannel';
@@ -40,6 +43,9 @@ import {Composer, StopButton} from './Composer';
 import {ThreadMark} from './ThreadMark';
 import type {UserInput} from '../command';
 import {ApiRequestError, reportError} from '../errors';
+import {askLine, endLine, tasksOf, type Task} from '../tasks';
+import {BriefDialog} from './BriefDialog';
+import {GivenNotice} from './GivenNotice';
 import {readUpTo} from '../unread';
 
 /** Why an agent did not answer again (issue 234), as this page words it. */
@@ -150,9 +156,9 @@ interface ConversationViewProps {
 
 /**
  * A conversation as the chat shows it (issue 595): its list - the rows, the steps of plans and the
- * answers under way, the button for earlier pages and the mark of new messages, following its end
- * while the user is there -, what waits for the user, and the field to write in, onto which files
- * dropped are attached.
+ * answers under way, a sub-agent's thread grouped by its briefs (issue 690), the button for earlier
+ * pages and the mark of new messages, following its end while the user is there -, what waits for
+ * the user, and the field to write in, onto which files dropped are attached.
  */
 export const ConversationView: React.FC<ConversationViewProps> = ({
   conversation, onLoadEarlier, newSince, onRead, draftKey, onSend, onStop, cannotWrite, onThreadAt, children,
@@ -177,6 +183,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     return ids;
   }, [merged, byUser]);
   const digestsByTurn = useMemo(() => attachedByTurn(shown), [shown]);
+  // The briefs given here, as tasks (issue 690).
+  const tasks = useMemo(() => tasksOf(merged), [merged]);
 
   // The newest message of someone else shown is what the user read (issue 404, `readUpTo`), marked
   // while the tab is visible: as the conversation is opened, as messages arrive and as the tab
@@ -211,7 +219,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     document.addEventListener('visibilitychange', mark);
     return () => document.removeEventListener('visibilitychange', mark);
   }, [readMark, marksRead]);
-  const shownChannel: ShownChannel = {...outer, endedProcesses: ended, digestsByTurn};
   const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
   // The user's own message being edited, and the one whose taking back waits for a second click
   // (issue 234).
@@ -228,6 +235,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const send = (input: UserInput, attached: string[], release: Classification | null) => {
     following.current = true;
     return onSend(input, attached, release);
+  };
+  // The task whose sub-agent is being given a further brief (issue 690).
+  const [furtherBriefFor, setFurtherBriefFor] = useState<Task | null>(null);
+  // A task's sub-agent is given more and ended by its line, here, where it was started (issue 690).
+  const endSubAgent = (task: Task) => {
+    send({kind: 'command', line: endLine(task.thread)}, [], null)
+      .catch(error => reportError('Failed to end the sub-agent', error));
+  };
+  const passOn = (text: string) => composer.setText(written => written.trim() ? `${written.trimEnd()}\n\n${text}` : text);
+  const shownChannel: ShownChannel = {
+    ...outer, endedProcesses: ended, digestsByTurn, tasks, onPassOn: passOn, onBriefAgain: setFurtherBriefFor, onEndSubAgent: endSubAgent,
   };
   // At once, not smoothly: an answer streaming in grows with every token, and a scroll still under
   // way would read as the user's own.
@@ -372,7 +390,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   // One message of the conversation, as its kind shows it; `key` for the list it is rendered in,
   // `inTurn` where it stands among the messages of its turn shown together (issue 415).
-  const renderMessage = (msg: Message, key: React.Key, inTurn?: {first: boolean; last: boolean}) => msg.participant ? (
+  const renderMessage = (msg: Message, key: React.Key, inTurn?: {first: boolean; last: boolean}) => msg.given ? (
+    <GivenNotice key={key} message={msg} />
+  ) : msg.participant ? (
     <div
       key={key}
       className="flex items-center justify-center gap-2 text-xs text-gray-500 dark:text-gray-400"
@@ -601,6 +621,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   // answers interleaved split it -, with its answer under way: the messages of a turn of more than
   // one are shown together when one of them is pointed at.
   const groups = turnGroups(rows, newFrom);
+  // The groups under the briefs given here: in a sub-agent's thread (issue 690).
+  const briefs = briefGroups(rows, groups, newFrom);
   const turnSizes = new Map<string, number>();
   for (const row of rows) {
     const turnId = rowTurn(row);
@@ -659,6 +681,55 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     </div>
   );
 
+  // A group of rows of one turn (issue 415), after the line where the new messages begin, if they
+  // begin there.
+  const renderGroup = (group: TurnGroup) => {
+    const trailing = group === groups[groups.length - 1] ? answers.filter(continuesLast) : [];
+    const together = group.turnId !== null && (turnSizes.get(group.turnId) ?? 0) > 1;
+    return [group.start === newFrom && (
+      <div key="new-messages" role="separator" aria-label="New messages" className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
+        <div className="flex-1 border-t border-red-400 dark:border-red-500" />
+        New messages
+        <div className="flex-1 border-t border-red-400 dark:border-red-500" />
+      </div>
+    ), (
+      <div
+        key={`turn-${rowKey(rows[group.start], group.start)}`}
+        onMouseEnter={together ? () => setPointedTurn(group.turnId) : undefined}
+        onMouseLeave={together ? () => setPointedTurn(null) : undefined}
+        className={cn(
+          "space-y-1",
+          // Indented as a whole, its frame flush with the messages alone and as far from
+          // its messages as they are from their content.
+          together && "p-3 rounded-lg transition-colors",
+          together && pointedTurn === group.turnId && "bg-gray-200/70 dark:bg-gray-700/50 ring-1 ring-gray-300 dark:ring-gray-600",
+        )}
+      >
+        {rows.slice(group.start, group.end).map((row, offset) => {
+          const idx = group.start + offset;
+          const inTurn = {first: idx === group.start, last: idx === group.end - 1 && trailing.length === 0};
+          if (row.kind === 'message') return withMarks(row.message, rowKey(row, idx), inTurn);
+          const current = currentSteps.get(row.turnId) === idx;
+          const streaming = current ? answers.filter(a => a.turnId === row.turnId && inStep(a)) : [];
+          return (
+            <PlanSteps
+              key={rowKey(row, idx)}
+              name={row.sender || 'Assistant'}
+              step={row.step}
+              count={row.messages.length}
+              underWay={row.turnId !== null && current && answers.some(a => a.turnId === row.turnId)}
+              streaming={streaming.length > 0}
+            >
+              {row.messages.map((msg, i) => withMarks(msg, msg.id ?? `local-${i}`, {first: false, last: i === row.messages.length - 1 && streaming.length === 0}))}
+              {streaming.map(answer => renderAnswer(answer, true))}
+            </PlanSteps>
+          );
+        })}
+        {trailing.map(answer => renderAnswer(answer, true))}
+      </div>
+    )];
+  };
+
   return (
     <ShownChannelContext value={shownChannel}>
       <div
@@ -689,52 +760,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               </button>
             </div>
           )}
-          {groups.map(group => {
-            const trailing = group === groups[groups.length - 1] ? answers.filter(continuesLast) : [];
-            const together = group.turnId !== null && (turnSizes.get(group.turnId) ?? 0) > 1;
-            return [group.start === newFrom && (
-              <div key="new-messages" role="separator" aria-label="New messages" className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
-                <div className="flex-1 border-t border-red-400 dark:border-red-500" />
-                New messages
-                <div className="flex-1 border-t border-red-400 dark:border-red-500" />
-              </div>
-            ), (
-              <div
-                key={`turn-${rowKey(rows[group.start], group.start)}`}
-                onMouseEnter={together ? () => setPointedTurn(group.turnId) : undefined}
-                onMouseLeave={together ? () => setPointedTurn(null) : undefined}
-                className={cn(
-                  "space-y-1",
-                  // Indented as a whole, its frame flush with the messages alone and as far from
-                  // its messages as they are from their content.
-                  together && "p-3 rounded-lg transition-colors",
-                  together && pointedTurn === group.turnId && "bg-gray-200/70 dark:bg-gray-700/50 ring-1 ring-gray-300 dark:ring-gray-600",
-                )}
-              >
-                {rows.slice(group.start, group.end).map((row, offset) => {
-                  const idx = group.start + offset;
-                  const inTurn = {first: idx === group.start, last: idx === group.end - 1 && trailing.length === 0};
-                  if (row.kind === 'message') return withMarks(row.message, rowKey(row, idx), inTurn);
-                  const current = currentSteps.get(row.turnId) === idx;
-                  const streaming = current ? answers.filter(a => a.turnId === row.turnId && inStep(a)) : [];
-                  return (
-                    <PlanSteps
-                      key={rowKey(row, idx)}
-                      name={row.sender || 'Assistant'}
-                      step={row.step}
-                      count={row.messages.length}
-                      underWay={row.turnId !== null && current && answers.some(a => a.turnId === row.turnId)}
-                      streaming={streaming.length > 0}
-                    >
-                      {row.messages.map((msg, i) => withMarks(msg, msg.id ?? `local-${i}`, {first: false, last: i === row.messages.length - 1 && streaming.length === 0}))}
-                      {streaming.map(answer => renderAnswer(answer, true))}
-                    </PlanSteps>
-                  );
-                })}
-                {trailing.map(answer => renderAnswer(answer, true))}
-              </div>
-            )];
-          })}
+          {briefs.map(under => under.brief.length === 0 ? under.work.map(renderGroup) : (
+            <React.Fragment key={`brief-${rowKey(rows[under.brief[0].start], under.brief[0].start)}`}>
+              {under.brief.map(renderGroup)}
+              {under.work.length > 0 && (
+                <Fold
+                  icon={Wrench}
+                  heading={<>The work on the brief <span className="opacity-70">· {under.messages} {under.messages === 1 ? 'message' : 'messages'}</span></>}
+                  open={under.open}
+                >
+                  {under.work.map(renderGroup)}
+                </Fold>
+              )}
+            </React.Fragment>
+          ))}
           {answers.filter(answer => !inStep(answer) && !continuesLast(answer)).map(answer => renderAnswer(answer))}
         </div>
         {children}
@@ -755,6 +794,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           )}
         </div>
       </div>
+      {furtherBriefFor && (
+        <BriefDialog
+          name={furtherBriefFor.name}
+          onSubmit={brief => send({kind: 'command', line: askLine(furtherBriefFor.thread, brief)}, [], null)}
+          onClose={() => setFurtherBriefFor(null)}
+        />
+      )}
     </ShownChannelContext>
   );
 };

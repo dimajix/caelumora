@@ -298,8 +298,18 @@ mod tests {
             })
             .collect();
         let text = |n: u128| format!("said {}", make_message(id(n)).content.unwrap_or_default());
-        assert_eq!(kinds, ["said changed".to_string(), "step first true".to_string(), text(2), "finished true".to_string(), text(3), "given up true".to_string()],
-            "in the order they happened, the change folded into its message, the fitting in every one");
+        assert_eq!(
+            kinds,
+            [
+                "said changed".to_string(),
+                "step first true".to_string(),
+                text(2),
+                "finished true".to_string(),
+                text(3),
+                "given up true".to_string(),
+            ],
+            "in the order they happened, the change folded into its message, the fitting in every one"
+        );
         assert_eq!(messages_of(&history).len(), 3, "the messages alone, as before");
     }
 

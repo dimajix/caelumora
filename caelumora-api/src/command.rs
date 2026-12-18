@@ -10,6 +10,7 @@ use crate::component::{ComponentError, ComponentResult};
 use crate::operation::{ArgumentsError, Operation};
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::Refused;
+use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::value::operation_name::OperationName;
 use serde_json::Value;
 use std::fmt::Debug;
@@ -43,6 +44,30 @@ pub enum CommandError {
 }
 
 pub type CommandResult<T> = Result<T, CommandError>;
+
+impl CommandError {
+    /// How a call of the command ended where it failed so, and why, in the words its invoker is
+    /// told (issue 690): one nobody may invoke as an unknown tool, named; a refusal as forbidden,
+    /// by what was refused or as its refuser words it; arguments as invalid; anything else as
+    /// failed - the one status and reason a person's call is answered with
+    /// (`CallRecord::ended`) and a model told it by (`ToolError`).
+    pub fn ended(&self) -> (ToolResultStatus, String) {
+        match self {
+            CommandError::Unknown(name) => (ToolResultStatus::UnknownTool, name.clone()),
+            CommandError::Forbidden { refused, .. } => {
+                (ToolResultStatus::Forbidden, refused.to_string())
+            }
+            CommandError::PermissionDenied { reason, .. } => {
+                (ToolResultStatus::Forbidden, reason.clone())
+            }
+            CommandError::InvalidArguments { reason, .. } => {
+                (ToolResultStatus::InvalidArguments, reason.clone())
+            }
+            CommandError::Failed { reason, .. } => (ToolResultStatus::Failed, reason.clone()),
+            CommandError::Empty => (ToolResultStatus::Failed, self.to_string()),
+        }
+    }
+}
 
 /// The arguments the rest of a line, `line`, gives `command` (issues 574, 583, 645): the object
 /// its parameters read of it (`Parameters::read_line`). Whoever runs a command - the

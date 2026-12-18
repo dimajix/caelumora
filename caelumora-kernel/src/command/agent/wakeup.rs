@@ -59,7 +59,7 @@ impl ChannelCommand for WakeupCommand {
         let Some(wanted) = agent else {
             // Issued in a thread, it wakes that thread; in the line, the whole channel (issue 595).
             let line = ThreadId::line(context.channel().id());
-            let thread = Some(context.thread).filter(|thread| *thread != line);
+            let thread = Some(context.thread()).filter(|thread| *thread != line);
             let mut woken = context
                 .channel()
                 .wakeup(context.security_context(), thread)

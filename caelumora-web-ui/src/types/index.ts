@@ -293,6 +293,18 @@ export type ReadingKind = 'whole' | 'released';
 /** Whether who takes part in a thread may grow (issue 602): `closed` for a sub-agent's. */
 export type Circle = 'open' | 'closed';
 
+/** What came of a brief, as its thread's delegate gives it back (issue 690). */
+export type Outcome = 'answered' | 'unanswered' | 'given_up' | 'not_asked' | 'left' | 'deferred';
+
+/**
+ * What is given back of a brief tells of it (issue 690): the message carrying the call that gave
+ * it, and what came of it. A brief is told apart by that message and the thread delegated into.
+ */
+export interface GivenBack {
+  calling_message: string;
+  outcome: Outcome;
+}
+
 /** An open thread of a channel (issue 595). */
 export interface ChannelThread {
   id: string;
@@ -338,7 +350,7 @@ export interface CallVisibility {
  * How the calls of an operation and their results are shown (issue 165), declared by its
  * description and stamped on each call; absent means `default`. Display only.
  */
-export type CallPresentation = 'default' | 'shell' | 'plan' | 'file_read' | 'file_write' | 'file_edit' | 'file_list' | 'file_search' | 'file_move' | 'questions' | 'file_publish' | 'artifact_publish' | 'skill' | 'skill_list' | 'note' | 'note_list' | 'image' | 'web_page' | 'web_results' | 'quiet';
+export type CallPresentation = 'default' | 'shell' | 'plan' | 'file_read' | 'file_write' | 'file_edit' | 'file_list' | 'file_search' | 'file_move' | 'questions' | 'file_publish' | 'artifact_publish' | 'skill' | 'skill_list' | 'note' | 'note_list' | 'image' | 'web_page' | 'web_results' | 'subagent' | 'quiet';
 
 /**
  * Who invoked a call (issue 645): its agent's model - absent -, a person by a command, or the
@@ -895,6 +907,13 @@ export interface Message {
   // UI only: a step of the plan of the turn `turn_id` began here (issue
   // 263) - not shown itself, but heading the messages of the step.
   planStep?: PlanStep;
+  // UI only: the notice heading what a thread's delegate gave to read (issues 557, 690): a brief
+  // given in its sub-agent's thread, or what it gave back from the thread `from` - the message
+  // `message`, telling of its brief where `back` says, which what was given back before issue 690
+  // does not.
+  given?: {kind: 'brief'} | {kind: 'back'; from?: string; message?: string; back?: GivenBack};
+  // UI only: the thread this notice tells was closed (issues 557, 690).
+  closedThread?: string;
   /** The measures of the model call that produced it (issue 514); absent if no call did. */
   measures?: CallMeasures;
   [key: string]: unknown;
@@ -1041,9 +1060,10 @@ export interface ActorEvent {
   ThreadDelegated?: { thread: string; recipient: ActorId; recipient_name: string };
   /**
    * The delegate of a thread gave `recipient` `message` to read and asked it to respond (issue
-   * 557): the message's sender is whoever gave it. In the line, what came back from a thread.
+   * 557): the message's sender is whoever gave it. In the line, what came back from a thread,
+   * telling of the brief it is of (`back`, issue 690).
    */
-  GivenToRead?: { recipient: ActorId; message: Message };
+  GivenToRead?: { recipient: ActorId; message: Message; back?: GivenBack };
   /**
    * A chain between agents reached its limit (issue 200): the response ending
    * in `message` was delivered, but nobody was asked to respond to it -
@@ -1616,7 +1636,7 @@ export type HistoryItemKind<M> =
    * `by`, the delegate of a thread, gave `recipient` `message` to read (issue 557): in the line,
    * what came back from a thread; the message's sender is whoever gave it.
    */
-  | {given_to_read: {recipient: ActorId; by: ActorId; message: M; at: string}}
+  | {given_to_read: {recipient: ActorId; by: ActorId; message: M; back?: GivenBack; at: string}}
   /** The thread `thread` was opened at `origin` by `by`, called `by_name` then (issue 557). */
   | {thread_opened: {thread: string; origin: {thread: string; message: string}; by: ActorId; by_name: string; at: string}}
   /** The thread `thread` was closed by `by`, called `by_name` then (issue 557). */

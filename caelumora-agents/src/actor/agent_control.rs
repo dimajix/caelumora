@@ -78,7 +78,7 @@ impl Published {
         let turns = doing
             .thread()
             .into_iter()
-            .chain(doing.waiting(agent_channel))
+            .chain(doing.waiting_threads(agent_channel))
             .filter_map(|thread| {
                 let turn = agent_channel.state().turn(thread)?;
                 // A call that ended, its end held back (`Doing::ended_calls`), is none to

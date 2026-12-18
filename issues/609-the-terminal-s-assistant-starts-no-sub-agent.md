@@ -8,7 +8,7 @@
 
 ## The problem
 
-`caelumora-tui` joins the plugin and the library of sub-agents (`SubagentsPlugin`,
+`caelumora-tui` joins the plugin and the library of sub-agents (`SubAgentsPlugin`,
 `SubagentsLibrary`, `caelumora-tui/src/main.rs`; issue
 [558](558-no-agent-hands-a-task-to-a-sub-agent.md)), so the component kind `subagents` can be
 configured in it. But the files it writes on a first start (`FIRST_FILES`,

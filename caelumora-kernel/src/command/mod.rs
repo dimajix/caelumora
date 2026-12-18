@@ -9,9 +9,9 @@
 //! personality names them (`session_operations`, issue 645). Both go through the one interface of
 //! the session's operations (`SessionOperationsReader`, `SessionOperationsWriter`): a person's
 //! line issued through `UserActor::execute_command` on behalf of the user the actor stands for,
-//! which never enters the conversation as something said - what one sends in their name, a call
-//! they made, `/workspace run` (issue 587), does, as theirs -; an agent's call through its work,
-//! bound to it as the workspace is.
+//! which never enters the conversation as something said - what a command records in their name,
+//! a call they made, `/workspace run` (issue 587), does, as theirs -; an agent's call through its
+//! work, bound to it as the workspace is.
 //!
 //! A component's functions, operations that need no host, are commands of the channel too
 //! (`function`, issue 645). The built-in command components live here too, one file per command,
@@ -27,12 +27,12 @@ mod operations;
 pub(crate) mod participant;
 pub(crate) mod workspace;
 
-pub use agent::CANCEL_COMMAND_NAME;
+pub use agent::ended_told;
 pub(crate) use function::command_providers;
 pub(crate) use operations::SessionOperations;
 pub use workspace::{RUN_COMMAND_NAME, SHELL_KIND};
 
-use crate::actor::user::UserActor;
+use crate::actor::user::{CallUnderWay, UserActor};
 use crate::channel::ChannelLoop;
 use crate::component::ComponentRegistry;
 use crate::error::{refusal, user_message};
@@ -50,10 +50,15 @@ use caelumora_api::reader::ViewError;
 use caelumora_domain::actor::{ActorId, SpanId};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::{CommandOutput, CommandVisibility};
+use caelumora_domain::confidentiality::Classification;
+use caelumora_domain::message::MessageId;
+use caelumora_domain::operation::Invoker;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
+use caelumora_domain::tool::{ToolCall, ToolResultStatus};
 use caelumora_domain::type_map::TypeKey;
 use caelumora_domain::value::name::{named, Name};
+use caelumora_domain::work::TurnId;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use serde_json::Value;
 use std::fmt::Debug;
@@ -65,8 +70,9 @@ use std::sync::Arc;
 pub struct CommandReply {
     /// The command's name, without the slash.
     pub command: String,
-    /// What it answered: the answer of a command of the channel; for one
-    /// sent to agents, which of them were not asked, if any were left out.
+    /// What it answered: the answer of a command of the channel - none for one that answers by
+    /// the call it recorded (`CommandVisibility::Call`, issue 690); for one sent to agents, which
+    /// of them were not asked, if any were left out.
     pub output: Option<String>,
     /// `Channel` if the answer was also announced to the channel as a
     /// `CommandExecuted`. The issuer gets it here either way: the channel
@@ -81,12 +87,21 @@ pub struct CommandReply {
 /// What a command of the channel runs with: the operations of the session as its issuer reaches
 /// them - who issued it, the participant acting, with the context its acts are asked in and how
 /// what it reads is read, the channel and the session's other commands (`SessionOperations`, issue
-/// 645) -, and the thread it is issued in (issue 602). Deliberately no `Turn` - such a command runs
-/// outside of any agent's turn, often because none is running.
+/// 645) -, the thread it is issued in (issue 602), and the id of the message that carries its call
+/// (issue 690). It holds no `Turn` - such a command runs outside of any agent's turn, often because
+/// none is running -, and is told of a model's call, where a model made it, the message that
+/// carries it and the turn that made it (`InvokedIn`).
 pub struct CommandContext<'p> {
     operations: SessionOperations<'p>,
     /// The thread of the channel it is issued in (issue 602): where what it sends happens.
-    pub thread: ThreadId,
+    thread: ThreadId,
+    /// The id of the message that carries its call (issue 690): a model's call's, its turn's
+    /// message (`InvokedIn`); for a person's, the id their call is recorded under, made as it is
+    /// issued, so that what the command does can hang at it before it is recorded - a message
+    /// only once one is recorded (`record_call`).
+    calling_message: MessageId,
+    /// The turn that made a model's call (`InvokedIn`); `None` for a person's.
+    turn: Option<TurnId>,
 }
 
 impl<'p> CommandContext<'p> {
@@ -105,18 +120,70 @@ impl<'p> CommandContext<'p> {
         self.operations.channel()
     }
 
+    /// The thread of the channel it is issued in (issue 602): where what it sends happens.
+    pub fn thread(&self) -> ThreadId {
+        self.thread
+    }
+
+    /// Who invoked it: a person, or an agent's model.
+    pub fn invoker(&self) -> Invoker {
+        self.operations.invoker()
+    }
+
+    /// The id of the message that carries its call (issue 690): what it hangs what it does at.
+    pub fn calling_message(&self) -> MessageId {
+        self.calling_message
+    }
+
+    /// The turn that made a model's call (issue 690); `None` for a person's.
+    pub fn turn(&self) -> Option<TurnId> {
+        self.turn
+    }
+
     /// The operations of the session as the issuer reaches them: what `/help` lists.
     pub(crate) fn operations(&self) -> &SessionOperations<'p> {
         &self.operations
     }
 
     /// The issuing person's actor, for what the command `command` sends in their name - a call
-    /// they make (`/workspace run`), their nudge.
+    /// they make (`record_call`), their nudge.
     ///
     /// # Errors
     /// `CommandError::Failed` where no person issued it.
     pub(crate) fn person(&self, command: &str) -> CommandResult<&'p UserActor> {
         self.operations.person(command)
+    }
+
+    /// Records `call`, the call the command `command` was issued by - as its operation makes it
+    /// (`OperationDescription::call`) -, as the command begins (issue 690), where nobody records it
+    /// else (`records_its_call`): a person's, as their message that carries it, under
+    /// `calling_message` (`UserActor::send_call`, issue 587), taken in by the channel before the
+    /// command goes on - the channel takes what it is sent before the changes it is asked for.
+    /// Whether the person may say something in the thread their actor asked before the command was
+    /// looked for (`UserActor::execute_command`), and the channel's door asks again as the message
+    /// comes - ask ahead, ask again; it is not asked a third time here. What it returns records the
+    /// call's result once it is known, or answers it as interrupted where it is dropped before. A
+    /// command records its call once.
+    ///
+    /// # Errors
+    /// `CommandError::Failed` where no person issued it, or if the channel is gone, as the channel
+    /// words why.
+    pub async fn record_call(&self, command: &str, call: ToolCall) -> CommandResult<CallRecord> {
+        let command = command.to_string();
+        if !self.records_its_call() {
+            return Ok(CallRecord { command, under_way: None });
+        }
+        let person = self.person(&command)?;
+        let sending = person.send_call(self.calling_message, self.thread, call);
+        let under_way = sending.await.map_err(|e| command_error(&command, &e))?;
+        Ok(CallRecord { command, under_way: Some(under_way) })
+    }
+
+    /// Whether the command records the call it was issued by (issue 690): a person's, which nobody
+    /// records else - a model's call, which carries the turn that made it (`InvokedIn`), that turn
+    /// records, as it records every call of its model.
+    fn records_its_call(&self) -> bool {
+        self.turn.is_none()
     }
 
     /// The running session the channel belongs to, for the command `command`: what a command acts
@@ -166,7 +233,7 @@ impl<'p> CommandContext<'p> {
     ///
     /// # Errors
     /// `CommandError::Failed` if the channel belongs to no session or the session cannot be read.
-    pub(crate) async fn session_view(&self, command: &str) -> CommandResult<SessionView> {
+    pub async fn session_view(&self, command: &str) -> CommandResult<SessionView> {
         let views = self.views(command)?;
         views
             .session(self.channel().session_id())
@@ -232,6 +299,50 @@ impl<'p> CommandContext<'p> {
     }
 }
 
+/// The call a command was issued by, recorded as the command began (`CommandContext::record_call`,
+/// issue 690), whose result it records once it is known (`ended`): as a message of its own, a
+/// person's - a model's call its turn answers, where it records nothing. Dropped before, a
+/// person's call is answered as interrupted. A command whose call it recorded answers by that
+/// call alone (`CommandVisibility::Call`).
+pub struct CallRecord {
+    /// The command, for what fails.
+    command: String,
+    under_way: Option<CallUnderWay>,
+}
+
+impl CallRecord {
+    /// What the command answers of how its call came to an end, `outcome` - what it gave, with its
+    /// classification, or how it failed. Where it recorded the call, it records `outcome` as the
+    /// call's result - a failure by the status and the reason it is answered with
+    /// (`CommandError::ended`), classified as the channel the call was made in - and answers by
+    /// that call alone, whatever the outcome (`CommandVisibility::Call`, issue 690): nothing beside
+    /// it, a failure neither. Where a model's turn records it, it answers what the call gave, or
+    /// hands its failure on, as that turn answers every call.
+    ///
+    /// # Errors
+    /// What `outcome` failed with, where a model's turn records the call; `CommandError::Failed`
+    /// if the channel is gone.
+    pub async fn ended(
+        self,
+        outcome: CommandResult<(String, Classification)>,
+    ) -> CommandResult<CommandOutput> {
+        let Some(under_way) = self.under_way else {
+            return outcome.map(|(content, _)| CommandOutput::private(content));
+        };
+        let (status, content, classification) = match outcome {
+            Ok((content, classification)) => (ToolResultStatus::Ok, content, classification),
+            Err(error) => {
+                let (status, told) = error.ended();
+                let classification = under_way.classification().clone();
+                (status, status.as_content(Some(&told)), classification)
+            }
+        };
+        let answering = under_way.answer(status, content.clone(), classification);
+        answering.await.map_err(|e| command_error(&self.command, &e))?;
+        Ok(CommandOutput { text: content, visibility: CommandVisibility::Call })
+    }
+}
+
 /// A user command run on the channel (issue 583) - `/help`, `/agent wakeup` -: given the channel,
 /// not an agent's turn. Its components contribute it through `CommandProvider`, and a session's
 /// `CommandExecutor` runs it.
@@ -244,7 +355,8 @@ pub trait ChannelCommand: Operation {
     /// # Errors
     /// `CommandError::InvalidArguments` for arguments it cannot use,
     /// `CommandError::Forbidden` if the action it performs is refused, and
-    /// `CommandError::Failed` otherwise.
+    /// `CommandError::Failed` otherwise - none of them where it recorded its call, whose result
+    /// tells how it failed (`CallRecord::ended`, issue 690).
     async fn execute(
         &self,
         args: &Value,

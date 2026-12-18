@@ -100,7 +100,9 @@ impl Tool for ReplaceInFileTool {
         }
         let found = text.matches(old_text.as_str()).count();
         let replaced = match (found, replace_all) {
-            (0, _) => return Err(ToolError::InvalidParameter(format!("'old_text' does not occur in '{at}'"))),
+            (0, _) => return Err(ToolError::InvalidParameter(format!(
+                "'old_text' does not occur in '{at}'"
+            ))),
             (1, _) | (_, true) => text.replace(old_text.as_str(), &new_text),
             (many, false) => return Err(ToolError::InvalidParameter(format!("'old_text' occurs {many} times in '{at}': give more of what surrounds it, or set replace_all"))),
         };

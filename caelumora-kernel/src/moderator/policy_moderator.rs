@@ -317,7 +317,10 @@ impl PolicyModerator {
         // Routed that deep, something goes on without end: no agent is asked,
         // whatever the chain between agents.
         if event.context.span_depth >= self.max_span_depth {
-            warn!(span_depth = event.context.span_depth, "Asking no agent to respond: the event is as deep in its span as the moderator allows");
+            warn!(
+                span_depth = event.context.span_depth,
+                "Asking no agent to respond: the event is as deep in its span as the moderator allows"
+            );
             return Routing::default();
         }
 
@@ -378,7 +381,11 @@ impl PolicyModerator {
         watchers: Vec<ActorId>,
         agent_hops: u32,
     ) -> Routing {
-        warn!(candidates = candidates.len(), on_undecided = ?self.on_undecided, "The responder policy could not choose who responds: {undecided}");
+        warn!(
+            candidates = candidates.len(),
+            on_undecided = ?self.on_undecided,
+            "The responder policy could not choose who responds: {undecided}"
+        );
         let ask: BTreeMap<_, _> = match self.on_undecided {
             OnUndecided::All => {
                 candidates.into_iter().map(|id| (id, RequestReason::Undecided)).collect()

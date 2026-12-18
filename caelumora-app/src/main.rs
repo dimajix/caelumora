@@ -43,8 +43,7 @@ use caelumora_skills::library::SkillsLibrary;
 use caelumora_skills::plugin::SkillsPlugin;
 use caelumora_store_json::plugin::JsonStorePlugin;
 use caelumora_store_postgres::plugin::PostgresStorePlugin;
-use caelumora_subagents::library::SubagentsLibrary;
-use caelumora_subagents::plugin::SubagentsPlugin;
+use caelumora_subagents::plugin::SubAgentsPlugin;
 use caelumora_tool_attachment::library::AttachmentToolLibrary;
 use caelumora_tool_image::library::ImageToolLibrary;
 use caelumora_tool_mcp::library::McpToolLibrary;
@@ -226,7 +225,7 @@ fn rest_plugins() -> Vec<Box<dyn RestPlugin>> {
 fn plugins() -> Vec<Box<dyn Plugin>> {
     vec![
         Box::new(MemoryPlugin),
-        Box::new(SubagentsPlugin),
+        Box::new(SubAgentsPlugin),
         Box::new(OpenTerminalPlugin),
         Box::new(ModelPlugin),
         Box::new(OllamaModelPlugin),
@@ -256,7 +255,6 @@ fn libraries() -> Vec<Box<dyn Library>> {
         Box::new(ArtifactsLibrary),
         Box::new(MemoryLibrary),
         Box::new(NotesLibrary),
-        Box::new(SubagentsLibrary),
     ]
 }
 

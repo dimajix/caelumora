@@ -77,8 +77,12 @@ personalities, bundles and templates, each a file by its name - and what it writ
 `~/.local/share/caelumora`, a directory per session; the directories of XDG move them. On the first
 start it writes there a template `default`, the personality of its assistant and that of the
 helpers the assistant hands a task to as sub-agents (`helper`). It never writes them again, so
-personalities written before get neither the helper nor the assistant's component `subagents`:
-`caelumora-tui/defaults` holds the files, to be compared by hand. The directory it was started in
+files written before get neither the helper, nor the template's component `subagents`, nor the
+assistant's operations on sub-agents (`session_operations`); an assistant written before issue 690
+names the component `subagents` among its own, a component of a session now, which provides nothing
+an agent asks for: the assistant is refused ("it provides CommandProvider, which nothing asks for
+where it is configured") until it is changed. `caelumora-tui/defaults` holds the files, to be
+compared by hand. The directory it was started in
 is the workspace of its session, and its commands run there with the person's own environment;
 every session of one directory lies in that directory's project. It acts for the user of the
 system, or for the one `--user <name>` names, and starts a session from the template
@@ -142,8 +146,9 @@ channel or in the session, as the web UI does. `/help` lists the commands of the
 and those the terminal carries out itself: `/session list`, `/session new`, `/session resume` and
 `/session delete` reach the sessions of the directory while the program runs, `/exit` ends it. A
 line beginning with `!` runs the rest of it as a shell command in the directory (issue 587), as
-`/workspace run` does: once it ended, the command with its output goes into the channel as the
-user's, for the agents to see; Ctrl-C ends it before, and `!!` begins a message with `!`. Ctrl-C
+`/workspace run` does: the command goes into the channel as the user's call as it starts, and its
+output once it ended, for the agents to see; Ctrl-C ends it before, its call then answered as
+interrupted, and `!!` begins a message with `!`. Ctrl-C
 ends, press by press, the turns under way in the thread followed (as `/cancel` does), then the line
 typed, and ends the program only at the press after a warning; in `full`, Esc ends the turns too,
 where nothing is asked (issue 627).
