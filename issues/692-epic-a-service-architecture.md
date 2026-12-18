@@ -1,0 +1,74 @@
+# 692 — Epic: a service architecture
+
+**Status:** open
+**Type:** epic
+**Priority:** medium
+**Area:** Code structure
+**Summary:** Epic for cutting today's kernel into services that find each other through a microkernel: the kernel is cut by layer, one subject's parts lying in several of its directories, most of its modules reference each other in one cycle, and services, components and frontends are wired in several ways, so that no boundary between subjects shows in the crates or holds in the wiring.
+
+## The problem
+
+The modules of `caelumora-kernel` that reference each other in a cycle - `channel`, `procedure`,
+`view`, `controller`, `actor`, `session`, `command`, `moderator` - hold most of its lines (the
+design's section 2 measures them). What belongs to one subject lies in several directories, one per
+layer: the groups in `group/`, `controller/team.rs` and `view/group.rs`. Services are fetched from
+the kernel, plugins register through builders of their own, components through the
+`ComponentRegistry`, and a frontend is handed the kernel; which code may reach which interface is
+held by convention, by the two levels of trust (issues
+[516](516-the-runtime-trusts-the-agents-linked-into-it.md) and
+[517](517-the-model-offers-libraries-what-only-the-kernel-may-decide-by.md)), and by review.
+
+## The decision
+
+The design is [work/2026-12-18-service-architecture.md](../work/2026-12-18-service-architecture.md),
+validated by its prototype
+([work/2026-12-18-service-architecture/](../work/2026-12-18-service-architecture/)), whose README
+says what it showed and what it simplifies. In short: every subject is a service with a public
+interface and a private implementation; a microkernel, which knows no domain, wires services,
+components and frontends by one pattern and refuses an interface to a client its reach does not
+admit; circles of trust (microkernel, platform, agent side, outside), held by crates, and roles
+within them, held by the wiring, are two axes; a subject in several circles is one crate per
+boundary; a procedure across services takes the services' steps with the proof of a held lock.
+The sixteen questions of its section 10 and the findings of three reviews are decided there.
+
+## The order
+
+The steps of the design's section 11, each reviewed and committed on its own:
+
+0.  **Before:** [681](681-managers-answer-questions-that-are-not-the-makers.md) closed, its step 2
+    going with [685](685-the-views-find-each-kinds-store-by-hand.md) into this design; parts 1 and 3
+    of [664](664-views-hand-out-running-loops.md);
+    [556](556-what-an-id-lies-in-is-found-by-searching.md) decided; the measurements of the design
+    taken again (sections 2, 7, 8, 10 and 11, by the prototype's `measure.sh`).
+1.  **The prototype** and the decisions - done.
+2.  **The microkernel beside the kernel:** [693](693-the-microkernel-beside-the-kernel.md).
+3.  **The entity machinery into a library:** [694](694-the-entity-machinery-into-a-library.md).
+4.  **The kernel transposed within its crate:**
+    [695](695-the-kernel-transposed-from-layers-to-subjects.md).
+5.  **The subjects into crates of their own:**
+    [696](696-the-subjects-into-crates-of-their-own.md).
+6.  **The sessions service's client API:**
+    [673](673-the-rest-routes-act-on-running-loops.md), with the person's actor.
+7.  **One container:** [697](697-one-container-for-services-and-components.md).
+
+## What it answers
+
+Of epic [632](632-epic-architecture-of-the-core.md): [678](678-manager-names-several-roles.md),
+[684](684-plugins-keep-their-controllers-past-the-kernels-registry.md),
+[685](685-the-views-find-each-kinds-store-by-hand.md) and
+[682](682-what-is-left-of-the-session-manager.md) but its log of ids; part 2 of
+[664](664-views-hand-out-running-loops.md). It reopens the crate cut of the review of 2026-11-29
+and decisions of 516, 517, 296, 229, 593, 685 and 525 (the design's section 9). Waiting, the
+sessions service's own or the REST server's: 660, 661, 662, 665, 669, 670, 675, 676, 683 and 682's
+log of ids. Part 4 of 664, the roles and compartments as configuration, the design does not decide:
+it stays with epic 632.
+
+## Done when
+
+- The steps 2 to 7 are done: today's kernel is gone, its subjects are services in crates of their
+  own, and everything is wired through the microkernel.
+
+## History
+
+- **2026-12-18** — Opened with the maintainer, once the design and its prototype were decided and
+  committed (`service-architecture`), and issue 690 had landed.
