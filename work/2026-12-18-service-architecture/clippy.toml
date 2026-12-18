@@ -1,0 +1,6 @@
+# As Caelumora's clippy.toml: tests may unwrap, expect and print; a path of two segments is what
+# the import rule allows.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
+absolute-paths-max-segments = 2

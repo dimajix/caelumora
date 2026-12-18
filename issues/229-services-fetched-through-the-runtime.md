@@ -136,3 +136,7 @@ reason to look a service up each time does not apply.
   true`), and the code clones its `Arc`s with `Arc::clone` - about 350 places in 35 files, tests
   included. Where a concrete `Arc` is passed as an `Arc<dyn …>`, the type is named
   (`Arc::<MemoryStore>::clone(&store)`). No behaviour changed.
+- **2026-12-18** — The design of epic [692](692-epic-a-service-architecture.md) (sections 6 and 9)
+  keeps it, held by the wiring: a factory is handed what it declared for as long as it builds and
+  keeps what it took, and no client is handed the microkernel or a registry to look up later; a
+  frontend and a procedure are no exception any longer.

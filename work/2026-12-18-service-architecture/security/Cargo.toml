@@ -1,0 +1,13 @@
+[package]
+name = "security"
+description = "The security service: the access policy, which decides who may do what"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain = { path = "../domain" }
+microkernel = { path = "../microkernel" }
+
+[lints]
+workspace = true

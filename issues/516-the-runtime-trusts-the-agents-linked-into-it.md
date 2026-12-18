@@ -1396,3 +1396,8 @@ after this one.
   `scripts/crate-graph.sh` from `cargo metadata` and checked by the pre-commit hook. The list of
   the libraries is now the list of the kinds of crates, `scripts/crates.sh`, with the plugins
   beside the libraries, which the boxes of the graph are drawn by.
+- **2026-12-18** — The design of epic [692](692-epic-a-service-architecture.md) (sections 4 and 9)
+  keeps the two levels as circles of trust - the platform decides, the agent side asks -, held by
+  crates: a script over `cargo metadata` checks which crate may link which by the circles the
+  workspace gives, in place of `scripts/library-deps.sh`, and the fine reach between the roles of
+  the platform is the microkernel's wiring's.

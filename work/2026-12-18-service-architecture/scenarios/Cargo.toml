@@ -1,0 +1,27 @@
+[package]
+name = "scenarios"
+description = "The program's composition, and the scenarios the prototype is to answer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+agent = { path = "../agent" }
+bus = { path = "../bus" }
+groups = { path = "../groups" }
+identity = { path = "../identity/service" }
+locks = { path = "../locks" }
+microkernel = { path = "../microkernel" }
+procedures = { path = "../procedures" }
+security = { path = "../security" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+domain = { path = "../domain" }
+entity = { path = "../entity" }
+frontend = { path = "../frontend" }
+identity-domain = { path = "../identity/domain" }
+
+[lints]
+workspace = true

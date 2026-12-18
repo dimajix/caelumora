@@ -1,0 +1,18 @@
+[package]
+name = "procedures"
+description = "The service that carries out changes across the objects of other services"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain = { path = "../domain" }
+entity = { path = "../entity" }
+groups = { path = "../groups" }
+identity = { path = "../identity/service" }
+locks = { path = "../locks" }
+microkernel = { path = "../microkernel" }
+security = { path = "../security" }
+
+[lints]
+workspace = true

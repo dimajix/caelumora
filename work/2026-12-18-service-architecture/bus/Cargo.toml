@@ -1,0 +1,12 @@
+[package]
+name = "bus"
+description = "The event bus: what changed is announced to whoever follows"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+microkernel = { path = "../microkernel" }
+
+[lints]
+workspace = true

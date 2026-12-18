@@ -97,3 +97,17 @@ generalised, or give way to it.
   tuple in the memory store, "the <kind> of <key>" written in three places. Whether it becomes one
   type is to be decided with the locator, which cuts anew what a state carries as its address, not
   as a step before it.
+- **2026-12-18** — Decided with the design of epic [692](692-epic-a-service-architecture.md),
+  section 7. What lies in the session graph is told by its address instead of its id: a
+  `ChannelAddress` names a session and a channel, a `SessionAddress` a session, a channel, a thread
+  or a participant, each with its parent. The events (`Address<Channel>`), the states (`StateKey`),
+  the histories and transcripts, an agent's notes in a channel, the origin of a memory and the keys
+  of attachments take it, and the locks take it as their `LockKey`; `home` derives where a channel
+  lies instead of searching for it. What lies in a scope and is referenced by id across subjects - a
+  session's project, an agent or a personality in a scope - keeps its id and is searched as now
+  (option A): its scope is a value of its document, and an id that carried its place could not be
+  kept by what moves (issue 335). An index of the backend that only hints, checked against the
+  document it finds, is the remedy once a measurement asks for one. `Within` stays, and
+  `Address<T>` stays the address of a kind. Implemented with the sessions service's stores in step 5
+  of the epic ([696](696-the-subjects-into-crates-of-their-own.md)), together with STORAGE.md; the
+  issue stays open until then.

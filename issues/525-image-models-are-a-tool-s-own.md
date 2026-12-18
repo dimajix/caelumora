@@ -120,3 +120,8 @@ issue [531](531-workspace-tools-named-apart-from-the-tools.md).
   component - the seeded `bob-painter` among them, which seeding again does not replace - have to
   be deleted or given an `image_model` and an `image_tool`; a configuration with
   `libraries.comfyui` has to name its workflows as image models under `plugins.model.image`. Done.
+- **2026-12-18** — The design of epic [692](692-epic-a-service-architecture.md) (sections 6 and 9):
+  a library is a plugin of the agent side, so its `provide` becomes a service of the agent side,
+  registered as every plugin registers and reaching the agent side alone (`ReachesBeyond`), and its
+  `config` a section claimed under `agents` - `LibraryBuilder::config` and `provide`, kept here by
+  decision, become what every plugin does.

@@ -1,0 +1,16 @@
+[package]
+name = "entity"
+description = "The machinery every service with a kind of its own builds on"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain = { path = "../domain" }
+store = { path = "../store" }
+
+[package.metadata.reach]
+link = ["Platform"]
+
+[lints]
+workspace = true

@@ -220,3 +220,8 @@ name the context, so the stores leave before it.
   the suite alone), and the crates whose tests use nothing of the stores' `test-support` link them
   without it; module docs and documents that still placed the stores in the model are corrected.
   Every point of *Done when* holds. No behaviour changes. Stored data: none.
+- **2026-12-18** — The design of epic [692](692-epic-a-service-architecture.md) (sections 5 and 9)
+  keeps it, held by crates: the agent side links no crate that could decide - a policy, a
+  `SecurityContext`, a store -, which the circles the workspace gives hold, checked by a script over
+  `cargo metadata`; what the agent side is handed lies in a subject's domain crate, its module
+  `agent`.

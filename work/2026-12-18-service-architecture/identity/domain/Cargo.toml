@@ -1,0 +1,15 @@
+[package]
+name = "identity-domain"
+description = "What the identity service says of users in words every circle may name"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain = { path = "../../domain" }
+
+[package.metadata.reach]
+link = ["Platform", "Agent"]
+
+[lints]
+workspace = true

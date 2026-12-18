@@ -44,3 +44,10 @@ The view is the route to the thing that acts, and identity and location share on
 - **2026-11-29** — Opened from the architecture review of the core
   ([work/2026-11-29-architecture-review.md](../work/2026-11-29-architecture-review.md), T9.6,
   T9.7 and Appendix A).
+- **2026-12-18** — With the design of epic [692](692-epic-a-service-architecture.md): parts 1 and 3
+  (no view hands out a running object; the security context names who, not where) are step 0 of the
+  epic, taken before the cut. Issue 690 removed the sub-agents' writer
+  (`caelumora-subagents/src/writer.rs`), which this issue names as the user of both, so what is left
+  of them is checked as they are taken. Part 2, `Views` as one type holding the services, is
+  answered by the design's section 7: each service's views hold what they read. Part 4, the roles
+  and compartments as configuration, the design does not decide: it stays with epic 632.

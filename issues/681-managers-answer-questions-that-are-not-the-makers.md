@@ -1,6 +1,6 @@
 # 681 — Managers answer questions that are not the maker's
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
@@ -55,3 +55,8 @@ rebuild what the owner should offer (AGENTS.md, *A clear and consistent public A
   not by the `WorkspaceManager`, whose `reached_to_attach` is gone; the manager holds the
   confidentiality policy alone, the only one it still asks. No answer changes: the security suites
   hold them as they were.
+- **2026-12-18** — Closed with the design of epic [692](692-epic-a-service-architecture.md) (step
+  0): step 2 - the views reading past the `SkillManager` and the `ArtifactManager` by their
+  `store()` - goes with issue 685, whose *Done when* holds it already, into the cut of the subjects
+  into services, where the store a node reads by is its service's own (section 7). Step 1 is done,
+  step 3 was narrowed away (2026-12-07); the two `store()` accessors stay until 685 is done.
