@@ -756,7 +756,20 @@ mod tests {
         );
         let command =
             ComponentConfig { component_nodes: vec![ComponentDescriptor::new("help", HELP_KIND)] };
-        assert!(matches!(refusal(session.create_channel(&ctx, ChannelSpec { components: command, ..spec("x", vec![]) }).await), SessionError::InvalidComponents(_)), "a channel takes no component it does not ask for, a command of the session (issue 337)");
+        assert!(
+            matches!(
+                refusal(
+                    session
+                        .create_channel(
+                            &ctx,
+                            ChannelSpec { components: command, ..spec("x", vec![]) },
+                        )
+                        .await
+                ),
+                SessionError::InvalidComponents(_)
+            ),
+            "a channel takes no component it does not ask for, a command of the session (issue 337)"
+        );
 
         assert_eq!(session.channels().len(), 1);
         assert_eq!(

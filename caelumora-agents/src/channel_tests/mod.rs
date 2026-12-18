@@ -673,7 +673,11 @@ impl Tool for Asking {
         if self.sensitive {
             return Ok(serde_json::json!({ "received": answers.responses.len() }).into());
         }
-        Ok(serde_json::json!({ "answered_by": answers.answered_by_name, "responses": answers.responses }).into())
+        Ok(serde_json::json!({
+            "answered_by": answers.answered_by_name,
+            "responses": answers.responses,
+        })
+        .into())
     }
     fn questions(&self, _arguments: &Value) -> ToolResult<Option<Questions>> {
         use caelumora_domain::question::{Addressee, Question};

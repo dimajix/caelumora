@@ -378,10 +378,30 @@ mod tests {
     #[tokio::test]
     async fn responses_split_anywhere_by_the_network_arrive_whole() {
         let body = [
-            event(json!({ "task": { "id": "t-1", "contextId": "c-1", "status": { "state": "TASK_STATE_WORKING" } } })),
-            event(json!({ "artifactUpdate": { "taskId": "t-1", "contextId": "c-1", "artifact": { "artifactId": "a", "parts": [{ "text": "Grüße" }] }, "lastChunk": true } })),
-            event(json!({ "statusUpdate": { "taskId": "t-1", "contextId": "c-1", "status": { "state": "TASK_STATE_COMPLETED" } } })),
-        ].concat();
+            event(json!({
+                "task": {
+                    "id": "t-1",
+                    "contextId": "c-1",
+                    "status": { "state": "TASK_STATE_WORKING" },
+                },
+            })),
+            event(json!({
+                "artifactUpdate": {
+                    "taskId": "t-1",
+                    "contextId": "c-1",
+                    "artifact": { "artifactId": "a", "parts": [{ "text": "Grüße" }] },
+                    "lastChunk": true,
+                },
+            })),
+            event(json!({
+                "statusUpdate": {
+                    "taskId": "t-1",
+                    "contextId": "c-1",
+                    "status": { "state": "TASK_STATE_COMPLETED" },
+                },
+            })),
+        ]
+        .concat();
 
         let responses: Vec<_> = responses_of(bytewise(body), "agent".to_string()).collect().await;
         let responses: Vec<_> = responses.into_iter().map(Result::unwrap).collect();

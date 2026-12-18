@@ -152,11 +152,19 @@ impl WorkspaceController {
         let Some(workspace) =
             self.workspace.reached(&SecurityContext::system()).await.optional()?
         else {
-            warn!(session = %session.id, workspace = %self.id(), "The workspace attached to a session is gone");
+            warn!(
+                session = %session.id,
+                workspace = %self.id(),
+                "The workspace attached to a session is gone"
+            );
             return Ok(None);
         };
         if !workspace.name.scope.admits(&Scope::SessionScope { session_id: session.id }) {
-            warn!(session = %session.id, workspace = %self.id(), "A workspace of another session's scope is attached to a session");
+            warn!(
+                session = %session.id,
+                workspace = %self.id(),
+                "A workspace of another session's scope is attached to a session"
+            );
             return Ok(None);
         }
         if !self

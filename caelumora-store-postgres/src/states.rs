@@ -87,7 +87,8 @@ impl StateStore for PostgresStore {
             let digests: Vec<String> =
                 values.iter().map(|(digest, _)| digest.to_string()).collect();
             let values: Vec<Value> = values.into_iter().map(|(_, value)| value).collect();
-            let insert = "INSERT INTO state_kept_values (kind, channel_id, holder, part, digest, value) \
+            let insert =
+                "INSERT INTO state_kept_values (kind, channel_id, holder, part, digest, value) \
                 SELECT $1, $2, $3, $4, digest, value FROM UNNEST($5::text[], $6::jsonb[]) AS given(digest, value) \
                 ON CONFLICT DO NOTHING";
             let mut query = sqlx::query(insert);

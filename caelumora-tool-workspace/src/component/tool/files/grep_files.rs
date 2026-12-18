@@ -99,9 +99,12 @@ async fn search(
             }
         }
     }
-    Ok(
-        json!({ "matches": matches, "files_searched": searched, "files_skipped": skipped, "complete": complete }),
-    )
+    Ok(json!({
+        "matches": matches,
+        "files_searched": searched,
+        "files_skipped": skipped,
+        "complete": complete,
+    }))
 }
 
 /// Files searched (issue 265): its `pattern` and `path`, and the

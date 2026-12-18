@@ -7072,7 +7072,10 @@ async fn listing_and_deleting_agents_by_command_ask_what_reading_and_deleting_as
     assert!(
         matches!(
             as_command_error(&error),
-            CommandError::InvalidArguments { reason, .. } if reason == "nobody 'scout' among the agents of this session"
+            CommandError::InvalidArguments {
+                reason,
+                ..
+            } if reason == "nobody 'scout' among the agents of this session"
         ),
         "{error}"
     );

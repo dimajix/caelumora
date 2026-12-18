@@ -42,7 +42,12 @@ impl TextPage {
     /// on, worded by `prompts` (`results.read_on`, inside a line `results.read_on_within`) -, for
     /// the tool to add what the text is.
     pub fn value(self, prompts: &PromptTexts) -> Value {
-        let mut value = json!({ "content": self.content, "start_line": self.start_line, "end_line": self.end_line, "total_lines": self.total_lines });
+        let mut value = json!({
+            "content": self.content,
+            "start_line": self.start_line,
+            "end_line": self.end_line,
+            "total_lines": self.total_lines,
+        });
         if self.start_offset > 0 {
             value["start_offset"] = json!(self.start_offset);
         }

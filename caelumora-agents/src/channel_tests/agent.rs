@@ -2147,7 +2147,10 @@ async fn a_plan_whose_steps_need_more_calls_than_a_turn_runs_to_its_end() {
         role: MessageRole::Assistant,
         tool_calls: vec![ToolCall {
             id: Some("plan".to_string()),
-            arguments: serde_json::json!({ "summary": "two steps", "steps": [{ "description": "first" }, { "description": "second" }] }),
+            arguments: serde_json::json!({
+                "summary": "two steps",
+                "steps": [{ "description": "first" }, { "description": "second" }],
+            }),
             ..make_tool_call("create_plan")
         }],
         content: None,
@@ -2220,7 +2223,10 @@ async fn a_plan_runs_its_steps_as_internal_messages_and_ends_with_the_final_answ
         role: MessageRole::Assistant,
         tool_calls: vec![ToolCall {
             id: Some("1".to_string()),
-            arguments: serde_json::json!({ "summary": "two steps", "steps": [{ "description": "first" }, { "description": "second" }] }),
+            arguments: serde_json::json!({
+                "summary": "two steps",
+                "steps": [{ "description": "first" }, { "description": "second" }],
+            }),
             ..make_tool_call("create_plan")
         }],
         content: None,
@@ -2354,7 +2360,10 @@ async fn every_message_of_a_turn_carries_the_turn_its_start_announced() {
         role: MessageRole::Assistant,
         tool_calls: vec![ToolCall {
             id: Some("1".to_string()),
-            arguments: serde_json::json!({ "summary": "one step", "steps": [{ "description": "first" }] }),
+            arguments: serde_json::json!({
+                "summary": "one step",
+                "steps": [{ "description": "first" }],
+            }),
             ..make_tool_call("create_plan")
         }],
         content: None,

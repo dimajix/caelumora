@@ -156,7 +156,15 @@ impl Tool for ReadHistoryTool {
                     "text": m.content.clone().unwrap_or_default(),
                 });
                 if !m.attachments.is_empty() {
-                    said["attachments"] = m.attachments.iter().map(|a| serde_json::json!({ "name": a.name.as_str(), "type": a.media_type, "size": a.size_shown() })).collect();
+                    said["attachments"] = m
+                        .attachments
+                        .iter()
+                        .map(|a| serde_json::json!({
+                            "name": a.name.as_str(),
+                            "type": a.media_type,
+                            "size": a.size_shown(),
+                        }))
+                        .collect();
                 }
                 said
             }).collect::<Vec<_>>(),

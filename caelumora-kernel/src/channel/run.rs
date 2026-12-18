@@ -597,7 +597,12 @@ impl ChannelLoop {
                 .is_some_and(|actor| actor.turns().is_some_and(|turns| turns.retry_turn(*turn)));
             let thread = event.context.thread_id;
             if !interrupted && !self.given_up_last(*author, *turn, thread).await {
-                warn!(to = %author, "Dropped {}: turn {} is neither under way nor the last given up", event.describe(), turn);
+                warn!(
+                    to = %author,
+                    "Dropped {}: turn {} is neither under way nor the last given up",
+                    event.describe(),
+                    turn
+                );
                 return;
             }
         }

@@ -666,7 +666,15 @@ mod tests {
 
     #[test]
     fn its_parameters_name_the_instance_and_where_it_has_the_storage() {
-        let params = |mount: &str| json!({ "endpoint": { "url": "http://open-terminal:8000", "auth": { "type": "bearer", "secret": "test/OPEN_TERMINAL_API_KEY" } }, "mount": mount });
+        let params = |mount: &str| {
+            json!({
+                "endpoint": {
+                    "url": "http://open-terminal:8000",
+                    "auth": { "type": "bearer", "secret": "test/OPEN_TERMINAL_API_KEY" },
+                },
+                "mount": mount,
+            })
+        };
         let config =
             SharedStorageConfig::read(&params("/workspaces")).expect("a shared Open Terminal");
         assert_eq!(

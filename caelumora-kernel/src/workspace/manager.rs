@@ -111,7 +111,12 @@ impl WorkspaceManager {
             Ok(self.workspaces.create(ctx, &mut workspace).await?)
         })
         .await?;
-        info!(workspace = %workspace.id, storage = storage_name, by = %ctx.caller_id, "Workspace created");
+        info!(
+            workspace = %workspace.id,
+            storage = storage_name,
+            by = %ctx.caller_id,
+            "Workspace created"
+        );
         Ok(workspace)
     }
 

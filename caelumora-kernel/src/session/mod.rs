@@ -322,7 +322,11 @@ async fn held_workspace(
     let Some(id) = id else { return Ok(None) };
     let held = controllers.workspace_controller(&SecurityContext::system(), id).await.optional()?;
     if held.is_none() {
-        tracing::warn!(session = %session_id, workspace = %id, "The workspace attached to a session is gone");
+        tracing::warn!(
+            session = %session_id,
+            workspace = %id,
+            "The workspace attached to a session is gone"
+        );
     }
     Ok(held)
 }

@@ -116,7 +116,13 @@ async fn list(
     for name in names {
         let full = dir.join(&name);
         let is_dir = full.is_dir();
-        entries.push(json!({ "name": name, "type": if is_dir { "directory" } else { "file" }, "size": fs::metadata(&full).map(|m| m.len()).unwrap_or(0), "modified": modified(&full), "writable": true }));
+        entries.push(json!({
+            "name": name,
+            "type": if is_dir { "directory" } else { "file" },
+            "size": fs::metadata(&full).map(|m| m.len()).unwrap_or(0),
+            "modified": modified(&full),
+            "writable": true,
+        }));
     }
     Json(json!({ "dir": directory, "writable": true, "entries": entries })).into_response()
 }
@@ -244,7 +250,10 @@ fn answer(id: &str, process: &Process, offset: usize, tail: Option<usize>) -> Va
         .collect();
     json!({
         "id": id, "command": "...", "status": process.status, "exit_code": process.exit_code,
-        "output": output, "truncated": kept < new.len(), "next_offset": process.entries.len(), "log_path": "/var/log/open-terminal/x.jsonl",
+        "output": output, "truncated": kept < new
+            .len(), "next_offset": process
+            .entries
+            .len(), "log_path": "/var/log/open-terminal/x.jsonl",
     })
 }
 

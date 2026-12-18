@@ -174,7 +174,13 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
         .unwrap();
     assert_eq!(
         listed.value,
-        serde_json::json!({ "skills": [{ "name": "release-notes", "description": "How we write a release note", "skill_id": made.id }] }),
+        serde_json::json!({
+            "skills": [{
+                "name": "release-notes",
+                "description": "How we write a release note",
+                "skill_id": made.id,
+            }],
+        }),
         "each with its id, for a frontend to link to"
     );
     assert_eq!(listed.classification, Some(internal.clone()));
@@ -236,6 +242,7 @@ async fn the_catalogue_lists_what_may_be_loaded_and_load_skill_gives_its_text_as
 }
 
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "to be split, longer since laid out (issue 624)")]
 async fn an_agent_writes_a_skill_of_its_owners_classified_as_what_it_saw_and_raises_one_it_changes()
 {
     let world = world().await;
@@ -243,7 +250,19 @@ async fn an_agent_writes_a_skill_of_its_owners_classified_as_what_it_saw_and_rai
     let provider = skills::<dyn ToolProvider>(&world, json!({})).await;
     let mut agent_channel = AgentChannel::default();
     let mut turn = agent_testing::turn(&session, helper, world.alice, &mut agent_channel);
-    let created = call(provider.as_ref(), &mut turn, CREATE_SKILL_TOOL_NAME, serde_json::json!({ "name": "deploy", "description": "How we deploy", "body": "1. Build.", "scope": "session" })).await.unwrap();
+    let created = call(
+        provider.as_ref(),
+        &mut turn,
+        CREATE_SKILL_TOOL_NAME,
+        serde_json::json!({
+            "name": "deploy",
+            "description": "How we deploy",
+            "body": "1. Build.",
+            "scope": "session",
+        }),
+    )
+    .await
+    .unwrap();
     assert_eq!(created.value["status"], "created");
     let created_id = created.value["skill_id"].clone();
     let global = call(
@@ -254,12 +273,34 @@ async fn an_agent_writes_a_skill_of_its_owners_classified_as_what_it_saw_and_rai
     )
     .await;
     assert!(matches!(global, Err(ToolError::InvalidParameter(_))), "never global");
-    let twice = call(provider.as_ref(), &mut turn, CREATE_SKILL_TOOL_NAME, serde_json::json!({ "name": "Deploy", "description": "d", "body": "b", "scope": "session" })).await;
+    let twice = call(
+        provider.as_ref(),
+        &mut turn,
+        CREATE_SKILL_TOOL_NAME,
+        serde_json::json!({
+            "name": "Deploy",
+            "description": "d",
+            "body": "b",
+            "scope": "session",
+        }),
+    )
+    .await;
     assert!(
         matches!(twice, Err(ToolError::InvalidParameter(ref m)) if m.contains("update it instead")),
         "{twice:?}"
     );
-    let mine = call(provider.as_ref(), &mut turn, CREATE_SKILL_TOOL_NAME, serde_json::json!({ "name": "notes", "description": "How we take notes", "body": "Short.", "scope": "user" })).await;
+    let mine = call(
+        provider.as_ref(),
+        &mut turn,
+        CREATE_SKILL_TOOL_NAME,
+        serde_json::json!({
+            "name": "notes",
+            "description": "How we take notes",
+            "body": "Short.",
+            "scope": "user",
+        }),
+    )
+    .await;
     assert!(mine.is_ok(), "{mine:?}");
     drop(turn);
 
@@ -324,7 +365,15 @@ async fn an_agent_writes_a_skill_of_its_owners_classified_as_what_it_saw_and_rai
 async fn an_approver_is_shown_the_skill_whole() {
     let world = world().await;
     let provider = skills::<dyn ToolProvider>(&world, json!({})).await;
-    let shown = tool_named(provider.as_ref(), CREATE_SKILL_TOOL_NAME).describe(&serde_json::json!({ "name": "deploy", "description": "How we deploy", "body": "1. Build.\n2. Ship.", "scope": "user" })).unwrap().unwrap();
+    let shown = tool_named(provider.as_ref(), CREATE_SKILL_TOOL_NAME)
+        .describe(&serde_json::json!({
+            "name": "deploy",
+            "description": "How we deploy",
+            "body": "1. Build.\n2. Ship.",
+            "scope": "user",
+        }))
+        .unwrap()
+        .unwrap();
     assert_eq!(shown, "Write the skill \"deploy\" (for every session of the agent's owner): How we deploy\n\n1. Build.\n2. Ship.");
     let unchanged = tool_named(provider.as_ref(), UPDATE_SKILL_TOOL_NAME)
         .describe(&serde_json::json!({ "name": "deploy" }));
@@ -1013,7 +1062,12 @@ async fn with_a_writing_agent(
 /// for, classified as what its turn had seen.
 #[tokio::test]
 async fn an_agents_skill_belongs_to_its_owner_and_lies_in_the_session() {
-    let arguments = serde_json::json!({ "name": "deploy", "description": "How we deploy", "body": "1. Build.", "scope": "session" });
+    let arguments = serde_json::json!({
+        "name": "deploy",
+        "description": "How we deploy",
+        "body": "1. Build.",
+        "scope": "session",
+    });
     let (world, session, main) = with_a_writing_agent("create_skill", arguments).await;
 
     let (_, asked) = world

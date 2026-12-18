@@ -518,7 +518,11 @@ mod tests {
         };
         let written = serde_json::to_value(&told).unwrap();
         let thread = told.thread.to_string();
-        let agreed = json!({ "subagent": "curious-researcher", "thread": thread, "asked": "For the model." });
+        let agreed = json!({
+            "subagent": "curious-researcher",
+            "thread": thread,
+            "asked": "For the model.",
+        });
         assert_eq!(written, agreed);
         let presented = OperationDescription {
             presentation: PRESENTATION,

@@ -197,7 +197,11 @@ mod tests {
         );
         assert_eq!(
             answered(unnamed(Scope::ChannelScope { session_id, channel_id })),
-            serde_json::json!({"scope": "session", "session_id": session_id, "channel_id": channel_id})
+            serde_json::json!({
+                "scope": "session",
+                "session_id": session_id,
+                "channel_id": channel_id,
+            })
         );
     }
 

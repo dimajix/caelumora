@@ -986,13 +986,31 @@ mod tests {
         assert_eq!(alice.username, "alice");
 
         for (yaml, names) in [
-            ("workspaces:\n  storage:\n    main:\n      type: nfs\n", ["the storage of workspaces 'main' (nfs)", "known are: directory, local"]),
+            (
+                "workspaces:\n  storage:\n    main:\n      type: nfs\n",
+                ["the storage of workspaces 'main' (nfs)", "known are: directory, local"],
+            ),
             ("workspaces:\n  storage:\n    dev:\n      type: local\n      root: x\n      max_run_secs: 0\n", ["'dev'", "max_run_secs"]),
-            ("content:\n  storage:\n    kept:\n      type: s3\n", ["the storage of content 'kept' (s3)", "known are: local"]),
-            ("content:\n  storage:\n    kept:\n      type: local\n", ["the storage of content 'kept' (local)", "root"]),
-            ("users:\n  backends:\n    - type: accept_any\n      default_roles: [staff]\n", ["the user backend 1 (accept_any)", "staff"]),
-            ("secrets:\n  vaults:\n    team:\n      type: vault\n", ["the vault of secrets 'team' (vault)", "known are: env, file"]),
-            ("secrets:\n  vaults:\n    local:\n      type: env\n      fallback: team\n", ["vaults of secrets", "falls back to 'team'"]),
+            (
+                "content:\n  storage:\n    kept:\n      type: s3\n",
+                ["the storage of content 'kept' (s3)", "known are: local"],
+            ),
+            (
+                "content:\n  storage:\n    kept:\n      type: local\n",
+                ["the storage of content 'kept' (local)", "root"],
+            ),
+            (
+                "users:\n  backends:\n    - type: accept_any\n      default_roles: [staff]\n",
+                ["the user backend 1 (accept_any)", "staff"],
+            ),
+            (
+                "secrets:\n  vaults:\n    team:\n      type: vault\n",
+                ["the vault of secrets 'team' (vault)", "known are: env, file"],
+            ),
+            (
+                "secrets:\n  vaults:\n    local:\n      type: env\n      fallback: team\n",
+                ["vaults of secrets", "falls back to 'team'"],
+            ),
         ] {
             let refused = KernelBuilder::from_config(&AppConfig::from_yaml(yaml).unwrap(), &[])
                 .await

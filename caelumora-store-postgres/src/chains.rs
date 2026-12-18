@@ -53,7 +53,8 @@ pub(crate) async fn append(
             .map(|(node, _)| serde_json::to_value(node))
             .collect::<Result<_, _>>()
             .map_err(|e| StoreError::Backend(format!("{part} cannot be written: {e}")))?;
-        let insert = "INSERT INTO state_chain_nodes (kind, channel_id, holder, part, seq, about, node) \
+        let insert =
+            "INSERT INTO state_chain_nodes (kind, channel_id, holder, part, seq, about, node) \
             SELECT $1, $2, $3, $4, seq, about, node FROM UNNEST($5::bigint[], $6::text[], $7::jsonb[]) AS given(seq, about, node)";
         let mut query = sqlx::query(insert);
         for value in columns(part) {
@@ -61,7 +62,8 @@ pub(crate) async fn append(
         }
         query.bind(seqs).bind(about).bind(rows).execute(&mut *conn).await.map_err(failed(part))?;
     }
-    let upsert = "INSERT INTO state_chains (kind, channel_id, holder, part, head) VALUES ($1, $2, $3, $4, $5) \
+    let upsert = "INSERT INTO state_chains (kind, channel_id, holder, part, head) \
+        VALUES ($1, $2, $3, $4, $5) \
         ON CONFLICT (kind, channel_id, holder, part) DO UPDATE SET head = EXCLUDED.head";
     let mut query = sqlx::query(upsert);
     for value in columns(part) {

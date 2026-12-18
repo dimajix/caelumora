@@ -522,7 +522,11 @@ impl World {
         let files = tempfile::tempdir().unwrap();
         let shell = BackendConfig::new(
             "local",
-            json!({ "root": files.path().join("shell"), "shell": true, "destination": { "level": "internal" } }),
+            json!({
+                "root": files.path().join("shell"),
+                "shell": true,
+                "destination": { "level": "internal" },
+            }),
         );
         let workspaces = WorkspacesConfig {
             storage: [

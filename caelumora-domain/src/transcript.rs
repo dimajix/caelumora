@@ -1519,6 +1519,7 @@ mod tests {
     /// replacement, then what it keeps as it stands, then its end - and says
     /// where every entry of the old path stands on it.
     #[test]
+    #[expect(clippy::too_many_lines, reason = "to be split, longer since laid out (issue 624)")]
     fn a_compaction_begins_a_branch_of_its_own_and_says_where_the_old_entries_stand_on_it() {
         let mut transcript = Transcript::default();
         assert_eq!(
@@ -1592,8 +1593,18 @@ mod tests {
                 _ => ("other", None),
             })
             .collect();
-        assert_eq!(entries, [("given", Some(id(10))), ("given", Some(id(11))), ("said", Some(id(2))), ("finished", None), ("said", Some(id(3))), ("compacted", None)],
-            "the replacement given, what was kept as it stands - the message taken back, the changes and the earlier end left out -, then its end");
+        assert_eq!(
+            entries,
+            [
+                ("given", Some(id(10))),
+                ("given", Some(id(11))),
+                ("said", Some(id(2))),
+                ("finished", None),
+                ("said", Some(id(3))),
+                ("compacted", None),
+            ],
+            "the replacement given, what was kept as it stands - the message taken back, the changes and the earlier end left out -, then its end"
+        );
         assert_eq!(
             new[4].entry.message().and_then(|m| m.content.as_deref()),
             Some("changed"),

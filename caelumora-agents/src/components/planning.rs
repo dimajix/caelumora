@@ -317,7 +317,14 @@ mod tests {
         let create_plan = create_plan();
         let mut agent_channel = AgentChannel::default();
         let mut turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
-        let steps = |n: usize| json!({ "summary": "work", "steps": (0..n).map(|i| json!({ "description": format!("step {i}") })).collect::<Vec<_>>() });
+        let steps = |n: usize| {
+            json!({
+                "summary": "work",
+                "steps": (0..n)
+                    .map(|i| json!({ "description": format!("step {i}") }))
+                    .collect::<Vec<_>>(),
+            })
+        };
 
         let result = create_plan
             .execute(&Invocation::by_model(&steps(Plan::MAX_STEPS + 1)), &turn.view())
@@ -372,11 +379,15 @@ mod tests {
             .get_prompt(&turn.situation())
             .await
             .expect("prompt should be available");
-        assert_eq!(prompt.text, "[Planning]\nBefore responding, decide whether this request needs \
+        assert_eq!(
+            prompt.text,
+            "[Planning]\nBefore responding, decide whether this request needs \
             research or multiple steps to complete. If it does, gather any information you need using \
             the available tools, then call `create_plan` once with a short summary and an ordered list \
             of the steps you will take to fulfill the request. For simple requests that need no research and no multiple \
-            steps, skip `create_plan` entirely and just answer directly.\n", "under a title of its own (issue 249)");
+            steps, skip `create_plan` entirely and just answer directly.\n",
+            "under a title of its own (issue 249)"
+        );
     }
 
     #[test]

@@ -423,7 +423,11 @@ mod tests {
         let written = serde_json::to_value(&held_in).unwrap();
         assert_eq!(
             written,
-            json!({"kind": "session", "id": id.to_string(), "change": {"Updated": {"LanguageChanged": "de"}}})
+            json!({
+                "kind": "session",
+                "id": id.to_string(),
+                "change": {"Updated": {"LanguageChanged": "de"}},
+            })
         );
 
         let read: GlobalEvent = serde_json::from_value(written).unwrap();
@@ -493,7 +497,12 @@ mod tests {
         let written = serde_json::to_value(&joined).unwrap();
         assert_eq!(
             written,
-            json!({"kind": "channel", "id": channel.to_string(), "within": session.to_string(), "change": {"Custom": {"name": "joined", "data": {"User": user.to_string()}}}})
+            json!({
+                "kind": "channel",
+                "id": channel.to_string(),
+                "within": session.to_string(),
+                "change": {"Custom": {"name": "joined", "data": {"User": user.to_string()}}},
+            })
         );
 
         let read: GlobalEvent = serde_json::from_value(written).unwrap();
@@ -507,7 +516,13 @@ mod tests {
         )
         .unwrap();
         assert!(unplaced.about::<Channel>().is_none(), "a channel lies in a session");
-        let placed: GlobalEvent = serde_json::from_value(json!({"kind": "session", "id": session.to_string(), "within": channel.to_string(), "change": "Created"})).unwrap();
+        let placed: GlobalEvent = serde_json::from_value(json!({
+            "kind": "session",
+            "id": session.to_string(),
+            "within": channel.to_string(),
+            "change": "Created",
+        }))
+        .unwrap();
         assert!(placed.about::<Session>().is_none(), "a session lies in nothing");
     }
 }

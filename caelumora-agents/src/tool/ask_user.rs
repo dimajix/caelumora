@@ -119,7 +119,11 @@ impl Tool for AskUserTool {
             ToolError::ExecutionFailed("it ran without the answers to its questions".to_string())
         })?;
         // What users wrote: classified as the channel, as configured for none.
-        Ok(serde_json::json!({ "answered_by": answers.answered_by_name, "responses": answers.responses }).into())
+        Ok(serde_json::json!({
+            "answered_by": answers.answered_by_name,
+            "responses": answers.responses,
+        })
+        .into())
     }
 
     fn questions(&self, arguments: &Value) -> ToolResult<Option<Questions>> {
@@ -159,7 +163,14 @@ mod tests {
         let tool = testing::tool_named(&tools(&testing::prompts()).unwrap(), ASK_USER_TOOL_NAME);
         let params = serde_json::json!({
             "questions": [
-                { "header": "Database", "question": "Which one?", "choices": [{ "label": "Postgres", "recommended": true }, { "label": "SQLite" }] },
+                {
+                    "header": "Database",
+                    "question": "Which one?",
+                    "choices": [
+                        { "label": "Postgres", "recommended": true },
+                        { "label": "SQLite" },
+                    ],
+                },
                 { "header": "Name", "question": "What should it be called?" },
             ],
             "ask": ["@alice", "bob"],
@@ -199,7 +210,17 @@ mod tests {
         let tool = testing::tool_named(&tools(&testing::prompts()).unwrap(), ASK_USER_TOOL_NAME);
         let mut agent_channel = AgentChannel::default();
         let turn = TurnUnderWay::begun(AgentId::default(), &mut agent_channel);
-        let params = serde_json::json!({ "questions": [{ "header": "Name", "question": "Who?" }, { "header": "Ok", "question": "Go on?", "choices": [{ "label": "yes" }, { "label": "no" }] }], "ask": ["@alice"] });
+        let params = serde_json::json!({
+            "questions": [
+                { "header": "Name", "question": "Who?" },
+                {
+                    "header": "Ok",
+                    "question": "Go on?",
+                    "choices": [{ "label": "yes" }, { "label": "no" }],
+                },
+            ],
+            "ask": ["@alice"],
+        });
         let questions = tool.questions(&params).unwrap().expect("it asks");
         let answers = GivenAnswers {
             questions,
@@ -222,7 +243,10 @@ mod tests {
             output.value,
             serde_json::json!({
                 "answered_by": "alice",
-                "responses": [{ "kind": "text", "text": "Kaya" }, { "kind": "chosen", "chosen": ["yes"] }],
+                "responses": [
+                    { "kind": "text", "text": "Kaya" },
+                    { "kind": "chosen", "chosen": ["yes"] },
+                ],
             })
         );
         assert!(

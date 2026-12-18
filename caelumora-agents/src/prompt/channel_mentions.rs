@@ -117,6 +117,10 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(prompt.text, "", "a mention of a person asks no agent; an agent waiting outside the channel is not in it");
+        assert_eq!(
+            prompt.text,
+            "",
+            "a mention of a person asks no agent; an agent waiting outside the channel is not in it"
+        );
     }
 }

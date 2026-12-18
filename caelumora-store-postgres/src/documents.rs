@@ -144,12 +144,25 @@ impl PgDocuments {
         let table = &self.table;
         let statements = [
             format!("CREATE TABLE {table} (id uuid PRIMARY KEY, name_key text, removal_id uuid, revision bigint NOT NULL, body jsonb NOT NULL)"),
-            format!("CREATE UNIQUE INDEX {} ON {table} (name_key) WHERE removal_id IS NULL", quoted(&self.name_index)),
-            format!("CREATE INDEX {} ON {table} (removal_id) WHERE removal_id IS NOT NULL", quoted(&format!("entity_{}_removal", self.kind))),
-            format!("CREATE INDEX {} ON {table} USING gin (body jsonb_path_ops)", quoted(&format!("entity_{}_body", self.kind))),
+            format!(
+                "CREATE UNIQUE INDEX {} ON {table} (name_key) WHERE removal_id IS NULL",
+                quoted(&self.name_index)
+            ),
+            format!(
+                "CREATE INDEX {} ON {table} (removal_id) WHERE removal_id IS NOT NULL",
+                quoted(&format!("entity_{}_removal", self.kind))
+            ),
+            format!(
+                "CREATE INDEX {} ON {table} USING gin (body jsonb_path_ops)",
+                quoted(&format!("entity_{}_body", self.kind))
+            ),
             format!("CREATE TABLE {} (subject uuid NOT NULL, relation text NOT NULL, entity_id uuid NOT NULL REFERENCES {table} (id) ON DELETE CASCADE, \
                 PRIMARY KEY (subject, relation, entity_id))", self.access),
-            format!("CREATE INDEX {} ON {} (entity_id)", quoted(&format!("entity_{}_access_entity", self.kind)), self.access),
+            format!(
+                "CREATE INDEX {} ON {} (entity_id)",
+                quoted(&format!("entity_{}_access_entity", self.kind)),
+                self.access
+            ),
         ];
         for statement in statements {
             sqlx::query(sql(statement)).execute(&mut **tx).await.map_err(|e| self.failed(e))?;
@@ -265,8 +278,11 @@ impl DocumentStorage for PgDocuments {
         let admitted =
             admission.map(|admission| Admitted::of(admission, &self.access, &groups.table, first));
         let admitting = admitted.as_ref().map_or("true", |admitted| admitted.sql.as_str());
-        let statement = format!("SELECT id, body FROM {} WHERE (removal_id IS NOT NULL) = $1 AND ($2::uuid IS NULL OR removal_id = $2) \
-            AND ($3::uuid IS NULL OR id > $3) AND {meeting} AND {admitting} ORDER BY id LIMIT $4", self.table);
+        let statement = format!(
+            "SELECT id, body FROM {} WHERE (removal_id IS NOT NULL) = $1 AND ($2::uuid IS NULL OR removal_id = $2) \
+            AND ($3::uuid IS NULL OR id > $3) AND {meeting} AND {admitting} ORDER BY id LIMIT $4",
+            self.table
+        );
         let query = sqlx::query_as(sql(statement))
             .bind(presence.marked())
             .bind(presence.removal_id().map(Uuid::from))

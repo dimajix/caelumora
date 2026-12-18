@@ -437,7 +437,17 @@ mod tests {
         let catalogue = catalogue(
             "roster: |\n  [Who is here]\n  {% for other in others %}\n  - {{ other.name }}{{ \", a person\" if other.person }}\n  {% endfor %}\n",
         );
-        let text = catalogue.render("agents.roster", context! { others => vec![context! { name => "Kaya", person => true }, context! { name => "Sassy", person => false }] }).unwrap();
+        let text = catalogue
+            .render(
+                "agents.roster",
+                context! {
+                    others => vec![
+                        context! { name => "Kaya", person => true },
+                        context! { name => "Sassy", person => false },
+                    ]
+                },
+            )
+            .unwrap();
         assert_eq!(
             text, "[Who is here]\n- Kaya, a person\n- Sassy\n",
             "block tags leave no lines behind, the text ends in its line break"

@@ -4966,7 +4966,10 @@ async fn an_agent_a_bystander_may_not_read_is_neither_listed_nor_deleted_by_him(
     assert!(
         matches!(
             as_command_error(&error),
-            CommandError::InvalidArguments { reason, .. } if reason == "nobody 'helper' among the agents of this session"
+            CommandError::InvalidArguments {
+                reason,
+                ..
+            } if reason == "nobody 'helper' among the agents of this session"
         ),
         "{error}"
     );

@@ -1444,8 +1444,17 @@ mod tests {
             )
             .await;
 
-        assert_eq!(texts(&agent_channel.state().record.transcript.messages(ThreadId::default())), ["kept, corrected", "modified: given, corrected", "and then", "taken back", "taken back"],
-            "on a branch the transcript takes it; off it, it is handed over where it came - also what the agent never held: whether that is anything to tell is the actor's to see");
+        assert_eq!(
+            texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
+            [
+                "kept, corrected",
+                "modified: given, corrected",
+                "and then",
+                "taken back",
+                "taken back",
+            ],
+            "on a branch the transcript takes it; off it, it is handed over where it came - also what the agent never held: whether that is anything to tell is the actor's to see"
+        );
 
         // A modification of which nothing passes the processors takes the
         // message back in the transcript; the channel's history keeps what

@@ -65,7 +65,13 @@ use tracing::{info, warn};
 /// holds the scope (`error::user_message`, the REST API's `409
 /// scope_not_empty`).
 #[derive(Debug, thiserror::Error)]
-#[error("The {} is not deleted: {} of what lies in its scope may not be deleted by you", shown_holder(.holder), shown_left(.left))]
+#[
+    error(
+        "The {} is not deleted: {} of what lies in its scope may not be deleted by you",
+        shown_holder(.holder),
+        shown_left(.left),
+    )
+]
 pub struct ScopeNotEmpty {
     /// The scope of what was to be deleted: a session's, a channel's or a project's.
     pub holder: Scope,
@@ -395,7 +401,11 @@ fn restored_unless_refused<D: Stored, T>(restored: StoreResult<T>, deleted: &D) 
     match restored {
         Ok(_) => Ok(()),
         Err(StoreError::NameTaken { .. }) => {
-            warn!(kind = %D::KIND, id = %deleted.id(), "Stays deleted: its name was taken while what holds its scope was deleted");
+            warn!(
+                kind = %D::KIND,
+                id = %deleted.id(),
+                "Stays deleted: its name was taken while what holds its scope was deleted"
+            );
             Ok(())
         }
         Err(e) if e.is_absent_or_refused() => {

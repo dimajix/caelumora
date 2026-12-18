@@ -67,7 +67,12 @@ pub async fn session_with_workspace() -> WithWorkspace {
     let internal = Classification::general(Confidentiality::Internal);
     let storage = BackendConfig::new(
         "local",
-        json!({ "root": files.path(), "shell": true, "destination": { "level": "internal" }, "max_file_bytes": MAX_FILE_BYTES }),
+        json!({
+            "root": files.path(),
+            "shell": true,
+            "destination": { "level": "internal" },
+            "max_file_bytes": MAX_FILE_BYTES,
+        }),
     );
     let workspaces = WorkspacesConfig { storage: [("dev".to_string(), storage)].into() };
     // The commands of every deployment, and those run in the workspace (issue 587).

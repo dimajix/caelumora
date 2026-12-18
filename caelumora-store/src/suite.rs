@@ -84,8 +84,21 @@ use std::sync::Arc;
 macro_rules! lifecycle {
     ($store:expr, $value:expr, $key:expr, $($field:ident).+, $entity:literal,
      $create:ident, $get:ident, $update:ident, $delete:ident, $list:ident) => {
-        lifecycle!($store, $value, $key, $($field).+ = "renamed".to_string().try_into().expect(concat!($entity, ": a valid value")), $entity,
-            $create, $get, $update, $delete, $list)
+        lifecycle!(
+            $store,
+            $value,
+            $key,
+            $($field).+ = "renamed"
+                .to_string()
+                .try_into()
+                .expect(concat!($entity, ": a valid value")),
+            $entity,
+            $create,
+            $get,
+            $update,
+            $delete,
+            $list
+        )
     };
     ($store:expr, $value:expr, $key:expr, $($field:ident).+ = $new:expr, $entity:literal,
      $create:ident, $get:ident, $update:ident, $delete:ident, $list:ident) => {{
@@ -95,27 +108,67 @@ macro_rules! lifecycle {
 
         store.$create(&ctx, &mut value).await.expect(concat!($entity, ": create"));
         let conflict = store.$create(&ctx, &mut value).await;
-        assert!(matches!(conflict, Err(StoreError::Conflict(_))), concat!($entity, ": creating twice is a conflict - its id before its name -, got {:?}"), conflict);
+        assert!(
+            matches!(conflict, Err(StoreError::Conflict(_))),
+            concat!($entity, ": creating twice is a conflict - its id before its name -, got {:?}"),
+            conflict
+        );
 
         value.$($field).+ = $new;
         store.$update(&ctx, &mut value).await.expect(concat!($entity, ": update"));
         let found = store.$get(&ctx, ($key)(&value)).await.expect(concat!($entity, ": get"));
         assert_eq!(found.$($field).+, value.$($field).+, concat!($entity, ": get sees the update"));
 
-        let listed = store.$list(&ctx, &Query::all()).await.map(|page| page.items).expect(concat!($entity, ": list"));
+        let listed = store
+            .$list(&ctx, &Query::all())
+            .await
+            .map(|page| page.items)
+            .expect(concat!($entity, ": list"));
         assert_eq!(listed.len(), 1, concat!($entity, ": list holds exactly what was created"));
         assert!(($key)(&listed[0]) == ($key)(&value), concat!($entity, ": list holds the entity"));
 
-        assert!(store.$delete(&ctx, ($key)(&value), &Removal::now(ctx.caller_id)).await.expect(concat!($entity, ": delete")), concat!($entity, ": delete reports the removal"));
-        assert!(!store.$delete(&ctx, ($key)(&value), &Removal::now(ctx.caller_id)).await.expect(concat!($entity, ": delete again")), concat!($entity, ": deleting again removes nothing"));
+        assert!(
+            store
+                .$delete(&ctx, ($key)(&value), &Removal::now(ctx.caller_id))
+                .await
+                .expect(concat!($entity, ": delete")),
+            concat!($entity, ": delete reports the removal")
+        );
+        assert!(
+            !store
+                .$delete(&ctx, ($key)(&value), &Removal::now(ctx.caller_id))
+                .await
+                .expect(concat!($entity, ": delete again")),
+            concat!($entity, ": deleting again removes nothing")
+        );
 
         let gone = store.$get(&ctx, ($key)(&value)).await;
-        assert!(matches!(gone, Err(StoreError::NotFound { entity: $entity, .. })), concat!($entity, ": get after delete is NotFound, got {:?}"), gone);
+        assert!(
+            matches!(gone, Err(StoreError::NotFound { entity: $entity, .. })),
+            concat!($entity, ": get after delete is NotFound, got {:?}"),
+            gone
+        );
         let gone = store.$update(&ctx, &mut value).await;
-        assert!(matches!(gone, Err(StoreError::NotFound { entity: $entity, .. })), concat!($entity, ": update after delete is NotFound, got {:?}"), gone);
-        assert!(store.$list(&ctx, &Query::all()).await.map(|page| page.items).expect(concat!($entity, ": list")).is_empty(), concat!($entity, ": list is empty after delete"));
+        assert!(
+            matches!(gone, Err(StoreError::NotFound { entity: $entity, .. })),
+            concat!($entity, ": update after delete is NotFound, got {:?}"),
+            gone
+        );
+        assert!(
+            store
+                .$list(&ctx, &Query::all())
+                .await
+                .map(|page| page.items)
+                .expect(concat!($entity, ": list"))
+                .is_empty(),
+            concat!($entity, ": list is empty after delete")
+        );
         let taken = store.$create(&ctx, &mut value).await;
-        assert!(matches!(taken, Err(StoreError::Conflict(_))), concat!($entity, ": its id stays taken once it is deleted, got {:?}"), taken);
+        assert!(
+            matches!(taken, Err(StoreError::Conflict(_))),
+            concat!($entity, ": its id stays taken once it is deleted, got {:?}"),
+            taken
+        );
     }};
 }
 
@@ -849,22 +902,51 @@ macro_rules! unique_by_name {
         let mut first = ($make)("Helper");
         store.$create(&ctx, &mut first).await.expect(concat!($entity, ": create"));
         let mut second = ($make)("helper");
-        assert!(taken(store.$create(&ctx, &mut second).await), concat!($entity, ": a name taken in its name space, compared as names are"));
-        $(store.$create(&ctx, &mut ($elsewhere)("helper")).await.expect(concat!($entity, ": the name is free in another name space"));)?
+        assert!(
+            taken(store.$create(&ctx, &mut second).await),
+            concat!($entity, ": a name taken in its name space, compared as names are")
+        );
+        $(
+            store
+                .$create(&ctx, &mut ($elsewhere)("helper"))
+                .await
+                .expect(concat!($entity, ": the name is free in another name space"));
+        )?
 
         let mut other = ($make)("Other");
         store.$create(&ctx, &mut other).await.expect(concat!($entity, ": create"));
-        assert!(taken(store.$update(&ctx, &mut ($rename)(other.clone(), "HELPER")).await), concat!($entity, ": nor renamed to it"));
+        assert!(
+            taken(store.$update(&ctx, &mut ($rename)(other.clone(), "HELPER")).await),
+            concat!($entity, ": nor renamed to it")
+        );
         other = ($rename)(other, "other");
-        store.$update(&ctx, &mut other).await.expect(concat!($entity, ": renamed to what is still its own name"));
+        store
+            .$update(&ctx, &mut other)
+            .await
+            .expect(concat!($entity, ": renamed to what is still its own name"));
         other = ($rename)(other, "Another");
         store.$update(&ctx, &mut other).await.expect(concat!($entity, ": renamed to a free one"));
 
-        store.$delete(&ctx, first.id, &Removal::now(ctx.caller_id)).await.expect(concat!($entity, ": delete"));
-        store.$create(&ctx, &mut second).await.expect(concat!($entity, ": what is deleted holds no name"));
-        assert!(taken(store.$restore(&ctx, first.id).await.map(drop)), concat!($entity, ": and is not restored under one taken meanwhile"));
-        store.$update(&ctx, &mut ($rename)(second, "Helper 2")).await.expect(concat!($entity, ": rename"));
-        store.$restore(&ctx, first.id).await.expect(concat!($entity, ": once it is free again, it is"));
+        store
+            .$delete(&ctx, first.id, &Removal::now(ctx.caller_id))
+            .await
+            .expect(concat!($entity, ": delete"));
+        store
+            .$create(&ctx, &mut second)
+            .await
+            .expect(concat!($entity, ": what is deleted holds no name"));
+        assert!(
+            taken(store.$restore(&ctx, first.id).await.map(drop)),
+            concat!($entity, ": and is not restored under one taken meanwhile")
+        );
+        store
+            .$update(&ctx, &mut ($rename)(second, "Helper 2"))
+            .await
+            .expect(concat!($entity, ": rename"));
+        store
+            .$restore(&ctx, first.id)
+            .await
+            .expect(concat!($entity, ": once it is free again, it is"));
     }};
 }
 

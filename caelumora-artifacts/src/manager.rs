@@ -365,7 +365,12 @@ impl ArtifactManager {
             storage.delete(&content_key(&versions, content)).await
         };
         if let Err(e) = removed {
-            warn!(%project, %artifact, %content, "What was kept of a publication that failed stays: {e}");
+            warn!(
+                %project,
+                %artifact,
+                %content,
+                "What was kept of a publication that failed stays: {e}"
+            );
         }
     }
 

@@ -605,7 +605,17 @@ mod tests {
     }
 
     fn choosing(choice: &str, probabilities: Value) -> Value {
-        json!({ "model": "nimble", "answers": { "respondent": { "type": "choice", "choice": choice, "probabilities": probabilities, "confidence": 0.5 } } })
+        json!({
+            "model": "nimble",
+            "answers": {
+                "respondent": {
+                    "type": "choice",
+                    "choice": choice,
+                    "probabilities": probabilities,
+                    "confidence": 0.5,
+                },
+            },
+        })
     }
 
     #[tokio::test]
@@ -783,7 +793,10 @@ mod tests {
         assert_eq!(questions.len(), 30);
         assert_eq!(
             questions["agent-7"],
-            json!({ "type": "noul", "instructions": "Should this participant respond to the last message? Agent 7" })
+            json!({
+                "type": "noul",
+                "instructions": "Should this participant respond to the last message? Agent 7",
+            })
         );
     }
 

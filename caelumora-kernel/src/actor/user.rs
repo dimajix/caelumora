@@ -696,11 +696,22 @@ impl UserActor {
         };
         let running = self.participant_runtime.channel_loop()?;
         if !running.may_approve(self.user.id(), &agent, ActorId::User(self.user.id())).await {
-            debug!(rule = %rule_id, "UserActor {} may not approve the calls of agent {}; its rule does not answer", self.id(), asked.agent_id);
+            debug!(
+                rule = %rule_id,
+                "UserActor {} may not approve the calls of agent {}; its rule does not answer",
+                self.id(),
+                asked.agent_id
+            );
             return None;
         }
         let approved = decision == RuleDecision::Allow;
-        info!(rule = %rule_id, approved, "UserActor {} answers approval {} by a rule", self.id(), asked.id);
+        info!(
+            rule = %rule_id,
+            approved,
+            "UserActor {} answers approval {} by a rule",
+            self.id(),
+            asked.id
+        );
         let decision = self.decision(Some(rule_id));
         self.open_inquiries.answered_approval(asked.id);
         let answer = Answer::Approval { approved, decision };
@@ -975,7 +986,12 @@ impl UserActor {
     /// in-memory transport fails - and with it the channel: the actor then
     /// ends (issue 79).
     async fn forward(&self, envelope: Envelope, tx: &dyn EventSender) -> bool {
-        debug!(span_id = %envelope.context.span_id, "UserActor {} sends {}", self.id(), envelope.event.kind());
+        debug!(
+            span_id = %envelope.context.span_id,
+            "UserActor {} sends {}",
+            self.id(),
+            envelope.event.kind()
+        );
         if !matches!(
             envelope.event,
             ActorEvent::WakeupRequested

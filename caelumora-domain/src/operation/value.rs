@@ -311,10 +311,19 @@ mod tests {
             })
             .unwrap();
         asked.sort();
-        assert_eq!(asked, [
-            "ask_user.all", "ask_user.ask", "ask_user.ask.item",
-            "ask_user.questions", "ask_user.questions.choices", "ask_user.questions.choices.label", "ask_user.questions.header",
-        ], "a list of objects is described by its own path and its entries' properties; of other entries by `.item`");
+        assert_eq!(
+            asked,
+            [
+                "ask_user.all",
+                "ask_user.ask",
+                "ask_user.ask.item",
+                "ask_user.questions",
+                "ask_user.questions.choices",
+                "ask_user.questions.choices.label",
+                "ask_user.questions.header",
+            ],
+            "a list of objects is described by its own path and its entries' properties; of other entries by `.item`"
+        );
         let described = serde_json::to_value(&value).unwrap();
         assert_eq!(
             described["properties"]["questions"]["items"]["properties"]["choices"]["items"]

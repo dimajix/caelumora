@@ -232,7 +232,10 @@ async fn ask_user_asks_whom_it_names_and_gives_the_model_the_answers() {
         role: MessageRole::Assistant,
         tool_calls: vec![ToolCall {
             id: Some(id.to_string()),
-            arguments: serde_json::json!({ "questions": [{ "header": "Name", "question": "What should it be called?" }], "ask": [whom] }),
+            arguments: serde_json::json!({
+                "questions": [{ "header": "Name", "question": "What should it be called?" }],
+                "ask": [whom],
+            }),
             ..make_tool_call("ask_user")
         }],
         content: None,

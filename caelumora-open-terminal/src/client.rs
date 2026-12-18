@@ -117,7 +117,10 @@ impl Client {
             Key::Endpoint(secrets) => {
                 let secrets = secrets.for_context(SecurityContext::system());
                 self.endpoint.bearer_token(&secrets, url.as_str()).await.map_err(|e| {
-                    warn!(endpoint = %self.endpoint.shown(), "The key of an Open Terminal storage could not be read: {e}");
+                    warn!(
+                        endpoint = %self.endpoint.shown(),
+                        "The key of an Open Terminal storage could not be read: {e}"
+                    );
                     StorageError::Unavailable("the storage's key could not be read".to_string())
                 })?
             }
@@ -163,8 +166,13 @@ impl Client {
             ))
         })?;
         serde_json::from_slice(&body).map_err(|e| {
-            warn!(endpoint = %self.endpoint.shown(), "Open Terminal answered in a form not understood: {e}");
-            StorageError::Unavailable(format!("Open Terminal answered in a form not understood: {e}"))
+            warn!(
+                endpoint = %self.endpoint.shown(),
+                "Open Terminal answered in a form not understood: {e}"
+            );
+            StorageError::Unavailable(format!(
+                "Open Terminal answered in a form not understood: {e}"
+            ))
         })
     }
 
