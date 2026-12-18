@@ -1100,6 +1100,13 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
     let refused = sent.expect_err("refused");
     let refused = refused.downcast_ref::<ChannelError>();
     assert!(matches!(refused, Some(ChannelError::ClosedCircle { .. })), "{refused:?}");
+    // So is a command he issues there, said in its thread as a message is: before it is looked
+    // for, asking nothing of the policy for it.
+    let (issued, asked) = world.asked(bobs.execute_command(Some(closed), "help")).await;
+    let refused = issued.expect_err("refused");
+    let refused = refused.downcast_ref::<ChannelError>();
+    assert!(matches!(refused, Some(ChannelError::ClosedCircle { .. })), "{refused:?}");
+    assert!(!asked.lines().iter().any(|check| check.contains("ExecuteCommand")), "{asked:#?}");
 
     // Opening a thread at his message of the line draws him in, asking what opening asks alone.
     let at_his = main.at_the_line(world.bob).await;

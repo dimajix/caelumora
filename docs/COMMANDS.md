@@ -67,8 +67,10 @@ its id. It prints what the view of that thread shows (`Envelope::is_shown_in_lin
 the user, which they answer from any thread, and what addresses them; what is typed goes to the
 thread followed. Following a thread whose circle is closed - a sub-agent's -, the user is told that
 only those it was opened with speak there (issue 690): its giver gives a further brief, or ends it,
-where they started it. The terminal offers its field all the same, for commands; a message typed
-there is refused as it is sent, with the channel's reason (`UserActor::send_message`). A thread
+where they started it. The terminal offers its field all the same, for its own commands; a message
+or a command of the channel typed there is refused as it is sent, with the channel's reason
+(`UserActor::send_message`, `execute_command`) - of `/help`, followed by what the terminal's own
+commands are. A thread
 followed that closes - or found closed as the channel is caught up with - leaves the user in the
 line again, told so, also from a channel not talked in.
 
@@ -85,18 +87,20 @@ channel does not offer `/workspace run`, which `!` then says.
 
 Two keys of the terminal end what is under way (issue
 [627](../issues/627-no-key-of-the-terminal-ends-a-turn.md), `Talk::interrupt`). Ctrl-C ends the
-first that applies of: the command run by `!`; the turns under way in the thread followed, as
-`/agent cancel` issued there ends them; the line typed, which it clears; and the program, but only
-at the press after a warning. A press in a row - no key pressed and nothing pasted since the one
-before - goes on after the stage the one before reached, so that a cancel refused or finding nothing
-does not hold the user there. The terminal issues `/agent cancel` only where it knows of an answer
-under way in the thread followed: issued without one, the command is announced all the same and
-keeps the channel quiet. The line-by-line screen has no stage for the line typed, since its editor
-drops the line as Ctrl-C is pressed, and tells nothing of the keys before. Esc, in the full screen
-alone, ends the turns as Ctrl-C does, keeping the line typed, as the rule above the line tells while
-an answer is under way - but where an approval or questions are asked of the user, shown or put
-aside, it keeps putting them aside and taking them up, and where the candidates of a completion are
-shown, it puts them away.
+first that applies of: the command run by `!`; the turns under way in the thread followed - in the
+line, those of the whole channel -, as the web UI's stop ends them (`ChannelLoop::cancel`, issue
+690): an act on the channel, not said in the thread - so also in a closed circle, where the user
+says nothing -, and announced as no command, told the user as `/agent cancel` words it; the line
+typed, which it clears; and the program, but only at the press after a warning. A press in a row -
+no key pressed and nothing pasted since the one before - goes on after the stage the one before
+reached, so that a cancel refused or finding nothing does not hold the user there. The terminal
+cancels only where it knows of an answer under way in the thread followed: cancelling without one
+keeps the thread quiet all the same. The line-by-line screen has no stage for the line typed, since
+its editor drops the line as Ctrl-C is pressed, and tells nothing of the keys before. Esc, in the
+full screen alone, ends the turns as Ctrl-C does, keeping the line typed, as the rule above the line
+tells while an answer is under way - but where an approval or questions are asked of the user, shown
+or put aside, it keeps putting them aside and taking them up, and where the candidates of a
+completion are shown, it puts them away.
 
 ### Names
 
@@ -204,11 +208,13 @@ commands show - and finds the one a line begins (`begun_by`); `SessionOperations
 out by its name, in the issuer's context, as it is called, where it was invoked (`InvokedIn`, issue
 690): in a thread of the issuer's channel and, for a model's call, the turn's call - the message
 that carries it and the turn that made it (`TurnCall`) -, what a command is given to hang what it
-does at, as an agent's tool knows it from its turn. A person's command runs only in a thread open
-in the channel: their actor asks it ahead, before the command is looked for
-(`ChannelLoop::require_thread_open`, issue 690), so that one issued in a thread closed, or one the
-channel does not have, fails as a message there does (`ChannelError::ThreadNotOpen`), having done
-nothing.
+does at, as an agent's tool knows it from its turn. A person's command is said in its thread, as a
+message is: it runs only where they may say something, which their actor asks ahead, before the
+command is looked for (`ChannelLoop::require_may_say`, issue 690) - in a thread closed, or one the
+channel does not have (`ChannelError::ThreadNotOpen`), or in a closed circle they are outside of
+(`ClosedCircle`), it fails as a message there does, having done nothing. So even a command that
+only reads, as `/help`, runs nowhere a person may not speak: one rule for what a person says, by
+word or by command.
 
 **A call is recorded before what it does** (issue 690), a person's as a model's turn records its
 calls: a command that records its call (`CommandContext::record_call`) sends the person's message
@@ -223,11 +229,11 @@ call, as its operation makes one (`OperationDescription::call`). A command dropp
 (the person gone, the request cancelled) leaves its call answered as interrupted
 (`ToolResultStatus::Interrupted`), as a model's call is whose turn ended while it ran: what it did
 before is done, whether it took effect is unknown. The call comes before what the command does by
-two rules the kernel keeps anyway: the context asks ahead whether the person may say something in
-the thread (`ChannelLoop::require_may_say`, the rule the channel's door asks of every message, and
-a person's actor of every message of theirs), so that a command whose call the channel would not
-take fails before it does anything; and it goes on only once the person's actor forwarded the call
-into the channel's inbox
+two rules the kernel keeps anyway: the person's actor asks ahead whether they may say something in
+the thread (`ChannelLoop::require_may_say`, the rule the channel's door asks again of every message,
+asked of every message and every command of theirs), so that a command whose call the channel would
+not take fails before it does anything; and it goes on only once the person's actor forwarded the
+call into the channel's inbox
 (`UserActor::until_forwarded`) - shown to the person first, as all they send; an actor that ends
 before fails the command -, so that the channel, which takes what it is sent before the changes it
 is asked for, records the call before the thread the command then opens. A refusal the asking ahead

@@ -1,6 +1,6 @@
 # 690 — Whether sub-agents become operations of the session, given by persons directly
 
-**Status:** in progress
+**Status:** done
 **Type:** feature
 **Priority:** medium
 **Area:** Sessions and channels
@@ -190,9 +190,12 @@ With the maintainer on 2026-12-17:
    it declines instead. In commits: the in-memory receiver's fault of taking ahead what it took in
    order, fixed; the receiver's search by a pick; the channel tests' gated model and approval
    shared; the rule.
-6. **A person's command in a closed circle is answered as a message there is**: `409
-   closed_circle`, not `403 command_refused` (left open by step 4). Its interface is proposed
-   first.
+6. **A person's command is said in its thread, as a message is**: their actor asks ahead whether
+   they may say something there (`ChannelLoop::require_may_say`) before the command is looked
+   for, so that in a closed circle they are outside of it is answered `409 closed_circle`, as a
+   message there, not `403 command_refused` (left open by step 4). A command that only reads, as
+   `/help`, runs there no more either; the terminal's own commands still do, and its Esc and
+   Ctrl-C end the turns as the web UI's stop does, an act on the channel rather than a command.
 
 ## Done when
 
@@ -391,3 +394,24 @@ With the maintainer on 2026-12-17:
   4. `Pick::Look` and `Picked::Looked` are named `Peek` and `Peeked`: a copy given without taking
      is peeked at, while what a pick inspects is looked at.
   Not checked in a browser or a terminal.
+- **2026-12-18** — Step 6, as decided with the maintainer: a person's command is said in its
+  thread, as a message is - `UserActor::execute_command` asks `ChannelLoop::require_may_say` in
+  place of `require_thread_open`, so that one rule answers what a person says, by word or by
+  command: `404 thread_not_found` for a thread closed or not the channel's, `409 closed_circle` for
+  a closed circle they are outside of. Weighed and not taken: a variant of `CommandError` for the
+  conflict - `caelumora-api` cannot carry the kernel's `ChannelError`, and it would still answer
+  otherwise than a message -, and documenting the difference. The cost: no command of the channel
+  runs from outside a closed circle in its thread any more - also one that only reads, as `/help`,
+  `/participant list` or `/channel list`, and `/agent cancel` and `/agent wakeup` typed there; the
+  terminal prints the refusal and, of `/help`, its own commands after it, which still work there.
+  On its review, two more decisions. (a) The terminal's Esc and Ctrl-C no longer issue
+  `/agent cancel` as a command: they end the turns as the web UI's stop does
+  (`ChannelLoop::cancel`, through `Followed::cancel_turns`) - cancelling is an act on the
+  channel, asking `CancelChannel`, not speech in the thread -, so that they still end a
+  sub-agent's turn while its thread is followed, and are announced as no command, as the web UI's
+  are not; what they tell is worded as `/agent cancel` words it (`ended_told`), and the name by
+  which a frontend issued the command for its key is no longer exported. (b) The ask
+  `CommandContext::record_call` made again before it sent the person's call is dropped: the pair
+  is the actor's ask ahead and the door's ask again (*Ask ahead, ask again*); a third ask in
+  between only narrowed the race the door answers anyway. All steps done. Not checked in a browser
+  or a terminal.

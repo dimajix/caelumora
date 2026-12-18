@@ -13,8 +13,22 @@ use caelumora_domain::value::operation_name::OperationName;
 use serde::Deserialize;
 use serde_json::Value;
 
-/// The name of `/agent cancel`, by which a frontend issues it for a key of its own (issue 627).
-pub const CANCEL_COMMAND_NAME: &str = "agent cancel";
+/// The name of `/agent cancel`.
+const CANCEL_COMMAND_NAME: &str = "agent cancel";
+
+/// What ending the turns of `ended` in `thread` tells - in every thread of the channel if `None`,
+/// as `ChannelLoop::cancel` takes it (issues 611, 627) -, sorted by name: the thread, or the
+/// channel, stays quiet until someone speaks. As `/agent cancel` tells it, and a frontend that ends
+/// them by a key of its own.
+pub fn ended_told(mut ended: Vec<String>, thread: Option<ThreadId>) -> String {
+    ended.sort();
+    let place = if thread.is_some() { "thread" } else { "channel" };
+    if ended.is_empty() {
+        format!("No agent had a turn; this {place} is quiet until someone speaks.")
+    } else {
+        format!("Ended the turn of {}; this {place} is quiet until someone speaks.", names(&ended))
+    }
+}
 
 /// `/agent cancel [agent]`: ends the turns of the agents of the channel - of the thread it is
 /// issued in, where that is not the line -, or the turn of one of them, leaving them in the
@@ -63,22 +77,12 @@ impl ChannelCommand for CancelCommand {
             // Issued in a thread, it ends the turns of that thread; in the line, of the channel.
             let line = ThreadId::line(context.channel().id());
             let thread = Some(context.thread()).filter(|thread| *thread != line);
-            let mut ended = context
+            let ended = context
                 .channel()
                 .cancel(context.security_context(), thread)
                 .await
                 .map_err(|e| command_error(CANCEL_COMMAND_NAME, &e))?;
-            ended.sort();
-            let place = if thread.is_some() { "thread" } else { "channel" };
-            let text = if ended.is_empty() {
-                format!("No agent had a turn; this {place} is quiet until someone speaks.")
-            } else {
-                format!(
-                    "Ended the turn of {}; this {place} is quiet until someone speaks.",
-                    names(&ended)
-                )
-            };
-            return Ok(CommandOutput::channel(text));
+            return Ok(CommandOutput::channel(ended_told(ended, thread)));
         };
 
         // Anyone taking part, as `/agent wakeup` takes them; only an agent has a turn.

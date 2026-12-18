@@ -13,8 +13,9 @@
 //! beside it.
 //!
 //! Ctrl-C ends what is under way in stages (`interrupt`, issue 627): the shell command, else the
-//! turns under way in the thread followed (`cancel_turns`, as `/agent cancel`, which Esc does
-//! too), else the line typed is cleared, else the user is warned, and only then the program ends.
+//! turns under way in the thread followed (`cancel_turns`, as the web UI's stop, not as a command,
+//! which Esc does too), else the line typed is cleared, else the user is warned, and only then the
+//! program ends.
 //! Each press of a series goes on after the stage the press before reached.
 
 use crate::activity::{Activity, PlaceId};
@@ -42,13 +43,14 @@ use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::actor::Shown;
 use caelumora_kernel::channel::ChannelError;
 use caelumora_kernel::command::help::HELP_COMMAND_NAME;
-use caelumora_kernel::command::{CommandReply, CANCEL_COMMAND_NAME, RUN_COMMAND_NAME};
+use caelumora_kernel::command::{CommandReply, RUN_COMMAND_NAME};
 use caelumora_kernel::controller::UserController;
 use caelumora_kernel::error::user_message;
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::view::Views;
 use std::future;
+use std::iter;
 use std::sync::Arc;
 use tokio_util::task::AbortOnDropHandle;
 use tracing::warn;
@@ -286,23 +288,15 @@ impl Talk {
         (Stage::Exit, Vec::new())
     }
 
-    /// Ends the turns under way in the thread followed of the channel talked in, as
-    /// `/agent cancel` issued there does (issue 627) - in the line, those of the whole channel -,
-    /// and answers what the terminal prints of it; `None` where the terminal knows of no answer
-    /// under way in that thread (`Followed::under_way_here`), since the command would be announced
-    /// and keep the channel quiet all the same.
+    /// Ends the turns under way in the thread followed of the channel talked in - in the line,
+    /// those of the whole channel -, as the web UI's stop does, not as a command said there
+    /// (`Followed::cancel_turns`, issues 627, 690), and answers what the terminal prints of it;
+    /// `None` where the terminal knows of no answer under way in that thread
+    /// (`Followed::under_way_here`), since ending none would keep the thread quiet all the same.
     pub(crate) async fn cancel_turns(&self) -> Option<Vec<Printed>> {
         let followed = self.channels.talked_in()?;
         followed.under_way_here().next()?;
-        let actor = match acting(followed) {
-            Ok(actor) => actor,
-            Err(printed) => return Some(vec![printed]),
-        };
-        let replied = actor.execute_command(Some(followed.thread()), CANCEL_COMMAND_NAME).await;
-        Some(match replied {
-            Ok(reply) => told(reply.output, None, Printed::Output),
-            Err(e) => vec![error_printed(&e)],
-        })
+        Some(vec![followed.cancel_turns().await.unwrap_or_else(|e| error_printed(&e))])
     }
 
     /// Takes in what `happened` in the channels followed, and answers what the terminal prints of
@@ -877,10 +871,11 @@ impl Talk {
 
     /// Sends what the user typed, `input`, to the channel talked in as a command or a message, and
     /// answers what the terminal prints of it - of `/help`, what the terminal tells of its own
-    /// commands (`terminal_help`) after what the channel answers, or in its place where the channel
-    /// knows nothing of what was asked or no channel is talked in; of `/workspace run`, that it
-    /// runs (`run_shell_command`); of a message the user may say nothing of in the thread followed,
-    /// why, as their actor asked ahead (issue 690, `error_printed`).
+    /// commands (`terminal_help`) after what the channel answers, or after why it would not, or in
+    /// its place where the channel knows nothing of what was asked or no channel is talked in; of
+    /// `/workspace run`, that it runs (`run_shell_command`); of a message or a command the user may
+    /// say nothing of in the thread followed, why, as their actor asked ahead (issue 690,
+    /// `error_printed`) - where their own commands are what the terminal still does.
     ///
     /// # Errors
     /// If a message cannot be sent into the channel for another reason.
@@ -912,7 +907,7 @@ impl Talk {
                 Err(e) if help.is_some() && is_unknown(&e) => told(None, help, told_as),
                 // The line is not logged: what follows the command may be what was said. The error
                 // names the command.
-                Err(e) => vec![error_printed(&e)],
+                Err(e) => iter::once(error_printed(&e)).chain(help.map(Printed::Help)).collect(),
             }),
             UserInput::Message(text) => {
                 match actor.send_message(thread, Some(text.clone()), None, Vec::new()).await {
@@ -1023,9 +1018,9 @@ fn is_unknown(error: &anyhow::Error) -> bool {
 /// says - where the kernel failed, with what of its cause may be told -; else what `user_message`
 /// tells. What may not be told stays in the log, where the user is told to find it, as does what
 /// failed of the kernel; what the user asked amiss is not logged. What the channel would not let
-/// in - a message into a thread not open, or into a closed circle, refused as it is sent, and a
-/// command in a thread not open (issue 690) - is told as rejected, as what the channel rejects as
-/// it comes.
+/// in - a message or a command into a thread not open, or into a closed circle, refused as it is
+/// sent, and a cancel by a key in a thread closed since (issue 690) - is told as rejected, as what
+/// the channel rejects as it comes.
 fn error_printed(error: &anyhow::Error) -> Printed {
     let of_sessions = error.chain().find_map(|cause| cause.downcast_ref::<SessionsError>());
     let told = user_message(error);
@@ -1369,8 +1364,9 @@ mod tests {
     }
 
     /// Issue 690: following a thread whose circle is closed - a sub-agent's - tells that it is only
-    /// read there, also as the user comes back to its channel; a line typed there is not let in,
-    /// and the terminal tells why as it sends it, the user's actor having asked ahead.
+    /// read there, also as the user comes back to its channel; a line typed there, and a command of
+    /// the channel, is not let in, and the terminal tells why as it sends it, the user's actor
+    /// having asked ahead - of `/help`, before what the terminal's own commands are.
     #[tokio::test]
     async fn a_closed_circle_is_told_as_followed_and_a_line_typed_there_why_it_is_not_let_in() {
         let (mut talk, session_loop, running) = talking().await;
@@ -1394,7 +1390,14 @@ mod tests {
         assert_eq!(after, Some(only_read), "{back:?}");
 
         let refused = ChannelError::ClosedCircle { thread, channel: channel.id() };
-        assert_eq!(typed(&mut talk, "hello").await, [format!("Rejected: {refused}")]);
+        let rejected = format!("Rejected: {refused}");
+        assert_eq!(typed(&mut talk, "hello").await, [rejected.as_str()]);
+        // A command of the channel is said there as a message is; the terminal's own still work,
+        // which `/help` tells after why the channel's are not.
+        assert_eq!(typed(&mut talk, "/participant list").await, [rejected.as_str()]);
+        let help = typed(&mut talk, "/help").await;
+        assert_eq!(help.first(), Some(&rejected), "{help:?}");
+        assert!(help.iter().skip(1).any(|told| told.contains("/thread")), "{help:?}");
     }
 
     /// What the terminal prints of a line typed where it cannot do what the line asks: an
@@ -1907,10 +1910,10 @@ mod tests {
         time::timeout(Duration::from_secs(5), until).await.expect("as awaited");
     }
 
-    /// Issue 627: Ctrl-C ends the turns under way in the thread followed as `/agent cancel` does,
-    /// then has the line typed cleared, then warns, and only then ends the program - each press of
-    /// a series going on after the stage the one before reached, also where it found nothing to
-    /// end; a series without a line typed goes from the turns to the warning.
+    /// Issue 627: Ctrl-C ends the turns under way in the thread followed, as the web UI's stop
+    /// does, then has the line typed cleared, then warns, and only then ends the program - each
+    /// press of a series going on after the stage the one before reached, also where it found
+    /// nothing to end; a series without a line typed goes from the turns to the warning.
     #[tokio::test]
     async fn ctrl_c_ends_what_is_under_way_in_stages() {
         let in_directory = in_directory_where(false, home::commands(), Script::Hangs).await;
@@ -1923,6 +1926,7 @@ mod tests {
         let (stage, printed) = talk.interrupt(None, true).await;
         let ended = "Ended the turn of helper; this channel is quiet until someone speaks.";
         assert_eq!((stage, lines(&printed)), (Stage::Turns, vec![ended.to_string()]));
+        assert!(!announced_a_command(&channel).await, "said as no command");
         let (stage, printed) = talk.interrupt(Some(stage), true).await;
         assert_eq!((stage, printed.len()), (Stage::Typed, 0), "the line typed, to be cleared");
         let (stage, printed) = talk.interrupt(Some(stage), false).await;
@@ -1940,7 +1944,7 @@ mod tests {
     }
 
     /// Issue 627: what Esc does - ending the turns under way in the thread followed - asks nothing
-    /// of the channel where none is, since `/agent cancel` would be announced and keep it quiet.
+    /// of the channel where none is, since ending none would keep it quiet all the same.
     #[tokio::test]
     async fn the_turns_are_cancelled_only_where_one_is_under_way() {
         let in_directory = in_directory_where(false, home::commands(), Script::Hangs).await;
@@ -1958,5 +1962,46 @@ mod tests {
         assert_eq!(printed, Some(vec![ended.to_string()]));
         until_under_way(&mut talk, false).await;
         assert_eq!(channel.turn_of(ActorId::Agent(agent)), None, "its turn is ended");
+        assert!(!announced_a_command(&channel).await, "said as no command");
+    }
+
+    /// Issue 690: Esc and Ctrl-C end the turns under way in a thread whose circle is closed to the
+    /// user - a sub-agent's - as in any other: cancelling is an act on the channel, as the web UI's
+    /// stop, not said in the thread, where the user says nothing.
+    #[tokio::test]
+    async fn the_turns_of_a_closed_circle_are_cancelled_from_outside_it() {
+        use caelumora_domain::channel::ThreadOrigin;
+        use caelumora_domain::message::MessageId;
+        let in_directory = in_directory_where(false, home::commands(), Script::Hangs).await;
+        let (mut talk, session_loop, running) = talking_in(in_directory).await;
+        let channel = session_loop.channels().into_iter().next().expect("its first channel");
+        let (thread, agent) = closed_circle_in(&running.kernel, &channel, &running.owner).await;
+        let line = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
+        let brief = "Find it.".to_string();
+        let giving = channel.delegate(&running.owner, thread, agent, brief, line, None);
+        giving.await.expect("given");
+        let listing = async {
+            while typed(&mut talk, "/thread list").await.join("\n").starts_with("No thread") {
+                let occurred = talk.next().await;
+                talk.take_in(occurred).await;
+            }
+        };
+        time::timeout(Duration::from_secs(5), listing).await.expect("listed");
+        typed(&mut talk, "/thread follow 1").await;
+        until_under_way(&mut talk, true).await;
+
+        let printed = talk.cancel_turns().await.map(|printed| lines(&printed));
+        let ended = "Ended the turn of helper; this thread is quiet until someone speaks.";
+        assert_eq!(printed, Some(vec![ended.to_string()]));
+        until_under_way(&mut talk, false).await;
+        assert_eq!(channel.turn_of(agent), None, "its turn is ended");
+        assert!(!announced_a_command(&channel).await, "said as no command");
+    }
+
+    /// Whether the history of `channel` holds a command carried out - announced as `/agent cancel`
+    /// issued is, which ending the turns by a key is not (issue 690).
+    async fn announced_a_command(channel: &ChannelLoop) -> bool {
+        let entries = channel.history_entries().await;
+        entries.iter().any(|entry| matches!(entry.event, ActorEvent::CommandExecuted { .. }))
     }
 }

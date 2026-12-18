@@ -554,7 +554,7 @@ asks what, in whose name and by which reason is mapped, check by check, in
     names - is no reason: the store's question is then the only one.
 3.  **The channel decides what enters it**, once, as it takes it in (see [What enters a
     channel](#what-enters-a-channel)). Actors ask nothing for what they send - but a person's,
-    which asks ahead whether they may say anything in the thread before their message or call
+    which asks ahead whether they may say anything in the thread before their message or command
     acts on others (`ChannelLoop::require_may_say`, issue 690): it wakes agents, opens threads.
     The channel asks again as it takes the message in - ask ahead, ask again
     ([PATTERNS.md](PATTERNS.md#ask-ahead-ask-again)).

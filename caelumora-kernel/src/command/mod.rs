@@ -27,13 +27,13 @@ mod operations;
 pub(crate) mod participant;
 pub(crate) mod workspace;
 
-pub use agent::CANCEL_COMMAND_NAME;
+pub use agent::ended_told;
 pub(crate) use function::command_providers;
 pub(crate) use operations::SessionOperations;
 pub use workspace::{RUN_COMMAND_NAME, SHELL_KIND};
 
 use crate::actor::user::{CallUnderWay, UserActor};
-use crate::channel::{ChannelError, ChannelLoop};
+use crate::channel::ChannelLoop;
 use crate::component::ComponentRegistry;
 use crate::error::{refusal, user_message};
 use crate::procedure::Procedure;
@@ -158,34 +158,22 @@ impl<'p> CommandContext<'p> {
     /// (`OperationDescription::call`) -, as the command begins (issue 690), where nobody records it
     /// else (`records_its_call`): a person's, as their message that carries it, under
     /// `calling_message` (`UserActor::send_call`, issue 587), taken in by the channel before the
-    /// command goes on - the channel takes what it is sent before the changes it is asked for. Asks
-    /// ahead whether the person may say something in the thread (`ChannelLoop::require_may_say`),
-    /// which the channel asks again as the message comes, so that a command whose call the channel
-    /// would not take fails before it does anything. What it returns records the call's result
-    /// once it is known, or answers it as interrupted where it is dropped before. A command
-    /// records its call once.
+    /// command goes on - the channel takes what it is sent before the changes it is asked for.
+    /// Whether the person may say something in the thread their actor asked before the command was
+    /// looked for (`UserActor::execute_command`), and the channel's door asks again as the message
+    /// comes - ask ahead, ask again; it is not asked a third time here. What it returns records the
+    /// call's result once it is known, or answers it as interrupted where it is dropped before. A
+    /// command records its call once.
     ///
     /// # Errors
-    /// `CommandError::PermissionDenied` where the thread's circle is closed to the person;
-    /// `Failed` for a thread closed since the person's actor asked whether it is open
-    /// (`UserActor::execute_command`, issue 690) - the race its asking ahead leaves -, or if the
-    /// channel is gone - each as the channel words why.
+    /// `CommandError::Failed` where no person issued it, or if the channel is gone, as the channel
+    /// words why.
     pub async fn record_call(&self, command: &str, call: ToolCall) -> CommandResult<CallRecord> {
         let command = command.to_string();
         if !self.records_its_call() {
             return Ok(CallRecord { command, under_way: None });
         }
         let person = self.person(&command)?;
-        let saying = self.channel().require_may_say(self.issuer(), self.thread);
-        saying.map_err(|refused| {
-            let (command, reason) = (command.clone(), refused.to_string());
-            match refused {
-                ChannelError::ClosedCircle { .. } => {
-                    CommandError::PermissionDenied { command, reason }
-                }
-                _ => CommandError::Failed { command, reason },
-            }
-        })?;
         let sending = person.send_call(self.calling_message, self.thread, call);
         let under_way = sending.await.map_err(|e| command_error(&command, &e))?;
         Ok(CallRecord { command, under_way: Some(under_way) })

@@ -662,28 +662,35 @@ async fn a_user_says_and_nudges_in_the_thread_they_name() {
     running.abort();
 }
 
-/// Issue 690: a person's command runs only in a thread open in the channel: in one closed, or one
-/// it does not have, it fails as a message there does (`ChannelError::ThreadNotOpen`), before it is
-/// looked for - not with what the command itself would answer, a nudge of one who takes no part
-/// there (`InvalidArguments`).
+/// Issue 690: a person's command is said in its thread, as a message is: it runs only where they
+/// may say something. In a thread closed, or one the channel does not have, it fails as a message
+/// there does (`ChannelError::ThreadNotOpen`), and in a closed circle they are outside of
+/// (`ClosedCircle`), before it is looked for - not with what the command itself would answer, a
+/// nudge of one who takes no part there (`InvalidArguments`).
 #[tokio::test]
-async fn a_persons_command_runs_only_in_an_open_thread() {
+async fn a_persons_command_runs_only_where_they_may_say_something() {
+    use caelumora_domain::channel::Circle;
     let Stuck { channel, context, agent, helper, mut events, running } =
         start(scripted_channel(Script::Answers("Here.".to_string())).await).await;
     answered(&mut events, agent).await;
     settled(&helper, ActorState::Idle).await;
     let closed = aside(&channel, &context).await;
     assert!(channel.close_thread_by_procedure(&context, closed).await.expect("closed"));
+    let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
+    let circle = ThreadSpec { circle: Circle::Closed, ..ThreadSpec::new(origin) };
+    let circle = channel.open_thread_by_procedure(&context, circle).await.expect("opened");
     let actor = channel.user_actor(alice_of(&context)).unwrap();
 
-    for thread in [closed, ThreadId::new()] {
+    let not_open: fn(Option<&ChannelError>) -> bool =
+        |refused| matches!(refused, Some(ChannelError::ThreadNotOpen { .. }));
+    let outside: fn(Option<&ChannelError>) -> bool =
+        |refused| matches!(refused, Some(ChannelError::ClosedCircle { .. }));
+    for (thread, refused_so) in [(closed, not_open), (ThreadId::new(), not_open), (circle, outside)]
+    {
         for line in ["help", "nudge @helper"] {
-            let refused = actor.execute_command(Some(thread), line).await.expect_err("not open");
+            let refused = actor.execute_command(Some(thread), line).await.expect_err("not said");
             let refused = refused.downcast_ref::<ChannelError>();
-            assert!(
-                matches!(refused, Some(ChannelError::ThreadNotOpen { .. })),
-                "/{line}: {refused:?}"
-            );
+            assert!(refused_so(refused), "/{line}: {refused:?}");
         }
     }
     running.abort();

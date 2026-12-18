@@ -28,6 +28,7 @@ use caelumora_domain::work::TurnId;
 use caelumora_kernel::actor::user::{ChannelWatch, Lagged, UserActor};
 use caelumora_kernel::actor::Shown;
 use caelumora_kernel::channel::{ChannelLoop, ChannelParticipant};
+use caelumora_kernel::command::ended_told;
 use caelumora_kernel::view::{ChannelView, Views};
 use std::collections::{HashMap, HashSet};
 use std::iter;
@@ -435,6 +436,20 @@ impl Followed {
             "Moderator: {moderator}, responders: {}",
             view.responder_policy().unwrap_or_else(unknown)
         )))
+    }
+
+    /// Ends the turns under way in the thread followed - in the line, those of the whole channel -
+    /// in the user's name, as the web UI's stop does (`ChannelLoop::cancel`, issues 627, 690): an
+    /// act on the channel, not said in the thread, so also where its circle is closed to them, and
+    /// announced as no command. Keeps what it ended quiet until someone speaks, and answers what
+    /// tells whose turn it ended, as `/agent cancel` words it (`ended_told`).
+    ///
+    /// # Errors
+    /// As `ChannelLoop::cancel`: the user may not cancel the channel, or the thread closed since.
+    pub(crate) async fn cancel_turns(&self) -> Result<Printed> {
+        let thread = Some(self.thread).filter(|thread| *thread != self.line());
+        let ended = self.channel.cancel(self.views.context(), thread).await?;
+        Ok(Printed::Output(ended_told(ended, thread)))
     }
 
     /// The user's actor in the channel, through which what they say, run and answer goes, if a run

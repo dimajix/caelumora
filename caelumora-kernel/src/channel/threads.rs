@@ -66,8 +66,8 @@ impl ChannelLoop {
     }
 
     /// Requires that `thread` is open in the channel (issues 557, 690): what is asked or issued in
-    /// a thread - a person's command, a cancel, a wakeup, a brief, what a person may say - happens
-    /// in one the channel has open, not in one closed nor in one it never had. Returns the thread.
+    /// a thread - a cancel, a wakeup, a brief, what a person may say - happens in one the channel
+    /// has open, not in one closed nor in one it never had. Returns the thread.
     ///
     /// # Errors
     /// `ChannelError::ThreadNotOpen` for a thread closed or not the channel's.

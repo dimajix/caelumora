@@ -221,14 +221,15 @@ event made for a channel (`EventContext::new`) happens there, and what follows a
 threads, with a moderator of its own, built as the thread is opened (see [Moderators](#moderators)).
 What names a thread the channel does not have is not let in, nor what is sent into a thread
 closed (see *The channel decides what enters it* below); the rejection is said, as every rejection,
-in the thread of what it rejects, and reaches its sender by name. A person's message is asked so
-ahead, as their actor sends it (`ChannelLoop::require_may_say`, issue 690): one into a thread not
-open, or into a closed circle by one outside it, fails at once (`ChannelError::ThreadNotOpen`,
-`ClosedCircle`), before it wakes anyone. The door asks again as it comes; what it rejects then -
-the thread closed meanwhile, the classification the user chose, a claim of an attachment, the
-right to answer questions withdrawn from one whose message names questions it declines
-(`AnswerChannel`, `Forbidden`) - reaches no agent, and so declines no question put to them, which
-only what an agent hears and names does (see [APPROVALS.md](APPROVALS.md#questions), issue 690).
+in the thread of what it rejects, and reaches its sender by name. A person's message or command is
+asked so ahead, as their actor sends it (`ChannelLoop::require_may_say`, issue 690): one into a
+thread not open, or into a closed circle by one outside it, fails at once
+(`ChannelError::ThreadNotOpen`, `ClosedCircle`), before it wakes anyone or is looked for. The door
+asks again as it comes; what it rejects then - the thread closed meanwhile, the classification the
+user chose, a claim of an attachment, the right to answer questions withdrawn from one whose message
+names questions it declines (`AnswerChannel`, `Forbidden`) - reaches no agent, and so declines no
+question put to them, which only what an agent hears and names does (see
+[APPROVALS.md](APPROVALS.md#questions), issue 690).
 The door admits or rejects what is sent whole, and changes nothing of what it admits: a message
 naming what its writer may no longer decline is rejected, not let in without the names.
 
@@ -288,7 +289,7 @@ agent, whether the origin's message is in its thread is not asked there: a tool 
 the message with its call may still be on its way into the channel, which takes what was sent first
 and so records it before the opening. So does a person's command, which sends the message with their
 call as it begins and goes on once their actor forwarded it into the channel's inbox - failing where
-the actor ends before - (issue 690), having asked ahead whether they may say something in the thread
+the actor ends before - (issue 690), their actor having asked ahead whether they may say anything
 (`require_may_say`), as the channel asks again as the message comes; a refusal the asking ahead
 cannot foresee - the channel lowered or the thread closed between the two - leaves the thread hung
 at a message never recorded, which every reader of where a thread hangs takes as it takes one gone:
@@ -374,8 +375,8 @@ sub-agent's, opened so by the plugin that delegates into it, as only such a thre
 into - is held by two rules of its own. Nobody is taken into a closed circle
 (`ChannelStateController::entering`, `ChannelError::ClosedCircle`), so what is said there draws
 nobody in; and one outside it says nothing there (the door's, `Rejection::ClosedCircle`, asked
-ahead of a person's message too, issue 690); one leaving says what it says until its task has
-ended. Drawing
+ahead of a person's message and command, issue 690); one leaving says what it says until its
+task has ended. Drawing
 in asks nothing of its own: what draws someone in was admitted already - a message, whose sender may
 write in the channel, or the opening -, and whom it draws in takes part in the channel, which is all
 a thread asks (see [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)). The channel's `run` draws them in
@@ -699,9 +700,9 @@ approvals and questions.
 channel's loop, one after another, as it takes it in (`ChannelLoop::admit`, in the module
 `door`), against the channel as it is at that moment, so that nothing changes between a check
 and the entry. An actor asks nothing of the policy for what it sends - a person's asks ahead only
-whether they may say anything in the thread (`ChannelLoop::require_may_say`, issue 690), which the
-channel asks again -; it reads of the channel only what it needs to build what it sends, or to
-address it. It rejects first whatever names a thread it
+whether they may say anything, by message or command (`ChannelLoop::require_may_say`, issue
+690), which the channel asks again -; it reads of the channel only what it needs to build what it
+sends, or to address it. It rejects first whatever names a thread it
 does not have (issue 557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`), then
 what comes from a sender the event is not for: who may send an event is the event's
 (`ActorEvent::sent_by`, issue 658) - anyone, a person, an actor with turns of its own - an

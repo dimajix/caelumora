@@ -749,12 +749,15 @@ impl UserActor {
     /// channel-wide answer enters the history with its announcement (issue 417), a private one does
     /// not.
     ///
-    /// A command runs only in a thread open in the channel (`ChannelLoop::require_thread_open`,
-    /// issue 690), asked before it is looked for: in one closed, or one the channel does not have,
-    /// it fails as a message there does, having done nothing.
+    /// A command is said in its thread, as a message is: it runs only where the user may say
+    /// something (`ChannelLoop::require_may_say`, issue 690) - a thread open in the channel, its
+    /// circle theirs to speak in -, asked before it is looked for, so that in one closed, one the
+    /// channel does not have, or a closed circle they are outside of, it fails as a message there
+    /// does, having done nothing.
     ///
     /// # Errors
-    /// `ChannelError::ThreadNotOpen` for a thread closed or not the channel's; a `CommandError` if
+    /// `ChannelError::ThreadNotOpen` for a thread closed or not the channel's, `ClosedCircle` for
+    /// one whose circle is closed to the user; a `CommandError` if
     /// the line is empty, or the command is unknown, refused or fails - not where it answers by the
     /// call it recorded, whose result tells how it failed -; an error if the channel is gone.
     pub async fn execute_command(
@@ -767,7 +770,7 @@ impl UserActor {
         }
         let channel = self.channel_loop()?;
         let thread = self.in_thread(thread);
-        channel.require_thread_open(thread)?;
+        channel.require_may_say(self.id(), thread)?;
         let operations = self.operations(&channel);
         let Some((command, args)) = operations.begun_by(line).await else {
             return self.request_command(&channel, thread, line).await;

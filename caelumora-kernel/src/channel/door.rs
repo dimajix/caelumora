@@ -241,8 +241,8 @@ impl ChannelLoop {
     /// 690): the thread open (`require_thread_open`), and its circle theirs to speak in
     /// (`require_in_circle`) - what the door asks again as the message comes, of the channel as it
     /// is then. Asked by whatever a person's word sends before it acts on others: a message of
-    /// theirs before it wakes anyone (`UserActor::send_message`), a command that records their call
-    /// before what it does (`CommandContext::record_call`).
+    /// theirs before it wakes anyone (`UserActor::send_message`), a command of theirs before it is
+    /// looked for (`UserActor::execute_command`) - said in its thread, as a message is.
     /// Answered in the frontends' terms, as what a person asked for fails.
     ///
     /// # Errors

@@ -1333,8 +1333,8 @@ async fn a_persons_start_dropped_before_its_result_is_answered_as_interrupted() 
 }
 
 /// Issue 690: a person's start in a thread whose circle is closed to her - a sub-agent's - is
-/// refused before anything happens, as asked ahead of the call it records, which the channel
-/// would not take.
+/// refused before anything happens, as any command of hers there: said in its thread, as a message
+/// is, where the channel would not take what she says.
 #[tokio::test]
 async fn a_persons_start_where_she_may_not_speak_is_refused_before_anything_happens() {
     let world = world(Vec::new()).await;
@@ -1344,14 +1344,8 @@ async fn a_persons_start_where_she_may_not_speak_is_refused_before_anything_happ
     let closed = giver.start("researcher", line, TurnId::new()).await.expect("the lead's");
 
     let refused = her_start_refused(&world, &main, closed).await;
-    let refused = refused.downcast::<CommandError>().unwrap();
-    assert!(
-        matches!(
-            &refused,
-            CommandError::PermissionDenied { reason, .. } if reason.contains("is closed")
-        ),
-        "{refused:?}"
-    );
+    let refused = refused.downcast_ref::<ChannelError>();
+    assert!(matches!(refused, Some(ChannelError::ClosedCircle { .. })), "{refused:?}");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
