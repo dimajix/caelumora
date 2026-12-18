@@ -15,7 +15,7 @@ use crate::message::testing::RenamingCalls;
 use crate::message::{EmitOutProcessor, MessageProcessor, PerceiveInProcessor, ProcessingError};
 use crate::prompt::{ContextError, PositionParams, Prompt, PromptPosition, PromptProvider};
 use crate::situation::Situation;
-use crate::testing::Scripted;
+use crate::testing::{saying, Scripted};
 use crate::tool::{FixedTools, Invocation, Tool, ToolError, ToolOutput, ToolProvider, ToolResult};
 use crate::turn::Turn;
 use anyhow::Result;
@@ -29,10 +29,13 @@ use caelumora_domain::actor::{ActorEvent, ActorId, ActorState, Envelope, Rejecti
 use caelumora_domain::actor::{EventContext, RetryTarget};
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::{AgentId, Branch, HearsDuringTurn, Personality};
+use caelumora_domain::approval::Approval;
 use caelumora_domain::channel::{Channel, Participant};
 use caelumora_domain::component::{ComponentConfig, ComponentDescriptor, ComponentFailPolicy};
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::context::ModelProfile;
+use caelumora_domain::history::Takes;
+use caelumora_domain::inquiry::{Asked, Inquiry};
 use caelumora_domain::message::{Message, MessageEvent, MessageId};
 use caelumora_domain::operation::{
     Access, Accesses, CallVisibility, Invokers, OperationDescription, Parameter, Parameters,
@@ -58,14 +61,16 @@ use futures::stream;
 use futures::stream::BoxStream;
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::future;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use std::time::Instant;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::Receiver;
+use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tokio::time;
 
@@ -912,4 +917,101 @@ fn register_no_secrets(registry: &mut ComponentRegistry) -> Result<(), Registere
             Ok(facets)
         },
     )
+}
+
+/// Until `model` was asked `calls` times.
+async fn asked(model: &Gated, calls: usize) {
+    time::timeout(Duration::from_secs(5), async {
+        while model.seen.lock().unwrap().len() < calls {
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the model is asked {calls} times"));
+}
+
+/// A model that answers each call with the next of its answers only once
+/// `gate` lets it, and remembers the contents each call was given.
+#[derive(Debug)]
+struct Gated {
+    answers: Mutex<VecDeque<Message>>,
+    gate: Arc<Semaphore>,
+    seen: Mutex<Vec<Vec<String>>>,
+}
+
+impl Gated {
+    /// A gated model that gives `answers`, the first `permits` of them at once.
+    fn new(answers: impl IntoIterator<Item = Message>, permits: usize) -> Self {
+        Self {
+            answers: Mutex::new(answers.into_iter().collect()),
+            gate: Arc::new(Semaphore::new(permits)),
+            seen: Default::default(),
+        }
+    }
+
+    /// A gated model that says `answers`, the first `permits` of them at once.
+    fn saying(answers: &[&str], permits: usize) -> Self {
+        Self::new(answers.iter().map(|answer| saying(answer)), permits)
+    }
+}
+
+#[async_trait::async_trait]
+impl LanguageModelClient for Gated {
+    async fn chat_completion(
+        &self,
+        _: ActorId,
+        messages: &[Message],
+        _: &[OperationDescription],
+    ) -> BoxStream<'static, ModelResult<MessageEvent>> {
+        self.seen.lock().unwrap().push(messages.iter().filter_map(|m| m.content.clone()).collect());
+        let Some(answer) = self.answers.lock().unwrap().pop_front() else {
+            return Box::pin(stream::pending());
+        };
+        let gate = Arc::clone(&self.gate);
+        Box::pin(stream::once(async move {
+            gate.acquire().await.unwrap().forget();
+            Ok(MessageEvent::Complete(answer))
+        }))
+    }
+}
+
+impl ModelProfileProvider for Gated {
+    fn profile(&self) -> ModelProfile {
+        Default::default()
+    }
+}
+
+/// The approval the approver asks the users for, from `events`.
+async fn approval_requested(events: &mut broadcast::Receiver<Envelope>) -> Asked<Approval> {
+    time::timeout(Duration::from_secs(5), async {
+        loop {
+            let envelope = events.recv().await.expect("the channel is running");
+            if let ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval), .. } =
+                envelope.event
+            {
+                if matches!(envelope.context.sender_id, ActorId::Approver(_)) {
+                    break approval;
+                }
+            }
+        }
+    })
+    .await
+    .expect("the users are asked")
+}
+
+/// Until `text` is said in `channel`, as `alice` sees it - read from the
+/// store, since the channel holds a window of its history alone -: what
+/// she sees said then.
+async fn until_said(channel: &ChannelLoop, alice: UserId, text: &str) -> Vec<Message> {
+    time::timeout(Duration::from_secs(10), async {
+        loop {
+            let said = channel.visible_messages(ActorId::User(alice), Takes::Channel).await;
+            if said.iter().any(|m| m.content.as_deref() == Some(text)) {
+                break said;
+            }
+            time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{text:?} is said in the channel"))
 }
