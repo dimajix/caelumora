@@ -30,7 +30,7 @@ import {MessageView, Reasoning} from './MessageView';
 import {Notice} from './Notice';
 import {Timestamp} from './Timestamp';
 import {PlanSteps} from './PlanSteps';
-import {attachedByTurn, chatRows, endedProcesses, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, threadOrigins, turnGroups, withoutQuietCalls, type ChatRow} from '../messages';
+import {attachedByTurn, chatRows, endedProcesses, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, threadOrigins, turnGroups, withoutQuietCalls, type ChatRow, type TurnGroup} from '../messages';
 import {actorKey, sameActor} from '../actor';
 import type {Answer, Conversation} from '../conversation';
 import {ShownChannelContext, useShownChannel, type ShownChannel} from '../shownChannel';
@@ -676,6 +676,55 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     </div>
   );
 
+  // A group of rows of one turn (issue 415), after the line where the new messages begin, if they
+  // begin there.
+  const renderGroup = (group: TurnGroup) => {
+    const trailing = group === groups[groups.length - 1] ? answers.filter(continuesLast) : [];
+    const together = group.turnId !== null && (turnSizes.get(group.turnId) ?? 0) > 1;
+    return [group.start === newFrom && (
+      <div key="new-messages" role="separator" aria-label="New messages" className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
+        <div className="flex-1 border-t border-red-400 dark:border-red-500" />
+        New messages
+        <div className="flex-1 border-t border-red-400 dark:border-red-500" />
+      </div>
+    ), (
+      <div
+        key={`turn-${rowKey(rows[group.start], group.start)}`}
+        onMouseEnter={together ? () => setPointedTurn(group.turnId) : undefined}
+        onMouseLeave={together ? () => setPointedTurn(null) : undefined}
+        className={cn(
+          "space-y-1",
+          // Indented as a whole, its frame flush with the messages alone and as far from
+          // its messages as they are from their content.
+          together && "p-3 rounded-lg transition-colors",
+          together && pointedTurn === group.turnId && "bg-gray-200/70 dark:bg-gray-700/50 ring-1 ring-gray-300 dark:ring-gray-600",
+        )}
+      >
+        {rows.slice(group.start, group.end).map((row, offset) => {
+          const idx = group.start + offset;
+          const inTurn = {first: idx === group.start, last: idx === group.end - 1 && trailing.length === 0};
+          if (row.kind === 'message') return withMarks(row.message, rowKey(row, idx), inTurn);
+          const current = currentSteps.get(row.turnId) === idx;
+          const streaming = current ? answers.filter(a => a.turnId === row.turnId && inStep(a)) : [];
+          return (
+            <PlanSteps
+              key={rowKey(row, idx)}
+              name={row.sender || 'Assistant'}
+              step={row.step}
+              count={row.messages.length}
+              underWay={row.turnId !== null && current && answers.some(a => a.turnId === row.turnId)}
+              streaming={streaming.length > 0}
+            >
+              {row.messages.map((msg, i) => withMarks(msg, msg.id ?? `local-${i}`, {first: false, last: i === row.messages.length - 1 && streaming.length === 0}))}
+              {streaming.map(answer => renderAnswer(answer, true))}
+            </PlanSteps>
+          );
+        })}
+        {trailing.map(answer => renderAnswer(answer, true))}
+      </div>
+    )];
+  };
+
   return (
     <ShownChannelContext value={shownChannel}>
       <div
@@ -706,52 +755,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               </button>
             </div>
           )}
-          {groups.map(group => {
-            const trailing = group === groups[groups.length - 1] ? answers.filter(continuesLast) : [];
-            const together = group.turnId !== null && (turnSizes.get(group.turnId) ?? 0) > 1;
-            return [group.start === newFrom && (
-              <div key="new-messages" role="separator" aria-label="New messages" className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400">
-                <div className="flex-1 border-t border-red-400 dark:border-red-500" />
-                New messages
-                <div className="flex-1 border-t border-red-400 dark:border-red-500" />
-              </div>
-            ), (
-              <div
-                key={`turn-${rowKey(rows[group.start], group.start)}`}
-                onMouseEnter={together ? () => setPointedTurn(group.turnId) : undefined}
-                onMouseLeave={together ? () => setPointedTurn(null) : undefined}
-                className={cn(
-                  "space-y-1",
-                  // Indented as a whole, its frame flush with the messages alone and as far from
-                  // its messages as they are from their content.
-                  together && "p-3 rounded-lg transition-colors",
-                  together && pointedTurn === group.turnId && "bg-gray-200/70 dark:bg-gray-700/50 ring-1 ring-gray-300 dark:ring-gray-600",
-                )}
-              >
-                {rows.slice(group.start, group.end).map((row, offset) => {
-                  const idx = group.start + offset;
-                  const inTurn = {first: idx === group.start, last: idx === group.end - 1 && trailing.length === 0};
-                  if (row.kind === 'message') return withMarks(row.message, rowKey(row, idx), inTurn);
-                  const current = currentSteps.get(row.turnId) === idx;
-                  const streaming = current ? answers.filter(a => a.turnId === row.turnId && inStep(a)) : [];
-                  return (
-                    <PlanSteps
-                      key={rowKey(row, idx)}
-                      name={row.sender || 'Assistant'}
-                      step={row.step}
-                      count={row.messages.length}
-                      underWay={row.turnId !== null && current && answers.some(a => a.turnId === row.turnId)}
-                      streaming={streaming.length > 0}
-                    >
-                      {row.messages.map((msg, i) => withMarks(msg, msg.id ?? `local-${i}`, {first: false, last: i === row.messages.length - 1 && streaming.length === 0}))}
-                      {streaming.map(answer => renderAnswer(answer, true))}
-                    </PlanSteps>
-                  );
-                })}
-                {trailing.map(answer => renderAnswer(answer, true))}
-              </div>
-            )];
-          })}
+          {groups.map(renderGroup)}
           {answers.filter(answer => !inStep(answer) && !continuesLast(answer)).map(answer => renderAnswer(answer))}
         </div>
         {children}

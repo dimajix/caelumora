@@ -780,15 +780,22 @@ export function rowTurn(row: ChatRow): string | null {
   return row.kind === 'message' ? row.message.turn_id ?? null : row.turnId;
 }
 
+/** Rows of the chat shown together as of one turn (issue 415): the range `start..end` of them. */
+export interface TurnGroup {
+  /** The turn they were said in; `null` for a row outside of any. */
+  turnId: string | null;
+  start: number;
+  end: number;
+}
+
 /**
- * The rows `rows` are shown in grouped by turn (issue 415), each group as
- * the range `start..end` of them: consecutive rows of the same turn form one
- * group, every row outside of a turn one of its own. A turn interrupted by
- * another's - agents answering at once - goes on in a group of its own, and
- * so does one where the new messages begin, `breakAt`.
+ * The rows `rows` are shown in grouped by turn (issue 415): consecutive rows of the same turn form
+ * one group, every row outside of a turn one of its own. A turn interrupted by another's - agents
+ * answering at once - goes on in a group of its own, and so does one where the new messages begin,
+ * `breakAt`.
  */
-export function turnGroups(rows: ChatRow[], breakAt: number | null): {turnId: string | null; start: number; end: number}[] {
-  const groups: {turnId: string | null; start: number; end: number}[] = [];
+export function turnGroups(rows: ChatRow[], breakAt: number | null): TurnGroup[] {
+  const groups: TurnGroup[] = [];
   rows.forEach((row, index) => {
     const turnId = rowTurn(row);
     const last = groups[groups.length - 1];
