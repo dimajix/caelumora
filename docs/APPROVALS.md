@@ -345,7 +345,13 @@ show the questions and, once answered, the record of the answers, nothing raw.
     first answer that counts settles the call.
 4.  **Declining.** A user may decline, and a message of theirs written while questions put to them
     are open declines them all: the declines are sent before the message, so that the turn goes on
-    and the message is heard after it. A declined call is answered `declined` without running.
+    and the message is heard after it. A message they may say nothing of in its thread - a thread
+    not open, a closed circle - fails as it is sent and declines nothing, asked ahead (issue 690).
+    What the asking ahead cannot foresee - the thread closed between it and the channel's door, the
+    door refusing the classification the user chose, a claim of an attachment failing there - still
+    declines the questions, and the message is rejected after them: until the declines follow the
+    message's admission (issue 690, step 5). A declined call is answered `declined` without
+    running.
 5.  **Leaving.** One asked who leaves is no longer asked, and has neither answered nor declined -
     as their leave reaches the waiting turn: announced in its thread (issue 602). While others asked
     are left, the questions stay open for them; once nobody asked is left, they go unanswered: the

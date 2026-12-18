@@ -33,7 +33,7 @@ pub(crate) use operations::SessionOperations;
 pub use workspace::{RUN_COMMAND_NAME, SHELL_KIND};
 
 use crate::actor::user::{CallUnderWay, UserActor};
-use crate::channel::ChannelLoop;
+use crate::channel::{ChannelError, ChannelLoop};
 use crate::component::ComponentRegistry;
 use crate::error::{refusal, user_message};
 use crate::procedure::Procedure;
@@ -47,7 +47,7 @@ use caelumora_api::error::RegisteredTwice;
 use caelumora_api::function::FunctionProvider;
 use caelumora_api::operation::Operation;
 use caelumora_api::reader::ViewError;
-use caelumora_domain::actor::{ActorId, Rejection, SpanId};
+use caelumora_domain::actor::{ActorId, SpanId};
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::{CommandOutput, CommandVisibility};
 use caelumora_domain::confidentiality::Classification;
@@ -176,10 +176,12 @@ impl<'p> CommandContext<'p> {
         }
         let person = self.person(&command)?;
         let saying = self.channel().require_may_say(self.issuer(), self.thread).await;
-        saying.map_err(|rejected| {
-            let (command, reason) = (command.clone(), rejected.to_string());
-            match rejected {
-                Rejection::ClosedCircle => CommandError::PermissionDenied { command, reason },
+        saying.map_err(|refused| {
+            let (command, reason) = (command.clone(), refused.to_string());
+            match refused {
+                ChannelError::ClosedCircle { .. } => {
+                    CommandError::PermissionDenied { command, reason }
+                }
                 _ => CommandError::Failed { command, reason },
             }
         })?;

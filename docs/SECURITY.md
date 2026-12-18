@@ -552,7 +552,11 @@ asks what, in whose name and by which reason is mapped, check by check, in
     reads before - the object it reached, the flow of what the actor asks for, a group the actor
     names - is no reason: the store's question is then the only one.
 3.  **The channel decides what enters it**, once, as it takes it in (see [What enters a
-    channel](#what-enters-a-channel)). Actors ask nothing for what they send.
+    channel](#what-enters-a-channel)). Actors ask nothing for what they send - but a person's,
+    which asks ahead whether they may say anything in the thread before their message or call
+    acts on others (`ChannelLoop::require_may_say`, issue 690): it declines their questions,
+    wakes agents, opens threads. The channel asks again as it takes the message in - ask ahead,
+    ask again ([PATTERNS.md](PATTERNS.md#ask-ahead-ask-again)).
 4.  **Every act has one owner, and only the owner asks, once**: a tool call the `ToolExecutor` as it
     admits it - a person's call of an agent's operation too -, a command of the session the
     `CommandExecutor`, a secret the `SecretManager`, a skill the `SkillManager` and its controller,

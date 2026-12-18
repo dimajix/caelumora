@@ -504,7 +504,9 @@ pub(super) async fn leave_thread(
 }
 
 /// Writes a message of the user into the channel, in the thread the body names - the line if none
-/// (issue 602) -, as the user's actor sends it (`UserActor::send_message`).
+/// (issue 602) -, as the user's actor sends it (`UserActor::send_message`). It fails at once where
+/// the user may say nothing in that thread (issue 690): one closed or not the channel's, or one
+/// whose circle is closed to them.
 pub(super) async fn send_message(
     State(state): State<Arc<AppState>>,
     Path((session_id, channel_id)): Path<(SessionId, ChannelId)>,
@@ -1592,6 +1594,40 @@ mod tests {
             (StatusCode::BAD_REQUEST, json!("invalid_command_arguments")),
             "bob takes no part in the thread"
         );
+        state.kernel.stop_session(&system, session_id).await.unwrap();
+    }
+
+    /// Issue 690: a message fails at once where its writer may say nothing in the thread it names -
+    /// one closed or not the channel's is not found, one whose circle is closed to them a conflict.
+    #[tokio::test]
+    async fn a_message_where_its_writer_may_say_nothing_fails_at_once() {
+        use caelumora_domain::channel::Circle;
+        let state = state();
+        let api = api(Arc::clone(&state), &[]);
+        let cookie = login(&api, "alice").await;
+        let alice = user_id(&api, &cookie).await;
+        let (session_id, channel_id) = session_of(&state, alice, &[]).await;
+        let system = SecurityContext::system();
+        let session = state.kernel.open_session(&system, session_id).await.unwrap();
+        let origin = ThreadOrigin { thread: ThreadId::line(channel_id), message: MessageId::new() };
+        let closed = session.open_thread(&system, channel_id, ThreadSpec::new(origin)).await;
+        let closed = closed.unwrap();
+        let channel = session.channel(channel_id).expect("its channel");
+        assert!(channel.close_thread_by_procedure(&system, closed).await.unwrap(), "closed");
+        let circle = ThreadSpec { circle: Circle::Closed, ..ThreadSpec::new(origin) };
+        let circle = session.open_thread(&system, channel_id, circle).await.unwrap();
+        let messages = format!("/sessions/{}/channels/{}/messages", session_id.0, channel_id.0);
+
+        let said_in = |thread: ThreadId| Some(json!({ "content": "here", "thread": thread }));
+        for (thread, refused_with) in [
+            (closed, (StatusCode::NOT_FOUND, json!("thread_not_found"))),
+            (ThreadId::new(), (StatusCode::NOT_FOUND, json!("thread_not_found"))),
+            (circle, (StatusCode::CONFLICT, json!("closed_circle"))),
+        ] {
+            let (status, refused) =
+                send(&api, &cookie, Method::POST, &messages, said_in(thread)).await;
+            assert_eq!((status, refused["code"].clone()), refused_with);
+        }
         state.kernel.stop_session(&system, session_id).await.unwrap();
     }
 

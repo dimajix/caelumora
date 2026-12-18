@@ -216,9 +216,10 @@ call, as its operation makes one (`OperationDescription::call`). A command dropp
 (`ToolResultStatus::Interrupted`), as a model's call is whose turn ended while it ran: what it did
 before is done, whether it took effect is unknown. The call comes before what the command does by
 two rules the kernel keeps anyway: the context asks ahead whether the person may say something in
-the thread (`ChannelLoop::require_may_say`, the rule the channel's door asks of every message), so
-that a command whose call the channel would not take fails before it does anything; and it goes on
-only once the person's actor forwarded the call into the channel's inbox
+the thread (`ChannelLoop::require_may_say`, the rule the channel's door asks of every message, and
+a person's actor of every message of theirs), so that a command whose call the channel would not
+take fails before it does anything; and it goes on only once the person's actor forwarded the call
+into the channel's inbox
 (`UserActor::until_forwarded`) - shown to the person first, as all they send; an actor that ends
 before fails the command -, so that the channel, which takes what it is sent before the changes it
 is asked for, records the call before the thread the command then opens. A refusal the asking ahead

@@ -1210,18 +1210,19 @@ pub(crate) mod testing {
     use caelumora_domain::agent::testing::{make_personality, waiting_for_approval};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::approval::{Approval, ApprovalDecision, ApprovalRuleId};
-    use caelumora_domain::channel::{ChannelId, HistoryAccess};
+    use caelumora_domain::channel::{ChannelId, Circle, HistoryAccess, ThreadId};
     use caelumora_domain::inquiry::testing::make_asked_approval;
     use caelumora_domain::inquiry::{Answer, Asked, InquiryId};
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::{Message, MessageId};
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_kernel::actor::Shown;
-    use caelumora_kernel::channel::ChannelLoop;
+    use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
     use caelumora_kernel::kernel::Kernel;
     use caelumora_kernel::session::SessionLoop;
     use caelumora_security::SecurityContext;
     use caelumora_store::testing::stored_agent;
+    use std::sync::Arc;
 
     /// What the tests do with a channel followed past its own API: read every answer under way.
     impl Followed {
@@ -1295,6 +1296,28 @@ pub(crate) mod testing {
             .await
             .expect("the owner takes it in");
         agent
+    }
+
+    /// A thread of `channel` at its line whose circle is closed, opened by the user of `owner` with
+    /// an agent of theirs, stored in `kernel`, which it owns - as a sub-agent's is; answers the
+    /// thread and the agent.
+    pub(crate) async fn closed_circle_in(
+        kernel: &Kernel,
+        channel: &Arc<ChannelLoop>,
+        owner: &SecurityContext,
+    ) -> (ThreadId, ActorId) {
+        let ActorId::User(user) = owner.caller_id else { unreachable!("a user") };
+        let stores = kernel.entity_stores();
+        let personality = make_personality("helper");
+        let agent = stored_agent(stores, "helper", personality, owner.caller_id).await.id;
+        let agent = ActorId::Agent(agent);
+        let spec = ThreadSpec {
+            circle: Circle::Closed,
+            founders: vec![agent],
+            owns_founders: true,
+            ..ThreadSpec::new(channel.at_the_line(user).await)
+        };
+        (channel.open_thread_by_procedure(owner, spec).await.expect("opened"), agent)
     }
 
     /// Stores a turn of `agent` in `channel` that waits for the approval of one call, as the agent

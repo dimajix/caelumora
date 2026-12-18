@@ -40,6 +40,7 @@ use caelumora_domain::value::name::Name;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::actor::Shown;
+use caelumora_kernel::channel::ChannelError;
 use caelumora_kernel::command::help::HELP_COMMAND_NAME;
 use caelumora_kernel::command::{CommandReply, CANCEL_COMMAND_NAME, RUN_COMMAND_NAME};
 use caelumora_kernel::controller::UserController;
@@ -878,10 +879,11 @@ impl Talk {
     /// answers what the terminal prints of it - of `/help`, what the terminal tells of its own
     /// commands (`terminal_help`) after what the channel answers, or in its place where the channel
     /// knows nothing of what was asked or no channel is talked in; of `/workspace run`, that it
-    /// runs (`run_shell_command`).
+    /// runs (`run_shell_command`); of a message the user may say nothing of in the thread followed,
+    /// why, as their actor asked ahead (issue 690, `error_printed`).
     ///
     /// # Errors
-    /// If a message cannot be sent into the channel.
+    /// If a message cannot be sent into the channel for another reason.
     async fn send_line(&mut self, input: &UserInput) -> Result<Vec<Printed>> {
         let asked_help = match input {
             UserInput::Command(line) => OperationName::fixed(HELP_COMMAND_NAME).strip_from(line),
@@ -913,10 +915,17 @@ impl Talk {
                 Err(e) => vec![error_printed(&e)],
             }),
             UserInput::Message(text) => {
-                let span_id =
-                    actor.send_message(thread, Some(text.clone()), None, Vec::new()).await?;
-                tracing::debug!(span_id = %span_id, "Message sent");
-                Ok(Vec::new())
+                match actor.send_message(thread, Some(text.clone()), None, Vec::new()).await {
+                    Ok(span_id) => {
+                        tracing::debug!(span_id = %span_id, "Message sent");
+                        Ok(Vec::new())
+                    }
+                    // Refused as it is sent (issue 690): told, not the end of the program.
+                    Err(e) if e.downcast_ref::<ChannelError>().is_some() => {
+                        Ok(vec![error_printed(&e)])
+                    }
+                    Err(e) => Err(e),
+                }
             }
         }
     }
@@ -1013,7 +1022,9 @@ fn is_unknown(error: &anyhow::Error) -> bool {
 /// `error` as the user may be told it: of the sessions of the directory (`SessionsError`), what it
 /// says - where the kernel failed, with what of its cause may be told -; else what `user_message`
 /// tells. What may not be told stays in the log, where the user is told to find it, as does what
-/// failed of the kernel; what the user asked amiss is not logged.
+/// failed of the kernel; what the user asked amiss is not logged. What the channel would not let
+/// in - a message into a thread not open, or into a closed circle, refused as it is sent (issue
+/// 690) - is told as rejected, as what the channel rejects as it comes.
 fn error_printed(error: &anyhow::Error) -> Printed {
     let of_sessions = error.chain().find_map(|cause| cause.downcast_ref::<SessionsError>());
     let told = user_message(error);
@@ -1032,13 +1043,19 @@ fn error_printed(error: &anyhow::Error) -> Printed {
             "It failed; the details are in the log".to_string()
         }
     };
-    Printed::Error { kind: ErrorKind::Failed, message }
+    let kind = match error.downcast_ref::<ChannelError>() {
+        Some(ChannelError::ThreadNotOpen { .. } | ChannelError::ClosedCircle { .. }) => {
+            ErrorKind::Rejected
+        }
+        _ => ErrorKind::Failed,
+    };
+    Printed::Error { kind, message }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::followed::testing::{an_agent_in, approval_in, from};
+    use crate::followed::testing::{an_agent_in, approval_in, closed_circle_in, from};
     use crate::home;
     use crate::screen::testing::lines;
     use crate::sessions::shown_id;
@@ -1348,6 +1365,26 @@ mod tests {
         assert_eq!(closed, ["That thread is no longer open"]);
         let followed = talk.activity().threads.into_iter().find(|place| place.current);
         assert_eq!(followed.map(|place| place.id), Some(PlaceId::Thread(line)), "still the line");
+    }
+
+    /// Issue 690: a line typed in a thread whose circle is closed - a sub-agent's - is not let in,
+    /// and the terminal tells why as it sends it, the user's actor having asked ahead.
+    #[tokio::test]
+    async fn a_line_typed_in_a_closed_circle_is_told_why_it_is_not_let_in() {
+        let (mut talk, session_loop, running) = talking().await;
+        let channel = session_loop.channels().into_iter().next().expect("its first channel");
+        let (thread, _) = closed_circle_in(&running.kernel, &channel, &running.owner).await;
+        let listing = async {
+            while typed(&mut talk, "/thread list").await.join("\n").starts_with("No thread") {
+                let occurred = talk.next().await;
+                talk.take_in(occurred).await;
+            }
+        };
+        time::timeout(Duration::from_secs(5), listing).await.expect("listed");
+        typed(&mut talk, "/thread follow 1").await;
+
+        let refused = ChannelError::ClosedCircle { thread, channel: channel.id() };
+        assert_eq!(typed(&mut talk, "hello").await, [format!("Rejected: {refused}")]);
     }
 
     /// What the terminal prints of a line typed where it cannot do what the line asks: an

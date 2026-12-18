@@ -150,8 +150,23 @@ With the maintainer on 2026-12-17:
 3. **The web UI shows the sub-agent's thread by its briefs**, without a field to type into: each
    brief a heading over the work it led to, folded as a plan's steps are; where the brief stands
    is told only at its task, in the thread it was given from.
-4. **The terminal offers no field to type into when following a sub-agent's thread**, whose circle
-   is closed, as the web UI's pane does not.
+4. **The terminal tells, following a sub-agent's thread, that it is only read there**, whose circle
+   is closed, as the web UI's pane offers no field. In two commits:
+   1. a person's message is asked ahead whether they may say anything in its thread
+      (`ChannelLoop::require_may_say`, as a person's call is, answering in `ChannelError`), so
+      that one into a thread not open, or into a closed circle by one outside it, fails as it is
+      sent - before it declines the questions waiting for them or wakes anyone; the REST API
+      answers it `404 thread_not_found` or `409 closed_circle`, the terminal prints it as
+      rejected;
+   2. the terminal, following a thread whose circle is closed, tells that only those it was
+      opened with speak there, and who gives its sub-agent a further brief; it offers its field
+      all the same, for commands, and a line typed there is answered by the refusal of 1.
+5. **A message declines its writer's questions as the channel admits it, not as the actor sends
+   it**: what the asking ahead of step 4 cannot foresee - the thread closed between it and the
+   door, the door refusing the classification the writer chose or a claim of an attachment - still
+   declines the questions before the message is rejected. The declines follow the message's
+   admission instead, which closes that race and the door's later refusals alike. Its interface is
+   proposed first; the asking ahead stays, as it tells the person at once.
 
 ## Done when
 
@@ -288,3 +303,17 @@ With the maintainer on 2026-12-17:
   taken now: the kernel recording what came of each brief in the sub-agent's thread too, which
   would let its pane tell it. Step 4 added: the terminal, following a sub-agent's thread, offers
   no field to type into, as the web UI does not. Not checked in a browser.
+- **2026-12-18** — Step 4.1. Weighing what a line typed in a sub-agent's thread should do showed
+  a fault: a person's message declined every question waiting for them - in any thread - before
+  the door refused it. So a person's message is asked ahead, as their call is
+  (`ChannelLoop::require_may_say` in `UserActor::send_message`, which now answers in
+  `ChannelError`): one into a thread not open, or into a closed circle, fails as it is sent and
+  declines nothing. The REST API answers it `404 thread_not_found` or `409 closed_circle`; the
+  terminal prints it as rejected rather than end on the error. The review showed what the asking
+  ahead cannot foresee - the thread closed before the door, the door's refusal of a classification
+  or of an attachment's claim -, which still declines the questions: step 5 added. Left open on
+  the command path, where `record_call` asks the same ahead: a closed circle answers a person's
+  command `403 command_refused` where a message gets `409 closed_circle`, and a thread closed or
+  not the channel's `500 command_failed`. `record_call`'s reason is now the `ChannelError`'s
+  text, naming the thread and the channel by their ids, and no longer telling a thread closed
+  from one the channel does not have.

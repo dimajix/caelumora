@@ -221,7 +221,13 @@ event made for a channel (`EventContext::new`) happens there, and what follows a
 threads, with a moderator of its own, built as the thread is opened (see [Moderators](#moderators)).
 What names a thread the channel does not have is not let in, nor what is sent into a thread
 closed (see *The channel decides what enters it* below); the rejection is said, as every rejection,
-in the thread of what it rejects, and reaches its sender by name.
+in the thread of what it rejects, and reaches its sender by name. A person's message is asked so
+ahead, as their actor sends it (`ChannelLoop::require_may_say`, issue 690): one into a thread not
+open, or into a closed circle by one outside it, fails at once (`ChannelError::ThreadNotOpen`,
+`ClosedCircle`), before it declines the questions waiting for them or wakes anyone. The door asks
+again as it comes, and what it rejects then - the thread closed meanwhile, the classification the
+user chose, a claim of an attachment - is rejected after the declines went out: until they follow
+the message's admission (issue 690, step 5).
 
 Every participant takes part in a set of threads of the channel (issue 602): its line or a thread it
 founded, and those it was taken into since (see below). The channel and the participant's actor
@@ -362,8 +368,11 @@ in), so that a side question asks whom it is about; whoever opened it is drawn i
 there. A message of a turn draws in no speaker: the turn runs where its agent takes part, or remains
 of a turn cancelled as its agent was let go from the thread. A thread whose circle is **closed** - a
 sub-agent's, opened so by the plugin that delegates into it, as only such a thread is delegated
-into - draws in nobody, takes nobody in (`ClosedCircle`) and lets in nothing one outside it says
-there (`Rejection::ClosedCircle`); one leaving says what it says until its task has ended. Drawing
+into - is held by two rules of its own. Nobody is taken into a closed circle
+(`ChannelStateController::entering`, `ChannelError::ClosedCircle`), so what is said there draws
+nobody in; and one outside it says nothing there (the door's, `Rejection::ClosedCircle`, asked
+ahead of a person's message too, issue 690); one leaving says what it says until its task has
+ended. Drawing
 in asks nothing of its own: what draws someone in was admitted already - a message, whose sender may
 write in the channel, or the opening -, and whom it draws in takes part in the channel, which is all
 a thread asks (see [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)). The channel's `run` draws them in
@@ -686,8 +695,10 @@ approvals and questions.
 **The channel decides what enters it.** Every event an actor sends is admitted or rejected by the
 channel's loop, one after another, as it takes it in (`ChannelLoop::admit`, in the module
 `door`), against the channel as it is at that moment, so that nothing changes between a check
-and the entry. An actor asks nothing of the policy for what it sends; it reads of the channel only
-what it needs to build what it sends, or to address it. It rejects first whatever names a thread it
+and the entry. An actor asks nothing of the policy for what it sends - a person's asks ahead only
+whether they may say anything in the thread (`ChannelLoop::require_may_say`, issue 690), which the
+channel asks again -; it reads of the channel only what it needs to build what it sends, or to
+address it. It rejects first whatever names a thread it
 does not have (issue 557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`), then
 what comes from a sender the event is not for: who may send an event is the event's
 (`ActorEvent::sent_by`, issue 658) - anyone, a person, an actor with turns of its own - an

@@ -1041,10 +1041,10 @@ async fn one_whose_actor_does_not_run_is_taken_into_a_thread_as_one_whose_actor_
 /// Issue 602: a thread whose circle is open draws in whoever writes in it and whom they mention,
 /// and, as it is opened, the author of the message it hangs at - asking nothing of its own, not
 /// even of one who may not change the channel, since whom it draws in takes part in the channel
-/// already; a thread whose circle is closed draws nobody in and lets in nothing one outside says.
+/// already; what one outside a thread whose circle is closed writes there is refused as they
+/// write it (issue 690) - that it draws nobody in, the channel's own tests hold.
 #[tokio::test]
 async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own() {
-    use caelumora_domain::actor::Envelope;
     use caelumora_domain::chain::Position;
     let world = World::new().await;
     let session = world.shared_session(&[], &[]).await;
@@ -1094,13 +1094,12 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
     let ((), asked) = world.asked(writing).await;
     assert!(!asked.lines().iter().any(|check| check.contains("UpdateChannel")), "{asked:#?}");
 
+    // In a closed circle, what he writes is refused as he writes it (issue 690).
     let word = Some("@alice, here".to_string());
-    bobs.send_message(Some(closed), word, None, Vec::new()).await.expect("sent");
-    time::sleep(Duration::from_millis(50)).await;
-    assert!(!taking_part(his, closed).await && !taking_part(hers, closed).await, "nobody");
-    let said = |entry: &Envelope| entry.event.said().and_then(|m| m.content.clone());
-    let said: Vec<String> = main.history_entries().await.iter().filter_map(said).collect();
-    assert!(!said.contains(&"@alice, here".to_string()), "not let in: {said:?}");
+    let sent = bobs.send_message(Some(closed), word, None, Vec::new()).await;
+    let refused = sent.expect_err("refused");
+    let refused = refused.downcast_ref::<ChannelError>();
+    assert!(matches!(refused, Some(ChannelError::ClosedCircle { .. })), "{refused:?}");
 
     // Opening a thread at his message of the line draws him in, asking what opening asks alone.
     let at_his = main.at_the_line(world.bob).await;

@@ -283,14 +283,17 @@ impl UserActor {
     /// audience or a lower level than the channel, as long as it may flow into the channel. Whether
     /// it may is the channel's to decide as it admits the message, which tells the user of a
     /// rejection (`EventRejected`, issue 304) - the user asks nothing of the policy for what they
-    /// send.
+    /// send. Whether the user may say anything in the thread is asked ahead
+    /// (`ChannelLoop::require_may_say`, issue 690), before the message declines a question or
+    /// wakes anyone, as the channel asks again as it comes.
     ///
     /// Returns the `span_id` of the envelopes it starts, which every envelope
     /// caused by the message carries as well (see `caelumora_api::logging`).
     ///
     /// # Errors
-    /// `AttachmentError::NotFound` for an attachment that is not one of this
-    /// user's uploads for the channel; an error if the channel is gone.
+    /// `ChannelError::ThreadNotOpen` or `ClosedCircle` where the user may say nothing in the
+    /// thread; `AttachmentError::NotFound` for an attachment that is not one of this user's
+    /// uploads for the channel; an error if the channel is gone.
     pub async fn send_message(
         &self,
         thread: Option<ThreadId>,
@@ -300,6 +303,7 @@ impl UserActor {
     ) -> Result<SpanId> {
         let channel_loop = self.channel_loop()?;
         let thread = self.in_thread(thread);
+        channel_loop.require_may_say(self.id(), thread).await?;
         let classification = classification.unwrap_or_else(|| channel_loop.classification());
         let attachments = self.participant_runtime.attachment_manager().named(
             self.id,
@@ -1548,6 +1552,24 @@ mod tests {
         assert_eq!(ids, [approval.id], "the approval waits on");
         let declined = actor.answer(theirs.id, InquiryReply::Declined).await;
         assert!(declined.is_err(), "nor were questions put to another the user's to decline");
+    }
+
+    /// Issue 690: a message the user may say nothing of in its thread - here one the channel does
+    /// not have - fails at once, and declines no question waiting for them: asked ahead, before it
+    /// declines them.
+    #[tokio::test]
+    async fn a_message_refused_ahead_declines_no_question() {
+        let (actor, _channel) = user_actor().await;
+        let (questions, asked) = asked_of(actor.id());
+        assert!(!actor.handle_actor_envelope(Some(asked), &nowhere()).await);
+
+        let elsewhere = Some(ThreadId::new());
+        let sent = actor.send_message(elsewhere, Some("rather not".to_string()), None, Vec::new());
+        let refused = sent.await.expect_err("refused");
+        let refused = refused.downcast_ref::<ChannelError>();
+        assert!(matches!(refused, Some(ChannelError::ThreadNotOpen { .. })), "{refused:?}");
+        let ids: Vec<InquiryId> = actor.inquiries_to_answer().iter().map(Inquiry::id).collect();
+        assert_eq!(ids, [questions.id], "still waiting");
     }
 
     /// Questions the user answered are theirs to answer no more as the answer is sent (issue 580),

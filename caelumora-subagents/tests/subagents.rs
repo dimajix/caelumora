@@ -1353,7 +1353,10 @@ async fn a_persons_start_where_she_may_not_speak_is_refused_before_anything_happ
     let refused = actor.execute_command(Some(closed), &line_of_hers).await;
     let refused = refused.expect_err("not hers to speak in").downcast::<CommandError>().unwrap();
     assert!(
-        matches!(&refused, CommandError::PermissionDenied { reason, .. } if reason.contains("only those it was opened with")),
+        matches!(
+            &refused,
+            CommandError::PermissionDenied { reason, .. } if reason.contains("is closed")
+        ),
         "{refused:?}"
     );
     assert_eq!(agents().await, before, "no sub-agent");

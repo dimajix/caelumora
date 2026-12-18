@@ -173,10 +173,12 @@ pub enum ChannelError {
     /// instead.
     #[error("{participant} takes part in no other thread of channel {channel} than {thread}")]
     LastThread { participant: ActorId, thread: ThreadId, channel: ChannelId },
-    /// Someone taken into a thread whose circle is closed (issue 602): those it was opened with
-    /// take part in it, and nobody else.
+    /// Someone taken into a thread whose circle is closed (issue 602), or a person saying anything
+    /// there from outside it (issue 690): those it was opened with take part in it and speak
+    /// there, and nobody else.
     #[error(
-        "the circle of thread {thread} of channel {channel} is closed: nobody is taken into it"
+        "the circle of thread {thread} of channel {channel} is closed: only those it was opened \
+         with take part and speak in it"
     )]
     ClosedCircle { thread: ThreadId, channel: ChannelId },
     /// Delegating into a thread whose circle is open (issue 602): what its recipient makes of a

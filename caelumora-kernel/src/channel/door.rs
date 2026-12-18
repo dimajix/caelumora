@@ -3,7 +3,7 @@
 
 use super::invocations::AdmittedInvocation;
 use super::thread::Thread;
-use super::ChannelLoop;
+use super::{ChannelError, ChannelLoop};
 use caelumora_api::command::read_arguments;
 use caelumora_domain::actor::{
     ActorEvent, ActorId, Envelope, EventContext, Rejection, RetryTarget,
@@ -76,8 +76,10 @@ impl ChannelLoop {
     /// `event` admitted, its mentions resolved (`resolve_mentions`) - or, with it, why it may not
     /// enter the channel (issue 304): the channel's one decision of what enters it, made here, in
     /// order, against the channel as it is when the event is taken in, so that nothing changed
-    /// between a check and the entry. Actors ask nothing for what they send; who sent what is not
-    /// let in is told (`EventRejected`). Whether whoever sends it may act so is asked before the
+    /// between a check and the entry. Actors ask nothing for what they send - but a person's, which
+    /// asks ahead whether they may say anything in the thread before their word acts on others
+    /// (`require_may_say`), asked again here; who sent what is not let in is told
+    /// (`EventRejected`). Whether whoever sends it may act so is asked before the
     /// flow of what it carries. In order: its thread; its sender, as the event says who may send it
     /// (`ActorEvent::sent_by`, issue 658); the message it is about, if any; the action it asks of
     /// the access policy (`action`); what it needs of the channel as it stands (`precondition`);
@@ -228,18 +230,26 @@ impl ChannelLoop {
     /// Requires, ahead, that `sender` may say something in `thread` as the channel stands (issue
     /// 690): the thread open (`thread_open`), and its circle theirs to speak in
     /// (`require_in_circle`) - what the door asks again as the message comes, of the channel as it
-    /// is then. For a command that records a person's call before what it does
-    /// (`CommandContext::record_call`).
+    /// is then. Asked by whatever a person's word sends before it acts on others: a message of
+    /// theirs before it declines their questions and wakes anyone (`UserActor::send_message`), a
+    /// command that records their call before what it does (`CommandContext::record_call`).
+    /// Answered in the frontends' terms, as what a person asked for fails.
     ///
     /// # Errors
-    /// `Rejection::ThreadClosed`, `Invalid` or `ClosedCircle`.
+    /// `ChannelError::ThreadNotOpen` for a thread closed or not the channel's, `ClosedCircle` for
+    /// one whose circle is closed to `sender`.
     pub(crate) async fn require_may_say(
         &self,
         sender: ActorId,
         thread: ThreadId,
-    ) -> Result<(), Rejection> {
-        let there = self.thread_open(thread).await?;
+    ) -> Result<(), ChannelError> {
+        let channel = self.id;
+        let there = self
+            .thread_open(thread)
+            .await
+            .map_err(|_| ChannelError::ThreadNotOpen { thread, channel })?;
         self.require_in_circle(sender, thread, &there)
+            .map_err(|_| ChannelError::ClosedCircle { thread, channel })
     }
 
     /// The message `event` changes or asks to be answered again, as the history holds it; `None`
