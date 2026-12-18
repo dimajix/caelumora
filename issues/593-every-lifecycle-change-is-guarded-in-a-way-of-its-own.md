@@ -993,3 +993,9 @@ case; it is decided there, and may make this unnecessary.
   guarded structural change - one that has to hold objects of the session and project tree against
   other such changes -; and not "checks the permissions, once", which step 5r's "who acts enforces"
   contradicts.
+- **2026-12-18** — The design of epic [692](692-epic-a-service-architecture.md) (section 7) reopens
+  step R1 for the steps a service offers past its crate, which take the proof of a held lock
+  (`Locked`) and return how they are taken back (`Compensated`): `Locked` proves the object where
+  `Admitted` proved the call, and is asked by the steps alone. A procedure is handed the interfaces
+  its plugin declared in place of `&Kernel`, and the executor, which defers on a conflict, moves
+  with the lock table into `caelumora-locks`.

@@ -127,3 +127,6 @@ Taken with the maintainer on 2026-10-10, when the issue was opened.
   `Terminal` are gone, and `WorkspaceError::NotInChannel` became `NotUsableInChannel` (REST
   `404 workspace_not_found`). All three shell tools reach their shell through `shell_in`;
   `WorkspaceManager::kill_command` is REST's.
+- **2026-12-18** — The design of epic [692](692-epic-a-service-architecture.md) (section 9): a
+  component's `uses` is checked by the reach of the interface the microkernel wires, not by the
+  origin of the service - the same rule for services and components.

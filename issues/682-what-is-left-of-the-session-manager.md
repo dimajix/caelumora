@@ -45,3 +45,9 @@ line an operator needs the ids in (CODING-GUIDELINES.md, *Logging*).
 ## History
 
 - **2026-12-05** — Opened from the findings of issue 639.
+- **2026-12-18** — Answered in part by the design of epic [692](692-epic-a-service-architecture.md)
+  (section 7): a procedure is handed the interfaces its plugin declared in place of `&Kernel`, and
+  an undo holds what the work it takes back uses - the services' lifecycles and steps -, neither the
+  kernel nor the executor, so that `SessionRegister::kernel` goes; the lifecycles of sessions and
+  channels lie within the sessions service, whose inner cut decides what is left of the
+  `SessionManager`. The log of ids of an undo that fails is the sessions service's own and waits.

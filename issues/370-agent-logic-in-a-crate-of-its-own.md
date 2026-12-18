@@ -404,3 +404,7 @@ crate reaches the environment through the doors named above and nothing else.
   depends on `tokio-stream`, which it did not use. Three proposals of the same review are issues of
   their own: [371](371-tool-executor-construction.md), [372](372-runtime-test-actors.md) and
   [373](373-agent-test-worlds.md).
+- **2026-12-18** — The design of epic [692](692-epic-a-service-architecture.md) (sections 7 and 8):
+  `AgentKinds`, by which the sessions service builds an agent's actor past it, becomes the kinds of
+  actors, which the persons register with too; the agent side's runtime, `caelumora-agents` today,
+  is renamed `caelumora-cognition`, and `caelumora-agents` names the platform's agents.

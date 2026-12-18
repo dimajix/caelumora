@@ -45,3 +45,8 @@ one module learns nothing from the name in the next.
 ## History
 
 - **2026-12-05** — Opened from the findings of issue 639 (review T10).
+- **2026-12-18** — Answered in part by the design of epic [692](692-epic-a-service-architecture.md)
+  (section 4): "manager" names a service's maker of a kind again - the service is the unit, its
+  manager the owner of a kind's lifecycle within it -; the `ControllerManager` is a register, the
+  `UserManager` the identity service's. Which names change is decided as the subjects are cut into
+  services ([696](696-the-subjects-into-crates-of-their-own.md)).

@@ -27,6 +27,7 @@ validates depends on `async`, which the real factories need (`register_async`).
 | `agent` | Agent | the component kinds `greeter` (uses `Directory`), `catalogue` (needs the other tools), `briefing` (a prompt part); claims the section `agents.greeter` (how it greets); links `identity-domain`, not `identity` |
 | `frontend` | Platform, role `Frontend` | declares `Users`, `Groups`, `Procedures` and `Events` (`Frontend::declared`), built of them by `Microkernel::frontend` |
 | `scenarios` | program | the program's composition (`compose`, and `configured` of a tree, claiming its own section `server`), and the scenarios: `reach.rs`, `wiring.rs`, `procedure.rs`, `companion.rs`, `configuration.rs`, `owner.rs`, reaching what they set up by a frontend of one interface (`frontend_of`, in `tests/common/`) |
+| `measure.sh` | - | the figures the design states about today's code, measured again on any later state of the repository: run from its root, it reads the tree, writes nothing, and prints each figure with the method it is counted by |
 | `check-reach.sh` | - | the trust boundary at compile time, over `cargo metadata`: the circles and kinds of `[workspace.metadata.reach]`, and the circles a crate that other circles link names in its own `link` |
 
 ## What it showed

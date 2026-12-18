@@ -66,3 +66,9 @@ its kind (CODING-GUIDELINES.md, *A module's manager*); reading is the views' (SE
 ## History
 
 - **2026-12-07** — Opened at the maintainer's request, from step 2 of issue 681.
+- **2026-12-18** — Answered by the design of epic [692](692-epic-a-service-architecture.md)
+  (sections 7 and 9), otherwise than recommended here: the store a node reads by is its service's
+  own, neither handed out through its manager nor found in a directory of the stores. With the reach
+  the microkernel checks, a plugin's store reaches as far as any service's, which takes away the
+  reason a store as a service was not taken. Done as the subjects are cut into services
+  ([696](696-the-subjects-into-crates-of-their-own.md)), step 2 of 681 with it.

@@ -48,3 +48,9 @@ memory and the notes would need no removal of their own as their documents go.
 - **2026-12-07** — Opened from the review of step 12 of issue
   [677](677-a-kind-without-a-controller-has-its-attributes-written-by-its-manager.md), as a
   question: kept strongly there, by decision.
+- **2026-12-18** — Answered by the design of epic [692](692-epic-a-service-architecture.md) (section
+  4): the entity machinery, the `LiveRegistry` of the controllers with it, becomes a library every
+  service with a kind of its own builds on, the kernel's as the plugins'; the registry is
+  everybody's. Whether the memory's and the notes' controllers are kept in it, weakly, is decided as
+  it moves ([694](694-the-entity-machinery-into-a-library.md)), with the check of whether a
+  reservation survives.

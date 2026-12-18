@@ -1,12 +1,13 @@
 # A service architecture for Caelumora - design
 
-A proposal, not yet decided: today's kernel cut into services that find each other through a
-microkernel, with the boundary between the platform and the agent side kept. It is validated by a
-prototype apart from the code base,
+Decided 2026-12-18 with the maintainer, the design of epic
+[692](../issues/692-epic-a-service-architecture.md): today's kernel cut into services that find
+each other through a microkernel, with the boundary between the platform and the agent side kept.
+It is validated by a prototype apart from the code base,
 [2026-12-18-service-architecture/](2026-12-18-service-architecture/), whose README says what it
-showed; this document is corrected by it. Measured on `main` at `c87baff8`, before issue
-[690](../issues/690-sub-agents-as-operations-of-the-session.md) lands: the measurements of section 2
-are run again once it has.
+showed; this document is corrected by it. Measured on `78cd3541b`, with issue
+[690](../issues/690-sub-agents-as-operations-of-the-session.md) landed, by the prototype's
+`measure.sh`, which says how each figure is counted and measures it again on any later state.
 
 ## 1. What it is about
 
@@ -32,12 +33,12 @@ and stays one (section 2).
 
 **The kernel holds one service already.** The modules of `caelumora-kernel` that reference each
 other in a cycle - `channel`, `procedure`, `view`, `controller`, `actor`, `session`, `command`,
-`moderator` - hold some 52,000 of its 74,000 lines. Epic
-[632](../issues/632-epic-architecture-of-the-core.md) is done for the most part (36 of the 55 issues
-that name it as their epic, 2 more rejected): the cycle is what is left after it, and what is still
-open of it does not cut it. Crates admit no cycles, so the cycle stays one service - the *sessions
-service* -, or every edge gets a trait of its own with one implementation - against *Nothing without
-a user*.
+`moderator` - hold some 53,000 of its 75,000 lines, tests included, and 27,500 of its 39,000 lines
+of production code. Epic [632](../issues/632-epic-architecture-of-the-core.md) is done for the most
+part (38 of the 55 issues that name it as their epic, 2 more rejected): the cycle is what is left
+after it, and what is still open of it does not cut it. Crates admit no cycles, so the cycle stays
+one service - the *sessions service* -, or every edge gets a trait of its own with one
+implementation - against *Nothing without a user*.
 
 **The kernel is cut by layer, a service by subject.** What belongs to one subject lies in several
 directories of the kernel, one per layer: the groups in `group/` (the manager),
@@ -47,15 +48,18 @@ directories of the kernel, one per layer: the groups in `group/` (the manager),
 the unit, and the layers - manager, controller, view, procedures - its inner structure.
 
 **Few subjects are free of the rest.** Measured in production code, imports of the kernel's own
-modules:
+modules; the generic machinery below is left out where it is a module of its own, as are `error`,
+`registration` and `testing`, which serve every subject, and counted where it lies in a module
+beside other code - `controller`, `event`, `backend` -, as an import does not say which part of the
+module it uses:
 
-| Subject | Uses beside the generic machinery | Used by |
+| Subject | Uses | Used by |
 |---|---|---|
-| users | `backend` | `kernel` |
+| users | `backend` | `backend`, `kernel` |
 | groups | - | `controller`, `kernel` |
 | projects | `procedure::ProcedureError` | `procedure`, `controller`, `kernel` |
-| attachments | `content`, `backend` | `kernel` |
-| workspaces | `session::SessionLoop`, `view`, `controller`, `event` | `controller`, `kernel`, `template`, `backend` |
+| attachments | `content`, `backend` | `channel`, `view`, `kernel` |
+| workspaces | `session::SessionLoop`, `view`, `controller`, `event`, `backend`, `local_file` | `controller`, `view`, `kernel`, `template`, `backend` |
 
 The generic machinery they share - `Lifecycle`, `StoredDocument` and `Writing`, the `LiveRegistry`
 of the controllers, `Compensation`, `scoped`, `KeptBehind`, the `EventBus`, `Backends` - is neither
@@ -735,10 +739,11 @@ sessions service in the participant's name, what it shows it reads through the v
 [673](../issues/673-the-rest-routes-act-on-running-loops.md), for the REST server and the terminal
 alike). *Layers* allows frontends the running channel they opened today; that row changes. The
 frontends reach far past their row today - in production code the REST server the
-`ControllerManager` 8 times, the managers of workspaces, groups and agents 13 and the entity stores
-2, the terminal the entity stores 2 and the `ControllerManager` and three managers once each -, and
-each such use, once declared, is refused by the wiring: the frontends' declarations are the measure
-of what the sessions service's client API has to offer, and they hold it once it does.
+`ControllerManager` 8 times, the managers of workspaces, groups and agents 13, those of attachments
+and projects once each and the entity stores 2, the terminal the entity stores 2 and the
+`ControllerManager` and three managers once each -, and each such use, once declared, is refused by
+the wiring: the frontends' declarations are the measure of what the sessions service's client API
+has to offer, and they hold it once it does.
 
 **A person's actor is a kind of actor of its own** (decided 2026-12-18, question 11). The actor of a
 user (`UserActor`) speaks the actors' protocol already, as an agent's does - what it says it sends
@@ -806,7 +811,7 @@ questions 13 to 16 of section 10; what is still uncertain stands in the last col
 
 | Crate | Service | From | Uncertain |
 |---|---|---|---|
-| `caelumora-sessions` | the sessions service: sessions, channels, threads, the internal actors - approver, delegate - and the kinds of actors the others register as, moderators, the session's commands, outboxes, transport, the attachments of messages, and its own procedures - of sessions, channels, threads and participants, their cascades among them - some 38,000 lines | `session/`, `channel/`, `actor/`, `moderator/`, `command/`, `transport/`, `attachment/`, their parts of `controller/`, `view/` and `procedure/` | - |
+| `caelumora-sessions` | the sessions service: sessions, channels, threads, the internal actors - approver, delegate - and the kinds of actors the others register as, moderators, the session's commands, outboxes, transport, the attachments of messages, and its own procedures - of sessions, channels, threads and participants, their cascades among them - some 43,000 lines, 21,000 of production code, without the person's actor and the leases, with the orchestrator's 690 lines of `procedure/session.rs` | `session/`, `channel/`, `actor/`, `moderator/`, `command/`, `transport/`, `attachment/`, their parts of `controller/`, `view/` and `procedure/` | - |
 | `caelumora-procedures` | the orchestrator: the procedures that call several services directly - creating a session of a template, with the resolution of what the template names, moving it, attaching a workspace | some 690 lines of `procedure/session.rs`, the 150 of `template.rs` | - |
 | `caelumora-templates` | the session templates: kept, read as far as a user may start a session of them (issue 106), taken from the seed; the entity stays in the domain, as it builds a `Session` and the wire names it | `EntityStores::session_templates`, the reading of `routes/templates.rs` | - |
 | `caelumora-locks` | the lock table, the executor that defers on a conflict, the proof `Locked`; the leases of sessions against the other processes that share the stores, and their backend (`SessionLocks`, section 7) | `procedure/locks.rs`, `executor.rs`, `session/leases.rs`, `caelumora-store/src/sessions.rs` | - |
@@ -859,8 +864,8 @@ and `-web`. **The frontends and programs** stay too: `caelumora-rest-server`, a 
 
 Some 67 crates in place of 34: the microkernel, the entity machinery and fourteen services out of
 the kernel, the secrets and the texts out of the security and the domain, and one to three crates
-more for each subject in several circles. The kernel of 74,000 lines is gone; its largest heir is
-the sessions service, of some 38,000.
+more for each subject in several circles. The kernel of some 75,000 lines, tests included, is gone;
+its largest heir is the sessions service, of some 43,000, and 21,000 of production code.
 
 ## 9. Decisions this reopens
 
@@ -923,7 +928,7 @@ the sessions service, of some 38,000.
 13. **Which procedures cross services** - decided 2026-12-18: a service's own procedures are its
     own, those that call several services directly the orchestrator's, by steps; a change through
     an extension point of the holder's kind is the holder's own procedure (section 7). Measured on
-    today's procedures: of some 5,300 lines of production code, the executor and the locks left
+    today's procedures: of some 5,500 lines of production code, the executor and the locks left
     out, about 690 call several services directly; the rest changes another service's objects
     only through `Companion`, `ScopedKind` and `Within`, or not at all. Counted as the
     orchestrator's, those would have made the commands of a session clients of the orchestrator
@@ -948,11 +953,12 @@ code moves into them in steps, each without a change of behaviour unless it name
 service whose inside does not carry may be written anew behind its new interface, its tests
 holding what it did.
 
-0.  **Before.** Issue 690 lands; `main` is brought up to date; no other work runs beside this until
-    the plan is decided. Then, from the open issues of epic 632: 681 is closed (step 2 goes with 685
-    into this design); the leaks across future boundaries are closed - 664 parts 1 and 3, once 690
-    decided what is left of `SubAgentWriter`; 556 is decided with this design (section 7), since its
-    answer changes the stores' interface.
+0.  **Before.** Issue 690 has landed and `main` is merged into this work's branch (`78cd3541b`), the
+    measurements taken again on it; no other work runs beside this until the plan is decided. Then,
+    from the open issues of epic 632: 681 is closed (step 2 goes with 685 into this design); the
+    leaks across future boundaries are closed - 664 parts 1 and 3, now that 690 has decided what is
+    left of `SubAgentWriter`; 556 is decided with this design (section 7), since its answer changes
+    the stores' interface.
 1.  **The prototype**, and the decisions of section 10.
 2.  **The microkernel beside the kernel.** Its wiring and reach in a crate of its own; the current
     kernel registered with it as one service; the programs built through it. No change of behaviour.

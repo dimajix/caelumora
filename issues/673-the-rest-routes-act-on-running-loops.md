@@ -57,3 +57,8 @@ their holds and the views.
 - **2026-12-04** — Opened from issue 659, step 9l, whose review found the workspace handed out by
   `SessionLoop::workspace()` to `kill_process`; the maintainer questioned that a route reaches a
   loop at all.
+- **2026-12-18** — Step 6 of epic [692](692-epic-a-service-architecture.md) (section 7 of its
+  design): the sessions service's client API replaces the running loops, for the REST server and the
+  terminal alike; the frontends declare what they use, which measures what the API has to offer and
+  is refused past it, and with it the person's actor goes into `caelumora-persons` and *Layers*
+  changes the row of the frontends.

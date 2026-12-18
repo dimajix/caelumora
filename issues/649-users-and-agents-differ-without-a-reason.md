@@ -141,3 +141,9 @@ With the maintainer on 2026-11-29 (answer 4 of the architecture review):
   through their actor, and a second sender in an agent's name would lose the chain a nudge counts
   its hops by. An agent's nudge stays a person's, until it is an operation of the agent's own;
   `/agent wakeup` and `/agent cancel` stay a person's too, as only a person ends a thread's quiet.
+- **2026-12-18** — The design of epic [692](692-epic-a-service-architecture.md) (section 7) takes
+  the issue into the structure: the actor of a person becomes a kind of actor of its own, in
+  `caelumora-persons`, registered with the sessions service as the agents' kinds are, so that the
+  channel knows no actor by name; what only persons may do hangs on the actor's identity (649 b),
+  not on where its code lies. Built with the sessions service's client API, step 6
+  ([673](673-the-rest-routes-act-on-running-loops.md)).

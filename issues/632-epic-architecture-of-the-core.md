@@ -179,3 +179,9 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   [645](645-tools-and-commands-are-described-twice.md) as its steps 2 and 3, with the maintainer:
   one model of operations, which tools and commands both reach, whatever their place. The order
   above stays, by the steps.
+- **2026-12-18** — Continued by epic [692](692-epic-a-service-architecture.md), the service
+  architecture. Of the open issues here, 681 is closed and 556 decided by it, parts 1 and 3 of 664
+  are its step 0 and 673 its step 6; 678, 684, 685, part 2 of 664 and 682 but its log of ids are
+  answered by its design. 660, 661, 662, 665, 669, 670, 675, 676, 683 and 682's log of ids are the
+  sessions service's own or the REST server's, and wait or are taken by priority outside its steps;
+  part 4 of 664, the roles and compartments as configuration, stays here.
