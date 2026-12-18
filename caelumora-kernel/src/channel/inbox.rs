@@ -13,7 +13,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::transport::{EventPick, EventPredicate, EventReceiver};
+use caelumora_api::transport::{EventPick, EventReceiver};
 use caelumora_domain::actor::{ActorId, Envelope, Pick};
 use caelumora_domain::chain::Position;
 use caelumora_domain::history::{Heard, Takes};
@@ -394,9 +394,8 @@ impl EventReceiver for InboxReceiver {
     /// Searches the queue, then what was read of the history, then the
     /// history itself, without keeping what it passes over: that stays
     /// where it is, to be read again in order.
-    async fn recv_matching(&mut self, predicate: &EventPredicate<'_>) -> Option<Envelope> {
-        self.next(true, &|envelope| if predicate(envelope) { Pick::Take } else { Pick::PassOver })
-            .await
+    async fn recv_picked(&mut self, pick: &EventPick<'_>) -> Option<Envelope> {
+        self.next(true, pick).await
     }
 
     async fn try_recv(&mut self) -> Option<Envelope> {
@@ -575,11 +574,9 @@ mod tests {
             inbox.deliver(history.record(event));
         }
         let found = rx
-            .recv_matching(&|e| {
-                matches!(
-                    e.event,
-                    ActorEvent::InquiryDecided { status: ApprovalStatus::Approved, .. }
-                )
+            .recv_picked(&|e| match e.event {
+                ActorEvent::InquiryDecided { status: ApprovalStatus::Approved, .. } => Pick::Take,
+                _ => Pick::PassOver,
             })
             .await
             .expect("in the history");
@@ -590,8 +587,9 @@ mod tests {
         assert_eq!(rx.heard(), Heard::at(history.end()));
 
         let waiting = tokio::spawn(async move {
-            rx.recv_matching(&|e| {
-                matches!(e.event, ActorEvent::InquiryDecided { status: ApprovalStatus::Denied, .. })
+            rx.recv_picked(&|e| match e.event {
+                ActorEvent::InquiryDecided { status: ApprovalStatus::Denied, .. } => Pick::Take,
+                _ => Pick::PassOver,
             })
             .await
             .map(|e| e.event.kind())

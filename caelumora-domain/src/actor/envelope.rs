@@ -97,14 +97,16 @@ impl EventContext {
 }
 
 /// What is done with an envelope an actor looks at in its inbox, looking for the next it takes
-/// without waiting (`EventReceiver::try_recv_if` of the kernel, issue 435).
+/// (`EventReceiver::recv_picked` and `try_recv_if`, issues 435, 602).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
     /// It is taken - ahead of what was passed over before it, if anything was.
     Take,
     /// It stays where it is, to be taken later, and what follows it is looked at.
     PassOver,
-    /// It stays where it is, and so does everything behind it: nothing past it is taken.
+    /// It stays where it is, and so does everything behind it: nothing past it is taken. Waiting
+    /// (`recv_picked`), a stop answers `None`, as a closed input does: what waits takes or passes
+    /// over only.
     Stop,
 }
 

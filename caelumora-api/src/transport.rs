@@ -34,15 +34,10 @@ pub trait EventSender: Send + Sync {
     async fn send(&self, event: Envelope) -> TransportResult<()>;
 }
 
-/// A test on an event, for `EventReceiver::recv_matching`. Spelt with its
-/// lifetime bound for every reference, so that `async_trait` does not bind it
-/// to one lifetime of the future; a closure, so that it may ask what its
-/// caller knows (issue 602).
-pub type EventPredicate<'p> = dyn for<'a> Fn(&'a Envelope) -> bool + Sync + 'p;
-
-/// What is done with each event looked at, for `EventReceiver::try_recv_if`
-/// (issue 435). Spelt with its lifetime bound for every reference, as
-/// `EventPredicate` is.
+/// What is done with each event looked at, for `EventReceiver::recv_picked` and `try_recv_if`
+/// (issues 435, 602). Spelt with its lifetime bound for every reference, so that `async_trait`
+/// does not bind it to one lifetime of the future; a closure, so that it may ask what its caller
+/// knows.
 pub type EventPick<'p> = dyn for<'a> Fn(&'a Envelope) -> Pick + Sync + 'p;
 
 /// What an actor receives by (issue 223): in a channel, its inbox
@@ -57,11 +52,12 @@ pub trait EventReceiver: Send {
     /// taken nothing.
     async fn recv(&mut self) -> Option<Envelope>;
 
-    /// The next event that fulfils `predicate`, waiting for one, taken ahead
-    /// of what does not, which stays where it is, in order, to be taken
-    /// next. A search: it passes over whatever does not match, wherever the
-    /// match is - unlike `try_recv_if`, which stops where it is told to.
-    async fn recv_matching(&mut self, predicate: &EventPredicate<'_>) -> Option<Envelope>;
+    /// The next event that `pick` takes, waiting for one, taken ahead of what it passes over,
+    /// which stays where it is, in order, to be taken next. A search: it passes over whatever it
+    /// does not take, wherever what it takes is - unlike `try_recv_if`, which looks at what is
+    /// there already. A pick that stops is not waited past: it answers `None`, as a closed input
+    /// does, so that what waits picks takes or passes over only.
+    async fn recv_picked(&mut self, pick: &EventPick<'_>) -> Option<Envelope>;
 
     /// The next event that is there already, without waiting for one to
     /// arrive. `None` says that nothing is there now, not that the input
@@ -74,9 +70,9 @@ pub trait EventReceiver: Send {
     /// nothing is taken - it and everything behind it stay where they are,
     /// in order. What an actor takes in up to the first event that has to
     /// wait; passing over, it takes what may come ahead of what waits (issue
-    /// 435), taken ahead as `recv_matching` takes. Named as Rust names it
+    /// 435), taken ahead as `recv_picked` takes. Named as Rust names it
     /// (`Peekable::next_if`, `Vec::pop_if`): with `pick` taking or stopping
-    /// only, it looks at the next event alone - what `recv_matching`, which
+    /// only, it looks at the next event alone - what `recv_picked`, which
     /// searches and waits, is not.
     async fn try_recv_if(&mut self, pick: &EventPick<'_>) -> Option<Envelope>;
 

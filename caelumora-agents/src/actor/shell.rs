@@ -18,7 +18,7 @@ use crate::tool::Interruption;
 use crate::turn::StagedCommit;
 use anyhow::{Error, Result};
 use caelumora_api::transport::{EventReceiver, EventSender};
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Pick};
 use caelumora_domain::channel::ThreadId;
 use futures::future;
 use futures::stream::{BoxStream, SelectAll};
@@ -497,7 +497,10 @@ where
     async fn wait(&mut self, machine: &mut M, until: Option<Instant>, span: &Span) -> MovedOf<M> {
         let waiting = machine.waiting();
         let body = self.body;
-        let takes = |envelope: &Envelope| !body.intake.waits_with_turn(envelope, &waiting);
+        let takes = |envelope: &Envelope| match body.intake.waits_with_turn(envelope, &waiting) {
+            true => Pick::PassOver,
+            false => Pick::Take,
+        };
         let due = async {
             match until {
                 Some(until) => time::sleep_until(until).await,
@@ -507,7 +510,7 @@ where
         let received = tokio::select! {
             biased;
             () = self.control.signalled() => return Moved::default(),
-            received = self.rx.recv_matching(&takes) => received,
+            received = self.rx.recv_picked(&takes) => received,
             // In the span of the move that waits, as what it logs.
             Some((id, brought)) = self.running.next().instrument(span.clone()) => {
                 return span.in_scope(|| machine.brought(id, brought));
@@ -568,7 +571,7 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use caelumora_api::actor::Answering;
-    use caelumora_api::transport::{EventPick, EventPredicate, TransportError, TransportResult};
+    use caelumora_api::transport::{EventPick, TransportError, TransportResult};
     use caelumora_domain::agent::AgentId;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::history::Heard;
@@ -693,7 +696,7 @@ mod tests {
         async fn recv(&mut self) -> Option<Envelope> {
             None
         }
-        async fn recv_matching(&mut self, _: &EventPredicate<'_>) -> Option<Envelope> {
+        async fn recv_picked(&mut self, _: &EventPick<'_>) -> Option<Envelope> {
             None
         }
         async fn try_recv(&mut self) -> Option<Envelope> {
@@ -715,7 +718,7 @@ mod tests {
         async fn recv(&mut self) -> Option<Envelope> {
             future::pending().await
         }
-        async fn recv_matching(&mut self, _: &EventPredicate<'_>) -> Option<Envelope> {
+        async fn recv_picked(&mut self, _: &EventPick<'_>) -> Option<Envelope> {
             future::pending().await
         }
         async fn try_recv(&mut self) -> Option<Envelope> {
