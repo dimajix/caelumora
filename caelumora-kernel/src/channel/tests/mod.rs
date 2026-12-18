@@ -21,7 +21,7 @@ use caelumora_domain::channel::testing::founded;
 use caelumora_domain::channel::testing::make_channel;
 use caelumora_domain::channel::{
     moderation_components, Brief, BriefStage, Channel, Delegation, GivenBack, Outcome, Participant,
-    Word,
+    ThreadOrigin, Word,
 };
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
@@ -199,6 +199,13 @@ pub(super) async fn channel_moderated_by(
 /// The threads an actor taken in by hand (`ChannelLoop::adopt`) takes part in: `thread` alone.
 pub(super) fn in_thread_alone(thread: ThreadId) -> Arc<ArcSwap<BTreeSet<ThreadId>>> {
     Arc::new(ArcSwap::from_pointee(BTreeSet::from([thread])))
+}
+
+/// A thread of `channel` at a message of its line that is not in its history, opened on behalf of
+/// `context`: one nobody is drawn into as it is opened.
+pub(super) async fn aside(channel: &Arc<ChannelLoop>, context: &SecurityContext) -> ThreadId {
+    let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
+    channel.open_thread_by_procedure(context, ThreadSpec::new(origin)).await.expect("opened")
 }
 
 /// An agent asleep (`StandIn`), that tells whether it was woken or

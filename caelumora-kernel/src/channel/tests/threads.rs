@@ -4,19 +4,12 @@
 
 use super::*;
 use crate::channel::testing::given_from;
-use caelumora_domain::channel::{Delegation, ThreadOrigin, Word};
+use caelumora_domain::channel::{Delegation, Word};
 use caelumora_domain::message::{Message, MessageId};
 use std::collections::VecDeque;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio::time;
-
-/// A thread of `channel` at a message of its line that is not in its history, opened on behalf of
-/// `context`: one nobody is drawn into as it is opened.
-async fn aside(channel: &Arc<ChannelLoop>, context: &SecurityContext) -> ThreadId {
-    let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
-    channel.open_thread_by_procedure(context, ThreadSpec::new(origin)).await.expect("opened")
-}
 
 /// Issue 602: whoever says something in a thread and whom it mentions take part in it from then
 /// on, their joins announced there in the name of who said it, before what they hear first; the

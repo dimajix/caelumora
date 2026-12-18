@@ -482,13 +482,10 @@ async fn cancel_ends_the_turn_of_the_agent_named_and_leaves_it_in_the_channel() 
 /// issued in the line, those of the whole channel. It names whose turns it ended.
 #[tokio::test]
 async fn cancel_ends_the_turns_of_the_thread_it_is_issued_in_or_of_the_channel() {
-    use caelumora_domain::channel::ThreadOrigin;
     let Stuck { channel, context, helper, running, .. } = stuck_in_a_turn().await;
     let actor = channel.user_actor(alice_of(&context)).unwrap();
     let line = ThreadId::line(channel.id());
-    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
-    let thread =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
+    let thread = aside(&channel, &context).await;
 
     let reply = actor.execute_command(Some(thread), "agent cancel").await.expect("it runs");
     assert_eq!(
@@ -600,17 +597,13 @@ async fn a_nudged_agent_responds_in_the_name_of_who_nudged_it_and_the_history_ke
 /// which asks whom it names there - and is rejected where they take no part.
 #[tokio::test]
 async fn a_user_says_and_nudges_in_the_thread_they_name() {
-    use caelumora_domain::channel::ThreadOrigin;
     let Stuck { channel, context, agent, helper, mut events, running } =
         start(scripted_channel(Script::Answers("Here.".to_string())).await).await;
     let (alice, helper_id) = (alice_of(&context), ActorId::Agent(agent));
     answered(&mut events, agent).await;
     settled(&helper, ActorState::Idle).await;
-    let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
-    let thread =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
-    let elsewhere =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
+    let thread = aside(&channel, &context).await;
+    let elsewhere = aside(&channel, &context).await;
     channel.take_into_thread_by_procedure(&context, thread, helper_id).await.expect("taken in");
     let actor = channel.user_actor(alice).unwrap();
 
@@ -673,13 +666,10 @@ async fn a_user_says_and_nudges_in_the_thread_they_name() {
 /// asks; and a request to answer a turn again is made in the thread the turn runs in.
 #[tokio::test]
 async fn a_nudge_ends_the_quiet_of_its_thread_and_a_turn_is_asked_again_where_it_runs() {
-    use caelumora_domain::channel::ThreadOrigin;
     let Stuck { channel, context, agent, running, .. } = stuck_in_a_turn().await;
     let (alice, helper_id) = (alice_of(&context), ActorId::Agent(agent));
     let line = ThreadId::line(channel.id());
-    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
-    let thread =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
+    let thread = aside(&channel, &context).await;
     channel.take_into_thread_by_procedure(&context, thread, helper_id).await.expect("taken in");
     channel.cancel_actors(None);
     let quiet = |thread| channel.thread(thread).is_some_and(|held| held.is_quiet());
@@ -720,7 +710,6 @@ async fn a_nudge_ends_the_quiet_of_its_thread_and_a_turn_is_asked_again_where_it
 /// line, of the whole channel.
 #[tokio::test]
 async fn wakeup_ends_the_quiet_of_the_thread_it_is_issued_in_or_of_the_channel() {
-    use caelumora_domain::channel::ThreadOrigin;
     let alice = make_user("alice");
     let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
     let running = tokio::spawn({
@@ -730,9 +719,7 @@ async fn wakeup_ends_the_quiet_of_the_thread_it_is_issued_in_or_of_the_channel()
     let context =
         SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
     let line = ThreadId::line(channel.id());
-    let origin = ThreadOrigin { thread: line, message: MessageId::new() };
-    let thread =
-        channel.open_thread_by_procedure(&context, ThreadSpec::new(origin)).await.expect("opened");
+    let thread = aside(&channel, &context).await;
     channel.cancel(&context, None).await.expect("permitted");
     assert!(channel.is_quiet(line) && channel.is_quiet(thread), "both quiet after the cancel");
 

@@ -151,7 +151,7 @@ With the maintainer on 2026-12-17:
    brief a heading over the work it led to, folded as a plan's steps are; where the brief stands
    is told only at its task, in the thread it was given from.
 4. **The terminal tells, following a sub-agent's thread, that it is only read there**, whose circle
-   is closed, as the web UI's pane offers no field. In three commits:
+   is closed, as the web UI's pane offers no field. In four commits:
    1. a person's message is asked ahead whether they may say anything in its thread
       (`ChannelLoop::require_may_say`, as a person's call is, answering in `ChannelError`), so
       that one into a thread not open, or into a closed circle by one outside it, fails as it is
@@ -161,9 +161,10 @@ With the maintainer on 2026-12-17:
    2. the terminal, following a thread whose circle is closed, tells that only those it was
       opened with speak there, and who gives its sub-agent a further brief; it offers its field
       all the same, for commands, and a line typed there is answered by the refusal of 1;
-   3. a refactoring, no behaviour changed: one check that a thread is open in the channel
+   3. two refactorings, no behaviour changed: one check that a thread is open in the channel
       (`ChannelLoop::require_thread_open`), in place of the cancel's and the wakeup's, the
-      delegation's lookup and `require_may_say`'s own.
+      delegation's lookup and `require_may_say`'s own; and the channel's tests opening a thread
+      aside by one fixture (`aside`).
 5. **A message declines its writer's questions as the channel admits it, not as the actor sends
    it**: what the asking ahead of step 4 cannot foresee - the thread closed between it and the
    door, the door refusing the classification the writer chose or a claim of an attachment - still
