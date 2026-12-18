@@ -204,7 +204,11 @@ commands show - and finds the one a line begins (`begun_by`); `SessionOperations
 out by its name, in the issuer's context, as it is called, where it was invoked (`InvokedIn`, issue
 690): in a thread of the issuer's channel and, for a model's call, the turn's call - the message
 that carries it and the turn that made it (`TurnCall`) -, what a command is given to hang what it
-does at, as an agent's tool knows it from its turn.
+does at, as an agent's tool knows it from its turn. A person's command runs only in a thread open
+in the channel: their actor asks it ahead, before the command is looked for
+(`ChannelLoop::require_thread_open`, issue 690), so that one issued in a thread closed, or one the
+channel does not have, fails as a message there does (`ChannelError::ThreadNotOpen`), having done
+nothing.
 
 **A call is recorded before what it does** (issue 690), a person's as a model's turn records its
 calls: a command that records its call (`CommandContext::record_call`) sends the person's message

@@ -167,8 +167,9 @@ impl<'p> CommandContext<'p> {
     ///
     /// # Errors
     /// `CommandError::PermissionDenied` where the thread's circle is closed to the person;
-    /// `Failed` for a thread closed or not the channel's, or if the channel is gone - each as the
-    /// channel words why.
+    /// `Failed` for a thread closed since the person's actor asked whether it is open
+    /// (`UserActor::execute_command`, issue 690) - the race its asking ahead leaves -, or if the
+    /// channel is gone - each as the channel words why.
     pub async fn record_call(&self, command: &str, call: ToolCall) -> CommandResult<CallRecord> {
         let command = command.to_string();
         if !self.records_its_call() {

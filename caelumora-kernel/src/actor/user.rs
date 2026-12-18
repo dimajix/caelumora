@@ -725,10 +725,14 @@ impl UserActor {
     /// channel-wide answer enters the history with its announcement (issue 417), a private one does
     /// not.
     ///
+    /// A command runs only in a thread open in the channel (`ChannelLoop::require_thread_open`,
+    /// issue 690), asked before it is looked for: in one closed, or one the channel does not have,
+    /// it fails as a message there does, having done nothing.
+    ///
     /// # Errors
-    /// A `CommandError` if the line is empty, or the command is unknown, refused or fails - not
-    /// where it answers by the call it recorded, whose result tells how it failed -; an error if
-    /// the channel is gone.
+    /// `ChannelError::ThreadNotOpen` for a thread closed or not the channel's; a `CommandError` if
+    /// the line is empty, or the command is unknown, refused or fails - not where it answers by the
+    /// call it recorded, whose result tells how it failed -; an error if the channel is gone.
     pub async fn execute_command(
         &self,
         thread: Option<ThreadId>,
@@ -739,6 +743,7 @@ impl UserActor {
         }
         let channel = self.channel_loop()?;
         let thread = self.in_thread(thread);
+        channel.require_thread_open(thread)?;
         let operations = self.operations(&channel);
         let Some((command, args)) = operations.begun_by(line).await else {
             return self.request_command(&channel, thread, line).await;

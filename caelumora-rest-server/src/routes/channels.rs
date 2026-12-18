@@ -806,7 +806,8 @@ pub(super) async fn list_commands(
 }
 
 /// Runs a user command in the channel (issue 28), in the thread the body names - the line if none
-/// (issue 602). Commands are recognised by the client - a message that starts with a slash is sent
+/// (issue 602) -, which fails at once where that thread is closed or not the channel's (issue
+/// 690). Commands are recognised by the client - a message that starts with a slash is sent
 /// here instead of to `messages` - and never enter the conversation.
 pub(super) async fn execute_command(
     State(state): State<Arc<AppState>>,
@@ -1627,6 +1628,35 @@ mod tests {
             let (status, refused) =
                 send(&api, &cookie, Method::POST, &messages, said_in(thread)).await;
             assert_eq!((status, refused["code"].clone()), refused_with);
+        }
+        state.kernel.stop_session(&system, session_id).await.unwrap();
+    }
+
+    /// Issue 690: a command issued in a thread closed, or one the channel does not have, is not
+    /// found, as a message there is.
+    #[tokio::test]
+    async fn a_command_in_a_thread_not_open_is_not_found() {
+        let state = state();
+        let api = api(Arc::clone(&state), &[]);
+        let cookie = login(&api, "alice").await;
+        let alice = user_id(&api, &cookie).await;
+        let (session_id, channel_id) = session_of(&state, alice, &[]).await;
+        let system = SecurityContext::system();
+        let session = state.kernel.open_session(&system, session_id).await.unwrap();
+        let origin = ThreadOrigin { thread: ThreadId::line(channel_id), message: MessageId::new() };
+        let closed = session.open_thread(&system, channel_id, ThreadSpec::new(origin)).await;
+        let closed = closed.unwrap();
+        let channel = session.channel(channel_id).expect("its channel");
+        assert!(channel.close_thread_by_procedure(&system, closed).await.unwrap(), "closed");
+        let commands = format!("/sessions/{}/channels/{}/commands", session_id.0, channel_id.0);
+
+        for thread in [closed, ThreadId::new()] {
+            let help = Some(json!({ "line": "help", "thread": thread }));
+            let (status, refused) = send(&api, &cookie, Method::POST, &commands, help).await;
+            assert_eq!(
+                (status, refused["code"].clone()),
+                (StatusCode::NOT_FOUND, json!("thread_not_found"))
+            );
         }
         state.kernel.stop_session(&system, session_id).await.unwrap();
     }

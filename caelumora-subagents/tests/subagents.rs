@@ -36,7 +36,7 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
-use caelumora_kernel::channel::{ChannelLoop, ThreadSpec};
+use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
 use caelumora_kernel::command::CommandProvider;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::component::ComponentRegistry;
@@ -1334,7 +1334,7 @@ async fn a_persons_start_dropped_before_its_result_is_answered_as_interrupted() 
 
 /// Issue 690: a person's start in a thread whose circle is closed to her - a sub-agent's - is
 /// refused before anything happens, as asked ahead of the call it records, which the channel
-/// would not take: no call of hers, no sub-agent, no thread.
+/// would not take.
 #[tokio::test]
 async fn a_persons_start_where_she_may_not_speak_is_refused_before_anything_happens() {
     let world = world(Vec::new()).await;
@@ -1342,16 +1342,9 @@ async fn a_persons_start_where_she_may_not_speak_is_refused_before_anything_happ
     let giver = Giver::of(&main, lead, world.alice).await;
     let line = ThreadId::line(main.id());
     let closed = giver.start("researcher", line, TurnId::new()).await.expect("the lead's");
-    let agents = || async {
-        let listed = world.entity_store::<Agent>().list(&World::system(), &Query::all()).await;
-        listed.unwrap().items.len()
-    };
-    let before = agents().await;
 
-    let actor = main.user_actor(world.alice).unwrap();
-    let line_of_hers = format!("{SUBAGENT_SHORT_FORM} researcher Find it.");
-    let refused = actor.execute_command(Some(closed), &line_of_hers).await;
-    let refused = refused.expect_err("not hers to speak in").downcast::<CommandError>().unwrap();
+    let refused = her_start_refused(&world, &main, closed).await;
+    let refused = refused.downcast::<CommandError>().unwrap();
     assert!(
         matches!(
             &refused,
@@ -1359,6 +1352,33 @@ async fn a_persons_start_where_she_may_not_speak_is_refused_before_anything_happ
         ),
         "{refused:?}"
     );
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// Issue 690: a person's start in a thread the channel does not have is refused before anything
+/// happens, as any command of theirs there.
+#[tokio::test]
+async fn a_persons_start_in_a_thread_not_open_is_refused_before_anything_happens() {
+    let world = world(Vec::new()).await;
+    let (session, main, _lead) = silent_lead(&world).await;
+
+    let refused = her_start_refused(&world, &main, ThreadId::new()).await;
+    let refused = refused.downcast_ref::<ChannelError>();
+    assert!(matches!(refused, Some(ChannelError::ThreadNotOpen { .. })), "{refused:?}");
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
+/// What Alice's start of a sub-agent in `thread` of `main` fails with, asserting that nothing of
+/// hers happened: no sub-agent, no thread and no call of hers (issue 690).
+async fn her_start_refused(world: &World, main: &ChannelLoop, thread: ThreadId) -> anyhow::Error {
+    let agents = || async {
+        let listed = world.entity_store::<Agent>().list(&World::system(), &Query::all()).await;
+        listed.unwrap().items.len()
+    };
+    let before = agents().await;
+    let actor = main.user_actor(world.alice).unwrap();
+    let line_of_hers = format!("{SUBAGENT_SHORT_FORM} researcher Find it.");
+    let refused = actor.execute_command(Some(thread), &line_of_hers).await.unwrap_err();
     assert_eq!(agents().await, before, "no sub-agent");
     let alice = ActorId::User(world.alice);
     let hers = main.history_entries().await.into_iter().filter(|e| e.context.sender_id == alice);
@@ -1366,7 +1386,7 @@ async fn a_persons_start_where_she_may_not_speak_is_refused_before_anything_happ
         matches!(e.event, ActorEvent::ThreadOpened { .. } | ActorEvent::CompleteMessageGenerated(_))
     });
     assert_eq!(acted.count(), 0, "no thread, no call of hers");
-    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    refused
 }
 
 /// Issue 619: a sub-agent is given its brief framed as one, and of the turn it answers it in, the

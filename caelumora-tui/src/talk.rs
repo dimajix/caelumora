@@ -1023,8 +1023,9 @@ fn is_unknown(error: &anyhow::Error) -> bool {
 /// says - where the kernel failed, with what of its cause may be told -; else what `user_message`
 /// tells. What may not be told stays in the log, where the user is told to find it, as does what
 /// failed of the kernel; what the user asked amiss is not logged. What the channel would not let
-/// in - a message into a thread not open, or into a closed circle, refused as it is sent (issue
-/// 690) - is told as rejected, as what the channel rejects as it comes.
+/// in - a message into a thread not open, or into a closed circle, refused as it is sent, and a
+/// command in a thread not open (issue 690) - is told as rejected, as what the channel rejects as
+/// it comes.
 fn error_printed(error: &anyhow::Error) -> Printed {
     let of_sessions = error.chain().find_map(|cause| cause.downcast_ref::<SessionsError>());
     let told = user_message(error);

@@ -151,7 +151,7 @@ With the maintainer on 2026-12-17:
    brief a heading over the work it led to, folded as a plan's steps are; where the brief stands
    is told only at its task, in the thread it was given from.
 4. **The terminal tells, following a sub-agent's thread, that it is only read there**, whose circle
-   is closed, as the web UI's pane offers no field. In four commits:
+   is closed, as the web UI's pane offers no field. In five commits:
    1. a person's message is asked ahead whether they may say anything in its thread
       (`ChannelLoop::require_may_say`, as a person's call is, answering in `ChannelError`), so
       that one into a thread not open, or into a closed circle by one outside it, fails as it is
@@ -164,7 +164,10 @@ With the maintainer on 2026-12-17:
    3. two refactorings, no behaviour changed: one check that a thread is open in the channel
       (`ChannelLoop::require_thread_open`), in place of the cancel's and the wakeup's, the
       delegation's lookup and `require_may_say`'s own; and the channel's tests opening a thread
-      aside by one fixture (`aside`).
+      aside by one fixture (`aside`);
+   4. a person's command runs only in a thread open in the channel, asked ahead by their actor
+      (`ChannelLoop::require_thread_open`), so that one in a thread closed or not the channel's
+      fails as a message there does - `404 thread_not_found` - rather than as `command_failed`.
 5. **A message declines its writer's questions as the channel admits it, not as the actor sends
    it**: what the asking ahead of step 4 cannot foresee - the thread closed between it and the
    door, the door refusing the classification the writer chose or a claim of an attachment - still
@@ -329,3 +332,14 @@ With the maintainer on 2026-12-17:
   (`ChannelLoop::require_thread_open`), synchronous, in place of the cancel's and the wakeup's
   (`require_open`), the delegation's lookup and the half of `require_may_say` that asked it; the
   same `ChannelError::ThreadNotOpen` as before everywhere.
+- **2026-12-18** — Step 4.4: a person's command in a thread closed or not the channel's failed as
+  `500 command_failed`, since no `CommandError` says not found. Weighed with the maintainer: A,
+  asking the thread ahead for every command of a person, as a message is asked; B, answering
+  `InvalidArguments` (400) - but the thread is where a command is issued, no argument of it; C, a
+  new `CommandError::NotFound` - a concept for one case; D, leaving the 500 and documenting it.
+  Chosen A, a rule of its own that reuses the check of 4.3 and answers as a message does: a
+  person's command runs only in a thread open in the channel, asked by their actor before the
+  command is looked for, so that one there fails with `ChannelError::ThreadNotOpen`, `404
+  thread_not_found`, having done nothing. `record_call`'s not-found half is left to the race
+  between the two asks, still answered `Failed`. The closed-circle half - `403 command_refused`
+  for a command, `409 closed_circle` for a message - stays open, as recorded above.

@@ -662,6 +662,33 @@ async fn a_user_says_and_nudges_in_the_thread_they_name() {
     running.abort();
 }
 
+/// Issue 690: a person's command runs only in a thread open in the channel: in one closed, or one
+/// it does not have, it fails as a message there does (`ChannelError::ThreadNotOpen`), before it is
+/// looked for - not with what the command itself would answer, a nudge of one who takes no part
+/// there (`InvalidArguments`).
+#[tokio::test]
+async fn a_persons_command_runs_only_in_an_open_thread() {
+    let Stuck { channel, context, agent, helper, mut events, running } =
+        start(scripted_channel(Script::Answers("Here.".to_string())).await).await;
+    answered(&mut events, agent).await;
+    settled(&helper, ActorState::Idle).await;
+    let closed = aside(&channel, &context).await;
+    assert!(channel.close_thread_by_procedure(&context, closed).await.expect("closed"));
+    let actor = channel.user_actor(alice_of(&context)).unwrap();
+
+    for thread in [closed, ThreadId::new()] {
+        for line in ["help", "nudge @helper"] {
+            let refused = actor.execute_command(Some(thread), line).await.expect_err("not open");
+            let refused = refused.downcast_ref::<ChannelError>();
+            assert!(
+                matches!(refused, Some(ChannelError::ThreadNotOpen { .. })),
+                "/{line}: {refused:?}"
+            );
+        }
+    }
+    running.abort();
+}
+
 /// Issue 602: a nudge ends the quiet of the thread it names alone, not of every thread of whom it
 /// asks; and a request to answer a turn again is made in the thread the turn runs in.
 #[tokio::test]
