@@ -111,6 +111,11 @@ With the maintainer on 2026-12-17:
      first step was reviewed: what it answers is given back there, and its giver runs one turn at a
      time there, so that keeping the turn of the last brief keeps the guard of 616 whole - a turn
      of the giver in another thread could brief it while the turn that started it waits.
+  7. **A message declines the questions it names**, decided while step 4 and then step 5 were
+     reviewed, in place of 165's decline by the writer's actor before the message: the writer's
+     actor names the questions shown to them and open in its thread as it sends it, and the agent
+     that asked declines those of them still open and put to the writer as it hears it - only a
+     message the channel let in, said in their thread after they were put.
 
 ## Steps
 
@@ -168,12 +173,26 @@ With the maintainer on 2026-12-17:
    4. a person's command runs only in a thread open in the channel, asked ahead by their actor
       (`ChannelLoop::require_thread_open`), so that one in a thread closed or not the channel's
       fails as a message there does - `404 thread_not_found` - rather than as `command_failed`.
-5. **A message declines its writer's questions as the channel admits it, not as the actor sends
-   it**: what the asking ahead of step 4 cannot foresee - the thread closed between it and the
-   door, the door refusing the classification the writer chose or a claim of an attachment - still
-   declines the questions before the message is rejected. The declines follow the message's
-   admission instead, which closes that race and the door's later refusals alike. Its interface is
-   proposed first; the asking ahead stays, as it tells the person at once.
+5. **A message declines the questions it names, as the agent that asked hears it**, not as the
+   writer's actor sends it: the message names the questions shown to its writer and open in its
+   thread, as their actor knew them (`Message::declines`) - not sensitive ones, and none where
+   the writer may not answer questions (`AnswerChannel`, which the door asks of such a message
+   too); the turn that waits for their answers peeks at it without taking it (`Pick::Peek`,
+   `EventReceiver::recv_picked` in place of `recv_matching`, both giving what they did,
+   `Picked`), declines those of them still open and put to the writer (`ToolStep::declined_by`,
+   `spoken`) and goes on, and the message is heard as anything said where a turn waits. What the
+   channel rejects reaches no agent and declines nothing; a message said before the questions
+   were put, or in another thread, names none of them. A first version
+   declined whatever its asked writer said in the thread; its review found that it declined
+   questions with a message said before they were put - one waiting in the agent's inbox as its
+   call asked them, one said while the call waited for its approval, one not heard yet as the
+   agent ran again -, against 165's "written while the question is open": the message names what
+   it declines instead. In commits: the in-memory receiver's fault of taking ahead what it took in
+   order, fixed; the receiver's search by a pick; the channel tests' gated model and approval
+   shared; the rule.
+6. **A person's command in a closed circle is answered as a message there is**: `409
+   closed_circle`, not `403 command_refused` (left open by step 4). Its interface is proposed
+   first.
 
 ## Done when
 
@@ -343,3 +362,32 @@ With the maintainer on 2026-12-17:
   thread_not_found`, having done nothing. `record_call`'s not-found half is left to the race
   between the two asks, still answered `Failed`. The closed-circle half - `403 command_refused`
   for a command, `409 closed_circle` for a message - stays open, as recorded above.
+- **2026-12-18** — Step 5, decided with the maintainer on its review as option (b): a message
+  declines the questions it names (`Message::declines`), those shown to its writer and open in its
+  thread as their actor knew them (`OpenInquiries::shown_in`); the agent that asked declines those
+  of them still open and put to the writer as it hears the message (`ToolStep::spoken`). A first
+  version declined whatever an asked writer said in the thread, which the review found to decline
+  questions with a message said before they were put - waiting unheard in the agent's inbox as its
+  call asked them, said while the call awaited its approval, or not heard yet as the agent ran
+  again -, against 165's "written while the question is open". This changes 165's decision: the
+  writer's actor no longer declines every question put to them, in every thread, before the
+  message (`OpenInquiries::decline_questions` is gone). An agent's inbox can now peek at an
+  envelope without taking it (`Pick::Peek`), and both of its picking methods give what they did
+  (`Picked`). The in-memory receiver's fault of taking ahead what it took in order was fixed on
+  the way. The web UI's question card says where a message declines them. Step 6 added: a person's
+  command in a closed circle answered as a message there is. Decided with the maintainer on the
+  second review:
+  1. A message never declines sensitive questions (`OpenInquiries::shown_in` leaves them out):
+     only declining them by hand does - what is asked in confidence is not set aside by what is
+     said in the open.
+  2. Declining is answering: the door asks `AnswerChannel` of a message that names questions it
+     declines, as of an answer, and the writer's actor names them only where they may answer,
+     asked ahead by the same check (`ChannelLoop::may_answer_questions`) - otherwise a message
+     would decline what its writer may not answer.
+  3. One rule, no type of its own: `ToolStep::declined_by` - the questions of the step named, open
+     and put to the writer -, which `spoken` declines exactly and the waiting turns ask
+     (`Waiting`, holding the step each waits at, `Waiting::is_declined_by`), in place of a list of
+     open questions the rule was spelled out again against.
+  4. `Pick::Look` and `Picked::Looked` are named `Peek` and `Peeked`: a copy given without taking
+     is peeked at, while what a pick inspects is looked at.
+  Not checked in a browser or a terminal.

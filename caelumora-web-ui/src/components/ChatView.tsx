@@ -984,10 +984,10 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
   };
 
   /**
-   * What waits for the user in a conversation (issues 165, 172): the questions and the approvals
-   * of `questions` and `approvals`, between its list and the field to write in.
+   * What waits for the user in the conversation of `thread` (issues 165, 172): the questions and
+   * the approvals of `questions` and `approvals`, between its list and the field to write in.
    */
-  const waiting = (questions: Asked<Questions>[], approvals: Asked<Approval>[]) => (
+  const waiting = (thread: string, questions: Asked<Questions>[], approvals: Asked<Approval>[]) => (
     <>
       {questions.length > 0 && (
         <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border-t border-blue-200 dark:border-blue-900/50 space-y-4">
@@ -1003,6 +1003,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
               askedNames={askedOf(asked).flatMap(id => participants.find(m => sameActor(m.id, id))?.name ?? [])}
               requester={requesterOf(asked, nameIn(channel))}
               answered={answeredQuestions.includes(asked.id)}
+              askedHere={asked.thread_id === thread}
               onAnswer={responses => answerQuestions(asked, responses)}
             />
           ))}
@@ -1134,7 +1135,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
                   </button>
                 </div>
               )}
-              {waiting(pendingQuestions, pendingApprovals)}
+              {waiting(channelId, pendingQuestions, pendingApprovals)}
             </ConversationView>
           </ShownChannelContext>
         </div>
@@ -1229,6 +1230,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ sessionId, channelId, user, 
                   onClose={() => setOpen(null)}
                 >
                   {waiting(
+                    openedThread.id,
                     pendingQuestions.filter(q => q.thread_id === openedThread.id),
                     pendingApprovals.filter(a => a.thread_id === openedThread.id),
                   )}

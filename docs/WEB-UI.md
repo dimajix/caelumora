@@ -527,9 +527,10 @@ the channel: it is shown as it was fetched, and a change of it is seen on the ne
     the whole of them declined; a question's text keeps its line breaks, so that a command of
     several lines reads as written. Sensitive questions mask the input and say that the answers go
     to the tool alone; the others that they go to the agent, and that writing a message instead
-    declines them. Its card and an approval's say on whose request the call was made, where another
-    than its agent caused it (`requesterOf`, issue 648): by the name the channel gives them - also
-    one who left -, else the system, else someone unknown; the terminal names them alike.
+    declines them - here, in the pane of the thread they were asked in, else in that thread (issue
+    690). Its card and an approval's say on whose request the call was made, where another than
+    its agent caused it (`requesterOf`, issue 648): by the name the channel gives them - also one
+    who left -, else the system, else someone unknown; the terminal names them alike.
 *   **Brave mode** adds a rule that allows every tool call in the session for an hour - every one
     of the model's and of the user's own invocations, never what another person invoked, nor what
     a place's rule asks of a person -; while a rule of this user's allows everything in the

@@ -14,7 +14,7 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use caelumora_api::transport::{EventPick, EventReceiver};
-use caelumora_domain::actor::{ActorId, Envelope, Pick};
+use caelumora_domain::actor::{ActorId, Envelope, Pick, Picked};
 use caelumora_domain::chain::Position;
 use caelumora_domain::history::{Heard, Takes};
 use std::collections::VecDeque;
@@ -247,9 +247,10 @@ impl InboxReceiver {
     /// The first envelope `pick` takes - from the queue, and once the inbox
     /// is behind from the history behind it: what was read of it, then the
     /// history itself -, looked at in order; what it passes over stays where
-    /// it is, and nothing past what it stops at is taken. Waits for one if
-    /// `wait`. Cancel-safe.
-    async fn next(&mut self, wait: bool, pick: &EventPick<'_>) -> Option<Envelope> {
+    /// it is, and nothing past what it stops at is taken. One it peeks at is
+    /// given as a copy, left where it is. Waits for one if `wait`.
+    /// Cancel-safe.
+    async fn next(&mut self, wait: bool, pick: &EventPick<'_>) -> Option<Picked> {
         // Searched already in this call: what arrives meanwhile is read
         // from there on.
         let mut searched: Option<Position> = None;
@@ -260,11 +261,14 @@ impl InboxReceiver {
                     Found::Taken(at) => {
                         let envelope = queue.envelopes.remove(at)?;
                         drop(queue);
-                        return Some(if at == 0 {
+                        return Some(Picked::Taken(if at == 0 {
                             self.took(envelope)
                         } else {
                             self.took_ahead(envelope)
-                        });
+                        }));
+                    }
+                    Found::Peeked(at) => {
+                        return queue.envelopes.get(at).cloned().map(Picked::Peeked)
                     }
                     Found::Stopped => return None,
                     Found::Passed => {}
@@ -293,19 +297,23 @@ impl InboxReceiver {
                 match Self::first(self.read.iter(), pick) {
                     Found::Taken(at) => {
                         let envelope = self.read.remove(at)?;
-                        return Some(if !passed && at == 0 {
+                        return Some(Picked::Taken(if !passed && at == 0 {
                             self.took(envelope)
                         } else {
                             self.took_ahead(envelope)
-                        });
+                        }));
                     }
+                    Found::Peeked(at) => return self.read.get(at).cloned().map(Picked::Peeked),
                     Found::Stopped => return None,
                     Found::Passed => {}
                 }
                 let from =
                     searched.unwrap_or_else(|| self.shared.queue().read_to.max(self.heard.next()));
                 match self.search(from, pick).await {
-                    Searched::Taken(envelope) => return Some(self.took_ahead(*envelope)),
+                    Searched::Taken(envelope) => {
+                        return Some(Picked::Taken(self.took_ahead(*envelope)))
+                    }
+                    Searched::Peeked(envelope) => return Some(Picked::Peeked(*envelope)),
                     Searched::Stopped => return None,
                     Searched::Passed(to) => searched = Some(to),
                     Searched::Gone => return None,
@@ -318,12 +326,13 @@ impl InboxReceiver {
         }
     }
 
-    /// Where among `envelopes`, in order, the first that `pick` takes is,
-    /// or whether it stops before one or passes over all of them.
+    /// Where among `envelopes`, in order, the first that `pick` takes or
+    /// peeks at is, or whether it stops before one or passes over all of them.
     fn first<'e>(envelopes: impl Iterator<Item = &'e Envelope>, pick: &EventPick<'_>) -> Found {
         for (at, envelope) in envelopes.enumerate() {
             match pick(envelope) {
                 Pick::Take => return Found::Taken(at),
+                Pick::Peek => return Found::Peeked(at),
                 Pick::PassOver => {}
                 Pick::Stop => return Found::Stopped,
             }
@@ -331,9 +340,9 @@ impl InboxReceiver {
         Found::Passed
     }
 
-    /// Looks for the first envelope `pick` takes in the history from `from`
-    /// on, without keeping what it passes over: that stays where it is, to
-    /// be read again in order.
+    /// Looks for the first envelope `pick` takes or peeks at in the history
+    /// from `from` on, without keeping what it passes over: that stays where
+    /// it is, to be read again in order - and so does what it peeks at.
     async fn search(&self, from: Position, pick: &EventPick<'_>) -> Searched {
         let Some(channel) = self.channel.upgrade() else { return Searched::Gone };
         let mut from = from;
@@ -352,6 +361,7 @@ impl InboxReceiver {
                 envelopes.into_iter().filter(|envelope| self.fresh(envelope)).collect();
             match Self::first(fresh.iter(), pick) {
                 Found::Taken(at) => return Searched::Taken(Box::new(fresh.swap_remove(at))),
+                Found::Peeked(at) => return Searched::Peeked(Box::new(fresh.swap_remove(at))),
                 Found::Stopped => return Searched::Stopped,
                 Found::Passed => {}
             }
@@ -367,6 +377,8 @@ impl InboxReceiver {
 enum Found {
     /// At this index.
     Taken(usize),
+    /// At this index, peeked at: it stays where it is.
+    Peeked(usize),
     /// Nowhere: it stopped before one.
     Stopped,
     /// Nowhere: it passed over all of them.
@@ -377,6 +389,8 @@ enum Found {
 enum Searched {
     /// The envelope taken, boxed: the other variants are small.
     Taken(Box<Envelope>),
+    /// A copy of the envelope peeked at, which stays in the history.
+    Peeked(Box<Envelope>),
     /// Nothing: it stopped before one.
     Stopped,
     /// Nothing up to this position, where the next search goes on.
@@ -388,21 +402,21 @@ enum Searched {
 #[async_trait]
 impl EventReceiver for InboxReceiver {
     async fn recv(&mut self) -> Option<Envelope> {
-        self.next(true, &|_| Pick::Take).await
+        self.next(true, &|_| Pick::Take).await.and_then(Picked::taken)
     }
 
     /// Searches the queue, then what was read of the history, then the
     /// history itself, without keeping what it passes over: that stays
     /// where it is, to be read again in order.
-    async fn recv_picked(&mut self, pick: &EventPick<'_>) -> Option<Envelope> {
+    async fn recv_picked(&mut self, pick: &EventPick<'_>) -> Option<Picked> {
         self.next(true, pick).await
     }
 
     async fn try_recv(&mut self) -> Option<Envelope> {
-        self.next(false, &|_| Pick::Take).await
+        self.next(false, &|_| Pick::Take).await.and_then(Picked::taken)
     }
 
-    async fn try_recv_if(&mut self, pick: &EventPick<'_>) -> Option<Envelope> {
+    async fn try_recv_if(&mut self, pick: &EventPick<'_>) -> Option<Picked> {
         self.next(false, pick).await
     }
 
@@ -579,6 +593,7 @@ mod tests {
                 _ => Pick::PassOver,
             })
             .await
+            .and_then(Picked::taken)
             .expect("in the history");
         assert_eq!(found.context.position, Some(Position::new((CAPACITY + 20) as u64)));
         let rest = all_of(&mut rx).await;
@@ -592,6 +607,7 @@ mod tests {
                 _ => Pick::PassOver,
             })
             .await
+            .and_then(Picked::taken)
             .map(|e| e.event.kind())
         });
         time::sleep(Duration::from_millis(20)).await;
@@ -605,6 +621,56 @@ mod tests {
             Some("InquiryDecided"),
             "what arrives meanwhile"
         );
+    }
+
+    /// Issue 690: what is peeked at is given as a copy and stays where it
+    /// is, with what is behind it, and where the actor stands is unchanged -
+    /// in the queue, in what was read of the history, and in the history
+    /// searched.
+    #[tokio::test]
+    async fn what_is_peeked_at_stays_where_it_is() {
+        let peek_at = |at: usize| {
+            move |e: &Envelope| match e.context.position {
+                Some(seq) if seq.get() as usize == at => Pick::Peek,
+                _ => Pick::PassOver,
+            }
+        };
+        let peeked = |picked: Option<Picked>| match picked {
+            Some(Picked::Peeked(e)) => e.context.position.map(|seq| seq.get() as usize),
+            other => panic!("peeked at, not {other:?}"),
+        };
+
+        // In the queue.
+        let history = Arc::new(History::default());
+        let (inbox, mut rx) = open(&history, Heard::default());
+        for n in 0..5 {
+            inbox.deliver(history.record(said(n)));
+        }
+        assert_eq!(peeked(rx.try_recv_if(&peek_at(2)).await), Some(2));
+        assert_eq!(peeked(rx.recv_picked(&peek_at(2)).await), Some(2), "again");
+        assert_eq!(rx.heard(), Heard::default(), "nothing taken");
+        assert_eq!(all_of(&mut rx).await, numbers(0..5), "all of it, in order");
+
+        // In what was read of the history, opened behind.
+        let history = Arc::new(History::default());
+        for n in 0..5 {
+            history.record(said(n));
+        }
+        let (_inbox, mut rx) = open(&history, Heard::default());
+        assert_eq!(peeked(rx.try_recv_if(&peek_at(3)).await), Some(3));
+        assert_eq!(rx.heard(), Heard::default(), "nothing taken");
+        assert_eq!(all_of(&mut rx).await, numbers(0..5), "all of it, in order");
+
+        // In the history searched, past a full queue.
+        let history = Arc::new(History::default());
+        let (inbox, mut rx) = open(&history, Heard::default());
+        for n in 0..CAPACITY + 50 {
+            inbox.deliver(history.record(said(n)));
+        }
+        let deep = CAPACITY + 20;
+        assert_eq!(peeked(rx.recv_picked(&peek_at(deep)).await), Some(deep));
+        assert_eq!(rx.heard(), Heard::default(), "nothing taken");
+        assert_eq!(all_of(&mut rx).await, numbers(0..CAPACITY + 50), "all of it, in order");
     }
 
     /// Issue 431: the next envelope is taken only if it may be, and stays
@@ -663,8 +729,11 @@ mod tests {
             };
             inbox.deliver(history.record(event));
         }
-        let position = |envelope: Option<Envelope>| {
-            envelope.and_then(|e| e.context.position).map(|seq| seq.get() as usize)
+        let position = |picked: Option<Picked>| {
+            picked
+                .and_then(Picked::taken)
+                .and_then(|e| e.context.position)
+                .map(|seq| seq.get() as usize)
         };
         assert_eq!(
             position(rx.try_recv_if(&requests_past_what_was_said).await),
@@ -707,7 +776,8 @@ mod tests {
             history.record(event);
         }
         let (_inbox, mut rx) = open(&history, Heard::default());
-        let taken = rx.try_recv_if(&requests_past_what_was_said).await.expect("past what was said");
+        let taken = rx.try_recv_if(&requests_past_what_was_said).await.and_then(Picked::taken);
+        let taken = taken.expect("past what was said");
         assert_eq!(taken.context.position, Some(Position::new(2)));
         assert!(rx.try_recv_if(&requests_past_what_was_said).await.is_none(), "never past a stop");
         assert_eq!(all_of(&mut rx).await, ["0", "1", "CommandRequested", "ResponseRequested"]);

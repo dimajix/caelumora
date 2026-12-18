@@ -26,6 +26,7 @@ use super::body::{retry_target, AgentBody, Told};
 use super::doing::{Brought, CallEnd, Doing};
 use super::intake::TakenIn;
 use super::shell::{self, Input, Machine, Moving, Next, Storing};
+use super::waiting::Waiting;
 use crate::activity::{ActivityFailed, ActivityProvider};
 use crate::agent_channel::AgentChannel;
 use crate::error::failure_message;
@@ -410,9 +411,14 @@ impl<'a> AgentMachine<'a> {
         self.under_way().and_then(|turn| turn.ending)
     }
 
+    /// The threads of its turns that wait (`Doing::waiting_threads`).
+    fn waiting_threads(&self) -> BTreeSet<ThreadId> {
+        self.doing.waiting_threads(self.agent_channel)
+    }
+
     /// The threads of its turns under way: the one it works on, then those that wait.
     fn threads_under_way(&self) -> Vec<ThreadId> {
-        self.doing.thread().into_iter().chain(self.waiting()).collect()
+        self.doing.thread().into_iter().chain(self.waiting_threads()).collect()
     }
 
     /// Decides that the turn in `thread` ends as `ending` says, unless its end is decided already
@@ -490,7 +496,7 @@ impl<'a> AgentMachine<'a> {
     /// agent stands (`goes_on_in`: asleep, a person's call alone), which it works on again at the
     /// step it stands at. Whether it took one up.
     fn take_up_waiting(&mut self) -> bool {
-        let waiting = self.waiting();
+        let waiting = self.waiting_threads();
         let agent_channel = &*self.agent_channel;
         // Asleep, only a thread whose turn may go on so is taken up (`goes_on_in`).
         let goes_on = |thread: &&ThreadId| {
@@ -544,7 +550,7 @@ impl<'a> AgentMachine<'a> {
                 None => self.handled(),
             };
         }
-        let waiting = self.waiting();
+        let waiting = self.waiting_threads();
         let taken = match self.agent_channel.take_asked(taken, &waiting) {
             Taking::Command(call) => return self.begin_call(*call),
             Taking::Whole(asked) => *asked,
@@ -632,8 +638,11 @@ impl<'a> AgentMachine<'a> {
     /// Records what `envelope`, taken between turns, settles of the turn that waits in its thread
     /// (issue 602) - a decision on an approval, or the answers to questions, or that they were
     /// declined (issue 165) - or that someone left there, which leaves the questions nobody asked
-    /// is left to answer unanswered (issue 482); who left the shell noted as it took it in. What
-    /// the event leads to - questions an approved call now asks, the closing of questions
+    /// is left to answer unanswered (issue 482); who left the shell noted as it took it in. A
+    /// message one it asks said there instead declines the questions it names (`ToolStep::spoken`,
+    /// issue 690): peeked at, not taken, it is heard as anything said where a turn waits - as the
+    /// turn goes on, where its personality hears during a turn (`HearsDuringTurn`), else after it.
+    /// What the event leads to - questions an approved call now asks, the closing of questions
     /// answered, an approval withdrawn - is told; a call that may run now has the turn stand at
     /// `ExecutingTools` (`TurnState::standing`), to run it once it is taken up
     /// (`take_up_waiting`). Answers that do not count - from someone not asked, to questions no
@@ -685,6 +694,14 @@ impl<'a> AgentMachine<'a> {
                 let unrun = turn.unrun_results();
                 let settled = turn.tool_step_mut().map(|step| step.left(participant, &unrun));
                 settled.filter(|settled| !settled.is_empty())
+            }
+            ActorEvent::CompleteMessageGenerated(message) => {
+                let unrun = turn.unrun_results();
+                let declined = &message.declines;
+                let spoken = |step: &mut ToolStep| {
+                    step.spoken(sender, sender_name.clone(), declined, &unrun)
+                };
+                turn.tool_step_mut().map(spoken).filter(|settled| !settled.is_empty())
             }
             _ => None,
         };
@@ -1202,7 +1219,10 @@ impl Machine for AgentMachine<'_> {
         // and the next run answers it (`Batch`, issue 645); leaving, it is let go below.
         let between_turns = !self.doing.stepping() && self.doing.thread().is_none();
         let goes_on = self.life == Life::Running;
-        if between_turns && goes_on && self.agent_channel.state().batch.is_ready(&self.waiting()) {
+        if between_turns
+            && goes_on
+            && self.agent_channel.state().batch.is_ready(&self.waiting_threads())
+        {
             return self.moved(Next::TakeIn);
         }
         // Calls of its turn run: what else it does waits until none runs.
@@ -1420,7 +1440,7 @@ impl Machine for AgentMachine<'_> {
 
     /// The threads of its turns that wait (`Doing::waiting`): what happens there waits too, and
     /// what settles one is taken alone (`Intake::take_in`).
-    fn waiting(&self) -> BTreeSet<ThreadId> {
+    fn waiting(&self) -> Waiting {
         self.doing.waiting(self.agent_channel)
     }
 
@@ -2584,7 +2604,7 @@ mod tests {
         let control = control_of(&agent_channel);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut agent_channel);
         machine.start(&[]);
-        assert_eq!(machine.waiting(), BTreeSet::from([line]));
+        assert_eq!(machine.waiting_threads(), BTreeSet::from([line]));
         let decided = signalled(&mut machine, &control, Signal::Cancel(None));
         assert_eq!(kinds(&decided), ["store", "tell []"], "its end decided and stored");
         assert_eq!(kinds(&machine.advance()), ["store", "tell []"], "taken up, nothing told");
@@ -2633,7 +2653,7 @@ mod tests {
         assert_eq!(machine.standing(), ActorState::WaitingForUser, "its call waits");
         assert_eq!(kinds(&machine.advance()), ["store", "tell []"], "it waits, nothing to tell");
         assert!(machine.under_way().is_none(), "the agent works on it no longer");
-        assert_eq!(machine.waiting(), BTreeSet::from([line]));
+        assert_eq!(machine.waiting_threads(), BTreeSet::from([line]));
         assert_eq!(control.turn_under_way(line), Some(turn), "still under way");
         assert_eq!(control.answering_in(), None, "answering nowhere");
         assert_eq!(kinds(&machine.advance()), ["tell []", "wait"], "it waits between turns");
@@ -2780,7 +2800,7 @@ mod tests {
         let control = control_of(&agent_channel);
         let mut machine = AgentMachine::new(&body, &[], &control, &mut agent_channel);
         machine.start(&[]);
-        assert_eq!(machine.waiting(), BTreeSet::from([other]), "the other waits");
+        assert_eq!(machine.waiting_threads(), BTreeSet::from([other]), "the other waits");
         assert!(control.turn_under_way(other).is_some(), "under way all the same");
         machine.advance();
         assert_eq!(machine.standing(), ActorState::WaitingForUser, "not taken up yet");
@@ -2790,6 +2810,6 @@ mod tests {
             control.turn_under_way(other)
         );
         assert_eq!(machine.standing(), ActorState::Planning, "taken up once the first ended");
-        assert!(machine.waiting().is_empty());
+        assert!(machine.waiting_threads().is_empty());
     }
 }

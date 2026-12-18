@@ -1199,6 +1199,7 @@ pub async fn states_behave(states: Arc<dyn StateStore>) {
     a_kind_of_its_own_is_kept_as_any(store).await;
     history_store_behaves(store, &histories).await;
     heard_calls_are_found_in_a_history(store, &histories).await;
+    what_a_message_declines_is_kept(store, &histories).await;
     transcript_store_behaves(store, &transcripts).await;
     transcripts_keep_a_branch_per_thread(store).await;
     given_store_behaves(store, &transcripts).await;
@@ -1718,6 +1719,26 @@ async fn heard_calls_are_found_in_a_history(states: &dyn StateStore, histories: 
     let page = histories.page(channel, &Reader::Channel, Position::START, None, 10, Some(&heard));
     let kept: Vec<_> = page.await.unwrap().events().map(|e| e.said().map(|m| m.id)).collect();
     assert_eq!(kept, [Some(id(1)), Some(id(2))], "the heard call and the heard result alone");
+}
+
+/// Issue 690: what a message declines - the questions it names (`Message::declines`) - comes back
+/// with it from the history, as the agent that asked hears it after a restart.
+async fn what_a_message_declines_is_kept(states: &dyn StateStore, histories: &dyn HistoryStore) {
+    use caelumora_domain::inquiry::InquiryId;
+    use caelumora_domain::message::testing::id;
+    let channel = ChannelId::new();
+    let context = context_in(channel);
+    let declined = InquiryId::new();
+    let mut state = ChannelState::new(channel);
+    state.push(&context, Message { declines: vec![declined], ..make_message(id(1)) });
+    state.push(&context, make_message(id(2)));
+    states.put(channel, &mut state).await.expect("put");
+    let declines = |at| async move {
+        let said = histories.said(channel, &Reader::Channel, at).await.unwrap();
+        said.and_then(|(_, item)| item.event().said().map(|m| m.declines.clone()))
+    };
+    assert_eq!(declines(id(1)).await, Some(vec![declined]), "named, kept");
+    assert_eq!(declines(id(2)).await, Some(Vec::new()), "naming none");
 }
 
 /// The histories a store keeps with the states (issue 379): written by the

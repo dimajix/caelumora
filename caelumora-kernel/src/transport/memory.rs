@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use caelumora_api::transport::{
     EventPick, EventReceiver, EventSender, TransportError, TransportResult,
 };
-use caelumora_domain::actor::{ActorId, Envelope, Pick};
+use caelumora_domain::actor::{ActorId, Envelope, Pick, Picked};
 use caelumora_domain::history::Heard;
 use std::collections::VecDeque;
 use tokio::sync::mpsc;
@@ -32,8 +32,9 @@ impl InMemoryEventReceiver {
 
     /// The first event `pick` takes, looked at in order: what was put aside first, then what is
     /// queued, which waits in the buffer once it is passed over. Waits for one to arrive if
-    /// `wait`; `None` where `pick` stops, and once nothing more comes.
-    async fn next(&mut self, wait: bool, pick: &EventPick<'_>) -> Option<Envelope> {
+    /// `wait`; `None` where `pick` stops, and once nothing more comes. One it peeks at is given as
+    /// a copy, left where it is.
+    async fn next(&mut self, wait: bool, pick: &EventPick<'_>) -> Option<Picked> {
         let mut at = 0;
         loop {
             if at == self.buffer.len() {
@@ -47,18 +48,20 @@ impl InMemoryEventReceiver {
                 Pick::Take => break,
                 Pick::PassOver => at += 1,
                 Pick::Stop => return None,
+                Pick::Peek => return Some(Picked::Peeked(self.buffer[at].clone())),
             }
         }
         let event = self.buffer.remove(at)?;
         // Ahead of what it put aside, if anything is; in order otherwise.
-        match (at, event.context.position) {
-            (0, _) => Some(self.took(event)),
+        let taken = match (at, event.context.position) {
+            (0, _) => self.took(event),
             (_, Some(seq)) => {
                 self.heard.took_ahead(seq);
-                Some(event)
+                event
             }
-            (_, None) => Some(event),
-        }
+            (_, None) => event,
+        };
+        Some(Picked::Taken(taken))
     }
 }
 
@@ -72,7 +75,7 @@ impl EventReceiver for InMemoryEventReceiver {
         Some(self.took(event))
     }
 
-    async fn recv_picked(&mut self, pick: &EventPick<'_>) -> Option<Envelope> {
+    async fn recv_picked(&mut self, pick: &EventPick<'_>) -> Option<Picked> {
         self.next(true, pick).await
     }
 
@@ -81,7 +84,7 @@ impl EventReceiver for InMemoryEventReceiver {
         Some(self.took(event))
     }
 
-    async fn try_recv_if(&mut self, pick: &EventPick<'_>) -> Option<Envelope> {
+    async fn try_recv_if(&mut self, pick: &EventPick<'_>) -> Option<Picked> {
         self.next(false, pick).await
     }
 
@@ -284,8 +287,8 @@ mod tests {
             tx.try_send(at(seq, event)).expect("room");
         }
 
-        let taken =
-            receiver.try_recv_if(&requests_past_starts).await.expect("past what it passes over");
+        let taken = receiver.try_recv_if(&requests_past_starts).await.and_then(Picked::taken);
+        let taken = taken.expect("past what it passes over");
         assert_eq!(taken.context.position, Some(Position::new(1)));
         assert!(receiver.try_recv_if(&requests_past_starts).await.is_none(), "never past a stop");
         assert!(
@@ -317,6 +320,35 @@ mod tests {
         };
         receiver.recv_picked(&woken).await.expect("the first put aside");
         assert_eq!(receiver.heard().next(), Position::new(4), "taken in order");
+    }
+
+    /// Issue 690: what is peeked at is given as a copy and stays where it is, with what is behind
+    /// it, and where the actor stands is unchanged - put aside, as queued.
+    #[tokio::test]
+    async fn what_is_peeked_at_stays_where_it_is() {
+        let (tx, rx) = mpsc::channel(8);
+        let mut receiver = InMemoryEventReceiver::new(rx);
+        for seq in 0..4 {
+            tx.try_send(at(seq, ActorEvent::WakeupRequested)).expect("room");
+        }
+        let peek_at = |at: u64| {
+            move |e: &Envelope| match e.context.position {
+                Some(seq) if seq == Position::new(at) => Pick::Peek,
+                _ => Pick::PassOver,
+            }
+        };
+        let peeked = |picked: Option<Picked>| match picked {
+            Some(Picked::Peeked(e)) => e.context.position,
+            other => panic!("peeked at, not {other:?}"),
+        };
+        assert_eq!(peeked(receiver.try_recv_if(&peek_at(2)).await), Some(Position::new(2)));
+        assert_eq!(peeked(receiver.recv_picked(&peek_at(2)).await), Some(Position::new(2)));
+        assert_eq!(receiver.heard(), Heard::default(), "nothing taken");
+        let mut left = Vec::new();
+        while let Some(event) = receiver.try_recv().await {
+            left.push(event.context.position.map(|seq| seq.get()));
+        }
+        assert_eq!(left, [Some(0), Some(1), Some(2), Some(3)], "all of it, in order");
     }
 
     #[tokio::test]

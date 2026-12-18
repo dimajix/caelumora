@@ -75,7 +75,8 @@ pub struct UserActor {
     /// (issue 386).
     run: sync::Mutex<Run>,
     /// The inquiries shown to this user that are open (issues 165, 594, 648): what waits for them,
-    /// what they may answer and in which thread, and what a message of theirs declines.
+    /// what they may answer and in which thread, and what a message of theirs names as declined
+    /// (issue 690).
     open_inquiries: OpenInquiries,
 }
 
@@ -211,7 +212,7 @@ impl UserActor {
 
     /// The open inquiries put to this user that they have not answered, the oldest first: what
     /// waits for them in the channel (issue 594), what they may answer, and - questions - what a
-    /// message of theirs declines.
+    /// message of theirs in their thread names as declined (issue 690).
     pub fn inquiries_to_answer(&self) -> Vec<Inquiry> {
         self.open_inquiries.to_answer()
     }
@@ -284,8 +285,11 @@ impl UserActor {
     /// it may is the channel's to decide as it admits the message, which tells the user of a
     /// rejection (`EventRejected`, issue 304) - the user asks nothing of the policy for what they
     /// send. Whether the user may say anything in the thread is asked ahead
-    /// (`ChannelLoop::require_may_say`, issue 690), before the message declines a question or
-    /// wakes anyone, as the channel asks again as it comes.
+    /// (`ChannelLoop::require_may_say`, issue 690), so that they are told at once and nobody is
+    /// woken, as the channel asks again as it comes. It names the questions it declines, said
+    /// instead of answering them (`declined_by_saying`, `Message::declines`), which the agent that
+    /// asked declines as it hears it (`ToolStep::spoken`, issues 165, 690) - only what the channel
+    /// admitted.
     ///
     /// Returns the `span_id` of the envelopes it starts, which every envelope
     /// caused by the message carries as well (see `caelumora_api::logging`).
@@ -318,26 +322,35 @@ impl UserActor {
             id: MessageId::new(),
             sender_id: self.id(),
             sender_name: self.name().to_string(),
+            declines: self.declined_by_saying(&channel_loop, thread).await,
             ..Message::new(classification)
         };
         // Resolved as the channel will, for the actor shows its own message before (issue 220).
         msg.resolve_mentions(&channel_loop.mentions(), &channel_loop.taking_part_in(thread));
-        // All stem from one user action: one span. A message instead of an
-        // answer declines every question put to the user (issue 165), each in its thread -
-        // before it, so that the agent asking goes on and then hears it.
-        // Then the request to wake the channel's agents for it - the
-        // channel does not wake by itself (issue 90). Said outside of any
+        // Both stem from one user action: one span. The request to wake the channel's agents for
+        // it comes first - the channel does not wake by itself (issue 90). Said outside of any
         // turn, the message is answered by itself (issue 258).
         let span_id = SpanId::new();
-        for (id, agent_id, asked_in) in self.open_inquiries.decline_questions() {
-            let answer = Answer::Declined { agent_id };
-            let declined = ActorEvent::InquiryAnswered { id, answer };
-            self.send(self.envelope(declined, span_id, asked_in)).await?;
-        }
         self.send(self.envelope(ActorEvent::WakeupRequested, span_id, thread)).await?;
         let said = ActorEvent::CompleteMessageGenerated(msg);
         self.send(self.envelope(said, span_id, thread)).await?;
         Ok(span_id)
+    }
+
+    /// The questions a message of this user's said in `thread` declines (`Message::declines`,
+    /// issue 690): those shown to them and open there (`OpenInquiries::shown_in`), where they may
+    /// answer questions in the channel at all (`ChannelLoop::may_answer_questions`) - asked ahead,
+    /// as the channel asks again as the message comes; none otherwise.
+    async fn declined_by_saying(
+        &self,
+        channel_loop: &ChannelLoop,
+        thread: ThreadId,
+    ) -> Vec<InquiryId> {
+        let shown = self.open_inquiries.shown_in(thread);
+        if shown.is_empty() || !channel_loop.may_answer_questions(&self.security_context()).await {
+            return Vec::new();
+        }
+        shown
     }
 
     /// Sends `call`, a call this user made themselves - a command they ran in the workspace (issue
@@ -1501,7 +1514,7 @@ mod tests {
     }
 
     /// Issue 602: questions are answered in the thread they were asked in, whose context they are
-    /// of - also where a message, said elsewhere, declines them.
+    /// of; a message of the user's, said elsewhere, declines nothing of them (issue 690).
     #[tokio::test]
     async fn questions_are_answered_in_the_thread_they_were_asked_in() {
         let (actor, _channel) = user_actor().await;
@@ -1534,25 +1547,18 @@ mod tests {
         let (_, asked) = asked_of(actor.id());
         assert!(!actor.handle_actor_envelope(Some(asked_there(asked)), &nowhere()).await);
         actor.send_message(None, Some("rather not".to_string()), None, Vec::new()).await.unwrap();
-        let declined = channel_inbox.recv().await.expect("the decline");
-        assert!(
-            matches!(
-                declined.event,
-                ActorEvent::InquiryAnswered { answer: Answer::Declined { .. }, .. }
-            ),
-            "declined first"
-        );
-        assert_eq!(declined.context.thread_id, thread, "where they were asked");
         let said = channel_inbox.recv().await.expect("the wakeup");
+        assert!(matches!(said.event, ActorEvent::WakeupRequested), "no decline first");
         assert_ne!(said.context.thread_id, thread, "the message where it is said, the line");
         actor.stop();
         running.await.unwrap().unwrap();
     }
 
-    /// A message of the user's declines the questions waiting for them - not an approval, which
-    /// waits on, and not questions put to another.
+    /// Issue 690: a message of the user's declines nothing itself - the agent that asked declines
+    /// its questions as it hears the message (`ToolStep::spoken`), and closes them -: what waits
+    /// for the user waits on until it is closed.
     #[tokio::test]
-    async fn a_message_declines_the_questions_waiting_but_no_approval() {
+    async fn a_message_leaves_what_waits_for_the_user_to_whoever_asked_it() {
         use caelumora_domain::approval::ApproverId;
         use caelumora_domain::inquiry::testing::make_asked_approval;
         let (actor, _channel) = user_actor().await;
@@ -1561,36 +1567,62 @@ mod tests {
         put.event =
             ActorEvent::InquiryPut { inquiry: Inquiry::Approval(approval.clone()), to: None };
         assert!(!actor.handle_actor_envelope(Some(put), &nowhere()).await);
-        let (_, mine) = asked_of(actor.id());
-        let (theirs, of_another) = asked_of(ActorId::User(UserId::new()));
-        for envelope in [mine, of_another] {
-            assert!(!actor.handle_actor_envelope(Some(envelope), &nowhere()).await);
-        }
-        assert_eq!(actor.inquiries_to_answer().len(), 2, "the approval and the questions");
+        let (mine, asked) = asked_of(actor.id());
+        assert!(!actor.handle_actor_envelope(Some(asked), &nowhere()).await);
 
         actor.send_message(None, Some("rather not".to_string()), None, Vec::new()).await.unwrap();
         let ids: Vec<InquiryId> = actor.inquiries_to_answer().iter().map(Inquiry::id).collect();
-        assert_eq!(ids, [approval.id], "the approval waits on");
-        let declined = actor.answer(theirs.id, InquiryReply::Declined).await;
-        assert!(declined.is_err(), "nor were questions put to another the user's to decline");
+        assert_eq!(ids, [approval.id, mine.id], "both wait on");
+        let closed = envelope_from(ActorId::Agent(mine.agent_id));
+        let closed =
+            Envelope { event: ActorEvent::InquiryClosed { id: mine.id, shown_to: None }, ..closed };
+        assert!(!actor.handle_actor_envelope(Some(closed), &nowhere()).await);
+        let ids: Vec<InquiryId> = actor.inquiries_to_answer().iter().map(Inquiry::id).collect();
+        assert_eq!(ids, [approval.id], "the questions once their agent closed them");
+    }
+
+    /// Issue 690: declining is answering - a message names the questions it declines only where
+    /// its writer may answer questions in the channel (`ChannelLoop::may_answer_questions`), asked
+    /// ahead; none where that is refused.
+    #[tokio::test]
+    async fn a_message_names_what_it_declines_only_where_its_writer_may_answer() {
+        use crate::channel::testing::Policy;
+        use crate::testing::TestKernel;
+        use caelumora_security::{ActionType, ANSWER};
+        let refuse_answering = Policy(|action| {
+            !matches!(
+                action,
+                ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == ANSWER
+            )
+        });
+        for (kernel, named) in [
+            (test_kernel(), true),
+            (
+                TestKernel { access_policy: Arc::new(refuse_answering), ..Default::default() }
+                    .build(),
+                false,
+            ),
+        ] {
+            let (actor, channel) = user_actor_of(kernel).await;
+            let (questions, asked) = asked_of(actor.id());
+            let thread = asked.context.thread_id;
+            assert!(!actor.handle_actor_envelope(Some(asked), &nowhere()).await);
+            let declines = actor.declined_by_saying(&channel, thread).await;
+            let expected = if named { vec![questions.id] } else { Vec::new() };
+            assert_eq!(declines, expected, "named only where she may answer: {named}");
+        }
     }
 
     /// Issue 690: a message the user may say nothing of in its thread - here one the channel does
-    /// not have - fails at once, and declines no question waiting for them: asked ahead, before it
-    /// declines them.
+    /// not have - fails at once, asked ahead.
     #[tokio::test]
-    async fn a_message_refused_ahead_declines_no_question() {
+    async fn a_message_where_the_user_may_say_nothing_fails_at_once() {
         let (actor, _channel) = user_actor().await;
-        let (questions, asked) = asked_of(actor.id());
-        assert!(!actor.handle_actor_envelope(Some(asked), &nowhere()).await);
-
         let elsewhere = Some(ThreadId::new());
         let sent = actor.send_message(elsewhere, Some("rather not".to_string()), None, Vec::new());
         let refused = sent.await.expect_err("refused");
         let refused = refused.downcast_ref::<ChannelError>();
         assert!(matches!(refused, Some(ChannelError::ThreadNotOpen { .. })), "{refused:?}");
-        let ids: Vec<InquiryId> = actor.inquiries_to_answer().iter().map(Inquiry::id).collect();
-        assert_eq!(ids, [questions.id], "still waiting");
     }
 
     /// Questions the user answered are theirs to answer no more as the answer is sent (issue 580),
@@ -1729,12 +1761,6 @@ mod tests {
         actor.answer(answered.id, InquiryReply::Responses(responses)).await.unwrap();
         next_waiting().await;
         assert_eq!(waiting(), 0, "answered");
-        let (_, asked) = asked_of(actor.id());
-        inbox.send(asked).await.unwrap();
-        next_waiting().await;
-        actor.send_message(None, Some("rather not".to_string()), None, Vec::new()).await.unwrap();
-        next_waiting().await;
-        assert_eq!(waiting(), 0, "declined by a message");
         let more = announced.drain().await;
         assert!(more.iter().all(|event| changed_for(event).is_none()), "nothing more announced");
         actor.stop();

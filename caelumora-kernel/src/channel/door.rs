@@ -104,9 +104,10 @@ impl ChannelLoop {
     ///   nothing after it, in that thread (`retryable_turn`, issue 567);
     /// - an answer to an inquiry (`InquiryAnswered`) comes from a user (issue 649): to an agent's
     ///   questions (`AnswerChannel`, issue 165) - whether its sender was asked is the agent's to
-    ///   check -; to an approval, with their part alone - which agent asked, and whether they may
-    ///   approve its calls (`ApproveAgent`, issues 14, 312), the approver asks, which holds the
-    ///   approval (issue 567); a decision comes from an approver alone;
+    ///   check -, as does a message that declines some (`Message::declines`, issue 690); to an
+    ///   approval, with their part alone - which agent asked, and whether they may approve its
+    ///   calls (`ApproveAgent`, issues 14, 312), the approver asks, which holds the approval
+    ///   (issue 567); a decision comes from an approver alone;
     /// - what an actor did not take (`EventRefused`, issue 567), from that actor in its own name,
     ///   to someone else in the channel;
     /// - an operation asked of an agent (issues 269, 645) comes from a user, names an agent taking
@@ -195,6 +196,15 @@ impl ChannelLoop {
         }
     }
 
+    /// Whether `context` may answer questions in the channel (`answering_questions`), asked ahead
+    /// by a person's actor before their message names the questions it declines
+    /// (`UserActor::send_message`, issue 690) - what the door asks again as the message comes, so
+    /// that a message whose writer may not answer names none.
+    pub(crate) async fn may_answer_questions(&self, context: &SecurityContext) -> bool {
+        let channel = self.security_attributes();
+        self.policies.access_policy().check(context, answering_questions(&channel)).await
+    }
+
     /// The open thread `thread` (issue 557).
     ///
     /// # Errors
@@ -231,8 +241,8 @@ impl ChannelLoop {
     /// 690): the thread open (`require_thread_open`), and its circle theirs to speak in
     /// (`require_in_circle`) - what the door asks again as the message comes, of the channel as it
     /// is then. Asked by whatever a person's word sends before it acts on others: a message of
-    /// theirs before it declines their questions and wakes anyone (`UserActor::send_message`), a
-    /// command that records their call before what it does (`CommandContext::record_call`).
+    /// theirs before it wakes anyone (`UserActor::send_message`), a command that records their call
+    /// before what it does (`CommandContext::record_call`).
     /// Answered in the frontends' terms, as what a person asked for fails.
     ///
     /// # Errors
@@ -532,10 +542,21 @@ fn action<'a>(
             Some(ActionType::custom(Channel::KIND, &RETRY, channel))
         }
         ActorEvent::InquiryAnswered { answer, .. } if answer.asker().is_some() => {
-            Some(ActionType::custom(Channel::KIND, &ANSWER, channel))
+            Some(answering_questions(channel))
+        }
+        ActorEvent::CompleteMessageGenerated(message) if !message.declines.is_empty() => {
+            Some(answering_questions(channel))
         }
         _ => None,
     })
+}
+
+/// What answering questions in the channel of `channel` asks (`AnswerChannel`, issue 165): of an
+/// answer to an agent's questions, and of a message that declines some (`Message::declines`, issue
+/// 690) - declining is answering. Asked by the door of both, and ahead by a person's actor before
+/// its message names what it declines (`ChannelLoop::may_answer_questions`).
+fn answering_questions(channel: &SecurityAttributes) -> ActionType<'_> {
+    ActionType::custom(Channel::KIND, &ANSWER, channel)
 }
 
 /// What the tests do with the channel's door past its own API: let an event in as admitted,
@@ -587,6 +608,35 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::time;
+
+    /// Issue 690: declining is answering - a message that names questions it declines is asked
+    /// `AnswerChannel` as an answer is, and where that is refused rejected whole (`Forbidden`),
+    /// never let in without what it names; one naming none asks nothing of it.
+    #[tokio::test]
+    async fn a_message_that_declines_questions_is_rejected_whole_where_its_writer_may_not_answer() {
+        use crate::channel::testing::Policy;
+        use caelumora_domain::inquiry::InquiryId;
+        let refuse_answering = Policy(|action| {
+            !matches!(
+                action,
+                ActionType::Entity { verb: Verb::Custom(verb), .. } if *verb == ANSWER
+            )
+        });
+        let alice = make_user("alice");
+        let channel = channel_with(&[&alice], Arc::new(refuse_answering)).await;
+        let her = ActorId::User(alice.id);
+        let said = |declines: Vec<InquiryId>| {
+            let message = Message { sender_id: her, declines, ..make_message(MessageId::new()) };
+            let context = EventContext { sender_id: her, ..channel.event_context() };
+            Envelope::new(context, ActorEvent::CompleteMessageGenerated(message))
+        };
+        assert_eq!(
+            channel.try_admit(&said(vec![InquiryId::new()])).await,
+            Err(Rejection::Forbidden),
+            "naming what she may not decline"
+        );
+        assert_eq!(channel.try_admit(&said(Vec::new())).await, Ok(()), "naming nothing");
+    }
 
     /// What the channel records of a turn besides its messages comes from an actor that answers in
     /// turns of its own, as it tells (`Actor::turns`): not from a user, nor from an actor that has

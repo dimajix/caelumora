@@ -1712,6 +1712,43 @@ async fn questions_are_answered_by_whom_they_are_put_to() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
+/// Issue 690: a message that declines questions answers them, and is asked so (`AnswerChannel`):
+/// ahead by its writer's actor, which names the questions it declines only where they may answer,
+/// and again by the channel as it admits the message. Bob's message, naming none - nothing is put
+/// to him -, asks nothing of it.
+#[tokio::test]
+async fn a_message_that_declines_questions_is_asked_as_an_answer() {
+    let (world, session, main, _, _) = with_a_call_asking(false, |world| world.alice).await;
+    let answering = "alice: AnswerChannel(alice's) yes";
+    let say = |user: UserId| {
+        let actor = main.user_actor(user).unwrap();
+        let said = Some("rather not".to_string());
+        async move { actor.send_message(None, said, None, Vec::new()).await }
+    };
+
+    let (_, asked) = world.asked(async { say(world.bob).await.expect("said") }).await;
+    assert!(!asked.lines().iter().any(|line| line.contains("AnswerChannel")), "{asked:?}");
+    let (_, asked) = world
+        .asked(async {
+            say(world.alice).await.expect("said");
+            time::timeout(Duration::from_secs(5), async {
+                while world.access_policy.lines().iter().filter(|l| *l == answering).count() < 2 {
+                    time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("asked twice");
+        })
+        .await;
+    let asked = asked.lines();
+    assert_eq!(
+        asked.iter().filter(|line| *line == answering).count(),
+        2,
+        "ahead by her actor, and by the channel as it admits it: {asked:?}"
+    );
+    world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+}
+
 /// Sensitive questions (issue 165) are shown to those they are put to
 /// alone: bob, taking part, neither is sent them nor sees them in a
 /// snapshot, and cannot answer them.

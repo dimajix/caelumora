@@ -224,10 +224,13 @@ closed (see *The channel decides what enters it* below); the rejection is said, 
 in the thread of what it rejects, and reaches its sender by name. A person's message is asked so
 ahead, as their actor sends it (`ChannelLoop::require_may_say`, issue 690): one into a thread not
 open, or into a closed circle by one outside it, fails at once (`ChannelError::ThreadNotOpen`,
-`ClosedCircle`), before it declines the questions waiting for them or wakes anyone. The door asks
-again as it comes, and what it rejects then - the thread closed meanwhile, the classification the
-user chose, a claim of an attachment - is rejected after the declines went out: until they follow
-the message's admission (issue 690, step 5).
+`ClosedCircle`), before it wakes anyone. The door asks again as it comes; what it rejects then -
+the thread closed meanwhile, the classification the user chose, a claim of an attachment, the
+right to answer questions withdrawn from one whose message names questions it declines
+(`AnswerChannel`, `Forbidden`) - reaches no agent, and so declines no question put to them, which
+only what an agent hears and names does (see [APPROVALS.md](APPROVALS.md#questions), issue 690).
+The door admits or rejects what is sent whole, and changes nothing of what it admits: a message
+naming what its writer may no longer decline is rejected, not let in without the names.
 
 Every participant takes part in a set of threads of the channel (issue 602): its line or a thread it
 founded, and those it was taken into since (see below). The channel and the participant's actor
@@ -1532,7 +1535,9 @@ An **actor** is anything that sends and receives events in a channel.
     The
     actor's half (`EventReceiver`) takes from one sequence, queue then history, nothing twice: it
     can wait for the next envelope of a kind, taking it ahead of the others, which stay where they
-    are - as an agent waiting for approvals does -, and says where the actor stands (`heard`),
+    are - as an agent waiting for approvals does -, or give a copy of one without taking it, which
+    stays where it is with everything behind it (`Pick::Peek`, issue 690) - as an agent waiting
+    for answers does with a message that declines them -, and says where the actor stands (`heard`),
     which an agent stores with what it took in. Both kinds of agent take an envelope together with
     everything there behind it: every message heard is taken in, in order, and only the last
     request is answered, once (see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)). During a

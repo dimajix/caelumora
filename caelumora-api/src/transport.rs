@@ -3,7 +3,7 @@
 
 use anyhow::Error;
 use async_trait::async_trait;
-use caelumora_domain::actor::{ActorId, Envelope, Pick};
+use caelumora_domain::actor::{ActorId, Envelope, Pick, Picked};
 use caelumora_domain::history::Heard;
 
 #[derive(Debug, thiserror::Error)]
@@ -52,12 +52,13 @@ pub trait EventReceiver: Send {
     /// taken nothing.
     async fn recv(&mut self) -> Option<Envelope>;
 
-    /// The next event that `pick` takes, waiting for one, taken ahead of what it passes over,
-    /// which stays where it is, in order, to be taken next. A search: it passes over whatever it
-    /// does not take, wherever what it takes is - unlike `try_recv_if`, which looks at what is
+    /// The next event that `pick` takes or peeks at, waiting for one: taken ahead of what it passes
+    /// over, which stays where it is, in order, to be taken next; peeked at, given as a copy and
+    /// left where it is, with everything behind it (`Picked`). A search: it passes over whatever it
+    /// does not take or peek at, wherever that is - unlike `try_recv_if`, which looks at what is
     /// there already. A pick that stops is not waited past: it answers `None`, as a closed input
-    /// does, so that what waits picks takes or passes over only.
-    async fn recv_picked(&mut self, pick: &EventPick<'_>) -> Option<Envelope>;
+    /// does (`Pick::Stop`).
+    async fn recv_picked(&mut self, pick: &EventPick<'_>) -> Option<Picked>;
 
     /// The next event that is there already, without waiting for one to
     /// arrive. `None` says that nothing is there now, not that the input
@@ -65,16 +66,17 @@ pub trait EventReceiver: Send {
     async fn try_recv(&mut self) -> Option<Envelope>;
 
     /// The first event that is there already, without waiting, that `pick`
-    /// takes (issue 431): looked at in order, each event `pick` passes over
-    /// stays where it is, to be taken later, and at the first it stops at
-    /// nothing is taken - it and everything behind it stay where they are,
-    /// in order. What an actor takes in up to the first event that has to
-    /// wait; passing over, it takes what may come ahead of what waits (issue
-    /// 435), taken ahead as `recv_picked` takes. Named as Rust names it
-    /// (`Peekable::next_if`, `Vec::pop_if`): with `pick` taking or stopping
-    /// only, it looks at the next event alone - what `recv_picked`, which
-    /// searches and waits, is not.
-    async fn try_recv_if(&mut self, pick: &EventPick<'_>) -> Option<Envelope>;
+    /// takes or peeks at (issue 431): looked at in order, each event `pick`
+    /// passes over stays where it is, to be taken later, and at the first it
+    /// stops at nothing is taken - it and everything behind it stay where
+    /// they are, in order. What an actor takes in up to the first event that
+    /// has to wait; passing over, it takes what may come ahead of what waits
+    /// (issue 435), taken ahead as `recv_picked` takes; one it peeks at is
+    /// given as a copy, left where it is (`Picked::Peeked`). Named as Rust
+    /// names it (`Peekable::next_if`, `Vec::pop_if`): with `pick` taking or
+    /// stopping only, it looks at the next event alone - what `recv_picked`,
+    /// which searches and waits, is not.
+    async fn try_recv_if(&mut self, pick: &EventPick<'_>) -> Option<Picked>;
 
     /// Where the actor stands in its channel's history (issue 223): what of
     /// it was taken from here so far, in order and ahead. What an actor that

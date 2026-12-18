@@ -118,8 +118,9 @@ pub enum Answer {
     /// To the questions of agent `agent_id`, for it alone: one response per question, in their
     /// order.
     Responses { agent_id: AgentId, responses: Vec<Response> },
-    /// To the questions of agent `agent_id`, for it alone: declined - by saying so, or by writing
-    /// a message instead.
+    /// To the questions of agent `agent_id`, for it alone: declined by saying so. A message said
+    /// instead declines them as the agent hears it, without an answer (`ToolStep::spoken`, issue
+    /// 690).
     Declined { agent_id: AgentId },
 }
 

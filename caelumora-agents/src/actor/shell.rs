@@ -12,18 +12,18 @@
 use super::agent_control::{AgentControl, Signal};
 use super::body::AgentBody;
 use super::intake::TakenIn;
+use super::waiting::Waiting;
 use crate::agent_channel::AgentChannel;
 use crate::telling::Telling;
 use crate::tool::Interruption;
 use crate::turn::StagedCommit;
 use anyhow::{Error, Result};
 use caelumora_api::transport::{EventReceiver, EventSender};
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Pick};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Picked};
 use caelumora_domain::channel::ThreadId;
 use futures::future;
 use futures::stream::{BoxStream, SelectAll};
 use futures::StreamExt;
-use std::collections::BTreeSet;
 use std::mem;
 use tokio::sync::oneshot;
 use tokio::time::{self, Instant};
@@ -215,8 +215,9 @@ pub(super) trait Machine {
     /// if there is none, for the shell to log.
     fn untold(&mut self, error: Error) -> Result<MovedOf<Self>, Error>;
 
-    /// The threads whose events wait, between turns (issue 602).
-    fn waiting(&self) -> BTreeSet<ThreadId>;
+    /// The turns that wait, between turns, each with the tool step it waits at (issues 602, 690):
+    /// what happens in their threads waits too, but what settles them.
+    fn waiting(&self) -> Waiting;
 
     /// Its state, for the shell to take in into and to store.
     fn agent_channel(&mut self) -> &mut AgentChannel;
@@ -497,10 +498,7 @@ where
     async fn wait(&mut self, machine: &mut M, until: Option<Instant>, span: &Span) -> MovedOf<M> {
         let waiting = machine.waiting();
         let body = self.body;
-        let takes = |envelope: &Envelope| match body.intake.waits_with_turn(envelope, &waiting) {
-            true => Pick::PassOver,
-            false => Pick::Take,
-        };
+        let takes = |envelope: &Envelope| body.intake.waited_for(envelope, &waiting);
         let due = async {
             match until {
                 Some(until) => time::sleep_until(until).await,
@@ -522,7 +520,12 @@ where
         self.log_untold(told, span);
         self.launch(launch);
         let input = match received {
-            Some(received) => self.take_in(machine, received).await,
+            Some(Picked::Taken(received)) => self.take_in(machine, received).await,
+            // What declines a waiting turn's questions settles it, and stays to be heard (issue
+            // 690): peeked at, as the turn takes it.
+            Some(Picked::Peeked(declining)) => {
+                Input::TakenIn(Box::new(TakenIn::Settled(declining)))
+            }
             None => Input::Closed,
         };
         span.in_scope(|| machine.take(input))
@@ -645,8 +648,8 @@ mod tests {
             }
         }
 
-        fn waiting(&self) -> BTreeSet<ThreadId> {
-            BTreeSet::new()
+        fn waiting(&self) -> Waiting {
+            Waiting::default()
         }
 
         fn agent_channel(&mut self) -> &mut AgentChannel {
@@ -696,13 +699,13 @@ mod tests {
         async fn recv(&mut self) -> Option<Envelope> {
             None
         }
-        async fn recv_picked(&mut self, _: &EventPick<'_>) -> Option<Envelope> {
+        async fn recv_picked(&mut self, _: &EventPick<'_>) -> Option<Picked> {
             None
         }
         async fn try_recv(&mut self) -> Option<Envelope> {
             None
         }
-        async fn try_recv_if(&mut self, _: &EventPick<'_>) -> Option<Envelope> {
+        async fn try_recv_if(&mut self, _: &EventPick<'_>) -> Option<Picked> {
             None
         }
         fn heard(&self) -> Heard {
@@ -718,13 +721,13 @@ mod tests {
         async fn recv(&mut self) -> Option<Envelope> {
             future::pending().await
         }
-        async fn recv_picked(&mut self, _: &EventPick<'_>) -> Option<Envelope> {
+        async fn recv_picked(&mut self, _: &EventPick<'_>) -> Option<Picked> {
             future::pending().await
         }
         async fn try_recv(&mut self) -> Option<Envelope> {
             None
         }
-        async fn try_recv_if(&mut self, _: &EventPick<'_>) -> Option<Envelope> {
+        async fn try_recv_if(&mut self, _: &EventPick<'_>) -> Option<Picked> {
             None
         }
         fn heard(&self) -> Heard {

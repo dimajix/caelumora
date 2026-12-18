@@ -142,17 +142,18 @@ impl Choosing {
     }
 
     /// What tells, on the rule, that what is asked waits, where it is put aside, and how to take
-    /// it up again - and of questions, that a message declines them
-    /// (`UserActor::inquiries_to_answer`); `None` where it is shown.
+    /// it up again - and of questions, that a message in the thread they were asked in declines
+    /// them (issue 690, `UserActor::inquiries_to_answer`); `None` where it is shown.
     pub(super) fn waiting(&self) -> Option<String> {
         match &self.posed {
             Posed::Shown(_) => None,
             Posed::Aside(Asking::Approval(_)) => {
                 Some("an approval waits · Esc shows it".to_string())
             }
-            Posed::Aside(Asking::Question { .. }) => {
-                Some("questions wait · Esc shows them · a message declines them".to_string())
-            }
+            Posed::Aside(Asking::Question { .. }) => Some(
+                "questions wait · Esc shows them · a message in their thread declines them"
+                    .to_string(),
+            ),
         }
     }
 

@@ -222,7 +222,8 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
 *   The owner may do everything. Whom an entry grants `Read` may read and use - write into a
     session, cancel or wake a channel, open a thread in it (`OpenThreadChannel`, issue 557), ask
     an agent in it to answer again (`RetryChannel`), answer the questions of an agent's call
-    (`AnswerChannel` - whether they were asked is the agent's to check, not the policy's). What
+    (`AnswerChannel` - whether they were asked is the agent's to check, not the policy's), also by
+    a message that declines them (issue 690). What
     belongs to the system, everybody may read and use - but a secret, which its vault has to grant
     (see [Secrets](#secrets)).
 *   An agent reads (`Get`) what its owner may read, and what it takes part in itself - as the
@@ -554,9 +555,9 @@ asks what, in whose name and by which reason is mapped, check by check, in
 3.  **The channel decides what enters it**, once, as it takes it in (see [What enters a
     channel](#what-enters-a-channel)). Actors ask nothing for what they send - but a person's,
     which asks ahead whether they may say anything in the thread before their message or call
-    acts on others (`ChannelLoop::require_may_say`, issue 690): it declines their questions,
-    wakes agents, opens threads. The channel asks again as it takes the message in - ask ahead,
-    ask again ([PATTERNS.md](PATTERNS.md#ask-ahead-ask-again)).
+    acts on others (`ChannelLoop::require_may_say`, issue 690): it wakes agents, opens threads.
+    The channel asks again as it takes the message in - ask ahead, ask again
+    ([PATTERNS.md](PATTERNS.md#ask-ahead-ask-again)).
 4.  **Every act has one owner, and only the owner asks, once**: a tool call the `ToolExecutor` as it
     admits it - a person's call of an agent's operation too -, a command of the session the
     `CommandExecutor`, a secret the `SecretManager`, a skill the `SkillManager` and its controller,

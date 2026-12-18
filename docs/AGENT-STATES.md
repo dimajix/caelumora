@@ -84,7 +84,7 @@ flowchart TD
     next -- Await --> await["await_effect: signals at once, what they could not tell logged only; what a step brings goes to brought(); with no step running, Advance"]
     next -- "Hear(thread)" --> hear["Intake::take_in_during_turn, then take(HeardDuringTurn)"]
     next -- TakeIn --> takein["take in what the inbox holds already, then take(TakenIn)"]
-    next -- Wait --> wait["wait: a signal moves on (Advance); an event is taken in with all behind it, take(TakenIn) or take(Closed); a step's end goes to brought(); a time due take(Due)"]
+    next -- Wait --> wait["wait: a signal moves on (Advance); an event is taken in with all behind it, or a message that declines a waiting turn's questions peeked at, take(TakenIn) or take(Closed); a step's end goes to brought(); a time due take(Due)"]
     adv --> move
     await --> move
     hear --> move
@@ -167,7 +167,7 @@ stop, as every turn of a leave (`Left`) on a leave.
 | T4 | `advance`, `Life::Stopping` | `ended`; every turn stays where it stands, what `batch` holds with them | none | store; `Exit` |
 | T5 | `advance`, nothing worked on | `Doing::Turn(Between)` for a waiting turn whose end a cancel or retry decided, asleep or not; else one that goes on by itself - awake, any; asleep, a person's call (`goes_on_in`) | `StateChanged`, unless the turn's end is decided | store; `Advance` |
 | T6 | `advance`, nothing worked on, none to take up | none | `StateChanged` if changed | `Wait{until: None}` |
-| T7 | `take(TakenIn)` with what settles a waiting turn | approval decided, questions answered or declined, or someone left (`settle_waiting`, see [Level 5](#level-5-the-calls-of-a-tool-step)) | `InquiryPut`, `InquiryClosed`, withdrawals | store; `Advance` |
+| T7 | `take(TakenIn)` with what settles a waiting turn | approval decided, questions answered or declined - also by a message of one asked naming them (`Waiting::is_declined_by`), peeked at (`Pick::Peek`) and heard as anything said where a turn waits -, or someone left (`settle_waiting`, see [Level 5](#level-5-the-calls-of-a-tool-step)) | `InquiryPut`, `InquiryClosed`, withdrawals | store; `Advance` |
 | T43 | `take(TakenIn)`, `Life::Running`, with a person's request of one of the agent's operations | call turn begun (`begin_call_turn`) at `CallStep::Making`, in the request's thread; `Doing::Turn(Between)`; the rest of the batch held | `ResponseStarted` | store; start `Step::Invoke`; `Await` |
 | T46 | `take(TakenIn)` with a batch, `Life` not `Running` | what it asked held in `batch` (`Batch::hold`); a person's request in it begins its call turn, its call not made, given up at once: stopping, as `Failed` (`give_up_uncalled`); leaving, as `Left`, as every turn of a leave; `Doing::Nothing` | `ResponseStarted` and `TurnGivenUp`, for a call turn begun | store; `Advance` |
 | T11 | `take(TakenIn)`, `Life::Running`, with a request, or a retry accepted | other retries refused; one judged (`retry`): accepted takes back the answer; turn begun (`begin_turn`), which has it awake (`asleep = false`); `Doing::Turn(Preparing)` | `RetryRefused`, `RetryAccepted`, `MessageRevoked`, `ResponseStarted` - all of it held back with the preparing, told by `T18` or `T19` | store held; start `Step::Prepare`; `Await` |
@@ -389,7 +389,7 @@ stateDiagram-v2
 | K3 | `InquiryDecided` approved, taken while the turn waits (`T7`) | asks its questions, or ready | `InquiryPut` |
 | K4 | `InquiryDecided` denied, timed out or unapprovable (`T7`) | result `Denied` (unapprovable too), `TimedOut` | none |
 | K5 | `InquiryAnswered` with responses (`T7`) | ready with the answers | `InquiryClosed` |
-| K6 | `InquiryAnswered` declined (`T7`) | result `Declined` | `InquiryClosed` |
+| K6 | `InquiryAnswered` declined, or a message of one asked in the turn's thread naming them (`ToolStep::spoken`, `T7`) | result `Declined` | `InquiryClosed` |
 | K7 | `ParticipantLeft` of the last who could answer (`T7`) | result `NotExecuted`, unanswered | withdrawal |
 | K8 | `start_calls` | `Running` since now, stored before the step starts | none |
 | K9 | `InterruptCall` signal for a call still to run | result `NotExecuted` (`ToolStep::skip`) | none |

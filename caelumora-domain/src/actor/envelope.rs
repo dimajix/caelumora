@@ -105,9 +105,35 @@ pub enum Pick {
     /// It stays where it is, to be taken later, and what follows it is looked at.
     PassOver,
     /// It stays where it is, and so does everything behind it: nothing past it is taken. Waiting
-    /// (`recv_picked`), a stop answers `None`, as a closed input does: what waits takes or passes
-    /// over only.
+    /// (`recv_picked`), a stop answers `None`, as a closed input does: what waits takes, peeks at
+    /// or passes over only.
     Stop,
+    /// It stays where it is, and so does everything behind it, but a copy of it is given
+    /// (`Picked::Peeked`, issue 690): what settles a turn that waits for a person and is heard as
+    /// anything said there, a message that declines questions of its turn. Peeked at again, it is
+    /// given again: what peeks at an envelope is to have changed what it decides of it before it
+    /// looks again, or it peeks at it forever.
+    Peek,
+}
+
+/// What an actor's inbox gave of what it picked (`Pick`, issue 690).
+#[derive(Debug, Clone)]
+pub enum Picked {
+    /// Taken (`Pick::Take`): the actor's, gone from the inbox.
+    Taken(Envelope),
+    /// Peeked at (`Pick::Peek`): a copy - the envelope stays where it was, with what is behind it,
+    /// and where the actor stands in the history is unchanged.
+    Peeked(Envelope),
+}
+
+impl Picked {
+    /// The envelope, if it was taken; `None` for one peeked at - for a pick that never peeks.
+    pub fn taken(self) -> Option<Envelope> {
+        match self {
+            Picked::Taken(envelope) => Some(envelope),
+            Picked::Peeked(_) => None,
+        }
+    }
 }
 
 /// An event in a channel, with when it was sent and where it happens and in which chain
