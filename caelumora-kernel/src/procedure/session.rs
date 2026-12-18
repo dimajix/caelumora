@@ -1073,10 +1073,19 @@ pub(crate) async fn move_to(
             Ok::<_, anyhow::Error>(controller.unshare(&system, participants).await?)
         };
         if let Err(e) = unsharing.await {
-            warn!(session = %session.id(), project = %left.id, "The project a session left is still shared with its participants: {e:#}");
+            warn!(
+                session = %session.id(),
+                project = %left.id,
+                "The project a session left is still shared with its participants: {e:#}"
+            );
         }
     }
-    info!(session = %session.id(), project = %to, by = %context.caller_id, "Session's project changed");
+    info!(
+        session = %session.id(),
+        project = %to,
+        by = %context.caller_id,
+        "Session's project changed"
+    );
     Ok(())
 }
 
@@ -1262,7 +1271,12 @@ async fn attach(
         let participants = Subject::Group(GroupId::of_session(id));
         controller.share(context, participants, grant).await.map_err(Error::from)?;
     }
-    info!(session = %id, workspace = ?workspace, by = %context.caller_id, "Session's workspace changed");
+    info!(
+        session = %id,
+        workspace = ?workspace,
+        by = %context.caller_id,
+        "Session's workspace changed"
+    );
     Ok(())
 }
 

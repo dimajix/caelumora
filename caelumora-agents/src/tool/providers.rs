@@ -361,10 +361,24 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(sets, [
-            ("local".to_string(), "mock tools".to_string(), vec!["test_tool".to_string()], None),
-            ("remote".to_string(), "remote tools".to_string(), Vec::new(), Some("its server cannot be reached".to_string())),
-        ], "in the order of the configuration, an unavailable one included, without the tools it has");
+        assert_eq!(
+            sets,
+            [
+                (
+                    "local".to_string(),
+                    "mock tools".to_string(),
+                    vec!["test_tool".to_string()],
+                    None,
+                ),
+                (
+                    "remote".to_string(),
+                    "remote tools".to_string(),
+                    Vec::new(),
+                    Some("its server cannot be reached".to_string()),
+                ),
+            ],
+            "in the order of the configuration, an unavailable one included, without the tools it has"
+        );
     }
 
     /// A model is offered only what it may invoke (issue 645): a tool of a person's is not offered,

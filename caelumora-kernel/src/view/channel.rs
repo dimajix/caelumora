@@ -1499,6 +1499,7 @@ mod tests {
     /// session stopped shows them as it did running, and is not started to show them.
     #[tokio::test]
     async fn a_channel_shows_its_threads_and_who_takes_part_where_whether_it_runs_or_not() {
+        use crate::channel::testing::given_from;
         use crate::channel::ThreadSpec;
         use caelumora_domain::channel::Circle;
         let answering = ScriptedAgents(Script::Answers("ok".to_string()));
@@ -1517,7 +1518,16 @@ mod tests {
             ..ThreadSpec::new(origin)
         };
         let delegated = session.open_thread(&alice, channel, founded).await.unwrap();
-        main.delegate(&alice, delegated, helper, "look it up".to_string()).await.unwrap();
+        main.delegate(
+            &alice,
+            delegated,
+            helper,
+            "look it up".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        )
+        .await
+        .unwrap();
         let shown = || async {
             let views = world.kernel.views(Viewer::new(alice.clone()));
             let view = views.channel(id, channel).await.unwrap();

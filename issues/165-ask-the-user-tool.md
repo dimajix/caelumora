@@ -423,3 +423,11 @@ Each a step of its own, to be reviewed separately; 0 to 2 change no behaviour.
   is met, with one change decided on the way (step 3a): question and answer are shown in the
   history by the frame of every call, from the record its result keeps, not by a handler of a
   presentation of their own. The example seed gives both internal personalities `ask_user_tool`.
+- **2026-12-18** — Changed by [690](690-sub-agents-as-operations-of-the-session.md), step 5: a
+  message no longer has the user's actor decline every question put to them before it. It names
+  the questions shown to its writer and open in its thread (`Message::declines`), and the agent
+  that asked declines those of them still open and put to the writer as it hears it
+  (`ToolStep::spoken`): a message the channel rejects, one said in another thread, or one said
+  before the questions were put declines nothing - "written while the question is open", as
+  decided here. The reason given in step 3 for the user's actor - that the agent's inbox could be
+  searched only with a fixed test - no longer held since 602.

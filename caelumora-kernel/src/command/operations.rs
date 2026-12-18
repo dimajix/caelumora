@@ -9,10 +9,12 @@ use crate::actor::user::UserActor;
 use crate::channel::ChannelLoop;
 use crate::view::{SessionView, Viewer};
 use async_trait::async_trait;
-use caelumora_api::session_operations::{SessionOperationsReader, SessionOperationsWriter};
+use caelumora_api::session_operations::{
+    InvokedIn, SessionOperationsReader, SessionOperationsWriter,
+};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::channel::ThreadId;
 use caelumora_domain::command::CommandOutput;
+use caelumora_domain::message::MessageId;
 use caelumora_domain::operation::{Invoker, OperationDescription};
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_security::{ActionType, SecurityContext};
@@ -58,9 +60,13 @@ impl<'p> SessionOperations<'p> {
         Self { viewer, person: Some(person), channel, executor }
     }
 
-    /// What a command of them runs with, issued in `thread`.
-    pub(crate) fn in_thread(self, thread: ThreadId) -> CommandContext<'p> {
-        CommandContext { operations: self, thread }
+    /// What a command of them runs with, invoked where `invoked` says: in its thread, the message
+    /// that carries its call and the turn that made it the model's where a model made it, else an
+    /// id made for the message and no turn.
+    pub(crate) fn invoked_in(self, invoked: InvokedIn) -> CommandContext<'p> {
+        let calling_message = invoked.turn_call.map_or_else(MessageId::new, |call| call.message);
+        let turn = invoked.turn_call.map(|call| call.turn);
+        CommandContext { operations: self, thread: invoked.thread, calling_message, turn }
     }
 
     /// The participant who issues them.
@@ -84,7 +90,7 @@ impl<'p> SessionOperations<'p> {
     }
 
     /// The issuing person's actor, for what the command `command` sends in their name - a call
-    /// they make (`/workspace run`), their nudge.
+    /// they make (`CommandContext::record_call`), their nudge.
     ///
     /// # Errors
     /// `CommandError::Failed` where no person issued it.
@@ -97,7 +103,7 @@ impl<'p> SessionOperations<'p> {
 
     /// Who invokes them: the person a user is (`Invoker::Person`), anyone else as its model - an
     /// agent invokes them by its model's calls (`Invoker::Model`).
-    fn invoker(&self) -> Invoker {
+    pub(crate) fn invoker(&self) -> Invoker {
         let user = self.issuer().as_user_id();
         user.map_or(Invoker::Model, Invoker::Person)
     }
@@ -155,16 +161,29 @@ impl SessionOperationsWriter for SessionOperations<'_> {
         &self,
         operation: &OperationName,
         arguments: &Value,
-        thread: ThreadId,
+        invoked: InvokedIn,
     ) -> CommandResult<CommandOutput> {
         let unknown = || CommandError::Unknown(operation.to_string());
         // A model's call is made only where its agent takes part; a person's line is issued where
         // they write.
-        if self.invoker() == Invoker::Model && !self.channel.runs_in(self.issuer(), thread) {
+        let thread = invoked.thread;
+        let by_model = self.invoker() == Invoker::Model;
+        if by_model && !self.channel.runs_in(self.issuer(), thread) {
             return Err(unknown());
         }
+        // A model's call is told with the message that carries it, a person's line never: neither
+        // passes for the other.
+        if by_model != invoked.turn_call.is_some() {
+            let reason = if by_model {
+                "a model's call came without the message that carries it"
+            } else {
+                "a person's line came as a model's call"
+            };
+            let reason = reason.to_string();
+            return Err(CommandError::Failed { command: operation.to_string(), reason });
+        }
         let command = self.named(operation).await.ok_or_else(unknown)?;
-        let context = self.clone().in_thread(thread);
+        let context = self.clone().invoked_in(invoked);
         self.executor.execute(command.as_ref(), arguments, &context).await
     }
 }

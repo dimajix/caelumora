@@ -6,7 +6,7 @@ use crate::agent_channel::Known;
 use caelumora_domain::agent::AttachmentIndex;
 use caelumora_domain::channel::ThreadId;
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::tool::{ToolCallResult, ToolSet};
+use caelumora_domain::tool::ToolSet;
 use caelumora_domain::turn::TurnState;
 
 /// What a step of a turn - a model call, a tool's call, an activity, a command - reads of it, as it
@@ -21,8 +21,6 @@ pub(crate) struct TurnSnapshot {
     pub(super) turn: TurnState,
     /// The tool sets the turn was offered (`AgentChannelRecord::tool_sets`).
     pub(super) tool_sets: Vec<ToolSet>,
-    /// The results of the calls of the turn's earlier steps, as its transcript holds them.
-    pub(super) earlier_results: Vec<ToolCallResult>,
     /// What the agent knows on the turn's branch (`AgentChannel::known`).
     pub(super) known: Known,
     /// The numbers the agent's transcript gives the attachments it holds (issue 282).

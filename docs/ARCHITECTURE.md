@@ -88,10 +88,11 @@ drawn in [CRATES.md](CRATES.md):
     board of a
     channel and an agent's private notes as extensions of the views, `/channel notes`, and the
     components `notes` and `private_notes` (issue 607). See [MEMORY.md](MEMORY.md#notes).
-*   **`caelumora-subagents`** - sub-agents, a plugin and a library built as `caelumora-memory` is:
-    the writer of an agent's work that starts an agent on a brief in a thread of its own, asks it
-    again and ends it, made of the kernel's threads and delegating, and the component `subagents`
-    with its tools and `/subagent` (issues 558, 596). See [TOOLS.md](TOOLS.md#sub-agents).
+*   **`caelumora-subagents`** - sub-agents, a plugin whole: the session's component `subagents`,
+    whose commands - `start subagent` (`/subagent`), `ask subagent`, `end subagent` - start an
+    agent on a brief in a thread of its own, ask it again and end it, made of the kernel's threads
+    and delegating, given by a person as commands and by an agent's model through
+    `session_operations` (issues 558, 690). See [COMMANDS.md](COMMANDS.md#sub-agents).
 *   **`caelumora-tool-mcp`** - the tools of MCP servers, a library that brings nothing but its
     component kind `mcp_server`, and with it `rmcp` (issue 325). See
     [TOOLS.md](TOOLS.md#mcp-servers).
@@ -186,8 +187,8 @@ of its kind one on `ChannelView`. Which plugins are in is the program's choice:
 the model; the kernel knows none. A plugin is one crate; one that brings a library beside it is cut
 into layers by Cargo features rather than crates. The first is `caelumora-skills`
 ([SKILLS.md](SKILLS.md#where-the-code-lives)), the second `caelumora-artifacts`, which depends on
-the kernel's workspaces, the third `caelumora-memory`, the fourth `caelumora-subagents`, the fifth
-`caelumora-notes`;
+the kernel's workspaces, the third `caelumora-memory`, the fourth `caelumora-notes`;
+`caelumora-subagents` brings a component of a session alone (issue 690), as
 `caelumora-decision` brings a component of a channel alone, and `caelumora-open-terminal`,
 `caelumora-store-json`, `caelumora-store-home` and `caelumora-store-postgres` bring backends alone.
 What runs an agent or serves its facets is no plugin but a **library** of the

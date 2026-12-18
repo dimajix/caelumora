@@ -12,9 +12,10 @@ use anyhow::{anyhow, Result};
 use arc_swap::ArcSwap;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{
-    Brief, BriefStage, ChannelState, Circle, Delegation, ThreadId, Word,
+    Brief, BriefStage, ChannelState, Circle, Delegation, Opening, ThreadId, ThreadOrigin, Word,
 };
 use caelumora_domain::message::{Message, MessageId, MessageRole};
+use caelumora_domain::work::TurnId;
 use caelumora_security::{SecurityContext, Verb};
 use std::any::Any;
 use std::collections::{BTreeSet, VecDeque};
@@ -23,35 +24,45 @@ use tracing::{debug, warn};
 
 impl ChannelLoop {
     /// Has the delegate of `thread` give its recipient `recipient` the brief `brief` to read on
-    /// behalf of whom `context` acts for - its caller, the giver -, and bring what came of it back
-    /// to them where the thread was opened; it waits behind a brief still open. Asked: that the
-    /// giver reads the channel; that the thread is not closed and was opened at another, its circle
-    /// closed (issue 602); that the recipient has turns of its own and runs in it, and the giver
-    /// where it was opened; that a thread delegated into before is delegated by the same giver to
-    /// the same recipient, and was not let go (issue 598); that the thread is not quiet after a
-    /// cancel. The brief is classified as the channel is, and both directions answer the chain
-    /// `context` belongs to (its initiator). Returns once `run` has recorded the brief, so that one
-    /// delegated in the turn that read what came of the last is the giver's word before that turn
-    /// ends.
+    /// behalf of whom `context` acts for - its caller, the giver -, given at `from`, the message
+    /// carrying its call in the thread it is given from, and bring what came of it back to them
+    /// where the thread was opened, naming that message (`GivenBack`, issue 690); it waits behind a
+    /// brief still open. Asked: that the giver reads the channel; that the thread is not closed and
+    /// was opened at another, its circle closed (issue 602); that it is given from the thread it
+    /// was opened at, where what comes of the brief is given back (`Opening::require_given_from`,
+    /// issue 690); that the recipient has turns of its own and runs in it, and the giver where it
+    /// was opened; that a thread delegated into before is delegated by the same giver to the same
+    /// recipient, and was not let go (issue 598); that the thread is not quiet after a cancel; that
+    /// `turn`, the giver's turn that gives it, if a turn gives it, did not give the thread's last
+    /// brief (issue 616) - what comes of a brief is given to read between the giver's turns, so
+    /// that a turn gives a thread one brief. The brief is classified as the channel is, and both
+    /// directions answer the chain `context` belongs to (its initiator). Returns once `run` has
+    /// recorded the brief, so that one delegated in the turn that read what came of the last is the
+    /// giver's word before that turn ends.
     ///
     /// # Errors
     /// `ChannelError::Forbidden`, `ThreadNotOpen`, `OpenCircle`, `NotInThread`, `ThreadQuiet`,
-    /// `DelegatedOtherwise` or `DelegationLetGo`.
+    /// `NotWhereOpened`, `DelegatedOtherwise`, `DelegationLetGo` or `BriefedInTurn`.
     pub async fn delegate(
         &self,
         context: &SecurityContext,
         thread: ThreadId,
         recipient: ActorId,
         brief: String,
+        from: ThreadOrigin,
+        turn: Option<TurnId>,
     ) -> Result<()> {
         self.require(context, Verb::Get, "delegating in").await?;
+        let opened = self.require_thread_open(thread)?;
         let not_open = || ChannelError::ThreadNotOpen { thread, channel: self.id };
-        let opened = self.thread(thread).ok_or_else(not_open)?;
         let opening = opened.opening().ok_or_else(not_open)?;
         // Into a closed circle alone (issue 602): what answers a brief is the recipient's turn.
         if opening.circle == Circle::Open {
             return Err(ChannelError::OpenCircle { thread, channel: self.id }.into());
         }
+        // Where a thread was opened never changes: asked here once, not again by `run`.
+        let elsewhere = || ChannelError::NotWhereOpened { thread, channel: self.id };
+        opening.require_given_from(from.thread).map_err(|_| elsewhere())?;
         let giver = context.caller_id;
         let origin = opening.origin.thread;
         let not_in = |participant, thread| ChannelError::NotInThread {
@@ -74,8 +85,13 @@ impl ChannelLoop {
         if !self.delegated_alike(thread, giver, recipient).await {
             return Err(ChannelError::DelegatedOtherwise { thread, channel: self.id }.into());
         }
-        if self.delegation(thread).await.is_some_and(|held| held.is_let_go()) {
+        let held = self.delegation(thread).await;
+        if held.as_ref().is_some_and(Delegation::is_let_go) {
             return Err(ChannelError::DelegationLetGo { thread, channel: self.id }.into());
+        }
+        if let Some(held) = held {
+            let briefed = || ChannelError::BriefedInTurn { thread, channel: self.id };
+            held.require_one_brief_per_turn(turn).map_err(|_| briefed())?;
         }
         let message = Message {
             id: MessageId::new(),
@@ -85,7 +101,7 @@ impl ChannelLoop {
             content: Some(brief),
             ..Message::new(self.classification())
         };
-        let brief = Brief { message, stage: BriefStage::Waiting };
+        let brief = Brief { message, calling_message: from.message, stage: BriefStage::Waiting };
         let briefs = VecDeque::from([brief]);
         let delegation = Delegation {
             giver,
@@ -93,13 +109,21 @@ impl ChannelLoop {
             initiator: context.initiator_id,
             briefs,
             word: Word::NotDue,
+            briefed_in: turn,
         };
         let delegating = ChannelLoopChange::Delegate(thread, delegation, context.clone());
         if !self.request(delegating).carried_out().await {
-            return Err(self.not_taken(thread).await.into());
+            return Err(self.not_taken(thread, turn).await.into());
         }
         debug!("{} delegates into thread {} of channel {}", giver, thread, self.id);
         Ok(())
+    }
+
+    /// How `thread` was opened, if it is open and not the line (issue 557): where it hangs, by
+    /// whom, its circle and the agents it owns - what the work on a sub-agent asks where it was
+    /// started (issue 690).
+    pub fn opening_of(&self, thread: ThreadId) -> Option<Opening> {
+        self.thread(thread)?.opening().cloned()
     }
 
     /// What was delegated into `thread`, if it is still open and was delegated into (issue 557):
@@ -110,16 +134,20 @@ impl ChannelLoop {
         self.state.read(delegation).await
     }
 
-    /// Why `run` did not take a brief into `thread` (`hand_to_delegate`), asked as it answered: its
-    /// delegation let go meanwhile (issue 598), the thread closed, or else delegated otherwise -
-    /// or the channel stopped, which leaves the thread as not open to whom asks again.
-    async fn not_taken(&self, thread: ThreadId) -> ChannelError {
+    /// Why `run` did not take a brief into `thread` given in `turn` (`hand_to_delegate`), asked as
+    /// it answered: its delegation let go meanwhile (issue 598), the thread closed, a brief given
+    /// meanwhile in the same turn (issue 616), or else delegated otherwise - or the channel
+    /// stopped, which leaves the thread as not open to whom asks again.
+    async fn not_taken(&self, thread: ThreadId, turn: Option<TurnId>) -> ChannelError {
         let channel = self.id;
         if !self.is_open(thread) {
             return ChannelError::ThreadNotOpen { thread, channel };
         }
         match self.delegation(thread).await {
             Some(held) if held.is_let_go() => ChannelError::DelegationLetGo { thread, channel },
+            Some(held) if held.require_one_brief_per_turn(turn).is_err() => {
+                ChannelError::BriefedInTurn { thread, channel }
+            }
             _ => ChannelError::DelegatedOtherwise { thread, channel },
         }
     }
@@ -146,8 +174,9 @@ impl ChannelLoop {
     /// follow - starting it if it does not run, built from what was just stored -, so that the
     /// brief it gives comes after the announcement. For `run` alone, which carries out what
     /// `delegate` asked, one change after the other. Whether it was taken: a thread no longer open,
-    /// delegated otherwise since, or whose delegation was let go since (issue 598), takes nothing -
-    /// the brief is dropped, logged.
+    /// delegated otherwise since, whose delegation was let go since (issue 598), or whose last
+    /// brief the turn that gives it gave since (issue 616), takes nothing - the brief is dropped,
+    /// logged.
     pub(super) async fn hand_to_delegate(
         &self,
         thread: ThreadId,

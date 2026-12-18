@@ -172,6 +172,12 @@ impl AccessPolicy for Policy {
     }
 }
 
+/// Where a test gives a brief from (issue 690): `thread`, at a message of its own carrying the
+/// call that gives it.
+pub fn given_from(thread: ThreadId) -> ThreadOrigin {
+    ThreadOrigin { thread, message: MessageId::new() }
+}
+
 /// The `CommandError` `error` is, which a test expects it to be.
 pub fn as_command_error(error: &Error) -> &CommandError {
     error.downcast_ref().unwrap_or_else(|| panic!("expected a CommandError, got {error:#}"))

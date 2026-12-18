@@ -301,7 +301,11 @@ impl Inner {
         };
         let labels = container.config.as_ref().and_then(|c| c.labels.as_ref());
         if labels.and_then(|l| l.get(STORAGE_LABEL)) != Some(&self.storage) {
-            warn!(workspace = %id, container = %name, "A container of a workspace's name is not of its storage");
+            warn!(
+                workspace = %id,
+                container = %name,
+                "A container of a workspace's name is not of its storage"
+            );
             return Err(StorageError::Unavailable(
                 "a container of its name belongs to something else".to_string(),
             ));
@@ -319,7 +323,11 @@ impl Inner {
         let container = match container.state.as_ref().and_then(|s| s.running) {
             Some(true) => container,
             _ => {
-                info!(workspace = %id, storage = %self.storage, "Starting the container of a workspace");
+                info!(
+                    workspace = %id,
+                    storage = %self.storage,
+                    "Starting the container of a workspace"
+                );
                 self.docker
                     .start_container(&name, None)
                     .await
@@ -424,7 +432,11 @@ impl Inner {
             match (state.running, state.exit_code) {
                 (Some(false), Some(0)) => return Ok(()),
                 (Some(false), code) => {
-                    warn!(container = %name, ?code, "Giving the workspace to the image's user failed");
+                    warn!(
+                        container = %name,
+                        ?code,
+                        "Giving the workspace to the image's user failed"
+                    );
                     return Err(StorageError::Unavailable(
                         "a workspace's container could not be prepared".to_string(),
                     ));
@@ -460,7 +472,11 @@ impl Inner {
     }
 
     async fn stop(&self, name: &str) {
-        info!(container = %name, storage = %self.storage, "Stopping the unused container of a workspace");
+        info!(
+            container = %name,
+            storage = %self.storage,
+            "Stopping the unused container of a workspace"
+        );
         let options = StopContainerOptions { t: Some(STOP_GRACE_SECS), ..Default::default() };
         match self.docker.stop_container(name, Some(options)).await {
             Ok(()) => {}
@@ -502,7 +518,10 @@ impl Inner {
         {
             Ok(running) => running,
             Err(e) => {
-                return warn!(storage = %self.storage, "The containers of a Docker storage could not be listed: {e}")
+                return warn!(
+                    storage = %self.storage,
+                    "The containers of a Docker storage could not be listed: {e}"
+                )
             }
         };
         for container in running {

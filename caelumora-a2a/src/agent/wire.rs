@@ -350,7 +350,11 @@ mod tests {
         assert_eq!(
             sent(params(false)),
             json!({
-                "message": { "messageId": "m-1", "role": "ROLE_USER", "parts": [{ "text": "alice: hello" }] },
+                "message": {
+                    "messageId": "m-1",
+                    "role": "ROLE_USER",
+                    "parts": [{ "text": "alice: hello" }],
+                },
                 "configuration": { "acceptedOutputModes": ["text/plain"] },
             }),
             "streamed: no returnImmediately"

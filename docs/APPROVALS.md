@@ -344,8 +344,25 @@ show the questions and, once answered, the record of the answers, nothing raw.
     the responses again; who answered it takes from the envelope, never from what was said. The
     first answer that counts settles the call.
 4.  **Declining.** A user may decline, and a message of theirs written while questions put to them
-    are open declines them all: the declines are sent before the message, so that the turn goes on
-    and the message is heard after it. A declined call is answered `declined` without running.
+    are open declines them: it names the questions shown to them and open in its thread, as their
+    actor knows them when they send it (`Message::declines`) - so that a message typed before they
+    appeared and sent after declines them, which is accepted: what counts is when it is sent -,
+    and the agent that asked declines those of them still open and put to them as it hears the
+    message (`ToolStep::spoken`, issue 690). Declining is answering: the message names any only
+    where its writer may answer questions in the channel (`AnswerChannel`), asked ahead by their
+    actor and again by the channel as it admits the message. A message never declines sensitive
+    questions (below). So a message said before the questions were put - waiting in the agent's
+    inbox as its call asks them, or said while the call waited for its approval - declines none of
+    them, nor does one said in another thread; and since an agent hears only what the channel let
+    in, a message the channel rejects - the thread closed meanwhile, the classification the user
+    chose, a claim of an attachment, the right to answer withdrawn between the asking ahead and the
+    channel's door, which rejects the whole message (`Forbidden`) rather than let it in without
+    what it names - declines nothing. The waiting turn peeks at the message
+    without taking it (`Pick::Peek`): settled by it, the turn goes on, and the message is heard as
+    anything said where a turn waits - as the turn goes on, where the agent hears during a turn
+    (`HearsDuringTurn`), else after it. A message the user may say nothing of in its thread fails
+    at once, asked ahead (issue 690). A declined call is answered `declined` without running; the
+    user's actor offers the questions until the agent closes them (`InquiryClosed`).
 5.  **Leaving.** One asked who leaves is no longer asked, and has neither answered nor declined -
     as their leave reaches the waiting turn: announced in its thread (issue 602). While others asked
     are left, the questions stay open for them; once nobody asked is left, they go unanswered: the
@@ -378,4 +395,6 @@ such questions `sensitive`. Then:
 *   the frontend masks the input and says that the answer goes to the tool alone - a mark the tool
     sets, which a model cannot set on the questions of `ask_user`;
 *   the tool does not repeat the answers in its result - its own responsibility;
-*   a transport that keeps envelopes must not keep them.
+*   a transport that keeps envelopes must not keep them;
+*   a message of whom they are put to never declines them (issue 690): only declining them by hand
+    does, so that what is asked in confidence is not set aside by what is said in the open.

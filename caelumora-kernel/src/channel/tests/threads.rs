@@ -3,21 +3,13 @@
 //! what taking someone in and closing a thread make of someone drawn in meanwhile.
 
 use super::*;
-use crate::testing::shown;
-use caelumora_domain::actor::Rejection;
-use caelumora_domain::channel::{Delegation, ThreadOrigin, Word};
+use crate::channel::testing::given_from;
+use caelumora_domain::channel::{Delegation, Word};
 use caelumora_domain::message::{Message, MessageId};
 use std::collections::VecDeque;
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio::time;
-
-/// A thread of `channel` at a message of its line that is not in its history, opened on behalf of
-/// `context`: one nobody is drawn into as it is opened.
-async fn aside(channel: &Arc<ChannelLoop>, context: &SecurityContext) -> ThreadId {
-    let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
-    channel.open_thread_by_procedure(context, ThreadSpec::new(origin)).await.expect("opened")
-}
 
 /// Issue 602: whoever says something in a thread and whom it mentions take part in it from then
 /// on, their joins announced there in the name of who said it, before what they hear first; the
@@ -68,10 +60,11 @@ async fn whoever_says_something_in_a_thread_and_whom_it_mentions_take_part_in_it
     running.abort();
 }
 
-/// Issue 602: a thread whose circle is closed draws nobody in, and what one outside it says there
-/// is not let in.
+/// Issue 690: a person's message into a thread whose circle is closed to them is refused as they
+/// send it, asked ahead as the door would refuse it (that the door does, and that nobody is drawn
+/// in, `run`'s tests hold).
 #[tokio::test]
-async fn a_closed_circle_draws_nobody_in_and_refuses_whoever_is_outside() {
+async fn a_message_into_a_closed_circle_is_refused_as_it_is_sent() {
     let Stuck { channel, context, agent, helper, mut events, running } =
         start(scripted_channel(Script::Answers("Here.".to_string())).await).await;
     let (hers, helper_id) = (ActorId::User(alice_of(&context)), ActorId::Agent(agent));
@@ -84,22 +77,36 @@ async fn a_closed_circle_draws_nobody_in_and_refuses_whoever_is_outside() {
         initiator: hers,
         briefs,
         word: Word::NotDue,
+        briefed_in: None,
     };
     let closed = channel.forge_delegate(delegation, |_| Vec::new()).await;
     let actor = channel.user_actor(alice_of(&context)).unwrap();
-    let mut shown_to_her = actor.watch();
 
     let word = Some("@helper, in here".to_string());
-    actor.send_message(Some(closed), word, None, Vec::new()).await.unwrap();
-    let ActorEvent::EventRejected { rejected, reason, .. } =
-        shown(&mut shown_to_her, "EventRejected").await
-    else {
-        unreachable!()
-    };
-    let refused = (rejected.as_str(), reason);
-    assert_eq!(refused, ("CompleteMessageGenerated", Rejection::ClosedCircle), "not let in");
-    assert!(!channel.runs_in(hers, closed), "she is not drawn in");
-    assert!(!channel.runs_in(helper_id, closed), "nor whom she mentions");
+    let sent = actor.send_message(Some(closed), word, None, Vec::new()).await;
+    let refused = sent.expect_err("refused");
+    let refused = refused.downcast_ref::<ChannelError>();
+    assert!(matches!(refused, Some(ChannelError::ClosedCircle { .. })), "{refused:?}");
+    running.abort();
+}
+
+/// Issue 690: a message into a thread closed, or into one the channel does not have, is refused as
+/// the user sends it, asked ahead as the door would refuse it.
+#[tokio::test]
+async fn a_message_into_a_thread_not_open_is_refused_as_it_is_sent() {
+    let Stuck { channel, context, agent, mut events, running, .. } =
+        start(scripted_channel(Script::Answers("Here.".to_string())).await).await;
+    answered(&mut events, agent).await;
+    let thread = aside(&channel, &context).await;
+    assert!(channel.close_thread_by_procedure(&context, thread).await.expect("closed"));
+    let actor = channel.user_actor(alice_of(&context)).unwrap();
+
+    for there in [thread, ThreadId::new()] {
+        let sent = actor.send_message(Some(there), Some("hello".to_string()), None, Vec::new());
+        let refused = sent.await.expect_err("refused");
+        let refused = refused.downcast_ref::<ChannelError>();
+        assert!(matches!(refused, Some(ChannelError::ThreadNotOpen { .. })), "{refused:?}");
+    }
     running.abort();
 }
 
@@ -282,7 +289,14 @@ async fn a_brief_is_not_delegated_to_one_without_turns_of_its_own() {
     assert!(channel.runs_in(without, thread), "it takes part in the thread");
 
     // Refused at once: a brief taken would wait for `run`, which does not run here.
-    let delegated = channel.delegate(&context, thread, without, "look".to_string());
+    let delegated = channel.delegate(
+        &context,
+        thread,
+        without,
+        "look".to_string(),
+        given_from(ThreadId::line(channel.id())),
+        None,
+    );
     let refused = time::timeout(Duration::from_secs(5), delegated).await.expect("refused at once");
     let refused = refused.expect_err("not to one without turns");
     assert!(

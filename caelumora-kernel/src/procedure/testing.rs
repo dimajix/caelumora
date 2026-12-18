@@ -1,18 +1,22 @@
 //! What the tests of procedures share: a procedure that holds a key until it is let go, against
-//! which a test sees which keys another procedure locks, and how.
+//! which a test sees which keys another procedure locks, and how - or keeps one waiting, as a
+//! plugin's test keeps its procedure (issue 690).
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test support: what fails here fails the test that uses it"
+)]
 
 use super::{Conflict, Key, Locks, Procedure, ProcedureExecutor};
 use crate::compensation::Compensation;
 use crate::kernel::Kernel;
 use async_trait::async_trait;
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::{oneshot, Semaphore};
 use tokio::task::JoinHandle;
-use tokio::time;
 
 /// `key` held - exclusively or shared - by a procedure of its own, until it is let go.
-pub(crate) struct Held {
+pub struct Held {
     release: Arc<Semaphore>,
     holding: JoinHandle<()>,
 }
@@ -20,7 +24,7 @@ pub(crate) struct Held {
 impl Held {
     /// Holds `key` through `executor` - exclusively if `exclusive`, shared otherwise -, once the
     /// hold is in place.
-    pub(crate) async fn key(executor: &Arc<ProcedureExecutor>, key: Key, exclusive: bool) -> Self {
+    pub async fn key(executor: &Arc<ProcedureExecutor>, key: Key, exclusive: bool) -> Self {
         let release = Arc::new(Semaphore::new(0));
         let (held, holds) = oneshot::channel();
         let holding = Holding { key, exclusive, held, release: Arc::clone(&release) };
@@ -33,7 +37,7 @@ impl Held {
     }
 
     /// Lets the key go, once the procedure that holds it is done.
-    pub(crate) async fn release(self) {
+    pub async fn release(self) {
         self.release.add_permits(1);
         self.holding.await.unwrap();
     }
@@ -41,11 +45,14 @@ impl Held {
 
 /// Carries `procedure` out through `executor`, holds that it waits - still under way after a
 /// while -, lets `held` go and answers what it ended with once it went on.
+#[cfg(test)]
 pub(crate) async fn waits_for<P: Procedure>(
     held: Held,
     executor: &Arc<ProcedureExecutor>,
     procedure: P,
 ) -> Result<P::Output, P::Error> {
+    use std::time::Duration;
+    use tokio::time;
     let executor = Arc::clone(executor);
     let running = tokio::spawn(async move { executor.run(procedure).await });
     time::sleep(Duration::from_millis(50)).await;

@@ -286,7 +286,11 @@ impl Tool for ReclassifyMemoryTool {
         let classification = classification_argument(self.description(), invocation.arguments)?;
         let change = TurnMemory::reclassify(turn, id, classification.clone()).await?;
         ToolOutput::of_turn(
-            serde_json::json!({ "status": "reclassified", "id": id.0, "classification": classification.to_string() }),
+            serde_json::json!({
+                "status": "reclassified",
+                "id": id.0,
+                "classification": classification.to_string(),
+            }),
             turn,
         )
         .stage(&change)

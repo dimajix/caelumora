@@ -387,7 +387,10 @@ mod tests {
             "error": { "message": "Prompt outputs failed validation", "details": "" },
             "node_errors": { "28": {
                 "class_type": "UNETLoader",
-                "errors": [{ "message": "No such file", "details": "/srv/models/unet/z.safetensors" }]
+                "errors": [{
+                    "message": "No such file",
+                    "details": "/srv/models/unet/z.safetensors",
+                }]
             } }
         });
         assert_eq!(

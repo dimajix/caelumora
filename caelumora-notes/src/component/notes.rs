@@ -309,7 +309,11 @@ impl Tool for ReclassifyNoteTool {
         let classification = classification_argument(self.description(), invocation.arguments)?;
         let change = TurnNotes::reclassify(turn, self.kind, id, classification.clone()).await?;
         ToolOutput::of_turn(
-            serde_json::json!({ "status": "reclassified", "id": id.0, "classification": classification.to_string() }),
+            serde_json::json!({
+                "status": "reclassified",
+                "id": id.0,
+                "classification": classification.to_string(),
+            }),
             turn,
         )
         .stage(&change)

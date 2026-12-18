@@ -47,7 +47,7 @@ impl Attended {
 /// Where a reader of a history stands in it (issue 223): `next`, the first
 /// position not yet delivered to it in order, and `taken`, the positions
 /// after it delivered ahead of their turn - an approval taken while a turn
-/// waits, the rest kept for later (`EventReceiver::recv_matching`). What a
+/// waits, the rest kept for later (`EventReceiver::recv_picked`). What a
 /// reader that falls behind reads on from, and what an agent stores with
 /// what it took in, so that a restart delivers what the stored state lacks,
 /// nothing twice.

@@ -20,7 +20,6 @@ flowchart TD
         artifacts["caelumora-artifacts"]
         memory["caelumora-memory"]
         notes["caelumora-notes"]
-        subagents["caelumora-subagents"]
     end
 
     subgraph plugins["Plugins"]
@@ -29,6 +28,7 @@ flowchart TD
         model_ollama["caelumora-model-ollama"]
         model_comfyui["caelumora-model-comfyui"]
         model_systemone["caelumora-model-systemone"]
+        subagents["caelumora-subagents"]
         open_terminal["caelumora-open-terminal"]
         store_json["caelumora-store-json"]
         store_home["caelumora-store-home"]
@@ -60,18 +60,18 @@ flowchart TD
     both -. "library" .-> agents
     both -. "api" .-> api
     skills -. "library" .-> compaction
-    subagents -. "api" .-> domain
+    both --> domain
     both -. "kernel" .-> kernel
     artifacts & rest_server & skills --> rest_api
     notes -. "server" .-> rest_api
     artifacts & notes & skills -. "server" .-> rest_server
     both -. "kernel" .-> security
-    artifacts & memory & notes & skills -. "kernel" .-> store
+    both -. "kernel" .-> store
     plugins --> api
     plugins --> domain
     plugins --> kernel
     decision & model_comfyui & model_ollama & model_systemone --> model
-    decision & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres --> security
+    decision & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres & subagents --> security
     store_home --> store_json
     a2a & compaction & tool_attachment & tool_image & tool_mcp & tool_openapi & tool_web & tool_workspace --> agents
     libraries --> api
@@ -79,7 +79,7 @@ flowchart TD
     libraries --> domain
     agents -. "test-support" .-> kernel
     agents -. "test-support" .-> store
-    api & artifacts & kernel & logging & memory & notes & rest_api & rest_server & security & skills & store --> domain
+    api & kernel & logging & rest_api & rest_server & security & store --> domain
     kernel & rest_server --> api
     kernel & rest_server & store_home & store_json & store_postgres --> store
     rest_server --> kernel
@@ -97,7 +97,7 @@ those it takes with other features than their default ones.
 | Program | Depends on |
 |---|---|
 | `caelumora-app` | every crate of the graph but `caelumora-rest-api`, `caelumora-security`, `caelumora-store` and `caelumora-store-home` |
-| `caelumora-tui` | every crate of the graph but `caelumora-rest-api`, `caelumora-rest-server` and `caelumora-store`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes`, `caelumora-skills` and `caelumora-subagents` with `kernel` and `library` alone |
+| `caelumora-tui` | every crate of the graph but `caelumora-rest-api`, `caelumora-rest-server` and `caelumora-store`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
 <!-- crate-graph.sh: end -->
 
 Until issue [522](../issues/522-two-crates-named-model.md), `caelumora-domain` was named

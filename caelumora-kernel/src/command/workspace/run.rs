@@ -10,14 +10,13 @@ use caelumora_api::workspace::shell::{
     run, run_description, Until, MAX_OUTPUT_BYTES, RUN_COMMAND, SHELL_PRESENTATION,
 };
 use caelumora_domain::command::CommandOutput;
+use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::operation::{Invokers, OperationDescription, Parameter, Parameters};
-use caelumora_domain::tool::{ToolCall, ToolCallResult, ToolResultStatus};
+use caelumora_domain::tool::ToolCall;
 use caelumora_domain::value::operation_name::OperationName;
-use caelumora_domain::workspace::{ProcessState, ProcessStatus};
-use chrono::Utc;
+use caelumora_domain::workspace::ProcessState;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use uuid::Uuid;
 
 /// The name of `/workspace run`, which the terminal gives the short form `!` (issue 587).
 pub const RUN_COMMAND_NAME: &str = "workspace run";
@@ -54,14 +53,15 @@ impl Operation for RunCommand {
 
 #[async_trait]
 impl ChannelCommand for RunCommand {
-    /// Runs `/workspace run` with `args`, the command: through the workspace's shell of this
+    /// Runs `/workspace run` with `args`, the command: recorded as the issuer's call as it begins
+    /// (`CommandContext::record_call`, issue 690) - `run_command`, described as the workspace's
+    /// tool describes it (`run_description`) -, then run through the workspace's shell of this
     /// channel, which asks what an agent's `run_command` asks, in the issuer's name
     /// (`WorkspaceController::shell_in`) - the workspace usable here, its files theirs to change.
-    /// It follows the process until it ends; dropped before, it kills the process, and nothing is
-    /// told. Then it sends the call, `run_command` described as the workspace's tool describes it
-    /// (`run_description`) with the end of the process's output, as the issuer's
-    /// (`UserActor::send_call`), classified as the workspace, and answers the issuer alone how the
-    /// process ended.
+    /// It follows the process until it ends, and records where the process stands, with the end of
+    /// its output, as the call's result, classified as the workspace - or how it failed -, which
+    /// answers the issuer (`CommandVisibility::Call`, issue 690); dropped before, it kills the
+    /// process, and the call is answered as interrupted.
     async fn execute(
         &self,
         args: &Value,
@@ -72,50 +72,41 @@ impl ChannelCommand for RunCommand {
             command: &'a str,
         }
         let Arguments { command } = arguments(self.description(), args)?;
-        let person = context.person(RUN_COMMAND_NAME)?;
-        let failed = |e: Error| command_error(RUN_COMMAND_NAME, &e);
-        let session = context.session_loop(RUN_COMMAND_NAME)?;
-        let controller = session.workspace().map_err(|e| failed(e.into()))?;
-        let (workspace, shell) = controller
-            .shell_in(context.security_context(), &session.session(), &context.channel().channel())
-            .await
-            .map_err(|e| failed(e.into()))?;
-        let shell = shell.ok_or_else(|| CommandError::Failed {
-            command: RUN_COMMAND_NAME.to_string(),
-            reason: "the workspace's storage runs no commands".to_string(),
-        })?;
-        let started_at = Utc::now();
-        let until = Until::Ended { keep: MAX_OUTPUT_BYTES };
-        let state = run(&shell, command, until).await.map_err(|e| failed(e.into()))?;
-        let ended = ended(&state);
-        let mut call = ToolCall {
+        let call = ToolCall {
+            function_name: RUN_COMMAND.to_string(),
             description: Some(run_description(command)),
-            ..ToolCall::new(
-                Some(Uuid::new_v4().to_string()),
-                RUN_COMMAND,
-                json!({ "command": command }),
-            )
+            ..self.description().call(json!({ "command": command }))
         };
-        self.description().stamp(&mut call);
-        let content = json!(state).to_string();
-        let result = ToolCallResult {
-            started_at: Some(started_at),
-            finished_at: Some(Utc::now()),
-            ..ToolCallResult::of(&call, ToolResultStatus::Ok, content, workspace.classification)
-        };
-        person.send_call(context.thread, call, result).await.map_err(failed)?;
-        Ok(CommandOutput::private(ended))
+        let call = context.record_call(RUN_COMMAND_NAME, call).await?;
+        let ran = ran(command, context).await;
+        call.ended(ran.map(|(state, classification)| (json!(state).to_string(), classification)))
+            .await
     }
 }
 
-/// How the process of `state` ended, in words for the issuer.
-fn ended(state: &ProcessState) -> String {
-    match (state.status, state.exit_code) {
-        (ProcessStatus::Completed, Some(code)) => format!("The command exited with {code}."),
-        (ProcessStatus::Killed, _) => "The command was killed.".to_string(),
-        (ProcessStatus::Failed, _) => "The command failed.".to_string(),
-        _ => "The command ended.".to_string(),
-    }
+/// `command` run in the workspace's shell of the channel of `context`, in the issuer's name, until
+/// it ends: how it ended, and the workspace's classification.
+///
+/// # Errors
+/// `CommandError::Failed` if the workspace or its shell cannot be had, or the process fails.
+async fn ran(
+    command: &str,
+    context: &CommandContext<'_>,
+) -> CommandResult<(ProcessState, Classification)> {
+    let failed = |e: Error| command_error(RUN_COMMAND_NAME, &e);
+    let session = context.session_loop(RUN_COMMAND_NAME)?;
+    let controller = session.workspace().map_err(|e| failed(e.into()))?;
+    let (workspace, shell) = controller
+        .shell_in(context.security_context(), &session.session(), &context.channel().channel())
+        .await
+        .map_err(|e| failed(e.into()))?;
+    let shell = shell.ok_or_else(|| CommandError::Failed {
+        command: RUN_COMMAND_NAME.to_string(),
+        reason: "the workspace's storage runs no commands".to_string(),
+    })?;
+    let until = Until::Ended { keep: MAX_OUTPUT_BYTES };
+    let state = run(&shell, command, until).await.map_err(|e| failed(e.into()))?;
+    Ok((state, workspace.classification))
 }
 
 #[cfg(test)]
@@ -125,11 +116,14 @@ mod tests {
     use crate::testing::World;
     use crate::workspace::testing::session_with_workspace;
     use crate::workspace::WorkspaceSpec;
-    use caelumora_domain::actor::{ActorEvent, ActorId};
+    use caelumora_domain::actor::{ActorEvent, ActorId, Envelope};
     use caelumora_domain::component::ComponentDescriptor;
     use caelumora_domain::config::AppConfig;
+    use caelumora_domain::message::MessageRole;
     use caelumora_domain::operation::Invoker;
     use caelumora_domain::scope::Scope;
+    use caelumora_domain::tool::ToolCallResult;
+    use caelumora_domain::tool::ToolResultStatus;
     use serde_json::Value;
     use std::sync::Arc;
     use std::time::Duration;
@@ -147,20 +141,24 @@ mod tests {
             .execute_command(None, "workspace run echo draft > notes.md; cat notes.md")
             .await
             .expect("/workspace run runs");
-        assert_eq!(reply.output.as_deref(), Some("The command exited with 0."));
+        assert_eq!(reply.output, None, "answered by the call alone (issue 690)");
         assert!(world.dir().join("notes.md").is_file(), "run in the workspace");
 
-        let message = loop {
+        let mut said = Vec::new();
+        while said.len() < 2 {
             let envelope = time::timeout(Duration::from_secs(5), events.recv())
                 .await
-                .expect("the call is sent")
+                .expect("the call and its result are sent")
                 .unwrap();
             if let ActorEvent::CompleteMessageGenerated(message) = envelope.event {
-                break message;
+                said.push(message);
             }
-        };
+        }
+        // Issue 690: the call as it began, its result in a message of its own once known.
+        let (message, answer) = (&said[0], &said[1]);
         assert_eq!(message.sender_id, ActorId::User(owner), "the issuer's");
         assert!(message.content.is_none(), "saying nothing in words");
+        assert!(message.tool_results.is_empty(), "the call alone, as it began");
         let call = &message.tool_calls[0];
         assert_eq!(
             (call.function_name.as_str(), &call.arguments, call.presentation),
@@ -175,12 +173,17 @@ mod tests {
             Some("Run in the workspace:\necho draft > notes.md; cat notes.md"),
             "described as the workspace's tool describes it"
         );
-        let result = &message.tool_results[0];
+        assert_eq!(
+            (answer.sender_id, answer.role, answer.content.as_deref()),
+            (ActorId::User(owner), MessageRole::Tool, None),
+            "the result, the issuer's too"
+        );
+        let result = &answer.tool_results[0];
         assert_eq!(result.id, call.id, "the call's result");
         let theirs = Invoker::Person(owner);
         assert_eq!((call.invoker, result.invoker), (theirs, theirs), "both marked as theirs");
         assert!(call.heard && result.heard, "heard with its result, as declared (issue 652)");
-        assert!(message.is_heard(), "and so the message, though it says nothing in words");
+        assert!(message.is_heard() && answer.is_heard(), "and so both, saying nothing in words");
         assert_eq!(
             result.classification, world.workspace.classification,
             "classified as the workspace"
@@ -192,8 +195,51 @@ mod tests {
         );
     }
 
-    /// Where the channel uses no workspace, or its storage runs no commands, the command is refused
-    /// and the issuer told why.
+    /// Issue 690: a command dropped before its process ended - the issuer gone, the request
+    /// cancelled - kills the process, and its call, recorded as it began, is answered as
+    /// interrupted, so that no call of the issuer's stays open.
+    #[tokio::test]
+    async fn a_command_dropped_before_it_ended_is_answered_as_interrupted() {
+        let world = session_with_workspace().await;
+        let owner = world.context.initiator_id.as_user_id().unwrap();
+        let channel = Arc::clone(&world.session.channels()[0]);
+        let mut events = channel.observe();
+        let actor = channel.user_actor(owner).unwrap();
+
+        let running = actor.execute_command(None, "workspace run sleep 30");
+        let said = async {
+            loop {
+                let envelope = events.recv().await.unwrap();
+                if let ActorEvent::CompleteMessageGenerated(message) = envelope.event {
+                    break message;
+                }
+            }
+        };
+        let called = tokio::select! {
+            _ = running => panic!("ended before it was dropped"),
+            called = said => called,
+        };
+        assert_eq!(called.tool_calls.len(), 1, "the call recorded as it began: {called:?}");
+        let answer = loop {
+            let envelope = time::timeout(Duration::from_secs(5), events.recv())
+                .await
+                .expect("the dropped call answered")
+                .unwrap();
+            if let ActorEvent::CompleteMessageGenerated(message) = envelope.event {
+                break message;
+            }
+        };
+        let result = &answer.tool_results[0];
+        assert_eq!(
+            (result.id.as_ref(), result.status),
+            (called.tool_calls[0].id.as_ref(), ToolResultStatus::Interrupted),
+            "answered as interrupted"
+        );
+    }
+
+    /// Where the channel uses no workspace, or its storage runs no commands, the command fails and
+    /// its call's result tells the issuer why - the command answers nothing beside it, no error
+    /// either (issue 690).
     #[tokio::test]
     async fn a_command_is_refused_without_a_workspace_or_a_shell_saying_why() {
         let with_shell = |config: &mut AppConfig| {
@@ -202,36 +248,32 @@ mod tests {
         let world = World::configured(&[], &[], |_| Ok(()), with_shell).await;
         let alice = World::as_user(world.alice);
         let session = world.shared_session(&[], &[]).await;
-        let actor = session.channels()[0].user_actor(world.alice).unwrap();
-        let reason = |error: anyhow::Error| match error.downcast::<CommandError>() {
-            Ok(CommandError::Failed { reason, .. }) => reason,
-            other => panic!("failed, saying why: {other:?}"),
+        let channel = Arc::clone(&session.channels()[0]);
+        let actor = channel.user_actor(world.alice).unwrap();
+        // What the result of the `n`th call she made tells, once it is recorded.
+        let failed = async |n: usize| {
+            let results = |entries: &[Envelope]| -> Vec<ToolCallResult> {
+                let said = entries.iter().filter_map(|entry| entry.event.said());
+                said.flat_map(|message| message.tool_results.clone()).collect()
+            };
+            let entries = channel.history_once(|entries| results(entries).len() >= n).await;
+            let result = results(&entries).swap_remove(n - 1);
+            assert_eq!(result.status, ToolResultStatus::Failed, "failed: {result:?}");
+            result.content
         };
 
-        let none = actor.execute_command(None, "workspace run ls").await.expect_err("no workspace");
-        let none = reason(none);
+        let none = actor.execute_command(None, "workspace run ls").await.expect("answered");
+        assert_eq!(none.output, None, "by its call alone");
+        let none = failed(1).await;
         assert!(none.contains("workspace"), "{none}");
         // A workspace of the storage "main", which runs no commands.
         let docs = WorkspaceSpec::new("docs", Scope::UserScope { user_id: world.alice }, "main");
         let docs = world.kernel.workspace_manager().create(&alice, docs).await.unwrap();
         session.attach_workspace(&alice, docs.id, None).await.unwrap();
-        let shell = actor.execute_command(None, "workspace run ls").await.expect_err("no shell");
-        assert_eq!(reason(shell), "the workspace's storage runs no commands");
+        let shell = actor.execute_command(None, "workspace run ls").await.expect("answered");
+        assert_eq!(shell.output, None, "by its call alone");
+        let shell = failed(2).await;
+        assert!(shell.contains("the workspace's storage runs no commands"), "{shell}");
         world.kernel.stop_session(&alice, session.id()).await.unwrap();
-    }
-
-    #[test]
-    fn the_issuer_is_told_how_the_command_ended() {
-        let completed = ProcessState {
-            id: "x".to_string(),
-            status: ProcessStatus::Completed,
-            exit_code: Some(2),
-            output: String::new(),
-            next_offset: 0,
-            truncated: false,
-        };
-        assert_eq!(ended(&completed), "The command exited with 2.");
-        let killed = ProcessState { status: ProcessStatus::Killed, exit_code: None, ..completed };
-        assert_eq!(ended(&killed), "The command was killed.");
     }
 }

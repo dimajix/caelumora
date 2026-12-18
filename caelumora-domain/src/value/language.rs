@@ -229,7 +229,14 @@ mod tests {
             "by the tag in the usual case"
         );
         assert_eq!(names("tlh"), None, "a language the table does not know");
-        assert!(NAMES.iter().all(|(tag, ..)| Language::new(tag).is_ok_and(|language| language.as_str() == *tag)), "every tag of the table as a language keeps it");
+        assert!(
+            NAMES
+                .iter()
+                .all(|(tag, ..)| Language::new(tag).is_ok_and(
+                    |language| language.as_str() == *tag
+                )),
+            "every tag of the table as a language keeps it"
+        );
     }
 
     #[test]

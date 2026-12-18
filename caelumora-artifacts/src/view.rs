@@ -255,7 +255,11 @@ impl ArtifactView {
         let channel = match self.views.channel_of(version.session_id, version.channel_id).await {
             Ok(reached) => reached.there()?,
             Err(e) => {
-                warn!(artifact = %self.artifact.id, version = version.number, "Where the version was published cannot be read: {e}");
+                warn!(
+                    artifact = %self.artifact.id,
+                    version = version.number,
+                    "Where the version was published cannot be read: {e}"
+                );
                 return None;
             }
         };

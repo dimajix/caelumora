@@ -127,7 +127,7 @@ caelumora-memory = { path = "caelumora-memory", default-features = false }
 caelumora-notes = { path = "caelumora-notes", default-features = false }
 caelumora-compaction = { path = "caelumora-compaction" }
 caelumora-artifacts = { path = "caelumora-artifacts", default-features = false }
-caelumora-subagents = { path = "caelumora-subagents", default-features = false }
+caelumora-subagents = { path = "caelumora-subagents" }
 caelumora-tool-mcp = { path = "caelumora-tool-mcp" }
 caelumora-tool-openapi = { path = "caelumora-tool-openapi" }
 caelumora-a2a = { path = "caelumora-a2a" }

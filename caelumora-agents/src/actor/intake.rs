@@ -5,6 +5,7 @@
 //! its channel's history (issue 417). Its body's (`AgentBody::intake`).
 
 use super::threads::{OwnChange, Threads};
+use super::waiting::Waiting;
 use crate::agent_channel::AgentChannel;
 use crate::message::{apply_stage_processors, PerceiveInProcessor};
 #[cfg(test)]
@@ -13,7 +14,7 @@ use caelumora_api::component::ComponentImpl;
 use caelumora_api::logging::envelope_span;
 use caelumora_api::runtime::ActorRuntime;
 use caelumora_api::transport::EventReceiver;
-use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Pick};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Pick, Picked};
 #[cfg(test)]
 use caelumora_domain::agent::{AgentId, HearsDuringTurn, Personality};
 use caelumora_domain::agent::{BatchTaken, HearsFrom, ToAnswer};
@@ -23,7 +24,6 @@ use caelumora_domain::transcript::TranscriptEntry;
 #[cfg(test)]
 use caelumora_kernel::kernel::AgentRuntime;
 use futures::future::BoxFuture;
-use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
 use tracing::{debug, trace, warn, Instrument};
@@ -176,7 +176,7 @@ impl Intake {
         agent_channel: &mut AgentChannel,
         received: Envelope,
         rx: &mut Box<dyn EventReceiver>,
-        waiting: &BTreeSet<ThreadId>,
+        waiting: &Waiting,
     ) -> TakenIn {
         let mut asked = ToAnswer::default();
         let mut next = Some(received);
@@ -233,7 +233,8 @@ impl Intake {
                     Pick::Take if on_another_branch(envelope) => Pick::Stop,
                     picked => picked,
                 })
-                .await;
+                .await
+                .and_then(Picked::taken);
         }
         agent_channel.catch_up_to(rx.heard());
         TakenIn::Batch(BatchTaken { asked, command: None })
@@ -242,9 +243,10 @@ impl Intake {
     /// What is done between turns, after the first event of a batch, with `envelope` while the
     /// turns in the threads `waiting` wait (issue 602): passed over if it waits for its thread's
     /// turn to end (`waits_with_turn`), stopped at if it settles that turn (`settles`), so that it
-    /// is taken first in a batch of its own, and taken otherwise.
-    fn between_turns(&self, envelope: &Envelope, waiting: &BTreeSet<ThreadId>) -> Pick {
-        if self.settles(envelope, waiting) {
+    /// is taken first in a batch of its own - or, a message that declines its questions, peeked
+    /// at by the wait (`waited_for`, issue 690) -, and taken otherwise.
+    fn between_turns(&self, envelope: &Envelope, waiting: &Waiting) -> Pick {
+        if self.settles(envelope, waiting) || waiting.is_declined_by(envelope) {
             Pick::Stop
         } else if self.waits_with_turn(envelope, waiting) {
             Pick::PassOver
@@ -253,12 +255,28 @@ impl Intake {
         }
     }
 
-    /// Whether `envelope` settles the turn that waits in the thread it happens in, of the threads
+    /// How `envelope` is picked as the agent waits between turns while the turns `waiting` wait
+    /// (issue 602): a message that declines questions of one is peeked at
+    /// (`Waiting::is_declined_by`, issue 690), as it settles the turn and waits with it to be
+    /// heard; what else waits for its thread's turn to end is passed over (`waits_with_turn`); and
+    /// the rest is taken - what settles a turn among it (`settles`).
+    pub(super) fn waited_for(&self, envelope: &Envelope, waiting: &Waiting) -> Pick {
+        if waiting.is_declined_by(envelope) {
+            Pick::Peek
+        } else if self.waits_with_turn(envelope, waiting) {
+            Pick::PassOver
+        } else {
+            Pick::Take
+        }
+    }
+
+    /// Whether `envelope` settles the turn that waits in the thread it happens in, of the turns
     /// `waiting` (issue 602): a decision on an approval, the answers to questions or that they were
     /// declined (issue 165), or that someone else left there (issue 482) - what a turn waiting for
-    /// a person waits for.
-    fn settles(&self, envelope: &Envelope, waiting: &BTreeSet<ThreadId>) -> bool {
-        waiting.contains(&envelope.context.thread_id)
+    /// a person waits for, taken. A message that declines its questions settles it too, peeked at
+    /// instead (`waited_for`).
+    fn settles(&self, envelope: &Envelope, waiting: &Waiting) -> bool {
+        waiting.contains(envelope.context.thread_id)
             && match &envelope.event {
                 ActorEvent::InquiryDecided { .. } | ActorEvent::InquiryAnswered { .. } => true,
                 ActorEvent::ParticipantLeft { participant, .. } => {
@@ -273,12 +291,8 @@ impl Intake {
     /// turn - what is said, a request, a command, its own leave of the thread -, as it waits while
     /// a turn waits for a person: nothing may stand between a step's calls and their results, and
     /// no turn begins in a thread whose turn is under way.
-    pub(super) fn waits_with_turn(
-        &self,
-        envelope: &Envelope,
-        waiting: &BTreeSet<ThreadId>,
-    ) -> bool {
-        envelope.thread().is_some_and(|thread| waiting.contains(&thread))
+    fn waits_with_turn(&self, envelope: &Envelope, waiting: &Waiting) -> bool {
+        envelope.thread().is_some_and(|thread| waiting.contains(thread))
             && !self.settles(envelope, waiting)
     }
 
@@ -303,7 +317,7 @@ impl Intake {
             }
             _ => Pick::Stop,
         };
-        if let Some(request) = rx.try_recv_if(&answered).await {
+        if let Some(request) = rx.try_recv_if(&answered).await.and_then(Picked::taken) {
             envelope_span(&request.context, request.event.kind()).in_scope(|| {
                 debug!("Dropped {}: answered by the turn that just ended", request.describe());
             });
@@ -357,6 +371,7 @@ impl Intake {
                     pick(envelope, hears.pick(&work, envelope, asked))
                 })
                 .await
+                .and_then(Picked::taken)
             {
                 taken = true;
                 let span = envelope_span(&event.context, event.event.kind());
@@ -373,6 +388,7 @@ impl Intake {
                     pick(envelope, hears.pick_request(&work, envelope))
                 })
                 .await
+                .and_then(Picked::taken)
             else {
                 break;
             };
@@ -459,9 +475,10 @@ impl Intake {
     pub(super) async fn next_between_turns(
         &self,
         rx: &mut Box<dyn EventReceiver>,
-        waiting: &BTreeSet<ThreadId>,
+        waiting: &Waiting,
     ) -> Option<Envelope> {
-        rx.try_recv_if(&|envelope: &Envelope| self.between_turns(envelope, waiting)).await
+        let pick = |envelope: &Envelope| self.between_turns(envelope, waiting);
+        rx.try_recv_if(&pick).await.and_then(Picked::taken)
     }
 
     /// Whether `envelope` happens on another branch than the one of `thread`: of another thread
@@ -472,14 +489,17 @@ impl Intake {
 }
 
 /// What `take_in` found in what it took in: what settles a turn set aside, taken alone (issue
-/// 602), or a batch.
+/// 602), or a batch - or what the wait peeked at that settles one (`waited_for`, issue 690).
 #[expect(
     clippy::large_enum_variant,
     reason = "handed to the machine boxed (`Input::TakenIn`), and most often a batch"
 )]
 pub(super) enum TakenIn {
-    /// What settles a turn that waits for a person - a decision on an approval, answers to
-    /// questions, another's leave -, which the machine records before anything else.
+    /// What settles a turn that waits for a person, which the machine records before anything
+    /// else: taken - a decision on an approval, answers to questions, another's leave -, or a copy
+    /// peeked at - a message that declines questions of the turn, which stays to be heard as
+    /// anything said where a turn waits (issue 690). The machine settles both alike
+    /// (`settle_waiting`).
     Settled(Envelope),
     /// A batch: what it was asked, of one branch, and what ended it (`BatchTaken`).
     Batch(BatchTaken),
@@ -556,6 +576,7 @@ mod tests {
     use caelumora_domain::channel::ThreadId;
     use caelumora_domain::component::ComponentFailPolicy;
     use caelumora_domain::confidentiality::Classification;
+    use caelumora_domain::inquiry::InquiryId;
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::user::UserId;
@@ -564,6 +585,7 @@ mod tests {
     use caelumora_kernel::transport::InMemoryEventReceiver;
     use chrono::Utc;
     use futures::future::BoxFuture;
+    use std::collections::BTreeSet;
     use std::future::ready;
     use std::sync::Arc;
     use tokio::sync::mpsc;
@@ -578,6 +600,41 @@ mod tests {
 
     fn envelope(event: ActorEvent) -> Envelope {
         Envelope::new(EventContext::default(), event)
+    }
+
+    /// Issue 690: waiting, a message that declines questions of a waiting turn
+    /// (`Waiting::is_declined_by`) is peeked at: it settles the turn, and waits with it to be
+    /// heard; between turns it is stopped at, so that the wait peeks at it, as at everything else
+    /// that settles a turn. Any other said in that thread waits with the turn; one said in another
+    /// thread is taken.
+    #[test]
+    fn a_message_that_declines_where_a_turn_waits_is_peeked_at_not_taken() {
+        use caelumora_domain::course::ToolStep;
+        use caelumora_domain::question::testing::make_questions;
+        use caelumora_domain::tool::testing::make_named_call;
+        use caelumora_domain::tool::ToolCallState;
+        let alice = ActorId::User(UserId::new());
+        let waits = ThreadId::new();
+        let elsewhere = ThreadId::new();
+        let asking = ToolCallState::asking(make_named_call("asking"), make_questions(alice));
+        let question = asking.question_id().expect("asks");
+        let step = ToolStep::new(MessageId::new(), vec![asking]);
+        let intake = Intake::detached(Vec::new());
+        let of = |thread: ThreadId, declines: Vec<InquiryId>| {
+            let message = Message { declines, ..said("rather not") };
+            let context =
+                EventContext { sender_id: alice, thread_id: thread, ..Default::default() };
+            Envelope::new(context, ActorEvent::CompleteMessageGenerated(message))
+        };
+        let waiting = Waiting::from_iter([(waits, Some(step))]);
+        let waited_for = |envelope: &Envelope| intake.waited_for(envelope, &waiting);
+        let between_turns = |envelope: &Envelope| intake.between_turns(envelope, &waiting);
+
+        assert_eq!(waited_for(&of(waits, vec![question])), Pick::Peek);
+        assert_eq!(between_turns(&of(waits, vec![question])), Pick::Stop);
+        assert_eq!(waited_for(&of(waits, Vec::new())), Pick::PassOver, "declining nothing");
+        assert_eq!(between_turns(&of(waits, Vec::new())), Pick::PassOver, "declining nothing");
+        assert_eq!(waited_for(&of(elsewhere, vec![question])), Pick::Take, "in another thread");
     }
 
     #[tokio::test]
@@ -637,7 +694,7 @@ mod tests {
         }
 
         let request = intake
-            .take_in(&mut agent_channel, heard("one"), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, heard("one"), &mut rx, &Waiting::default())
             .await
             .batch()
             .asked
@@ -655,7 +712,7 @@ mod tests {
         assert!(rx.try_recv().await.is_none(), "nothing left behind");
 
         let request = intake
-            .take_in(&mut agent_channel, heard("four"), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, heard("four"), &mut rx, &Waiting::default())
             .await
             .batch()
             .asked
@@ -686,7 +743,12 @@ mod tests {
         last.context.initiator_id = ActorId::System;
         tx.try_send(last).expect("room");
         let taken = intake
-            .take_in(&mut agent_channel, asked(RequestReason::Mentioned), &mut rx, &BTreeSet::new())
+            .take_in(
+                &mut agent_channel,
+                asked(RequestReason::Mentioned),
+                &mut rx,
+                &Waiting::default(),
+            )
             .await
             .batch();
         assert_eq!(
@@ -702,7 +764,7 @@ mod tests {
 
         tx.try_send(asked(RequestReason::Mentioned)).expect("room");
         let taken = intake
-            .take_in(&mut agent_channel, asked(RequestReason::Chosen), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, asked(RequestReason::Chosen), &mut rx, &Waiting::default())
             .await
             .batch();
         assert_eq!(
@@ -712,7 +774,7 @@ mod tests {
         );
 
         let only_chosen = intake
-            .take_in(&mut agent_channel, asked(RequestReason::Chosen), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, asked(RequestReason::Chosen), &mut rx, &Waiting::default())
             .await
             .batch()
             .asked;
@@ -754,7 +816,7 @@ mod tests {
         }
         let mut agent_channel = AgentChannel::default();
         let taken = intake
-            .take_in(&mut agent_channel, from_elsewhere, &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, from_elsewhere, &mut rx, &Waiting::default())
             .await
             .batch();
         assert!(
@@ -805,7 +867,7 @@ mod tests {
 
         let mut agent_channel = AgentChannel::default();
         intake
-            .take_in(&mut agent_channel, in_thread(there, its_join), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, in_thread(there, its_join), &mut rx, &Waiting::default())
             .await;
         assert_eq!(
             texts(&agent_channel.state().record.transcript.messages(there)),
@@ -819,14 +881,14 @@ mod tests {
 
         tx.try_send(in_thread(there, its_leave)).expect("room");
         intake
-            .take_in(&mut agent_channel, heard("before it left"), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, heard("before it left"), &mut rx, &Waiting::default())
             .await;
         assert!(
             agent_channel.state().record.transcript.messages(joined).is_empty(),
             "nothing of the thread it left"
         );
         assert!(!agent_channel.threads_held().contains(&there), "and nothing held there any more");
-        intake.take_in(&mut agent_channel, heard("later"), &mut rx, &BTreeSet::new()).await;
+        intake.take_in(&mut agent_channel, heard("later"), &mut rx, &Waiting::default()).await;
         assert!(
             agent_channel.state().record.transcript.messages(there).is_empty(),
             "no longer followed: taken in nowhere"
@@ -862,7 +924,7 @@ mod tests {
 
         let mut agent_channel = AgentChannel::default();
         let taken = intake
-            .take_in(&mut agent_channel, asked(joined), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, asked(joined), &mut rx, &Waiting::default())
             .await
             .batch();
         let answered = taken.asked.request.map(|request| request.context.thread_id);
@@ -911,8 +973,10 @@ mod tests {
             let mut rx: Box<dyn EventReceiver> = Box::new(InMemoryEventReceiver::new(rx));
             tx.try_send(then).expect("room");
             let mut agent_channel = AgentChannel::default();
-            let taken =
-                intake.take_in(&mut agent_channel, first, &mut rx, &BTreeSet::new()).await.batch();
+            let taken = intake
+                .take_in(&mut agent_channel, first, &mut rx, &Waiting::default())
+                .await
+                .batch();
             let threads: Vec<_> = taken
                 .asked
                 .request
@@ -1007,7 +1071,7 @@ mod tests {
             "nothing for the turn"
         );
         let first = rx.try_recv().await.expect("what waited");
-        intake.take_in(&mut agent_channel, first, &mut rx, &BTreeSet::new()).await;
+        intake.take_in(&mut agent_channel, first, &mut rx, &Waiting::default()).await;
         assert!(
             texts(&agent_channel.state().record.transcript.messages(joined)).is_empty(),
             "not on the turn's branch"
@@ -1020,7 +1084,7 @@ mod tests {
         let held = BatchTaken { asked: asked_in(there), command };
         assert!(matches!(agent_channel.take_asked(held, &BTreeSet::new()), Taking::Command(_)));
         let asked = |reason| in_there(ActorEvent::ResponseRequested { reason });
-        let none = BTreeSet::new();
+        let none = Waiting::default();
         tx.try_send(in_there(its_leave())).expect("room");
         let taken =
             intake.take_in(&mut agent_channel, asked(RequestReason::Mentioned), &mut rx, &none);
@@ -1360,7 +1424,7 @@ mod tests {
         }
 
         let first = intake
-            .take_in(&mut agent_channel, heard("one"), &mut rx, &BTreeSet::new())
+            .take_in(&mut agent_channel, heard("one"), &mut rx, &Waiting::default())
             .await
             .batch();
         assert_eq!(
@@ -1380,7 +1444,7 @@ mod tests {
         // The actor carries it out here, then takes in the rest.
         let next = rx.try_recv().await.expect("what follows the command stays queued");
         let rest =
-            intake.take_in(&mut agent_channel, next, &mut rx, &BTreeSet::new()).await.batch();
+            intake.take_in(&mut agent_channel, next, &mut rx, &Waiting::default()).await.batch();
         assert_eq!(
             texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
             ["one", "two", "three"],
@@ -1440,12 +1504,21 @@ mod tests {
                 &mut agent_channel,
                 modified(&kept, "kept, corrected"),
                 &mut rx,
-                &BTreeSet::new(),
+                &Waiting::default(),
             )
             .await;
 
-        assert_eq!(texts(&agent_channel.state().record.transcript.messages(ThreadId::default())), ["kept, corrected", "modified: given, corrected", "and then", "taken back", "taken back"],
-            "on a branch the transcript takes it; off it, it is handed over where it came - also what the agent never held: whether that is anything to tell is the actor's to see");
+        assert_eq!(
+            texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
+            [
+                "kept, corrected",
+                "modified: given, corrected",
+                "and then",
+                "taken back",
+                "taken back",
+            ],
+            "on a branch the transcript takes it; off it, it is handed over where it came - also what the agent never held: whether that is anything to tell is the actor's to see"
+        );
 
         // A modification of which nothing passes the processors takes the
         // message back in the transcript; the channel's history keeps what
@@ -1457,7 +1530,12 @@ mod tests {
         }];
         Intake::detached(stages)
             .handing_over(noted)
-            .take_in(&mut agent_channel, modified(&kept, "kept, spam"), &mut rx, &BTreeSet::new())
+            .take_in(
+                &mut agent_channel,
+                modified(&kept, "kept, spam"),
+                &mut rx,
+                &Waiting::default(),
+            )
             .await;
         assert_eq!(
             texts(&agent_channel.state().record.transcript.messages(ThreadId::default())),
@@ -1488,7 +1566,7 @@ mod tests {
                     classification: public.clone(),
                 }),
                 &mut rx,
-                &BTreeSet::new(),
+                &Waiting::default(),
             )
             .await;
         assert_eq!(
@@ -1506,7 +1584,7 @@ mod tests {
                     classification: public.clone(),
                 }),
                 &mut rx,
-                &BTreeSet::new(),
+                &Waiting::default(),
             )
             .await;
         assert_eq!(

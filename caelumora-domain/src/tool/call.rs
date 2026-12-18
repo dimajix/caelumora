@@ -440,7 +440,13 @@ mod tests {
 
     #[test]
     fn a_result_is_written_without_its_status_when_ok_and_read_back() {
-        let result: ToolCallResult = serde_json::from_value(serde_json::json!({"id": "1", "tool_name": "echo", "content": "hi", "classification": {"level": "internal"}})).unwrap();
+        let result: ToolCallResult = serde_json::from_value(serde_json::json!({
+            "id": "1",
+            "tool_name": "echo",
+            "content": "hi",
+            "classification": {"level": "internal"},
+        }))
+        .unwrap();
         assert_eq!(result.status, ToolResultStatus::Ok);
         assert!(!serde_json::to_string(&result).unwrap().contains("status"), "Ok is not written");
 

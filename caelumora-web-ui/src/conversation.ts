@@ -16,7 +16,7 @@ import {
   delegationNotice,
   eventRefusedNotice,
   eventRejectedNotice,
-  givenBack,
+  givenToRead,
   givenUpNotice,
   mergeToolResults,
   notDrawnInNotice,
@@ -353,9 +353,10 @@ export function withEvent(conversation: Conversation, envelope: Envelope): Conve
     return as(once(abandoned, notice), endedOf(left, answers));
   }
   if (event.GivenToRead) {
-    // What came back from a thread (issue 557), at its place: part of the history, kept once by
-    // the message's id.
-    const given = givenBack(event.GivenToRead.message);
+    // What a thread's delegate gave to read (issues 557, 690) - a brief, or what came back from a
+    // thread -, at its place: part of the history, kept once by the message's id.
+    const {message, back} = event.GivenToRead;
+    const given = givenToRead(message, sender, envelope.context.thread_id, back);
     const fresh = (prev: Message[]) => given.filter(g => !prev.some(m => m.id === g.id));
     return chat(prev => fresh(prev).length > 0 ? [...prev, ...fresh(prev)] : prev);
   }

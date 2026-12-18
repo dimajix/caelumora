@@ -41,11 +41,16 @@ interface QuestionCardProps {
   requester: string | null;
   /** Whether this user's answer is on its way, until the agent closes the questions. */
   answered: boolean;
+  /**
+   * Whether they were asked in the thread whose conversation shows them: only a message said there
+   * declines them (issue 690).
+   */
+  askedHere: boolean;
   /** Sends the responses, one per question - or `null` to decline them all. */
   onAnswer: (responses: QuestionResponse[] | null) => Promise<void>;
 }
 
-export const QuestionCard: React.FC<QuestionCardProps> = ({waiting, asked, askedNames, requester, answered, onAnswer}) => {
+export const QuestionCard: React.FC<QuestionCardProps> = ({waiting, asked, askedNames, requester, answered, askedHere, onAnswer}) => {
   const {questions, sensitive} = waiting;
   const [drafts, setDrafts] = useState<Draft[]>(() => questions.map(() => EMPTY));
   const [sending, setSending] = useState(false);
@@ -134,7 +139,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({waiting, asked, asked
             <HelpCircle size={12} />
             {sensitive
               ? `Your answers go to the tool ${operationOf(waiting.tool_call.function_name)} alone; the agent does not see them.`
-              : 'Your answers go to the agent. Writing a message instead declines the questions.'}
+              : `Your answers go to the agent. Writing a message ${askedHere ? 'here' : 'in the thread they were asked in'} instead declines the questions.`}
           </p>
           <div className="flex gap-2">
             <button

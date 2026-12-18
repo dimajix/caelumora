@@ -53,8 +53,8 @@ mod locks;
 pub mod participant;
 pub mod project;
 pub mod session;
-#[cfg(test)]
-pub(crate) mod testing;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 pub mod thread;
 
 pub use executor::ProcedureExecutor;

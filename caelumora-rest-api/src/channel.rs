@@ -825,7 +825,13 @@ mod tests {
                 .unwrap();
         assert_eq!(
             json["usage"],
-            serde_json::json!({ "calls": 2, "prompt_tokens": 300, "completion_tokens": 20, "context_size": 8192, "context_tokens": 120 })
+            serde_json::json!({
+                "calls": 2,
+                "prompt_tokens": 300,
+                "completion_tokens": 20,
+                "context_size": 8192,
+                "context_tokens": 120,
+            })
         );
         let json = serde_json::to_value(ChannelParticipantResponse::of(participant(None)).unwrap())
             .unwrap();

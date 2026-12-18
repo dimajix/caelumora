@@ -169,7 +169,13 @@ impl AttachmentManager {
             .keep(storage, channel.id, name, classification, media_type, (size, content))
             .await?;
         self.wait(by, channel.id, content.clone());
-        debug!(attachment = %content.id, channel = %channel.id, by = %by, size, "Attachment uploaded");
+        debug!(
+            attachment = %content.id,
+            channel = %channel.id,
+            by = %by,
+            size,
+            "Attachment uploaded"
+        );
         Ok(content)
     }
 
@@ -474,7 +480,13 @@ impl AttachmentManager {
         )?;
         let copy = ContentRef { id, key, number: None, content: None, ..attachment.clone() };
         self.wait(by, channel.id, copy.clone());
-        debug!(attachment = %id, of = %attachment.id, channel = %channel.id, by = %by, "Attachment copied");
+        debug!(
+            attachment = %id,
+            of = %attachment.id,
+            channel = %channel.id,
+            by = %by,
+            "Attachment copied"
+        );
         Ok(copy)
     }
 

@@ -238,14 +238,47 @@ impl ToolStep {
         unrun: &UnrunResults,
     ) -> Result<ActorEvent, QuestionError> {
         let call = self.asking(id, by)?;
-        let ToolCallStatus::WaitingAnswers { questions, .. } = &call.status else {
-            return Err(QuestionError::NotOpen);
-        };
-        let closed = ActorEvent::InquiryClosed { id, shown_to: questions.shown_to() };
-        let answers = GivenAnswers::declined(questions.clone(), by, by_name).record();
-        let result = ToolCallResult { answers, ..unrun.result(&call.tool_call, Unrun::Declined) };
-        call.finish(result);
-        Ok(closed)
+        decline_call(call, by, by_name, unrun).ok_or(QuestionError::NotOpen)
+    }
+
+    /// The questions of the step `named` that `by` declines by saying something in the thread of
+    /// its turn instead of answering them (issues 165, 690): those of them open - shown, not those
+    /// of a call that still waits for its approval - and put to `by`, in the order of the calls.
+    /// A message names what its writer declines as their actor knew it (`Message::declines`), so
+    /// that one said before the questions were put, or naming another's or questions closed since,
+    /// declines nothing. A message never declines sensitive questions: what is asked in
+    /// confidence, a code or an account, is declined by hand alone, not set aside by what is said
+    /// in the open. What `spoken` declines.
+    pub fn declined_by(&self, by: ActorId, named: &[InquiryId]) -> Vec<InquiryId> {
+        let declined = self.calls.iter().filter_map(|call| match &call.status {
+            ToolCallStatus::WaitingAnswers { id, questions }
+                if named.contains(id) && questions.is_asked(by) && !questions.sensitive =>
+            {
+                Some(*id)
+            }
+            _ => None,
+        });
+        declined.collect()
+    }
+
+    /// Declines the questions `named` that `by`, called `by_name`, declines by saying something in
+    /// the thread of its turn instead of answering them (`declined_by`, issues 165, 690): each
+    /// call that waits for their answers answered so by `unrun`, as `decline` answers it. What `by`
+    /// said reaches the agent only as the channel admitted it. Returns the events that close the
+    /// questions.
+    pub fn spoken(
+        &mut self,
+        by: ActorId,
+        by_name: String,
+        named: &[InquiryId],
+        unrun: &UnrunResults,
+    ) -> Vec<ActorEvent> {
+        let declined = self.declined_by(by, named);
+        let asking = self
+            .calls
+            .iter_mut()
+            .filter(|call| call.question_id().is_some_and(|id| declined.contains(&id)));
+        asking.filter_map(|call| decline_call(call, by, by_name.clone(), unrun)).collect()
     }
 
     /// Takes `participant`, who left the channel, off the questions of the step (issue 482): a
@@ -418,6 +451,24 @@ impl ToolStep {
             ActorState::ExecutingTools
         }
     }
+}
+
+/// Answers `call`, which waits for the answers of `by`, called `by_name`, as declined by them
+/// (issue 165): by `unrun`, without running it, with the record of who declined, and of who
+/// approved it before if it needed approval (issue 419). Returns the event that closes its
+/// questions; `None` if it waits for no answers.
+fn decline_call(
+    call: &mut ToolCallState,
+    by: ActorId,
+    by_name: String,
+    unrun: &UnrunResults,
+) -> Option<ActorEvent> {
+    let ToolCallStatus::WaitingAnswers { id, questions } = &call.status else { return None };
+    let closed = ActorEvent::InquiryClosed { id: *id, shown_to: questions.shown_to() };
+    let answers = GivenAnswers::declined(questions.clone(), by, by_name).record();
+    let result = ToolCallResult { answers, ..unrun.result(&call.tool_call, Unrun::Declined) };
+    call.finish(result);
+    Some(closed)
 }
 
 #[cfg(test)]
@@ -738,6 +789,60 @@ mod tests {
         // Bob leaves too: nobody is left to answer.
         assert_eq!(step.left(bob, &unrun).len(), 2);
         assert!(step.finished(), "every call has its result");
+    }
+
+    /// Issue 690: what one asked says in the thread instead of answering declines the questions it
+    /// names that are open and put to them - not one it does not name, nor one put to another
+    /// alone, nor one whose call waits for its approval and asks nothing yet, nor a sensitive one,
+    /// nor an id that names none of the step's.
+    #[test]
+    fn what_one_asked_says_instead_declines_the_open_questions_it_names() {
+        let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+        let both = Questions {
+            ask: vec![Addressee::Actor(alice), Addressee::Actor(bob)],
+            ..make_questions(alice)
+        };
+        let unrun = unrun();
+        let mut step = step_of(vec![
+            ToolCallState::asking(make_named_call("alice"), make_questions(alice)),
+            ToolCallState::asking(make_named_call("both"), both),
+            ToolCallState::asking(make_named_call("unnamed"), make_questions(alice)),
+            ToolCallState::pending(
+                make_named_call("approving"),
+                Approval::default(),
+                Some(make_questions(alice)),
+            ),
+            ToolCallState::asking(make_named_call("bob"), make_questions(bob)),
+            ToolCallState::asking(
+                make_named_call("sensitive"),
+                Questions { sensitive: true, ..make_questions(alice) },
+            ),
+        ]);
+        let id = |name: &str| named(&step, name).question_id().expect("asks");
+        let (hers, both, unnamed, his) = (id("alice"), id("both"), id("unnamed"), id("bob"));
+        let sensitive = id("sensitive");
+        let approving = named(&step, "approving").approval_id().expect("waits for a decision");
+        let named_by_her = [hers, both, his, approving, sensitive, InquiryId::new()];
+        assert_eq!(step.declined_by(alice, &named_by_her), [hers, both], "named, open, put to her");
+        assert_eq!(step.declined_by(bob, &named_by_her), [both, his], "named, open, put to him");
+        let closed = step.spoken(alice, "alice".to_string(), &named_by_her, &unrun);
+        let closed: Vec<_> = closed
+            .iter()
+            .map(|event| match event {
+                ActorEvent::InquiryClosed { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(closed, [Some(hers), Some(both)], "those named, open and put to her");
+        let declined = named(&step, "both").result().cloned().expect("answered without running");
+        assert_eq!(declined.status, ToolResultStatus::Declined, "as she declined it");
+        assert_eq!(declined.answers.map(|a| a.answered_by), Some(alice), "by her");
+        assert!(!named(&step, "unnamed").is_finished(), "not named");
+        assert!(named(&step, "approving").result().is_none(), "still to be approved");
+        assert!(!named(&step, "bob").is_finished(), "his alone");
+        assert!(!named(&step, "sensitive").is_finished(), "never a sensitive one by a message");
+        assert!(step.declined_by(alice, &[hers, both, unnamed]).contains(&unnamed), "still open");
+        assert!(step.spoken(alice, "alice".to_string(), &named_by_her, &unrun).is_empty(), "once");
     }
 
     #[test]

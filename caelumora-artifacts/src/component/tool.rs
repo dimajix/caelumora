@@ -93,7 +93,9 @@ impl From<ArtifactError> for ToolError {
             ArtifactError::Content(e) => e.into(),
             ArtifactError::StorageGone(e) => e.into(),
             ArtifactError::Store(StoreError::NameTaken { .. }) => ToolError::InvalidParameter("an artifact of that name in this project is someone else's: publish under another name".to_string()),
-            ArtifactError::Store(StoreError::PermissionDenied(_)) => ToolError::PermissionDenied("publishing an artifact here".to_string()),
+            ArtifactError::Store(StoreError::PermissionDenied(_)) => ToolError::PermissionDenied(
+                "publishing an artifact here".to_string()
+            ),
             error => ToolError::ExecutionFailed(error.to_string()),
         }
     }

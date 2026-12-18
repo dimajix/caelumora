@@ -31,14 +31,21 @@ The UI shows what the server says and repeats no rule of its own:
     what an agent saw (`can_read_context`), approve, retry, cancel, leave or delete is part of the
     responses, decided by the kernel's views (see [SECURITY.md](SECURITY.md#views)). The UI offers
     an action only where it is set, and never works it out itself.
-*   **Only rules of what is typed are mirrored.** Whether a line is a command (`command.ts`,
-    mirroring `caelumora_domain::command::parse_input`), how a command's parameters are written
-    (`usageOf`, mirroring `Parameters::usage`, issue 583) and how a participant's handle
+*   **Few rules are mirrored, each naming the kernel's it repeats.** Whether a line is a command
+    (`command.ts`, mirroring `caelumora_domain::command::parse_input`), how a command's parameters
+    are written (`usageOf`, mirroring `Parameters::usage`, issue 583) and how a participant's handle
     is derived (`mention.ts`, mirroring `caelumora_domain::mention`) are repeated here, because
     the UI needs them while the user types. A handle is the name's ASCII form, made by the npm
     package `any-ascii` in the version the server's `any_ascii` crate has - both are pinned, so
     that their tables agree. What a command means and whom a mention addresses is decided by the
-    server.
+    server. Which events of the channel's stream the line's view shows (`isShownInLine`, mirroring
+    `Envelope::is_shown_in_line`), whether a participant hears a message (`isHeard`,
+    `Message::is_heard`) and in which states an agent answers (`channel.ts`,
+    `ActorState::answers`) are repeated, because the UI keeps what it shows up from the stream
+    itself. To act on a brief given a sub-agent (issue 690), the UI writes the lines of
+    `ask subagent` and `end subagent` itself, their names and the order of their arguments mirrored
+    from `caelumora-subagents` (`tasks.ts`), and tells a brief from what is given back of one as the
+    kernel's `Envelope::is_brief` does: given by a delegate in the thread it delegates into.
 *   **The types mirror the server.** `src/types` holds the request and response types of
     the crate `caelumora-rest-api`; a change to the REST API changes them too. The form serde
     gives an `ActorId` is read and made only in `actor.ts`, so that a change of it is met in one
@@ -67,6 +74,7 @@ The UI shows what the server says and repeats no rule of its own:
 | `src/chatChannel.ts` | What the parts of the chat are given of the channel - who is in it, what the user may do there -, as a React context |
 | `src/channel.ts` | What the stream changes of the channel as the chat holds it: where agents stand and answer, its threads open |
 | `src/threads.ts` | How a thread is told: whose sub-agent's, who takes part, whether one answers there |
+| `src/tasks.ts` | A brief given a sub-agent as a task: where it stands, what came of it, what its giver may do with it |
 | `src/conversation.ts` | One conversation of a channel - its line, or a thread -: what is shown of it, and how an event of the stream and a page of the history change it |
 | `src/composer.ts` | What a user is writing: its text, kept as a draft, what is attached and how it is classified |
 | `src/testing.ts` | What the tests build their cases from: a channel, its actors, envelopes and messages |
@@ -78,22 +86,23 @@ What a subtree shares and reads deep below is a React context, provided once at 
 where it is used, not a prop each component on the way takes only to hand it on; what is a
 component's own - its message, its call - stays a prop. `ShownChannel` is such a context: what a
 message and its cards need of the channel - its attachments, the workspace's files, the artifacts,
-the processes ended, what each turn carries, opening a page and ending a process. The chat provides
-all of it; the context and history panels, a record, provide the attachments alone. The chat
-provides a second, `ChatChannel`: who takes part and what the user may do there - ask for
-another answer, change or take back a message, stop an answer -, which a conversation's list and
-the field to write in read.
+the processes ended, what each turn carries, the briefs given a sub-agent as tasks (issue 690),
+opening a page, ending a process, and passing a task's answer on, giving its sub-agent a further
+brief and ending it. The chat provides all of it; the context and history panels, a record, provide
+the attachments alone. The chat provides a second, `ChatChannel`: who takes part and what the user
+may do there - ask for another answer, change or take back a message, stop an answer -, which a
+conversation's list and the field to write in read.
 
 ## Tests
 
 What the UI computes without the browser - how an event or a page changes a conversation
 (`conversation.ts`), what the line's and a thread's views show, how calls and results are shown
 together and at which messages a thread may be opened (`messages.ts`), how the stream keeps the
-channel up (`channel.ts`), how a thread is told (`threads.ts`), what an event of the global stream
-says (`globalEvents.ts`), and what is new to the user, what they read and what waits for them
-(`unread.ts`) - is tested beside it, in `*.test.ts` with Vitest, built from `src/testing.ts`;
-`npm run build` type-checks the tests with the rest. The components themselves are not tested;
-they are checked in a browser.
+channel up (`channel.ts`), how a thread is told (`threads.ts`), how a brief is told as a task
+(`tasks.ts`), what an event of the global stream says (`globalEvents.ts`), and what is new to the
+user, what they read and what waits for them (`unread.ts`) - is tested beside it, in `*.test.ts`
+with Vitest, built from `src/testing.ts`; `npm run build` type-checks the tests with the rest. The
+components themselves are not tested; they are checked in a browser.
 
 ## Its dependencies
 
@@ -381,13 +390,33 @@ the channel: it is shown as it was fetched, and a change of it is seen on the ne
     reasoning is, in the chat and the context panel alike. A call without one, or with one
     this client does not know, shows what its tool says it does (`description`), its arguments and
     its result as they are; the approval card shows the description above the arguments. What each
-    handler shows is described with it in `ToolCallView.tsx`. A call presented `quiet` is left out
-    of the chat while it runs and where it succeeded, and a message that held nothing else with it
-    (`withoutQuietCalls`): what it did shows elsewhere. The context and history panels show it as
-    any other. What a result gave or showed its model is shown at the card, but in the chat what a
-    message of the same turn carries - the same content, known by its digest, as `attach` copies
-    it -, which the card only names (`attachedByTurn`): an image the agent showed stands once, at
-    its answer. The context and history panels, the record of what the agent saw, show it whole.
+    handler shows is described with it in `ToolCallView.tsx`. A call presented `subagent` - a
+    sub-agent started, asked or ended (issue 690) - is told in a sentence built of its result
+    (`subAgentTold`): "curious-researcher works on the brief", with a link that opens its thread in
+    its pane, not the words its model is told; its command answers by that call alone, with no
+    reply of its own ([COMMANDS.md](COMMANDS.md#sub-agents)). A call that started or asked one shows
+    the brief it gave as a **task** (`tasks.ts`, issue 690): the brief, and where it stands - at
+    work, waiting behind the brief before it, its answer to follow, answered, ended without an
+    answer, given up, could not be asked, left, or ended with its thread -, as what its thread's
+    delegate gave back of it says (`GivenToRead.back`), derived from the conversation, of which
+    nothing else is kept. That its thread was closed is read from the notice of it, not from the
+    threads listed, which a reader of part of the channel is not given (issue 655) and which are
+    fetched again only after a thread opened. Its giver may pass its answer on, once it answered -
+    put into the field to write in, after what is written there, to be said as their own, which
+    issues nothing. Where its operation is among the channel's commands, at the newest brief of its
+    sub-agent while its thread is open, they may end it - also while it works, asked once more,
+    since it cannot be undone - and give it a further brief in a dialog (`BriefDialog`), only once
+    it answered, ended without an answer or gave up: a brief is a task given whole, not a line of a
+    conversation. Each is issued by its line, in the conversation where the brief was given, from
+    where alone its sub-agent is asked and ended. Of an agent's brief everybody sees the task, and
+    nobody is offered anything. A call presented `quiet`
+    is left out of the chat while it runs and where it succeeded, and a message that held nothing
+    else with it (`withoutQuietCalls`): what it did shows elsewhere. The context and history panels
+    show it as any other. What a result gave or showed its model is shown at the card, but in the
+    chat what a message of the same turn carries - the same content, known by its digest, as
+    `attach` copies it -, which the card only names (`attachedByTurn`): an image the agent showed
+    stands once, at its answer. The context and history panels, the record of what the agent saw,
+    show it whole.
 *   **While an agent answers**, its partial message is shown as it streams. Several agents answering
     at once each have an answer of their own, in the order they began, below every complete
     message: a message joins the history when it is complete, so an answer that ends first moves up
@@ -424,10 +453,13 @@ the channel: it is shown as it was fetched, and a change of it is seen on the ne
     every thread. The unread count and the chat of a reader who takes no part follow what is
     announced as said, as far as the view of the line shows it (`isSaidInLine`). That a thread was
     opened, closed or delegated is a line of its own ("@lead has opened a thread", "@lead has
-    delegated a thread to @helper"); what comes back from a thread to read stands where it came,
-    under "Given back to read from a thread:".
-*   **A thread's pane** (issue 595). A thread is marked at the message it hangs at - one started
-    by `/subagent` at none shown, since it hangs at what its agent was given (issue 596) -, and
+    delegated a thread to @helper"); what comes back from a thread to read stands where it came:
+    where its call is shown, under the task it tells of - headed by its brief and where it stands,
+    with what its giver may do with it at the last that came of it (`GivenNotice`) -, else under
+    "Given back to read from a thread". A brief given in a sub-agent's thread stands there under
+    "Given as a brief".
+*   **A thread's pane** (issue 595). A thread is marked at the message it hangs at - a
+    sub-agent's at the call that started it, a person's recorded as theirs (issue 690) -, and
     listed in the channel's panel: whose sub-agent's it is, who takes part, whether someone
     answers there. A participant opens one at a message said in the line ("Reply in a thread"; a
     message keeps the thread it was said in), choosing in a dialog agents of their own to found it
@@ -436,13 +468,21 @@ the channel: it is shown as it was fetched, and a change of it is seen on the ne
     narrow screen in the place of the line -, one at a time: its own conversation
     (`ConversationView`), read from its history (`?thread=`) and followed on the channel's stream
     (`isShownInThread`), with the approvals and questions of its calls, written in where its circle
-    is open - a sub-agent's is closed, and its pane says whom to tell instead. The stop button of
-    the pane stops that thread alone (`…/threads/{tid}/cancel`), that of the line the whole
-    channel. Who takes part and where an agent answers are kept up by the stream (`StateChanged`
-    in the turn's thread, the channel fetched again as a thread opens or is delegated or someone
-    joins or leaves one); a thread closed closes its pane. Each thread is read on its own: its
-    mark tells how many messages of others came there since the user last read it, and whether
-    one addresses them -
+    is open - a sub-agent's is closed, and its pane says who gives it a further brief. A
+    sub-agent's thread is grouped by its briefs (`briefGroups`, issue 690): each brief heads the
+    work it led to, up to the next, folded as a plan's steps are (`Fold`) - open the newest brief's
+    and one holding a new message. What came before the first brief shown, its brief on a page not
+    read, stands under none; reading that page puts it under its brief, folded then, the folds in it
+    shown anew. An answer under way of a brief with no work yet streams below the brief, and moves
+    into its fold once it is a message. The pane does not tell which message of a turn answers a
+    brief, the kernel's rule (issue 619): where a brief stands is told at its task, in the thread it
+    was given from (`GivenBack::outcome`). The stop
+    button of the pane stops that thread alone (`…/threads/{tid}/cancel`), that of the line the
+    whole channel. Who takes part and where an agent answers are kept up by the stream
+    (`StateChanged` in the turn's thread, the channel fetched again as a thread opens or is
+    delegated or someone joins or leaves one); a thread closed closes its pane. Each thread is read
+    on its own: its mark tells how many messages of others came there since the user last read it,
+    and whether one addresses them -
     from the snapshot, counted on from the stream (`withChannelEvent`) -, and its pane marks it
     read as the line marks the channel (`…/threads/{tid}/read`), with a line where its new
     messages began as it was opened. The sidebar counts the line alone.
@@ -487,9 +527,10 @@ the channel: it is shown as it was fetched, and a change of it is seen on the ne
     the whole of them declined; a question's text keeps its line breaks, so that a command of
     several lines reads as written. Sensitive questions mask the input and say that the answers go
     to the tool alone; the others that they go to the agent, and that writing a message instead
-    declines them. Its card and an approval's say on whose request the call was made, where another
-    than its agent caused it (`requesterOf`, issue 648): by the name the channel gives them - also
-    one who left -, else the system, else someone unknown; the terminal names them alike.
+    declines them - here, in the pane of the thread they were asked in, else in that thread (issue
+    690). Its card and an approval's say on whose request the call was made, where another than
+    its agent caused it (`requesterOf`, issue 648): by the name the channel gives them - also one
+    who left -, else the system, else someone unknown; the terminal names them alike.
 *   **Brave mode** adds a rule that allows every tool call in the session for an hour - every one
     of the model's and of the user's own invocations, never what another person invoked, nor what
     a place's rule asks of a person -; while a rule of this user's allows everything in the

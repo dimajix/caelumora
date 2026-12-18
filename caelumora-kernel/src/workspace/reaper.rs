@@ -134,7 +134,11 @@ impl ProcessReaper {
                     Ok(true) => {}
                     Ok(false) => ending.push(key),
                     Err(e) => {
-                        warn!(workspace = %key.0, process = %key.2, "Whether a process may still run could not be asked: {e}")
+                        warn!(
+                            workspace = %key.0,
+                            process = %key.2,
+                            "Whether a process may still run could not be asked: {e}"
+                        )
                     }
                 }
             }

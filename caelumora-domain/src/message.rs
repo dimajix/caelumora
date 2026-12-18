@@ -6,6 +6,7 @@ use crate::actor::ActorId;
 use crate::confidentiality::{Classification, Visibility};
 use crate::content::ContentRef;
 use crate::digest::Digest;
+use crate::inquiry::InquiryId;
 use crate::mention::MentionDirectory;
 use crate::operation::{CallVisibility, Invoker};
 use crate::tool::{ToolCall, ToolCallResult};
@@ -85,6 +86,14 @@ pub struct Message {
     /// `mentions`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub addressees: Vec<ActorId>,
+    /// The questions its writer declines by saying it instead of answering them (issues 165,
+    /// 690): those shown to them and open in its thread, as their actor knew them when they sent
+    /// it - so that a message said before questions were put to them declines none of them. The
+    /// agent that asked declines those of them that are its open ones, put to the writer, as it
+    /// hears the message (`ToolStep::spoken`). Not covered by the digest: what the model sees is
+    /// the decline its call is answered by.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declines: Vec<InquiryId>,
     /// The measures of the model call that produced the message (issue 514); `None` for a
     /// message no call produced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -150,6 +159,7 @@ impl Message {
             turn_id: None,
             mentions: Vec::new(),
             addressees: Vec::new(),
+            declines: Vec::new(),
             measures: None,
             context_transcript: None,
             context_frame: None,
@@ -490,8 +500,8 @@ impl Message {
     }
 
     /// Whether it carries text alone - content, reasoning or neither -, as a piece of a message
-    /// streaming in does: nothing said with it, called or answered, resolved, measured, changed or
-    /// produced from a context. Every field is named, so that a new one is decided here.
+    /// streaming in does: nothing said with it, called or answered, resolved, declined, measured,
+    /// changed or produced from a context. Every field is named, so that a new one is decided here.
     fn is_text_alone(&self) -> bool {
         let Message {
             id: _,
@@ -511,6 +521,7 @@ impl Message {
             metadata,
             mentions,
             addressees,
+            declines,
             measures,
             modified,
             revoked,
@@ -524,6 +535,7 @@ impl Message {
             && metadata.is_empty()
             && mentions.is_empty()
             && addressees.is_empty()
+            && declines.is_empty()
             && measures.is_none()
             && modified.is_none()
             && revoked.is_none()
@@ -762,6 +774,7 @@ pub(crate) mod tests {
             (Message { metadata: metadata(), ..text() }, "with metadata"),
             (Message { mentions: vec![talker], ..text() }, "mentioning someone"),
             (Message { addressees: vec![talker], ..text() }, "addressing someone"),
+            (Message { declines: vec![InquiryId::new()], ..text() }, "declining questions"),
             (Message { measures: Some(CallMeasures::default()), ..text() }, "measured"),
             (Message { modified: Some(Utc::now()), ..text() }, "modified"),
             (Message { revoked: Some(Utc::now()), ..text() }, "taken back"),

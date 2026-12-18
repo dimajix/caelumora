@@ -235,7 +235,12 @@ impl ToolExecutor {
             Ok(outcome) => outcome,
             Err(interruption) => {
                 let after = (finished_at - started_at).to_std().unwrap_or_default();
-                info!(tool = %call.function_name, duration_ms = after.as_millis(), by_user = matches!(interruption, Interruption::ByUser(_)), "Tool interrupted");
+                info!(
+                    tool = %call.function_name,
+                    duration_ms = after.as_millis(),
+                    by_user = matches!(interruption, Interruption::ByUser(_)),
+                    "Tool interrupted"
+                );
                 // A fixed text of the agents': as the turn (issue 168).
                 let mut result = ToolCallResult::of(
                     call,
@@ -249,7 +254,12 @@ impl ToolExecutor {
             }
         };
         // Session, channel and agent are on the turn's span.
-        debug!(tool = %call.function_name, duration_ms = (finished_at - started_at).num_milliseconds(), ok = outcome.is_ok(), "Tool ran");
+        debug!(
+            tool = %call.function_name,
+            duration_ms = (finished_at - started_at).num_milliseconds(),
+            ok = outcome.is_ok(),
+            "Tool ran"
+        );
         let (mut result, changes) = match outcome {
             Ok(output) => self.admitted(call, tool.as_ref(), output, turn).await,
             Err(e) => {
@@ -300,7 +310,11 @@ impl ToolExecutor {
         let parts = iter::once(&classification)
             .chain(output.shown.iter().map(|shown| &shown.classification));
         if let Some(refused) = parts.into_iter().find(|part| !work.may_publish(part, &channel)) {
-            debug!(tool = %call.function_name, classification = %refused, "Withheld a result the channel does not admit");
+            debug!(
+                tool = %call.function_name,
+                classification = %refused,
+                "Withheld a result the channel does not admit"
+            );
             return unchanged(ToolCallResult::of(
                 call,
                 ToolResultStatus::Withheld,
@@ -327,7 +341,10 @@ impl ToolExecutor {
             },
             // Not given without the mark that it is the agent's alone.
             Err(e) => {
-                error!(tool = %call.function_name, "Withheld a result only its agent may see, which cannot be marked so: {e}");
+                error!(
+                    tool = %call.function_name,
+                    "Withheld a result only its agent may see, which cannot be marked so: {e}"
+                );
                 unchanged(ToolCallResult::of(
                     call,
                     ToolResultStatus::Withheld,
@@ -424,7 +441,12 @@ impl ToolExecutor {
                 return forbidden();
             }
             CallPermit::Denied(rule_id) => {
-                info!(rule = %rule_id, "Tool call '{}' by agent {} denied by a rule", call.function_name, agent);
+                info!(
+                    rule = %rule_id,
+                    "Tool call '{}' by agent {} denied by a rule",
+                    call.function_name,
+                    agent
+                );
                 return forbidden();
             }
             CallPermit::Unapprovable => {
@@ -499,7 +521,11 @@ impl ToolExecutor {
                 _ => false,
             };
             if withheld {
-                debug!(set = %set.name, %channel, "Withheld a tool set whose remote side is not cleared for the channel");
+                debug!(
+                    set = %set.name,
+                    %channel,
+                    "Withheld a tool set whose remote side is not cleared for the channel"
+                );
             }
             offered.push(if withheld { set.withheld() } else { set });
         }

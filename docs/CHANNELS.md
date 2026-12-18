@@ -221,7 +221,17 @@ event made for a channel (`EventContext::new`) happens there, and what follows a
 threads, with a moderator of its own, built as the thread is opened (see [Moderators](#moderators)).
 What names a thread the channel does not have is not let in, nor what is sent into a thread
 closed (see *The channel decides what enters it* below); the rejection is said, as every rejection,
-in the thread of what it rejects, and reaches its sender by name.
+in the thread of what it rejects, and reaches its sender by name. A person's message or command is
+asked so ahead, as their actor sends it (`ChannelLoop::require_may_say`, issue 690): one into a
+thread not open, or into a closed circle by one outside it, fails at once
+(`ChannelError::ThreadNotOpen`, `ClosedCircle`), before it wakes anyone or is looked for. The door
+asks again as it comes; what it rejects then - the thread closed meanwhile, the classification the
+user chose, a claim of an attachment, the right to answer questions withdrawn from one whose message
+names questions it declines (`AnswerChannel`, `Forbidden`) - reaches no agent, and so declines no
+question put to them, which only what an agent hears and names does (see
+[APPROVALS.md](APPROVALS.md#questions), issue 690).
+The door admits or rejects what is sent whole, and changes nothing of what it admits: a message
+naming what its writer may no longer decline is rejected, not let in without the names.
 
 Every participant takes part in a set of threads of the channel (issue 602): its line or a thread it
 founded, and those it was taken into since (see below). The channel and the participant's actor
@@ -273,15 +283,22 @@ person and an agent alike open a thread at any open thread, the line or another 
 person may branch is the frontends' choice - the REST API opens a thread at a message of the line
 alone (see [REST-SERVER.md](REST-SERVER.md)), and the web UI follows it. A person opens it at a
 message said there (`MessageNotFound` otherwise, as far as their view of the history reaches, issue
-595). Of an agent, whether the origin's message is in its thread is not asked: a tool opens a thread
-while the message with its call may still be on its way into the channel, which takes what was sent
-first and so records it before the opening - also where a person's `/subagent` has the agent call
-`start_subagent`, hanging the thread at the agent's message carrying the call (issues 596, 645). The
-opening and the closing of a thread are announced in the line (`ThreadOpened`, `ThreadClosed`), of
-the whole channel and told to its users; every thread is kept in the channel's state
-(`ChannelState::threads`), the closed ones as closed, from which the channel builds the open ones
-again as it starts; every actor starts again in the threads its ranges of attendance hold open, in
-the line if each of them was closed - and one without such a range joins where it last took part
+595), asked by the procedure a frontend opens a thread by (`procedure::thread::Open`), not by the
+building block a plugin opens one of: a sub-agent's thread hangs at the call that starts it. Of an
+agent, whether the origin's message is in its thread is not asked there: a tool opens a thread while
+the message with its call may still be on its way into the channel, which takes what was sent first
+and so records it before the opening. So does a person's command, which sends the message with their
+call as it begins and goes on once their actor forwarded it into the channel's inbox - failing where
+the actor ends before - (issue 690), their actor having asked ahead whether they may say anything
+(`require_may_say`), as the channel asks again as the message comes; a refusal the asking ahead
+cannot foresee - the channel lowered or the thread closed between the two - leaves the thread hung
+at a message never recorded, which every reader of where a thread hangs takes as it takes one gone:
+the agent's branch forks whole (`Transcript::fork`), nobody is drawn in, a frontend marks the thread
+at no message. The opening and the closing of a thread are announced in the line (`ThreadOpened`,
+`ThreadClosed`), of the whole channel and told to its users; every thread is kept in the channel's
+state (`ChannelState::threads`), the closed ones as closed, from which the channel builds the open
+ones again as it starts; every actor starts again in the threads its ranges of attendance hold open,
+in the line if each of them was closed - and one without such a range joins where it last took part
 (`ChannelLoop::start_member`, issue 659). Every founder new to the channel is asked before the
 thread is there; one that cannot be taken in after all - whose actor cannot start - rolls the
 opening back: whoever was taken in is taken out again as if never taken in, the thread closed in the
@@ -317,7 +334,7 @@ as it is asked again. Following each owned agent to its thread's opener, the cha
 answers how deep an agent lies below owning threads (`ChannelState::ownership_depth`) and how many
 agents are owned in the tree of a first opener, delegations let go not counted
 (`ChannelState::owned_in_tree`, issue 597) - what bounds sub-agents (see
-[TOOLS.md](TOOLS.md#sub-agents)).
+[COMMANDS.md](COMMANDS.md#sub-agents)).
 
 A participant of the channel is **taken into a further thread** of it, and **let go from one
 thread** alone, staying in its others (issue 602): `procedure::participant::TakeIntoThread` - added
@@ -355,8 +372,11 @@ in), so that a side question asks whom it is about; whoever opened it is drawn i
 there. A message of a turn draws in no speaker: the turn runs where its agent takes part, or remains
 of a turn cancelled as its agent was let go from the thread. A thread whose circle is **closed** - a
 sub-agent's, opened so by the plugin that delegates into it, as only such a thread is delegated
-into - draws in nobody, takes nobody in (`ClosedCircle`) and lets in nothing one outside it says
-there (`Rejection::ClosedCircle`); one leaving says what it says until its task has ended. Drawing
+into - is held by two rules of its own. Nobody is taken into a closed circle
+(`ChannelStateController::entering`, `ChannelError::ClosedCircle`), so what is said there draws
+nobody in; and one outside it says nothing there (the door's, `Rejection::ClosedCircle`, asked
+ahead of a person's message and command, issue 690); one leaving says what it says until its
+task has ended. Drawing
 in asks nothing of its own: what draws someone in was admitted already - a message, whose sender may
 write in the channel, or the opening -, and whom it draws in takes part in the channel, which is all
 a thread asks (see [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)). The channel's `run` draws them in
@@ -679,8 +699,10 @@ approvals and questions.
 **The channel decides what enters it.** Every event an actor sends is admitted or rejected by the
 channel's loop, one after another, as it takes it in (`ChannelLoop::admit`, in the module
 `door`), against the channel as it is at that moment, so that nothing changes between a check
-and the entry. An actor asks nothing of the policy for what it sends; it reads of the channel only
-what it needs to build what it sends, or to address it. It rejects first whatever names a thread it
+and the entry. An actor asks nothing of the policy for what it sends - a person's asks ahead only
+whether they may say anything, by message or command (`ChannelLoop::require_may_say`, issue
+690), which the channel asks again -; it reads of the channel only what it needs to build what it
+sends, or to address it. It rejects first whatever names a thread it
 does not have (issue 557, `Rejection::Invalid`), or one closed (`Rejection::ThreadClosed`), then
 what comes from a sender the event is not for: who may send an event is the event's
 (`ActorEvent::sent_by`, issue 658) - anyone, a person, an actor with turns of its own - an
@@ -698,7 +720,7 @@ names (`admit_command`) -, then whether what it carries may flow in:
 | `RetryRequested` | `RetryChannel` of the channel; a message, not taken back, or a turn that can be answered again, of an agent taking part in the thread it is made in - the message's, the turn's (issue 602) |
 | `CommandRequested` | sent by a user, naming an agent taking part in the thread it is sent in (issue 602) |
 | `NudgeRequested` | sent by anyone, a user or an agent (issue 649), naming someone else taking part in the thread it is sent in (issue 602) |
-| `GivenToRead` | sent by the delegate of a thread opened, as its delegation says - the open brief into the thread, what came of it back where the thread was opened -, in the delegating chain's name, to whom runs there; a text, which may flow in (issue 557) |
+| `GivenToRead` | sent by the delegate of a thread opened, as its delegation says - the open brief into the thread, telling of none, what came of it back where the thread was opened, naming that brief (issue 690) -, in the delegating chain's name, to whom runs there; a text, which may flow in (issue 557) |
 | `InquiryAnswered` | sent by a user (issue 649): to questions, `AnswerChannel` of the channel - whether the sender was asked is the agent's to check -; to an approval, saying their own part alone - which agent asked, and whether they may approve its calls (`ApproveAgent`), is the approver's to tell, which holds the approval (issues 312, 567) |
 | `InquiryDecided` | sent by an approver: its decision |
 | `EventRefused` | sent by an actor in its own name, to someone else in the channel (issue 567) |
@@ -724,13 +746,17 @@ same way; an operation of an agent a person invokes is asked of that agent, whic
 it in a turn of its own. See [COMMANDS.md](COMMANDS.md#operations-of-an-agent).
 
 A person can make a call themselves, as an agent calls a tool: `/workspace run` runs a command in
-the workspace and sends it as theirs (`UserActor::send_call`, issue 587) - a message of the person
-without words, carrying the call of `run_command` and its result. It is admitted as every message,
-its result as a tool's (`may_publish`), wakes nobody and asks nobody to respond (see
-[Moderators](#moderators)). The others hear it with its result: it is what the person did in the
-channel, a public act, as the command declares its call (`OperationDescription::heard`, issue
-652) - where an agent's calls are the work its answer tells of, unless their operation declares
-them heard (see [TOOLS.md](TOOLS.md#one-description-of-an-operation)).
+the workspace, `/subagent` starts a sub-agent ([COMMANDS.md](COMMANDS.md#sub-agents)), each
+recorded as theirs (`CommandContext::record_call`, issues 587, 690) as a model's turn records its
+calls - a message of the person without words carrying the call, sent as the command begins, before
+what it does, and its result in a message of its own once it is known, or answered as interrupted
+where the command is dropped before. Each is admitted as every message, the result as a tool's
+(`may_publish`), wakes nobody and asks nobody to respond (see [Moderators](#moderators)). The others
+hear the call with its result where it is what the person did in the channel, a public act, as the
+command declares its call (`OperationDescription::heard`, issue 652) - `/workspace run`'s; a
+sub-agent's start is the giver's work, which every person sees and no agent hears - where an
+agent's calls are the work its answer tells of, unless their operation declares them heard (see
+[TOOLS.md](TOOLS.md#one-description-of-an-operation)).
 
 ## What a message carries
 
@@ -1323,15 +1349,23 @@ circle is closed (`OpenCircle` otherwise, issue 602); the recipient has turns of
 (`Actor::turns`) and runs in the thread, the giver where it was opened. What a thread was delegated
 is the thread's part of the channel's state (`Delegation`): the giver, the recipient, the root of
 the chain that delegated, and the briefs, the first the one open - a further brief waits behind it;
-a thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`). Whom it was
-delegated to is announced in the line once, in the giver's name, as its first brief is recorded and
-before its delegate gives it (`ThreadDelegated`, issue 621): of the whole channel and told to its
-users, as the opening of a thread is, so that a frontend that keeps the threads from the stream need
-not guess it. The channel alone writes the delegation, by the controller of its state, one change
-after the other in `run`: a brief recorded as it is delegated - dropped, logged, and refused to the
-giver, if the thread is no longer open by then, or its delegation was let go meanwhile -, given as
-the channel records it, answered as the channel records what came of it (`Delegation::follow`),
-dropped with what came of it if that cannot reach the giver, gone from where the thread was opened
+a thread delegated into takes no other giver nor recipient (`DelegatedOtherwise`). A brief is given
+from the thread the thread delegated into was opened at alone (`Opening::require_given_from`,
+`NotWhereOpened`, issue 690), where what comes of it is given back. A brief is not given by the
+giver's turn that gave the last (`Delegation::require_one_brief_per_turn`, `BriefedInTurn`, issue
+616), since what comes of a brief is given to read only between the giver's turns: the delegation
+keeps that turn, if a turn gave it (`Delegation::briefed_in`) - a person's brief none -, and asks
+ahead and again as `run` records the brief. Together the two rules keep a turn to one brief: the
+giver runs one turn at a time in the thread it gives from, so that the last brief's turn is the only
+one that could give another. Whom it was delegated to is announced in the line once, in the giver's
+name, as its first brief is recorded and before its delegate gives it (`ThreadDelegated`, issue
+621): of the whole channel and told to its users, as the opening of a thread is, so that a frontend
+that keeps the threads from the stream need not guess it. The channel alone writes the delegation,
+by the controller of its state, one change after the other in `run`: a brief recorded as it is
+delegated - dropped, logged, and refused to the giver, if the thread is no longer open by then, its
+delegation was let go meanwhile, or the turn gave it a brief meanwhile -, given as the channel
+records it, answered as the channel records what came of it (`Delegation::follow`), dropped with
+what came of it if that cannot reach the giver, gone from where the thread was opened
 (`Delegation::refused`), and dropped as the thread is closed. A brief given whose answer the
 recipient's turn deferred (`deferred` of `TurnFinished`, issue 591) is deferred as the channel
 records that end (`Delegation::follow_deferred`, `BriefStage`): what is given back of it first only
@@ -1361,15 +1395,18 @@ events before changes -, delegating returns only once `run` recorded the brief.
 
 The channel knows nothing of what delegates: it offers the building blocks - opening a thread with
 its founders, delegating into it, closing it - and sub-agents are made of them, in a crate of their
-own (`caelumora-subagents`, issue 558; see [TOOLS.md](TOOLS.md#sub-agents)): an agent made for a
-brief, the thread founded with it - at the call, also of a person's `/subagent` - and owning
-it, the brief delegated to it by the agent that started it, which is given back what came of it,
-and the thread closed with it as it ends.
+own (`caelumora-subagents`, issue 558; see [COMMANDS.md](COMMANDS.md#sub-agents)): an agent made for
+a brief, the thread founded with it at the call that starts it and owning it, the brief delegated to
+it by whoever started it - a person or an agent, as operations of the session (issue 690) -, who is
+given back what came of it, and the thread closed with it as it ends.
 
 The **delegate** of the thread carries it out (`ActorId::Delegate`, named by the thread it
 delegates into; `DelegateActor`). It is no participant but an internal actor of the channel, which
 no configuration names (`Channel::is_internal`): started with the first brief, built from the
-channel's state and kept in step with it by `run` (`sync`), acting in a context of its own
+channel's state and kept in step with it by `run` (`sync`) - each change an event makes of a
+delegation before that event is delivered, and the delegate carries what its brief waits for before
+it takes in the next, so that what it gives back always fits the stage the channel holds (a notice
+that the answer follows before the answer, `Brief::may_tell`) -, acting in a context of its own
 answered for by the channel's owner, as the approver's is (`SecurityContext::of_delegate`). It is
 given what goes to the watchers and happens in its thread or the whole channel
 (`Recipients::reaches`), and:
@@ -1388,9 +1425,19 @@ given what goes to the watchers and happens in its thread or the whole channel
     before its tool calls, which are steps of its work -, that it ended without an answer,
     that it was given up and why, that the recipient could not be asked - the brief refused, the
     recipient gone before it was given -, or that it left, for the open brief and for each that
-    waited behind it (`kernel.delegation_*`), as the recipient's message. Both directions carry the
-    delegating chain's initiator, so that the turns that answer them act in the authority the chain
-    began in. Then the next brief is open.
+    waited behind it (`kernel.delegation_*`), as the recipient's message. What is given back tells
+    of its brief (`GivenBack`, issue 690): the message carrying the call that gave it
+    (`calling_message`, as the brief keeps it, where every brief is recorded - see
+    [COMMANDS.md](COMMANDS.md#sub-agents)), and what came of it (`Outcome`: answered, unanswered,
+    given up, not asked, left, or deferred - its answer follows), so that whoever reads it knows
+    which brief it is of and how it ended without reading its words; a brief given tells of none.
+    A brief is told apart by that message and the thread delegated into - whose delegate gives
+    back -, since one message of a model may carry the calls of two sub-agents. What it tells is
+    what may be told of the brief then (`Brief::may_tell`): that its answer follows only while the
+    brief is deferred and its giver not told so, nothing else then, and the channel follows the
+    delegation by it.
+    Both directions carry the delegating chain's initiator, so that the turns that answer them act
+    in the authority the chain began in. Then the next brief is open.
 
     The delegate takes the answer from what the recipient says, not from the end of its turn,
     whose messages the history does not keep for a delegate reading on after a restart. It is
@@ -1413,10 +1460,11 @@ left, and the brief is not given again to be refused.
 What a delegate gives:
 
 *   **What the channel admits.** What the thread's delegation says, from the delegate of a thread
-    opened alone - the open brief into the thread to its recipient, what came of the open brief back
-    where the thread was opened, of the recipient to the giver -, in the delegating chain's name, to
-    whom runs there; a text alone, of a classification the channel may hold (see
-    [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)).
+    opened alone - the open brief into the thread to its recipient, telling of no brief
+    (`Delegation::gives_brief`); what came of the open brief back where the thread was opened, of
+    the recipient to the giver, naming that brief (`Delegation::gives_back`, issue 690) -, in the
+    delegating chain's name, to whom runs there; a text alone, of a classification the channel may
+    hold (see [PERMISSION-CHECKS.md](PERMISSION-CHECKS.md)).
 *   **Whom it reaches.** It is recorded to the recipient by name and to the watchers; no other agent
     hears it. The moderator asks the recipient alone to respond, as for a person's nudge - no policy
     consulted, no hop counted, never cut off, since a delegate has no turns of its own
@@ -1488,7 +1536,9 @@ An **actor** is anything that sends and receives events in a channel.
     The
     actor's half (`EventReceiver`) takes from one sequence, queue then history, nothing twice: it
     can wait for the next envelope of a kind, taking it ahead of the others, which stay where they
-    are - as an agent waiting for approvals does -, and says where the actor stands (`heard`),
+    are - as an agent waiting for approvals does -, or give a copy of one without taking it, which
+    stays where it is with everything behind it (`Pick::Peek`, issue 690) - as an agent waiting
+    for answers does with a message that declines them -, and says where the actor stands (`heard`),
     which an agent stores with what it took in. Both kinds of agent take an envelope together with
     everything there behind it: every message heard is taken in, in order, and only the last
     request is answered, once (see [AGENT-TURN.md](AGENT-TURN.md#the-cognitive-cycle)). During a

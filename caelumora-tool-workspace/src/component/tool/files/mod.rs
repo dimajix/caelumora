@@ -416,10 +416,31 @@ mod tests {
             ),
             "{ambiguous:?}"
         );
-        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&Invocation::by_model(&json!({ "path": "docs/plan.md", "old_text": "first step", "new_text": "first move" })), &turn.view()).await.unwrap();
+        let replaced = tool_named(&tool, REPLACE_IN_FILE)
+            .execute(
+                &Invocation::by_model(&json!({
+                    "path": "docs/plan.md",
+                    "old_text": "first step",
+                    "new_text": "first move",
+                })),
+                &turn.view(),
+            )
+            .await
+            .unwrap();
         assert_eq!(replaced.value["replacements"], 1);
         known.extend(replaced.knowledge);
-        let replaced = tool_named(&tool, REPLACE_IN_FILE).execute(&Invocation::by_model(&json!({ "path": "docs/plan.md", "old_text": "step", "new_text": "stride", "replace_all": true })), &turn.view()).await.unwrap();
+        let replaced = tool_named(&tool, REPLACE_IN_FILE)
+            .execute(
+                &Invocation::by_model(&json!({
+                    "path": "docs/plan.md",
+                    "old_text": "step",
+                    "new_text": "stride",
+                    "replace_all": true,
+                })),
+                &turn.view(),
+            )
+            .await
+            .unwrap();
         known.extend(replaced.knowledge);
         assert_eq!(
             fs::read_to_string(world.dir().join("docs/plan.md")).unwrap(),

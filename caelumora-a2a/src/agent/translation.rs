@@ -198,7 +198,10 @@ mod tests {
         let sent = serde_json::to_value(wire_message(&message, None)).expect("json");
         assert_eq!(
             sent["parts"],
-            json!([{ "text": "[Who is in this channel]\nYou are Hermes (@hermes)." }, { "text": "alice: hello" }])
+            json!([
+                { "text": "[Who is in this channel]\nYou are Hermes (@hermes)." },
+                { "text": "alice: hello" },
+            ])
         );
     }
 
@@ -215,9 +218,14 @@ mod tests {
     }
 
     fn chunk(id: &str, text: &str, append: bool, last: bool) -> StreamResponse {
-        response(
-            json!({ "artifactUpdate": { "contextId": "c-1", "artifact": { "artifactId": id, "parts": [{ "text": text }] }, "append": append, "lastChunk": last } }),
-        )
+        response(json!({
+            "artifactUpdate": {
+                "contextId": "c-1",
+                "artifact": { "artifactId": id, "parts": [{ "text": text }] },
+                "append": append,
+                "lastChunk": last,
+            },
+        }))
     }
 
     fn ended_in(state: &str, text: Option<&str>) -> Vec<ExternalEvent> {
@@ -257,9 +265,13 @@ mod tests {
     fn the_conversation_and_the_task_are_told_once_and_again_when_they_change() {
         let mut translation = Translation::default();
         let working = |task: &str, context: &str| {
-            response(
-                json!({ "task": { "id": task, "contextId": context, "status": { "state": "TASK_STATE_WORKING" } } }),
-            )
+            response(json!({
+                "task": {
+                    "id": task,
+                    "contextId": context,
+                    "status": { "state": "TASK_STATE_WORKING" },
+                },
+            }))
         };
         assert_eq!(
             translation.events(working("t-1", "c-1")),
@@ -276,12 +288,27 @@ mod tests {
                 ExternalEvent::Started(task("t-2"))
             ]
         );
-        assert!(translation.events(response(json!({ "statusUpdate": { "contextId": "", "status": { "state": "TASK_STATE_WORKING" } } }))).is_empty(), "an empty context is none");
+        assert!(
+            translation
+                .events(response(json!({
+                    "statusUpdate": {
+                        "contextId": "",
+                        "status": { "state": "TASK_STATE_WORKING" },
+                    },
+                })))
+                .is_empty(),
+            "an empty context is none"
+        );
     }
 
     #[test]
     fn a_message_without_a_task_is_the_whole_answer() {
-        let events = Translation::default().events(response(json!({ "message": { "contextId": "c-1", "parts": [{ "text": "Hi." }, { "data": {} }, { "text": "Bye." }] } })));
+        let events = Translation::default().events(response(json!({
+            "message": {
+                "contextId": "c-1",
+                "parts": [{ "text": "Hi." }, { "data": {} }, { "text": "Bye." }],
+            },
+        })));
         assert_eq!(
             events,
             vec![

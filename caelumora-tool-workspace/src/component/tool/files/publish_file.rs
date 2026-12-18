@@ -113,7 +113,14 @@ impl Tool for PublishFileTool {
             return Err(ToolError::InvalidParameter(format!("'{name}' is no name to offer a file under: at most {MAX_NAME_CHARS} characters, no slashes")));
         }
         let (size, digest) = digest(files.as_ref(), &at).await?;
-        let mut result = json!({ "workspace": workspace.id, "path": at.to_string(), "name": name, "size": size, "modified": found.modified, "digest": digest.to_string() });
+        let mut result = json!({
+            "workspace": workspace.id,
+            "path": at.to_string(),
+            "name": name,
+            "size": size,
+            "modified": found.modified,
+            "digest": digest.to_string(),
+        });
         if let Some(description) =
             description.map(|d| d.trim().to_string()).filter(|d| !d.is_empty())
         {
@@ -155,7 +162,17 @@ mod tests {
         fs::create_dir_all(world.dir().join("out")).unwrap();
         fs::write(world.dir().join("out/report.csv"), "a,b\n1,2\n").unwrap();
 
-        let offered = tool_named(&tool, PUBLISH_FILE).execute(&Invocation::by_model(&json!({ "path": "out/report.csv", "name": " Report Q3.csv ", "description": "The figures" })), &turn.view()).await.unwrap();
+        let offered = tool_named(&tool, PUBLISH_FILE)
+            .execute(
+                &Invocation::by_model(&json!({
+                    "path": "out/report.csv",
+                    "name": " Report Q3.csv ",
+                    "description": "The figures",
+                })),
+                &turn.view(),
+            )
+            .await
+            .unwrap();
         let read: Vec<_> = offered.knowledge.iter().map(|k| k.source.clone()).collect();
         let value = offered.value;
         assert_eq!(

@@ -37,7 +37,10 @@ impl WorkspaceComponent {
         let files = match workspace.files().await {
             Ok((_, files)) => files,
             Err(error) => {
-                warn!(workspace = %workspace.id(), "Looking for the instruction files of a workspace failed: {error}");
+                warn!(
+                    workspace = %workspace.id(),
+                    "Looking for the instruction files of a workspace failed: {error}"
+                );
                 return Vec::new();
             }
         };
@@ -46,12 +49,16 @@ impl WorkspaceComponent {
             async move { (file, files.stat(file).await) }
         }))
         .await;
-        found.into_iter()
+        found
+            .into_iter()
             .filter_map(|(file, entry)| match entry {
                 Ok(entry) => (!entry.is_dir).then_some(file),
                 Err(StorageError::NotFound(_)) => None,
                 Err(error) => {
-                    warn!(workspace = %workspace.id(), "Looking for an instruction file of a workspace failed: {error}");
+                    warn!(
+                        workspace = %workspace.id(),
+                        "Looking for an instruction file of a workspace failed: {error}"
+                    );
                     None
                 }
             })

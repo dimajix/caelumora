@@ -222,7 +222,8 @@ themselves, an agent its owner (see [In whose name an agent acts](#in-whose-name
 *   The owner may do everything. Whom an entry grants `Read` may read and use - write into a
     session, cancel or wake a channel, open a thread in it (`OpenThreadChannel`, issue 557), ask
     an agent in it to answer again (`RetryChannel`), answer the questions of an agent's call
-    (`AnswerChannel` - whether they were asked is the agent's to check, not the policy's). What
+    (`AnswerChannel` - whether they were asked is the agent's to check, not the policy's), also by
+    a message that declines them (issue 690). What
     belongs to the system, everybody may read and use - but a secret, which its vault has to grant
     (see [Secrets](#secrets)).
 *   An agent reads (`Get`) what its owner may read, and what it takes part in itself - as the
@@ -516,16 +517,16 @@ whom the approver counts as who may approve - has the system as its initiator.
 
 There is no delegation chain. An agent that mentions another does not delegate to it: the other
 answers for its own owner, bounded by the channel, with whoever began the conversation as its
-initiator. Neither does a sub-agent (issue 558): it is an agent of the owner of the agent that
-started it, acting for that owner, bounded by its personality and the channel, and what is delegated
-to it carries the initiator of the chain that delegated. It is started only of a personality
-limited at least as the starting agent is - where that agent is limited, every role the
-personality names is named by its limit too (`SecurityContext::covers_limit`, issue 597) -, so that
-it is admitted and cleared for nothing the starting agent is not: a check as it is started, not a
-chain of rights - a personality widened later is not followed. Its tools and approvals are its
-personality's; which personalities it may be of, the starting agent's component lists, a bound
-the agent side checks and the kernel trusts it for, as every component's configuration (see
-[Where permission checks go](#where-permission-checks-go)).
+initiator. Neither does a sub-agent (issue 558): it is an agent of whom its giver acts for - the
+person who started it, or the owner of the agent that did (issue 690) -, acting for them, bounded by
+its personality and the channel, and what is delegated to it carries the initiator of the chain that
+delegated. It is started only of a personality limited at least as the giver is - where an agent
+that starts it is limited, every role the personality names is named by its limit too
+(`SecurityContext::covers_limit`, issue 597); a person is limited by nothing -, so that it is
+admitted and cleared for nothing its giver is not: a check as it is started, not a chain of rights -
+a personality widened later is not followed. Its tools and approvals are its personality's; which
+personalities it may be of, the session's component `subagents` lists, and the kernel's command
+checks (issue 690).
 
 **What this accepts.** An owner who puts an agent into a channel without requiring approval lets
 every participant read through it whatever the agent may read - within the channel's classification,
@@ -552,7 +553,11 @@ asks what, in whose name and by which reason is mapped, check by check, in
     reads before - the object it reached, the flow of what the actor asks for, a group the actor
     names - is no reason: the store's question is then the only one.
 3.  **The channel decides what enters it**, once, as it takes it in (see [What enters a
-    channel](#what-enters-a-channel)). Actors ask nothing for what they send.
+    channel](#what-enters-a-channel)). Actors ask nothing for what they send - but a person's,
+    which asks ahead whether they may say anything in the thread before their message or command
+    acts on others (`ChannelLoop::require_may_say`, issue 690): it wakes agents, opens threads.
+    The channel asks again as it takes the message in - ask ahead, ask again
+    ([PATTERNS.md](PATTERNS.md#ask-ahead-ask-again)).
 4.  **Every act has one owner, and only the owner asks, once**: a tool call the `ToolExecutor` as it
     admits it - a person's call of an agent's operation too -, a command of the session the
     `CommandExecutor`, a secret the `SecretManager`, a skill the `SkillManager` and its controller,
@@ -686,31 +691,27 @@ from the channel's key space (`ActorRuntime::load_attachments`), and so is what 
 gave and showed as the channel admits it (issue 549) - what lies there and the agent did not hear,
 it cannot name, since its key holds a random id.
 
-What a library states and does on its side is its word, which the kernel trusts and does not
-check: the labels of what it writes below those bounds - its messages, the content it keeps -, the
+What a library states and does on its side is its word, which the kernel trusts and does not check:
+the labels of what it writes below those bounds - its messages, the content it keeps -, the
 classification of the place it stages for (`WorkRuntime::commit_staged`), the bounds it checks on
 its side - a tool's `requires_approval`, which it hands the kernel as the tool declares it, and
-`CallVisibility`, the personalities a sub-agent may be of -, that it asks the kernel whether a tool
-call is admitted and keeps to the answer
-(`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system
-runs if the library runs it -, and an agent's transcript. Who invoked a call (`ToolCall::invoker`)
-is its word, for admitting the call, for the model's and the agent's own calls alone: a call it
-says a person invoked is admitted only as the one of the request the channel's door admitted of
-that person, which the work
-answers, of its operation and with the arguments the operation's parameters read of their line
-(`ChannelLoop::take_invocation`, issue 645), once - else it is forbidden; which request a work
-answers is the library's word, as the work is (`ActorRuntime::work`). That a message it says
-carries a person's call is given that person whole, live and from the history (`Envelope::apart`,
-`Recorded::as_seen_by`), is its word as well, as the visibility it withholds the call by from
-everybody else is: a library that would hand a call to someone could as well publish it to all.
-That what it writes is classified at least as what it has seen is kept by `caelumora-agents`
-(`Work::see`).
-The kernel would have to track every turn and read a library's configuration to check these,
-taking the agents' logic over.
-What the kernel answers when asked - the policy, the rules of the places - holds whatever a
-library's flags say, and the bounds above whatever it states. A library is designed as if it ran in
-a process of its own and reached the kernel through its API alone (see
-[ARCHITECTURE.md](ARCHITECTURE.md#principles)): what a library's own code could do in the
+`CallVisibility` -, that it asks the kernel whether a tool call is admitted and keeps to the answer
+(`WorkRuntime::admit_tool_call`, `rule_denying`) - a tool whose effect lies outside the system runs
+if the library runs it -, and an agent's transcript. Who invoked a call (`ToolCall::invoker`) is its
+word, for admitting the call, for the model's and the agent's own calls alone: a call it says a
+person invoked is admitted only as the one of the request the channel's door admitted of that
+person, which the work answers, of its operation and with the arguments the operation's parameters
+read of their line (`ChannelLoop::take_invocation`, issue 645), once - else it is forbidden; which
+request a work answers is the library's word, as the work is (`ActorRuntime::work`). That a message
+it says carries a person's call is given that person whole, live and from the history
+(`Envelope::apart`, `Recorded::as_seen_by`), is its word as well, as the visibility it withholds the
+call by from everybody else is: a library that would hand a call to someone could as well publish it
+to all. That what it writes is classified at least as what it has seen is kept by `caelumora-agents`
+(`Work::see`). The kernel would have to track every turn and read a library's configuration to check
+these, taking the agents' logic over. What the kernel answers when asked - the policy, the rules of
+the places - holds whatever a library's flags say, and the bounds above whatever it states. A
+library is designed as if it ran in a process of its own and reached the kernel through its API
+alone (see [ARCHITECTURE.md](ARCHITECTURE.md#principles)): what a library's own code could do in the
 program's process beside the API is not what the kernel defends against, but what the review of a
 library is for.
 

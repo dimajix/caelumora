@@ -17,11 +17,11 @@ use caelumora_domain::actor::{
 };
 use caelumora_domain::agent::testing::make_personality;
 use caelumora_domain::agent::AgentId;
-use caelumora_domain::chain::Position;
 use caelumora_domain::channel::testing::founded;
 use caelumora_domain::channel::testing::make_channel;
 use caelumora_domain::channel::{
-    moderation_components, Brief, BriefStage, Channel, Delegation, Participant, Word,
+    moderation_components, Brief, BriefStage, Channel, Delegation, GivenBack, Outcome, Participant,
+    ThreadOrigin, Word,
 };
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::confidentiality::Classification;
@@ -201,6 +201,13 @@ pub(super) fn in_thread_alone(thread: ThreadId) -> Arc<ArcSwap<BTreeSet<ThreadId
     Arc::new(ArcSwap::from_pointee(BTreeSet::from([thread])))
 }
 
+/// A thread of `channel` at a message of its line that is not in its history, opened on behalf of
+/// `context`: one nobody is drawn into as it is opened.
+pub(super) async fn aside(channel: &Arc<ChannelLoop>, context: &SecurityContext) -> ThreadId {
+    let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
+    channel.open_thread_by_procedure(context, ThreadSpec::new(origin)).await.expect("opened")
+}
+
 /// An agent asleep (`StandIn`), that tells whether it was woken or
 /// cancelled.
 pub(super) fn sleeper() -> Arc<StandIn> {
@@ -273,9 +280,13 @@ pub(super) fn scripted(actor: &Arc<dyn Actor>) -> &ScriptedAgent {
 }
 
 /// A channel of alice and bob with a thread at its line delegated into by bob, to alice, in
-/// her chain, its brief given, whose delegate is forged (`ChannelLoop::forge_delegate`): what
-/// the delegate gives back is admitted as the delegation says (issue 557).
-pub(super) async fn with_a_delegate(alice: &User, bob: &User) -> (Arc<ChannelLoop>, ThreadId) {
+/// her chain, its brief at `stage`, whose delegate is forged (`ChannelLoop::forge_delegate`): what
+/// the delegate gives is admitted as the delegation says (issue 557).
+pub(super) async fn with_a_delegate(
+    alice: &User,
+    bob: &User,
+    stage: BriefStage,
+) -> (Arc<ChannelLoop>, ThreadId) {
     let channel = channel_with(&[alice, bob], Arc::new(AllowAllPolicy::new())).await;
     let (hers, his) = (ActorId::User(alice.id), ActorId::User(bob.id));
     let message = Message {
@@ -283,16 +294,35 @@ pub(super) async fn with_a_delegate(alice: &User, bob: &User) -> (Arc<ChannelLoo
         content: Some("look this up".to_string()),
         ..make_message(MessageId::new())
     };
-    let brief = Brief { message, stage: BriefStage::Given { at: Position::START } };
+    let brief = Brief { message, calling_message: MessageId::new(), stage };
     let briefs = VecDeque::from([brief]);
-    let delegation =
-        Delegation { giver: his, recipient: hers, initiator: hers, briefs, word: Word::NotDue };
+    let delegation = Delegation {
+        giver: his,
+        recipient: hers,
+        initiator: hers,
+        briefs,
+        word: Word::NotDue,
+        briefed_in: None,
+    };
     let thread = channel.forge_delegate(delegation, |_| Vec::new()).await;
     (channel, thread)
 }
 
+/// What is given back of the open brief of `thread`'s delegation in `channel`, telling `outcome`
+/// (issue 690): naming the message carrying the call that gave it.
+pub(super) async fn told_of_open(
+    channel: &ChannelLoop,
+    thread: ThreadId,
+    outcome: Outcome,
+) -> GivenBack {
+    let delegation = channel.delegation(thread).await.expect("delegated");
+    let open = delegation.briefs.front().expect("a brief open");
+    GivenBack { calling_message: open.calling_message, outcome }
+}
+
 /// `sender` gives `recipient` in `thread_id` a message of `giver`, classified
-/// `classification`, to read, in the chain of `giver` (issue 557).
+/// `classification`, to read, in the chain of `giver` (issue 557), telling of a brief as `back`
+/// says (issue 690).
 pub(super) fn given(
     channel: &ChannelLoop,
     sender: ActorId,
@@ -300,6 +330,7 @@ pub(super) fn given(
     recipient: ActorId,
     giver: ActorId,
     classification: Classification,
+    back: Option<GivenBack>,
 ) -> Envelope {
     let context = EventContext {
         sender_id: sender,
@@ -313,5 +344,5 @@ pub(super) fn given(
         classification,
         ..make_message(MessageId::new())
     };
-    Envelope::new(context, ActorEvent::GivenToRead { recipient, message })
+    Envelope::new(context, ActorEvent::GivenToRead { recipient, message, back })
 }

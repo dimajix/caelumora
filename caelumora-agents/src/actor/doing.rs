@@ -3,6 +3,7 @@
 //! between its steps (`Doing`); where the agent stands is derived from it and its
 //! state, never kept.
 
+use super::waiting::Waiting;
 use crate::agent_channel::AgentChannel;
 use crate::telling::Telling;
 use crate::turn::TurnChanges;
@@ -266,7 +267,9 @@ impl Doing {
                 .state()
                 .turn(turn.thread)
                 .map_or(ActorState::Idle, TurnState::standing),
-            Doing::Nothing if !self.waiting(agent_channel).is_empty() => ActorState::WaitingForUser,
+            Doing::Nothing if !self.waiting_threads(agent_channel).is_empty() => {
+                ActorState::WaitingForUser
+            }
             Doing::Nothing => ActorState::Idle,
         }
     }
@@ -274,12 +277,21 @@ impl Doing {
     /// The threads of the turns that wait (issue 602), its state in its channel `agent_channel`:
     /// every turn under way but the one it works on - one that waits for a person, and one that
     /// goes on by itself and is not taken up yet.
-    pub(super) fn waiting(&self, agent_channel: &AgentChannel) -> BTreeSet<ThreadId> {
+    pub(super) fn waiting_threads(&self, agent_channel: &AgentChannel) -> BTreeSet<ThreadId> {
         let mut waiting = agent_channel.state().threads_with_a_turn();
         if let Some(thread) = self.thread() {
             waiting.remove(&thread);
         }
         waiting
+    }
+
+    /// The turns that wait (`waiting_threads`), each with the tool step it waits at (issue 690):
+    /// what comes between turns is judged against.
+    pub(super) fn waiting(&self, agent_channel: &AgentChannel) -> Waiting {
+        let state = agent_channel.state();
+        let step = |thread| state.turn(thread).and_then(TurnState::tool_step).cloned();
+        let waiting = self.waiting_threads(agent_channel).into_iter();
+        waiting.map(|thread| (thread, step(thread))).collect()
     }
 }
 
@@ -380,12 +392,12 @@ mod tests {
         busy.start_activity();
         assert_eq!(busy.standing(&agent_channel), ActorState::Planning, "only between its steps");
         assert_eq!(
-            on_line.waiting(&agent_channel),
+            on_line.waiting_threads(&agent_channel),
             BTreeSet::from([other]),
             "all but the one worked on"
         );
         let waiting = BTreeSet::from([line, other]);
-        assert_eq!(Doing::Nothing.waiting(&agent_channel), waiting, "every turn");
+        assert_eq!(Doing::Nothing.waiting_threads(&agent_channel), waiting, "every turn");
         assert_eq!(
             Doing::Nothing.standing(&agent_channel),
             ActorState::WaitingForUser,

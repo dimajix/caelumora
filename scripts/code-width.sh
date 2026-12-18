@@ -9,10 +9,12 @@
 # Without files, it checks every Rust file of the repository, as `scripts/tuple-bindings.sh` does;
 # with files, those of them that are Rust files, and names any other on stderr. A file is taken to
 # be laid out by rustfmt already, as the pre-commit hook makes sure before. A line is looked at if
-# it is longer than 100 characters, has no string literal on it or running across it, and has a
-# space in its code past its indent - outside a comment and a character literal, and not before a
-# comment that ends the line, which a break would move to a line of its own, where rustfmt keeps
-# it: a comment line is `scripts/wrapping.sh`'s, a line of a single word cannot be broken. Whose a
+# it is longer than 100 characters and has a space in its code past its indent - outside a comment
+# and a literal, and not before a comment that ends the line, which a break would move to a line of
+# its own, where rustfmt keeps it: a comment line is `scripts/wrapping.sh`'s, a line of a single
+# word cannot be broken. A line a string runs on is looked at only where breaking it at each such
+# space brings every part within 100 characters at its indent: a string longer than that is left
+# as it stands, and with it its line. Whose a
 # line is, rustfmt is asked: in a copy of the file, the line is broken at every such space, and
 # rustfmt lays out the copy. A line rustfmt puts back together is its own - a test's long name, a
 # return type -, and stays; a line it leaves broken is the author's. Rustfmt and its settings are
@@ -83,10 +85,11 @@ function find_literals(    n, p, q, c, s) {
 }
 
 # The spaces of line `n` to break it at, by their order among its spaces - `1 3 4` -, or "" if
-# it has none: those in its code past its indent, outside a comment and a character literal, and
-# before its last character of code - not one before a comment that ends the line, which a break
-# would move to a line of its own.
-function breaks(n,    line, i, j, k, p, at, last, indent) {
+# it has none: those in its code past its indent, outside a comment and a literal, and before its
+# last character of code - not one before a comment that ends the line, which a break would move to
+# a line of its own. Sets `widest` to the width of its widest part broken so, at its indent: what
+# no break brings within the limit.
+function breaks(n,    line, i, j, k, p, at, last, indent, from_) {
     line = lines[n]
     match(line, /^[ \t]*/)
     indent = RLENGTH
@@ -101,6 +104,8 @@ function breaks(n,    line, i, j, k, p, at, last, indent) {
     at = ""
     k = 0
     i = 1
+    from_ = indent + 1
+    widest = 0
     for (j = 1; j < last; j++) {
         if (substr(line, j, 1) != " ") continue
         k++
@@ -109,7 +114,11 @@ function breaks(n,    line, i, j, k, p, at, last, indent) {
         while (i <= literals && to[i] <= p) i++
         if (i <= literals && from[i] <= p) continue
         at = at " " k
+        if (j - from_ > widest) widest = j - from_
+        from_ = j + 1
     }
+    if (length(line) - from_ + 1 > widest) widest = length(line) - from_ + 1
+    widest += indent
     return substr(at, 2)
 }
 
@@ -162,8 +171,11 @@ function check(    n, at, any) {
     split("", cut)
     any = 0
     for (n = 1; n <= count; n++) {
-        if (length(lines[n]) <= max || (n in quoted)) continue
+        if (length(lines[n]) <= max) continue
         at = breaks(n)
+        # A line a string runs on is left as it is where a part of it stays too wide however it is
+        # broken: a string longer than the line has room for.
+        if ((n in quoted) && widest > max) continue
         if (at != "") { cut[n] = at; any = 1 }
     }
     if (!any) return

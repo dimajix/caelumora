@@ -984,7 +984,11 @@ mod tests {
 
     #[test]
     fn a_rule_is_written_as_briefly_as_it_can_be() {
-        let written: ApprovalRule = serde_json::from_value(json!({ "matcher": { "tool": "shell", "arguments": { "command": "rm .*" } }, "decision": "deny" })).unwrap();
+        let written: ApprovalRule = serde_json::from_value(json!({
+            "matcher": { "tool": "shell", "arguments": { "command": "rm .*" } },
+            "decision": "deny",
+        }))
+        .unwrap();
         assert_eq!(
             (written.decision, written.reach, written.expires_at),
             (RuleDecision::Deny, Reach::Everywhere, None)
@@ -1004,7 +1008,14 @@ mod tests {
 
     #[test]
     fn an_argument_is_written_as_a_pattern_or_as_its_language() {
-        let written = json!({ "tool": "run_command", "arguments": { "command": { "shell": ["git", "status"] }, "cwd": "main", "input": { "equals": "a.b" } } });
+        let written = json!({
+            "tool": "run_command",
+            "arguments": {
+                "command": { "shell": ["git", "status"] },
+                "cwd": "main",
+                "input": { "equals": "a.b" },
+            },
+        });
         let matcher: ToolMatcher = serde_json::from_value(written.clone()).unwrap();
         assert_eq!(
             matcher.arguments["command"],
@@ -1016,7 +1027,10 @@ mod tests {
             ArgumentMatcher::Equals { equals: "a.b".to_string() }
         );
         assert_eq!(serde_json::to_value(&matcher).unwrap(), written);
-        let misspelt = json!({ "tool": "run_command", "arguments": { "command": { "shell": ["git"], "shel": ["x"] } } });
+        let misspelt = json!({
+            "tool": "run_command",
+            "arguments": { "command": { "shell": ["git"], "shel": ["x"] } },
+        });
         assert!(serde_json::from_value::<ToolMatcher>(misspelt).is_err(), "a misspelt key");
     }
 }

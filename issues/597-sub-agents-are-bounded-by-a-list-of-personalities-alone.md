@@ -96,7 +96,7 @@ Not in 597: the list of personalities checked by the kernel (a finding of 2026-1
   actor)` - the agents owned by open threads, not let go, whose chain leads to the same first
   opener as `actor`'s.
 - **`caelumora-kernel`, `ChannelLoop`:** the same two, read from its state.
-- **`caelumora-subagents`:** `SubagentsConfig { max_open, max_depth }`, claimed by the plugin
+- **`caelumora-subagents`:** `SubAgentsConfig { max_open, max_depth }`, claimed by the plugin
   (`KernelBuilder::config`) and given to the writer; `Starting` refuses `TooDeep` before it makes
   the agent, and `TooMany` after the thread is opened - undone by its compensation;
   `SubAgentError::TooMany(usize)`, `TooDeep(usize)`, mapped as D3.
@@ -127,14 +127,14 @@ Nothing stored changes.
   `TooMany` a parameter error, `TooDeep` a refusal; the rights bounded by the limiting roles as
   they start (R1), as step 2. Found: the list of personalities is checked on the agent side alone.
 - **2026-11-25** — Step 1 implemented: `ChannelState::ownership_depth` and `owned_in_tree`, on
-  `ChannelLoop` too; `SubagentsConfig` (`plugins.subagents`), checked by the writer in `Starting`;
+  `ChannelLoop` too; `SubAgentsConfig` (`plugins.subagents`), checked by the writer in `Starting`;
   `SubAgentError::TooMany` and `TooDeep`. The counts follow the actor - each owned agent to its
   thread's opener - instead of the thread first sketched (`delegation_depth(thread)`,
   `delegations_open_in_tree(thread)`): the kernel then counts from the work's caller, which it
   knows, not from the origin the agent side names. On review: `TooMany` refused before anything is
   made as well, so that a full tree leaves no agent deleted and no thread in the history - counted
   again once the thread is opened, for one started meanwhile; its message holds for a sub-agent
-  whose siblings fill the tree; `SubagentsConfig` beside the writer that checks it.
+  whose siblings fill the tree; `SubAgentsConfig` beside the writer that checks it.
 - **2026-11-25** — Decided by the maintainer at step 2's interface review: the comparison is
   `SecurityContext::covers_limit` - every role of the owner the personality's limit lets through
   counts for the work's context, so that a role the owner does not hold matters to neither -, and

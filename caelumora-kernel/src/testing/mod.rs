@@ -60,6 +60,7 @@ use bytes::Bytes;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::RegisteredTwice;
 use caelumora_api::library::Library;
+use caelumora_api::session_operations::InvokedIn;
 use caelumora_api::workspace::files::{WorkspaceFilesReader, WorkspacePath};
 use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::actor::ActorEvent;
@@ -323,7 +324,8 @@ impl<'p> CommandContext<'p> {
         executor: Arc<CommandExecutor>,
         thread: ThreadId,
     ) -> Self {
-        SessionOperations::of_person(person, channel, executor).in_thread(thread)
+        let invoked = InvokedIn { thread, turn_call: None };
+        SessionOperations::of_person(person, channel, executor).invoked_in(invoked)
     }
 }
 
@@ -520,7 +522,11 @@ impl World {
         let files = tempfile::tempdir().unwrap();
         let shell = BackendConfig::new(
             "local",
-            json!({ "root": files.path().join("shell"), "shell": true, "destination": { "level": "internal" } }),
+            json!({
+                "root": files.path().join("shell"),
+                "shell": true,
+                "destination": { "level": "internal" },
+            }),
         );
         let workspaces = WorkspacesConfig {
             storage: [

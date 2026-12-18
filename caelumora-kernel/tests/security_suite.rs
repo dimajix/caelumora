@@ -15,7 +15,7 @@ use caelumora_api::command::CommandError;
 use caelumora_api::reader::ViewError;
 use caelumora_api::workspace::files::WorkspacePath;
 use caelumora_api::workspace::{StorageError, WorkspaceError};
-use caelumora_domain::actor::{ActorEvent, ActorId, Rejection};
+use caelumora_domain::actor::{ActorEvent, ActorId, Envelope, Rejection};
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
 use caelumora_domain::channel::{
@@ -42,6 +42,7 @@ use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult, Stored};
 use caelumora_domain::tool::testing::make_tool_call;
+use caelumora_domain::tool::ToolResultStatus;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::{UserId, UserProfile};
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
@@ -49,7 +50,7 @@ use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, WorkspaceId};
 use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::agent::{AgentError, AgentSpec};
-use caelumora_kernel::channel::testing::as_command_error;
+use caelumora_kernel::channel::testing::{as_command_error, given_from};
 use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
 use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
@@ -75,6 +76,7 @@ use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::broadcast::Receiver;
 use tokio::time;
 
 // --- Personalities and agents ---------------------------------------------
@@ -1039,10 +1041,10 @@ async fn one_whose_actor_does_not_run_is_taken_into_a_thread_as_one_whose_actor_
 /// Issue 602: a thread whose circle is open draws in whoever writes in it and whom they mention,
 /// and, as it is opened, the author of the message it hangs at - asking nothing of its own, not
 /// even of one who may not change the channel, since whom it draws in takes part in the channel
-/// already; a thread whose circle is closed draws nobody in and lets in nothing one outside says.
+/// already; what one outside a thread whose circle is closed writes there is refused as they
+/// write it (issue 690) - that it draws nobody in, the channel's own tests hold.
 #[tokio::test]
 async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own() {
-    use caelumora_domain::actor::Envelope;
     use caelumora_domain::chain::Position;
     let world = World::new().await;
     let session = world.shared_session(&[], &[]).await;
@@ -1092,13 +1094,19 @@ async fn a_thread_draws_in_whom_its_messages_concern_and_asks_nothing_of_its_own
     let ((), asked) = world.asked(writing).await;
     assert!(!asked.lines().iter().any(|check| check.contains("UpdateChannel")), "{asked:#?}");
 
+    // In a closed circle, what he writes is refused as he writes it (issue 690).
     let word = Some("@alice, here".to_string());
-    bobs.send_message(Some(closed), word, None, Vec::new()).await.expect("sent");
-    time::sleep(Duration::from_millis(50)).await;
-    assert!(!taking_part(his, closed).await && !taking_part(hers, closed).await, "nobody");
-    let said = |entry: &Envelope| entry.event.said().and_then(|m| m.content.clone());
-    let said: Vec<String> = main.history_entries().await.iter().filter_map(said).collect();
-    assert!(!said.contains(&"@alice, here".to_string()), "not let in: {said:?}");
+    let sent = bobs.send_message(Some(closed), word, None, Vec::new()).await;
+    let refused = sent.expect_err("refused");
+    let refused = refused.downcast_ref::<ChannelError>();
+    assert!(matches!(refused, Some(ChannelError::ClosedCircle { .. })), "{refused:?}");
+    // So is a command he issues there, said in its thread as a message is: before it is looked
+    // for, asking nothing of the policy for it.
+    let (issued, asked) = world.asked(bobs.execute_command(Some(closed), "help")).await;
+    let refused = issued.expect_err("refused");
+    let refused = refused.downcast_ref::<ChannelError>();
+    assert!(matches!(refused, Some(ChannelError::ClosedCircle { .. })), "{refused:?}");
+    assert!(!asked.lines().iter().any(|check| check.contains("ExecuteCommand")), "{asked:#?}");
 
     // Opening a thread at his message of the line draws him in, asking what opening asks alone.
     let at_his = main.at_the_line(world.bob).await;
@@ -1439,8 +1447,16 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
         .unwrap();
 
     let carol = World::as_user(world.carol);
-    let (refused, asked) =
-        world.asked(main.delegate(&carol, thread, bobs_helper, "mine".to_string())).await;
+    let (refused, asked) = world
+        .asked(main.delegate(
+            &carol,
+            thread,
+            bobs_helper,
+            "mine".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        ))
+        .await;
     assert!(denied(&refused.expect_err("carol does not read the channel")));
     assert_eq!(
         asked.permissions(),
@@ -1448,8 +1464,16 @@ async fn a_brief_is_delegated_by_a_reader_of_the_channel_in_their_own_name() {
         "asked as reading it"
     );
 
-    let (delegated, asked) =
-        world.asked(main.delegate(&bob, thread, bobs_helper, "look it up".to_string())).await;
+    let (delegated, asked) = world
+        .asked(main.delegate(
+            &bob,
+            thread,
+            bobs_helper,
+            "look it up".to_string(),
+            given_from(ThreadId::line(main.id())),
+            None,
+        ))
+        .await;
     delegated.expect("bob reads the channel");
     // Delegating waits until the brief is recorded (issue 598): what the delegate gives is admitted
     // meanwhile, in its own context; in bob's, nothing is asked beyond reading the channel.
@@ -1942,10 +1966,17 @@ async fn the_end_of_a_turn_is_let_in_from_an_actor_with_turns_of_its_own_alone()
         content: Some("look".to_string()),
         ..make_message(MessageId::new())
     };
-    let brief = Brief { message, stage: BriefStage::Given { at: Position::START } };
+    let given = BriefStage::Given { at: Position::START };
+    let brief = Brief { message, calling_message: MessageId::new(), stage: given };
     let briefs = VecDeque::from([brief]);
-    let delegation =
-        Delegation { giver: his, recipient: hers, initiator: hers, briefs, word: Word::NotDue };
+    let delegation = Delegation {
+        giver: his,
+        recipient: hers,
+        initiator: hers,
+        briefs,
+        word: Word::NotDue,
+        briefed_in: None,
+    };
 
     let thread = main
         .forge_delegate(delegation, |thread| {
@@ -5654,12 +5685,37 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
     world.kernel.open_session(&World::as_user(world.bob), session.id()).await.expect("he opens it");
     let bob = main.user_actor(world.bob).unwrap();
 
-    let (refused, asked) = world.asked(bob.execute_command(None, "workspace run touch his")).await;
-    let refused = refused.expect_err("not by who only reads its files");
-    assert!(
-        matches!(as_command_error(&refused), CommandError::Forbidden { .. }),
-        "refused as such: {refused:?}"
-    );
+    // His call recorded as the command begins and its result once known, each a message of his
+    // the channel admits as every message (issue 690): asked as the channel takes each in, beside
+    // what the command asks - in no order between them, so counted apart.
+    let mut admitted = main.observe();
+    let both_admitted = async |admitted: &mut Receiver<Envelope>| {
+        let mut said = 0;
+        while said < 2 {
+            let event = admitted.recv().await.unwrap().event;
+            said += usize::from(matches!(event, ActorEvent::CompleteMessageGenerated(_)));
+        }
+    };
+    let publish = "bob: Publish yes";
+    let ordered = |asked: Vec<String>| -> (Vec<String>, usize) {
+        let published = asked.iter().filter(|line| *line == publish).count();
+        (asked.into_iter().filter(|line| line != publish).collect(), published)
+    };
+    let (refused, asked) = world
+        .asked(async {
+            let refused = bob.execute_command(None, "workspace run touch his").await;
+            both_admitted(&mut admitted).await;
+            refused
+        })
+        .await;
+    // Refused by his call's result alone (issue 690).
+    let told = refused.expect("answered by his call").output;
+    assert_eq!(told, None, "nothing beside his call");
+    let entries = main.history_entries().await;
+    let results = entries.iter().filter_map(|entry| entry.event.said());
+    let refused = results.flat_map(|message| message.tool_results.clone()).last();
+    let status = refused.map(|result| result.status);
+    assert_eq!(status, Some(ToolResultStatus::Forbidden), "not by who only reads its files");
     // Seen as the line is read and again as it is invoked by its name (issue 645).
     let reached = [
         "bob: ShowCommand(alice's) yes",
@@ -5669,42 +5725,31 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
         "bob: GetChannel(alice's) yes",
         "bob: Cleared(bob) internal",
         "bob: GetWorkspace(alice's) yes",
-        "bob: Publish yes",
-        "bob: Publish yes",
     ];
+    // Two as the workspace is reached; his call's message, and the message of its result with
+    // the result it carries, may enter the channel.
+    let published = 2 + 1 + 2;
     assert_eq!(
-        asked.lines(),
-        lines(&[&reached[..], &["bob: WriteWorkspace(alice's) no"]].concat())
+        ordered(asked.lines()),
+        (lines(&[&reached[..], &["bob: WriteWorkspace(alice's) no"]].concat()), published)
     );
     workspace(&world, docs.id)
         .await
         .share(&alice, Subject::Group(GroupId::of_session(session.id())), Grant::Write)
         .await
         .unwrap();
-    let mut admitted = main.observe();
     let (ran, asked) = world
         .asked(async {
             let ran = bob.execute_command(None, "workspace run touch his").await;
-            // Until the channel let his call in.
-            while !matches!(
-                admitted.recv().await.unwrap().event,
-                ActorEvent::CompleteMessageGenerated(_)
-            ) {}
+            both_admitted(&mut admitted).await;
             ran
         })
         .await;
+    let told = ran.expect("by who may change them").output;
+    assert_eq!(told, None, "answered by his call alone (issue 690)");
     assert_eq!(
-        ran.expect("by who may change them").output.as_deref(),
-        Some("The command exited with 0.")
-    );
-    let admitting = [
-        // His call, as every message of his: the message and its result may enter the channel.
-        "bob: Publish yes",
-        "bob: Publish yes",
-    ];
-    assert_eq!(
-        asked.lines(),
-        lines(&[&reached[..], &["bob: WriteWorkspace(alice's) yes"], &admitting].concat()),
+        ordered(asked.lines()),
+        (lines(&[&reached[..], &["bob: WriteWorkspace(alice's) yes"]].concat()), published),
         "{asked:#?}"
     );
     world.kernel.stop_session(&alice, session.id()).await.unwrap();
@@ -7034,7 +7079,10 @@ async fn listing_and_deleting_agents_by_command_ask_what_reading_and_deleting_as
     assert!(
         matches!(
             as_command_error(&error),
-            CommandError::InvalidArguments { reason, .. } if reason == "nobody 'scout' among the agents of this session"
+            CommandError::InvalidArguments {
+                reason,
+                ..
+            } if reason == "nobody 'scout' among the agents of this session"
         ),
         "{error}"
     );

@@ -173,10 +173,12 @@ pub enum ChannelError {
     /// instead.
     #[error("{participant} takes part in no other thread of channel {channel} than {thread}")]
     LastThread { participant: ActorId, thread: ThreadId, channel: ChannelId },
-    /// Someone taken into a thread whose circle is closed (issue 602): those it was opened with
-    /// take part in it, and nobody else.
+    /// Someone taken into a thread whose circle is closed (issue 602), or a person saying anything
+    /// there from outside it (issue 690): those it was opened with take part in it and speak
+    /// there, and nobody else.
     #[error(
-        "the circle of thread {thread} of channel {channel} is closed: nobody is taken into it"
+        "the circle of thread {thread} of channel {channel} is closed: only those it was opened \
+         with take part and speak in it"
     )]
     ClosedCircle { thread: ThreadId, channel: ChannelId },
     /// Delegating into a thread whose circle is open (issue 602): what its recipient makes of a
@@ -195,6 +197,15 @@ pub enum ChannelError {
     /// came of the last brief was none, or the giver left; the thread is to be closed.
     #[error("the delegation into thread {thread} of channel {channel} was let go")]
     DelegationLetGo { thread: ThreadId, channel: ChannelId },
+    /// A brief given from another thread than the one the thread it goes into was opened at (issue
+    /// 690): what comes of it is given back there, where the giver's turns read it one at a time.
+    #[error("thread {thread} of channel {channel} is given briefs only from where it was opened")]
+    NotWhereOpened { thread: ThreadId, channel: ChannelId },
+    /// A brief into a thread from the giver's turn that gave its last brief (issue 616): what came
+    /// of that one is given to read between the giver's turns, so that a turn gives a thread one
+    /// brief.
+    #[error("thread {thread} of channel {channel} was given a brief in this turn already")]
+    BriefedInTurn { thread: ThreadId, channel: ChannelId },
     /// A brief into a thread quiet after a cancel (issue 557): delegating does not wake it, so that
     /// a giver cannot undo a user's cancel.
     #[error("thread {thread} of channel {channel} is quiet after a cancel")]

@@ -1,8 +1,8 @@
 // Helpers for showing messages, shared by the chat and the context panel.
 
-import type {ActorId, ChannelParticipant, Envelope, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, CallPresentation, ToolResult, CallVisibility} from './types';
+import type {ActorId, ChannelParticipant, Envelope, GivenBack, GivenUpReason, HistoryItem, Message, PlanStep, Rejection, RetryRefused, TokenUsage, ToolCall, CallPresentation, ToolResult, CallVisibility} from './types';
 import {classificationLabel} from './confidentiality';
-import {actorKey, isSystem, sameActor} from './actor';
+import {actorKey, delegatedThreadOf, isSystem, sameActor} from './actor';
 import {handleOf} from './mention';
 import type {Said} from './globalEvents';
 
@@ -42,6 +42,27 @@ export function addresses(message: Message, me: ActorId): boolean {
   return (message.addressees ?? []).some(addressed => sameActor(addressed, me));
 }
 
+/**
+ * A call's arguments as an object, whether they came as one or as its JSON text; `null` if neither.
+ */
+export function argumentsObject(args: unknown): Record<string, unknown> | null {
+  let value = args;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** A field of `fields` if it is a string, else `null`. */
+export function textOf(fields: Record<string, unknown> | null, key: string): string | null {
+  const value = fields?.[key];
+  return typeof value === 'string' ? value : null;
+}
+
 export function formatArguments(args: unknown): string {
   return typeof args === 'string' ? args : JSON.stringify(args);
 }
@@ -58,14 +79,18 @@ export function ownerOnly(visibility: CallVisibility | undefined): string | null
   return owners.length > 0 ? owners.join(' and ') : null;
 }
 
+/** Whether `me` invoked `call` (issue 645): a person's call, of theirs. */
+export function isInvokedBy(call: ToolCall, me: ActorId): boolean {
+  return typeof call.invoker === 'object' && sameActor({User: call.invoker.person}, me);
+}
+
 /**
  * Whether `call` is shown to `me` only as whoever may read the agent's context is given it (issue
  * 651): hidden from the channel, and not invoked by them - a call `me` invoked is theirs to see
  * (issue 645).
  */
 export function isOwnersCall(call: ToolCall, me: ActorId): boolean {
-  const invoked = typeof call.invoker === 'object' && sameActor({User: call.invoker.person}, me);
-  return call.visibility?.call === 'owner' && !invoked;
+  return call.visibility?.call === 'owner' && !isInvokedBy(call, me);
 }
 
 /**
@@ -215,6 +240,44 @@ export function processState(result: ToolResult): ProcessState | null {
     return typeof parsed?.id === 'string' && typeof parsed?.status === 'string' && typeof parsed?.output === 'string' ? parsed : null;
   } catch {
     return null;
+  }
+}
+
+/** What was done with a sub-agent, as its operation's result names it (issue 690). */
+export type SubAgentDone = 'started' | 'asked' | 'ended';
+
+/** A sub-agent started, asked or ended, as its operation's result tells of it (issue 690). */
+export interface SubAgentTold {
+  /** The sub-agent's name. */
+  name: string;
+  /** The thread that owns it. */
+  thread: string;
+  done: SubAgentDone;
+}
+
+/**
+ * What `result` tells of a sub-agent: of a call presented `subagent` that answered, its name, its
+ * thread and what was done - the key the catalogue's text for its model stands under -; `null` for
+ * any other, or one that cannot be read (issue 690).
+ */
+export function subAgentTold(result: ToolResult): SubAgentTold | null {
+  if (result.presentation !== 'subagent' || (result.status && result.status !== 'ok')) return null;
+  try {
+    const parsed = JSON.parse(result.content);
+    const done = (['started', 'asked', 'ended'] as const).find(key => typeof parsed?.[key] === 'string');
+    if (typeof parsed?.subagent !== 'string' || typeof parsed?.thread !== 'string' || !done) return null;
+    return {name: parsed.subagent, thread: parsed.thread, done};
+  } catch {
+    return null;
+  }
+}
+
+/** The sentence a person is told of `told` (issue 690): what was done with the sub-agent named. */
+export function subAgentSentence(told: SubAgentTold): string {
+  switch (told.done) {
+    case 'started': return `${told.name} works on the brief`;
+    case 'asked': return `${told.name} was asked`;
+    case 'ended': return `${told.name} was ended`;
   }
 }
 
@@ -484,6 +547,7 @@ export function threadNotice(change: 'opened' | 'closed', thread: string, by: Ac
     sender_id: by,
     sender_name: byName,
     timestamp: at,
+    ...(change === 'closed' ? {closedThread: thread} : {}),
   };
 }
 
@@ -503,17 +567,22 @@ export function delegationNotice(thread: string, recipientName: string, by: Acto
   };
 }
 
+/** What a thread's delegate gave to read, as the notice heading it marks it (`Message.given`). */
+export type Given = NonNullable<Message['given']>;
+
 /**
- * The chat's messages for `message`, given back to read from a thread (issue 557): a notice that
- * it came back, and the message itself - both kept once by the message's id.
+ * The chat's messages for `message`, which the delegate `by` gave to read in `thread` (issues 557,
+ * 690): a notice heading it, whose words the chat draws of what it marks (`Given`), and the
+ * message itself - both kept once by the message's id. Given in the thread the delegate delegates
+ * into it is a brief, as the kernel's `Envelope::is_brief` tells it; else it is given back from
+ * there, telling of its brief where `back` says.
  */
-export function givenBack(message: Message): Message[] {
-  const notice: Message = {
-    id: `given-back:${message.id}`,
-    role: 'System',
-    content: 'Given back to read from a thread:',
-    timestamp: message.timestamp,
-  };
+export function givenToRead(message: Message, by: ActorId, thread: string | undefined, back?: GivenBack): Message[] {
+  const from = delegatedThreadOf(by) ?? undefined;
+  const given: Given = from !== undefined && from === thread
+    ? {kind: 'brief'}
+    : {kind: 'back', from, message: message.id, back};
+  const notice: Message = {id: `given:${message.id}`, role: 'System', content: null, timestamp: message.timestamp, given};
   return [notice, message];
 }
 
@@ -635,7 +704,10 @@ export function chatMessages(items: HistoryItem<Message>[], nameOf: (actor: Acto
       const {participant, name, by, by_name, at} = item.participant_left;
       return [participantNotice('left', participant, name, by, by_name, at)];
     }
-    if ('given_to_read' in item) return givenBack(item.given_to_read.message);
+    if ('given_to_read' in item) {
+      const {message, by, back} = item.given_to_read;
+      return givenToRead(message, by, item.thread, back);
+    }
     if ('thread_opened' in item) {
       const {thread, by, by_name, at} = item.thread_opened;
       return [threadNotice('opened', thread, by, by_name, at)];
@@ -708,15 +780,22 @@ export function rowTurn(row: ChatRow): string | null {
   return row.kind === 'message' ? row.message.turn_id ?? null : row.turnId;
 }
 
+/** Rows of the chat shown together as of one turn (issue 415): the range `start..end` of them. */
+export interface TurnGroup {
+  /** The turn they were said in; `null` for a row outside of any. */
+  turnId: string | null;
+  start: number;
+  end: number;
+}
+
 /**
- * The rows `rows` are shown in grouped by turn (issue 415), each group as
- * the range `start..end` of them: consecutive rows of the same turn form one
- * group, every row outside of a turn one of its own. A turn interrupted by
- * another's - agents answering at once - goes on in a group of its own, and
- * so does one where the new messages begin, `breakAt`.
+ * The rows `rows` are shown in grouped by turn (issue 415): consecutive rows of the same turn form
+ * one group, every row outside of a turn one of its own. A turn interrupted by another's - agents
+ * answering at once - goes on in a group of its own, and so does one where the new messages begin,
+ * `breakAt`.
  */
-export function turnGroups(rows: ChatRow[], breakAt: number | null): {turnId: string | null; start: number; end: number}[] {
-  const groups: {turnId: string | null; start: number; end: number}[] = [];
+export function turnGroups(rows: ChatRow[], breakAt: number | null): TurnGroup[] {
+  const groups: TurnGroup[] = [];
   rows.forEach((row, index) => {
     const turnId = rowTurn(row);
     const last = groups[groups.length - 1];
@@ -727,6 +806,65 @@ export function turnGroups(rows: ChatRow[], breakAt: number | null): {turnId: st
     }
   });
   return groups;
+}
+
+/**
+ * The groups of a sub-agent's thread under a brief given in it (issue 690): the brief, and the work
+ * it led to up to the next brief.
+ */
+export interface BriefGroups {
+  /**
+   * The groups of the brief: its notice (`Message.given`) and the brief itself. None for what came
+   * before the first brief shown, whose brief lies on a page not read, and in a conversation given
+   * no brief.
+   */
+  brief: TurnGroup[];
+  /** The groups of the work the brief led to. */
+  work: TurnGroup[];
+  /** How many messages the work holds, those of a plan's steps counted one by one. */
+  messages: number;
+  /** Whether its work is shown open rather than folded. */
+  open: boolean;
+}
+
+/**
+ * The groups `groups` of the rows `rows` (`turnGroups`) under the briefs given among them (issue
+ * 690): each brief heads the groups after it up to the next brief; what comes before the first
+ * brief shown is under none, and so is all of a conversation given no brief. A brief is two groups,
+ * its notice's and the next, the brief's own: the kernel gives a brief no turn, so that neither
+ * joins a group of another row.
+ *
+ * The work of the newest brief is open, and that of one holding a new message - where the new
+ * messages begin, `breakAt`, or after it -; the rest folded, as read.
+ *
+ * It tells neither where a brief stands nor which message of a turn answers it, the kernel's rule
+ * (issue 619): that is told at the brief's task, in the thread it was given from
+ * (`GivenBack::outcome`).
+ */
+export function briefGroups(rows: ChatRow[], groups: TurnGroup[], breakAt: number | null): BriefGroups[] {
+  const briefs: BriefGroups[] = [];
+  for (const group of groups) {
+    const first = rows[group.start];
+    const current = briefs[briefs.length - 1];
+    if (first.kind === 'message' && first.message.given?.kind === 'brief') {
+      briefs.push({brief: [group], work: [], messages: 0, open: false});
+    } else if (current?.brief.length === 1 && current.work.length === 0) {
+      // The brief itself, right after its notice.
+      current.brief.push(group);
+    } else {
+      if (!current) briefs.push({brief: [], work: [], messages: 0, open: false});
+      const under = briefs[briefs.length - 1];
+      under.work.push(group);
+      for (const row of rows.slice(group.start, group.end)) {
+        under.messages += row.kind === 'message' ? 1 : row.messages.length;
+      }
+    }
+  }
+  briefs.forEach((under, index) => {
+    const holdsNew = breakAt !== null && under.work.some(group => group.end > breakAt);
+    under.open = index === briefs.length - 1 || holdsNew;
+  });
+  return briefs;
 }
 
 // The month by name ("29. Sept. 2026, 15:24"): at the small size timestamps

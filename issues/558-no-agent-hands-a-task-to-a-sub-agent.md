@@ -341,7 +341,7 @@ a plugin is*), a plugin and a library at once, cut by features:
 | Feature | What | Trusted |
 |---|---|---|
 | `api` | the writer `SubAgentWriter` and its errors | what the agent side is given of the service |
-| `kernel` | `SubagentsPlugin`: binds the writer (`extend_writers`), whose work is made of the kernel's building blocks | as the kernel |
+| `kernel` | `SubAgentsPlugin`: binds the writer (`extend_writers`), whose work is made of the kernel's building blocks | as the kernel |
 | `library` | `SubagentsLibrary`: the tool, offered where the writer is (`Situation::has_writer`), configured with the personalities it may start an agent of | for nothing |
 
 ```rust
@@ -452,7 +452,7 @@ what the main agent may.
 - **2026-11-17** — The steps of 557's 2b decided, with this crate as step 5 and the frontends as
   step 6 ([557](557-a-conversation-cannot-go-on-two-ways-at-once.md#the-steps-of-2b)).
 - **2026-11-18** — The crate `caelumora-subagents` (557's step 5b of 2b): the writer
-  `SubAgentWriter` - `start`, `ask`, `end` -, bound by `SubagentsPlugin` to the session of every
+  `SubAgentWriter` - `start`, `ask`, `end` -, bound by `SubAgentsPlugin` to the session of every
   piece of work of an agent that runs, made of the kernel's building blocks alone: the agent made by
   the work's owner in the channel's scope, of an internal personality alone (591), named by an
   adjective and the personality, never by a name the channel has had; the thread founded with it at

@@ -18,6 +18,7 @@ use super::super::agent_control::{AgentControl, Life, Published, Signal};
 use super::super::body::{AgentBody, Told};
 use super::super::intake::TakenIn;
 use super::super::shell::{self, Input, Machine, Moving, Next, Storing};
+use super::super::waiting::Waiting;
 use super::exchange::{answered, record, Answer, Asked, Asking, Ending, Exchange, Step, Taken};
 use super::open_tasks::OpenTasks;
 use crate::agent_channel::AgentChannel;
@@ -37,7 +38,7 @@ use caelumora_domain::external_agent::{ConversationId, TaskId};
 use caelumora_domain::turn::Ending as TurnEnding;
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::work::{TurnId, Work};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::mem;
 use std::sync::Arc;
 use tokio::time::Instant;
@@ -972,8 +973,8 @@ impl Machine for ExternalMachine<'_> {
     }
 
     /// None: it keeps no turn that waits.
-    fn waiting(&self) -> BTreeSet<ThreadId> {
-        BTreeSet::new()
+    fn waiting(&self) -> Waiting {
+        Waiting::default()
     }
 
     /// The state the machine works on, for the shell to take in into or store.
