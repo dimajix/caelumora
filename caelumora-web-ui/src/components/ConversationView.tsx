@@ -1,6 +1,7 @@
 // A conversation of a channel as the chat shows it (issue 595) - the line, or a thread: its
-// messages, notices, steps of plans and answers under way, its earlier pages and the mark of what
-// is new, with what the user may do with each message.
+// messages, notices, steps of plans and answers under way - a sub-agent's thread grouped by its
+// briefs -, its earlier pages and the mark of what is new, with what the user may do with each
+// message.
 
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
@@ -20,6 +21,7 @@ import {
   Unlink,
   UserMinus,
   UserPlus,
+  Wrench,
 } from 'lucide-react';
 import type {ActorId, Message, Rejection, RetryRefused} from '../types';
 import {labelOtherThan, type Classification} from '../confidentiality';
@@ -30,7 +32,8 @@ import {MessageView, Reasoning} from './MessageView';
 import {Notice} from './Notice';
 import {Timestamp} from './Timestamp';
 import {PlanSteps} from './PlanSteps';
-import {attachedByTurn, chatRows, endedProcesses, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, threadOrigins, turnGroups, withoutQuietCalls, type ChatRow, type TurnGroup} from '../messages';
+import {Fold} from './Fold';
+import {attachedByTurn, briefGroups, chatRows, endedProcesses, formatTimestamp, isOwn, joinsSteps, mayBeAnsweredAgain, mergeToolResults, rowTurn, threadOrigins, turnGroups, withoutQuietCalls, type ChatRow, type TurnGroup} from '../messages';
 import {actorKey, sameActor} from '../actor';
 import type {Answer, Conversation} from '../conversation';
 import {ShownChannelContext, useShownChannel, type ShownChannel} from '../shownChannel';
@@ -153,9 +156,9 @@ interface ConversationViewProps {
 
 /**
  * A conversation as the chat shows it (issue 595): its list - the rows, the steps of plans and the
- * answers under way, the button for earlier pages and the mark of new messages, following its end
- * while the user is there -, what waits for the user, and the field to write in, onto which files
- * dropped are attached.
+ * answers under way, a sub-agent's thread grouped by its briefs (issue 690), the button for earlier
+ * pages and the mark of new messages, following its end while the user is there -, what waits for
+ * the user, and the field to write in, onto which files dropped are attached.
  */
 export const ConversationView: React.FC<ConversationViewProps> = ({
   conversation, onLoadEarlier, newSince, onRead, draftKey, onSend, onStop, cannotWrite, onThreadAt, children,
@@ -618,6 +621,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   // answers interleaved split it -, with its answer under way: the messages of a turn of more than
   // one are shown together when one of them is pointed at.
   const groups = turnGroups(rows, newFrom);
+  // The groups under the briefs given here: in a sub-agent's thread (issue 690).
+  const briefs = briefGroups(rows, groups, newFrom);
   const turnSizes = new Map<string, number>();
   for (const row of rows) {
     const turnId = rowTurn(row);
@@ -755,7 +760,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               </button>
             </div>
           )}
-          {groups.map(renderGroup)}
+          {briefs.map(under => under.brief.length === 0 ? under.work.map(renderGroup) : (
+            <React.Fragment key={`brief-${rowKey(rows[under.brief[0].start], under.brief[0].start)}`}>
+              {under.brief.map(renderGroup)}
+              {under.work.length > 0 && (
+                <Fold
+                  icon={Wrench}
+                  heading={<>The work on the brief <span className="opacity-70">· {under.messages} {under.messages === 1 ? 'message' : 'messages'}</span></>}
+                  open={under.open}
+                >
+                  {under.work.map(renderGroup)}
+                </Fold>
+              )}
+            </React.Fragment>
+          ))}
           {answers.filter(answer => !inStep(answer) && !continuesLast(answer)).map(answer => renderAnswer(answer))}
         </div>
         {children}

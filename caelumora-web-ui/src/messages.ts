@@ -808,6 +808,65 @@ export function turnGroups(rows: ChatRow[], breakAt: number | null): TurnGroup[]
   return groups;
 }
 
+/**
+ * The groups of a sub-agent's thread under a brief given in it (issue 690): the brief, and the work
+ * it led to up to the next brief.
+ */
+export interface BriefGroups {
+  /**
+   * The groups of the brief: its notice (`Message.given`) and the brief itself. None for what came
+   * before the first brief shown, whose brief lies on a page not read, and in a conversation given
+   * no brief.
+   */
+  brief: TurnGroup[];
+  /** The groups of the work the brief led to. */
+  work: TurnGroup[];
+  /** How many messages the work holds, those of a plan's steps counted one by one. */
+  messages: number;
+  /** Whether its work is shown open rather than folded. */
+  open: boolean;
+}
+
+/**
+ * The groups `groups` of the rows `rows` (`turnGroups`) under the briefs given among them (issue
+ * 690): each brief heads the groups after it up to the next brief; what comes before the first
+ * brief shown is under none, and so is all of a conversation given no brief. A brief is two groups,
+ * its notice's and the next, the brief's own: the kernel gives a brief no turn, so that neither
+ * joins a group of another row.
+ *
+ * The work of the newest brief is open, and that of one holding a new message - where the new
+ * messages begin, `breakAt`, or after it -; the rest folded, as read.
+ *
+ * It tells neither where a brief stands nor which message of a turn answers it, the kernel's rule
+ * (issue 619): that is told at the brief's task, in the thread it was given from
+ * (`GivenBack::outcome`).
+ */
+export function briefGroups(rows: ChatRow[], groups: TurnGroup[], breakAt: number | null): BriefGroups[] {
+  const briefs: BriefGroups[] = [];
+  for (const group of groups) {
+    const first = rows[group.start];
+    const current = briefs[briefs.length - 1];
+    if (first.kind === 'message' && first.message.given?.kind === 'brief') {
+      briefs.push({brief: [group], work: [], messages: 0, open: false});
+    } else if (current?.brief.length === 1 && current.work.length === 0) {
+      // The brief itself, right after its notice.
+      current.brief.push(group);
+    } else {
+      if (!current) briefs.push({brief: [], work: [], messages: 0, open: false});
+      const under = briefs[briefs.length - 1];
+      under.work.push(group);
+      for (const row of rows.slice(group.start, group.end)) {
+        under.messages += row.kind === 'message' ? 1 : row.messages.length;
+      }
+    }
+  }
+  briefs.forEach((under, index) => {
+    const holdsNew = breakAt !== null && under.work.some(group => group.end > breakAt);
+    under.open = index === briefs.length - 1 || holdsNew;
+  });
+  return briefs;
+}
+
 // The month by name ("29. Sept. 2026, 15:24"): at the small size timestamps
 // are shown in, dots between digits are hard to make out.
 const DATE_TIME = new Intl.DateTimeFormat(undefined, {

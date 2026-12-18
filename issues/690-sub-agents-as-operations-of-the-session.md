@@ -147,7 +147,11 @@ With the maintainer on 2026-12-17:
       by a dialog, offered at a result, and ending the sub-agent, offered also while it works;
       could not be asked (`not_asked`) a state of its own; the commands issued as lines, in the
       thread the task stands in.
-3. **The web UI shows the sub-agent's thread by its briefs**, without a field to type into.
+3. **The web UI shows the sub-agent's thread by its briefs**, without a field to type into: each
+   brief a heading over the work it led to, folded as a plan's steps are; where the brief stands
+   is told only at its task, in the thread it was given from.
+4. **The terminal offers no field to type into when following a sub-agent's thread**, whose circle
+   is closed, as the web UI's pane does not.
 
 ## Done when
 
@@ -275,3 +279,12 @@ With the maintainer on 2026-12-17:
   read from its notice: the threads listed are not given to a reader of part of the channel. A brief
   given in a sub-agent's thread is no longer headed as given back; what was given back before step
   2.1 stays unpaired. Not checked in a browser.
+- **2026-12-18** — Step 3, as decided with the maintainer on its review: the web UI groups a
+  sub-agent's thread by its briefs (`briefGroups`), each brief heading the work it led to, folded
+  as a plan's steps are, by one fold both share (`Fold`). The thread's pane shows no state of a
+  brief and marks no message as its answer: which message of a turn answers a brief is the
+  kernel's rule (619), which the web UI would have to repeat; where a brief stands is told at its
+  task, in the thread it was given from, by the kernel's `GivenBack::outcome`. Weighed and not
+  taken now: the kernel recording what came of each brief in the sub-agent's thread too, which
+  would let its pane tell it. Step 4 added: the terminal, following a sub-agent's thread, offers
+  no field to type into, as the web UI does not. Not checked in a browser.
