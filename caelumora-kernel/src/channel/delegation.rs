@@ -53,8 +53,8 @@ impl ChannelLoop {
         turn: Option<TurnId>,
     ) -> Result<()> {
         self.require(context, Verb::Get, "delegating in").await?;
+        let opened = self.require_thread_open(thread)?;
         let not_open = || ChannelError::ThreadNotOpen { thread, channel: self.id };
-        let opened = self.thread(thread).ok_or_else(not_open)?;
         let opening = opened.opening().ok_or_else(not_open)?;
         // Into a closed circle alone (issue 602): what answers a brief is the recipient's turn.
         if opening.circle == Circle::Open {

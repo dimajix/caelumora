@@ -30,7 +30,7 @@ impl ChannelLoop {
         thread: Option<ThreadId>,
     ) -> Result<Vec<String>> {
         self.require(context, Verb::Custom(&CANCEL), "cancelling").await?;
-        self.require_open(thread)?;
+        thread.map(|thread| self.require_thread_open(thread)).transpose()?;
         Ok(self.cancel_actors(thread))
     }
 
@@ -67,7 +67,7 @@ impl ChannelLoop {
         thread: Option<ThreadId>,
     ) -> Result<Vec<String>> {
         self.require(context, Verb::Custom(&WAKE), "waking the agents of").await?;
-        self.require_open(thread)?;
+        thread.map(|thread| self.require_thread_open(thread)).transpose()?;
         let asleep = self
             .actors
             .snapshot()
@@ -79,16 +79,6 @@ impl ChannelLoop {
             .collect();
         self.wake(thread);
         Ok(asleep)
-    }
-
-    /// Nothing if `thread`, if one is named, is open in the channel.
-    fn require_open(&self, thread: Option<ThreadId>) -> Result<()> {
-        match thread {
-            Some(thread) if !self.is_open(thread) => {
-                Err(ChannelError::ThreadNotOpen { thread, channel: self.id }.into())
-            }
-            _ => Ok(()),
-        }
     }
 
     /// The threads `thread` names: that one, if the channel holds it, or every one if `None`.

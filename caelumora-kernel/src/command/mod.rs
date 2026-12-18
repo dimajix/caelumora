@@ -175,7 +175,7 @@ impl<'p> CommandContext<'p> {
             return Ok(CallRecord { command, under_way: None });
         }
         let person = self.person(&command)?;
-        let saying = self.channel().require_may_say(self.issuer(), self.thread).await;
+        let saying = self.channel().require_may_say(self.issuer(), self.thread);
         saying.map_err(|refused| {
             let (command, reason) = (command.clone(), refused.to_string());
             match refused {

@@ -65,6 +65,19 @@ impl ChannelLoop {
         self.thread(thread).is_some()
     }
 
+    /// Requires that `thread` is open in the channel (issues 557, 690): what is asked or issued in
+    /// a thread - a cancel, a wakeup, a brief, what a person may say - happens in one the channel
+    /// has open, not in one closed nor in one it never had. Returns the thread.
+    ///
+    /// # Errors
+    /// `ChannelError::ThreadNotOpen` for a thread closed or not the channel's.
+    pub(crate) fn require_thread_open(
+        &self,
+        thread: ThreadId,
+    ) -> Result<Arc<Thread>, ChannelError> {
+        self.thread(thread).ok_or(ChannelError::ThreadNotOpen { thread, channel: self.id })
+    }
+
     /// The threads `participant`, as the channel lists it, takes part in: where its actor runs, or
     /// else where its ranges of attendance are open, or else - one without a membership: a deleted
     /// agent resting, its leave recorded (issue 669), or one left out as the channel started -

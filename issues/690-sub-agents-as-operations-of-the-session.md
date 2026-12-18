@@ -151,7 +151,7 @@ With the maintainer on 2026-12-17:
    brief a heading over the work it led to, folded as a plan's steps are; where the brief stands
    is told only at its task, in the thread it was given from.
 4. **The terminal tells, following a sub-agent's thread, that it is only read there**, whose circle
-   is closed, as the web UI's pane offers no field. In two commits:
+   is closed, as the web UI's pane offers no field. In three commits:
    1. a person's message is asked ahead whether they may say anything in its thread
       (`ChannelLoop::require_may_say`, as a person's call is, answering in `ChannelError`), so
       that one into a thread not open, or into a closed circle by one outside it, fails as it is
@@ -160,7 +160,10 @@ With the maintainer on 2026-12-17:
       rejected;
    2. the terminal, following a thread whose circle is closed, tells that only those it was
       opened with speak there, and who gives its sub-agent a further brief; it offers its field
-      all the same, for commands, and a line typed there is answered by the refusal of 1.
+      all the same, for commands, and a line typed there is answered by the refusal of 1;
+   3. a refactoring, no behaviour changed: one check that a thread is open in the channel
+      (`ChannelLoop::require_thread_open`), in place of the cancel's and the wakeup's, the
+      delegation's lookup and `require_may_say`'s own.
 5. **A message declines its writer's questions as the channel admits it, not as the actor sends
    it**: what the asking ahead of step 4 cannot foresee - the thread closed between it and the
    door, the door refusing the classification the writer chose or a claim of an attachment - still
@@ -321,3 +324,7 @@ With the maintainer on 2026-12-17:
   thread, since commands are typed in it, and tells instead, as the user follows the thread or
   comes back to its channel, that only those it was opened with speak there; a line typed there is
   answered by the kernel's refusal of 4.1, and the terminal does not check the circle itself.
+- **2026-12-18** — Step 4.3: one check that a thread is open in the channel
+  (`ChannelLoop::require_thread_open`), synchronous, in place of the cancel's and the wakeup's
+  (`require_open`), the delegation's lookup and the half of `require_may_say` that asked it; the
+  same `ChannelError::ThreadNotOpen` as before everywhere.

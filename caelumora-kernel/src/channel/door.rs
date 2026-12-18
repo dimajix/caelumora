@@ -228,7 +228,7 @@ impl ChannelLoop {
     }
 
     /// Requires, ahead, that `sender` may say something in `thread` as the channel stands (issue
-    /// 690): the thread open (`thread_open`), and its circle theirs to speak in
+    /// 690): the thread open (`require_thread_open`), and its circle theirs to speak in
     /// (`require_in_circle`) - what the door asks again as the message comes, of the channel as it
     /// is then. Asked by whatever a person's word sends before it acts on others: a message of
     /// theirs before it declines their questions and wakes anyone (`UserActor::send_message`), a
@@ -238,16 +238,13 @@ impl ChannelLoop {
     /// # Errors
     /// `ChannelError::ThreadNotOpen` for a thread closed or not the channel's, `ClosedCircle` for
     /// one whose circle is closed to `sender`.
-    pub(crate) async fn require_may_say(
+    pub(crate) fn require_may_say(
         &self,
         sender: ActorId,
         thread: ThreadId,
     ) -> Result<(), ChannelError> {
+        let there = self.require_thread_open(thread)?;
         let channel = self.id;
-        let there = self
-            .thread_open(thread)
-            .await
-            .map_err(|_| ChannelError::ThreadNotOpen { thread, channel })?;
         self.require_in_circle(sender, thread, &there)
             .map_err(|_| ChannelError::ClosedCircle { thread, channel })
     }

@@ -303,7 +303,7 @@ impl UserActor {
     ) -> Result<SpanId> {
         let channel_loop = self.channel_loop()?;
         let thread = self.in_thread(thread);
-        channel_loop.require_may_say(self.id(), thread).await?;
+        channel_loop.require_may_say(self.id(), thread)?;
         let classification = classification.unwrap_or_else(|| channel_loop.classification());
         let attachments = self.participant_runtime.attachment_manager().named(
             self.id,
