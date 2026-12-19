@@ -1,7 +1,8 @@
 //! `ProjectController`: the one writer of a live project in this instance (issue 467).
 
 use super::document::{LiveDocument, NamedGroups, NamedUsers};
-use super::follower::SharedController;
+use super::follower::{ControllerLoader, SharedController};
+use crate::group::ParticipantGroups;
 use crate::lifecycle::Companion;
 use crate::project::{ProjectError, ProjectResult};
 use async_trait::async_trait;
@@ -33,7 +34,8 @@ pub struct ProjectController {
 }
 
 impl ProjectController {
-    /// The live `project`. Made by the `ControllerManager`, which keeps one per project.
+    /// The live `project`. Made by its kind's loader (`ProjectLoader`), whose shared controllers
+    /// keep one per project.
     pub(crate) fn new(
         project: Project,
         event_publisher: Arc<dyn EventPublisher>,
@@ -189,12 +191,63 @@ impl ProjectController {
 #[async_trait]
 impl SharedController for ProjectController {
     type Document = Project;
+    type Shown = Project;
 
     fn id(&self) -> ProjectId {
         ProjectController::id(self)
     }
 
+    fn shown(&self) -> Arc<Project> {
+        self.load()
+    }
+
     async fn reload(&self) -> StoreResult<()> {
         self.project.take_stored().await
+    }
+}
+
+/// What the projects' controllers are made of: their store, where their changes are announced, the
+/// access policy a change asks ahead of the store, the groups their access lists name, the users
+/// their members are, and the groups of their participants, which follow them.
+pub(super) struct ProjectLoader {
+    stores: EntityStores,
+    event_publisher: Arc<dyn EventPublisher>,
+    access_policy: Arc<dyn AccessPolicy>,
+    groups: Arc<dyn NamedGroups>,
+    users: Arc<dyn NamedUsers>,
+    participants: Arc<ParticipantGroups>,
+}
+
+impl ProjectLoader {
+    /// The loader of the projects in `stores`, announced through `event_publisher`, asking
+    /// `access_policy` ahead of the store, the groups their lists name told by `groups`, the users
+    /// their members are by `users`, and followed by the groups of their participants
+    /// (`participants`).
+    pub(super) fn new(
+        stores: &EntityStores,
+        event_publisher: Arc<dyn EventPublisher>,
+        access_policy: Arc<dyn AccessPolicy>,
+        groups: Arc<dyn NamedGroups>,
+        users: Arc<dyn NamedUsers>,
+        participants: Arc<ParticipantGroups>,
+    ) -> Self {
+        let stores = stores.clone();
+        Self { stores, event_publisher, access_policy, groups, users, participants }
+    }
+}
+
+#[async_trait]
+impl ControllerLoader<ProjectController> for ProjectLoader {
+    async fn load(&self, id: ProjectId) -> StoreResult<ProjectController> {
+        let project = self.stores.projects.get(&SecurityContext::system(), id).await?;
+        Ok(ProjectController::new(
+            project,
+            Arc::clone(&self.event_publisher),
+            &self.stores,
+            Arc::clone(&self.groups),
+            Arc::clone(&self.users),
+            Arc::clone(&self.access_policy),
+            Arc::<ParticipantGroups>::clone(&self.participants),
+        ))
     }
 }

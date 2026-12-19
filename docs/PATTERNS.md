@@ -85,7 +85,8 @@ event, where still possible. Not kept yet: a deleted agent rests in its channels
 The one writer of an entity's attributes: live where running sessions hold it (`LiveDocument`),
 as stored otherwise (`StoredDocument`). Every setter enforces what a change of its own document
 asks, stores, takes it over and announces it. Shared controllers (agent, user, workspace, project)
-are handed out only to who may read their document.
+are made by their kind's loader and handed out by its `SharedControllers`, only to who may read
+what they show.
 **Not:** asking what concerns other objects (that is the procedure's); a frontend keeping one
 beyond its act.
 [STORAGE.md](STORAGE.md#controllers)
@@ -144,8 +145,9 @@ line by one function, as though the change had happened while it ran
 ### Follower
 
 A task that follows the announcements on the bus: for other objects by a procedure
-(`SessionFollower`), for a shared controller by reading its document anew (`controller::follower`).
-Having lost announcements, it follows everything again; what does not run reconciles as it starts.
+(`SessionFollower`), for a shared controller by reading its document anew, each kind by a
+subscription of its own (`SharedControllers::follow`). Having lost announcements, it follows
+everything again; what does not run reconciles as it starts.
 **Not:** taking an event's content as the truth; a writer changing its document because of an
 event; a follower without its counterpart at start.
 [STORAGE.md](STORAGE.md#following-changes)
@@ -290,7 +292,7 @@ looked up at run time for capabilities the code knows.
 ### The machinery asks, the kind answers
 
 Generic code asks what it needs of a kind it does not know through a trait of its own, answered by
-the kind or its owner (`Memberships`, `Companion`, `ScopedKind`, `NamedGroups`). The trait asks
-for a fact; the decision stays the machinery's rule.
+the kind or its owner (`Memberships`, `Companion`, `ScopedKind`, `NamedGroups`,
+`ControllerLoader`). The trait asks for a fact; the decision stays the machinery's rule.
 **Not:** the machinery naming a kind, or handed the kind's store to find the answer itself.
 [AGENTS.md](../AGENTS.md#design-principles)

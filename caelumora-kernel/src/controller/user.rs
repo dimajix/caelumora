@@ -1,7 +1,7 @@
 //! `UserController`: the live user of this instance, with their profile (issue 121).
 
 use super::document::log_changed;
-use super::follower::SharedController;
+use super::follower::{ControllerLoader, SharedController};
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -45,8 +45,8 @@ pub struct UserController {
 }
 
 impl UserController {
-    /// The live `user` with their `profile`, an empty one if they have none yet. Made by the
-    /// `ControllerManager`, which keeps one per user.
+    /// The live `user` with their `profile`, an empty one if they have none yet. Made by its
+    /// kind's loader (`UserLoader`), whose shared controllers keep one per user.
     pub(crate) fn new(
         user: User,
         profile: UserProfile,
@@ -234,6 +234,9 @@ impl UserController {
 #[async_trait]
 impl SharedController for UserController {
     type Document = User;
+    /// Their profile: the user's record is the system's; their profile, which the controller holds
+    /// with it, is theirs (issue 176).
+    type Shown = UserProfile;
 
     /// An update of the user or of their profile, which it reads anew together.
     fn changed(event: &GlobalEvent) -> Option<UserId> {
@@ -248,6 +251,10 @@ impl SharedController for UserController {
         self.id
     }
 
+    fn shown(&self) -> Arc<UserProfile> {
+        self.profile()
+    }
+
     async fn reload(&self) -> StoreResult<()> {
         let _lock = self.write_lock.lock().await;
         let (user, profile) =
@@ -255,6 +262,32 @@ impl SharedController for UserController {
         self.user.store(Arc::new(user));
         self.profile.store(Arc::new(profile));
         Ok(())
+    }
+}
+
+/// What the users' controllers are made of: the stores of the users and of their profiles, and
+/// where the changes of a profile are announced.
+pub(super) struct UserLoader {
+    stores: EntityStores,
+    event_publisher: Arc<dyn EventPublisher>,
+}
+
+impl UserLoader {
+    /// The loader of the users in `stores`, their profiles' changes announced through
+    /// `event_publisher`.
+    pub(super) fn new(stores: &EntityStores, event_publisher: Arc<dyn EventPublisher>) -> Self {
+        Self { stores: stores.clone(), event_publisher }
+    }
+}
+
+#[async_trait]
+impl ControllerLoader<UserController> for UserLoader {
+    async fn load(&self, id: UserId) -> StoreResult<UserController> {
+        let users = self.stores.users.as_ref();
+        let (user, profile) =
+            UserController::load_stored(users, self.stores.user_profiles.as_ref(), id).await?;
+        let event_publisher = Arc::clone(&self.event_publisher);
+        Ok(UserController::new(user, profile, event_publisher, &self.stores))
     }
 }
 

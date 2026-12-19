@@ -21,10 +21,11 @@
 //! do workspaces: one may be attached to several sessions, and is used directly too (issue 344),
 //! nor projects, which several sessions lie in (issue 467). The `ControllerManager` keeps one
 //! controller per session, per channel, per agent, per user, per workspace and per project of its
-//! instance, shared by all that use it (`LiveRegistry`), and takes the changes announced about
-//! agents, users, workspaces and projects into their controllers (issue 121); a session's and a
-//! channel's take their document over as it is given them, as the session or the channel starts
-//! (issue 658).
+//! instance, shared by all that use it (`LiveRegistry`); those of agents, users, workspaces and
+//! projects by their kind's `SharedControllers`, which makes them by the kind's loader
+//! (`ControllerLoader`), hands them out to whom may read them, and takes the changes announced
+//! about them into them (issue 121); a session's and a channel's take their document over as it is
+//! given them, as the session or the channel starts (issue 658).
 //!
 //! A channel's state and a user's in a channel have controllers of their own (issue 658), which
 //! hold it as a `LiveState` - what a `LiveDocument` is for a document, but for the order: loaded

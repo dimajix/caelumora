@@ -1,14 +1,14 @@
 //! `AgentController`: the one writer of an agent's document in this instance (issue 121).
 
 use super::document::{LiveDocument, NamedGroups};
-use super::follower::SharedController;
+use super::follower::{ControllerLoader, SharedController, SharedControllers};
 use super::UserController;
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
 use caelumora_domain::event::EventPublisher;
 use caelumora_domain::role::RoleId;
-use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::store::StoreResult;
+use caelumora_domain::security::{Secured, SecurityAttributes};
+use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
@@ -24,8 +24,8 @@ pub struct AgentController {
 }
 
 impl AgentController {
-    /// The live `agent`, owned by the user `owner` holds, if any. Made by
-    /// the `ControllerManager`, which keeps one per agent.
+    /// The live `agent`, owned by the user `owner` holds, if any. Made by its kind's loader
+    /// (`AgentLoader`), whose shared controllers keep one per agent.
     pub(crate) fn new(
         agent: Agent,
         owner: Option<Arc<UserController>>,
@@ -95,13 +95,67 @@ impl AgentController {
 #[async_trait]
 impl SharedController for AgentController {
     type Document = Agent;
+    type Shown = Agent;
 
     fn id(&self) -> AgentId {
         AgentController::id(self)
     }
 
+    fn shown(&self) -> Arc<Agent> {
+        self.load()
+    }
+
     async fn reload(&self) -> StoreResult<()> {
         self.agent.take_stored().await
+    }
+}
+
+/// What the agents' controllers are made of: their store, where their changes are announced, the
+/// access policy a change asks ahead of the store, the groups their access lists name, and their
+/// owners' controllers - an agent acts with its owner's roles, an owner gone leaving it none
+/// (issue 304).
+pub(super) struct AgentLoader {
+    stores: EntityStores,
+    event_publisher: Arc<dyn EventPublisher>,
+    access_policy: Arc<dyn AccessPolicy>,
+    groups: Arc<dyn NamedGroups>,
+    users: Arc<SharedControllers<UserController>>,
+}
+
+impl AgentLoader {
+    /// The loader of the agents in `stores`, announced through `event_publisher`, asking
+    /// `access_policy` ahead of the store, the groups their lists name told by `groups`, their
+    /// owners' controllers those of `users`.
+    pub(super) fn new(
+        stores: &EntityStores,
+        event_publisher: Arc<dyn EventPublisher>,
+        access_policy: Arc<dyn AccessPolicy>,
+        groups: Arc<dyn NamedGroups>,
+        users: Arc<SharedControllers<UserController>>,
+    ) -> Self {
+        Self { stores: stores.clone(), event_publisher, access_policy, groups, users }
+    }
+}
+
+#[async_trait]
+impl ControllerLoader<AgentController> for AgentLoader {
+    async fn load(&self, id: AgentId) -> StoreResult<AgentController> {
+        let system = SecurityContext::system();
+        let agent = self.stores.agents.get(&system, id).await?;
+        // Its owner's roles are what it acts with (issue 304): an owner who is gone leaves it
+        // none.
+        let owner = match agent.owner() {
+            Some(owner) => self.users.controller(&system, owner).await.optional()?,
+            None => None,
+        };
+        Ok(AgentController::new(
+            agent,
+            owner,
+            Arc::clone(&self.event_publisher),
+            &self.stores,
+            Arc::clone(&self.groups),
+            Arc::clone(&self.access_policy),
+        ))
     }
 }
 

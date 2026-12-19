@@ -106,9 +106,9 @@ impl Presence {
 }
 
 /// Nothing if `ctx` may read `value`, a document that is there, as its store asks it (issue 659):
-/// the kind's read verb of its attributes, and cleared for how it is classified. What the kernel
-/// asks of whoever is handed a live copy of it (`ControllerManager`), so that it asks what the
-/// store asks, in one place.
+/// the kind's read verb of its attributes, and cleared for how it is classified. What the shared
+/// controllers of a kind ask of whoever is handed a live copy of it
+/// (`SharedControllers::controller`), so that it asks what the store asks, in one place.
 ///
 /// # Errors
 /// `StoreError::NotFound` if `ctx` may not read it, as the store answers.
