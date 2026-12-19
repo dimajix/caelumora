@@ -1,8 +1,13 @@
 //! The document a controller is the one writer of (issues 358, 677): held live where running
 //! sessions hold it (`LiveDocument`), read as stored where nothing does (`StoredDocument`), and
 //! the `Writing` of a change of it, alike for both.
+//!
+//! The rules of its access lists and its members are the writing's: whoever names a group must be
+//! able to read it (`require_nameable`), an entry naming a group that is gone is dropped as the
+//! list is stored (`prune_gone_groups`, issue 347), and a member is a user who exists
+//! (`existing_users`, issue 312).
 
-use crate::group::{existing_users, prune_gone_groups, require_nameable};
+use crate::group::is_gone;
 use crate::lifecycle::Companion;
 use arc_swap::ArcSwap;
 use caelumora_domain::confidentiality::Classification;
@@ -20,7 +25,7 @@ use caelumora_store::EntityStore;
 use std::fmt::{self, Debug};
 use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 /// A document as its controller writes it, read as stored (issue 677): where it lies, the store it
 /// is written to, the groups whose being gone its access lists are pruned of, the access policy a
@@ -569,6 +574,93 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     }
 }
 
+/// Whether `ctx` may name every group among `entries` that `before` does
+/// not name already: it reads the group (`GetGroup`, asked by the store).
+/// What a list named before stays, so that its owner keeps a list they
+/// change, whoever named a group in it.
+///
+/// # Errors
+/// `StoreError::Validation` naming the first group `ctx` may not read, or
+/// whatever else the store reports.
+async fn require_nameable(
+    store: &dyn EntityStore<Group>,
+    ctx: &SecurityContext,
+    before: &[AclEntry],
+    entries: &[AclEntry],
+) -> StoreResult<()> {
+    for entry in entries {
+        let Subject::Group(group) = entry.subject else { continue };
+        if before.iter().any(|named| named.subject == entry.subject) {
+            continue;
+        }
+        if store.get(ctx, group).await.optional()?.is_none() {
+            return Err(StoreError::Validation(format!(
+                "an access list names group {group}, which you cannot read"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// `members`, each once in the order given, where each is a user who exists, read in the kernel's
+/// name. The caller asks first whether the change of what they become members of - a team, a
+/// project - is permitted (issue 312): who may not learns nothing of who exists.
+///
+/// # Errors
+/// `unknown` of the first who does not exist, or whatever the store reports.
+async fn existing_users<E: From<StoreError>>(
+    users: &dyn EntityStore<User>,
+    members: &[UserId],
+    unknown: impl FnOnce(UserId) -> E,
+) -> Result<Vec<UserId>, E> {
+    let system = SecurityContext::system();
+    let mut existing = Vec::with_capacity(members.len());
+    for member in members {
+        if users.get(&system, *member).await.optional()?.is_none() {
+            return Err(unknown(*member));
+        }
+        if !existing.contains(member) {
+            existing.push(*member);
+        }
+    }
+    Ok(existing)
+}
+
+/// Drops from `lists` - the access lists of one entity - the entries that name a group which is
+/// gone (issue 347): purged, neither there nor deleted, as the kernel finds it. Called wherever
+/// such an entity is stored, so that an entry for a session long purged goes as the list is next
+/// written, not as the group is purged: that would have to find every list naming it, of every
+/// kind. A deleted group comes back with what it belongs to and keeps its entries, and so does one
+/// that cannot be looked up: an entry is dropped only for certain.
+async fn prune_gone_groups<'a>(
+    store: &dyn EntityStore<Group>,
+    lists: impl IntoIterator<Item = &'a mut Vec<AclEntry>>,
+) {
+    let mut lists: Vec<&mut Vec<AclEntry>> = lists.into_iter().collect();
+    let mut named = Vec::new();
+    for entry in lists.iter().flat_map(|list| list.iter()) {
+        match entry.subject {
+            Subject::Group(group) if !named.contains(&group) => named.push(group),
+            _ => {}
+        }
+    }
+    let mut gone = Vec::new();
+    for group in named {
+        if is_gone(store, group).await {
+            gone.push(group);
+        }
+    }
+    if gone.is_empty() {
+        return;
+    }
+    for list in &mut lists {
+        list.retain(
+            |entry| !matches!(entry.subject, Subject::Group(group) if gone.contains(&group)),
+        );
+    }
+    debug!(groups = ?gone, "Entries naming groups that are gone dropped from an access list");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1016,5 +1108,62 @@ mod tests {
         ) {
             self.0.lock().unwrap().push(classifications.to_vec());
         }
+    }
+
+    #[tokio::test]
+    async fn only_the_entries_naming_a_group_known_to_be_gone_are_dropped() {
+        use caelumora_store::documents::Document;
+        use caelumora_store::memory::MemoryStore;
+        use caelumora_store::PersistenceBackend;
+        use serde_json::Value;
+        let memory = Arc::new(MemoryStore::new());
+        let stores = Persistence::over(Arc::<MemoryStore>::clone(&memory)).unwrap();
+        let groups = EntityStores::open(&stores, &Policies::permitting_all()).unwrap().groups;
+        let system = SecurityContext::system();
+        let owner = UserId::new();
+        let team = |name: &str| {
+            Group::team(
+                ScopedName::new(name, Scope::UserScope { user_id: owner }).unwrap(),
+                ActorId::User(owner),
+            )
+        };
+        let mut there = team("there");
+        let mut deleted = team("deleted");
+        let mut purged = team("purged");
+        let mut unreadable = team("unreadable");
+        for group in [&mut there, &mut deleted, &mut purged, &mut unreadable] {
+            groups.create(&system, group).await.unwrap();
+        }
+        groups.delete(&system, deleted.id, &Removal::now(system.caller_id)).await.unwrap();
+        groups.delete(&system, purged.id, &Removal::now(system.caller_id)).await.unwrap();
+        groups.purge(&system, purged.id).await.unwrap();
+        // Kept as something that is no group, past the store.
+        let storage = memory
+            .documents(Group::KIND, |_| Err(StoreError::Backend("not read".to_string())))
+            .unwrap();
+        storage
+            .replace(
+                Document {
+                    id: unreadable.id.into(),
+                    revision: unreadable.record.revision().next(),
+                    name: None,
+                    removal_id: None,
+                    security_attributes: SecurityAttributes::systems(),
+                    body: Value::from("not a group"),
+                },
+                unreadable.record.revision(),
+            )
+            .await
+            .unwrap();
+
+        let entry =
+            |group: &Group| AclEntry { subject: Subject::Group(group.id), grant: Grant::Read };
+        let everyone = AclEntry { subject: Subject::Everyone, grant: Grant::Read };
+        let mut acl =
+            vec![entry(&there), entry(&deleted), entry(&purged), entry(&unreadable), everyone];
+        let mut of_version = vec![entry(&purged)];
+        prune_gone_groups(groups.as_ref(), [&mut acl, &mut of_version]).await;
+        assert_eq!(acl, [entry(&there), entry(&deleted), entry(&unreadable), everyone], "the one purged alone: deleted, it may come back, and one that cannot be read may be there");
+        assert!(of_version.is_empty(), "from every list given");
     }
 }
