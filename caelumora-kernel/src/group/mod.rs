@@ -81,14 +81,8 @@ pub type GroupResult<T> = Result<T, GroupError>;
 /// Whether group `id` is neither there nor deleted, looked for in the kernel's name; `false` if
 /// that cannot be told.
 pub(crate) async fn is_gone(store: &dyn EntityStore<Group>, id: GroupId) -> bool {
-    let system = SecurityContext::system();
-    let found = match store.get(&system, id).await.optional() {
-        Ok(None) => {
-            store.get_deleted(&system, id).await.optional().map(|deleted| deleted.is_some())
-        }
-        there => there.map(|live| live.is_some()),
-    };
-    found.map(|found| !found).unwrap_or_else(|e| {
+    let found = store.get_kept(&SecurityContext::system(), id).await;
+    found.map(|kept| kept.is_none()).unwrap_or_else(|e| {
         warn!(group = %id, "Cannot tell whether group is gone; the entries naming it stay: {e}");
         false
     })

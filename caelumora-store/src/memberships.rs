@@ -4,7 +4,6 @@
 use crate::EntityStore;
 use async_trait::async_trait;
 use caelumora_domain::group::{Group, GroupId};
-use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_security::{Memberships, SecurityContext};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -44,26 +43,15 @@ impl StoreMemberships {
         }
         store
     }
-
-    /// The group `id` - also one that was deleted: who belonged to it does
-    /// not change with that, and the participants of a deleted session or
-    /// channel are told of the deletion.
-    async fn find(store: &dyn EntityStore<Group>, id: GroupId) -> StoreResult<Option<Group>> {
-        let system = SecurityContext::system();
-        match store.get(&system, id).await.optional()? {
-            Some(group) => Ok(Some(group)),
-            None => {
-                Ok(store.get_deleted(&system, id).await.optional()?.map(|deleted| deleted.entity))
-            }
-        }
-    }
 }
 
 #[async_trait]
 impl Memberships for StoreMemberships {
     async fn group(&self, id: GroupId) -> Option<Group> {
+        // Also one that was deleted: who belonged to it does not change with that, and the
+        // participants of a deleted session or channel are told of the deletion.
         let store = self.store()?;
-        Self::find(store.as_ref(), id).await.unwrap_or_else(|e| {
+        store.get_kept(&SecurityContext::system(), id).await.unwrap_or_else(|e| {
             tracing::warn!("Cannot read who belongs to group {id}; nobody counts as a member: {e}");
             None
         })
