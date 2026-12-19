@@ -41,12 +41,14 @@ The steps of the design's section 11, each reviewed and committed on its own:
     [556](556-what-an-id-lies-in-is-found-by-searching.md) decided; the measurements of the design
     taken again (sections 2, 7, 8, 10 and 11, by the prototype's `measure.sh`).
 1.  **The prototype** and the decisions - done.
-2.  **The microkernel beside the kernel:** [693](693-the-microkernel-beside-the-kernel.md).
+2.  *Folded into step 5* (decided 2026-12-19).
 3.  **The entity machinery into a library:** [694](694-the-entity-machinery-into-a-library.md).
-4.  **The kernel transposed within its crate:**
+4.  **The kernel transposed within its crate**, the `ControllerManager` dissolved:
     [695](695-the-kernel-transposed-from-layers-to-subjects.md).
 5.  **The subjects into crates of their own:**
-    [696](696-the-subjects-into-crates-of-their-own.md).
+    [696](696-the-subjects-into-crates-of-their-own.md), the first move bringing the microkernel
+    with the policies, the event bus and the kernel (its service, registered by `KernelPlugin`):
+    [693](693-the-microkernel-beside-the-kernel.md).
 6.  **The sessions service's client API:**
     [673](673-the-rest-routes-act-on-running-loops.md), with the person's actor.
 7.  **One container:** [697](697-one-container-for-services-and-components.md).
@@ -65,10 +67,20 @@ it stays with epic 632.
 
 ## Done when
 
-- The steps 2 to 7 are done: today's kernel is gone, its subjects are services in crates of their
+- The steps 3 to 7 are done: today's kernel is gone, its subjects are services in crates of their
   own, and everything is wired through the microkernel.
 
 ## History
 
 - **2026-12-18** — Opened with the maintainer, once the design and its prototype were decided and
   committed (`service-architecture`), and issue 690 had landed.
+- **2026-12-19** — The maintainer decided the questions of the plan of step 2 and those left from
+  step 0. Step 2 is folded into step 5: its first move brings the microkernel with three services,
+  the policies, the event bus and the kernel (registered by `KernelPlugin`), made, then opened
+  (issue [693](693-the-microkernel-beside-the-kernel.md)). The `ControllerManager` dissolves in
+  step 4 ([695](695-the-kernel-transposed-from-layers-to-subjects.md)), each service holding the
+  registry of its kind. [681](681-managers-answer-questions-that-are-not-the-makers.md) stays
+  done, its rest [685](685-the-views-find-each-kinds-store-by-hand.md)'s;
+  [673](673-the-rest-routes-act-on-running-loops.md) takes this epic as its own, as step 6;
+  [556](556-what-an-id-lies-in-is-found-by-searching.md) is closed with its decision, its
+  implementation [696](696-the-subjects-into-crates-of-their-own.md)'s. *The order* says so.

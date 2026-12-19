@@ -4,7 +4,7 @@
 **Type:** refactoring
 **Priority:** low
 **Area:** Code structure
-**Epic:** [632](632-epic-architecture-of-the-core.md)
+**Epic:** [692](692-epic-a-service-architecture.md)
 **Summary:** A REST route reaches a channel by opening its session and holding its running loops (`ensure_session`, `open_channel`), and then changes what the channel is at its controller, acts through the loop and reaches the session's workspace through it, so that the server, which is to map HTTP to the kernel only, starts sessions to change them, passes by the procedures and their holds, and is handed what no permission was asked for.
 
 ## The problem
@@ -62,3 +62,5 @@ their holds and the views.
   terminal alike; the frontends declare what they use, which measures what the API has to offer and
   is refused past it, and with it the person's actor goes into `caelumora-persons` and *Layers*
   changes the row of the frontends.
+- **2026-12-19** — Its epic is [692](692-epic-a-service-architecture.md) now, of which it is step
+  6, beside the issues of its other steps; it was 632's.

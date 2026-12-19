@@ -50,3 +50,9 @@ one module learns nothing from the name in the next.
   manager the owner of a kind's lifecycle within it -; the `ControllerManager` is a register, the
   `UserManager` the identity service's. Which names change is decided as the subjects are cut into
   services ([696](696-the-subjects-into-crates-of-their-own.md)).
+- **2026-12-19** — The `ControllerManager` dissolves into its subjects (decided by the
+  maintainer, the design's sections 4 and 7): each service holds the registry of its kind and its
+  manager hands its controllers out, so "manager" no longer names a register of live objects of
+  every kind. Done in step 4 ([695](695-the-kernel-transposed-from-layers-to-subjects.md)); the
+  other names this issue lists - the writer of a document without a controller, the
+  authentication - are decided as before, as the subjects are cut.

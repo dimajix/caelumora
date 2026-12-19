@@ -54,3 +54,10 @@ memory and the notes would need no removal of their own as their documents go.
   everybody's. Whether the memory's and the notes' controllers are kept in it, weakly, is decided as
   it moves ([694](694-the-entity-machinery-into-a-library.md)), with the check of whether a
   reservation survives.
+- **2026-12-19** — Answered further: the `ControllerManager` dissolves (decided by the
+  maintainer, the design's section 7), and `LiveRegistry`, `Follows` and the check on handing a
+  controller out become public in the entity library, generic and knowing no kind
+  ([694](694-the-entity-machinery-into-a-library.md)). Every service holds the registry of its own
+  kind, and the memory and the notes keep their controllers in a `LiveRegistry` of their own, as
+  every other service; the check of whether a reservation survives a weak entry is made as they
+  move.

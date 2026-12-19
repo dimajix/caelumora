@@ -67,8 +67,10 @@ lines, each on a line of its own:
   description. What was once open and how it turned out is exactly the information a deleted issue
   no longer gives.
 - **What happened goes under "History"** at the end of the issue file, with a date, as a new
-  paragraph. The existing text stays, even once it is outdated — it is the record of the problem,
-  not of the solution.
+  paragraph. The existing text of a resolved issue stays, even once it is outdated — it is the
+  record of the problem, not of the solution. The description of an open issue may be brought up
+  to date with a decision taken on it, with an entry under "History" saying what was aligned and
+  why.
 
 ## Creating a new issue
 

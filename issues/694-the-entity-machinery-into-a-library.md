@@ -29,7 +29,17 @@ subjects into crates (step 5) needs it outside the kernel first.
 
 - `caelumora-entity` holds the machinery, the kernel and the plugins use it from there, and no
   behaviour changes.
+- `LiveRegistry`, `Follows` - how a registry follows its kind's events - and the check on handing
+  a controller out are public there, generic and knowing no kind.
 
 ## History
 
 - **2026-12-18** — Opened as step 3 of epic 692.
+- **2026-12-19** — The maintainer decided that the `ControllerManager` dissolves (the design's
+  section 7, issue [695](695-the-kernel-transposed-from-layers-to-subjects.md)): every service
+  holds the registry of its own kind and follows its events. So this step makes public in the
+  library, besides the registry of live controllers, how a registry follows its kind's events
+  (`Follows`) and the check on handing a controller out, only to a context that may read its
+  document - which answers issue
+  [684](684-plugins-keep-their-controllers-past-the-kernels-registry.md). *Done when* is extended
+  by it.

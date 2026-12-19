@@ -1,6 +1,6 @@
 # 556 — What an id lies in is found by searching, wherever only the id is passed on
 
-**Status:** open
+**Status:** done
 **Type:** question
 **Priority:** medium
 **Area:** Code structure
@@ -111,3 +111,8 @@ generalised, or give way to it.
   `Address<T>` stays the address of a kind. Implemented with the sessions service's stores in step 5
   of the epic ([696](696-the-subjects-into-crates-of-their-own.md)), together with STORAGE.md; the
   issue stays open until then.
+- **2026-12-19** — Closed with its decision, at the maintainer's word: a question is decided
+  before anything is built, and this one is (2026-12-18, above). The implementation is step 5's
+  ([696](696-the-subjects-into-crates-of-their-own.md)), whose *Done when* holds it - the
+  addresses replacing the bare ids in the sessions service's stores and their callers, STORAGE.md
+  with them -, as issue 21 handed its measurement to 307.
