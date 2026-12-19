@@ -1,6 +1,6 @@
 //! `OwnProject`: a session's own project, found, made and kept in step with the session.
 //!
-//! It is the one that lies in the session's scope (`LiesIn<Session> for Project`), under its fixed
+//! It is the one that lies in the session's scope (`Holding<Session> for Project`), under its fixed
 //! name (`Project::own_name`). Once lifted into a shared one, it is the session's no longer. The
 //! procedures find it here, and make a new one here for a session whose own was lifted.
 //!
@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use caelumora_domain::project::Project;
 use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::{Holder, LiesIn, Scope};
+use caelumora_domain::scope::{Holder, Holding, Scope};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, Stored};
 use caelumora_entity::lifecycle::{DependentPart, Lifecycle};

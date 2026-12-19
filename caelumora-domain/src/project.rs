@@ -125,9 +125,11 @@ impl Project {
         matches!(self.name.scope, Scope::SessionScope { .. })
     }
 
-    /// Whether it is the own project of `session`: it lies in the session's scope. It agrees with
-    /// the condition of what lies there (`LiesIn<Session>`) for every project the domain admits,
-    /// since none lies in a channel's scope, which that condition finds as well.
+    /// Whether it is the own project of `session`: it lies in the session's scope.
+    ///
+    /// It agrees with the condition of what the session holds (`Holding<Session>`) for every
+    /// project the domain admits, since none lies in a channel's scope, which that condition finds
+    /// as well.
     pub fn is_own_of(&self, session: &Session) -> bool {
         self.name.scope == session.holds()
     }
@@ -288,7 +290,7 @@ impl Scoped for Project {
 mod tests {
     use super::*;
     use crate::channel::ChannelId;
-    use crate::scope::LiesIn;
+    use crate::scope::Holding;
     use crate::security::AclEntry;
     use crate::session::testing::make_session;
 

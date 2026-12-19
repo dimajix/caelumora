@@ -1,17 +1,21 @@
-//! `Scope`: where something lies - a personality, a session template, an agent in a scope (issue
-//! 177), under a name unique there (`Scoped`, issue 250), found by its name from a place (issue
-//! 178), and what lies in a `Holder` of a scope (`LiesIn`, issue 639).
+//! `Scope`: where something lies, and what a `Holder` of a scope holds.
 //!
-//! A place is where one looks from - a channel, a session - and who is
-//! looking. From it, what is `Scoped` is found in the place's own scope, in
-//! the scopes around it and in the looking user's own; of several of one
-//! name, the one that lies innermost. The store lists what the caller may
-//! read; this only chooses among it, so it never widens what anybody
-//! reads.
+//! It holds:
 //!
-//! What lies in a `Holder` - a session, a channel, a project - is said in one place (`LiesIn`):
-//! what lies in the scope it holds, for every kind with a scope, and what lies in it by a value of
-//! its own - a session in its project, a channel in its session.
+//! - where something lies, such as a personality, a session template or an agent (`Scope`);
+//! - the name unique there (`Scoped`), by which it is found from a place (`find_by_name`);
+//! - what a holder, such as a session, a channel or a project, holds (`Holding`).
+//!
+//! A place is where one looks from, such as a channel or a session, and who is looking. From it,
+//! what is `Scoped` is found in the place's own scope, in the scopes around it and in the looking
+//! user's own. Of several of one name, the one that lies innermost is found. The store lists what
+//! the caller may read, and this only chooses among it, so it never widens what anybody reads.
+//!
+//! What a holder holds is said in one place (`Holding`):
+//!
+//! - what lies in the scope it holds, for every kind with a scope;
+//! - what lies in it by a value of its own, such as a session in its project or a channel in its
+//!   session.
 
 use crate::channel::ChannelId;
 use crate::group::GroupId;
@@ -302,18 +306,21 @@ pub trait Holder: Stored {
     fn holder_id(scope: &Scope) -> Option<Self::Id>;
 }
 
-/// A kind that lies in holders of kind `H`, found by a condition of its own (issue 639): by the
-/// scope a holder holds for every kind with a scope, by a value of its own for a kind whose place
-/// can change or that lies in its holder as its part - a session in its project, a channel in its
-/// session.
-pub trait LiesIn<H: Holder>: Stored {
+/// A kind whose entities holders of kind `H` hold, found by a condition of its own.
+///
+/// The condition is the scope a holder holds, for every kind with a scope. It is a value of the
+/// kind's own for a kind whose place can change or whose holder is its parent, such as a session
+/// in its project or a channel in its session.
+pub trait Holding<H: Holder>: Stored {
     /// What of the kind lies in `holder`.
     fn lying_in(holder: &H) -> Filter<Self::Field>;
 }
 
-/// What has a scope (`Scoped`) lies in the holder of that scope, or of one around it - a session's
-/// holds its channels' -, found by its scope as a query names it (`ScopedField`).
-impl<T, H> LiesIn<H> for T
+/// What has a scope (`Scoped`) lies in the holder of that scope, or of one around it, found by its
+/// scope as a query names it (`ScopedField`).
+///
+/// A session so holds what lies in its channels' scopes.
+impl<T, H> Holding<H> for T
 where
     T: Stored<Field: ScopedField> + Scoped,
     H: Holder,
@@ -412,11 +419,16 @@ mod tests {
         condition.matches(&serde_json::to_value(document).unwrap())
     }
 
-    /// Issue 639: what lies in a holder is said by `LiesIn` - in a session its channels, the groups
-    /// of its participants and of its channels' and its own project; in a channel its group alone;
-    /// in a project its sessions -, not what lies elsewhere.
+    /// What a holder holds is said by `Holding`, and not what lies elsewhere.
+    ///
+    /// It holds:
+    ///
+    /// - a session, its channels, the groups of its participants and of its channels', and its own
+    ///   project;
+    /// - a channel, its group alone;
+    /// - a project, its sessions.
     #[test]
-    fn what_lies_in_a_holder_is_said_by_lies_in() {
+    fn what_a_holder_holds_is_said_by_holding() {
         let owner = UserId::new();
         let session = make_session("s", owner);
         let channel = make_channel(session.id, "main");

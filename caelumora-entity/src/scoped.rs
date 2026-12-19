@@ -7,7 +7,7 @@
 //!
 //! Each kind that may lie in a scope goes with its holder by its `Lifecycle`, kept by
 //! `ScopedEntities` in the order the kinds were registered. What is done with what lies in a scope
-//! is the same for every kind and written once (`ScopedKind`):
+//! is the same for every kind and written once (`HeldKind`):
 //!
 //! - what is deleted and restored is announced as its lifecycle announces it;
 //! - the dependents of an entity are purged through the kind's `Lifecycle` once the entity's purge
@@ -96,14 +96,14 @@ fn shown_left(left: &[(EntityKind, usize)]) -> String {
     left.iter().map(|(kind, count)| format!("{count} {kind}")).collect::<Vec<_>>().join(", ")
 }
 
-/// The `Lifecycle` of a kind that may lie in a scope, as `ScopedEntities` goes through it, whatever
-/// its kind.
+/// A kind whose documents a holder holds in its scopes: its `Lifecycle`, as `ScopedEntities` goes
+/// through it, whatever the kind.
 ///
 /// What of the kind lies in a scope is listed in the kernel's name, deleted and restored in the
-/// caller's, and purged in the kernel's. This is the same for every kind: each is announced as its
-/// lifecycle announces it and purged with its dependents.
+/// caller's, as far as the caller may, and purged in the kernel's. This is the same for every kind:
+/// each is announced as its lifecycle announces it and purged with its dependents.
 #[async_trait]
-pub trait ScopedKind: Send + Sync {
+pub trait HeldKind: Send + Sync {
     /// The kind it deletes, restores and purges.
     fn kind(&self) -> EntityKind;
 
@@ -145,7 +145,7 @@ pub trait ScopedKind: Send + Sync {
 }
 
 #[async_trait]
-impl<T> ScopedKind for Lifecycle<T>
+impl<T> HeldKind for Lifecycle<T>
 where
     T: Stored<Parent = NoEntity, Field: ScopedField> + Scoped,
 {
@@ -216,7 +216,7 @@ where
 /// Deletes, restores and purges what lies in a scope with what holds it, each kind by its
 /// `Lifecycle`, in the order they were registered.
 pub struct ScopedEntities {
-    kinds: Vec<Arc<dyn ScopedKind>>,
+    kinds: Vec<Arc<dyn HeldKind>>,
 }
 
 impl fmt::Debug for ScopedEntities {
@@ -227,7 +227,7 @@ impl fmt::Debug for ScopedEntities {
 
 impl ScopedEntities {
     /// Goes through the lifecycles of `kinds` in their order.
-    pub fn new(kinds: Vec<Arc<dyn ScopedKind>>) -> Self {
+    pub fn new(kinds: Vec<Arc<dyn HeldKind>>) -> Self {
         Self { kinds }
     }
 
@@ -308,7 +308,7 @@ impl ScopedEntities {
 /// A kind that holds scopes: whether its holder of a scope is there for whoever puts something into
 /// it.
 ///
-/// It is to the scopes a kind holds what `ScopedKind` is to the scopes a kind lies in.
+/// It is to the scopes a kind holds what `HeldKind` is to the scopes a kind lies in.
 #[async_trait]
 pub trait HolderKind: Send + Sync {
     /// Whether `scope` is one a holder of this kind holds.

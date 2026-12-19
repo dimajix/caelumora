@@ -59,9 +59,9 @@ and its memory, a workspace's place or an artifact's content, are purged before 
 Personalities, session templates and component bundles, which have none, go by a lifecycle that
 announces nothing.
 
-What lies in a holder is the domain's to say (`LiesIn`, issue 639): what lies in the scope it holds,
-for every kind with a scope, and what lies in it by a value of its own - a session in its project,
-a channel in its session. A session, a channel and a project go with what lies in them, their
+What a holder holds is the domain's to say (`Holding`): what lies in the scope it holds, for every
+kind with a scope, and what lies in it by a value of its own, such as a session in its project or a
+channel in its session. A session, a channel and a project go with what lies in them, their
 dependent parts and their dependents by one cascade (`procedure::holder`), the same for each:
 
 *   marked with its parts, then what lies within it (a project's sessions) and what lies in the

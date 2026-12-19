@@ -234,7 +234,7 @@ type or of a value's. Since all kinds share `Filter`'s names, a name says what i
 `Filter<KindField>`. A condition composed for one caller stays at the caller. A predicate on one
 entity stays with the entity and returns `bool` (`Group::has_member`); the condition's doc names it
 and a test holds both together. The one condition that is a function of the kind is what lies in a
-holder (`LiesIn::lying_in`), so that the cascade of a holder finds it generically.
+holder (`Holding::lying_in`), so that the cascade of a holder finds it generically.
 
 ### Running objects and their entities
 

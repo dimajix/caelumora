@@ -14,7 +14,7 @@ use caelumora_domain::confidentiality::{Place, Reading};
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::query::{Filter, Query};
-use caelumora_domain::scope::{innermost, LiesIn, Scope, ScopeField, Scoped};
+use caelumora_domain::scope::{innermost, Holding, Scope, ScopeField, Scoped};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::snapshot::{
     CandidateRefusal, CandidateSnapshot, DeletedSnapshot, Detail, ParticipantSnapshot,
@@ -298,9 +298,10 @@ impl SessionView {
         innermost(ranked, &place, self.views.context().principal_id.as_user_id())
     }
 
-    /// The agents of the session the viewer may read (`GetAgent`, issue 560): those taking part in
-    /// it - in any of its channels or in none - and those lying in its scope or its channels'
-    /// (`LiesIn`), as `agent create` makes them; by name. A deleted agent is none.
+    /// The agents of the session the viewer may read (`GetAgent`), by name.
+    ///
+    /// They are those taking part in it, in any of its channels or in none, and those lying in its
+    /// scope or its channels' (`Holding`), as `agent create` makes them. A deleted agent is none.
     ///
     /// # Errors
     /// `Failed` if the store cannot list or read them.

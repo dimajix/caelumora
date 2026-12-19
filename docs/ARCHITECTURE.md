@@ -171,16 +171,17 @@ What changes an entity is split by what it changes:
     announces what balances what it undoes, so its states in between show. A purge announces
     nothing. No procedure announces anything.
 
-What goes with an entity is said by two families of words. Its **dependents** go with it
-unconditionally, in the kernel's name, through its `Lifecycle`. What an owner keeps for it, such as
-an agent's states, a workspace's place or a plugin's documents, is purged with it (`Dependent`).
-Its dependent parts, such as the group of its participants or members and a session's own project,
-go and come back with it whole (`DependentPart`): they are made and restored before it, deleted
-right after its mark, purged last, and follow every change of it. **What a holder holds** goes with
-the holder (a session, a channel, a project) in the caller's name, as far as the caller may: what
-lies in the scopes it holds, or within it as a project's sessions, is deleted and restored by its
-kind (`ScopedKind`, `LiesIn`). What is left keeps the holder (`ScopeNotEmpty`), and a purge removes
-all of it in the kernel's name.
+What goes with an entity is said by two families of words. What goes with it unconditionally, in the
+kernel's name, through its `Lifecycle`, has two forms. Its **dependents** (`Dependent`) are what an
+owner keeps for it, such as an agent's states, a workspace's place or a plugin's documents, and are
+purged with it. Its **dependent parts** (`DependentPart`), such as the group of its participants or
+members and a session's own project, go and come back with it whole: they are made and restored
+before it, deleted right after its mark, purged last, and follow every change of it. **What a holder
+holds** goes with the holder (a session, a channel, a project) in the caller's name, as far as the
+caller may. The domain says what it holds (`Holding`). What lies in the scopes it holds is deleted
+and restored by its kind (`HeldKind`), and what lies within it apart from its scopes, a project's
+sessions, through `Within`. What is left keeps the holder (`ScopeNotEmpty`), and a purge removes all
+of it in the kernel's name.
 
 `Lifecycle` does what goes with a document unconditionally: its dependent parts, its dependents,
 and the guard of the holder of its scope, which asks before and after a write. Each of its changes

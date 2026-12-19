@@ -9,7 +9,7 @@ use crate::group::GroupId;
 use crate::privacy::PrivacyConfig;
 use crate::project::{Project, ProjectId};
 use crate::query::{Field, Filter};
-use crate::scope::{Holder, LiesIn, Scope};
+use crate::scope::{Holder, Holding, Scope};
 use crate::security::{AclEntry, Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::store::{EntityKind, NoEntity, StoreRecord, Stored, Updatable};
 use crate::value::language::Language;
@@ -208,9 +208,11 @@ impl Session {
         Project::own_as(self.project, self.id, self.security_attributes.owner_id)
     }
 
-    /// A new own project of the session (issue 467): its owner's, in its scope, read by its
-    /// participants (`Project::own_of`). Each call makes another, with an id of its own, and
-    /// stores nothing: the one stored is found as it lies in its scope (`LiesIn<Session>`).
+    /// A new own project of the session: its owner's, in its scope, read by its participants
+    /// (`Project::own_of`).
+    ///
+    /// Each call makes another, with an id of its own, and stores nothing. The one stored is found
+    /// as it lies in its scope (`Holding<Session>`).
     pub fn new_own_project(&self) -> Project {
         Project::own_of(self.id, self.security_attributes.owner_id)
     }
@@ -317,9 +319,9 @@ impl Holder for Session {
     }
 }
 
-/// A session lies in the project it names - a value of its document, since it is moved between
-/// projects (issue 467).
-impl LiesIn<Project> for Session {
+/// A session lies in the project it names, a value of its document, since it is moved between
+/// projects.
+impl Holding<Project> for Session {
     fn lying_in(project: &Project) -> Filter<SessionField> {
         Filter::in_project(project.id)
     }

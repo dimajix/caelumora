@@ -22,7 +22,7 @@ use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::project::Project;
 use caelumora_domain::query::Query;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::{Holder, LiesIn};
+use caelumora_domain::scope::{Holder, Holding};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_entity::compensation::all_or_nothing;

@@ -724,8 +724,8 @@ be stated and held.
 **What another service registered goes with the holder, in the holder's procedure** (decided
 2026-12-18, question 13). Most changes across services today run through an extension point of the
 holder's kind: the groups of who belongs to a session, a channel or a project, and a session's own
-project, as dependent parts of its lifecycle (`DependentPart`); what lies in a scope (`ScopedKind`,
-which becomes generic in its holder as the others are, `ScopedKind<H>`, so that the sessions and the
+project, as dependent parts of its lifecycle (`DependentPart`); what lies in a scope (`HeldKind`,
+which becomes generic in its holder as the others are, `HeldKind<H>`, so that the sessions and the
 projects each hold their own; decided 2026-12-18); a project's sessions (`Within`). Such a change is
 the holder's own procedure. The holder's service defines the extension point, in its `api`; the
 other service implements it and registers it, and the holder's service links nothing of it - the
@@ -994,7 +994,7 @@ its largest heir is the sessions service, of some 43,000, and 21,000 of producti
     an extension point of the holder's kind is the holder's own procedure (section 7). Measured on
     today's procedures: of some 5,500 lines of production code, the executor and the locks left
     out, about 690 call several services directly; the rest changes another service's objects
-    only through `DependentPart`, `ScopedKind` and `Within`, or not at all. Counted as the
+    only through `DependentPart`, `HeldKind` and `Within`, or not at all. Counted as the
     orchestrator's, those would have made the commands of a session clients of the orchestrator
     above it, a cycle.
 14. **The names** - decided 2026-12-18: circles (`Microkernel`, `Platform`, `Agent`, the outside)

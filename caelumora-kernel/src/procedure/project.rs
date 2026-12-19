@@ -21,7 +21,7 @@ use async_trait::async_trait;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::{LiesIn, Scope};
+use caelumora_domain::scope::{Holding, Scope};
 use caelumora_domain::session::{Session, SessionField, SessionId};
 use caelumora_domain::store::{EntityKind, StoreResultExt, Stored};
 use caelumora_entity::compensation::{all_or_nothing, Compensation};
@@ -67,7 +67,7 @@ impl Procedure for Delete {
         locks: &mut Locks<'_>,
     ) -> Result<Self::Plan, Conflict> {
         locks.exclusive(Key::Project(self.id))?;
-        // By the project's id alone, as `LiesIn<Project> for Session` finds them: not read yet.
+        // By the project's id alone, as `Holding<Project> for Session` finds them: not read yet.
         let sessions = sessions_in(kernel, Filter::in_project(self.id)).await;
         let ids = sessions.map(|sessions| sessions.iter().map(|session| session.id).collect());
         lock_sessions(locks, ids)
@@ -344,7 +344,7 @@ impl Cascaded for Project {
     }
 }
 
-/// The sessions that lie in a project (`LiesIn<Project> for Session`), each going with it whole or
+/// The sessions that lie in a project (`Holding<Project> for Session`), each going with it whole or
 /// not at all, by its own cascade (`procedure::session`).
 struct SessionsOf;
 
@@ -506,7 +506,7 @@ async fn lock_deleted_sessions(
     locks: &mut Locks<'_>,
     id: ProjectId,
 ) -> Result<ProjectResult<()>, Conflict> {
-    // By the project's id alone, as `LiesIn<Project> for Session` finds them: not read yet.
+    // By the project's id alone, as `Holding<Project> for Session` finds them: not read yet.
     let deleted = deleted_sessions_in(kernel, Filter::in_project(id)).await;
     let ids = deleted.map(|deleted| deleted.iter().map(|session| session.entity.id).collect());
     lock_sessions(locks, ids)

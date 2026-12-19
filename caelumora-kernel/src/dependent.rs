@@ -14,7 +14,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::query::Query;
-use caelumora_domain::scope::LiesIn;
+use caelumora_domain::scope::Holding;
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, Stored};
 use caelumora_entity::dependent::Dependent;

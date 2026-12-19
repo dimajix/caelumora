@@ -59,7 +59,7 @@ use caelumora_domain::workspace::Workspace;
 use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
-use caelumora_entity::scoped::{ScopeHolders, ScopedEntities, ScopedKind};
+use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};
@@ -119,11 +119,11 @@ pub struct KernelBuilder {
     /// purge them with each entity.
     plugin_dependents: Vec<ErasedArc>,
     /// The lifecycle of workspaces, made with the builder, which the `WorkspaceManager` holds and
-    /// which goes with the holders of the scopes workspaces lie in (`scoped_kinds`).
+    /// which goes with the holders of the scopes workspaces lie in (`held_kinds`).
     workspace_lifecycle: Arc<Lifecycle<Workspace>>,
     /// The lifecycles of the plugins' kinds that lie in scopes (`scoped_lifecycle`), gone through
     /// with their holders after the kernel's.
-    scoped_lifecycles: Vec<Arc<dyn ScopedKind>>,
+    scoped_lifecycles: Vec<Arc<dyn HeldKind>>,
     /// The holders of scopes, which guard the lifecycles of the kinds with a scope (issue 458).
     scope_holders: Arc<ScopeHolders>,
     /// The services offered to the component kinds that use them, to the views and to the routes.
@@ -784,21 +784,27 @@ impl KernelBuilder {
         Arc::new(lifecycle)
     }
 
-    /// The lifecycles of the kinds that lie in scopes and go with their holders, in this order: the
-    /// personalities, session templates and component bundles - by lifecycles that announce
-    /// nothing, since nobody announces their lifecycle elsewhere either, and guard no holder, since
-    /// only the seed makes them -, the agents (`agents`), the workspaces, then the plugins' kinds,
-    /// as they were registered (`scoped_lifecycle`).
-    fn scoped_kinds(&mut self, agents: Arc<Lifecycle<Agent>>) -> Vec<Arc<dyn ScopedKind>> {
+    /// The kinds whose documents holders hold in their scopes, each by its lifecycle.
+    ///
+    /// In this order:
+    ///
+    /// 1. the personalities, session templates and component bundles;
+    /// 2. the agents (`agents`);
+    /// 3. the workspaces;
+    /// 4. the plugins' kinds, as they were registered (`scoped_lifecycle`).
+    ///
+    /// The lifecycles of the kinds of item 1 announce nothing, since nobody announces their
+    /// lifecycle elsewhere either, and guard no holder, since only the seed makes them.
+    fn held_kinds(&mut self, agents: Arc<Lifecycle<Agent>>) -> Vec<Arc<dyn HeldKind>> {
         let policy = self.policies.access_policy();
         let stores = &self.entity_stores;
-        let unannounced: [Arc<dyn ScopedKind>; 3] = [
+        let unannounced: [Arc<dyn HeldKind>; 3] = [
             Arc::new(Lifecycle::new(&stores.personalities, Arc::new(()), Arc::clone(policy))),
             Arc::new(Lifecycle::new(&stores.session_templates, Arc::new(()), Arc::clone(policy))),
             Arc::new(Lifecycle::new(&stores.component_bundles, Arc::new(()), Arc::clone(policy))),
         ];
         let workspaces = Arc::<Lifecycle<Workspace>>::clone(&self.workspace_lifecycle);
-        let kernels: [Arc<dyn ScopedKind>; 2] = [agents, workspaces];
+        let kernels: [Arc<dyn HeldKind>; 2] = [agents, workspaces];
         let kernels = unannounced.into_iter().chain(kernels);
         kernels.chain(mem::take(&mut self.scoped_lifecycles)).collect()
     }
@@ -905,7 +911,7 @@ impl KernelBuilder {
         let project_lifecycle = self.project_lifecycle();
         let own_projects = Arc::new(OwnProject::new(&project_lifecycle));
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
-        let scoped = Arc::new(ScopedEntities::new(self.scoped_kinds(agent_lifecycle)));
+        let scoped = Arc::new(ScopedEntities::new(self.held_kinds(agent_lifecycle)));
         let participation = Arc::new(Participation::new(&self.policies));
         let projects = Arc::new(ProjectManager::new(project_lifecycle, own_projects));
         let component_builder = Arc::new(ComponentBuilder::new(

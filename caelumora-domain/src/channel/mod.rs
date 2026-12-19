@@ -28,7 +28,7 @@ use crate::group::GroupId;
 use crate::message::Message;
 use crate::query::{Field, Filter};
 use crate::removal::Removal;
-use crate::scope::{Holder, LiesIn, Scope, Scoped};
+use crate::scope::{Holder, Holding, Scope, Scoped};
 use crate::security::{Grant, Secured, SecuredMut, SecurityAttributes, Subject};
 use crate::session::{Session, SessionId};
 use crate::store::{EntityKind, StoreRecord, Stored, Updatable};
@@ -252,7 +252,7 @@ impl Holder for Channel {
 }
 
 /// A channel lies in its session, its parent (`Parent = Session`), found by the session it names.
-impl LiesIn<Session> for Channel {
+impl Holding<Session> for Channel {
     fn lying_in(session: &Session) -> Filter<ChannelField> {
         Filter::in_session(session.id)
     }
