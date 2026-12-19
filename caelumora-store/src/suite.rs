@@ -320,7 +320,7 @@ impl Secured for Folder {
 impl Stored for Folder {
     const KIND: EntityKind = EntityKind::new("folder");
     type Id = FolderId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = FolderField;
 
     fn id(&self) -> FolderId {

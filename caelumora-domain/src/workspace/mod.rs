@@ -105,7 +105,7 @@ impl Workspace {
 impl Stored for Workspace {
     const KIND: EntityKind = EntityKind::new("workspace");
     type Id = WorkspaceId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = ScopeField;
 
     fn id(&self) -> WorkspaceId {

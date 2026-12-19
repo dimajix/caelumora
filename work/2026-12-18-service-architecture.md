@@ -395,7 +395,7 @@ service names them (the group, the project); those many name stay. `caelumora-re
 depending on it alone (issue 323).
 
 **The contract of the stores stays the domain's** (decided 2026-12-18, question 10): what it is to
-be stored (`Stored`, `EntityKind`, `StoreRecord`, `Revision`, `Enclosing`), what a state tells of
+be stored (`Stored`, `EntityKind`, `StoreRecord`, `Revision`, `ParentKind`), what a state tells of
 its changes (`Journaled`, `state`), how a store fails (`StoreError`) and what a query asks
 (`query`). The domain implements it for the kinds many services name - `Stored` for sessions,
 channels, users, agents and the rest, `State` for a channel's state, the transcript and the
@@ -685,8 +685,8 @@ notes of an agent in it - today below the data directory, apart from the session
 channel -, the origin of what an agent remembers (today a channel and its session's privacy) and the
 keys of its attachments; `home` derives `sessions/<s>/channels/<c>` from it, and the directory of
 channels without a document goes. A thread and a participant have no document of their own: their
-addresses are what a lock names. `Within` stays as it is, and `Address<T>` the address of a kind,
-now of a type with a name. What is referenced by id across subjects and lies in a scope - a
+addresses are what a lock names. `Stored::Parent` stays as it is, and `Address<T>` the address of a
+kind, now of a type with a name. What is referenced by id across subjects and lies in a scope - a
 session's project, an agent or a personality in a scope - carries no address: its scope is a value
 of its document and changes as a project is lifted out, and ids that carried their place could not
 be kept by what moves (issue 335). It is searched as today, on the first touch and then remembered;

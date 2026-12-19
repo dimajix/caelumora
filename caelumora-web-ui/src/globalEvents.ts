@@ -1,11 +1,10 @@
 // What the views do with an event of the global stream (issue 35).
 //
-// Every event is about an entity - a session, a channel, an agent, a user, a
-// profile, a workspace, a skill, an artifact, a group - and comes in one form
-// (issue 323): `{"kind", "id", "within", "change"}`. `within` is the id of
-// the entity it lies in, for a kind that lies in one: a channel's session
-// (issue 335). What happens to a channel's participants is a custom change of the
-// channel.
+// Every event is about an entity, such as a session, a channel, an agent, a
+// user, a profile, a workspace, a skill, an artifact or a group, and comes in
+// one form: `{"kind", "id", "parent", "change"}`. `parent` is the id of its
+// parent, for a kind that has one: a channel's session. What happens to a
+// channel's participants is a custom change of the channel.
 //
 // The session list follows a session's events by removing the session,
 // taking a new name straight from the event, or fetching the session again
@@ -46,10 +45,10 @@ function dataOf(change: EntityChange, name: string): unknown {
   return typeof change === 'object' && 'Custom' in change && change.Custom.name === name ? change.Custom.data : undefined;
 }
 
-/** A channel that `event` is about, with the session it lies in; `null` for any other event. */
+/** A channel that `event` is about, with its session, its parent; `null` for any other event. */
 function channelEvent(event: GlobalEvent): {sessionId: string; channelId: string; change: EntityChange} | null {
-  if (event.kind !== 'channel' || typeof event.within !== 'string') return null;
-  return {sessionId: event.within, channelId: event.id, change: event.change};
+  if (event.kind !== 'channel' || typeof event.parent !== 'string') return null;
+  return {sessionId: event.parent, channelId: event.id, change: event.change};
 }
 
 /** Whether `change` of a channel is someone joining or leaving it (issue 46). */

@@ -264,7 +264,7 @@ impl Personality {
 impl Stored for Personality {
     const KIND: EntityKind = EntityKind::configuration("personality");
     type Id = PersonalityId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = ScopeField;
 
     fn id(&self) -> PersonalityId {

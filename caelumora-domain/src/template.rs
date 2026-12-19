@@ -284,7 +284,7 @@ pub struct WorkspaceTemplate {
 impl Stored for SessionTemplate {
     const KIND: EntityKind = EntityKind::configuration("session_template");
     type Id = SessionTemplateId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = ScopeField;
 
     fn id(&self) -> SessionTemplateId {

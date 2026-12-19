@@ -800,15 +800,15 @@ export type EntityChange =
 
 /**
  * An event of the global stream (`globalEvents.ts`), about an entity named by
- * its kind and its own id, and for a kind that lies in an entity by that
- * entity's id as well (issue 335): `{"kind": "session", "id": "<id>",
- * "change": {"Renamed": "new name"}}`, `{"kind": "channel",
- * "id": "<channel id>", "within": "<session id>", "change": "Deleted"}`.
+ * its kind and its own id, and for a kind with a parent by the parent's id as
+ * well: `{"kind": "session", "id": "<id>", "change": {"Renamed": "new name"}}`,
+ * `{"kind": "channel", "id": "<channel id>", "parent": "<session id>",
+ * "change": "Deleted"}`.
  */
 export interface GlobalEvent {
   kind: string;
   id: string;
-  within?: string;
+  parent?: string;
   change: EntityChange;
 }
 

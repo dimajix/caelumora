@@ -136,7 +136,7 @@ impl Project {
 impl Stored for Project {
     const KIND: EntityKind = EntityKind::new("project");
     type Id = ProjectId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = ScopeField;
 
     fn id(&self) -> ProjectId {

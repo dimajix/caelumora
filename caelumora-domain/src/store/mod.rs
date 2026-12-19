@@ -1,9 +1,15 @@
-//! What the domain says of being stored (issues 93, 323, 523): what an entity is to be stored
-//! (`Stored`) - its kind (`EntityKind`), what the store keeps of it (`StoreRecord`, its `Revision`
-//! among it), what encloses it (`Enclosing`) -, what a state the stores keep tells of its changes
-//! (`Journaled`) and what it is to the state store (`state`), and how a store fails (`StoreError`).
-//! What a query of a store asks is `query`'s, what a page of a history is filtered by is
-//! `history`'s; the stores themselves are `caelumora-store`'s (issue 517).
+//! What the domain says of being stored.
+//!
+//! It holds:
+//!
+//! - what an entity is to be stored (`Stored`): its kind (`EntityKind`), what the store keeps of it
+//!   (`StoreRecord`, its `Revision` among it), and the kind of its parent (`ParentKind`);
+//! - what a state the stores keep tells of its changes (`Journaled`), and what it is to the state
+//!   store (`state`);
+//! - how a store fails (`StoreError`).
+//!
+//! What a query of a store asks is `query`'s, and what a page of a history is filtered by is
+//! `history`'s. The stores themselves are `caelumora-store`'s.
 
 pub mod state;
 #[cfg(test)]
@@ -315,10 +321,11 @@ pub trait Stored: Secured + Clone + Serialize + DeserializeOwned + Send + Sync +
         + Into<Uuid>
         + 'static;
 
-    /// The kind of entity it lies in - a channel in a `Session` -, or
-    /// `NoEntity` for a kind that lies in none (issue 335). Its events name
-    /// that entity beside its own id.
-    type Within: Enclosing;
+    /// The kind of its parent, the entity whose id its address names before its own, such as a
+    /// channel's `Session`; `NoEntity` for a kind that has none.
+    ///
+    /// Its events name the parent beside its own id.
+    type Parent: ParentKind;
 
     /// The fields a query of its kind names (issue 293).
     type Field: Field;
@@ -326,8 +333,8 @@ pub trait Stored: Secured + Clone + Serialize + DeserializeOwned + Send + Sync +
     /// Its id.
     fn id(&self) -> Self::Id;
 
-    /// Where it lies, as its events name it (issue 335): its id, or the id of the entity it lies
-    /// in and its own - a channel's `(SessionId, ChannelId)`.
+    /// Its address, as its events name it: its id, or its parent's id and its own, such as a
+    /// channel's `(SessionId, ChannelId)`.
     fn address(&self) -> Address<Self>;
 
     /// Its name and the scope it lies in, if its kind is `Scoped` - a name
@@ -387,62 +394,60 @@ pub trait Updatable: Stored {
     fn apply(&mut self, update: &Self::Update) -> Result<(), ValueError>;
 }
 
-/// What a kind can lie in (issue 335): the kind of entity that encloses
-/// it, or `NoEntity`. It says how an entity with an id `I` is named where
-/// it lies - its `Address` -, and how its events write that.
-pub trait Enclosing {
-    /// How an entity with the id `I` that lies in it is named: by the id of
-    /// the entity it lies in and its own, or by its own alone where it lies
-    /// in none.
+/// The kind of an entity's parent: a stored kind, or `NoEntity`.
+///
+/// It says how an entity with an id `I` is named, its `Address`, and how its events write that.
+pub trait ParentKind {
+    /// How an entity with the id `I` is named: by its parent's id and its own, or by its own alone
+    /// where it has no parent.
     type Address<I>;
 
-    /// `address` as an event writes it: the id of the entity it lies in, if
-    /// any, and its own.
+    /// `address` as an event writes it: the parent's id, if any, and its own.
     fn write<I: Display>(address: &Self::Address<I>) -> (Option<String>, String);
 
-    /// The address an event wrote as `within` and `id`; `None` if one of
-    /// them is no id of its kind, or names an entity it cannot lie in.
-    fn read<I: FromStr>(within: Option<&str>, id: &str) -> Option<Self::Address<I>>;
+    /// The address an event wrote as `parent` and `id`.
+    ///
+    /// `None` if one of them is no id of its kind, or if it names a parent the kind has not.
+    fn read<I: FromStr>(parent: Option<&str>, id: &str) -> Option<Self::Address<I>>;
 }
 
-/// Lying in an entity of a stored kind: named by its id and one's own.
-impl<T: Stored> Enclosing for T {
+/// A parent of a stored kind: an entity is named by its parent's id and its own.
+impl<T: Stored> ParentKind for T {
     type Address<I> = (T::Id, I);
 
-    fn write<I: Display>((within, id): &(T::Id, I)) -> (Option<String>, String) {
-        (Some(within.to_string()), id.to_string())
+    fn write<I: Display>((parent, id): &(T::Id, I)) -> (Option<String>, String) {
+        (Some(parent.to_string()), id.to_string())
     }
 
-    fn read<I: FromStr>(within: Option<&str>, id: &str) -> Option<(T::Id, I)> {
-        Some((within?.parse().ok()?, id.parse().ok()?))
+    fn read<I: FromStr>(parent: Option<&str>, id: &str) -> Option<(T::Id, I)> {
+        Some((parent?.parse().ok()?, id.parse().ok()?))
     }
 }
 
-/// What a kind that lies in no entity names as its `Stored::Within`: a
-/// session, an agent, a user. There is none of it.
+/// What a kind without a parent names as its `Stored::Parent`, such as a session, an agent or a
+/// user. There is none of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoEntity {}
 
-/// Lying in nothing: named by one's own id alone.
-impl Enclosing for NoEntity {
+/// No parent: an entity is named by its own id alone.
+impl ParentKind for NoEntity {
     type Address<I> = I;
 
     fn write<I: Display>(id: &I) -> (Option<String>, String) {
         (None, id.to_string())
     }
 
-    fn read<I: FromStr>(within: Option<&str>, id: &str) -> Option<I> {
-        match within {
+    fn read<I: FromStr>(parent: Option<&str>, id: &str) -> Option<I> {
+        match parent {
             None => id.parse().ok(),
             Some(_) => None,
         }
     }
 }
 
-/// How an entity of the kind `T` is named where it lies (issue 335): its
-/// id, or the id of the entity it lies in and its own - a channel's
-/// `(SessionId, ChannelId)`.
-pub type Address<T> = <<T as Stored>::Within as Enclosing>::Address<<T as Stored>::Id>;
+/// How an entity of the kind `T` is named: its id, or its parent's id and its own, such as a
+/// channel's `(SessionId, ChannelId)`.
+pub type Address<T> = <<T as Stored>::Parent as ParentKind>::Address<<T as Stored>::Id>;
 
 #[cfg(test)]
 mod tests {

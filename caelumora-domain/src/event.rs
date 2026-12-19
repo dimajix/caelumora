@@ -1,7 +1,7 @@
 use crate::confidentiality::Classification;
 use crate::intern::intern;
 use crate::security::{SecurityAttributes, Subject};
-use crate::store::{Address, Enclosing, EntityKind, Stored};
+use crate::store::{Address, EntityKind, ParentKind, Stored};
 use crate::value::name::Name;
 use crate::value::text::Description;
 use serde::de::DeserializeOwned;
@@ -33,10 +33,10 @@ pub struct GlobalEvent {
     pub kind: EntityKind,
     /// The entity's id as text; `about` reads it back.
     pub id: String,
-    /// The id of the entity it lies in - a channel's session - for a kind
-    /// that lies in one (issue 335); `about` reads it back.
+    /// The id of its parent, such as a channel's session, for a kind that has one; `about` reads it
+    /// back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub within: Option<String>,
+    pub parent: Option<String>,
     /// What happened to it.
     pub change: EntityChange,
 }
@@ -100,12 +100,11 @@ impl<'de> Deserialize<'de> for EntityChange {
 }
 
 impl GlobalEvent {
-    /// The event of `change` to the entity of kind `T` at `address`: its
-    /// id, or for a kind that lies in an entity that entity's id and its
-    /// own (issue 335).
+    /// The event of `change` to the entity of kind `T` at `address`: its id, or for a kind with a
+    /// parent the parent's id and its own.
     pub fn entity<T: Stored>(address: &Address<T>, change: EntityChange) -> Self {
-        let (within, id) = T::Within::write(address);
-        Self { kind: T::KIND, id, within, change }
+        let (parent, id) = T::Parent::write(address);
+        Self { kind: T::KIND, id, parent, change }
     }
 
     /// The entity of kind `T` at `address` was created.
@@ -154,15 +153,15 @@ impl GlobalEvent {
         Self::entity::<T>(address, EntityChange::Custom { name, data: value_of(T::KIND, data) })
     }
 
-    /// The address of the entity of kind `T` this event is about - its id,
-    /// or the id of the entity it lies in and its own -, and what happened
-    /// to it; `None` for an event about another kind - or about an address
-    /// that is none of `T`'s.
+    /// The address of the entity of kind `T` this event is about, and what happened to it.
+    ///
+    /// The address is its id, or its parent's id and its own. `None` for an event about another
+    /// kind, or about an address that is none of `T`'s.
     pub fn about<T: Stored>(&self) -> Option<(Address<T>, &EntityChange)> {
         if self.kind != T::KIND {
             return None;
         }
-        T::Within::read(self.within.as_deref(), &self.id).map(|address| (address, &self.change))
+        T::Parent::read(self.parent.as_deref(), &self.id).map(|address| (address, &self.change))
     }
 }
 
@@ -482,10 +481,10 @@ mod tests {
         }
     }
 
-    /// Issue 335: an event about a channel names the session it lies in
-    /// beside the channel, and is read back as both.
+    /// An event about a channel names its parent, the session, beside the channel, and is read back
+    /// as both.
     #[test]
-    fn an_event_names_what_its_entity_lies_in() {
+    fn an_event_names_its_entitys_parent() {
         let session = SessionId::new();
         let channel = ChannelId::new();
         let user = UserId::new();
@@ -500,7 +499,7 @@ mod tests {
             json!({
                 "kind": "channel",
                 "id": channel.to_string(),
-                "within": session.to_string(),
+                "parent": session.to_string(),
                 "change": {"Custom": {"name": "joined", "data": {"User": user.to_string()}}},
             })
         );
@@ -515,14 +514,14 @@ mod tests {
             json!({"kind": "channel", "id": channel.to_string(), "change": "Created"}),
         )
         .unwrap();
-        assert!(unplaced.about::<Channel>().is_none(), "a channel lies in a session");
+        assert!(unplaced.about::<Channel>().is_none(), "a channel has a session as its parent");
         let placed: GlobalEvent = serde_json::from_value(json!({
             "kind": "session",
             "id": session.to_string(),
-            "within": channel.to_string(),
+            "parent": channel.to_string(),
             "change": "Created",
         }))
         .unwrap();
-        assert!(placed.about::<Session>().is_none(), "a session lies in nothing");
+        assert!(placed.about::<Session>().is_none(), "a session has no parent");
     }
 }

@@ -108,7 +108,7 @@ impl Skill {
 impl Stored for Skill {
     const KIND: EntityKind = EntityKind::configuration("skill");
     type Id = SkillId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = ScopeField;
 
     fn id(&self) -> SkillId {

@@ -90,7 +90,7 @@ impl Agent {
 impl Stored for Agent {
     const KIND: EntityKind = EntityKind::new("agent");
     type Id = AgentId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = ScopeField;
 
     fn id(&self) -> AgentId {

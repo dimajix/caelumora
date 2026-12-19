@@ -30,10 +30,11 @@ pub enum SubscriptionTopic {
 
 impl SubscriptionTopic {
     /// The topics `event` reaches: everything, and the entity it is about
-    /// where that has a topic - a channel's events, and those of its
-    /// participants, the session it lies in (issue 335). Other kinds
-    /// have no topic of their own until something follows one of them
-    /// (issues 253, 22, 271, 286, 346): `All` alone.
+    /// where that has a topic.
+    ///
+    /// A channel's events, and those of its participants, reach its parent,
+    /// the session. Other kinds have no topic of their own until something
+    /// follows one of them: `All` alone.
     fn of(event: &GlobalEvent) -> Vec<Self> {
         let mut topics = vec![Self::All];
         if let Some((sid, _)) = event.about::<Session>() {
@@ -640,8 +641,8 @@ mod tests {
             .collect()
     }
 
-    /// Issue 335: a channel's events, and those of its participants, reach the
-    /// session it lies in, by what the event names - no other session.
+    /// A channel's events, and those of its participants, reach its parent, the
+    /// session the event names, and no other session.
     #[tokio::test]
     async fn a_channel_s_events_reach_its_session() {
         let bus = bus();

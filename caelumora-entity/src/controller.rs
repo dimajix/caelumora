@@ -26,7 +26,7 @@ pub type IdOf<C> = <<C as SharedController>::Document as Stored>::Id;
 #[async_trait]
 pub trait SharedController: Send + Sync + 'static {
     /// The kind of document it holds.
-    type Document: Stored<Within = NoEntity>;
+    type Document: Stored<Parent = NoEntity>;
 
     /// What it is read as when it is handed out: its document, or what it holds with it, such as a
     /// user's profile.
@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl<T: Stored<Within = NoEntity>> SharedController for Held<T> {
+    impl<T: Stored<Parent = NoEntity>> SharedController for Held<T> {
         type Document = T;
         type Shown = T;
 
@@ -235,7 +235,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl<T: Stored<Within = NoEntity>> ControllerLoader<Held<T>> for Loader<T> {
+    impl<T: Stored<Parent = NoEntity>> ControllerLoader<Held<T>> for Loader<T> {
         async fn load(&self, id: T::Id) -> StoreResult<Held<T>> {
             task::yield_now().await;
             let document = self.store.get(&SecurityContext::system(), id).await?;
@@ -250,7 +250,7 @@ mod tests {
 
     /// The shared controllers of `store`, handed out as `policies` let, and how often their loader
     /// made one.
-    fn shared<T: Stored<Within = NoEntity>>(
+    fn shared<T: Stored<Parent = NoEntity>>(
         store: &Arc<dyn EntityStore<T>>,
         policies: &Policies,
     ) -> (SharedControllers<Held<T>>, Arc<AtomicUsize>) {

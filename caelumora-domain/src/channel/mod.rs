@@ -176,7 +176,7 @@ pub struct Channel {
 impl Stored for Channel {
     const KIND: EntityKind = EntityKind::new("channel");
     type Id = ChannelId;
-    type Within = Session;
+    type Parent = Session;
     type Field = ChannelField;
 
     fn id(&self) -> ChannelId {
@@ -251,7 +251,7 @@ impl Holder for Channel {
     }
 }
 
-/// A channel lies in its session as its part (`Within = Session`), found by the session it names.
+/// A channel lies in its session, its parent (`Parent = Session`), found by the session it names.
 impl LiesIn<Session> for Channel {
     fn lying_in(session: &Session) -> Filter<ChannelField> {
         Filter::in_session(session.id)

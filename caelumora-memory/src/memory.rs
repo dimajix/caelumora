@@ -131,7 +131,7 @@ impl Secured for AgentMemory {
 impl Stored for AgentMemory {
     const KIND: EntityKind = EntityKind::new("memory");
     type Id = AgentMemoryId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = NoField;
 
     fn id(&self) -> AgentMemoryId {

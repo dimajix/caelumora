@@ -244,7 +244,7 @@ impl Group {
 impl Stored for Group {
     const KIND: EntityKind = EntityKind::new("group");
     type Id = GroupId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = GroupField;
 
     fn id(&self) -> GroupId {

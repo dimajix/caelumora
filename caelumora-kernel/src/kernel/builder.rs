@@ -726,7 +726,7 @@ impl KernelBuilder {
         behind: Vec<Arc<dyn KeptBehind<T>>>,
     ) -> Arc<Lifecycle<T>>
     where
-        T: Stored<Within = NoEntity, Field: ScopedField> + Scoped,
+        T: Stored<Parent = NoEntity, Field: ScopedField> + Scoped,
     {
         let lifecycle = Arc::new(self.lifecycle(store, behind).guarded(&self.scope_holders));
         self.scoped_lifecycles.push(Arc::<Lifecycle<T>>::clone(&lifecycle));

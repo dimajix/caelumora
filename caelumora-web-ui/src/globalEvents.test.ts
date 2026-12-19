@@ -10,7 +10,7 @@ const SESSION = 'session-1';
 
 /** A channel's custom change `name` with `data`, as the global stream sends it. */
 function custom(name: string, data: unknown): GlobalEvent {
-  return {kind: 'channel', id: CHANNEL, within: SESSION, change: {Custom: {name, data}}};
+  return {kind: 'channel', id: CHANNEL, parent: SESSION, change: {Custom: {name, data}}};
 }
 
 describe('waitingChanged', () => {
@@ -20,7 +20,7 @@ describe('waitingChanged', () => {
 
   it('is nothing for another change of the channel', () => {
     expect(waitingChanged(custom('said', {message: {}, thread: CHANNEL}))).toBeNull();
-    expect(waitingChanged({kind: 'channel', id: CHANNEL, within: SESSION, change: 'Deleted'})).toBeNull();
+    expect(waitingChanged({kind: 'channel', id: CHANNEL, parent: SESSION, change: 'Deleted'})).toBeNull();
   });
 });
 
@@ -31,7 +31,7 @@ describe('sessionChange', () => {
   });
 
   it('fetches a session again whose channel was renamed', () => {
-    expect(sessionChange({kind: 'channel', id: CHANNEL, within: SESSION, change: {Renamed: 'side'}}))
+    expect(sessionChange({kind: 'channel', id: CHANNEL, parent: SESSION, change: {Renamed: 'side'}}))
       .toEqual({kind: 'refresh', sessionId: SESSION});
   });
 

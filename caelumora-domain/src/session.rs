@@ -116,7 +116,7 @@ pub struct Session {
 impl Stored for Session {
     const KIND: EntityKind = EntityKind::new("session");
     type Id = SessionId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = SessionField;
 
     fn id(&self) -> SessionId {

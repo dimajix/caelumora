@@ -99,8 +99,8 @@ and a test that shares its stores with another process names the backends of its
 Every stored type says what it is to its store (`Stored`): its kind, `Stored::KIND`, an `EntityKind`
 named by a string (`"skill"`) that is unique among the kinds; its id - a UUID under a type of its
 kind's (`define_id!`), so that every store keys every kind alike - and the fields a query names; the
-kind of entity it lies in, `Stored::Within` - a channel in a `Session`, every other kind of the
-kernel in `NoEntity` -, by which its events name where it lies (issue 335, see
+kind of its parent, `Stored::Parent` (a channel's is `Session`, every other kind of the kernel's
+`NoEntity`), by which its address and its events name the parent (see
 [EVENTS.md](EVENTS.md#the-form-of-an-event)); and, if its kind is `Scoped`, the name that is unique
 in its scope (`Stored::unique_name`); and what the store keeps of it beside its content, one field
 of every kind (`StoreRecord`, reached by `Stored::record`): its revision, the mark of its deletion

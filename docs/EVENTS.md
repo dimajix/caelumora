@@ -10,8 +10,8 @@ event streams through which clients follow these events are part of
 
 Every event is about an entity - a session, a channel, an agent, a user, a user's profile, a
 workspace, a project, a skill, an artifact, a group, or a kind of a plugin - and has one form,
-`GlobalEvent { kind, id, within, change }` (issues 323, 345). `kind` is the `EntityKind`, `id` the
-entity's id as text, `within` the id of the entity it lies in, and `change` an `EntityChange`:
+`GlobalEvent { kind, id, parent, change }` (issues 323, 345). `kind` is the `EntityKind`, `id` the
+entity's id as text, `parent` the id of its parent, and `change` an `EntityChange`:
 
 *   `Created`, `Deleted`, `Restored` - the same for every kind;
 *   `Updated(value)` - what changed, in the form of the kind's update event (`SkillUpdateEvent`,
@@ -43,15 +43,15 @@ entity's id as text, `within` the id of the entity it lies in, and `change` an `
 What happens to a channel's participants is a change of the channel: its readers are the ones who
 hear of it, and it carries the participant in its data.
 
-`within` is there for a kind that lies in an entity (issue 335): a channel lies in a session, and
+`parent` is there for a kind whose entities have a parent: a channel's parent is its session, and
 its events name the session, by which the web UI finds the channel and the event bus picks whom an
-event reaches. Each kind says which kind of entity it lies in, `Stored::Within`, or `NoEntity` for
-none (see [STORAGE.md](STORAGE.md#the-entity-store)); `within` is absent for such a kind. Like `id`
-it is text, since the kernel does not know the id types of a plugin's kinds; who reads it knows the
-kind, and with it what `within` is the id of.
+event reaches. Each kind says the kind of its parent, `Stored::Parent`, or `NoEntity` for none (see
+[STORAGE.md](STORAGE.md#the-entity-store)); `parent` is absent for such a kind. Like `id` it is
+text, since the kernel does not know the id types of a plugin's kinds; who reads it knows the kind,
+and with it what `parent` is the id of.
 
-An event is made by the kind it is about, at its address - its id, or for a kind that lies in an
-entity that entity's id and its own (`Address<T>`): `GlobalEvent::created::<Skill>(&id)`,
+An event is made by the kind it is about, at its address (`Address<T>`), which is its id or its
+parent's id and its own: `GlobalEvent::created::<Skill>(&id)`,
 `updated::<Session>(&id, &update)`, `custom::<Session>(&id, session::STARTED, &())`,
 `custom::<Channel>(&(session_id, channel_id), channel::JOINED, &actor)`. It is read the same way:
 `event.about::<Agent>()` answers the agent's id and the change, `event.about::<Channel>()` the
@@ -66,13 +66,13 @@ every kind (issue 638). A
 change made elsewhere is read anew as stored, not made of its event (`SharedController`, see
 [STORAGE.md](STORAGE.md#following-changes)).
 
-Written as JSON, an event is an object of these fields, `within` absent for a kind that lies in
-nothing, a change without data written as its name alone (`"change": "Deleted"`,
+Written as JSON, an event is an object of these fields, `parent` absent for a kind without a
+parent, a change without data written as its name alone (`"change": "Deleted"`,
 `"AccessChanged"`), a rename as `{"Renamed": "<name>"}`, a description as
 `{"Described": "<description>"}` or `{"Described": null}`, an update as `{"Updated": …}`:
 
 ```json
-{"kind": "channel", "id": "<channel id>", "within": "<session id>", "change": {"Custom": {"name": "joined", "data": {"User": "<user id>"}}}}
+{"kind": "channel", "id": "<channel id>", "parent": "<session id>", "change": {"Custom": {"name": "joined", "data": {"User": "<user id>"}}}}
 ```
 
 An event about something other than an entity, should one ever be needed, is a decision of its own

@@ -89,7 +89,7 @@ impl ComponentBundle {
 impl Stored for ComponentBundle {
     const KIND: EntityKind = EntityKind::configuration("component_bundle");
     type Id = ComponentBundleId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = ScopeField;
 
     fn id(&self) -> ComponentBundleId {

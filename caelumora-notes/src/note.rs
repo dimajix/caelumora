@@ -184,7 +184,7 @@ impl Secured for AgentNotes {
 impl Stored for AgentNotes {
     const KIND: EntityKind = EntityKind::new("notes");
     type Id = AgentNotesId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = NotesField;
 
     fn id(&self) -> AgentNotesId {

@@ -81,7 +81,7 @@ impl User {
 impl Stored for User {
     const KIND: EntityKind = EntityKind::new("user");
     type Id = UserId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = UserField;
 
     fn id(&self) -> UserId {
@@ -108,7 +108,7 @@ impl Stored for User {
 impl Stored for UserProfile {
     const KIND: EntityKind = EntityKind::new("user_profile");
     type Id = UserId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = NoField;
 
     fn id(&self) -> UserId {

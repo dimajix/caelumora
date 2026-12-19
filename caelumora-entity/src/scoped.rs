@@ -148,7 +148,7 @@ pub trait ScopedKind: Send + Sync {
 #[async_trait]
 impl<T> ScopedKind for Lifecycle<T>
 where
-    T: Stored<Within = NoEntity, Field: ScopedField> + Scoped,
+    T: Stored<Parent = NoEntity, Field: ScopedField> + Scoped,
 {
     fn kind(&self) -> EntityKind {
         T::KIND

@@ -90,7 +90,7 @@ mod tests {
     impl Stored for Note {
         const KIND: EntityKind = EntityKind::new("note");
         type Id = NoteId;
-        type Within = NoEntity;
+        type Parent = NoEntity;
         type Field = NoField;
 
         fn id(&self) -> NoteId {
@@ -180,7 +180,7 @@ mod tests {
             impl Stored for Groupie {
                 const KIND: EntityKind = Group::KIND;
                 type Id = NoteId;
-                type Within = NoEntity;
+                type Parent = NoEntity;
                 type Field = NoField;
                 fn id(&self) -> NoteId {
                     self.0.id

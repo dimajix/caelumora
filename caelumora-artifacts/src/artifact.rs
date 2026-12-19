@@ -258,7 +258,7 @@ impl Artifact {
 impl Stored for Artifact {
     const KIND: EntityKind = EntityKind::new("artifact");
     type Id = ArtifactId;
-    type Within = NoEntity;
+    type Parent = NoEntity;
     type Field = ArtifactField;
 
     fn id(&self) -> ArtifactId {
