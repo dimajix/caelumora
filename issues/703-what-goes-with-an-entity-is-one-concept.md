@@ -1,6 +1,6 @@
 # 703 — What goes with an entity is one concept
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -83,3 +83,9 @@ The ten names are the family of the table, ARCHITECTURE.md says it in one paragr
     `ParentKind`, the events' field `within` becomes `parent`. Carried out in two steps: the renames
     before issue 695, the merge of `Within` into `HeldKind` once epic 692 replaces the `&Kernel` of
     the cascade.
+*   2026-12-19: step 1 done. `Stored::Within` is `Stored::Parent`, `Enclosing` is `ParentKind`, and
+    the global events name the `parent`, the web UI with them. `KeptBehind` is `Dependent` (its
+    method `purge`), `EntityStore::purge_behind` is `purge_with`, `Companion` is `DependentPart`,
+    `ScopedKind` is `HeldKind` and `LiesIn` is `Holding`, with their methods, modules and the
+    documents. `KeepsBehind`, `Within`,
+    `ScopedEntities` and `Cascaded` stay until step 2.

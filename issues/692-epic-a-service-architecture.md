@@ -97,3 +97,6 @@ it stays with epic 632.
 - **2026-12-19** — [684](684-plugins-keep-their-controllers-past-the-kernels-registry.md) takes
   this epic as its own, after step 3; *The order* and *Done when* say so, and *What it answers*
   no longer counts it among epic 632's.
+- **2026-12-19** — [703](703-what-goes-with-an-entity-is-one-concept.md) renamed what goes with an
+  entity before step 4. Its step 2 belongs to this epic: once the cascade of a holder no longer
+  takes the `&Kernel`, `Within` merges into `HeldKind`, and `ScopedEntities` and `Cascaded` go.
