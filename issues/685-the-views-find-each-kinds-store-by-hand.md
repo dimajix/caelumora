@@ -72,3 +72,7 @@ its kind (CODING-GUIDELINES.md, *A module's manager*); reading is the views' (SE
   the microkernel checks, a plugin's store reaches as far as any service's, which takes away the
   reason a store as a service was not taken. Done as the subjects are cut into services
   ([696](696-the-subjects-into-crates-of-their-own.md)), step 2 of 681 with it.
+- **2026-12-19** — Issue [681](681-managers-answer-questions-that-are-not-the-makers.md) stays
+  done, at the maintainer's word: what was left of it - no manager hands out its store
+  (`SkillManager::store`, `ArtifactManager::store`) - is this issue's, whose *Done when* holds it,
+  and the sentence above that 681 is done only once no manager hands out its store is answered so.

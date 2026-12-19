@@ -22,10 +22,11 @@ microkernel checks hold for the kernel's own subjects.
 
 ## Considerations
 
-- The order is section 11's: the locks, the events, the secrets, the texts, the seed, the users,
-  the groups, the platform's agents (the agent side's runtime renamed `caelumora-cognition`
-  first), the projects, the content, the templates, the components, the orchestrator, then the
-  workspace.
+- The order is section 11's: first the events, with the microkernel (issue
+  [693](693-the-microkernel-beside-the-kernel.md)), then the locks, the secrets, the texts, the
+  seed, the users, the groups, the platform's agents (the agent side's runtime renamed
+  `caelumora-cognition` first), the projects, the content, the templates, the components, the
+  orchestrator, then the workspace.
 - With the sessions service's stores, the addresses of the session graph of issue
   [556](556-what-an-id-lies-in-is-found-by-searching.md) replace the bare ids.
 - Each step names the behaviour it changes, if any - the scope's deletion made whole by the
@@ -35,7 +36,18 @@ microkernel checks hold for the kernel's own subjects.
 
 - Every subject of section 8 is in its crates, the kernel holds the sessions service alone, and
   the configuration files are changed with the last step.
+- The addresses of the session graph (issue
+  [556](556-what-an-id-lies-in-is-found-by-searching.md)) replace the bare ids in the sessions
+  service's stores and their callers, and STORAGE.md says so.
 
 ## History
 
 - **2026-12-18** — Opened as step 5 of epic 692.
+- **2026-12-19** — The maintainer decided that step 2 is folded into this step: its first move
+  brings the microkernel, with the policies, the event bus (`caelumora-events`) and the kernel (its
+  service, registered by `KernelPlugin`), made, then opened (issue
+  [693](693-the-microkernel-beside-the-kernel.md),
+  [its plan](../work/2026-12-18-service-architecture-first-move.md)); each move takes its
+  subject's registry, follower and manager with it, and the order of *Considerations* is aligned
+  with it, the events first. Issue 556 was closed with its decision, its implementation handed to
+  this step: *Done when* holds it.

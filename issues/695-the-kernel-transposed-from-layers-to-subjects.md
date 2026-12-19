@@ -26,14 +26,26 @@ reviewed without a crate moving.
 - What lies in a layer and belongs to no subject - the controllers' registry, the stored
   documents - has left with the entity machinery in step 3
   ([694](694-the-entity-machinery-into-a-library.md)).
-- Moves only: `pub(crate)` paths change, visibility and behaviour do not; the step is cut into one
-  commit per subject if its diff would hide a change.
+- The `ControllerManager` dissolves completely (decided 2026-12-19, the design's section 7): each
+  subject's module holds the registry of its kind and its follower, by the library's
+  `LiveRegistry` and `Follows`, and its manager hands its controllers out typed, checked as they
+  are handed out; the reads across kinds go to their owners (`agent_exists` to the agents,
+  `read_channel_state` and an actor's name to the sessions). Every caller, the REST server
+  included, is changed to its subject's manager; no facade is kept until step 6, as a layer that
+  only forwards would be a second way to the same controllers.
+- Otherwise moves only: `pub(crate)` paths change, and the public interface where the
+  `ControllerManager` dissolves; behaviour does not - the one follower becomes one per subject,
+  each subscribing to its kind's events, and the tests hold that the controllers follow as before.
+  The step is cut into one commit per subject if its diff would hide a change.
 
 ## Done when
 
-- Every subject of the kernel is one module with its layers inside; no crate moves, and no
-  behaviour changes.
+- Every subject of the kernel is one module with its layers inside, its registry and its follower
+  among them; the `ControllerManager` is gone; no crate moves, and no behaviour changes.
 
 ## History
 
 - **2026-12-18** — Opened as step 4 of epic 692.
+- **2026-12-19** — The maintainer decided that the `ControllerManager` dissolves in this step,
+  completely and without a facade (the design's sections 4, 7 and 11); *Considerations* and *Done
+  when* say so.

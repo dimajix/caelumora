@@ -62,8 +62,10 @@ module it uses:
 | workspaces | `session::SessionLoop`, `view`, `controller`, `event`, `backend`, `local_file` | `controller`, `view`, `kernel`, `template`, `backend` |
 
 The generic machinery they share - `Lifecycle`, `StoredDocument` and `Writing`, the `LiveRegistry`
-of the controllers, `Compensation`, `scoped`, `KeptBehind`, the `EventBus`, `Backends` - is neither
-the microkernel nor a service: it is shared code beneath the services (section 4). The workspace is
+of the controllers, `Compensation`, `scoped`, `KeptBehind`, `Backends` - is neither the microkernel
+nor a service: it is shared code beneath the services (section 4). The `EventBus` they share too
+becomes a service of its own, `bus` in `caelumora-events` (section 8), the first the microkernel
+wires (section 11). The workspace is
 the one subject that reaches into the sessions service, through `SessionLoop` and the views; it is
 the last of these to be cut.
 
@@ -78,7 +80,7 @@ reach, of every crate by its role.
 
 The microkernel knows services, interfaces, circles, roles and components - by type, never by
 subject. It links no crate of Caelumora, not the domain either. Its public interface, as the
-prototype builds it:
+prototype builds it, with `Opens` and `WiredMicrokernel` decided after it (2026-12-19):
 
 ```rust
 /// How far code is trusted - what it may link, build and name; the program gives it.
@@ -142,6 +144,15 @@ impl Provided {
     pub fn new() -> Provided;
     /// Adds an interface, as the `Arc` clients are handed.
     pub fn with<I: ?Sized + Send + Sync + 'static>(self, value: Arc<I>) -> Provided;
+    /// Adds what the service opens once everything is wired: its stores, a connection, its seed.
+    pub fn opens(self, opening: Arc<dyn Opens>) -> Provided;
+}
+
+/// What a service opens once every service is made: the I/O its start needs.
+#[async_trait]
+pub trait Opens: Send + Sync {
+    /// Opens it; what the service uses is open already.
+    async fn open(&self) -> Result<(), Box<dyn Error + Send + Sync>>;
 }
 
 /// A kind of component: the facets it provides and needs, the interfaces it uses.
@@ -187,9 +198,9 @@ impl<'m> MicrokernelBuilder<'m> {
     /// Claims a section for the program itself - the server's, the log's - and reads it as `C`;
     /// by `&mut self`, as it hands back the section, where listing the plugins chains.
     pub fn section<C: DeserializeOwned + Default>(&mut self, name: &str) -> Result<C, WiringError>;
-    /// Checks every declaration and that every section was claimed, and builds the services, in
-    /// the order their uses ask for.
-    pub fn build(self) -> Result<Microkernel, WiringError>;
+    /// Checks every declaration and that every section was claimed, and makes the services, in
+    /// the order their uses ask for - synchronously, opening nothing.
+    pub fn build(self) -> Result<WiredMicrokernel, WiringError>;
 }
 
 /// What a frontend uses, and how it is built of it.
@@ -204,6 +215,15 @@ impl<F> FrontendDecl<F> {
     pub fn uses<I: ?Sized + 'static>(self) -> FrontendDecl<F>;
 }
 
+/// The services made and wired, nothing of them opened: what `build` gives, which only opens.
+impl WiredMicrokernel {
+    /// Opens what the services' factories said they open (`Provided::opens`), one after the
+    /// other, in the order they were made, and gives the running microkernel; refused for the
+    /// first that fails, naming its service.
+    pub async fn open(self) -> Result<Microkernel, OpenError>;
+}
+
+/// The running microkernel: its services made and opened, which alone builds frontends.
 impl Microkernel {
     /// Builds a frontend of the interfaces it declared, each of a reach that admits the platform's
     /// `Frontend`.
@@ -258,6 +278,19 @@ is not the microkernel's: the components service resolves them, defaults and par
 before it hands the microkernel the descriptors. The agent side's runtime is no part of it: a
 component is not given its actor's runtime as it is built, only with the `Turn` it is called in
 (issue 128).
+
+**A service is made, then opened** (decided 2026-12-19). Wiring is synchronous: `build` checks
+the declarations and makes every service, and no factory waits on a network. What the start does
+by I/O - a store opened, the seed loaded - is a phase after it: a factory hands what opens with
+what it made (`Provided::opens`), and `WiredMicrokernel::open` opens it in the order of the
+build, so that what a service uses is open before it. The order is a type: `build` gives the
+`WiredMicrokernel`, which can do nothing but open, and opening gives the `Microkernel`, which
+alone builds frontends, so that no frontend is built before the opening and nothing is opened
+twice. It is today's start named: the kernel makes its stores
+and opens them once its plugins have registered (`Persistence::open`, issue 447), and seeds after
+its build. A wiring error and an error of opening stay apart: the one says the composition is
+wrong, the other that a resource could not be reached. Closing has no counterpart yet: it comes
+with its first user.
 
 **A circle and a role are given by the program, never claimed** (decided 2026-12-18). What a plugin
 registers is a client of the circle and role the program lists the plugin with: `platform` gives the
@@ -348,8 +381,9 @@ library, which registers nothing.
 
 **"Manager" names a service's maker of a kind again** (issue
 [678](../issues/678-manager-names-several-roles.md)): the service is the unit, its manager the
-owner of a kind's lifecycle within it. The `ControllerManager` is a register, the `UserManager` the
-identity service's.
+owner of a kind's lifecycle within it. The `UserManager` is the identity service's; the
+`ControllerManager`, which carries several roles for every kind, dissolves into its subjects
+(decided 2026-12-19, section 7).
 
 **The domain is the vocabulary.** It says what the system is about - actors, agents and users who
 talk in channels -: ids, values, messages, classifications, `SecurityAttributes`, the contract of
@@ -387,10 +421,14 @@ section of the configuration is claimed, so that an owner is handed a storage co
 space and `remove_under` reaches no other's; today each keeps to its prefix by convention.
 
 **The entity machinery is a library.** `Lifecycle`, `StoredDocument` and `Writing`, the registry of
-live controllers, `Compensation`, `scoped`, `KeptBehind`: every service with a kind of its own
-builds on it, on the stores and the policies it links, the kernel's as the plugins' - which also
-answers issue [684](../issues/684-plugins-keep-their-controllers-past-the-kernels-registry.md): the
-registry is everybody's.
+live controllers (`LiveRegistry<K, C>`), how a registry follows its kind's events (`Follows`), the
+check on handing a controller out (only to a context that may read its document), `Compensation`,
+`scoped`, `KeptBehind`: public there, generic, knowing no kind. Every service with a kind of its
+own builds on it, on the stores and the policies it links, the kernel's as the plugins' - which
+also answers issue
+[684](../issues/684-plugins-keep-their-controllers-past-the-kernels-registry.md): the registry is
+everybody's, and memory and notes keep their controllers in a `LiveRegistry` of their own, as every
+other service.
 
 ## 5. Reach
 
@@ -733,6 +771,30 @@ they read. The store a node reads by is the service's own (issue
 [685](../issues/685-the-views-find-each-kinds-store-by-hand.md)), not handed out through its manager
 and not found in a directory of the stores.
 
+**The `ControllerManager` dissolves into its subjects** (decided 2026-12-19). Today
+`controller/manager.rs` bundles five things for every kind: a `LiveRegistry` per kind - agents,
+personalities, users, workspaces, projects, sessions, channels, channel states, the users' channel
+states - with typed accessors; one follower, one subscription to everything reloading four of them
+(`Follows`, `follower.rs`); the check on handing out (`require_readable`); what the controllers
+are built of - the stores, the bus, the policies, the storages, the state and history stores, the
+participants' groups -; and reads across kinds (`agent_exists`, `read_channel_state`, an actor's
+name). It knows every controller type because it carries all these roles for all kinds. Each
+goes to its owner:
+
+| Today, in the `ControllerManager` | Then |
+|---|---|
+| a registry per kind, typed accessors | each service holds the registry of its own kind, its manager hands its controllers out typed: the agents service agents and personalities, the identity service users, the workspaces, the projects, the sessions service sessions, channels and their states; the groups service makes a team anew at every hand-out, as today |
+| one follower of everything | a follower per service, each following its kind's events by `Follows`: four subscriptions instead of one - the bus is what is shared, the following its owner's |
+| the check on handing out | the entity machinery's, applied by every manager |
+| what the controllers are built of | each service's own uses |
+| reads across kinds | their owners: `agent_exists` the agents service's, `read_channel_state` and an actor's name the sessions service's, which holds the kinds of actors (section 8) |
+| a typed central lookup | the microkernel's, by interface type, knowing none of the types: one service reaches another's controllers through that service's interface, a declared use whose reach is checked |
+
+The REST server's eight uses of it go to each service's interface, the sessions service's with its
+client API (step 6, issue [673](../issues/673-the-rest-routes-act-on-running-loops.md)). No facade
+is kept for them in the meantime: a layer that only forwards would be a second way to the same
+controllers.
+
 **The sessions service's client API replaces the running loops.** A frontend is handed no
 `SessionLoop` or `ChannelLoop`: what it changes it changes by a procedure or an operation of the
 sessions service in the participant's name, what it shows it reads through the views (issue
@@ -955,24 +1017,37 @@ holding what it did.
 
 0.  **Before.** Issue 690 has landed and `main` is merged into this work's branch (`78cd3541b`), the
     measurements taken again on it; no other work runs beside this until the plan is decided. Then,
-    from the open issues of epic 632: 681 is closed (step 2 goes with 685 into this design); the
+    from the open issues of epic 632: 681 is closed (its step 2 goes with 685 into this design); the
     leaks across future boundaries are closed - 664 parts 1 and 3, now that 690 has decided what is
     left of `SubAgentWriter`; 556 is decided with this design (section 7), since its answer changes
     the stores' interface.
 1.  **The prototype**, and the decisions of section 10.
-2.  **The microkernel beside the kernel.** Its wiring and reach in a crate of its own; the current
-    kernel registered with it as one service; the programs built through it. No change of behaviour.
-3.  **The entity machinery** out of the kernel into a library.
+2.  *Folded into step 5* (decided 2026-12-19): the microkernel comes with the first service it
+    wires, not beside a kernel registered as built, which would check nothing - see step 5.
+3.  **The entity machinery** out of the kernel into a library, `LiveRegistry`, `Follows` and the
+    check on handing out made public there.
 4.  **The kernel transposed within its crate**, from layers to subjects: `group/` holding its
     manager, controller and views, and so for every subject. No crate moves yet, and the cut can be
-    seen before it is made.
-5.  **The subjects into crates of their own**, as section 8 cuts them, one step each: the locks,
-    the events, the secrets, the texts, the seed, the users, the groups, the platform's agents - the
-    agent side's runtime renamed `caelumora-cognition` first -, the projects, the content, the
-    templates, the components, the orchestrator, then the workspace; each subject in several
-    circles into its crates, one per boundary (section 5), its features removed and its routes a
-    frontend of their own; each service's section of `AppConfig` into its crate, claimed by its
-    plugin, the files changed with the last.
+    seen before it is made. The `ControllerManager` dissolves completely (section 7): each subject's
+    module holds its registry and its follower, and every caller, the REST server included, is
+    changed to its subject's manager - no facade kept until step 6.
+5.  **The subjects into crates of their own**, as section 8 cuts them, one step each. The first
+    brings the microkernel ([its plan](2026-12-18-service-architecture-first-move.md)): its
+    crate, and three services wired by it, made, then opened (section 3) - the policies, the event
+    bus in `caelumora-events`, which uses them, and the kernel, which uses both, registered by its
+    plugin `KernelPlugin`, its stores and its seed opened as it opens -; the programs listing their
+    plugins by one function their tests share. Then the locks, the secrets, the texts, the seed,
+    the users, the groups, the platform's agents - the agent side's runtime renamed
+    `caelumora-cognition` first -, the projects, the content, the templates, the components, the
+    orchestrator, then the workspace; each subject in several circles into its crates, one per
+    boundary (section 5), its features removed and its routes a frontend of their own; each
+    service's section of `AppConfig` into its crate, claimed by its plugin, the files changed with
+    the last. Each move takes its subject's module with it: its registry, its follower and its
+    manager (step 4). `KernelPlugin` holds today's kernel as one service while it is cut: it
+    registers one service fewer with each move, the kernel wired what it made before - the
+    policies too, which it registers beside the kernel until the groups leave it (the plan's
+    question 7). With the last move, what is left of today's kernel is the sessions service
+    (`caelumora-sessions`, section 10), and `KernelPlugin` its plugin, named by its subject.
 6.  **The sessions service's client API** (673, for the REST server and the terminal), and *Layers*
     changed: the frontends declare their uses, which measure what the API offers (section 7). With
     it the person's actor into `caelumora-persons`, `AgentKinds` into the kinds of actors.

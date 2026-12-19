@@ -241,3 +241,15 @@ executor, so its orchestrator takes its locks from the `LockTable`, which reache
 `Service` for it, where the design hands the locks through the executor alone; and its ids name
 their kind as they read (`user 7`), so that `Stored` has no kind of its own, where Caelumora's
 messages take it from `Stored::KIND`, an `EntityKind`.
+
+Two decisions of 2026-12-19 came after the prototype and are not built in it: a service is made,
+then opened (`Opens`, `WiredMicrokernel::open`, the design's section 3), and the `ControllerManager`
+dissolves into its subjects (section 7). The prototype has no I/O at start and no registry of live
+controllers, so neither changes what it shows; the first is built with the microkernel's first move
+([its plan](../2026-12-18-service-architecture-first-move.md)), the second with steps 3 and 4.
+
+Its `WiringError::Failed` carries a factory's failure as a message, a string, and the type is
+`PartialEq`, which its tests compare it by. The first move carries the cause as a source instead,
+as `OpenError` does, so that the start keeps the chain of causes the kernel reports today
+([the plan](../2026-12-18-service-architecture-first-move.md), section 3); the prototype is left
+as it is, since none of its factories fails for a reason of its own.
