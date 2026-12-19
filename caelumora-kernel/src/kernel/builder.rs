@@ -10,7 +10,7 @@ use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
-use crate::behind::{KeepsBehind, KeptBehind, States};
+use crate::behind::{KeepsBehind, KeptBehind, SessionChannels, States};
 use crate::channel::{ChannelLoop, Participation};
 use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
@@ -763,7 +763,7 @@ impl KernelBuilder {
         own: &Arc<OwnProject>,
     ) -> Arc<Lifecycle<Session>> {
         let channels_behind: Arc<dyn KeptBehind<Session>> =
-            Arc::<Lifecycle<Channel>>::clone(channels);
+            Arc::new(SessionChannels(Arc::clone(channels)));
         let lifecycle = self
             .lifecycle(&self.entity_stores.sessions, vec![channels_behind])
             .with_companion(self.groups.participant_groups())

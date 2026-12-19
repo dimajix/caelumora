@@ -61,20 +61,22 @@ impl KeptBehind<Channel> for States {
     }
 }
 
-/// The channels of a session lie behind it (issues 164, 639): hidden with it as it is deleted - a
-/// channel is reached only through its session -, and purged with it, each by the lifecycle of
-/// channels with what is kept behind it and the group of its participants: those it lists and
-/// those deleted from it before.
+/// The channels of a session, as what lies behind it (issues 164, 639), by the lifecycle of
+/// channels: hidden with it as it is deleted - a channel is reached only through its session -,
+/// and purged with it, each with what is kept behind it and the group of its participants: those
+/// it lists and those deleted from it before.
+pub(crate) struct SessionChannels(pub(crate) Arc<Lifecycle<Channel>>);
+
 #[async_trait]
-impl KeptBehind<Session> for Lifecycle<Channel> {
+impl KeptBehind<Session> for SessionChannels {
     async fn remove_behind(&self, session: &Session) -> StoreResult<()> {
         let system = SecurityContext::system();
         let of_it = Query::filtered(Channel::lying_in(session));
-        let deleted = self.store().list_deleted(&system, &of_it).await?.items;
+        let deleted = self.0.store().list_deleted(&system, &of_it).await?.items;
         let deleted = deleted.into_iter().map(|Deleted { entity, .. }| entity.id);
         let channels: Vec<ChannelId> = session.channels.iter().copied().chain(deleted).collect();
         for channel in channels {
-            self.purge_for_good(channel).await?;
+            self.0.purge_for_good(channel).await?;
         }
         Ok(())
     }
