@@ -47,7 +47,7 @@ impl ChannelCommand for ListCommand {
         let issuer = context.issuer();
         let mut text = String::from("The channels of this session:\n\n");
         for channel in session.channels().await {
-            let here = if channel.id() == context.channel().id() { " (here)" } else { "" };
+            let here = if channel.id() == context.channel_loop().id() { " (here)" } else { "" };
             let part = if !channel.whole() {
                 "read in part"
             } else if channel.lists(issuer) {

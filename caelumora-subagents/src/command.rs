@@ -170,7 +170,7 @@ fn giver(
 ) -> CommandResult<SubAgents> {
     let views = context.views(command)?;
     let session = context.session_loop(command)?;
-    Ok(SubAgents::new(views, session, context.channel().id(), Arc::clone(agents), limits))
+    Ok(SubAgents::new(views, session, context.channel_loop().id(), Arc::clone(agents), limits))
 }
 
 /// What an operation tells of what it did with `sub_agent`, `done`, to a person and a model alike
@@ -191,7 +191,7 @@ async fn answered(
     outcome: CommandResult<String>,
     context: &CommandContext<'_>,
 ) -> CommandResult<CommandOutput> {
-    let classification = context.channel().classification();
+    let classification = context.channel_loop().classification();
     call.ended(outcome.map(|told| (told, classification))).await
 }
 

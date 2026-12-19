@@ -58,10 +58,10 @@ impl ChannelCommand for WakeupCommand {
         let Arguments { agent } = arguments(self.description(), args)?;
         let Some(wanted) = agent else {
             // Issued in a thread, it wakes that thread; in the line, the whole channel (issue 595).
-            let line = ThreadId::line(context.channel().id());
+            let line = ThreadId::line(context.channel_loop().id());
             let thread = Some(context.thread()).filter(|thread| *thread != line);
             let mut woken = context
-                .channel()
+                .channel_loop()
                 .wakeup(context.security_context(), thread)
                 .await
                 .map_err(|e| command_error(WAKEUP_COMMAND_NAME, &e))?;
@@ -78,12 +78,12 @@ impl ChannelCommand for WakeupCommand {
         let participant = named_one(
             WAKEUP_COMMAND_NAME,
             wanted,
-            context.channel().participants(),
+            context.channel_loop().participants(),
             |m| &m.name,
             "in this channel",
         )?;
         let was_asleep = context
-            .channel()
+            .channel_loop()
             .wakeup_actor(context.security_context(), participant.id)
             .await
             .map_err(|e| command_error(WAKEUP_COMMAND_NAME, &e))?;

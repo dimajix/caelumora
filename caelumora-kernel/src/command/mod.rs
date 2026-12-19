@@ -116,8 +116,8 @@ impl<'p> CommandContext<'p> {
     }
 
     /// The channel it is issued in.
-    pub fn channel(&self) -> &ChannelLoop {
-        self.operations.channel()
+    pub fn channel_loop(&self) -> &ChannelLoop {
+        self.operations.channel_loop()
     }
 
     /// The thread of the channel it is issued in (issue 602): where what it sends happens.
@@ -189,13 +189,13 @@ impl<'p> CommandContext<'p> {
     /// The running session the channel belongs to, for the command `command`: what a command acts
     /// on in the session, in the issuer's context (`security_context`), each of its operations
     /// checking itself - handed here, to the command bound to the channel, as the running channel
-    /// is (`channel`), and by no view, which offers nothing that acts (issue 664).
+    /// is (`channel_loop`), and by no view, which offers nothing that acts (issue 664).
     ///
     /// # Errors
     /// `CommandError::Failed` if the channel belongs to no session, which a channel a command
     /// runs in always does.
     pub fn session_loop(&self, command: &str) -> CommandResult<Arc<SessionLoop>> {
-        self.channel()
+        self.channel_loop()
             .session_loop()
             .ok_or_else(|| command_error(command, &Error::msg("the channel belongs to no session")))
     }
@@ -214,7 +214,7 @@ impl<'p> CommandContext<'p> {
         P: Procedure<Error = SessionError>,
     {
         let session = self
-            .channel()
+            .channel_loop()
             .session_loop()
             .ok_or_else(|| Error::msg("the channel belongs to no session"))?;
         let procedure = make(session.id());
@@ -238,7 +238,7 @@ impl<'p> CommandContext<'p> {
     pub(crate) async fn session_view(&self, command: &str) -> CommandResult<SessionView> {
         let views = self.views(command)?;
         views
-            .session(self.channel().session_id())
+            .session(self.channel_loop().session_id())
             .await
             .map_err(|e| command_error(command, &e.into()))
     }
@@ -252,7 +252,7 @@ impl<'p> CommandContext<'p> {
     pub(crate) async fn channel_view(&self, command: &str) -> CommandResult<ChannelView> {
         let views = self.views(command)?;
         views
-            .channel(self.channel().session_id(), self.channel().id())
+            .channel(self.channel_loop().session_id(), self.channel_loop().id())
             .await
             .map_err(|e| command_error(command, &e.into()))
     }
@@ -456,7 +456,7 @@ impl CommandExecutor {
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let description = command.description();
-        let channel = context.channel().security_attributes();
+        let channel = context.channel_loop().security_attributes();
         self.access_policy
             .require(
                 context.security_context(),

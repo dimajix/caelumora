@@ -66,7 +66,7 @@ impl ChannelCommand for AddCommand {
         let nobody = || invalid(format!("nobody '{wanted}' to add"));
         let name = Name::new(wanted).map_err(|_| nobody())?;
         let failed = |e: Error| command_error(ADD_COMMAND_NAME, &e);
-        let channel_id = context.channel().id();
+        let channel_id = context.channel_loop().id();
         let found = context
             .session_view(ADD_COMMAND_NAME)
             .await?

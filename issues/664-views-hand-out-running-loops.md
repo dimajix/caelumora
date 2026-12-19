@@ -75,3 +75,5 @@ The view is the route to the thing that acts, and identity and location share on
   offered for tests alone (`caelumora_kernel::testing`). With part 3, `SecurityContext` lost
   `Serialize` and `Deserialize`, which nothing used: a context is made for each act and never
   stored. Parts 2 and 4 stay: part 2 answered by the design of epic 692, part 4 with epic 632.
+  Along the way, `CommandContext::channel` is named `channel_loop`, beside `session_loop`, as
+  CODING-GUIDELINES.md names a running object (*Running objects and their entities*).

@@ -65,7 +65,7 @@ pub struct HelpArguments<'a> {
 /// The commands the agents of the channel carry out that the issuer may see (issue 269), by name,
 /// each with the handles of the agents that do (`command::agents_commands`).
 async fn agents_commands(context: &CommandContext<'_>) -> Vec<(OperationDescription, Vec<String>)> {
-    let agents = context.channel().agent_commands(context.security_context()).await;
+    let agents = context.channel_loop().agent_commands(context.security_context()).await;
     command::agents_commands(agents.into_iter().filter_map(|(agent, commands)| {
         agent.handle.map(|handle| (format!("@{handle}"), commands))
     }))

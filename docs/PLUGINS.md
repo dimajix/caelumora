@@ -302,7 +302,7 @@ plugin or a library depends on:
     session, which only a plugin brings, `CommandProvider` and `ChannelCommand`, the
     `CommandContext` it runs in - who issued it (`issuer`, `security_context`), the channel a
     command's argument names, or its own (`channel_view_or_named`), the session's views in the
-    issuer's name (`views`), the running channel and session it acts on (`channel`,
+    issuer's name (`views`), the running channel and session it acts on (`channel_loop`,
     `session_loop`), and `record_call` - and `command_error`, by which what failed is told its
     issuer. A command that acts on a running
     channel is handed the running session by its context (`CommandContext::session_loop`, issue

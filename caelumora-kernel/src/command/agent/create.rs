@@ -81,8 +81,8 @@ impl ChannelCommand for CreateCommand {
         let name = Name::new(name).map_err(|_| unusable(name))?;
         let failed = |e: Error| command_error(CREATE_COMMAND_NAME, &e);
         let views = context.views(CREATE_COMMAND_NAME)?;
-        let session_id = context.channel().session_id();
-        let place = Scope::ChannelScope { session_id, channel_id: context.channel().id() };
+        let session_id = context.channel_loop().session_id();
+        let place = Scope::ChannelScope { session_id, channel_id: context.channel_loop().id() };
         let personality = match views.personality_named(&personality, &place).await {
             Ok(personality) => personality,
             Err(e @ ViewError::NoPersonalityNamed(_)) => return Err(invalid(e.to_string())),
