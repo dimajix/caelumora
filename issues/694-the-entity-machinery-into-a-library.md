@@ -1,6 +1,6 @@
 # 694 — The entity machinery into a library
 
-**Status:** open
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -95,3 +95,6 @@ subjects into crates (step 5) needs it outside the kernel first.
   comments that name where the code lies. The kernel keeps no path of it: the kernel, the plugins,
   the sub-agents and the REST server import from `caelumora_entity`. Awaiting the maintainer's
   acceptance.
+- **2026-12-19** — Reviewed with fresh eyes, its findings worked into the commits they belong to;
+  accepted by the maintainer. The questions put to them with it stay open for a talk of their own:
+  among them whether a test of the `ControllerManager` holds its subscription per kind.
