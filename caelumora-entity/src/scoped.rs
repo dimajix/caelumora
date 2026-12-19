@@ -319,8 +319,8 @@ pub trait HolderKind: Send + Sync {
     ///
     /// # Errors
     /// `StoreError::NotFound` for a holder `ctx` may not read, one that is deleted, or one that
-    /// holds another scope than `scope` names, such as a channel of another session; whatever else
-    /// the store reports.
+    /// holds another scope than `scope` names, such as a channel of another session;
+    /// `StoreError::Backend` for a scope this kind does not hold; whatever else the store reports.
     async fn require(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()>;
 }
 
@@ -348,7 +348,7 @@ impl<H: Holder> HolderKind for StoredHolders<H> {
 
     async fn require(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
         let Some(id) = H::holder_id(scope) else {
-            return Err(no_holder(scope));
+            return Err(unlisted(scope));
         };
         if self.store.get(ctx, id.clone()).await?.holds() != *scope {
             return Err(StoreError::NotFound { entity: H::KIND.name(), id: id.to_string() });
@@ -357,16 +357,18 @@ impl<H: Holder> HolderKind for StoredHolders<H> {
     }
 }
 
-/// That no holder of `scope` is found: none of the kinds asked holds it.
-fn no_holder(scope: &Scope) -> StoreError {
-    StoreError::NotFound { entity: "holder of a scope", id: format!("{scope:?}") }
+/// That no kind listed holds `scope`: a fault of the composition, which lists every kind that
+/// holds scopes, not a holder that is missing.
+fn unlisted(scope: &Scope) -> StoreError {
+    StoreError::Backend(format!("No listed kind holds the scope {scope:?}"))
 }
 
 /// The holders of scopes, one kind each: whether one is there for whoever puts something into its
 /// scope.
 ///
-/// The `Lifecycle` of a kind with a scope asks it (`Lifecycle::guarded`) before anything is written
-/// (`require`) and once it is (`still_there`). A holder is marked deleted before its scope is gone
+/// The `Lifecycle` of a kind with a scope asks it (`Lifecycle::guarded`) before anything is
+/// written, where `Lifecycle::require_creatable` is asked (`require`), and once it is written
+/// (`still_there`). A holder is marked deleted before its scope is gone
 /// through (`ScopedEntities::delete_lying_in`), so that whoever asks afterwards is refused, and
 /// what was written meanwhile is taken back.
 pub struct ScopeHolders {
@@ -386,15 +388,22 @@ impl ScopeHolders {
     /// kernel's name, since a channel is not marked with its session. So whoever reads the channel
     /// puts into its scope what they may, whether they read the session or not. It is asked after
     /// the channel so that whoever may not read the channel learns nothing of the session. A scope
-    /// without a holder, such as a user's or the global one, asks nothing. A scope with a holder
-    /// that no registered kind holds is refused, so that a kind left out refuses rather than
-    /// admits. It is asked whatever the kind, also of a scope the kind cannot lie in, which the
-    /// store then refuses (`Stored::validate`).
+    /// without a holder, such as a user's or the global one, asks nothing. A scope whose kinds are
+    /// not listed is refused before any holder is read (`require_listed`). It is asked whatever the
+    /// kind, also of a scope the kind cannot lie in, which the store then refuses
+    /// (`Stored::validate`).
     ///
     /// # Errors
-    /// `StoreError::NotFound` for a holder `ctx` may not read, that is deleted or that no kind
-    /// holds, or a channel of another session than the scope names.
+    /// `StoreError::NotFound` for a holder `ctx` may not read or that is deleted, or a channel of
+    /// another session than the scope names; as `require_listed`.
     pub(crate) async fn require(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
+        self.require_listed(scope)?;
+        self.require_there(ctx, scope).await
+    }
+
+    /// Requires of the holders of `scope` and of the scope around it that they are there for `ctx`,
+    /// as `require` asks it once their kinds are listed.
+    async fn require_there(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
         self.require_held(ctx, scope).await?;
         if let Some(around) = scope.around() {
             self.require_held(&SecurityContext::system(), &around).await?;
@@ -405,24 +414,54 @@ impl ScopeHolders {
     /// Requires of the kind that holds `scope` that `ctx` may put something into it, as `require`
     /// asks it of one scope.
     async fn require_held(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
+        match self.kind_of(scope)? {
+            Some(kind) => kind.require(ctx, scope).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Requires that the kind of the holder of `scope`, and the kind of the holder of the scope
+    /// around it, are among these.
+    ///
+    /// Every kind that holds scopes is listed by the composition, so a scope with a holder that no
+    /// kind holds is a fault of it, not a holder that is missing. It is refused, so that a kind
+    /// left out refuses rather than admits.
+    ///
+    /// # Errors
+    /// `StoreError::Backend` for such a scope (`unlisted`).
+    fn require_listed(&self, scope: &Scope) -> StoreResult<()> {
+        self.kind_of(scope)?;
+        match scope.around() {
+            Some(around) => self.kind_of(&around).map(|_| ()),
+            None => Ok(()),
+        }
+    }
+
+    /// The kind that holds `scope`; `None` for a scope without a holder, such as a user's.
+    ///
+    /// # Errors
+    /// `StoreError::Backend` for a scope with a holder that no kind holds (`unlisted`).
+    fn kind_of(&self, scope: &Scope) -> StoreResult<Option<&dyn HolderKind>> {
         match scope {
             Scope::SessionScope { .. }
             | Scope::ChannelScope { .. }
             | Scope::ProjectScope { .. } => {
                 let kind = self.kinds.iter().find(|kind| kind.holds_scope(scope));
-                kind.ok_or_else(|| no_holder(scope))?.require(ctx, scope).await
+                Ok(Some(kind.ok_or_else(|| unlisted(scope))?.as_ref()))
             }
-            Scope::UserScope { .. } | Scope::GroupScope { .. } | Scope::GlobalScope => Ok(()),
+            Scope::UserScope { .. } | Scope::GroupScope { .. } | Scope::GlobalScope => Ok(None),
         }
     }
 
     /// Whether the holder of `scope` is still there, asked in the kernel's name once something was
     /// put there: `Err(NotFound)` if it went.
     ///
-    /// Any other failure is the store's and says nothing of the holder: it is logged, and what was
-    /// put there is kept.
+    /// A scope whose kinds are not listed is refused as `require` refuses it (`require_listed`).
+    /// Any failure of the store says nothing of the holder: it is logged, and what was put there
+    /// is kept.
     pub(crate) async fn still_there(&self, scope: &Scope) -> StoreResult<()> {
-        match self.require(&SecurityContext::system(), scope).await {
+        self.require_listed(scope)?;
+        match self.require_there(&SecurityContext::system(), scope).await {
             Err(gone @ StoreError::NotFound { .. }) => Err(gone),
             Err(e) => {
                 warn!("Whether what holds a scope is still there could not be asked: {e}");
@@ -506,7 +545,7 @@ mod tests {
     use crate::testing::{changes_of, Announced};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::make_channel;
-    use caelumora_domain::channel::Channel;
+    use caelumora_domain::channel::{Channel, ChannelId};
     use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::component::ComponentBundle;
     use caelumora_domain::event::EntityChange;
@@ -564,6 +603,16 @@ mod tests {
     async fn refused(holders: &ScopeHolders, scope: &Scope) -> bool {
         let asked = holders.require(&SecurityContext::system(), scope).await;
         matches!(asked, Err(StoreError::NotFound { .. }))
+    }
+
+    /// Whether `holders` refuse `scope`, asked by `ctx`, as one whose holder no kind of theirs
+    /// holds.
+    async fn refused_as_unlisted(
+        holders: &ScopeHolders,
+        ctx: &SecurityContext,
+        scope: &Scope,
+    ) -> bool {
+        matches!(holders.require(ctx, scope).await, Err(StoreError::Backend(_)))
     }
 
     /// The holders of scopes that `stores` keep: the test's own example, of the three kinds the
@@ -624,7 +673,8 @@ mod tests {
     }
 
     /// A holder `ctx` may not read holds nothing they put into its scope, but a channel's session
-    /// is asked in the kernel's name; a scope whose holder no registered kind holds is refused.
+    /// is asked in the kernel's name; a scope whose holder no listed kind holds is refused, before
+    /// any holder is read.
     #[tokio::test]
     async fn a_holder_is_asked_by_its_kind_and_a_channels_session_in_the_kernels_name() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
@@ -651,10 +701,20 @@ mod tests {
         holders.require(&hers, &in_channel).await.expect("her channel, its session the kernel's");
 
         let without_channels = sessions_in(&stores);
-        assert!(refused(&without_channels, &in_channel).await, "no kind holds a channel's");
+        let unlisted = refused_as_unlisted(&without_channels, &system, &in_channel).await;
+        assert!(unlisted, "no kind holds a channel's");
         without_channels.require(&system, &in_session).await.expect("a session's is held");
         let none = ScopeHolders::new(Vec::new());
-        assert!(refused(&none, &in_session).await, "nor anything held, by none");
+        assert!(
+            refused_as_unlisted(&none, &system, &in_session).await,
+            "nor anything held, by none"
+        );
+        let channels: Arc<dyn HolderKind> =
+            Arc::new(StoredHolders::new(Arc::clone(&stores.channels)));
+        let without_sessions = ScopeHolders::new(vec![channels]);
+        let his = SecurityContext::new(bob);
+        let unlisted = refused_as_unlisted(&without_sessions, &his, &in_channel).await;
+        assert!(unlisted, "its session's kind is unlisted, though he may not read the channel");
         let user = Scope::UserScope { user_id: UserId::new() };
         for scope in [&user, &Scope::GlobalScope] {
             none.require(&system, scope).await.expect("no holder to ask");
@@ -669,6 +729,59 @@ mod tests {
     ) -> Lifecycle<ComponentBundle> {
         let policy = Arc::new(AllowAllPolicy::new());
         Lifecycle::new(&stores.component_bundles, events, policy).guarded(holders)
+    }
+
+    /// What is put into a scope whose holder no kind holds is refused and not kept, though no store
+    /// failed: a kind left out refuses rather than admits.
+    ///
+    /// It holds of the scope itself, a channel's where only sessions are listed, and of the scope
+    /// around it, a channel's session where only channels are.
+    #[tokio::test]
+    async fn what_is_put_into_a_scope_no_kind_holds_is_not_kept() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let system = SecurityContext::system();
+        let mut session = bare_session(SessionId::new());
+        stores.sessions.create(&system, &mut session).await.unwrap();
+        let mut channel = make_channel(session.id, "side");
+        stores.channels.create(&system, &mut channel).await.unwrap();
+        let in_channel = Scope::ChannelScope { session_id: session.id, channel_id: channel.id };
+        let channels: Arc<dyn HolderKind> =
+            Arc::new(StoredHolders::new(Arc::clone(&stores.channels)));
+        let channels_alone = Arc::new(ScopeHolders::new(vec![channels]));
+
+        for (holders, unlisted) in
+            [(sessions_in(&stores), "channels"), (channels_alone, "sessions")]
+        {
+            let bundles = guarded(&stores, Arc::new(()), &holders);
+            let mut bundle = make_bundle(unlisted, &in_channel);
+            let made = bundles.create(&system, &mut bundle).await;
+
+            assert!(matches!(made, Err(StoreError::Backend(_))), "{unlisted} unlisted: {made:?}");
+            let left = stores.component_bundles.get(&system, bundle.id).await;
+            assert!(matches!(left, Err(StoreError::NotFound { .. })), "not kept: {left:?}");
+        }
+    }
+
+    /// What is restored into a scope whose holder no kind holds stays deleted, and the fault of the
+    /// composition is answered, not that the document is not found.
+    #[tokio::test]
+    async fn what_is_restored_into_a_scope_no_kind_holds_stays_deleted() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let bundles = guarded(&stores, Arc::new(()), &sessions_in(&stores));
+        let system = SecurityContext::system();
+        let in_channel =
+            Scope::ChannelScope { session_id: SessionId::new(), channel_id: ChannelId::new() };
+        let mut bundle = make_bundle("unlisted", &in_channel);
+        stores.component_bundles.create(&system, &mut bundle).await.unwrap();
+        let mark = Removal::now(ActorId::System);
+        stores.component_bundles.delete(&system, bundle.id, &mark).await.unwrap();
+
+        let restored = bundles.restore(&system, bundle.id).await;
+
+        assert!(matches!(restored, Err(StoreError::Backend(_))), "refused: {restored:?}");
+        stores.component_bundles.get_deleted(&system, bundle.id).await.expect("still deleted");
     }
 
     /// What was put into a scope after its holder's deletion went through it is taken back: what

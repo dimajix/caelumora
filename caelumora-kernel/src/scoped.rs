@@ -36,11 +36,15 @@ mod tests {
     use crate::event::EventBus;
     use crate::testing::World;
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::channel::ChannelId;
     use caelumora_domain::component::testing::make_bundle;
     use caelumora_domain::component::ComponentBundle;
     use caelumora_domain::event::EntityChange;
+    use caelumora_domain::project::ProjectId;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::scope::Scope;
+    use caelumora_domain::session::SessionId;
+    use caelumora_domain::store::StoreError;
     use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_entity::testing::changes_of;
     use caelumora_security::{AllowAllPolicy, SecurityContext};
@@ -79,5 +83,32 @@ mod tests {
         let heard = changes_of::<ComponentBundle>(&subscription.drain().await, &bundle.id);
         assert!(heard.is_empty(), "neither announced: {heard:?}");
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
+    }
+
+    /// Every scope with a holder, a session's, a channel's and a project's, has its kind among the
+    /// holders the kernel lists.
+    ///
+    /// What lies in such a scope whose holder is not there is refused as the holder's kind refuses
+    /// it (`NotFound`), not as a scope that no kind holds.
+    #[tokio::test]
+    async fn every_scope_with_a_holder_has_its_kind_listed() {
+        let world = World::new().await;
+        let stores = world.kernel.entity_stores();
+        let system = SecurityContext::system();
+        let events = Arc::<EventBus>::clone(world.kernel.event_bus());
+        let guarded = Lifecycle::permitting(&stores.component_bundles, events)
+            .guarded(&super::scope_holders(stores));
+        let scopes = [
+            Scope::SessionScope { session_id: SessionId::new() },
+            Scope::ChannelScope { session_id: SessionId::new(), channel_id: ChannelId::new() },
+            Scope::ProjectScope { project_id: ProjectId::new() },
+        ];
+        for scope in scopes {
+            let refused = guarded.create(&system, &mut make_bundle("held", &scope)).await;
+            assert!(
+                matches!(refused, Err(StoreError::NotFound { .. })),
+                "{scope:?} is refused by its holder's kind: {refused:?}"
+            );
+        }
     }
 }

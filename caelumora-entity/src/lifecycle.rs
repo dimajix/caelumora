@@ -34,7 +34,7 @@ use caelumora_store::{Deleted, EntityStore};
 use std::fmt;
 use std::ops::AsyncFnOnce;
 use std::sync::Arc;
-use tracing::info;
+use tracing::{info, warn};
 
 /// The lifecycle of the documents of one kind, as the manager of the kind carries it out, whoever
 /// owns the kind.
@@ -186,7 +186,8 @@ impl<T: Stored> Lifecycle<T> {
     ///
     /// # Errors
     /// `StoreError::PermissionDenied` if they may not make it; `StoreError::NotFound` for a holder
-    /// `ctx` may not read or that is deleted.
+    /// `ctx` may not read or that is deleted; `StoreError::Backend` for a scope with a holder that
+    /// no kind holds.
     pub async fn require_creatable(&self, ctx: &SecurityContext, document: &T) -> StoreResult<()> {
         let creating = ActionType::create(T::KIND, document.security_attributes());
         self.policy.require(ctx, creating, StoreError::PermissionDenied).await?;
@@ -241,17 +242,21 @@ impl<T: Stored> Lifecycle<T> {
     /// holder's purge. If it was purged meanwhile with the holder, its dependents are purged alone.
     ///
     /// # Errors
-    /// `StoreError::NotFound` for the holder if it went, or whatever taking back reports.
+    /// `StoreError::NotFound` for the holder if it went, `StoreError::Backend` for a scope with a
+    /// holder that no kind holds, or whatever taking back reports.
     async fn keep_made(&self, document: &T) -> StoreResult<()> {
         let Some(guard) = &self.guard else { return Ok(()) };
         let Err(gone) = guard.holders.still_there(&(guard.scope_of)(document)).await else {
             return Ok(());
         };
-        info!(
-            kind = %T::KIND,
-            id = %document.id(),
-            "Taken back: what holds its scope went while it was made"
-        );
+        match &gone {
+            StoreError::NotFound { .. } => info!(
+                kind = %T::KIND,
+                id = %document.id(),
+                "Taken back: what holds its scope went while it was made"
+            ),
+            unheld => warn!(kind = %T::KIND, id = %document.id(), "Taken back: {unheld}"),
+        }
         let system = SecurityContext::system();
         self.delete(&system, document, &Removal::now(ActorId::System)).await?;
         if !self.purge(&system, document.id()).await? {
@@ -324,7 +329,9 @@ impl<T: Stored> Lifecycle<T> {
     /// - `StoreError::PermissionDenied`, where it has parts, before anything is restored if
     ///   `ctx` may see but not restore it;
     /// - `StoreError::NotFound` for the document, too, if the holder of its scope went, since what
-    ///   it restores is what it needs (CODING-GUIDELINES, *A module's manager*).
+    ///   it restores is what it needs (CODING-GUIDELINES, *A module's manager*);
+    /// - `StoreError::Backend` for a scope with a holder that no kind holds; the document stays
+    ///   deleted then too.
     pub async fn restore(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T> {
         let deleted = match (self.parts.is_empty(), &self.guard) {
             (false, _) => Some(self.deleted(ctx, id.clone()).await?),
@@ -402,17 +409,24 @@ impl<T: Stored> Lifecycle<T> {
         let (Some(guard), Some(Deleted { removal, .. })) = (&self.guard, &deleted) else {
             return Ok(document);
         };
-        if guard.holders.still_there(&(guard.scope_of)(&document)).await.is_ok() {
-            return Ok(document);
-        }
-        info!(
-            kind = %T::KIND,
-            id = %document.id(),
-            "Stays deleted: what holds its scope went while it was restored"
-        );
+        let refused = match guard.holders.still_there(&(guard.scope_of)(&document)).await {
+            Ok(()) => return Ok(document),
+            Err(StoreError::NotFound { .. }) => {
+                info!(
+                    kind = %T::KIND,
+                    id = %document.id(),
+                    "Stays deleted: what holds its scope went while it was restored"
+                );
+                StoreError::NotFound { entity: T::KIND.name(), id: document.id().to_string() }
+            }
+            Err(unheld) => {
+                warn!(kind = %T::KIND, id = %document.id(), "Stays deleted: {unheld}");
+                unheld
+            }
+        };
         // Announced deleted again, as it was announced restored.
         self.delete(&SecurityContext::system(), &document, removal).await?;
-        Err(StoreError::NotFound { entity: T::KIND.name(), id: document.id().to_string() })
+        Err(refused)
     }
 
     /// Takes `document`, made a moment ago and not to be kept, back in the kernel's name.

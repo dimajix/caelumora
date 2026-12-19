@@ -177,8 +177,8 @@ pub fn component_message(error: &ComponentError) -> Option<String> {
 }
 
 /// Store errors name entities and ids - except `Backend` and `Unreadable`, which wrap what the
-/// storage itself reported or what it could not read, file paths included - for an error of
-/// another crate that holds one, too.
+/// storage itself reported, a fault of how the server is composed, or what it could not read,
+/// file paths included - for an error of another crate that holds one, too.
 pub fn store_message(error: &StoreError) -> Option<String> {
     match error {
         StoreError::Backend(_) | StoreError::Unreadable { .. } => None,
