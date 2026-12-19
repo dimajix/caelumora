@@ -21,9 +21,9 @@ name for messages, `backends` and `register` - and the program lists it: `caelum
 `KernelBuilder::from_config`, given the configuration and its plugins, in two steps, and registers
 its libraries after (see [What a library is](#what-a-library-is)):
 
-1.  Each plugin registers its backends (`backends`, see [ARCHITECTURE.md](ARCHITECTURE.md#backends))
-    with the kernel's (`Backends::with_plugins`), before anything is made: what the kernel's
-    services are made of has to be known first.
+1.  Each plugin registers its backends (`backends`, see
+    [CONFIGURATION.md](CONFIGURATION.md#backends)) with the kernel's (`Backends::with_plugins`),
+    before anything is made: what the kernel's services are made of has to be known first.
 2.  The policies, the stores and the secrets are made, then the kernel's services, managers and
     component kinds (`KernelBuilder::new`), with the backends the configuration names; then each
     plugin registers the rest of what it brings (`register`). Once the libraries registered too,

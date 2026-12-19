@@ -1,5 +1,5 @@
 #!/bin/sh
-# Ten checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
+# Twelve checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
 #
 # - issues/INDEX.md and issues/OPEN.md are kept in step with the issue files: whenever something in
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
@@ -41,8 +41,13 @@
 #   commit, `scripts/crate-graph.sh --check` must find the document as it is staged as it would
 #   write it, or the commit is refused. It reads the manifests of the working tree, as clippy
 #   does.
+# - No issue number in a comment a commit adds (docs/CODING-GUIDELINES.md, "Comments and
+#   documentation"): `scripts/comment-issues.sh --cached` must find none in the Rust and
+#   TypeScript lines staged.
+# - The rulebook stays within its budget (AGENTS.md, "The rulebook"): whenever one of its files is
+#   part of a commit, `scripts/rules-size.sh` must find the sum within it.
 #
-# `git commit --no-verify` skips all ten.
+# `git commit --no-verify` skips all twelve.
 set -eu
 
 . scripts/crates.sh
@@ -97,4 +102,13 @@ if [ -n "$rust" ]; then
     scripts/code-width.sh $rust
     scripts/tuple-bindings.sh $rust
     scripts/import-blocks.sh $rust
+fi
+
+if ! git diff --cached --quiet -- '*.rs' '*.ts' '*.tsx'; then
+    scripts/comment-issues.sh --cached
+fi
+
+if ! git diff --cached --quiet -- AGENTS.md docs/CODING-GUIDELINES.md docs/PATTERNS.md \
+    docs/ARCHITECTURE.md .claude/agents/reviewer.md; then
+    scripts/rules-size.sh > /dev/null
 fi

@@ -44,12 +44,31 @@ workspaces:
       root: "local/workspaces/files"
 ```
 
-The type names the factory registered for it, the kernel's or a plugin's (see
-[ARCHITECTURE.md](ARCHITECTURE.md#backends)), which reads the parameters. So a type nobody
+The type names the factory registered for it, the kernel's or a plugin's, which reads the
+parameters. So a type nobody
 registers, a parameter its backend does not know or one that does not fit are not refused when the
 file is read but when the kernel is built - still at start-up, before anything runs, with a message
 naming the backend: `the storage of workspaces 'files' (local)`, or for a chain its position,
 `the user backend 2 (ldap)`. An unknown type is answered with the types there are.
+
+How backends are made:
+
+*   A factory is registered for a service and a type in `Backends`: the kernel's own
+    (`Backends::built_in`), a plugin's by `Plugin::backends`, asked before anything is made. A
+    type is registered once per service; nothing registered is replaced. A new backend is a crate
+    linked into the program, no edit of the kernel.
+*   The backends are made once, as the kernel is built (`KernelBuilder::from_config`), in this
+    order: the vaults of secrets, which need only the policies; the stores, which may ask for a
+    secret; the storages and user backends. The stores' backends are opened last, once the plugins
+    opened the stores of their kinds (`PersistenceBackend::open`), so that one that cannot be made
+    ready fails the start.
+*   The backends a section names by name reach their owner as one `NamedBackends`. The owner uses
+    the one named, or the one there is; among several, one has to be named
+    (`NamedBackends::chosen`). What is kept names the backend it lies in and finds it by that name
+    (`NamedBackends::kept_in`); one since removed from the configuration is `StorageGone`, a failure
+    of the server, not of the request.
+*   What a plugin keeps beyond documents it keeps in the kernel's storages of content, in a key
+    space of its own (`KernelBuilder::content_storages`).
 
 | Section | What it configures | Default |
 |---|---|---|

@@ -869,7 +869,7 @@ as the work reads it, and so acting in the work's context - a reader the situati
 Where users come from and how their credentials are verified is pluggable, in the same way as
 secrets. A `UserBackend` is one source of users; the `UserManager` holds an ordered chain of them,
 configured in the `users` section, each of a type that a plugin may add (see
-[ARCHITECTURE.md](ARCHITECTURE.md#backends)). The kernel makes the manager when it is built and
+[CONFIGURATION.md](CONFIGURATION.md#backends)). The kernel makes the manager when it is built and
 offers it (`Kernel::user_manager`), since it records users on the kernel's event bus.
 
 Looking a user up and verifying a credential are separate acts. Verification never hands out
@@ -949,7 +949,7 @@ Fallbacks that lead to a vault not configured or back to where they began, and a
 the vault of whoever acts (issue [343](../issues/343-users-bring-their-own-secrets.md)), keep the
 server from starting. Built in are the backends of a JSON key/value file, re-read on every lookup so
 that secrets can rotate without a restart, and of the process environment; a plugin may add others
-(see [ARCHITECTURE.md](ARCHITECTURE.md#backends)). Every access to a backend is a read.
+(see [CONFIGURATION.md](CONFIGURATION.md#backends)). Every access to a backend is a read.
 
 Every lookup asks the `AccessPolicy` whether the vault may be used (`UseSecret`) before the vault is
 asked, and each fallback alike once the vault before did not have the key: a fallback refused is
