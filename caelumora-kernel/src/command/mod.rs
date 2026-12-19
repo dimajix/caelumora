@@ -195,9 +195,18 @@ impl<'p> CommandContext<'p> {
     /// `CommandError::Failed` if the channel belongs to no session, which a channel a command
     /// runs in always does.
     pub fn session_loop(&self, command: &str) -> CommandResult<Arc<SessionLoop>> {
+        self.running_session().map_err(|e| command_error(command, &e))
+    }
+
+    /// The running session the channel belongs to, which a channel a command runs in always has:
+    /// the one place a command's context finds it, for `session_loop` and `carry_out` alike.
+    ///
+    /// # Errors
+    /// If the channel belongs to no session.
+    fn running_session(&self) -> Result<Arc<SessionLoop>, Error> {
         self.channel_loop()
             .session_loop()
-            .ok_or_else(|| command_error(command, &Error::msg("the channel belongs to no session")))
+            .ok_or_else(|| Error::msg("the channel belongs to no session"))
     }
 
     /// Carries out the procedure `make` builds for the session the channel belongs to (issue 593) -
@@ -213,10 +222,7 @@ impl<'p> CommandContext<'p> {
     where
         P: Procedure<Error = SessionError>,
     {
-        let session = self
-            .channel_loop()
-            .session_loop()
-            .ok_or_else(|| Error::msg("the channel belongs to no session"))?;
+        let session = self.running_session()?;
         let procedure = make(session.id());
         session.procedures().run(procedure).await.map_err(SessionError::untyped)
     }
