@@ -11,16 +11,12 @@
     reason = "test code: what fails here fails the test that runs it"
 )]
 
-#[cfg(test)]
-mod announced;
 mod checks;
 mod scripted_agent;
 #[cfg(test)]
 mod stand_in;
 mod unasked_language_model;
 
-#[cfg(test)]
-pub(crate) use announced::Announced;
 pub use checks::{lines, permissions, Checks};
 pub use scripted_agent::{Script, ScriptedAgent, ScriptedAgents};
 #[cfg(test)]
@@ -32,13 +28,11 @@ use crate::agent::AgentError;
 use crate::backend::Backends;
 use crate::channel::ChannelLoop;
 use crate::command::{CommandContext, CommandExecutor, SessionOperations};
-use crate::compensation::Compensation;
 use crate::component::ComponentRegistry;
 use crate::controller::WorkspaceController;
 use crate::error::refusal;
 use crate::group::GroupManager;
 use crate::kernel::{Kernel, KernelBuilder, ParticipantRuntime};
-use crate::lifecycle::Lifecycle;
 use crate::plugin::Plugin;
 use crate::procedure::follower::SessionFollower;
 use crate::procedure::in_session::{ChannelAt, SessionAt};
@@ -101,6 +95,8 @@ use caelumora_domain::user::{User, UserId, UserUpdateEvent};
 use caelumora_domain::value::name::{Name, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::WorkspaceId;
+use caelumora_entity::compensation::Compensation;
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{
@@ -1018,17 +1014,6 @@ pub async fn workspace(world: &World, id: WorkspaceId) -> Arc<WorkspaceControlle
         .workspace_controller(&system, id)
         .await
         .expect("the workspace")
-}
-
-/// What the tests of other crates do with a lifecycle past the builder
-/// (`KernelBuilder::lifecycle`): make one of a store they opened themselves, for a manager of
-/// theirs they make without a kernel.
-impl<T: Stored> Lifecycle<T> {
-    /// The lifecycle of the documents in `store`, announced through `events`, its policy permitting
-    /// all - which only `require_creatable` asks -, with nothing kept behind them.
-    pub fn permitting(store: &Arc<dyn EntityStore<T>>, events: Arc<dyn EventPublisher>) -> Self {
-        Lifecycle::new(store, events, Arc::new(AllowAllPolicy::new()))
-    }
 }
 
 /// What the tests of other crates do with groups past the builder: a manager of the groups in a

@@ -1,7 +1,5 @@
 //! `AgentController`: the one writer of an agent's document in this instance (issue 121).
 
-use super::document::{LiveDocument, NamedGroups};
-use super::follower::{ControllerLoader, SharedController, SharedControllers};
 use super::UserController;
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
@@ -9,6 +7,8 @@ use caelumora_domain::event::EventPublisher;
 use caelumora_domain::role::RoleId;
 use caelumora_domain::security::{Secured, SecurityAttributes};
 use caelumora_domain::store::{StoreResult, StoreResultExt};
+use caelumora_entity::controller::{ControllerLoader, SharedController, SharedControllers};
+use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;

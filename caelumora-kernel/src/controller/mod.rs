@@ -14,7 +14,9 @@
 //! channel's are the one writer of their document where the session runs, and follow none (issue
 //! 590). What a controller does besides, it does between the steps of a `Writing`. The user's
 //! writes the user's profile; the user record itself belongs to the system and is not changed
-//! through it.
+//! through it. The documents, their writing, the registry and the shared controllers of a kind are
+//! the entity machinery's, beneath the kernel (`caelumora_entity::document`, `registry`,
+//! `controller`); what lies here is the kernel's kinds' own.
 //!
 //! A session and its channels run in one instance, and so do their controllers. Agents and users
 //! do not belong to a session: one of them takes part in several, perhaps in several instances. Nor
@@ -41,12 +43,9 @@
 mod agent;
 mod channel;
 mod channel_state;
-mod document;
-mod follower;
 mod manager;
 mod personality;
 mod project;
-mod registry;
 mod session;
 mod state;
 mod team;
@@ -57,8 +56,6 @@ mod workspace;
 pub use agent::AgentController;
 pub use channel::ChannelController;
 pub(crate) use channel_state::{Announcements, ChannelStateController};
-pub(crate) use document::NamedUsers;
-pub use document::{NamedGroups, StoredDocument, Writing};
 pub use manager::ControllerManager;
 pub use personality::LivePersonality;
 pub use project::ProjectController;

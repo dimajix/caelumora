@@ -5,10 +5,7 @@
 //! actor is called - with it, how a channel speaks in someone's name.
 
 use super::agent::AgentLoader;
-use super::document::{NamedGroups, NamedUsers, StoredDocument};
-use super::follower::SharedControllers;
 use super::project::ProjectLoader;
-use super::registry::LiveRegistry;
 use super::user::UserLoader;
 use super::workspace::WorkspaceLoader;
 use super::{
@@ -34,6 +31,9 @@ use caelumora_domain::store::state::State;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_domain::workspace::WorkspaceId;
+use caelumora_entity::controller::SharedControllers;
+use caelumora_entity::document::{NamedGroups, NamedUsers, StoredDocument};
+use caelumora_entity::registry::LiveRegistry;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::history::HistoryStore;
 use caelumora_store::{EntityStores, Persistence, StateStore};
@@ -492,7 +492,6 @@ impl ControllerManager {
 mod tests {
     use super::*;
     use crate::kernel::owner_context;
-    use crate::lifecycle::Lifecycle;
     use caelumora_api::error::StorageGone;
     use caelumora_api::workspace::WorkspaceError;
     use caelumora_domain::agent::testing::make_personality;
@@ -512,6 +511,7 @@ mod tests {
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::workspace::Workspace;
+    use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_security::Policies;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::Persistence;

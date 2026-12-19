@@ -1,7 +1,5 @@
 //! `UserController`: the live user of this instance, with their profile (issue 121).
 
-use super::document::log_changed;
-use super::follower::{ControllerLoader, SharedController};
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -10,6 +8,8 @@ use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserProfile};
 use caelumora_domain::value::language::Language;
+use caelumora_entity::controller::{ControllerLoader, SharedController};
+use caelumora_entity::document::log_changed;
 use caelumora_security::SecurityContext;
 use caelumora_store::{EntityStore, EntityStores};
 use chrono::Utc;
@@ -294,12 +294,12 @@ impl ControllerLoader<UserController> for UserLoader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Announced;
     use caelumora_domain::approval::{Reach, RuleDecision, ToolMatcher};
     use caelumora_domain::role::RoleId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserUpdateEvent;
     use caelumora_domain::value::text::Introduction;
+    use caelumora_entity::testing::Announced;
     use caelumora_security::{OwnershipPolicy, Policies};
     use caelumora_store::Persistence;
     use std::slice;

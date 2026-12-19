@@ -6,7 +6,7 @@
 use crate::extension::{SkillError, SkillResult};
 use crate::skill::{Skill, SkillUpdateEvent};
 use caelumora_domain::confidentiality::Classification;
-use caelumora_kernel::controller::StoredDocument;
+use caelumora_entity::document::StoredDocument;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::SecurityContext;
 use std::sync::Arc;

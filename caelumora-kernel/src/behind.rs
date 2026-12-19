@@ -1,13 +1,10 @@
-//! What is kept behind an entity, which goes with it (issues 518, 607, 639): removed by whoever
-//! keeps it when the entity is purged, or discarded as it was made a moment ago - an agent's state
-//! by the state store, a workspace's place by its storages, an agent's memory by the plugin that
-//! keeps it.
-//!
-//! Each keeper is a `KeptBehind` of the kind, which the `Lifecycle` of the kind holds and calls, in
-//! the order it was given them: the kernel's own keepers first, then what the plugins registered
-//! (`KernelBuilder::keeps_behind`) for the kinds of the kernel's that `KeepsBehind`.
+//! What is kept behind the kernel's kinds, by the kernel or a plugin (issues 518, 607, 639). The
+//! kernel's own keepers are each a `KeptBehind` of the entity machinery's
+//! (`caelumora_entity::behind`): the state store behind agents and channels, the lifecycle of
+//! channels behind sessions. A plugin may keep something behind the kinds `KeepsBehind` names,
+//! whose `Lifecycle` holds the kernel's own keepers first, then what the plugins registered
+//! (`KernelBuilder::keeps_behind`).
 
-use crate::lifecycle::Lifecycle;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
@@ -16,23 +13,11 @@ use caelumora_domain::query::Query;
 use caelumora_domain::scope::LiesIn;
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, Stored};
+use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::SecurityContext;
 use caelumora_store::{Deleted, StateStore};
 use std::sync::Arc;
-
-/// What a keeper keeps behind the entities of kind `T`: removed as one is purged, or discarded as
-/// it was made a moment ago, by the `Lifecycle` of the kind.
-#[async_trait]
-pub trait KeptBehind<T: Stored>: Send + Sync {
-    /// Removes what it keeps behind `entity`, whose purge is begun - or which is discarded -: if it
-    /// fails, the entity stays deleted, its purge begun, and the next purge calls it again. Nothing
-    /// to remove is no error.
-    ///
-    /// # Errors
-    /// Whatever its store reports; as `StoreError::Backend` a failure of what else it keeps - a
-    /// storage that is gone or fails.
-    async fn remove_behind(&self, entity: &T) -> StoreResult<()>;
-}
 
 /// A kind of the kernel's that a plugin may keep something behind (`KernelBuilder::keeps_behind`):
 /// one whose `Lifecycle` the builder makes once the plugins registered, so that what they keep

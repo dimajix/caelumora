@@ -19,10 +19,8 @@ use super::holder::{self, Cascaded};
 use super::in_session::{found, InSession, Reach, Reaching, SessionAt};
 use super::{Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor};
 use crate::channel::Ending;
-use crate::compensation::{all_or_nothing, Compensation};
 use crate::controller::SessionController;
 use crate::kernel::Kernel;
-use crate::lifecycle::Lifecycle;
 use crate::project::ProjectError;
 use crate::session::{
     require_classification, Found, SessionError, SessionLoop, SessionRegister, SessionSpec,
@@ -50,6 +48,8 @@ use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::value::time_zone::TimeZone;
 use caelumora_domain::workspace::{Workspace, WorkspaceChoice, WorkspaceId};
+use caelumora_entity::compensation::{all_or_nothing, Compensation};
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::{ActionType, Enforcement, SecurityContext, STOP};
 use caelumora_store::Deleted;
 use futures::future::{join_all, BoxFuture};
@@ -1488,7 +1488,6 @@ mod tests {
     use crate::agent::AgentError;
     use crate::channel::STOP_GRACE;
     use crate::command::CommandExecutor;
-    use crate::compensation::Compensation;
     use crate::component::BUNDLE_REF_KIND;
     use crate::error::is_forbidden;
     use crate::kernel::Kernel;
@@ -1546,6 +1545,7 @@ mod tests {
     use caelumora_domain::value::time_zone::TimeZone;
     use caelumora_domain::value::ValueError;
     use caelumora_domain::workspace::{Workspace, WorkspaceChoice};
+    use caelumora_entity::compensation::Compensation;
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
@@ -2493,10 +2493,10 @@ mod tests {
     /// cannot be removed, the session stays deleted, and the next purge tries again.
     #[tokio::test]
     async fn what_a_plugin_keeps_behind_a_channel_goes_when_its_session_is_purged() {
-        use crate::behind::KeptBehind;
         use crate::kernel::KernelBuilder;
         use crate::plugin::Plugin;
         use caelumora_domain::store::{StoreError, StoreResult};
+        use caelumora_entity::behind::KeptBehind;
         use caelumora_store::StateStore;
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Mutex;

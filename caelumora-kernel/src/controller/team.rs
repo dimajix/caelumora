@@ -2,10 +2,10 @@
 //! writing it as stored, since nothing holds a team live (`StoredDocument`). The `GroupManager`
 //! makes, deletes, restores and purges teams; the `ControllerManager` hands their controllers out.
 
-use super::document::{NamedUsers, StoredDocument};
 use crate::group::{GroupError, GroupResult};
 use caelumora_domain::group::Group;
 use caelumora_domain::user::UserId;
+use caelumora_entity::document::{NamedUsers, StoredDocument};
 use caelumora_security::SecurityContext;
 use std::fmt;
 use std::sync::Arc;

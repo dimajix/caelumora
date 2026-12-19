@@ -3,7 +3,7 @@
 //! show, and reading their document anew on every change announced about it on the event bus, and
 //! where the announcements were lost.
 
-use super::registry::LiveRegistry;
+use crate::registry::LiveRegistry;
 use async_trait::async_trait;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::store::{NoEntity, StoreResult, Stored};
@@ -15,14 +15,14 @@ use tokio::sync::broadcast::Receiver;
 use tracing::warn;
 
 /// The id of the document a `SharedController` holds.
-pub(super) type IdOf<C> = <<C as SharedController>::Document as Stored>::Id;
+pub type IdOf<C> = <<C as SharedController>::Document as Stored>::Id;
 
-/// A controller this instance shares among all that use it - of an agent, a user, a workspace or
-/// a project -, which follows the changes of its document made elsewhere. A personality is shared
-/// too, but follows nothing: no change of one is announced, and it is read anew whenever it is
-/// asked for (`ControllerManager::live_personality`).
+/// A controller this instance shares among all that use it, of any kind - an agent's, a user's, a
+/// workspace's, a project's -, which follows the changes of its document made elsewhere. What is
+/// shared but follows nothing, as a personality of which no change is announced, is kept in a
+/// `LiveRegistry` alone.
 #[async_trait]
-pub(super) trait SharedController: Send + Sync + 'static {
+pub trait SharedController: Send + Sync + 'static {
     /// The kind of document it holds.
     type Document: Stored<Within = NoEntity>;
 
@@ -59,7 +59,7 @@ pub(super) trait SharedController: Send + Sync + 'static {
 /// What makes the controllers of one kind: of what they are made, and how - the one recipe of its
 /// kind, given to its `SharedControllers` as they are made.
 #[async_trait]
-pub(super) trait ControllerLoader<C: SharedController>: Send + Sync {
+pub trait ControllerLoader<C: SharedController>: Send + Sync {
     /// The controller of `id`, made of its document as stored, read in the kernel's name.
     ///
     /// # Errors
@@ -72,7 +72,7 @@ pub(super) trait ControllerLoader<C: SharedController>: Send + Sync {
 /// their kind's loader once however many ask at the same time, following the kind's events from
 /// the start (`follow`), and handed out only to a context that may read what each shows, as its
 /// store asks it (`controller`).
-pub(super) struct SharedControllers<C: SharedController> {
+pub struct SharedControllers<C: SharedController> {
     registry: Arc<LiveRegistry<IdOf<C>, C>>,
     loader: Box<dyn ControllerLoader<C>>,
     /// What the store asks of whoever reads what a controller shows, asked at every hand-out.
@@ -89,7 +89,7 @@ impl<C: SharedController> Debug for SharedControllers<C> {
 impl<C: SharedController> SharedControllers<C> {
     /// None yet, each made by `loader` as it is first asked for, and handed out as `policies` let
     /// read what it shows.
-    pub(super) fn new(loader: impl ControllerLoader<C> + 'static, policies: &Policies) -> Self {
+    pub fn new(loader: impl ControllerLoader<C> + 'static, policies: &Policies) -> Self {
         Self { registry: Arc::default(), loader: Box::new(loader), policies: policies.clone() }
     }
 
@@ -99,7 +99,7 @@ impl<C: SharedController> SharedControllers<C> {
     /// one anew (issue 502). Called once, at the start, before any controller is loaded, so that
     /// nothing announced after a load is missed; an event that arrives while a controller is
     /// being loaded waits for it, since the registry is held meanwhile.
-    pub(super) fn follow(&self, events: Receiver<Arc<GlobalEvent>>) {
+    pub fn follow(&self, events: Receiver<Arc<GlobalEvent>>) {
         tokio::spawn(Self::following(Arc::clone(&self.registry), events));
     }
 
@@ -112,11 +112,7 @@ impl<C: SharedController> SharedControllers<C> {
     /// # Errors
     /// `StoreError::NotFound` if the document no longer exists, and equally if `ctx` may not read
     /// what it shows; whatever else the store reports.
-    pub(super) async fn controller(
-        &self,
-        ctx: &SecurityContext,
-        id: IdOf<C>,
-    ) -> StoreResult<Arc<C>> {
+    pub async fn controller(&self, ctx: &SecurityContext, id: IdOf<C>) -> StoreResult<Arc<C>> {
         let controller = self.registry.get_or_load(id.clone(), || self.loader.load(id)).await?;
         caelumora_store::require_readable(&self.policies, ctx, &*controller.shown()).await?;
         Ok(controller)

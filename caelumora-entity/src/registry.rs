@@ -11,11 +11,11 @@ use std::hash::Hash;
 use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
 
-/// The objects of one kind this instance holds live and shares among all that use them, by id: a
-/// controller of a session, a channel, an agent, a user, a workspace or a project, of a channel's
-/// state or a user's in a channel, or a personality as it lives.
+/// The objects of one kind this instance holds live and shares among all that use them, by id: the
+/// controllers of one kind of document or state, or what else of a kind lives - of the kernel's, a
+/// personality.
 #[derive(Debug)]
-pub(super) struct LiveRegistry<K, L> {
+pub struct LiveRegistry<K, L> {
     objects: Mutex<HashMap<K, Weak<L>>>,
 }
 
@@ -32,11 +32,7 @@ impl<K: Clone + Eq + Hash, L> LiveRegistry<K, L> {
     ///
     /// # Errors
     /// What `load` fails with; nothing is kept then.
-    pub(super) async fn get_or_load<E, F>(
-        &self,
-        id: K,
-        load: impl FnOnce() -> F,
-    ) -> Result<Arc<L>, E>
+    pub async fn get_or_load<E, F>(&self, id: K, load: impl FnOnce() -> F) -> Result<Arc<L>, E>
     where
         F: Future<Output = Result<L, E>>,
     {
@@ -57,7 +53,7 @@ impl<K: Clone + Eq + Hash, L> LiveRegistry<K, L> {
     ///
     /// # Errors
     /// What `read` fails with; the object that lives is then unchanged, and none is made.
-    pub(super) async fn read_anew<V, E>(
+    pub async fn read_anew<V, E>(
         &self,
         id: K,
         read: impl Future<Output = Result<V, E>>,
@@ -77,12 +73,12 @@ impl<K: Clone + Eq + Hash, L> LiveRegistry<K, L> {
     }
 
     /// The object of `id`, if one lives; the registry is not held once it is found.
-    pub(super) async fn live(&self, id: &K) -> Option<Arc<L>> {
+    pub async fn live(&self, id: &K) -> Option<Arc<L>> {
         self.objects.lock().await.get(id).and_then(Weak::upgrade)
     }
 
     /// Every object that lives; the registry is not held while they are used.
-    pub(super) async fn all_live(&self) -> Vec<Arc<L>> {
+    pub(crate) async fn all_live(&self) -> Vec<Arc<L>> {
         self.objects.lock().await.values().filter_map(Weak::upgrade).collect()
     }
 }

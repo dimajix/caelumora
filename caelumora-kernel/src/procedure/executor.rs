@@ -3,8 +3,8 @@
 
 use super::locks::{Locker, Locks, ProcedureId, Table, Unlocked};
 use super::{Procedure, ProcedureError};
-use crate::compensation::{all_or_nothing, Compensation};
 use crate::kernel::Kernel;
+use caelumora_entity::compensation::{all_or_nothing, Compensation};
 use std::any;
 use std::sync;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -150,7 +150,6 @@ async fn carry_out<P: Procedure>(
 #[cfg(test)]
 mod tests {
     use super::ProcedureExecutor;
-    use crate::compensation::{all_or_nothing, Compensation};
     use crate::kernel::Kernel;
     use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
     use crate::session::testing::{shared_kernel, test_kernel};
@@ -158,6 +157,7 @@ mod tests {
     use async_trait::async_trait;
     use caelumora_domain::channel::ChannelId;
     use caelumora_domain::session::SessionId;
+    use caelumora_entity::compensation::{all_or_nothing, Compensation};
     use std::future::Future;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};

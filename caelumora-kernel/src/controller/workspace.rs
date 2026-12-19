@@ -1,7 +1,5 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
-use super::document::{LiveDocument, NamedGroups};
-use super::follower::{ControllerLoader, SharedController};
 use crate::backend::NamedBackends;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
@@ -22,6 +20,8 @@ use caelumora_domain::security::{AclEntry, Grant, Subject};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_domain::workspace::{Workspace, WorkspaceId, WorkspaceUpdateEvent};
+use caelumora_entity::controller::{ControllerLoader, SharedController};
+use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb};
 use caelumora_store::EntityStores;
 use std::sync::Arc;

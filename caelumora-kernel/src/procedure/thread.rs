@@ -18,7 +18,6 @@ use super::participant::{
 };
 use super::{Conflict, Key, Locks};
 use crate::channel::{self, require_opening, require_origin, ResolvedParticipant, ThreadSpec};
-use crate::compensation::Compensation;
 use crate::controller::{ChannelController, ChannelStateController};
 use crate::kernel::Kernel;
 use crate::session::{SessionError, SessionLoop};
@@ -29,6 +28,7 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{ChannelId, ChannelState, HistoryAccess, ThreadId};
 use caelumora_domain::history::Reader;
 use caelumora_domain::session::SessionId;
+use caelumora_entity::compensation::Compensation;
 use caelumora_security::SecurityContext;
 use std::collections::HashSet;
 use std::sync::Arc;

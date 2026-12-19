@@ -61,7 +61,6 @@ pub use executor::ProcedureExecutor;
 pub use in_session::SessionAt;
 pub use locks::{Conflict, Locks};
 
-use crate::compensation::Compensation;
 use crate::kernel::Kernel;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -69,6 +68,7 @@ use caelumora_domain::channel::{ChannelId, ThreadId};
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
+use caelumora_entity::compensation::Compensation;
 use std::fmt;
 
 /// An object of the logical graph a procedure locks, named by its path from the top: locking it

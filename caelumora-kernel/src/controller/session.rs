@@ -1,7 +1,6 @@
 //! `SessionController`: the one writer of a session's document in this instance.
 
 use super::check_restricting;
-use super::document::{LiveDocument, NamedGroups};
 use crate::group::ParticipantGroups;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
@@ -14,6 +13,7 @@ use caelumora_domain::session::{Session, SessionId, SessionUpdateEvent};
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
+use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
@@ -363,12 +363,12 @@ impl SessionController {
 mod tests {
     use super::*;
     use crate::group::GroupManager;
-    use crate::lifecycle::Lifecycle;
-    use crate::testing::Announced;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::ValueError;
+    use caelumora_entity::lifecycle::Lifecycle;
+    use caelumora_entity::testing::Announced;
     use caelumora_security::{AllowAllPolicy, Policies};
     use caelumora_store::Persistence;
     use chrono::{Duration, Utc};

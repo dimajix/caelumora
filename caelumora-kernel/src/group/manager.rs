@@ -7,13 +7,13 @@
 
 use super::participants::ParticipantGroups;
 use super::{GroupError, GroupResult, GroupSpec};
-use crate::controller::NamedGroups;
-use crate::lifecycle::Lifecycle;
 use async_trait::async_trait;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
+use caelumora_entity::document::NamedGroups;
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::fmt;

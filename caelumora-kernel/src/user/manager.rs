@@ -2,11 +2,11 @@
 //! 306), which tells of the users a membership names whether each exists (`NamedUsers`).
 
 use super::{AuthError, AuthResult, Credential, UserBackend};
-use crate::controller::NamedUsers;
 use async_trait::async_trait;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserUpdateEvent};
+use caelumora_entity::document::NamedUsers;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt::Debug;
@@ -178,7 +178,6 @@ impl NamedUsers for UserManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Announced;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::removal::Removal;
@@ -186,6 +185,7 @@ mod tests {
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::value::name::Name;
+    use caelumora_entity::testing::Announced;
     use caelumora_security::Policies;
     use caelumora_store::testing::ContendedStore;
     use caelumora_store::{EntityStores, Persistence};

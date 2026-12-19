@@ -1,0 +1,32 @@
+[package]
+name = "caelumora-entity"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-security.workspace = true
+caelumora-store.workspace = true
+anyhow.workspace = true
+arc-swap.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+tracing.workspace = true
+
+[features]
+# What the tests of other crates hear and make their lifecycles by (`testing`): an event publisher
+# that records what is announced, and a lifecycle whose policy permits all.
+test-support = []
+
+[dev-dependencies]
+caelumora-domain = { workspace = true, features = ["test-support"] }
+caelumora-security = { workspace = true, features = ["test-support"] }
+caelumora-store = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+uuid.workspace = true
+
+[lints]
+workspace = true

@@ -46,7 +46,7 @@ impl Compensation {
 ///
 /// # Errors
 /// What `part` fails with, once what it did is undone.
-pub(crate) async fn all_or_nothing<T, E>(
+pub async fn all_or_nothing<T, E>(
     what: &str,
     part: impl AsyncFnOnce(&mut Compensation) -> Result<T, E>,
 ) -> Result<T, E> {

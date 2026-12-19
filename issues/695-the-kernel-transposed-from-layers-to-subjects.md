@@ -66,3 +66,8 @@ reviewed without a crate moving.
   and its `SharedControllers` go with their subject, and the subject's manager keeps the typed
   hand-out the `ControllerManager` keeps until then; what tells of the groups and the users is
   their managers' own (`impl NamedGroups for GroupManager`, `impl NamedUsers for UserManager`).
+- **2026-12-19** — Step 3 ([694](694-the-entity-machinery-into-a-library.md)) leaves for this
+  one: the kernel's loaders of shared controllers hold a copy of the `EntityStores`, since the
+  controllers they make take them for their `LiveDocument` (the finding above); and the tests of
+  `caelumora_entity::scoped` list the three holders of the kernel's kinds once more, as the kernel's
+  `scope_holders` does, which they cannot reach from beneath the kernel.

@@ -19,7 +19,6 @@
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::{Conflict, Key, Locks, Procedure};
 use crate::channel::{history_start, ChannelError, ChannelLoop, ResolvedParticipant};
-use crate::compensation::{all_or_nothing, Compensation};
 use crate::controller::ChannelController;
 use crate::kernel::Kernel;
 use crate::session::{ChannelRun, SessionError, SessionLoop, Unavailable};
@@ -30,6 +29,7 @@ use caelumora_domain::agent::AgentId;
 use caelumora_domain::channel::{Channel, ChannelId, HistoryAccess, Participant, ThreadId};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
+use caelumora_entity::compensation::{all_or_nothing, Compensation};
 use caelumora_security::{ActionType, Enforcement, SecurityContext, JOIN, OPEN_THREAD};
 use futures::future;
 use std::collections::{BTreeSet, HashSet};

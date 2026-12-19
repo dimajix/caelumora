@@ -26,7 +26,7 @@ name, since starting a session the caller may read must not fail on a channel th
 
 What lies in a session's scope - its personalities, session templates and agents, those of its
 channels' scopes, its workspace if made for it - goes with it (`ScopedEntities`,
-`caelumora-kernel/src/scoped.rs`): deleting the session deletes them, restoring it restores those
+`caelumora-entity/src/scoped.rs`): deleting the session deletes them, restoring it restores those
 deleted with it - not one deleted by hand before, nor one whose name was taken meanwhile -, purging
 it purges them. They are found in the kernel's name, but deleted and restored in the name of whoever
 deletes or restores the session (issue 320): if something is left they may not delete, the session

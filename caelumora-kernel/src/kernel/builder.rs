@@ -10,21 +10,20 @@ use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
-use crate::behind::{KeepsBehind, KeptBehind, SessionChannels, States};
+use crate::behind::{KeepsBehind, SessionChannels, States};
 use crate::channel::{ChannelLoop, Participation};
 use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
-use crate::controller::{ControllerManager, NamedGroups};
+use crate::controller::ControllerManager;
 use crate::event::EventBus;
 use crate::group::GroupManager;
 use crate::library::ForLibrary;
-use crate::lifecycle::Lifecycle;
 use crate::plugin::Plugin;
 use crate::procedure::ProcedureExecutor;
 use crate::project::{OwnProject, ProjectManager};
 use crate::registration::{Origin, Registrations};
-use crate::scoped::{scope_holders, ScopeHolders, ScopedEntities, ScopedKind};
+use crate::scoped::scope_holders;
 use crate::seed::SeedSection;
 use crate::session::{SessionManager, SessionRegister};
 use crate::user::{UserBackend, UserManager};
@@ -57,6 +56,10 @@ use caelumora_domain::store::{NoEntity, StoreResult, Stored};
 use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::workspace::Workspace;
+use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::document::NamedGroups;
+use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::scoped::{ScopeHolders, ScopedEntities, ScopedKind};
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};
@@ -1481,7 +1484,6 @@ mod tests {
     /// purge tries again.
     #[tokio::test]
     async fn what_a_plugin_keeps_behind_an_agent_goes_when_the_agent_is_purged() {
-        use crate::behind::KeptBehind;
         use caelumora_domain::actor::ActorId;
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::agent::{Agent, AgentChannelState, AgentId};
@@ -1489,6 +1491,7 @@ mod tests {
         use caelumora_domain::store::StoreError;
         use caelumora_domain::user::UserId;
         use caelumora_domain::work::Work;
+        use caelumora_entity::behind::KeptBehind;
         use caelumora_security::SecurityContext;
         use caelumora_store::testing::stored_agent;
         use caelumora_store::StateStore;

@@ -878,16 +878,18 @@ effect of the `EntityStore`.
 ## Controllers
 
 Every document changed through the kernel has a controller, its one writer (issue 677) - the
-kernel's kinds' in `caelumora_kernel::controller`, a plugin's kind's in its plugin, built on the
-same `StoredDocument`. The live state of the entities of a running session is
-held by theirs: `SessionController`, `ChannelController`, `AgentController`, `UserController`,
-`WorkspaceController` and `ProjectController`, made by the `ControllerManager`, which keeps a
-personality's `LivePersonality` too, and the controllers of a channel's state and of a user's in a
-channel (below). A document nobody holds live has a controller that writes it as stored
+kernel's kinds' in `caelumora_kernel::controller`, a plugin's kind's in its plugin -, built on the
+machinery beneath the kernel (`caelumora-entity`, issue 694): the `StoredDocument` and the
+`LiveDocument` (`caelumora_entity::document`), the `LiveRegistry` (`caelumora_entity::registry`) and
+the `SharedControllers` of a kind (`caelumora_entity::controller`). The live state of the entities
+of a running session is held by theirs: `SessionController`, `ChannelController`, `AgentController`,
+`UserController`, `WorkspaceController` and `ProjectController`, made by the `ControllerManager`,
+which keeps a personality's `LivePersonality` too, and the controllers of a channel's state and of a
+user's in a channel (below). A document nobody holds live has a controller that writes it as stored
 (`StoredDocument`). The domain only defines the documents; keeping them live, writing them and
-announcing changes is the kernel's. What a controller changes and what its entity's manager
-does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first six points are
-about the controllers of documents.
+announcing changes is the controllers', on the machinery. What a controller changes and what its
+entity's manager does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first
+six points are about the controllers of documents.
 
 *   **Live state.** A controller of a live document holds its entity for atomic, lock-free reads
     of the current value; one of a stored document holds no copy, and reads it as stored.

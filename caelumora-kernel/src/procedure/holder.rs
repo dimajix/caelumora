@@ -12,14 +12,14 @@
 //! the change of the holder and what lies in it, which they carry out by it, each step recorded to
 //! be undone (`Compensation`).
 
-use crate::compensation::Compensation;
 use crate::kernel::Kernel;
-use crate::lifecycle::Lifecycle;
-use crate::scoped::ScopeNotEmpty;
 use async_trait::async_trait;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Holder, Scope};
 use caelumora_domain::store::{EntityKind, StoreError, StoreResult};
+use caelumora_entity::compensation::Compensation;
+use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;

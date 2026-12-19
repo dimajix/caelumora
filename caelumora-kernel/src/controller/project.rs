@@ -1,9 +1,6 @@
 //! `ProjectController`: the one writer of a live project in this instance (issue 467).
 
-use super::document::{LiveDocument, NamedGroups, NamedUsers};
-use super::follower::{ControllerLoader, SharedController};
 use crate::group::ParticipantGroups;
-use crate::lifecycle::Companion;
 use crate::project::{ProjectError, ProjectResult};
 use async_trait::async_trait;
 use caelumora_domain::event::EventPublisher;
@@ -12,6 +9,9 @@ use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
 use caelumora_domain::store::StoreResult;
 use caelumora_domain::user::UserId;
+use caelumora_entity::controller::{ControllerLoader, SharedController};
+use caelumora_entity::document::{LiveDocument, NamedGroups, NamedUsers};
+use caelumora_entity::lifecycle::Companion;
 use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;

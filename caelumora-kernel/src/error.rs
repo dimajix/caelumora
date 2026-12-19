@@ -9,11 +9,11 @@
 use crate::agent::AgentError;
 use crate::channel::ChannelError;
 use crate::project::ProjectError;
-use crate::scoped::ScopeNotEmpty;
 use crate::session::SessionError;
 use crate::view::AgentContextError;
 use caelumora_api::error::{component_message, store_message, user_message_with};
 use caelumora_domain::security::Refused;
+use caelumora_entity::scoped::ScopeNotEmpty;
 use std::error::Error;
 
 /// The message to show a user for `error`: the outermost error in its chain whose type is known to

@@ -26,8 +26,8 @@
 //! Whoever names a group in an access list must be able to read it: naming one grants its members
 //! something, and nobody grants what they cannot tell to whom. An entry naming a group that is gone
 //! stays until the list is stored again, which drops it (issue 347). Both are rules of the writing
-//! of a document (`controller::document`); whether a group may be named and whether it is gone is
-//! the groups' to tell, the `GroupManager`'s (`NamedGroups`).
+//! of a document (`caelumora_entity::document`); whether a group may be named and whether it is
+//! gone is the groups' to tell, the `GroupManager`'s (`NamedGroups`).
 
 mod manager;
 mod participants;
@@ -37,11 +37,11 @@ pub use manager::GroupManager;
 pub(crate) use participants::ParticipantGroups;
 pub use spec::GroupSpec;
 
-use crate::lifecycle::Lifecycle;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::ValueError;
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::SecurityContext;
 
 #[derive(Debug, thiserror::Error)]
@@ -119,8 +119,6 @@ pub(crate) async fn keep_participants(
 mod tests {
     use super::*;
     use crate::controller::{ChannelController, SessionController};
-    use crate::lifecycle::Companion;
-    use crate::lifecycle::Lifecycle;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::bare_channel;
@@ -133,6 +131,8 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::Stored;
     use caelumora_domain::value::name::ScopedName;
+    use caelumora_entity::lifecycle::Companion;
+    use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_security::{AllowAllPolicy, Policies};
     use caelumora_store::testing::ContendedStore;
     use caelumora_store::{Deleted, EntityStore, EntityStores, Persistence};

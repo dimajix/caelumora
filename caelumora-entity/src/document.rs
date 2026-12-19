@@ -109,7 +109,7 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
 /// the entries naming a group that is gone (issue 347), and is followed by the companions it was
 /// built following (`StoredDocument::following`) - the group of its participants. What a
 /// controller does besides - an event of its own - it does between the steps of a `Writing`.
-pub(super) struct LiveDocument<T: Stored> {
+pub struct LiveDocument<T: Stored> {
     stored: StoredDocument<T>,
     current: ArcSwap<T>,
     write_lock: Mutex<()>,
@@ -125,7 +125,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// `document`, written to `store`, a change asked of `access_policy` where the writer asks
     /// ahead of the store, and announced through `event_publisher`; whether a group its access
     /// lists name is gone, or may be named, is told by `groups`.
-    pub(super) fn new(
+    pub fn new(
         document: T,
         store: Arc<dyn EntityStore<T>>,
         groups: Arc<dyn NamedGroups>,
@@ -141,20 +141,20 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
 
     /// The document, followed by `companions` at every change, as a `StoredDocument` is
     /// (`StoredDocument::following`).
-    pub(super) fn following(mut self, companions: Vec<Arc<dyn Companion<T>>>) -> Self {
+    pub fn following(mut self, companions: Vec<Arc<dyn Companion<T>>>) -> Self {
         self.stored = self.stored.following(companions);
         self
     }
 
     /// Where it lies: its id, or the id of the entity it lies in and its
     /// own.
-    pub(super) fn address(&self) -> &Address<T> {
+    pub fn address(&self) -> &Address<T> {
         &self.stored.address
     }
 
     /// The document as it is now: a snapshot, to be read or handed on to an operation - not to be
     /// kept, since it does not follow later changes.
-    pub(super) fn load(&self) -> Arc<T> {
+    pub fn load(&self) -> Arc<T> {
         self.current.load_full()
     }
 
@@ -166,11 +166,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// `StoreError::Invalid` if what `update` says does not fit, otherwise
     /// whatever the store reports, `StoreError::PermissionDenied` included;
     /// the document is then unchanged.
-    pub(super) async fn update(
-        &self,
-        ctx: &SecurityContext,
-        update: &T::Update,
-    ) -> StoreResult<Arc<T>>
+    pub async fn update(&self, ctx: &SecurityContext, update: &T::Update) -> StoreResult<Arc<T>>
     where
         T: Updatable,
     {
@@ -187,7 +183,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// # Errors
     /// `StoreError::NotFound` if `ctx` does not reach it, or whatever else
     /// the store reports.
-    pub(super) async fn reached(&self, ctx: &SecurityContext) -> StoreResult<T> {
+    pub async fn reached(&self, ctx: &SecurityContext) -> StoreResult<T> {
         self.stored.reached(ctx).await
     }
 
@@ -196,7 +192,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// it stands (`StoreRecord::revision`), so that a copy read before a change of this instance
     /// does not set it back. One of the same revision is taken over: a document never stored has
     /// the first.
-    pub(super) async fn take_over(&self, document: T) {
+    pub async fn take_over(&self, document: T) {
         let _lock = self.write_lock.lock().await;
         let held = self.current.load().record().revision().number();
         if document.record().revision().number() >= held {
@@ -210,7 +206,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
     ///
     /// # Errors
     /// Whatever the store reports; the live copy is then unchanged.
-    pub(super) async fn take_stored(&self) -> StoreResult<()> {
+    pub async fn take_stored(&self) -> StoreResult<()> {
         let _lock = self.write_lock.lock().await;
         let document = self.stored.reached(&SecurityContext::system()).await?;
         self.current.store(Arc::new(document));
@@ -219,7 +215,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
 
     /// Begins a change of the live copy on behalf of `ctx`, under the lock until the `Writing` is
     /// dropped.
-    pub(super) async fn write<'a>(&'a self, ctx: &'a SecurityContext) -> Writing<'a, T> {
+    pub async fn write<'a>(&'a self, ctx: &'a SecurityContext) -> Writing<'a, T> {
         let lock = self.write_lock.lock().await;
         let live = Live { current: &self.current, _lock: lock };
         Writing::new(&self.stored, ctx, self.current.load_full(), Some(live))
@@ -227,7 +223,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
 
     /// Announces `event` about the document as it stands, without a change
     /// of it (`Announcing::announce`).
-    pub(super) fn announce(&self, event: GlobalEvent) {
+    pub fn announce(&self, event: GlobalEvent) {
         self.stored.event_publisher.announce(event, &**self.current.load());
     }
 }
@@ -235,7 +231,7 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
 /// Notes in the log that `document` was changed on behalf of `ctx`, as every
 /// controller does once per change - without what changed, which may be
 /// what someone wrote.
-pub(super) fn log_changed<T: Stored>(ctx: &SecurityContext, document: &T) {
+pub fn log_changed<T: Stored>(ctx: &SecurityContext, document: &T) {
     info!(kind = %T::KIND, id = %document.id(), by = %ctx.caller_id, "Document changed");
 }
 
@@ -483,7 +479,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     ///
     /// # Errors
     /// As `change_access`, `PermissionDenied` for anyone but its owner also where nothing changes.
-    pub(super) async fn share(&mut self, subject: Subject, grant: Grant) -> StoreResult<()> {
+    pub async fn share(&mut self, subject: Subject, grant: Grant) -> StoreResult<()> {
         let reached = self.reached_to_change().await?;
         if !reached.security_attributes().clone().share(subject, grant) {
             return Ok(());
@@ -500,7 +496,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     ///
     /// # Errors
     /// As `share`.
-    pub(super) async fn unshare(&mut self, subject: Subject) -> StoreResult<()> {
+    pub async fn unshare(&mut self, subject: Subject) -> StoreResult<()> {
         let reached = self.reached_to_change().await?;
         if !reached.security_attributes().clone().unshare(subject) {
             return Ok(());
@@ -522,7 +518,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// What `unknown` makes of a user that does not exist; `StoreError::NotFound` if whom it is
     /// changed for does not reach it, `PermissionDenied` if they may not change it, otherwise as
     /// `change`.
-    pub(super) async fn set_members<E: From<StoreError>>(
+    pub async fn set_members<E: From<StoreError>>(
         &mut self,
         users: &dyn NamedUsers,
         members: Vec<UserId>,
@@ -556,7 +552,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// Announces `event` about `document` as `announce` does, and to
     /// `subjects` besides, who may no longer read it: one who left learns so
     /// (issue 23). The grants are never stored.
-    pub(super) fn announce_also_to(
+    pub fn announce_also_to(
         &self,
         event: GlobalEvent,
         document: &T,
@@ -577,8 +573,8 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
 
 /// The groups an access list names, as their kind tells of them: whether one may be named by
 /// whoever names it, and whether one is gone. A fact, not a decision - which entries stay is the
-/// rule of access lists (`require_nameable`, `prune_gone_groups`) -, answered by the groups' owner
-/// (`GroupManager`), as `StoreMemberships` answers `Memberships`.
+/// rule of access lists (`require_nameable`, `prune_gone_groups`) -, answered by the groups' owner,
+/// as `StoreMemberships` answers `Memberships`.
 #[async_trait]
 pub trait NamedGroups: Send + Sync + Debug {
     /// Whether `ctx` reads group `id` (`GetGroup`, asked by its store), so that they may name it.
@@ -595,9 +591,9 @@ pub trait NamedGroups: Send + Sync + Debug {
 }
 
 /// The users a membership names, as their kind tells of them (issue 312): whether one exists,
-/// answered by the users' owner (`UserManager`).
+/// answered by the users' owner.
 #[async_trait]
-pub(crate) trait NamedUsers: Send + Sync + Debug {
+pub trait NamedUsers: Send + Sync + Debug {
     /// Whether user `id` exists, looked for in the kernel's name.
     ///
     /// # Errors

@@ -17,12 +17,12 @@ pub(crate) use own::OwnProject;
 pub use spec::ProjectSpec;
 
 use crate::procedure::ProcedureError;
-use crate::scoped::ScopeNotEmpty;
 use anyhow::Error;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::store::StoreError;
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::ValueError;
+use caelumora_entity::scoped::ScopeNotEmpty;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {

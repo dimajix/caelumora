@@ -13,10 +13,8 @@ use super::session::{
     self, delete as delete_session, purge as purge_session, restore as restore_session,
 };
 use super::{Conflict, Key, Locks, Procedure, ProcedureError};
-use crate::compensation::{all_or_nothing, Compensation};
 use crate::error::is_forbidden;
 use crate::kernel::Kernel;
-use crate::lifecycle::Lifecycle;
 use crate::project::{ProjectError, ProjectResult};
 use crate::session::SessionError;
 use async_trait::async_trait;
@@ -26,6 +24,8 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{LiesIn, Scope};
 use caelumora_domain::session::{Session, SessionField, SessionId};
 use caelumora_domain::store::{EntityKind, StoreResultExt, Stored};
+use caelumora_entity::compensation::{all_or_nothing, Compensation};
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;

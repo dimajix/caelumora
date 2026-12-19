@@ -23,7 +23,6 @@ use crate::controller::{ControllerManager, SessionController, WorkspaceControlle
 use crate::event::{EventBus, EventSubscription, Following, SubscriptionTopic};
 use crate::kernel::{ChannelRuntime, Kernel};
 use crate::procedure::{ProcedureError, ProcedureExecutor};
-use crate::scoped::ScopeNotEmpty;
 use crate::view::{Viewer, Views};
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
@@ -43,6 +42,7 @@ use caelumora_domain::template::SessionTemplateId;
 use caelumora_domain::user::User;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
+use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::{Policies, SecurityContext};
 use dashmap::DashMap;

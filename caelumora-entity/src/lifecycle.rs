@@ -33,8 +33,8 @@ use std::ops::AsyncFnOnce;
 use std::sync::Arc;
 use tracing::info;
 
-/// The lifecycle of the documents of one kind, as its manager carries it out - a manager of the
-/// kernel's or of a plugin's: each made, marked deleted, its mark taken away or purged in the
+/// The lifecycle of the documents of one kind, as the manager of the kind carries it out, whoever
+/// owns the kind: each made, marked deleted, its mark taken away or purged in the
 /// store, which asks whether the caller may, and each but a purge announced as it is stored, so
 /// that whoever makes a change announces it, an undo as much as the change it undoes (issue 593).
 /// Its companions go and come back with a document, what its keepers keep behind a document goes
@@ -55,13 +55,13 @@ pub struct Lifecycle<T: Stored> {
 }
 
 /// What goes and comes back with a document of a kind, in the kernel's name, all or none (issue
-/// 639): the groups of the participants lying in the scope of a session, a channel or a project,
-/// and a session's own project. Made and restored before the document - so that who reads it by
-/// its group hears it made or restored -, deleted at once after its mark, and purged after what
-/// lies behind it; one that keeps in step with its document follows every change of it, by the
-/// document's `Writing` (`follow`, issue 677).
+/// 639), implemented by the owner of what goes with it - the groups of the participants of a
+/// session, a channel or a project, a session's own project. Made and restored before the
+/// document - so that who reads it by its group hears it made or restored -, deleted at once after
+/// its mark, and purged after what lies behind it; one that keeps in step with its document
+/// follows every change of it, by the document's `Writing` (`follow`, issue 677).
 #[async_trait]
-pub(crate) trait Companion<T: Stored>: Send + Sync + fmt::Debug {
+pub trait Companion<T: Stored>: Send + Sync + fmt::Debug {
     /// Makes the companion of `document`, before it is stored.
     ///
     /// # Errors
@@ -117,7 +117,7 @@ impl<T: Stored> fmt::Debug for Lifecycle<T> {
 impl<T: Stored> Lifecycle<T> {
     /// The lifecycle of the documents in `store`, asked by `policy` and announced through
     /// `events`, with nothing kept behind them and no holder to guard.
-    pub(crate) fn new(
+    pub fn new(
         store: &Arc<dyn EntityStore<T>>,
         events: Arc<dyn EventPublisher>,
         policy: Arc<dyn AccessPolicy>,
@@ -135,7 +135,7 @@ impl<T: Stored> Lifecycle<T> {
     /// The same lifecycle, making, deleting, restoring and purging `companion` with each document,
     /// after the companions it has.
     #[must_use]
-    pub(crate) fn with_companion(mut self, companion: Arc<dyn Companion<T>>) -> Self {
+    pub fn with_companion(mut self, companion: Arc<dyn Companion<T>>) -> Self {
         self.companions.push(companion);
         self
     }
@@ -143,7 +143,7 @@ impl<T: Stored> Lifecycle<T> {
     /// The same lifecycle, removing what `behind` keep behind a document - in their order - as it
     /// is purged or discarded.
     #[must_use]
-    pub(crate) fn keeping_behind(self, behind: Vec<Arc<dyn KeptBehind<T>>>) -> Self {
+    pub fn keeping_behind(self, behind: Vec<Arc<dyn KeptBehind<T>>>) -> Self {
         Self { behind, ..self }
     }
 
@@ -153,7 +153,7 @@ impl<T: Stored> Lifecycle<T> {
     ///
     /// # Errors
     /// Whatever the store reports.
-    pub(crate) async fn companions_hold(&self, document: &T) -> StoreResult<Vec<Scope>> {
+    pub async fn companions_hold(&self, document: &T) -> StoreResult<Vec<Scope>> {
         let mut scopes = Vec::new();
         for companion in &self.companions {
             scopes.extend(companion.holds(document).await?);
@@ -316,7 +316,7 @@ impl<T: Stored> Lifecycle<T> {
     ///
     /// # Errors
     /// As `restore`.
-    pub(crate) async fn restore_deleted(
+    pub async fn restore_deleted(
         &self,
         ctx: &SecurityContext,
         deleted: Deleted<T>,
@@ -331,11 +331,7 @@ impl<T: Stored> Lifecycle<T> {
     /// # Errors
     /// `StoreError::NotFound` for no such deleted document, one `ctx` may not see or whose purge
     /// is begun; whatever else the store reports.
-    pub(crate) async fn deleted(
-        &self,
-        ctx: &SecurityContext,
-        id: T::Id,
-    ) -> StoreResult<Deleted<T>> {
+    pub async fn deleted(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<Deleted<T>> {
         let deleted = self.store.get_deleted(ctx, id.clone()).await?;
         if deleted.entity.record().purging() {
             return Err(StoreError::NotFound { entity: T::KIND.name(), id: id.to_string() });
@@ -398,7 +394,7 @@ impl<T: Stored> Lifecycle<T> {
     ///
     /// # Errors
     /// Whatever a keeper or the store reports; the document stays deleted then, its purge begun.
-    pub(crate) async fn discard(&self, document: &T) -> StoreResult<()> {
+    pub async fn discard(&self, document: &T) -> StoreResult<()> {
         let system = SecurityContext::system();
         self.delete(&system, document, &Removal::now(system.caller_id)).await?;
         self.purge_for_good(document.id()).await?;
@@ -425,7 +421,7 @@ impl<T: Stored> Lifecycle<T> {
     ///
     /// # Errors
     /// As `purge`, and what `besides` fails with.
-    pub(crate) async fn purge_with<E: From<StoreError>>(
+    pub async fn purge_with<E: From<StoreError>>(
         &self,
         ctx: &SecurityContext,
         id: T::Id,
@@ -466,7 +462,7 @@ impl<T: Stored> Lifecycle<T> {
     ///
     /// # Errors
     /// What the keeper that failed reports.
-    pub(crate) async fn remove_behind(&self, document: &T) -> StoreResult<()> {
+    async fn remove_behind(&self, document: &T) -> StoreResult<()> {
         for keeper in &self.behind {
             keeper.remove_behind(document).await?;
         }
@@ -479,7 +475,7 @@ impl<T: Stored + Scoped> Lifecycle<T> {
     /// is there (`holders`, issue 458): asked before it is made (`require_creatable`), and once it
     /// is made or restored.
     #[must_use]
-    pub(crate) fn guarded(self, holders: &Arc<ScopeHolders>) -> Self {
+    pub fn guarded(self, holders: &Arc<ScopeHolders>) -> Self {
         let scope_of: fn(&T) -> Scope = |document| document.scoped_name().scope;
         Self { guard: Some(Guard { holders: Arc::clone(holders), scope_of }), ..self }
     }

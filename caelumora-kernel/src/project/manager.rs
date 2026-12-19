@@ -5,13 +5,13 @@
 //! (`OwnProject`).
 
 use super::{OwnProject, ProjectError, ProjectResult, ProjectSpec};
-use crate::lifecycle::Lifecycle;
-use crate::scoped::found_or_made;
 use caelumora_domain::project::Project;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
+use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::scoped::found_or_made;
 use caelumora_security::SecurityContext;
 use std::fmt;
 use std::sync::Arc;

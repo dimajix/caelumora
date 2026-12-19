@@ -83,3 +83,15 @@ subjects into crates (step 5) needs it outside the kernel first.
   and the library's module named `controller`; the third commit names how the following changes,
   a change the target picture makes; and PATTERNS.md gains an entry for what the machinery asks
   of kinds.
+- **2026-12-19** — Implemented on the branch `issue-694-entity-machinery-library`, as the plan's
+  four parts cut it: the preparation inside the kernel (`SessionChannels`, the rules of access
+  lists beside the `Writing`, `EntityStore::get_kept`, the tests of the writing hearing by
+  `Announced`, a test of `all_or_nothing`); what the machinery asks of kinds through traits
+  (`NamedGroups`, `NamedUsers`, `HolderKind` over `StoredHolders`, the domain's
+  `Holder::holder_id` and `Scope::around`); the shared controllers of a kind (`SharedControllers`,
+  `ControllerLoader` and the kernel's four loaders), each kind following by a subscription of its
+  own - the one change of behaviour, named in its commit and held by a test -; and the move into
+  `caelumora-entity`, by `git mv`, with nothing changed but visibility, imports and the doc
+  comments that name where the code lies. The kernel keeps no path of it: the kernel, the plugins,
+  the sub-agents and the REST server import from `caelumora_entity`. Awaiting the maintainer's
+  acceptance.
