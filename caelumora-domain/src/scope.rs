@@ -73,6 +73,22 @@ impl Scope {
         }
     }
 
+    /// The scope this one lies in whose holder must be there too for anything to be put into it
+    /// (issue 458): a channel's, its session's - a channel is not marked with its session -; none
+    /// for any other.
+    pub fn around(&self) -> Option<Scope> {
+        match self {
+            Scope::ChannelScope { session_id, .. } => {
+                Some(Scope::SessionScope { session_id: *session_id })
+            }
+            Scope::GlobalScope
+            | Scope::UserScope { .. }
+            | Scope::GroupScope { .. }
+            | Scope::SessionScope { .. }
+            | Scope::ProjectScope { .. } => None,
+        }
+    }
+
     /// Whether `other` is this scope or lies within it.
     pub fn contains(&self, other: &Scope) -> bool {
         match (self, other) {
@@ -146,9 +162,7 @@ impl Scope {
     /// lies in any of them is found from here, as `contains` says.
     fn holders(&self) -> Vec<Scope> {
         let mut holders = vec![self.clone()];
-        if let Scope::ChannelScope { session_id, .. } = self {
-            holders.push(Scope::SessionScope { session_id: *session_id });
-        }
+        holders.extend(self.around());
         if *self != Scope::GlobalScope {
             holders.push(Scope::GlobalScope);
         }
@@ -283,6 +297,10 @@ pub trait Scoped {
 pub trait Holder: Stored {
     /// The scope it holds.
     fn holds(&self) -> Scope;
+
+    /// The one of this kind that holds `scope`, if one of this kind does: the inverse of `holds`,
+    /// as `Scope::project` is for a project's.
+    fn holder_id(scope: &Scope) -> Option<Self::Id>;
 }
 
 /// A kind that lies in holders of kind `H`, found by a condition of its own (issue 639): by the
@@ -419,6 +437,40 @@ mod tests {
         assert!(meets(&Session::lying_in(&shared), &in_it), "a project's session");
         assert!(!meets(&Session::lying_in(&shared), &session), "not one in another");
         assert!(!meets(&Project::lying_in(&session), &shared), "a shared project lies in none");
+    }
+
+    /// Issue 458: the holder of a scope is told by its kind, the inverse of what it holds - a
+    /// session's, a channel's, a project's -, and no kind holds a user's, a group's or the global
+    /// scope; a channel's lies in its session's, whose holder must be there too, and no other
+    /// scope lies in one so.
+    #[test]
+    fn the_holder_of_a_scope_is_told_by_its_kind_and_a_channels_lies_in_its_sessions() {
+        let owner = UserId::new();
+        let session = make_session("s", owner);
+        let channel = make_channel(session.id, "main");
+        let project = session.own_project();
+        let without = [
+            Scope::UserScope { user_id: owner },
+            Scope::GroupScope { group_id: GroupId::new() },
+            Scope::GlobalScope,
+        ];
+        assert_eq!(Session::holder_id(&session.holds()), Some(session.id));
+        assert_eq!(Channel::holder_id(&channel.holds()), Some(channel.id));
+        assert_eq!(Project::holder_id(&project.holds()), Some(project.id));
+        for scope in [&channel.holds(), &project.holds()].into_iter().chain(&without) {
+            assert_eq!(Session::holder_id(scope), None, "no session's: {scope:?}");
+        }
+        for scope in [&session.holds(), &project.holds()].into_iter().chain(&without) {
+            assert_eq!(Channel::holder_id(scope), None, "no channel's: {scope:?}");
+        }
+        for scope in [&session.holds(), &channel.holds()].into_iter().chain(&without) {
+            assert_eq!(Project::holder_id(scope), None, "no project's: {scope:?}");
+        }
+
+        assert_eq!(channel.holds().around(), Some(session.holds()), "a channel's, its session's");
+        for scope in [&session.holds(), &project.holds()].into_iter().chain(&without) {
+            assert_eq!(scope.around(), None, "none around {scope:?}");
+        }
     }
 
     #[test]
