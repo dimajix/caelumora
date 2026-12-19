@@ -105,10 +105,10 @@ impl Presence {
     }
 }
 
-/// Nothing if `ctx` may read `value`, a document that is there, as its store asks it (issue 659):
-/// the kind's read verb of its attributes, and cleared for how it is classified. What the shared
-/// controllers of a kind ask of whoever is handed a live copy of it
-/// (`SharedControllers::controller`), so that it asks what the store asks, in one place.
+/// Nothing if `ctx` may read `value`, a document that is there, as its store asks it: the kind's
+/// read verb of its attributes, and cleared for how it is classified.
+///
+/// It asks what a read of the store asks, so that whoever hands out a live copy asks the same.
 ///
 /// # Errors
 /// `StoreError::NotFound` if `ctx` may not read it, as the store answers.
@@ -196,7 +196,8 @@ pub trait EntityStore<T: Stored>: Debug + Send + Sync {
     async fn begin_purge(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<Option<T>>;
     async fn purge(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<bool>;
     async fn get_deleted(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<Deleted<T>>;
-    /// The entity `id` as the store still keeps it - there, or marked deleted -, as `ctx` sees it;
+    /// The entity `id` as the store still keeps it, there or marked deleted, as `ctx` sees it.
+    ///
     /// `None` if it is neither: never made, purged, or not the caller's to see.
     ///
     /// # Errors

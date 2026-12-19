@@ -1,12 +1,16 @@
-//! The document a controller is the one writer of (issues 358, 677): held live where running
-//! sessions hold it (`LiveDocument`), read as stored where nothing does (`StoredDocument`), and
-//! the `Writing` of a change of it, alike for both.
+//! The document a controller is the one writer of, and the `Writing` of a change of it.
 //!
-//! The rules of its access lists and its members are the writing's: whoever names a group must be
-//! able to read it (`require_nameable`), an entry naming a group that is gone is dropped as the
-//! list is stored (`prune_gone_groups`, issue 347), and a member is a user who exists
-//! (`existing_users`, issue 312). What they ask of the groups and the users named is asked of
-//! their kinds (`NamedGroups`, `NamedUsers`), which know nothing of documents.
+//! It is held live where running sessions hold it (`LiveDocument`), and read as stored where
+//! nothing does (`StoredDocument`); a `Writing` changes either alike.
+//!
+//! The rules of its access lists and its members are the writing's:
+//!
+//! - whoever names a group must be able to read it (`require_nameable`);
+//! - an entry naming a group that is gone is dropped as the list is stored (`prune_gone_groups`);
+//! - a member is a user who exists (`existing_users`).
+//!
+//! What they ask of the groups and the users named is asked of their kinds (`NamedGroups`,
+//! `NamedUsers`), which know nothing of documents.
 
 use crate::lifecycle::Companion;
 use arc_swap::ArcSwap;
@@ -28,24 +32,25 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, MutexGuard};
 use tracing::{debug, info, warn};
 
-/// A document as its controller writes it, read as stored (issue 677): where it lies, the store it
-/// is written to, the groups its access lists name, which they are pruned of once gone, the access
-/// policy a change asks ahead of the store, where its changes are announced, and the companions
-/// that follow each of them. A controller of a kind nobody holds live (a team, a skill, an
-/// artifact) holds it as it is: each change begun from the document as stored, then changed,
-/// stored and announced by a `Writing`, nothing ordering two changes in this instance but their
-/// revisions, each stored on the one it read (issue 492). A `LiveDocument` holds it live.
+/// A document as its controller writes it, read as stored.
+///
+/// It holds where the document lies, the store it is written to, the groups its access lists name
+/// and are pruned of once gone, the access policy a change asks ahead of the store, where its
+/// changes are announced, and the companions that follow each change. A controller of a kind nobody
+/// holds live, such as a team, holds it as it is. Each change begins from the document as stored,
+/// and is changed, stored and announced by a `Writing`. Nothing orders two changes in this instance
+/// but their revisions: each is stored on the one it read. A `LiveDocument` holds it live.
 pub struct StoredDocument<T: Stored> {
     id: T::Id,
     address: Address<T>,
     store: Arc<dyn EntityStore<T>>,
     groups: Arc<dyn NamedGroups>,
-    /// Asked whether whom a change is for may make it where the change answers, or asks of
-    /// others, before the store asks it (`Writing::reached_to_change`, issue 312).
+    /// Asked, before the store asks, whether whoever a change is for may make it, where the change
+    /// answers or asks of others (`Writing::reached_to_change`).
     access_policy: Arc<dyn AccessPolicy>,
     event_publisher: Arc<dyn EventPublisher>,
     /// What follows every change of it, once stored and before it is announced
-    /// (`Companion::follow`, issue 677): the group of its participants, as its lifecycle keeps it.
+    /// (`Companion::follow`), such as the group of its participants as its lifecycle keeps it.
     companions: Vec<Arc<dyn Companion<T>>>,
 }
 
@@ -57,9 +62,10 @@ impl<T: Stored> Debug for StoredDocument<T> {
 }
 
 impl<T: Stored + SecuredMut> StoredDocument<T> {
-    /// The stored `document`, written to `store`, a change asked of `access_policy` where the
-    /// writer asks ahead of the store, and announced through `event_publisher`; whether a group its
-    /// access lists name is gone, or may be named, is told by `groups`.
+    /// The stored `document`, written to `store`, announced through `event_publisher`.
+    ///
+    /// A change is asked of `access_policy` where the writer asks ahead of the store. `groups`
+    /// tells whether a group its access lists name is gone, or may be named.
     pub fn new(
         document: &T,
         store: Arc<dyn EntityStore<T>>,
@@ -72,17 +78,19 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
         Self { id, address, store, groups, access_policy, event_publisher, companions }
     }
 
-    /// The document, followed by `companions` at every change, once it is stored and before it
-    /// is announced (`Companion::follow`) - the group of its participants, say.
+    /// The document, followed by `companions` at every change, once it is stored and before it is
+    /// announced (`Companion::follow`).
     fn following(mut self, companions: Vec<Arc<dyn Companion<T>>>) -> Self {
         self.companions = companions;
         self
     }
 
-    /// Begins a change of the document on behalf of `ctx`, from the document as stored now, read
-    /// in the kernel's name, as a `LiveDocument` begins one from its live copy: whether `ctx`
-    /// reaches it was asked as its controller was handed out, and is asked again where a change
-    /// needs it (`Writing::reached`) and by the store.
+    /// Begins a change of the document on behalf of `ctx`, from the document as stored, read in the
+    /// kernel's name.
+    ///
+    /// A `LiveDocument` begins one from its live copy. Whether `ctx` reaches the document was asked
+    /// as its controller was handed out, and is asked again where a change needs it
+    /// (`Writing::reached`) and by the store.
     ///
     /// # Errors
     /// `StoreError::NotFound` if it is gone, or whatever else the store reports.
@@ -91,8 +99,7 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
         Ok(Writing::new(self, ctx, Arc::new(document), None))
     }
 
-    /// The document as `ctx` reaches it in the store now - read and cleared for, as the views
-    /// reach it.
+    /// The document as `ctx` reaches it in the store, read and cleared for as the views reach it.
     ///
     /// # Errors
     /// `StoreError::NotFound` if `ctx` does not reach it, or whatever else the store reports.
@@ -101,14 +108,15 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
     }
 }
 
-/// The document a controller is the one writer of in this instance, as it stands (issue 358): a
-/// `StoredDocument` held live. Every change of it is stored first - which is where the permission
-/// is checked (issue 11) -, then taken over live and announced. The revision keeps a change from
-/// overwriting another (issue 492); the lock held meanwhile keeps the live copy and the
-/// announcements in the order the changes were stored. Every change drops from its access lists
-/// the entries naming a group that is gone (issue 347), and is followed by the companions it was
-/// built following (`StoredDocument::following`) - the group of its participants. What a
-/// controller does besides - an event of its own - it does between the steps of a `Writing`.
+/// The document a controller is the one writer of in this instance, as it stands: a
+/// `StoredDocument` held live.
+///
+/// Every change of it is stored first, which is where the permission is checked, then taken over
+/// live and announced. The revision keeps a change from overwriting another. The lock held
+/// meanwhile keeps the live copy and the announcements in the order the changes were stored. Every
+/// change drops from its access lists the entries naming a group that is gone, and is followed by
+/// the companions it was built following (`StoredDocument::following`). What a controller does
+/// besides, such as an event of its own, it does between the steps of a `Writing`.
 pub struct LiveDocument<T: Stored> {
     stored: StoredDocument<T>,
     current: ArcSwap<T>,
@@ -122,9 +130,10 @@ impl<T: Stored + Debug> Debug for LiveDocument<T> {
 }
 
 impl<T: Stored + SecuredMut> LiveDocument<T> {
-    /// `document`, written to `store`, a change asked of `access_policy` where the writer asks
-    /// ahead of the store, and announced through `event_publisher`; whether a group its access
-    /// lists name is gone, or may be named, is told by `groups`.
+    /// `document`, written to `store`, announced through `event_publisher`.
+    ///
+    /// A change is asked of `access_policy` where the writer asks ahead of the store. `groups`
+    /// tells whether a group its access lists name is gone, or may be named.
     pub fn new(
         document: T,
         store: Arc<dyn EntityStore<T>>,
@@ -146,26 +155,26 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         self
     }
 
-    /// Where it lies: its id, or the id of the entity it lies in and its
-    /// own.
+    /// Where it lies: its id, or the id of the entity it lies in and its own.
     pub fn address(&self) -> &Address<T> {
         &self.stored.address
     }
 
-    /// The document as it is now: a snapshot, to be read or handed on to an operation - not to be
-    /// kept, since it does not follow later changes.
+    /// The document as it is: a snapshot, to be read or handed on to an operation.
+    ///
+    /// It is not to be kept, since it does not follow later changes.
     pub fn load(&self) -> Arc<T> {
         self.current.load_full()
     }
 
-    /// Changes the document as `update` says, on behalf of `ctx`: applied
-    /// (`Updatable::apply`), stored, taken over and announced, as a
-    /// [`Writing`] does it. Returns it as it now stands.
+    /// Changes the document as `update` says, on behalf of `ctx`, and returns it as it stands then.
+    ///
+    /// It is applied (`Updatable::apply`), stored, taken over and announced, as a [`Writing`] does
+    /// it.
     ///
     /// # Errors
-    /// `StoreError::Invalid` if what `update` says does not fit, otherwise
-    /// whatever the store reports, `StoreError::PermissionDenied` included;
-    /// the document is then unchanged.
+    /// `StoreError::Invalid` if what `update` says does not fit, otherwise whatever the store
+    /// reports, `StoreError::PermissionDenied` included; the document is then unchanged.
     pub async fn update(&self, ctx: &SecurityContext, update: &T::Update) -> StoreResult<Arc<T>>
     where
         T: Updatable,
@@ -176,22 +185,22 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         Ok(document)
     }
 
-    /// The document as `ctx` reaches it in the store now - read and cleared
-    /// for, as the views reach it -, not the live copy, which a change made
-    /// elsewhere may not have reached yet.
+    /// The document as `ctx` reaches it in the store, read and cleared for as the views reach it.
+    ///
+    /// It is not the live copy, which a change made elsewhere may not have reached yet.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if `ctx` does not reach it, or whatever else
-    /// the store reports.
+    /// `StoreError::NotFound` if `ctx` does not reach it, or whatever else the store reports.
     pub async fn reached(&self, ctx: &SecurityContext) -> StoreResult<T> {
         self.stored.reached(ctx).await
     }
 
-    /// Takes `document` over, as whoever starts what holds the document read it (issue 658) -
-    /// under the lock, after a change under way, and only if it is not older than the document as
-    /// it stands (`StoreRecord::revision`), so that a copy read before a change of this instance
-    /// does not set it back. One of the same revision is taken over: a document never stored has
-    /// the first.
+    /// Takes `document` over as read by whoever starts what holds the document.
+    ///
+    /// It is taken over under the lock, after a change under way, and only if it is not older than
+    /// the document as it stands (`StoreRecord::revision`), so that a copy read before a change of
+    /// this instance does not set it back. One of the same revision is taken over, since a document
+    /// never stored has the first.
     pub async fn take_over(&self, document: T) {
         let _lock = self.write_lock.lock().await;
         let held = self.current.load().record().revision().number();
@@ -200,9 +209,10 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         }
     }
 
-    /// Takes the document over as it is stored now, read in the kernel's name, under the lock: for
-    /// a change made elsewhere, announced or lost (issue 502), which a change of this instance
-    /// under way must not be set back by.
+    /// Takes the document over as it is stored, read in the kernel's name, under the lock.
+    ///
+    /// It is for a change made elsewhere, announced or lost; the lock keeps a change of this
+    /// instance under way from being set back by it.
     ///
     /// # Errors
     /// Whatever the store reports; the live copy is then unchanged.
@@ -221,26 +231,31 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         Writing::new(&self.stored, ctx, self.current.load_full(), Some(live))
     }
 
-    /// Announces `event` about the document as it stands, without a change
-    /// of it (`Announcing::announce`).
+    /// Announces `event` about the document as it stands, without a change of it
+    /// (`Announcing::announce`).
     pub fn announce(&self, event: GlobalEvent) {
         self.stored.event_publisher.announce(event, &**self.current.load());
     }
 }
 
-/// Notes in the log that `document` was changed on behalf of `ctx`, as every
-/// controller does once per change - without what changed, which may be
-/// what someone wrote.
+/// Notes in the log that `document` was changed on behalf of `ctx`, once per change.
+///
+/// What changed is left out, since it may be what someone wrote.
 pub fn log_changed<T: Stored>(ctx: &SecurityContext, document: &T) {
     info!(kind = %T::KIND, id = %document.id(), by = %ctx.caller_id, "Document changed");
 }
 
-/// A change of a document under way, on behalf of whom it was begun for - of a `StoredDocument`,
-/// or of a `LiveDocument`, holding its lock: the document to change (`current`, or `reached` as
-/// stored), changed and stored - and taken over live, where it is held so - (`change`, `apply`),
-/// then announced (`announce`, `announce_update`) - or both at once for what every kind keeps
-/// alike, its name, its description and its access lists (`rename`, `describe`, `change_access`
-/// and its uses, issue 638), and the members of a kind that has them (`set_members`).
+/// A change of a document under way, on behalf of whoever it was begun for.
+///
+/// It is a change of a `StoredDocument`, or of a `LiveDocument` while holding its lock. The steps:
+///
+/// - the document to change is `current`, or `reached` as stored;
+/// - it is changed and stored, and taken over live where it is held so (`change`, `apply`);
+/// - then it is announced (`announce`, `announce_update`).
+///
+/// What every kind keeps alike is changed and announced at once: its name, its description and its
+/// access lists (`rename`, `describe`, `change_access` and its uses), and the members of a kind
+/// that has them (`set_members`).
 pub struct Writing<'a, T: Stored> {
     stored: &'a StoredDocument<T>,
     /// On whose behalf the document is changed: whose reach and permissions are asked.
@@ -249,9 +264,10 @@ pub struct Writing<'a, T: Stored> {
     current: Arc<T>,
     /// Where it is held live, a `LiveDocument`'s; none for a `StoredDocument`.
     live: Option<Live<'a, T>>,
-    /// How the document was classified as the change began: announced to
-    /// who reached it so, too, so that who no longer does learns so (issue
-    /// 312).
+    /// How the document was classified as the change began.
+    ///
+    /// The change is announced to whoever reached it so too, so that whoever does not reach it
+    /// after the change learns so.
     had: Option<Classification>,
 }
 
@@ -275,16 +291,19 @@ impl<'a, T: Stored + SecuredMut> Writing<'a, T> {
 }
 
 impl<T: Stored + SecuredMut> Writing<'_, T> {
-    /// A copy of the document as it stands, to change - of a `StoredDocument` as read in the
-    /// kernel's name, whether whom it is changed for reaches it was asked as its controller was
-    /// handed out; `reached` asks it anew.
+    /// A copy of the document as it stands, to change.
+    ///
+    /// A `StoredDocument`'s is read in the kernel's name, since whether whoever it is changed for
+    /// reaches it was asked as its controller was handed out; `reached` asks it again.
     pub fn current(&self) -> T {
         (*self.current).clone()
     }
 
-    /// The document as whom it is changed for reaches it in the store now - read and cleared for,
-    /// as the views reach it, not the live copy -, which the change then begins from
-    /// (`begin_from`): for a change that only who reaches it may begin.
+    /// The document as whoever it is changed for reaches it in the store, read and cleared for as
+    /// the views reach it, not the live copy.
+    ///
+    /// The change then begins from it (`begin_from`). It is for a change that only whoever reaches
+    /// the document may begin.
     ///
     /// # Errors
     /// `StoreError::NotFound` if they do not reach it, or whatever else the store reports.
@@ -294,8 +313,8 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         Ok(document)
     }
 
-    /// Has the change begin from `document`, as stored: taken over - live, where it is held so -
-    /// and announced to who reached it as it was classified so, too.
+    /// Has the change begin from `document`, as stored: taken over, live where it is held so, and
+    /// announced to whoever reached it as it was classified so, too.
     fn begin_from(&mut self, document: T) {
         self.had = document.classification().cloned();
         self.hold(Arc::new(document));
@@ -309,19 +328,24 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         self.current = document;
     }
 
-    /// Changes the document as `change` says: applied to a copy of the document as it stands, its
-    /// access lists without the entries naming a group that is gone (`prune_gone_groups`, issue
-    /// 347), stored, which notes when it was changed - which is where the permission is checked -
-    /// and taken over, live where it is held so, its companions following it (`Companion::follow`);
-    /// not yet announced. Changed elsewhere meanwhile (`StoreError::Outdated`, issue 492), the
-    /// document is read again as stored, in the kernel's name - which the change then begins from,
-    /// as `reached` begins it - and `change` applied once more, to that alone. Answers what
-    /// `change` answered, and the document as it now stands.
+    /// Changes the document as `change` says; answers what `change` answered, and the document as
+    /// it stands then.
+    ///
+    /// The steps:
+    ///
+    /// - `change` is applied to a copy of the document as it stands;
+    /// - its access lists lose the entries naming a group that is gone (`prune_gone_groups`);
+    /// - it is stored, which notes when it was changed and is where the permission is checked;
+    /// - it is taken over, live where it is held so, and its companions follow it
+    ///   (`Companion::follow`).
+    ///
+    /// It is not announced yet. If it was changed elsewhere meanwhile (`StoreError::Outdated`), the
+    /// document is read again as stored in the kernel's name, the change begins from it as
+    /// `reached` begins it, and `change` is applied once more, to that alone.
     ///
     /// # Errors
-    /// What `change` reports, or whatever the store reports,
-    /// `StoreError::PermissionDenied` included; the document is then
-    /// unchanged.
+    /// What `change` reports, or whatever the store reports, `StoreError::PermissionDenied`
+    /// included; the document is then unchanged.
     pub async fn change<R>(
         &mut self,
         mut change: impl FnMut(&mut T) -> StoreResult<R>,
@@ -344,8 +368,10 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         }
     }
 
-    /// Has the companions of the document follow its change from `had` (`Companion::follow`):
-    /// stored by then, so that one that fails is logged, and corrected by a later change.
+    /// Has the companions of the document follow its change from `had` (`Companion::follow`).
+    ///
+    /// The change is stored by then, so a companion that fails is logged, and corrected by a later
+    /// change.
     async fn follow(&self, had: &T, document: &T) {
         for companion in &self.stored.companions {
             if let Err(e) = companion.follow(had, document).await {
@@ -355,12 +381,10 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         }
     }
 
-    /// The document with `update` applied (`Updatable::apply`), as `change`
-    /// changes it.
+    /// The document with `update` applied (`Updatable::apply`), as `change` changes it.
     ///
     /// # Errors
-    /// `StoreError::Invalid` if what `update` says does not fit, otherwise
-    /// as `change`.
+    /// `StoreError::Invalid` if what `update` says does not fit, otherwise as `change`.
     pub async fn apply(&mut self, update: &T::Update) -> StoreResult<Arc<T>>
     where
         T: Updatable,
@@ -368,12 +392,14 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         self.change(|document| Ok(document.apply(update)?)).await.map(|((), document)| document)
     }
 
-    /// Renames the document `name` (issue 638), as `change` changes it - which is where the store
-    /// asks the kind's permission to change it and whether the name is taken in its scope (issue
-    /// 250) -, and announces it, alike for every kind (`EntityChange::Renamed`).
+    /// Renames the document `name`, as `change` changes it, and announces it alike for every kind
+    /// (`EntityChange::Renamed`).
+    ///
+    /// The store asks, as it is changed, the kind's permission to change it and whether the name is
+    /// taken in its scope.
     ///
     /// # Errors
-    /// `StoreError::Invalid` if `name` is no name, otherwise as `change` - `NameTaken`,
+    /// `StoreError::Invalid` if `name` is no name, otherwise as `change`, `NameTaken` and
     /// `PermissionDenied` among it; the document is then unchanged.
     pub async fn rename(&mut self, name: &str) -> StoreResult<()>
     where
@@ -390,9 +416,10 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         Ok(())
     }
 
-    /// Describes the document anew (issue 638), `None` or empty taking its description away, as
-    /// `change` changes it - which is where the store asks the kind's permission to change it -,
-    /// and announces it, alike for every kind (`EntityChange::Described`).
+    /// Describes the document, `None` or empty taking its description away, as `change` changes it,
+    /// and announces it alike for every kind (`EntityChange::Described`).
+    ///
+    /// The store asks, as it is changed, the kind's permission to change it.
     ///
     /// # Errors
     /// `StoreError::Invalid` if `description` does not fit, or the kind cannot be without one,
@@ -409,8 +436,8 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         Ok(())
     }
 
-    /// Gives the document the access list `acl` (issues 23, 638), as every change of its lists
-    /// someone asks for is made (`change_access`).
+    /// Gives the document the access list `acl`, as every change of its lists someone asks for is
+    /// made (`change_access`).
     ///
     /// # Errors
     /// As `change_access`.
@@ -418,27 +445,37 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         self.change_access(|document| document.security_attributes_mut().acl.clone_from(&acl)).await
     }
 
-    /// Changes the access lists of the document as `change` says (issues 23, 638): reached as the
-    /// views reach it and its owner's act asked (`reached_to_change`), so that who may not change
-    /// the lists learns nothing of them from the answer (issue 312); each group its own list names
-    /// anew read - who names one must read it (issue 286), told by `change` applied to a copy -;
-    /// then changed as `change` changes it, where the store asks the owner's act again, and
-    /// announced without the lists, which only its owner sees (`EntityChange::AccessChanged`).
-    /// What a kind changes of its lists besides its own - an artifact's versions' - is the kind's
-    /// `change`.
+    /// Changes the access lists of the document as `change` says.
+    ///
+    /// The steps:
+    ///
+    /// - the document is reached as the views reach it and its owner's act is asked
+    ///   (`reached_to_change`), so that whoever may not change the lists learns nothing of them
+    ///   from the answer;
+    /// - each group its own access list names that it did not name before is read, since whoever
+    ///   names a group must read it; `change` is applied to a copy to tell them;
+    /// - the lists are changed as `change` changes the document, where the store asks the owner's
+    ///   act again;
+    /// - the change is announced without the lists, which only its owner sees
+    ///   (`EntityChange::AccessChanged`).
+    ///
+    /// What a kind changes of its lists besides its own, such as an artifact's versions', is the
+    /// kind's `change`.
     ///
     /// # Errors
     /// `StoreError::NotFound` if the caller does not reach it, `PermissionDenied` for anyone but
-    /// its owner, `Validation` for a group named anew that the caller cannot read, or for an entry
-    /// that names an agent, the system or nobody; otherwise as `change`.
+    /// its owner, `Validation` for a group the list did not name before that the caller cannot
+    /// read, or for an entry that names an agent, the system or nobody; otherwise as `change`.
     pub async fn change_access(&mut self, change: impl FnMut(&mut T)) -> StoreResult<()> {
         let reached = self.reached_to_change().await?;
         self.change_access_of(&reached, change).await
     }
 
-    /// The document as whom it is changed for reaches it now (`reached`), once asked whether they
-    /// may change it (`ActionType::update`): for a change that asks anything of others, or answers
-    /// before the store asks, after the caller's own act (issue 312).
+    /// The document as whoever it is changed for reaches it (`reached`), once asked whether they
+    /// may change it (`ActionType::update`).
+    ///
+    /// It is for a change that asks anything of others or answers before the store asks: the
+    /// caller's own act is asked first.
     ///
     /// # Errors
     /// As `reached`, or `PermissionDenied` if they may not change it.
@@ -471,11 +508,12 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     }
 
     /// Gives `subject` an entry of its own in the document's access list that reaches as far as
-    /// `grant`, as `change_access` changes it (`SecurityAttributes::share`), once asked whether
-    /// whom it is changed for may change it (`reached_to_change`): nothing written nor announced if
-    /// an entry of `subject`'s grants as much already, which who may not change the document does
-    /// not learn so. Of the list alone: whether `subject` reaches the document otherwise is the
-    /// policy's.
+    /// `grant`, as `change_access` changes it (`SecurityAttributes::share`).
+    ///
+    /// It asks first whether whoever it is changed for may change it (`reached_to_change`). Nothing
+    /// is written nor announced if an entry of `subject`'s grants as much already, and whoever may
+    /// not change the document does not learn so. It is of the list alone: whether `subject`
+    /// reaches the document otherwise is the policy's.
     ///
     /// # Errors
     /// As `change_access`, `PermissionDenied` for anyone but its owner also where nothing changes.
@@ -491,8 +529,9 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     }
 
     /// Takes the entries of `subject` away from the document's access list, as `share` changes it
-    /// (`SecurityAttributes::unshare`): nothing written nor announced if there is none. Of the list
-    /// alone, as `share`.
+    /// (`SecurityAttributes::unshare`).
+    ///
+    /// Nothing is written nor announced if there is none. It is of the list alone, as `share`.
     ///
     /// # Errors
     /// As `share`.
@@ -507,15 +546,21 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         .await
     }
 
-    /// Makes `members` the members of the document (issues 286, 467): reached as the views reach
-    /// it, asked whether whom it is changed for may change it (`ActionType::update`) before whether
-    /// each member exists is asked of `users` (issue 312), changed as `change` changes it, and
-    /// announced to whoever reads it and to who left besides (`Membered::members_changed`). The
-    /// users are handed to it rather than held by every document, since only the kinds that have
-    /// members need them (issue 677).
+    /// Makes `members` the members of the document.
+    ///
+    /// The steps:
+    ///
+    /// - the document is reached as the views reach it, and asked whether whoever it is changed for
+    ///   may change it (`ActionType::update`);
+    /// - then whether each member exists is asked of `users`;
+    /// - it is changed as `change` changes it, and announced to whoever reads it and to whoever
+    ///   left besides (`Membered::members_changed`).
+    ///
+    /// The users are handed to it rather than held by every document, since only the kinds that
+    /// have members need them.
     ///
     /// # Errors
-    /// What `unknown` makes of a user that does not exist; `StoreError::NotFound` if whom it is
+    /// What `unknown` makes of a user that does not exist; `StoreError::NotFound` if whoever it is
     /// changed for does not reach it, `PermissionDenied` if they may not change it, otherwise as
     /// `change`.
     pub async fn set_members<E: From<StoreError>>(
@@ -542,16 +587,19 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     }
 
     /// Announces `event` about `document`, as it was stored, as the change of it is announced
-    /// (`Announcing::announce_changed`): to whoever may read it - and the part it concerns, if
-    /// any - and, if its kind is classified, is cleared for how it was classified as the change
-    /// began or how it is now.
+    /// (`Announcing::announce_changed`).
+    ///
+    /// It reaches whoever may read the document, and the part it concerns if any. If its kind is
+    /// classified, it reaches whoever is cleared for how it was classified as the change began or
+    /// how it is after it.
     pub fn announce(&self, event: GlobalEvent, document: &T) {
         self.announce_also_to(event, document, []);
     }
 
-    /// Announces `event` about `document` as `announce` does, and to
-    /// `subjects` besides, who may no longer read it: one who left learns so
-    /// (issue 23). The grants are never stored.
+    /// Announces `event` about `document` as `announce` does, and to `subjects` besides, who may no
+    /// longer read it.
+    ///
+    /// Whoever left learns so. The grants are never stored.
     pub fn announce_also_to(
         &self,
         event: GlobalEvent,
@@ -572,9 +620,11 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
 }
 
 /// The groups an access list names, as their kind tells of them: whether one may be named by
-/// whoever names it, and whether one is gone. A fact, not a decision - which entries stay is the
-/// rule of access lists (`require_nameable`, `prune_gone_groups`) -, answered by the groups' owner,
-/// as `StoreMemberships` answers `Memberships`.
+/// whoever names it, and whether one is gone.
+///
+/// It tells a fact, not a decision: which entries stay is the rule of access lists
+/// (`require_nameable`, `prune_gone_groups`). The groups' owner answers it, as `StoreMemberships`
+/// answers `Memberships`.
 #[async_trait]
 pub trait NamedGroups: Send + Sync + Debug {
     /// Whether `ctx` reads group `id` (`GetGroup`, asked by its store), so that they may name it.
@@ -583,15 +633,16 @@ pub trait NamedGroups: Send + Sync + Debug {
     /// Whatever the store reports but that it is not found.
     async fn readable(&self, ctx: &SecurityContext, id: GroupId) -> StoreResult<bool>;
 
-    /// Whether group `id` is gone - neither there nor deleted -, looked for in the kernel's name.
+    /// Whether group `id` is gone, neither there nor deleted, looked for in the kernel's name.
     ///
     /// # Errors
     /// Whatever the store reports but that it is not found.
     async fn is_gone(&self, id: GroupId) -> StoreResult<bool>;
 }
 
-/// The users a membership names, as their kind tells of them (issue 312): whether one exists,
-/// answered by the users' owner.
+/// The users a membership names, as their kind tells of them: whether one exists.
+///
+/// The users' owner answers it.
 #[async_trait]
 pub trait NamedUsers: Send + Sync + Debug {
     /// Whether user `id` exists, looked for in the kernel's name.
@@ -602,8 +653,10 @@ pub trait NamedUsers: Send + Sync + Debug {
 }
 
 /// Whether `ctx` may name every group among `entries` that `before` does not name already: they
-/// read the group (`NamedGroups::readable`). What a list named before stays, so that its owner
-/// keeps a list they change, whoever named a group in it.
+/// read the group (`NamedGroups::readable`).
+///
+/// What a list named before stays, so that its owner keeps a list they change, whoever named a
+/// group in it.
 ///
 /// # Errors
 /// `StoreError::Validation` naming the first group `ctx` may not read, or whatever else the groups
@@ -629,8 +682,9 @@ async fn require_nameable(
 }
 
 /// `members`, each once in the order given, where each is a user who exists (`NamedUsers::exists`).
-/// The caller asks first whether the change of what they become members of - a team, a project -
-/// is permitted (issue 312): who may not learns nothing of who exists.
+///
+/// Its caller has asked first whether the change of what they become members of is permitted, so
+/// that whoever may not change it learns nothing of who exists.
 ///
 /// # Errors
 /// `unknown` of the first who does not exist, or whatever the users report.
@@ -651,12 +705,13 @@ async fn existing_users<E: From<StoreError>>(
     Ok(existing)
 }
 
-/// Drops from `lists` - the access lists of one entity - the entries that name a group which is
-/// gone (issue 347): purged, neither there nor deleted, as `groups` tell. Called wherever such an
-/// entity is stored, so that an entry for a session long purged goes as the list is next written,
-/// not as the group is purged: that would have to find every list naming it, of every kind. A
-/// deleted group comes back with what it belongs to and keeps its entries, and so does one whose
-/// being gone cannot be told, logged: an entry is dropped only for certain.
+/// Drops from `lists`, the access lists of one entity, the entries that name a group which is gone:
+/// purged, neither there nor deleted, as `groups` tell.
+///
+/// It runs wherever such an entity is stored, so that an entry for a group long purged goes as the
+/// list is next written, not as the group is purged, which would have to find every list naming it,
+/// of every kind. A deleted group comes back with what it belongs to and keeps its entries. So
+/// does one whose being gone cannot be told, logged: an entry is dropped only for certain.
 async fn prune_gone_groups<'a>(
     groups: &dyn NamedGroups,
     lists: impl IntoIterator<Item = &'a mut Vec<AclEntry>>,
@@ -725,8 +780,8 @@ mod tests {
         )
     }
 
-    /// Issue 499: every change of a document - of any kind a controller writes - drops from its
-    /// access list the entries naming a group that is gone (issue 347), and keeps the others.
+    /// Every change of a document, of any kind a controller writes, drops from its access list the
+    /// entries naming a group that is gone, and keeps the others.
     #[tokio::test]
     async fn a_change_drops_the_entries_naming_a_group_that_is_gone() {
         let policies = Policies::permitting_all();
@@ -757,9 +812,9 @@ mod tests {
         assert_eq!(stored.security_attributes.acl, changed.security_attributes.acl, "as stored");
     }
 
-    /// Issue 638: sharing a document widens its access list and announces that it changed, alike
-    /// for every kind; a share it grants already and an unshare of whom it does not name change
-    /// and announce nothing.
+    /// Sharing a document widens its access list and announces that it changed, alike for every
+    /// kind; a share it grants already and an unshare of whom it does not name change and announce
+    /// nothing.
     #[tokio::test]
     async fn sharing_announces_a_changed_access_list_and_nothing_where_nothing_changes() {
         let policies = Policies::permitting_all();
@@ -790,8 +845,8 @@ mod tests {
         assert_eq!(*acl, [AclEntry { subject: reader, grant: Grant::Read }]);
     }
 
-    /// Issue 677: an access change stores every list the change touches and announces it as the
-    /// lists' change, once.
+    /// An access change stores every list the change touches and announces it as the lists' change,
+    /// once.
     #[tokio::test]
     async fn an_access_change_is_stored_and_announced_once() {
         let policies = Policies::permitting_all();
@@ -828,8 +883,8 @@ mod tests {
         assert_eq!(changes, [EntityChange::AccessChanged], "once, as the lists' change");
     }
 
-    /// Issue 677: the companions a document is built following follow each change of it, once it
-    /// is stored and before it is announced - given the document as it was and as it is.
+    /// The companions a document is built following follow each change of it, once it is stored and
+    /// before it is announced, given the document as it was and as it is.
     #[tokio::test]
     async fn a_documents_companions_follow_each_change_before_it_is_announced() {
         let policies = Policies::permitting_all();
@@ -896,8 +951,8 @@ mod tests {
         }
     }
 
-    /// Issue 638: renaming a document announces its new name, alike for every kind, and keeps it
-    /// in its scope; a name that is none changes and announces nothing.
+    /// Renaming a document announces its new name, alike for every kind, and keeps it in its scope;
+    /// a name that is none changes and announces nothing.
     #[tokio::test]
     async fn renaming_announces_the_new_name_and_nothing_for_a_name_that_is_none() {
         let policies = Policies::permitting_all();
@@ -926,8 +981,8 @@ mod tests {
         assert_eq!(changes, [EntityChange::Renamed("helper".to_string())], "announced once");
     }
 
-    /// Issue 638: a description is announced as it now stands, empty taking it away, and nothing
-    /// for one that does not fit.
+    /// A description is announced as it stands, empty taking it away, and nothing for one that does
+    /// not fit.
     #[tokio::test]
     async fn describing_announces_the_description_and_nothing_for_one_that_does_not_fit() {
         let policies = Policies::permitting_all();
@@ -964,8 +1019,8 @@ mod tests {
         );
     }
 
-    /// Issue 502: taking a document over as stored waits for a change under
-    /// way, so that what it read before the change cannot set it back.
+    /// Taking a document over as stored waits for a change under way, so that what it read before
+    /// the change cannot set it back.
     #[tokio::test]
     async fn taking_over_what_is_stored_waits_for_a_change_under_way() {
         let mut agent = assistant();
@@ -992,9 +1047,9 @@ mod tests {
         taking.await.expect("taken over once it is done");
     }
 
-    /// Issue 677: a document nobody holds live is changed from the document as stored - changed
-    /// elsewhere since it was read, read again and changed once more -, pruned of the groups that
-    /// are gone and announced, as one held live is.
+    /// A document nobody holds live is changed from the document as stored, read again and changed
+    /// once more where it was changed elsewhere, pruned of the groups that are gone, and announced,
+    /// as one held live is.
     #[tokio::test]
     async fn a_stored_document_is_changed_as_stored_and_announced() {
         let policies = Policies::permitting_all();
@@ -1032,9 +1087,10 @@ mod tests {
         assert_eq!(changes, [EntityChange::Renamed("helper".to_string())]);
     }
 
-    /// Issue 677: who does not reach a document nobody holds live changes nothing of it - refused
-    /// where a change asks whether they reach it, and by the store -, as for one held live: a
-    /// change is begun in their name, from the document as stored, read in the kernel's.
+    /// Whoever does not reach a document nobody holds live changes nothing of it, refused where a
+    /// change asks whether they reach it and by the store, as for one held live.
+    ///
+    /// A change is begun in their name, from the document as stored, read in the kernel's.
     #[tokio::test]
     async fn who_does_not_reach_a_stored_document_changes_nothing_of_it() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
@@ -1068,8 +1124,8 @@ mod tests {
         );
     }
 
-    /// Issue 312: a change is announced as the document was classified as the change began and as
-    /// it is - also where it began anew from the document as stored, written elsewhere meanwhile.
+    /// A change is announced as the document was classified as the change began and as it is, also
+    /// where it began again from the document as stored, written elsewhere meanwhile.
     #[tokio::test]
     async fn a_change_is_announced_as_it_was_classified_as_it_began_and_as_it_is() {
         let policies = Policies::permitting_all();
@@ -1132,9 +1188,12 @@ mod tests {
         }
     }
 
-    /// The groups as a test knows them (`NamedGroups`): those it names there, readable by
-    /// everyone; those it names hidden, there but readable by nobody; every other gone, as the
-    /// groups' store tells of one never made; and those whose being gone cannot be told.
+    /// The groups as a test knows them (`NamedGroups`):
+    ///
+    /// - those it names there, readable by everyone;
+    /// - those it names hidden, there but readable by nobody;
+    /// - those whose being gone cannot be told;
+    /// - every other gone, as the groups' store tells of one never made.
     #[derive(Debug, Default)]
     struct KnownGroups {
         there: Vec<GroupId>,
@@ -1172,8 +1231,8 @@ mod tests {
         }
     }
 
-    /// Issue 347: from every list given, the entries naming a group that is gone are dropped; those
-    /// naming one there, one whose being gone cannot be told, and no group, stay.
+    /// From every list given, the entries naming a group that is gone are dropped; those naming one
+    /// there, one whose being gone cannot be told, and no group, stay.
     #[tokio::test]
     async fn only_the_entries_naming_a_group_known_to_be_gone_are_dropped() {
         let (there, gone, untold) = (GroupId::new(), GroupId::new(), GroupId::new());
@@ -1190,9 +1249,9 @@ mod tests {
         assert!(of_version.is_empty(), "from every list given");
     }
 
-    /// A group is named anew only by who reads it, and what a list named before stays named,
-    /// whoever reads it; a member is a user who exists, each once in the order given - as the
-    /// lists and the members of a document are changed.
+    /// A group is named newly only by whoever reads it, and what a list named before stays named,
+    /// whoever reads it; a member is a user who exists, each once in the order given, as the lists
+    /// and the members of a document are changed.
     #[tokio::test]
     async fn a_group_is_named_by_who_reads_it_and_a_member_is_a_user_who_exists() {
         let policies = Policies::permitting_all();

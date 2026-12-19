@@ -98,3 +98,6 @@ subjects into crates (step 5) needs it outside the kernel first.
 - **2026-12-19** — Reviewed with fresh eyes, its findings worked into the commits they belong to;
   accepted by the maintainer. The questions put to them with it stay open for a talk of their own:
   among them whether a test of the `ControllerManager` holds its subscription per kind.
+- **2026-12-19** — The comments of `caelumora-entity` and those the step adds elsewhere brought in
+  line with the revised rules (issue [699](699-comments-say-what-holds.md)): no issue numbers, no
+  history, no callers, plain sentences.

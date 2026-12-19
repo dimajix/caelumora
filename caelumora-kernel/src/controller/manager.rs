@@ -41,52 +41,52 @@ use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 use tracing::warn;
 
-/// Where the kernel gets its controllers, in three ways that differ on purpose - and, beside them,
-/// whether an agent exists (`agent_exists`), which the shared controllers cannot tell:
+/// Where the kernel gets its controllers, in three ways that differ on purpose, and whether an
+/// agent exists (`agent_exists`), which the shared controllers cannot tell.
 ///
 /// - `session_controller(document)` and `channel_controller(document)` give the controller of a
-///   session's or a channel's document - the one that lives, held by a loop of an earlier run, or
-///   one made - with the document taken over as the caller read it, with its own permissions: as
-///   the session or the channel starts, or is changed while it does not run here (issue 658). They
-///   follow no change made elsewhere: where the session runs, they are its one writer (issue 590).
+///   session's or a channel's document: the one that lives, held by a loop of an earlier run, or
+///   one made. The document is taken over as the caller read it, with its own permissions, as the
+///   session or the channel starts, or is changed while it does not run here. They follow no change
+///   made elsewhere: where the session runs, they are its one writer.
 /// - `…_controller(ctx, id)` gives the controller of an agent, a user, a workspace or a project
-///   that this instance shares among all that use it (issues 121, 344, 467), by its kind's
-///   `SharedControllers`: the one that lives, or loaded by its kind's loader if none does - to
-///   `ctx` only if it may read its document, as the store asks (issue 659); the kernel asks in its
-///   own name, `SecurityContext::system()`. A personality is held live as well
-///   (`live_personality`, issue 406). Hence an id rather than a document - whether to load is the
-///   manager's to decide - and `async` and fallible. So are the controllers of a user's state in
-///   a channel and of a channel's state (issue 658) - the latter by the controller of the
-///   channel's document, which it announces through.
-/// - `team_controller(ctx, id)` gives the controller of a team, which nothing holds live (issue
-///   677): made anew at every hand-out, writing the team as stored, to `ctx` only if it reaches
-///   it, read in their name.
+///   that this instance shares among all that use it, by its kind's `SharedControllers`: the one
+///   that lives, or one loaded by its kind's loader if none does. It is handed to `ctx` only if it
+///   may read its document, as the store asks; the kernel asks in its own name,
+///   `SecurityContext::system()`. A personality is held live as well (`live_personality`). Hence an
+///   id rather than a document, since whether to load is the manager's to decide, and `async` and
+///   fallible. So are the controllers of a user's state in a channel and of a channel's state, the
+///   latter by the controller of the channel's document, which it announces through.
+/// - `team_controller(ctx, id)` gives the controller of a team, which nothing holds live: made at
+///   every hand-out, writing the team as stored, to `ctx` only if it reaches it, read in their
+///   name.
 ///
 /// A channel's state is also read without keeping a controller (`read_channel_state`): of the one
-/// that lives, else as stored - what a view or an agent's runtime reads, whether the channel runs
-/// or not.
+/// that lives, else as stored, whether the channel runs or not.
 #[derive(Debug)]
 pub struct ControllerManager {
     stores: EntityStores,
     /// The companion by which the groups of the participants of sessions, channels and projects
     /// follow them (`GroupManager::participant_groups`), which their documents are built following.
     participants: Arc<ParticipantGroups>,
-    /// The groups the access lists of the documents name, as their owner tells of them, and the
-    /// users the members of a team or a project are: what their writing asks (`NamedGroups`,
+    /// The groups the access lists of the documents name and the users the members of a team or a
+    /// project are, as their owners tell of them: what their writing asks (`NamedGroups`,
     /// `NamedUsers`).
     named_groups: Arc<dyn NamedGroups>,
     named_users: Arc<dyn NamedUsers>,
     event_bus: Arc<EventBus>,
-    /// Who may do what, and what may flow where: a channel's controller asks what may flow into
-    /// it, a team's who may change it (issue 304).
+    /// Who may do what, and what may flow where: a channel's controller asks what may flow into it,
+    /// a team's who may change it.
     policies: Policies,
     /// The states and the histories: what the writers of a channel's state and of a user's in a
     /// channel keep and read (issues 404, 658).
     states: Arc<dyn StateStore>,
     histories: Arc<dyn HistoryStore>,
-    /// The shared controllers of agents, users, workspaces and projects (issues 121, 344, 467),
-    /// one `SharedControllers` per kind, each following its kind's events by a subscription of
-    /// its own (`start_follower`); the agents' reach their owners' among the users'.
+    /// The shared controllers of agents, users, workspaces and projects, one `SharedControllers`
+    /// per kind.
+    ///
+    /// Each follows its kind's events by a subscription of its own (`start_follower`). The agents'
+    /// reach their owners' among the users'.
     agents: SharedControllers<AgentController>,
     users: Arc<SharedControllers<UserController>>,
     workspaces: SharedControllers<WorkspaceController>,
@@ -103,18 +103,20 @@ pub struct ControllerManager {
     channel_states: LiveRegistry<ChannelId, ChannelStateController>,
     /// The writers of the users' states in channels (issue 658), kept as the channels' are.
     user_channel_states: LiveRegistry<(UserId, ChannelId), UserChannelStateController>,
-    /// Whether the shared controllers of the four kinds follow their events, started with the
-    /// first of them.
+    /// Whether the shared controllers of the four kinds follow their events, started with the first
+    /// of them.
     follower: OnceLock<()>,
 }
 
 impl ControllerManager {
     /// The manager of the controllers of the documents in `stores`, announcing on `event_bus` and
-    /// asking `policies`; the workspaces' files lie in `storages`, the states and histories of
-    /// channels in the stores of `persistence`, and the groups of participants follow sessions,
-    /// channels and projects by the companion `groups` hands out
-    /// (`GroupManager::participant_groups`); what the documents' writing asks of the groups their
-    /// access lists name and of the users their members are, `groups` and `users` tell.
+    /// asking `policies`.
+    ///
+    /// The workspaces' files lie in `storages`, and the states and histories of channels in the
+    /// stores of `persistence`. The groups of participants follow sessions, channels and projects
+    /// by the companion `groups` hands out (`GroupManager::participant_groups`). `groups` and
+    /// `users` tell what the documents' writing asks of the groups their access lists name and of
+    /// the users their members are.
     pub fn new(
         stores: EntityStores,
         event_bus: Arc<EventBus>,
@@ -267,15 +269,16 @@ impl ControllerManager {
         Ok(self.stores.agents.get(&SecurityContext::system(), id).await.optional()?.is_some())
     }
 
-    /// The controller of agent `id` in this instance - the one its actors hold, or loaded from the
-    /// store if none does, once, however many ask at the same time -, handed out to `ctx` only if
-    /// it may read the agent, as its store asks it (`SharedControllers::controller`, issue 659):
-    /// whoever holds a controller may read through it, and changes through it what its setters let
-    /// them. The kernel reads of an agent itself - its name, its attributes, the owner of one it
-    /// builds an actor of - in its own name.
+    /// The controller of agent `id` in this instance, handed out to `ctx` only if it may read the
+    /// agent, as its store asks it (`SharedControllers::controller`).
+    ///
+    /// The controller is the one its actors hold, or loaded from the store once if none does,
+    /// however many ask at the same time. Whoever holds a controller may read through it, and
+    /// changes through it what its setters let them. The kernel reads of an agent itself, as its
+    /// name, its attributes or the owner of one it builds an actor of, in its own name.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the agent no longer exists, and equally if `ctx` may not read it;
+    /// `StoreError::NotFound` if the agent does not exist, and equally if `ctx` may not read it;
     /// whatever else the store reports.
     pub async fn agent_controller(
         &self,
@@ -287,14 +290,15 @@ impl ControllerManager {
     }
 
     /// Personality `id` as this instance holds it live, kept like the agents' (`agent_controller`):
-    /// what the actors of its agents are built from and answer by (issue 406). Personalities are
-    /// changed in the store, and no change of one is announced: the personality is read as stored
-    /// now every time it is asked for, and taken over into the copy that lives, for every running
-    /// agent of it.
+    /// what the actors of its agents are built from and answer by.
+    ///
+    /// Personalities are changed in the store, and no change of one is announced. The personality
+    /// is read as stored every time it is asked for, and taken over into the copy that lives, for
+    /// every running agent of it.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the personality no longer exists - the copy that lives, if one
-    /// does, then keeps it as it was for the agents that run -, or whatever else the store reports.
+    /// `StoreError::NotFound` if the personality does not exist, in which case the copy that lives,
+    /// if one does, keeps it as it was for the agents that run; or whatever else the store reports.
     pub(crate) async fn live_personality(
         &self,
         id: PersonalityId,
@@ -307,13 +311,14 @@ impl ControllerManager {
     }
 
     /// The controller of user `id` in this instance, kept as `agent_controller` keeps an agent's,
-    /// handed out to `ctx` only if it may read their profile - the user themselves: the user's
-    /// record is the system's; their profile, which the controller holds with it, is theirs
-    /// (issue 176). The kernel reads of a user itself - their name, their roles - in its own name.
+    /// handed out to `ctx` only if it may read their profile, which is the user themselves.
+    ///
+    /// Their profile, which the controller holds with their record, is theirs; the record is the
+    /// system's. The kernel reads of a user itself, as their name or their roles, in its own name.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the user no longer exists, and equally if `ctx` may not read
-    /// their profile; whatever else the store reports.
+    /// `StoreError::NotFound` if the user does not exist, and equally if `ctx` may not read their
+    /// profile; whatever else the store reports.
     pub async fn user_controller(
         &self,
         ctx: &SecurityContext,
@@ -373,11 +378,13 @@ impl ControllerManager {
     }
 
     /// The controller of workspace `id` in this instance, kept as `agent_controller` keeps an
-    /// agent's: with its storage, if that is still configured. Handed out to `ctx` only if it may
-    /// read the workspace; whoever changes or uses the workspace through it is asked as they do.
+    /// agent's, with its storage if that is still configured.
+    ///
+    /// It is handed out to `ctx` only if it may read the workspace; whoever changes or uses the
+    /// workspace through it is asked as they do.
     ///
     /// # Errors
-    /// `StoreError::NotFound` if the workspace no longer exists, and equally if `ctx` may not read
+    /// `StoreError::NotFound` if the workspace does not exist, and equally if `ctx` may not read
     /// it; whatever else the store reports.
     pub async fn workspace_controller(
         &self,
@@ -472,11 +479,13 @@ impl ControllerManager {
     }
 
     /// Has the shared controllers of agents, users, workspaces and projects follow their events
-    /// (`SharedControllers::follow`), each kind by a subscription of its own - once per instance,
-    /// not once per session that uses them, and the one place where changes made in other
-    /// instances will arrive. Started by each hand-out before it asks, so that no controller is
-    /// loaded before its kind follows and nothing announced after loading is missed - the users'
-    /// that the agents' loader reaches too, within the agents' hand-out.
+    /// (`SharedControllers::follow`), each kind by a subscription of its own.
+    ///
+    /// They follow once per instance, not once per session that uses them: the one place where
+    /// changes made in other instances are to arrive. Each hand-out starts it before it asks, so
+    /// that no controller is loaded before its kind follows and nothing announced after loading is
+    /// missed. That holds for the users' too, which the agents' loader reaches within the agents'
+    /// hand-out.
     fn start_follower(&self) {
         self.follower.get_or_init(|| {
             let events = || self.event_bus.subscribe_all().into_receiver();

@@ -34,8 +34,9 @@ pub struct ProjectController {
 }
 
 impl ProjectController {
-    /// The live `project`. Made by its kind's loader (`ProjectLoader`), whose shared controllers
-    /// keep one per project.
+    /// The live `project`.
+    ///
+    /// The instance holds one controller per project, kept by its kind's `SharedControllers`.
     pub(crate) fn new(
         project: Project,
         event_publisher: Arc<dyn EventPublisher>,
@@ -220,9 +221,10 @@ pub(super) struct ProjectLoader {
 
 impl ProjectLoader {
     /// The loader of the projects in `stores`, announced through `event_publisher`, asking
-    /// `access_policy` ahead of the store, the groups their lists name told by `groups`, the users
-    /// their members are by `users`, and followed by the groups of their participants
-    /// (`participants`).
+    /// `access_policy` ahead of the store.
+    ///
+    /// `groups` tells of the groups their lists name, `users` of the users their members are, and
+    /// `participants` are the groups of their participants, which follow them.
     pub(super) fn new(
         stores: &EntityStores,
         event_publisher: Arc<dyn EventPublisher>,

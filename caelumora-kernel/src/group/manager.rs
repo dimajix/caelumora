@@ -1,9 +1,11 @@
-//! `GroupManager`: making, deleting, restoring and purging teams (issue 286), whose attributes
-//! their controllers change (`TeamController`, issue 677); the groups of participants and members
-//! go with their session, channel or project by the same lifecycle, as their companions
-//! (`ParticipantGroups`, issues 348, 467, 639), which it makes once and hands to the lifecycles and
-//! the documents of those kinds alike (`participant_groups`). It tells of the groups an access
-//! list names what the writing of a document asks (`NamedGroups`).
+//! `GroupManager`: making, deleting, restoring and purging teams.
+//!
+//! The attributes of a team are changed by its controller (`TeamController`). The groups of
+//! participants and members go with their session, channel or project by the same lifecycle, as
+//! their companions (`ParticipantGroups`). It makes the companions once and hands them to the
+//! lifecycles and the documents of those kinds alike (`participant_groups`).
+//!
+//! It tells of the groups an access list names what the writing of a document asks (`NamedGroups`).
 
 use super::participants::ParticipantGroups;
 use super::{GroupError, GroupResult, GroupSpec};
@@ -132,10 +134,12 @@ impl GroupManager {
     }
 }
 
-/// The groups an access list names, as their owner tells of them: readable by whom their store lets
-/// read them (`GetGroup`), and gone once their store keeps none - neither there nor deleted -,
-/// looked for in the kernel's name (`EntityStore::get_kept`). The one of the instance, which the
-/// writing of every document asks, the plugins' too (`KernelBuilder::named_groups`).
+/// The groups an access list names, as their owner tells of them.
+///
+/// A group is readable by whom its store lets read it (`GetGroup`). It is gone once its store keeps
+/// none, neither there nor deleted, looked for in the kernel's name (`EntityStore::get_kept`).
+/// There is one in the instance, which the writing of every document asks, the plugins' too
+/// (`KernelBuilder::named_groups`).
 #[async_trait]
 impl NamedGroups for GroupManager {
     async fn readable(&self, ctx: &SecurityContext, id: GroupId) -> StoreResult<bool> {
@@ -161,10 +165,10 @@ mod tests {
     use caelumora_store::{EntityStores, Persistence, PersistenceBackend};
     use serde_json::Value;
 
-    /// Issue 347: a group is gone once its store keeps none - not while it is there or deleted,
-    /// since it comes back with what it belongs to -, and one whose being gone cannot be told, as
-    /// its document cannot be read, is told as the store's error; a group is readable by whom the
-    /// store lets read it, not one deleted or never made.
+    /// A group is gone once its store keeps none, not while it is there or deleted, since it comes
+    /// back with what it belongs to; one whose being gone cannot be told, as its document cannot be
+    /// read, is told as the store's error; a group is readable by whom the store lets read it, not
+    /// one deleted or never made.
     #[tokio::test]
     async fn a_group_is_gone_once_its_store_keeps_none() {
         let memory = Arc::new(MemoryStore::new());

@@ -1,5 +1,6 @@
-//! `UserManager`: the ordered chain of `UserBackend`s, and the one writer of user records (issue
-//! 306), which tells of the users a membership names whether each exists (`NamedUsers`).
+//! `UserManager`: the ordered chain of `UserBackend`s and the one writer of user records.
+//!
+//! It tells of the users a membership names whether each exists (`NamedUsers`).
 
 use super::{AuthError, AuthResult, Credential, UserBackend};
 use async_trait::async_trait;
@@ -167,7 +168,7 @@ impl UserManager {
 }
 
 /// The users a membership names, as their owner tells of them: one exists while its record is
-/// there, looked for in the kernel's name - neither deleted nor purged (issue 312).
+/// there, neither deleted nor purged, looked for in the kernel's name.
 #[async_trait]
 impl NamedUsers for UserManager {
     async fn exists(&self, id: UserId) -> StoreResult<bool> {
@@ -501,8 +502,8 @@ mod tests {
         );
     }
 
-    /// Issue 312: a user a membership names exists while their record is there - not once it is
-    /// deleted, nor one never recorded.
+    /// A user a membership names exists while their record is there, not once it is deleted, nor
+    /// one never recorded.
     #[tokio::test]
     async fn a_user_exists_while_their_record_is_there() {
         let stores =

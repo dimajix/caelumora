@@ -1,21 +1,21 @@
-//! `Lifecycle`: the documents of one kind made, marked deleted, their mark taken away and purged -
-//! the lifecycle of a kind as its manager carries it out, each change but a purge announced as it
-//! is stored (issue 593), with what goes with a document: its companions, all or none, what is
-//! kept behind it, removed with it, and, where it is guarded, a document put into a scope only
-//! while the holder of the scope is there (issue 639).
+//! `Lifecycle`: the lifecycle of one kind of document as its manager carries it out.
 //!
-//! A companion - the groups of participants of a session, a channel or a project, a session's own
-//! project - is made and restored before the document, asked ahead whether the caller may,
-//! deleted at once after its mark, and purged after what lies behind it; each step that fails takes
-//! back what was done of it (`all_or_nothing`). A companion that keeps in step with its document -
-//! the group of the participants - follows every change of it as well, by the document it is
-//! handed to (`Companion::follow`, `StoredDocument`, issue 677).
+//! A document is made, marked deleted, its mark taken away, and purged. Each change but a purge is
+//! announced as it is stored. What goes with a document goes with it: its companions, all or none;
+//! what is kept behind it, removed with it; and, where the kind is guarded, the document is put
+//! into a scope only while the holder of the scope is there.
 //!
-//! The guard of the holder (issue 458) asks before anything is written (`require_creatable`) and
-//! once it is (`keep_made`, as a document is made, and as it is restored): a holder is
-//! marked deleted before its scope is gone through, so that who asks afterwards is refused, and
-//! what was written meanwhile is taken back - made, purged with what is kept behind it; restored,
-//! marked deleted again with the mark it carried.
+//! A companion is made and restored before the document, asked ahead whether the caller may,
+//! deleted at once after the document's mark, and purged after what lies behind it. Each step that
+//! fails takes back what was done of it (`all_or_nothing`). A companion that keeps in step with its
+//! document follows every change of it as well, by the document it is handed to
+//! (`Companion::follow`, `StoredDocument`), such as the group of the participants of a session.
+//!
+//! The guard of the holder asks before anything is written (`require_creatable`) and once it is
+//! written (`keep_made`, as a document is made and as it is restored). A holder is marked deleted
+//! before its scope is gone through, so that whoever asks afterwards is refused. What was written
+//! meanwhile is taken back: what was made is purged with what is kept behind it, and what was
+//! restored is marked deleted again with the mark it carried.
 
 use crate::behind::KeptBehind;
 use crate::compensation::all_or_nothing;
@@ -34,12 +34,14 @@ use std::sync::Arc;
 use tracing::info;
 
 /// The lifecycle of the documents of one kind, as the manager of the kind carries it out, whoever
-/// owns the kind: each made, marked deleted, its mark taken away or purged in the
-/// store, which asks whether the caller may, and each but a purge announced as it is stored, so
-/// that whoever makes a change announces it, an undo as much as the change it undoes (issue 593).
-/// Its companions go and come back with a document, what its keepers keep behind a document goes
-/// as the document is purged or discarded, and, where it is guarded (`guarded`), a document is put
-/// into a scope only while the holder of the scope is there (issue 639).
+/// owns the kind.
+///
+/// Each document is made, marked deleted, its mark taken away or purged in the store, which asks
+/// whether the caller may. Each change but a purge is announced as it is stored, so that whoever
+/// makes a change announces it, an undo as much as the change it undoes. Its companions go and come
+/// back with a document. What its keepers keep behind a document goes as the document is purged or
+/// discarded. Where the kind is guarded (`guarded`), a document is put into a scope only while the
+/// holder of the scope is there.
 pub struct Lifecycle<T: Stored> {
     store: Arc<dyn EntityStore<T>>,
     events: Arc<dyn EventPublisher>,
@@ -47,19 +49,20 @@ pub struct Lifecycle<T: Stored> {
     policy: Arc<dyn AccessPolicy>,
     /// What is kept behind a document, removed in this order before the document is purged.
     behind: Vec<Arc<dyn KeptBehind<T>>>,
-    /// The holders of scopes, and where a document of the kind lies: for a kind with a scope
+    /// The holders of scopes, and where a document of the kind lies, for a kind with a scope
     /// (`guarded`).
     guard: Option<Guard<T>>,
     /// What goes and comes back with a document, in this order (`with_companion`).
     companions: Vec<Arc<dyn Companion<T>>>,
 }
 
-/// What goes and comes back with a document of a kind, in the kernel's name, all or none (issue
-/// 639), implemented by the owner of what goes with it - the groups of the participants of a
-/// session, a channel or a project, a session's own project. Made and restored before the
-/// document - so that who reads it by its group hears it made or restored -, deleted at once after
-/// its mark, and purged after what lies behind it; one that keeps in step with its document
-/// follows every change of it, by the document's `Writing` (`follow`, issue 677).
+/// What goes and comes back with a document of a kind, in the kernel's name, all or none.
+///
+/// It is implemented by the owner of what goes with the document, such as the group of the
+/// participants of a session. It is made and restored before the document, so that whoever reads
+/// the document by its group hears it made or restored. It is deleted at once after the document's
+/// mark, and purged after what lies behind the document. One that keeps in step with its document
+/// follows every change of it, by the document's `Writing` (`follow`).
 #[async_trait]
 pub trait Companion<T: Stored>: Send + Sync + fmt::Debug {
     /// Makes the companion of `document`, before it is stored.
@@ -80,17 +83,21 @@ pub trait Companion<T: Stored>: Send + Sync + fmt::Debug {
     /// Whatever the store reports; nothing of the companion is restored then.
     async fn restore(&self, document: &T, removal: &Removal) -> StoreResult<()>;
 
-    /// Removes the companion of `document` for good, after what lies behind it - as it is purged
-    /// or discarded, or its making is taken back. Nothing there is no error.
+    /// Removes the companion of `document` for good, after what lies behind it.
+    ///
+    /// It is called as the document is purged or discarded, or as its making is taken back. Nothing
+    /// there is no error.
     ///
     /// # Errors
     /// Whatever the store reports.
     async fn purge(&self, document: &T) -> StoreResult<()>;
 
-    /// Keeps the companion of `document` in step with a change of it (issue 677), once the change
-    /// is stored and before it is announced - `had` the document as the change began -, as the
-    /// document it is handed to has it follow every change (`StoredDocument::following`); nothing
-    /// where the change did not touch what it follows, and nothing by default.
+    /// Keeps the companion of `document` in step with a change of it, once the change is stored and
+    /// before it is announced.
+    ///
+    /// `had` is the document as the change began. The document it is handed to has it follow every
+    /// change (`StoredDocument::following`). It does nothing where the change did not touch what it
+    /// follows, and nothing by default.
     ///
     /// # Errors
     /// Whatever the store reports; the change is stored by then.
@@ -98,8 +105,10 @@ pub trait Companion<T: Stored>: Send + Sync + fmt::Debug {
         Ok(())
     }
 
-    /// The scopes it holds for `document`, whose content goes with `document` - a session's own
-    /// project's -, live or deleted; none by default.
+    /// The scopes it holds for `document`, live or deleted, whose content goes with `document`,
+    /// such as a session's own project's.
+    ///
+    /// None by default.
     ///
     /// # Errors
     /// Whatever the store reports.
@@ -140,16 +149,17 @@ impl<T: Stored> Lifecycle<T> {
         self
     }
 
-    /// The same lifecycle, removing what `behind` keep behind a document - in their order - as it
-    /// is purged or discarded.
+    /// The same lifecycle, removing what `behind` keep behind a document, in their order, as it is
+    /// purged or discarded.
     #[must_use]
     pub fn keeping_behind(self, behind: Vec<Arc<dyn KeptBehind<T>>>) -> Self {
         Self { behind, ..self }
     }
 
     /// The scopes the companions of `document` hold, whose content goes with it
-    /// (`Companion::holds`): for the cascade of a holder, which goes through them beside the scope
-    /// it holds itself.
+    /// (`Companion::holds`).
+    ///
+    /// The cascade of a holder goes through them beside the scope it holds itself.
     ///
     /// # Errors
     /// Whatever the store reports.
@@ -166,9 +176,10 @@ impl<T: Stored> Lifecycle<T> {
         &self.store
     }
 
-    /// Requires that `ctx` may make `document`: `Create…` of its kind with its attributes, then
-    /// the holder of its scope there and readable to them (`ScopeHolders::require`) - for a manager
-    /// that asks it before anything else is read (issue 312); `create` and the store ask again.
+    /// Requires that `ctx` may make `document`: `Create…` of its kind with its attributes, then the
+    /// holder of its scope there and readable to them (`ScopeHolders::require`).
+    ///
+    /// It is asked before anything else is read; `create` and the store ask again.
     ///
     /// # Errors
     /// `StoreError::PermissionDenied` if they may not make it; `StoreError::NotFound` for a holder
@@ -183,11 +194,13 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// Stores `document` as new on behalf of `ctx` (`Create…`, asked by the store), with its
-    /// companions made before it - asked ahead then (`require_creatable`) and validated ahead
-    /// (`Stored::validate`, its attributes), so that nothing is made for who may not make it or
-    /// what may not be stored -, all or none: if it cannot be stored still - its name taken
-    /// meanwhile -, what was made of its companions is taken back, marked deleted and announced
-    /// so, and purged. Then it is announced created, and kept only while the holder of its scope
+    /// companions made before it, all or none.
+    ///
+    /// Where it has companions, it is asked ahead (`require_creatable`) and validated ahead
+    /// (`Stored::validate`, its attributes), so that nothing is made for whoever may not make it or
+    /// for what may not be stored. If it cannot be stored still, as when its name was taken
+    /// meanwhile, what was made of its companions is taken back: marked deleted, announced so, and
+    /// purged. Then the document is announced created, and kept only while the holder of its scope
     /// is there (`keep_made`).
     ///
     /// # Errors
@@ -216,12 +229,14 @@ impl<T: Stored> Lifecycle<T> {
         self.keep_made(document).await
     }
 
-    /// Keeps `document`, stored a moment ago, if the holder of its scope is still there - asked in
-    /// the kernel's name -; takes it back otherwise: made after the holder's deletion went through
-    /// the scope, it would be left behind. Taken back as a holder's purge takes it: marked deleted,
-    /// announced so as it was announced made, then purged with what is kept behind it, so that if
-    /// removing fails, it stays deleted and goes with the holder's purge; purged meanwhile
-    /// with the holder, what is kept behind it is removed alone.
+    /// Keeps `document`, stored a moment ago, if the holder of its scope is still there, asked in
+    /// the kernel's name; takes it back otherwise.
+    ///
+    /// Made after the holder's deletion went through the scope, it would be left behind. It is
+    /// taken back as a holder's purge takes it: marked deleted, announced so as it was announced
+    /// made, then purged with what is kept behind it. If removing fails, it stays deleted and goes
+    /// with the holder's purge. If it was purged meanwhile with the holder, what is kept behind it
+    /// is removed alone.
     ///
     /// # Errors
     /// `StoreError::NotFound` for the holder if it went, or whatever taking back reports.
@@ -245,8 +260,11 @@ impl<T: Stored> Lifecycle<T> {
 
     /// Marks `document` deleted with `removal` on behalf of `ctx` (`Delete…`, asked by the store),
     /// then announces it deleted, as it was, and marks its companions deleted with the same mark,
-    /// in the kernel's name - all or none: if a companion cannot go, those that went are restored
-    /// and its mark is taken away again, announced so. `false` if the store finds nothing to mark.
+    /// in the kernel's name.
+    ///
+    /// The event carries the document as it was handed in, before its mark. It is all or none: if a
+    /// companion cannot go, those that went are restored and its mark is taken away again,
+    /// announced so. `false` if the store finds nothing to mark.
     ///
     /// # Errors
     /// Whatever the store reports, `StoreError::PermissionDenied` among it.
@@ -285,21 +303,26 @@ impl<T: Stored> Lifecycle<T> {
         Ok(true)
     }
 
-    /// Takes the mark of the deleted document `id` away on behalf of `ctx` (`Restore`, asked by
-    /// the store), then announces it restored; answers it as stored. Where it has companions,
-    /// those that carry its mark come back first, in the kernel's name - asked ahead whether `ctx`
-    /// may see (`deleted`) and restore it -, all or none: if it cannot come back, they
-    /// are deleted again with its mark. A document of a kind with a scope is kept only if the
-    /// holder of its scope is still there: otherwise it is marked deleted again with the mark it
-    /// carried, announced so - read in the kernel's name before, since the mark is the kernel's to
-    /// give back.
+    /// Takes the mark of the deleted document `id` away on behalf of `ctx` (`Restore`, asked by the
+    /// store), then announces it restored; answers it as stored.
+    ///
+    /// Where it has companions, it is asked ahead whether `ctx` may see (`deleted`) and restore it,
+    /// and those that carry its mark come back first, in the kernel's name, all or none. If the
+    /// document cannot come back, its companions are deleted again with its mark.
+    ///
+    /// A document of a kind with a scope is kept only if the holder of its scope is still there.
+    /// Otherwise it is marked deleted again with the mark it carried, and announced so. The mark is
+    /// read in the kernel's name before, since it is the kernel's to give back.
     ///
     /// # Errors
-    /// Whatever the store reports, `StoreError::NotFound` for no such deleted document - or one
-    /// `ctx` may not see, or whose purge is begun (issue 492) - among it; where it has
-    /// companions, `StoreError::PermissionDenied` before anything is restored if `ctx` may see but
-    /// not restore it; `StoreError::NotFound` for it, too, if the holder of its scope went - what
-    /// it restores is what it needs (CODING-GUIDELINES, *A module's manager*).
+    /// Whatever the store reports. Among it:
+    ///
+    /// - `StoreError::NotFound` for no such deleted document, one `ctx` may not see, or one whose
+    ///   purge has begun;
+    /// - `StoreError::PermissionDenied`, where it has companions, before anything is restored if
+    ///   `ctx` may see but not restore it;
+    /// - `StoreError::NotFound` for the document, too, if the holder of its scope went, since what
+    ///   it restores is what it needs (CODING-GUIDELINES, *A module's manager*).
     pub async fn restore(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T> {
         let deleted = match (self.companions.is_empty(), &self.guard) {
             (false, _) => Some(self.deleted(ctx, id.clone()).await?),
@@ -311,8 +334,8 @@ impl<T: Stored> Lifecycle<T> {
         self.restore_as_read(ctx, id, deleted).await
     }
 
-    /// Takes the mark of `deleted` away on behalf of `ctx`, as `restore` does, for a procedure that
-    /// read it already (`deleted`) to ask what concerns it before.
+    /// Takes the mark of `deleted` away on behalf of `ctx`, as `restore` does, for a document read
+    /// already (`deleted`) so that what concerns it was asked before.
     ///
     /// # Errors
     /// As `restore`.
@@ -324,13 +347,14 @@ impl<T: Stored> Lifecycle<T> {
         self.restore_as_read(ctx, deleted.entity.id(), Some(deleted)).await
     }
 
-    /// The deleted document `id` as `ctx` sees it (`ReadDeleted`), so that who may not see it
-    /// learns nothing more, to be restored (`restore_deleted`): refused if its purge is begun
-    /// (issue 496).
+    /// The deleted document `id` as `ctx` sees it (`ReadDeleted`), to be restored
+    /// (`restore_deleted`).
+    ///
+    /// Whoever may not see it learns nothing more. It is refused if its purge has begun.
     ///
     /// # Errors
     /// `StoreError::NotFound` for no such deleted document, one `ctx` may not see or whose purge
-    /// is begun; whatever else the store reports.
+    /// has begun; whatever else the store reports.
     pub async fn deleted(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<Deleted<T>> {
         let deleted = self.store.get_deleted(ctx, id.clone()).await?;
         if deleted.entity.record().purging() {
@@ -339,10 +363,12 @@ impl<T: Stored> Lifecycle<T> {
         Ok(deleted)
     }
 
-    /// Takes the mark of the deleted document `id` away on behalf of `ctx`, with `deleted` as
-    /// read before - needed where it has companions or is guarded: where it has companions, asked
-    /// ahead whether `ctx` may restore it (`Restore`), so that its companions come back for nobody
-    /// else - the store asks again.
+    /// Takes the mark of the deleted document `id` away on behalf of `ctx`, with `deleted` as read
+    /// before.
+    ///
+    /// `deleted` is needed where it has companions or is guarded. Where it has companions, it is
+    /// asked ahead whether `ctx` may restore it (`Restore`), so that its companions come back for
+    /// nobody else; the store asks again.
     ///
     /// # Errors
     /// As `restore`.
@@ -387,10 +413,10 @@ impl<T: Stored> Lifecycle<T> {
         Err(StoreError::NotFound { entity: T::KIND.name(), id: document.id().to_string() })
     }
 
-    /// Takes `document`, made a moment ago and not to be kept, back in the kernel's name: marked
-    /// deleted with its companions and announced so, as its making was announced, then purged for
-    /// good with what is kept behind it and its companions (`purge_for_good`) - as what made it
-    /// fails afterwards.
+    /// Takes `document`, made a moment ago and not to be kept, back in the kernel's name.
+    ///
+    /// It is marked deleted with its companions and announced so, as its making was announced, then
+    /// purged for good with what is kept behind it and its companions (`purge_for_good`).
     ///
     /// # Errors
     /// Whatever a keeper or the store reports; the document stays deleted then, its purge begun.
@@ -401,23 +427,27 @@ impl<T: Stored> Lifecycle<T> {
         Ok(())
     }
 
-    /// Removes the deleted document `id` for good on behalf of `ctx`, in the order of every purge
-    /// of what has something behind it (`EntityStore::purge_behind`): its purge begun (`Purge`,
-    /// asked by the store), then what is kept behind it (`remove_behind`), then its companions,
-    /// then the document.
-    /// Announces nothing, as no purge does. `false` if there was nothing deleted the caller could
-    /// see.
+    /// Removes the deleted document `id` for good on behalf of `ctx`.
+    ///
+    /// The order is that of every purge of what has something behind it
+    /// (`EntityStore::purge_behind`): its purge begun (`Purge`, asked by the store), then what is
+    /// kept behind it (`remove_behind`), then its companions, then the document. It announces
+    /// nothing, as no purge does. `false` if there was nothing deleted the caller could see.
     ///
     /// # Errors
-    /// What a keeper fails with, or whatever the store reports; the document stays deleted, its
-    /// purge begun, for the next purge to finish (issue 496).
+    /// What a keeper fails with, or whatever the store reports. The document stays deleted, its
+    /// purge begun, for the next purge to finish.
     pub async fn purge(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<bool> {
         self.purge_with(ctx, id, async |_| Ok::<_, StoreError>(())).await
     }
 
     /// Removes the deleted document `id` for good on behalf of `ctx`, as `purge` does, with what
-    /// `besides` removes after what is kept behind it and before its companions: for the procedure
-    /// of a holder, which removes what lies in its scopes - a project's sessions too.
+    /// `besides` removes.
+    ///
+    /// `besides` runs once the purge has begun, after what is kept behind the document is removed
+    /// and before its companions are purged. If it fails, the purge ends there, and the document
+    /// stays deleted with its purge begun. It removes what else goes with the document, such as
+    /// what lies in the scopes of a holder.
     ///
     /// # Errors
     /// As `purge`, and what `besides` fails with.
@@ -439,10 +469,10 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// Removes `id` for good in the kernel's name, with what is kept behind it and its companions,
-    /// marked deleted first if it is not - its companions are not -, since only what was deleted
-    /// is purged (issue 164): for what goes with something purged - a plugin's document with what
-    /// it belongs to, a session's channel -, or was made for something whose making failed.
-    /// Announces nothing. `false` if there is none.
+    /// whether it was deleted or not.
+    ///
+    /// It marks the document deleted first if it is not, since only what was deleted is purged; its
+    /// companions are not marked. It announces nothing. `false` if there is none.
     ///
     /// # Errors
     /// What a keeper fails with, or whatever else the store reports; the document stays deleted
@@ -457,8 +487,10 @@ impl<T: Stored> Lifecycle<T> {
     }
 
     /// Removes what the keepers keep behind `document`, one after the other in their order, the
-    /// first that fails ending it: as it is purged, or as it was taken back after its purge went
-    /// by it (`keep_made`).
+    /// first that fails ending it.
+    ///
+    /// It runs as the document is purged, or as it is taken back after its purge went by it
+    /// (`keep_made`).
     ///
     /// # Errors
     /// What the keeper that failed reports.
@@ -471,9 +503,10 @@ impl<T: Stored> Lifecycle<T> {
 }
 
 impl<T: Stored + Scoped> Lifecycle<T> {
-    /// The same lifecycle, putting a document into its scope only while the holder of the scope
-    /// is there (`holders`, issue 458): asked before it is made (`require_creatable`), and once it
-    /// is made or restored.
+    /// The same lifecycle, putting a document into its scope only while the holder of the scope is
+    /// there (`holders`).
+    ///
+    /// It asks before a document is made (`require_creatable`), and once it is made or restored.
     #[must_use]
     pub fn guarded(self, holders: &Arc<ScopeHolders>) -> Self {
         let scope_of: fn(&T) -> Scope = |document| document.scoped_name().scope;
@@ -481,10 +514,11 @@ impl<T: Stored + Scoped> Lifecycle<T> {
     }
 }
 
-/// The guard of the holder of a scope, as the `Lifecycle` of a kind with a scope holds it: the
-/// holders of scopes, and where a document of the kind lies - read by a function set where the
-/// kind is known to have a scope (`Lifecycle::guarded`), so that nothing else of the lifecycle is
-/// bound by it.
+/// The guard of the holder of a scope, as the `Lifecycle` of a kind with a scope holds it.
+///
+/// It holds the holders of scopes, and where a document of the kind lies. That is read by a
+/// function set where the kind is known to have a scope (`Lifecycle::guarded`), so that nothing
+/// else of the lifecycle is bound by it.
 struct Guard<T> {
     holders: Arc<ScopeHolders>,
     scope_of: fn(&T) -> Scope,
@@ -550,8 +584,8 @@ mod tests {
         (lifecycle, bundle)
     }
 
-    /// Issue 639: what is kept behind a document goes as it is discarded, made a moment ago and
-    /// not to be kept, as it goes when it is purged.
+    /// What is kept behind a document goes as it is discarded, made a moment ago and not to be
+    /// kept, as it goes when it is purged.
     #[tokio::test]
     async fn what_is_kept_behind_goes_as_a_document_is_discarded() {
         let kept = Arc::new(Kept::default());
@@ -563,8 +597,8 @@ mod tests {
         assert!(lifecycle.store().get_deleted(&system, bundle.id).await.is_err(), "it went too");
     }
 
-    /// Issues 496, 639: a purge whose keeper fails leaves the document deleted, its purge begun,
-    /// and the next purge finishes it.
+    /// A purge whose keeper fails leaves the document deleted, its purge begun, and the next purge
+    /// finishes it.
     #[tokio::test]
     async fn a_purge_whose_keeper_fails_stays_begun() {
         let kept = Arc::new(Kept { failing: AtomicBool::new(true), ..Default::default() });
@@ -585,8 +619,10 @@ mod tests {
         assert!(lifecycle.store().get_deleted(&system, bundle.id).await.is_err(), "gone");
     }
 
-    /// A companion - and a keeper - that records what it is told, and where the document stood
-    /// then: not stored, live, deleted, or gone; whose deletion fails while `failing` is set.
+    /// A companion and a keeper that records what it is told, and where the document stood then:
+    /// not stored, live, deleted, or gone.
+    ///
+    /// Its deletion fails while `failing` is set.
     #[derive(Debug)]
     struct Told {
         store: Arc<dyn EntityStore<ComponentBundle>>,
@@ -679,8 +715,8 @@ mod tests {
         )
     }
 
-    /// Issue 639: a companion is made and restored before the document, deleted at once after its
-    /// mark, and purged after what lies behind it, before the document goes.
+    /// A companion is made and restored before the document, deleted at once after its mark, and
+    /// purged after what lies behind it, before the document goes.
     #[tokio::test]
     async fn a_companion_goes_in_the_one_order() {
         let (lifecycle, told) = lifecycle(Arc::new(AllowAllPolicy::new()));
@@ -700,7 +736,7 @@ mod tests {
         assert_eq!(told.taken(), purged, "after what lies behind it, before it goes");
     }
 
-    /// Issue 639: nothing of a companion is made for who may not make the document: asked ahead.
+    /// Nothing of a companion is made for whoever may not make the document: asked ahead.
     #[tokio::test]
     async fn no_companion_is_made_for_who_may_not_make_the_document() {
         let (lifecycle, told) = lifecycle(Arc::new(RefusingToMake));
@@ -713,9 +749,8 @@ mod tests {
         assert!(told.taken().is_empty(), "nothing made of its companion");
     }
 
-    /// Issue 639: a document that cannot be stored takes back what was made of its companion -
-    /// marked deleted, then purged - and a companion that cannot go keeps the document, its mark
-    /// taken away again.
+    /// A document that cannot be stored takes back what was made of its companion, marked deleted,
+    /// then purged; a companion that cannot go keeps the document, its mark taken away again.
     #[tokio::test]
     async fn a_document_and_its_companion_go_all_or_none() {
         let (lifecycle, told) = lifecycle(Arc::new(AllowAllPolicy::new()));

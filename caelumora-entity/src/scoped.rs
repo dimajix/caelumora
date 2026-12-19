@@ -1,43 +1,38 @@
-//! What lies in a scope goes with what holds it (issue 178): the personalities, session templates,
-//! component bundles, agents, workspaces and skills of a session's scope - and of the scopes of its
-//! channels - are deleted with the session, restored with it and purged with it, a workspace with
-//! its place (issue 251); those of a channel's scope are deleted and restored with the channel; the
-//! artifacts of a project's scope, with their content (issue 271), go with the project - with the
-//! session whose own it is (issue 467). Whoever deletes, restores and purges a holder is the
-//! caller, through `ScopedEntities`. The group of the participants of a session or channel lies
-//! in its scope too, but is not among it: it belongs to the session or channel itself, its
-//! companion, deleted and restored with its own mark (issues 348, 639, a `Companion` of its kind).
+//! What lies in a scope goes with what holds it.
 //!
-//! Each kind that may lie in a scope goes with its holder by its `Lifecycle` (issues 323, 639),
-//! kept by `ScopedEntities` in the order whoever registers the kinds registered it.
-//! What is done with what lies in a scope is the same for every kind and written once
-//! (`ScopedKind`, issue 461): what is deleted and restored is announced as its lifecycle announces
-//! it - personalities, session templates and component bundles, which have no owner of their own,
-//! by a lifecycle that announces nothing -, and what is kept behind an entity - an agent's state, a
-//! workspace's place, an artifact's content - is removed by its keepers through the kind's
-//! `Lifecycle` once the entity's purge is begun, before the entity is purged (issues 492, 639): no
-//! restoring takes it back meanwhile.
+//! A holder holds scopes, and what lies in them is deleted, restored and purged with it, such as
+//! what lies in a session's scope with the session. Whoever deletes, restores and purges a holder
+//! does so through `ScopedEntities`. What is the holder's companion may lie in its scope too, but
+//! is not among it: it is deleted and restored with its own mark (a `Companion` of its kind).
 //!
-//! Nothing is put into a scope whose holder is gone (issue 458): the `Lifecycle` of a kind with a
-//! scope asks `ScopeHolders` first that the holder is there and not deleted, and once it is
-//! written, asks again (`Lifecycle::guarded`). A holder is marked deleted before its scope is gone
-//! through, so that who asks afterwards is refused; what was put there before is deleted with it,
-//! and what was put there meanwhile - after the scope was gone through - is taken back.
+//! Each kind that may lie in a scope goes with its holder by its `Lifecycle`, kept by
+//! `ScopedEntities` in the order the kinds were registered. What is done with what lies in a scope
+//! is the same for every kind and written once (`ScopedKind`):
 //!
-//! Whatever is put into a scope by its name is found there or made (`found_or_made`, issue 250):
-//! looked up once more if making it finds the name taken, by one made meanwhile.
+//! - what is deleted and restored is announced as its lifecycle announces it;
+//! - what is kept behind an entity is removed by its keepers through the kind's `Lifecycle` once
+//!   the entity's purge has begun, before the entity is purged, so that no restoring takes it back
+//!   meanwhile.
+//!
+//! Nothing is put into a scope whose holder is gone. The `Lifecycle` of a kind with a scope asks
+//! `ScopeHolders` first that the holder is there and not deleted, and asks again once it has
+//! written (`Lifecycle::guarded`). A holder is marked deleted before its scope is gone through, so
+//! that whoever asks afterwards is refused. What was put there before is deleted with it, and what
+//! was put there after the scope was gone through is taken back.
+//!
+//! Whatever is put into a scope by its name is found there or made (`found_or_made`). It is looked
+//! up once more if making it finds the name taken by one made meanwhile.
 //!
 //! What lies in the scope is listed in the kernel's name, so that all of it is found, whatever the
 //! caller may read; nothing of the list reaches the caller. It is deleted and restored in the
-//! caller's name (issue 320): the store asks each as it asks of anything deleted or restored alone,
-//! and marks it with the holder's mark - the one `Removal` of the deletion, by the caller (issue
-//! 469). What may lie in a scope is not always its holder's owner's - a contributor's agent in a
-//! session's, an artifact another participant published into a project's -, so deleting deletes
-//! what the caller may and answers what is left; the holder refuses its deletion if anything is
-//! (`ScopeNotEmpty`): it is kept, and what is left is plain to see until its owners delete it.
-//! Restoring restores what the caller may and leaves the rest deleted, for its owners to restore:
-//! the holder comes back all the same. Purging, the system's or an administrator's, is done in the
-//! kernel's name.
+//! caller's name: the store asks of each what it asks of anything deleted or restored alone, and
+//! marks it with the holder's mark, the one `Removal` of the deletion, by the caller. What lies in
+//! a scope need not be its holder's owner's, such as a contributor's agent in a session's. So
+//! deleting deletes what the caller may and answers what is left. The holder refuses its deletion
+//! if anything is left (`ScopeNotEmpty`): it is kept, and what is left is plain to see until its
+//! owners delete it. Restoring restores what the caller may and leaves the rest deleted, for its
+//! owners to restore; the holder comes back all the same. Purging, the system's or an
+//! administrator's, is done in the kernel's name.
 
 use crate::lifecycle::Lifecycle;
 use async_trait::async_trait;
@@ -54,13 +49,11 @@ use std::future::Future;
 use std::sync::Arc;
 use tracing::{info, warn};
 
-/// What is left in the scope of something being deleted, which the caller
-/// may not delete (issue 320): what they may was deleted, the holder is
-/// kept. `left` says how many of each kind are left - not which, since they
-/// need not be the caller's to read. The message is meant for users, and it
-/// answers for itself wherever it travels - alone or in the error of what
-/// holds the scope (`error::user_message`, the REST API's `409
-/// scope_not_empty`).
+/// What is left in the scope of something being deleted, which the caller may not delete.
+///
+/// What they may delete was deleted, and the holder is kept. `left` says how many of each kind are
+/// left, not which, since they need not be the caller's to read. The message is meant for users and
+/// answers for itself, alone or in the error of what holds the scope.
 #[derive(Debug, thiserror::Error)]
 #[
     error(
@@ -70,7 +63,7 @@ use tracing::{info, warn};
     )
 ]
 pub struct ScopeNotEmpty {
-    /// The scope of what was to be deleted: a session's, a channel's or a project's.
+    /// The scope of what was to be deleted, such as a session's.
     pub holder: Scope,
     /// How many of each kind are left.
     pub left: Vec<(EntityKind, usize)>,
@@ -105,21 +98,23 @@ fn shown_left(left: &[(EntityKind, usize)]) -> String {
 }
 
 /// The `Lifecycle` of a kind that may lie in a scope, as `ScopedEntities` goes through it, whatever
-/// its kind (issues 178, 323): what of the kind lies in a scope is listed in the kernel's name,
-/// deleted and restored in the caller's and purged in the kernel's - the same for every kind, each
-/// announced as its lifecycle announces it and purged with what is kept behind it.
+/// its kind.
+///
+/// What of the kind lies in a scope is listed in the kernel's name, deleted and restored in the
+/// caller's, and purged in the kernel's. This is the same for every kind: each is announced as its
+/// lifecycle announces it and purged with what is kept behind it.
 #[async_trait]
 pub trait ScopedKind: Send + Sync {
     /// The kind it deletes, restores and purges.
     fn kind(&self) -> EntityKind;
 
     /// Deletes what of its kind lies in `holder` or within it on behalf of `ctx`, as far as they
-    /// may, marked with `removal`, the holder's mark (issue 469), and announces it; answers how
-    /// many are left.
+    /// may, marked with `removal`, the holder's mark, and announces it.
+    ///
+    /// Answers how many are left.
     ///
     /// # Errors
-    /// Whatever else the store reports; what was deleted before stays
-    /// deleted.
+    /// Whatever else the store reports; what was deleted before stays deleted.
     async fn delete_lying_in(
         &self,
         ctx: &SecurityContext,
@@ -128,12 +123,13 @@ pub trait ScopedKind: Send + Sync {
     ) -> StoreResult<usize>;
 
     /// Restores what of its kind lies in `holder` or within it and carries `removal`, the holder's
-    /// mark - what was deleted with it (issue 469) -, on behalf of `ctx`, and announces it. One
-    /// whose name was taken meanwhile stays deleted, as does one `ctx` may not restore.
+    /// mark, on behalf of `ctx`, and announces it.
+    ///
+    /// What carries the mark was deleted with the holder. One whose name was taken meanwhile stays
+    /// deleted, as does one `ctx` may not restore.
     ///
     /// # Errors
-    /// Whatever else the store reports; what was restored before stays
-    /// restored.
+    /// Whatever else the store reports; what was restored before stays restored.
     async fn restore_lying_in(
         &self,
         ctx: &SecurityContext,
@@ -171,8 +167,8 @@ where
             .await?
             .items
         {
-            // Announced as it is deleted; left only if it is still there: one deleted meanwhile
-            // by another is gone.
+            // Announced as it is deleted; left only if it is still there, since one deleted
+            // meanwhile by another is gone.
             if !deleted_unless_refused(self.delete(ctx, &entity, removal).await)?
                 && store.get(&SecurityContext::system(), entity.id()).await.optional()?.is_some()
             {
@@ -218,9 +214,8 @@ where
     }
 }
 
-/// Deletes, restores and purges what lies in a scope with what holds it
-/// (issue 178), each kind by its `Lifecycle`, in the order they were
-/// registered.
+/// Deletes, restores and purges what lies in a scope with what holds it, each kind by its
+/// `Lifecycle`, in the order they were registered.
 pub struct ScopedEntities {
     kinds: Vec<Arc<dyn ScopedKind>>,
 }
@@ -237,16 +232,18 @@ impl ScopedEntities {
         Self { kinds }
     }
 
-    /// Deletes what lies in `holders` or within them - the scopes of what is deleted: a session's
-    /// and its own project's (issue 467), or a channel's - on behalf of `ctx`, as far as they may
-    /// delete it, marked with `removal`, the mark of what holds them (issue 469), and announces it
-    /// as its owner announces a deletion. Answers what is left, by kind, counted over all of them -
-    /// empty if nothing is -, which the holder refuses its deletion for (`ScopeNotEmpty`).
+    /// Deletes what lies in `holders` or within them on behalf of `ctx`, as far as they may, marked
+    /// with `removal`, and announces it as its owner announces a deletion.
     ///
-    /// Called once the holder is marked deleted, so that nothing goes unless the holder's deletion
-    /// was granted, and nothing reaches the holder while its scope goes; what goes carries its mark
-    /// and comes back with it (`restore_lying_in`). If something is left, the caller takes the mark
-    /// away again.
+    /// `holders` are the scopes of what is deleted, such as a session's and its own project's.
+    /// `removal` is the mark of what holds them. Answers what is left, by kind, counted
+    /// over all of them, and empty if nothing is; the holder refuses its deletion for it
+    /// (`ScopeNotEmpty`).
+    ///
+    /// It is called once the holder is marked deleted, so that nothing goes unless the holder's
+    /// deletion was granted, and nothing reaches the holder while its scope goes. What goes carries
+    /// the holder's mark and comes back with it (`restore_lying_in`). If something is left, the
+    /// caller takes the mark away again.
     ///
     /// # Errors
     /// Whatever the store reports; what was deleted before stays deleted.
@@ -269,11 +266,13 @@ impl ScopedEntities {
         Ok(left)
     }
 
-    /// Restores what lies in `holders` or within them and was deleted with them - what carries
-    /// `removal`, the mark of what holds them (issue 469) - on behalf of `ctx`, and announces it as
-    /// its owner announces a restoring. What was deleted on its own stays deleted, as a channel
-    /// deleted before its session does; so does one whose name was taken meanwhile (issue 250) and
-    /// one `ctx` may not restore (issue 320), and the others are restored all the same.
+    /// Restores what lies in `holders` or within them and was deleted with them on behalf of `ctx`,
+    /// and announces it as its owner announces a restoring.
+    ///
+    /// What was deleted with them carries `removal`, the mark of what holds them. What was deleted
+    /// on its own stays deleted, such as a channel deleted before its session. So does one whose
+    /// name was taken meanwhile and one `ctx` may not restore; the others are restored all the
+    /// same.
     ///
     /// # Errors
     /// Whatever else the store reports; what was restored before stays restored.
@@ -291,12 +290,12 @@ impl ScopedEntities {
         Ok(())
     }
 
-    /// Purges what lies in `holders` or within them and is deleted, with what its owner purges with
-    /// it: the agents' state, the workspaces' places, the artifacts' content.
+    /// Purges what lies in `holders` or within them and is deleted, with what is kept behind it,
+    /// such as an agent's state.
     ///
     /// # Errors
-    /// Whatever the store reports, a place or a content that cannot be removed among it
-    /// (`KeptBehind`); what was purged before stays purged.
+    /// Whatever the store reports, and what a keeper fails with (`KeptBehind`); what was purged
+    /// before stays purged.
     pub async fn purge_lying_in(&self, holders: &[Scope]) -> StoreResult<()> {
         for kind in &self.kinds {
             for holder in holders {
@@ -307,9 +306,10 @@ impl ScopedEntities {
     }
 }
 
-/// A kind that holds scopes - the sessions, the channels, the projects -: whether its holder of a
-/// scope is there for whoever puts something into it (issue 458), as `ScopedKind` is what one kind
-/// does for the scopes it lies in.
+/// A kind that holds scopes: whether its holder of a scope is there for whoever puts something into
+/// it.
+///
+/// It is to the scopes a kind holds what `ScopedKind` is to the scopes a kind lies in.
 #[async_trait]
 pub trait HolderKind: Send + Sync {
     /// Whether `scope` is one a holder of this kind holds.
@@ -320,13 +320,15 @@ pub trait HolderKind: Send + Sync {
     ///
     /// # Errors
     /// `StoreError::NotFound` for a holder `ctx` may not read, one that is deleted, or one that
-    /// holds another scope than `scope` names - a channel of another session -; whatever else the
-    /// store reports.
+    /// holds another scope than `scope` names, such as a channel of another session; whatever else
+    /// the store reports.
     async fn require(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()>;
 }
 
 /// The holders of one kind, as its store keeps them: the one `HolderKind` of every kind that holds
-/// scopes, by what the domain tells of the kind - which one holds a scope (`Holder::holder_id`) and
+/// scopes.
+///
+/// It goes by what the domain tells of the kind: which one holds a scope (`Holder::holder_id`) and
 /// which scope one holds (`Holder::holds`).
 pub struct StoredHolders<H: Holder> {
     store: Arc<dyn EntityStore<H>>,
@@ -361,12 +363,13 @@ fn no_holder(scope: &Scope) -> StoreError {
     StoreError::NotFound { entity: "holder of a scope", id: format!("{scope:?}") }
 }
 
-/// The holders of scopes, one kind each - sessions, channels, projects -: whether one is there for
-/// whoever puts something into its scope (issue 458), as the `Lifecycle` of a kind with a scope
-/// asks it (`Lifecycle::guarded`): before anything is written (`require`) and once it is
-/// (`still_there`). A holder is marked deleted before its scope is gone through
-/// (`ScopedEntities::delete_lying_in`), so that who asks afterwards is refused, and what was
-/// written meanwhile is taken back.
+/// The holders of scopes, one kind each: whether one is there for whoever puts something into its
+/// scope.
+///
+/// The `Lifecycle` of a kind with a scope asks it (`Lifecycle::guarded`) before anything is written
+/// (`require`) and once it is (`still_there`). A holder is marked deleted before its scope is gone
+/// through (`ScopedEntities::delete_lying_in`), so that whoever asks afterwards is refused, and
+/// what was written meanwhile is taken back.
 pub struct ScopeHolders {
     kinds: Vec<Arc<dyn HolderKind>>,
 }
@@ -378,13 +381,16 @@ impl ScopeHolders {
     }
 
     /// Requires that `ctx` may put something into `scope`: they read its holder, of the kind that
-    /// holds it, and it is not deleted. The holder of the scope around it - a channel's session -
-    /// is asked after it, in the kernel's name, since a channel is not marked with its session -
-    /// after, so that who may not read the channel learns nothing of the session. A scope without
-    /// a holder - a user's, a group's, the global one - asks nothing; one with a holder that no
-    /// kind registered holds is refused, so that a kind left out refuses rather than admits.
-    /// Asked whatever the kind, also of a scope the kind cannot lie in, which the store then
-    /// refuses (`Stored::validate`).
+    /// holds it, and it is not deleted.
+    ///
+    /// The holder of the scope around it, such as a channel's session, is asked after it in the
+    /// kernel's name, since a channel is not marked with its session. So whoever reads the channel
+    /// puts into its scope what they may, whether they read the session or not. It is asked after
+    /// the channel so that whoever may not read the channel learns nothing of the session. A scope
+    /// without a holder, such as a user's or the global one, asks nothing. A scope with a holder
+    /// that no registered kind holds is refused, so that a kind left out refuses rather than
+    /// admits. It is asked whatever the kind, also of a scope the kind cannot lie in, which the
+    /// store then refuses (`Stored::validate`).
     ///
     /// # Errors
     /// `StoreError::NotFound` for a holder `ctx` may not read, that is deleted or that no kind
@@ -411,10 +417,11 @@ impl ScopeHolders {
         }
     }
 
-    /// Whether the holder of `scope` is still there, asked in the kernel's name, once something was
-    /// put there (`Lifecycle::keep_made`, `Lifecycle::restore`): `Err(NotFound)` if it went. Any
-    /// other failure is the store's and says nothing of the holder: logged, and what was put there
-    /// kept.
+    /// Whether the holder of `scope` is still there, asked in the kernel's name once something was
+    /// put there: `Err(NotFound)` if it went.
+    ///
+    /// Any other failure is the store's and says nothing of the holder: it is logged, and what was
+    /// put there is kept.
     pub(crate) async fn still_there(&self, scope: &Scope) -> StoreResult<()> {
         match self.require(&SecurityContext::system(), scope).await {
             Err(gone @ StoreError::NotFound { .. }) => Err(gone),
@@ -427,8 +434,8 @@ impl ScopeHolders {
     }
 }
 
-/// Whether `deleted` says it was deleted; `false` also if it was not the
-/// caller's to delete (issue 320), which leaves it.
+/// Whether `deleted` says it was deleted; `false` also if it was not the caller's to delete, which
+/// leaves it.
 fn deleted_unless_refused(deleted: StoreResult<bool>) -> StoreResult<bool> {
     match deleted {
         Err(StoreError::PermissionDenied(_)) => Ok(false),
@@ -436,9 +443,10 @@ fn deleted_unless_refused(deleted: StoreResult<bool>) -> StoreResult<bool> {
     }
 }
 
-/// Nothing if `restored` says `deleted` was restored, or that it stays deleted - logged: its name
-/// was taken meanwhile, it is not the caller's to restore (issue 320), its purge is begun (issue
-/// 492), or what holds its scope went meanwhile (issue 458).
+/// Nothing if `restored` says `deleted` was restored, or that it stays deleted.
+///
+/// It stays deleted, logged, where its name was taken meanwhile, it is not the caller's to restore,
+/// its purge has begun, or what holds its scope went meanwhile.
 ///
 /// # Errors
 /// Whatever else the store reported.
@@ -461,14 +469,15 @@ fn restored_unless_refused<D: Stored, T>(restored: StoreResult<T>, deleted: &D) 
     }
 }
 
-/// What `find` finds, or else what `make` makes - with whether it was made (issue 250). If another
-/// made one of its name meanwhile, the store refused the second - `taken` says whether `make`
-/// failed so - and what `find` finds then is the one. Only "there is none" means "make one": a
-/// lookup that failed is an error, not a reason for a second of that name (issue 77).
+/// What `find` finds, or else what `make` makes, with whether it was made.
+///
+/// If another made one of its name meanwhile, the store refused the second. `taken` says whether
+/// `make` failed so, and what `find` finds then is the one. Only "there is none" means "make one":
+/// a lookup that failed is an error, not a reason for a second of that name.
 ///
 /// # Errors
-/// Whatever `find` reports, and whatever `make` reports - a name taken too, if `find` finds nothing
-/// afterwards: the one of that name lies where the caller may not read it.
+/// Whatever `find` reports, and whatever `make` reports. This includes `NameTaken` if `find` finds
+/// nothing afterwards: the one of that name lies where the caller may not read it.
 pub async fn found_or_made<T, E, Found, Made>(
     find: impl Fn() -> Found,
     make: impl FnOnce() -> Made,
@@ -535,8 +544,8 @@ mod tests {
         (answer, looked.load(Ordering::SeqCst))
     }
 
-    /// Issue 250: one made by another meanwhile is found by a second look; a name taken that a
-    /// second look does not find is the caller's to learn; another failure is no reason to look.
+    /// One made by another meanwhile is found by a second look; a name taken that a second look
+    /// does not find is the caller's to learn; another failure is no reason to look.
     #[tokio::test]
     async fn found_or_made_looks_again_only_for_a_name_taken_meanwhile() {
         let taken = || StoreError::NameTaken { entity: "project" };
@@ -569,16 +578,15 @@ mod tests {
         ScopeHolders::new(kinds)
     }
 
-    /// The holders of sessions alone that `stores` keep, for the tests of what is put into a
-    /// session's scope.
+    /// The holders of sessions alone that `stores` keep.
     fn sessions_in(stores: &EntityStores) -> Arc<ScopeHolders> {
         let sessions: Arc<dyn HolderKind> =
             Arc::new(StoredHolders::new(Arc::clone(&stores.sessions)));
         Arc::new(ScopeHolders::new(vec![sessions]))
     }
 
-    /// Issue 458: something is put into a scope only while its holder is there - a channel's
-    /// session among it, which is not marked with the session.
+    /// Something is put into a scope only while its holder is there, a channel's session among it,
+    /// which is not marked with the session.
     #[tokio::test]
     async fn a_scope_is_entered_only_while_its_holder_is_there() {
         let stores =
@@ -614,10 +622,8 @@ mod tests {
             .expect("the global scope has no holder");
     }
 
-    /// Issue 458: a holder `ctx` may not read holds nothing they put into its scope, but a
-    /// channel's session is asked in the kernel's name, after the channel, so that who reads the
-    /// channel puts into its scope what they may; a scope whose holder no kind registered holds
-    /// is refused, so that a kind left out refuses rather than admits.
+    /// A holder `ctx` may not read holds nothing they put into its scope, but a channel's session
+    /// is asked in the kernel's name; a scope whose holder no registered kind holds is refused.
     #[tokio::test]
     async fn a_holder_is_asked_by_its_kind_and_a_channels_session_in_the_kernels_name() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
@@ -673,8 +679,8 @@ mod tests {
         Lifecycle::new(&stores.component_bundles, events, policy).guarded(holders)
     }
 
-    /// Issue 458: what was put into a scope after its holder's deletion went through it is taken
-    /// back - made, purged; restored, marked deleted again with the mark it carried.
+    /// What was put into a scope after its holder's deletion went through it is taken back: what
+    /// was made is purged, and what was restored is marked deleted again with the mark it carried.
     #[tokio::test]
     async fn what_is_put_into_a_scope_whose_holder_went_is_taken_back() {
         let stores =
@@ -722,9 +728,8 @@ mod tests {
         announced.iter().filter_map(about).collect()
     }
 
-    /// Issue 593: what is taken back as the holder of its scope went meanwhile is announced as it
-    /// is undone - made, then deleted; restored, then deleted again -, as its making or restoring
-    /// was announced: what was announced is what happened.
+    /// What is taken back as the holder of its scope went meanwhile is announced as it is undone,
+    /// as its making or restoring was announced: made, then deleted; restored, then deleted again.
     #[tokio::test]
     async fn what_is_taken_back_is_announced_as_the_counterpart_of_what_was() {
         let stores =

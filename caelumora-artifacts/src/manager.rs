@@ -98,8 +98,8 @@ pub struct ArtifactManager {
     artifacts: Arc<Lifecycle<Artifact>>,
     /// The projects, reached in the caller's name before anything is published into one.
     projects: Arc<dyn EntityStore<Project>>,
-    /// The groups the artifacts' lists name, which the controllers prune their lists of and ask of
-    /// a list that names one.
+    /// The groups the artifacts' lists name: the controllers prune their lists of those gone and
+    /// ask of a list that names one.
     groups: Arc<dyn NamedGroups>,
     events: Arc<EventBus>,
     /// Who may create and write an artifact, and what may flow where (issue 304): into a storage

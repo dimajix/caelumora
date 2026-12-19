@@ -24,8 +24,9 @@ pub struct AgentController {
 }
 
 impl AgentController {
-    /// The live `agent`, owned by the user `owner` holds, if any. Made by its kind's loader
-    /// (`AgentLoader`), whose shared controllers keep one per agent.
+    /// The live `agent`, owned by the user `owner` holds, if any.
+    ///
+    /// The instance holds one controller per agent, kept by its kind's `SharedControllers`.
     pub(crate) fn new(
         agent: Agent,
         owner: Option<Arc<UserController>>,
@@ -112,8 +113,9 @@ impl SharedController for AgentController {
 
 /// What the agents' controllers are made of: their store, where their changes are announced, the
 /// access policy a change asks ahead of the store, the groups their access lists name, and their
-/// owners' controllers - an agent acts with its owner's roles, an owner gone leaving it none
-/// (issue 304).
+/// owners' controllers.
+///
+/// An agent acts with its owner's roles, and an owner who is gone leaves it none.
 pub(super) struct AgentLoader {
     stores: EntityStores,
     event_publisher: Arc<dyn EventPublisher>,
@@ -124,8 +126,10 @@ pub(super) struct AgentLoader {
 
 impl AgentLoader {
     /// The loader of the agents in `stores`, announced through `event_publisher`, asking
-    /// `access_policy` ahead of the store, the groups their lists name told by `groups`, their
-    /// owners' controllers those of `users`.
+    /// `access_policy` ahead of the store.
+    ///
+    /// `groups` tells of the groups their lists name; their owners' controllers are those of
+    /// `users`.
     pub(super) fn new(
         stores: &EntityStores,
         event_publisher: Arc<dyn EventPublisher>,
@@ -142,8 +146,7 @@ impl ControllerLoader<AgentController> for AgentLoader {
     async fn load(&self, id: AgentId) -> StoreResult<AgentController> {
         let system = SecurityContext::system();
         let agent = self.stores.agents.get(&system, id).await?;
-        // Its owner's roles are what it acts with (issue 304): an owner who is gone leaves it
-        // none.
+        // Its owner's roles are what it acts with: an owner who is gone leaves it none.
         let owner = match agent.owner() {
             Some(owner) => self.users.controller(&system, owner).await.optional()?,
             None => None,

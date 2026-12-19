@@ -56,8 +56,9 @@ pub struct WorkspaceController {
 }
 
 impl WorkspaceController {
-    /// The live `workspace`, whose files lie in `storage`. Made by its kind's loader
-    /// (`WorkspaceLoader`), whose shared controllers keep one per workspace.
+    /// The live `workspace`, whose files lie in `storage`.
+    ///
+    /// The instance holds one controller per workspace, kept by its kind's `SharedControllers`.
     pub(crate) fn new(
         workspace: Workspace,
         storage: Option<Arc<dyn WorkspaceStorage>>,
@@ -419,7 +420,9 @@ pub(super) struct WorkspaceLoader {
 
 impl WorkspaceLoader {
     /// The loader of the workspaces in `stores`, their files in `storages`, announced through
-    /// `event_publisher`, asking `policies`, the groups their lists name told by `groups`.
+    /// `event_publisher`, asking `policies`.
+    ///
+    /// `groups` tells of the groups their lists name.
     pub(super) fn new(
         stores: &EntityStores,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,

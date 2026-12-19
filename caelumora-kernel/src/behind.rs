@@ -1,8 +1,9 @@
-//! What is kept behind the kernel's kinds, by the kernel or a plugin (issues 518, 607, 639). The
-//! kernel's own keepers are each a `KeptBehind` of the entity machinery's
-//! (`caelumora_entity::behind`): the state store behind agents and channels, the lifecycle of
-//! channels behind sessions. A plugin may keep something behind the kinds `KeepsBehind` names,
-//! whose `Lifecycle` holds the kernel's own keepers first, then what the plugins registered
+//! What is kept behind the kernel's kinds, by the kernel or a plugin.
+//!
+//! The kernel's own keepers are each a `KeptBehind` of the entity machinery's
+//! (`caelumora_entity::behind`): the state store behind agents and channels, and the lifecycle of
+//! channels behind sessions. A plugin may keep something behind the kinds `KeepsBehind` names.
+//! Their `Lifecycle` holds the kernel's own keepers first, then what the plugins registered
 //! (`KernelBuilder::keeps_behind`).
 
 use async_trait::async_trait;
@@ -46,10 +47,11 @@ impl KeptBehind<Channel> for States {
     }
 }
 
-/// The channels of a session, as what lies behind it (issues 164, 639), by the lifecycle of
-/// channels: hidden with it as it is deleted - a channel is reached only through its session -,
-/// and purged with it, each with what is kept behind it and the group of its participants: those
-/// it lists and those deleted from it before.
+/// The channels of a session, as what lies behind it, by the lifecycle of channels.
+///
+/// They are hidden with the session as it is deleted, since a channel is reached only through its
+/// session. They are purged with it, each with what is kept behind it and the group of its
+/// participants: those it lists and those deleted from it before.
 pub(crate) struct SessionChannels(pub(crate) Arc<Lifecycle<Channel>>);
 
 #[async_trait]

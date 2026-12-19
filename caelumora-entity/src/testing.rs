@@ -1,6 +1,8 @@
-//! What the tests of the machinery and of the kinds built on it hear and make their lifecycles by:
-//! an event publisher that records what is announced, in order (`Announced`) - for the tests of
-//! what a writer announces -, and a lifecycle whose policy permits all (`Lifecycle::permitting`).
+//! What the tests of the machinery and of the kinds built on it make their lifecycles by and hear
+//! announcements through.
+//!
+//! `Announced` is an event publisher that records what is announced, in order.
+//! `Lifecycle::permitting` is a lifecycle whose policy permits all.
 #![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
 use crate::lifecycle::Lifecycle;
@@ -36,11 +38,13 @@ impl EventPublisher for Announced {
     }
 }
 
-/// What the tests of other crates do with a lifecycle past whoever registers their kinds: make one
-/// of a store they opened themselves, for a manager of theirs they make on its own.
+/// What tests do with a lifecycle past the registration of their kinds: make one of a store they
+/// opened themselves, for a manager they make on its own.
 impl<T: Stored> Lifecycle<T> {
-    /// The lifecycle of the documents in `store`, announced through `events`, its policy permitting
-    /// all - which only `require_creatable` asks -, with nothing kept behind them.
+    /// The lifecycle of the documents in `store`, announced through `events`, with nothing kept
+    /// behind them.
+    ///
+    /// Its policy permits all; only `require_creatable` asks it.
     pub fn permitting(store: &Arc<dyn EntityStore<T>>, events: Arc<dyn EventPublisher>) -> Self {
         Lifecycle::new(store, events, Arc::new(AllowAllPolicy::new()))
     }

@@ -45,8 +45,9 @@ pub struct UserController {
 }
 
 impl UserController {
-    /// The live `user` with their `profile`, an empty one if they have none yet. Made by its
-    /// kind's loader (`UserLoader`), whose shared controllers keep one per user.
+    /// The live `user` with their `profile`, an empty one if they have none yet.
+    ///
+    /// The instance holds one controller per user, kept by its kind's `SharedControllers`.
     pub(crate) fn new(
         user: User,
         profile: UserProfile,
@@ -234,8 +235,8 @@ impl UserController {
 #[async_trait]
 impl SharedController for UserController {
     type Document = User;
-    /// Their profile: the user's record is the system's; their profile, which the controller holds
-    /// with it, is theirs (issue 176).
+    /// Their profile, which the controller holds with their record, and which is theirs; the record
+    /// is the system's.
     type Shown = UserProfile;
 
     /// An update of the user or of their profile, which it reads anew together.

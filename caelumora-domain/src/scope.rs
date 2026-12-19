@@ -73,9 +73,8 @@ impl Scope {
         }
     }
 
-    /// The scope this one lies in whose holder must be there too for anything to be put into it
-    /// (issue 458): a channel's, its session's - a channel is not marked with its session -; none
-    /// for any other.
+    /// The scope this one lies in whose holder must be there too for anything to be put into it: a
+    /// channel's session's, since a channel is not marked with its session; none for any other.
     pub fn around(&self) -> Option<Scope> {
         match self {
             Scope::ChannelScope { session_id, .. } => {
@@ -439,10 +438,10 @@ mod tests {
         assert!(!meets(&Project::lying_in(&session), &shared), "a shared project lies in none");
     }
 
-    /// Issue 458: the holder of a scope is told by its kind, the inverse of what it holds - a
-    /// session's, a channel's, a project's -, and no kind holds a user's, a group's or the global
-    /// scope; a channel's lies in its session's, whose holder must be there too, and no other
-    /// scope lies in one so.
+    /// The holder of a scope is told by its kind, the inverse of what it holds (a session's, a
+    /// channel's, a project's), and no kind holds a user's, a group's or the global scope; a
+    /// channel's lies in its session's, whose holder must be there too, and no other scope lies in
+    /// one so.
     #[test]
     fn the_holder_of_a_scope_is_told_by_its_kind_and_a_channels_lies_in_its_sessions() {
         let owner = UserId::new();

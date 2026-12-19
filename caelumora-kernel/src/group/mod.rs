@@ -1,33 +1,33 @@
-//! Groups in the kernel (issues 286, 304): the teams users make, and the groups that sessions,
-//! channels and projects keep of who belongs to them.
+//! Groups in the kernel: the teams users make, and the groups that sessions, channels and projects
+//! keep of who belongs to them.
 //!
-//! The participants of a session or a channel are a group an access list names - the session's and
+//! The participants of a session or a channel are a group an access list names: the session's and
 //! the channel's own, a workspace attached to the session, an artifact published in the channel.
-//! Its one writer is what changes the participants: the lifecycles of sessions and channels as they
-//! make one (`ParticipantGroups`, their companion, issue 639), and the same companion as someone
-//! joins or leaves, following every change of the document (`Companion::follow`, issue 677). The
-//! group is written in the kernel's name after the change of the participants it follows, which is
-//! the act that was permitted - but for who is let go, whom it lets go first
-//! (`ParticipantGroups::removing`, issue 679); it is derived anew from the participants each time,
-//! so that a write that failed is corrected by the next change of the participants. The group goes
-//! and comes back with its session or channel, not with what lies in its scope (issue 348): it is a
-//! companion of the session's or the channel's lifecycle (`ParticipantGroups`, issue 639), made,
+//! Its one writer is what changes the participants. The lifecycles of sessions and channels make
+//! one as they make the session or channel (`ParticipantGroups`, their companion). The same
+//! companion writes it as someone joins or leaves, following every change of the document
+//! (`Companion::follow`). The group is written in the kernel's name after the change of the
+//! participants it follows, which is the act that was permitted. The exception is whoever is let
+//! go, whom it lets go first (`ParticipantGroups::removing`). It is derived from the participants
+//! each time, so that a write that failed is corrected by the next change of the participants.
+//!
+//! The group goes and comes back with its session or channel, not with what lies in its scope: it
+//! is a companion of the session's or the channel's lifecycle (`ParticipantGroups`). It is made,
 //! deleted, restored and purged with it in the kernel's name and announced as a team, so that a
 //! session or channel that is there has its group there, too. The members of a project are a group
-//! kept the same way, with the project (issue 467), but for who leaves, whom it lets go after the
-//! project is stored.
+//! kept the same way, with the project, but for whoever leaves, whom it lets go after the project
+//! is stored.
 //!
-//! A team is made by the `GroupManager` and changed by its controller (`TeamController`, issue
-//! 677), which leave the permissions to the store - who reads, changes and deletes a group is the
-//! policy's (`GetGroup`, `UpdateGroup`, `DeleteGroup`); the participants of a session or channel
-//! are not changed by hand at all.
-//! Reading groups is the views' (`view::GroupView`).
+//! A team is made by the `GroupManager` and changed by its controller (`TeamController`), which
+//! leave the permissions to the store: who reads, changes and deletes a group is the policy's
+//! (`GetGroup`, `UpdateGroup`, `DeleteGroup`). The participants of a session or channel are not
+//! changed by hand at all. Reading groups is the views' (`view::GroupView`).
 //!
 //! Whoever names a group in an access list must be able to read it: naming one grants its members
 //! something, and nobody grants what they cannot tell to whom. An entry naming a group that is gone
-//! stays until the list is stored again, which drops it (issue 347). Both are rules of the writing
-//! of a document (`caelumora_entity::document`); whether a group may be named and whether it is
-//! gone is the groups' to tell, the `GroupManager`'s (`NamedGroups`).
+//! stays until the list is stored again, which drops it. Both are rules of the writing of a
+//! document (`caelumora_entity::document`). Whether a group may be named and whether it is gone is
+//! the groups' to tell, the `GroupManager`'s (`NamedGroups`).
 
 mod manager;
 mod participants;

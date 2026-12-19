@@ -279,8 +279,8 @@ impl KernelBuilder {
             &config.workspaces.storage,
             &backend_services,
         )?);
-        // Users are recorded and their changes announced on the event bus (issue 306); whether a
-        // member named exists the controllers ask of them, made before.
+        // Users are recorded and their changes announced on the event bus. They are made before the
+        // controllers, which ask of them whether a member named exists.
         let user_backends = backends.make_chain::<dyn UserBackend>(
             "user backend",
             &config.users.backends,
@@ -708,9 +708,10 @@ impl KernelBuilder {
             .keeping_behind(behind)
     }
 
-    /// The groups an access list of a plugin's kind names, as the kernel's groups tell of them:
-    /// what a plugin's `StoredDocument` is made with, as `lifecycle` makes its lifecycle - the one
-    /// `GroupManager` of the instance, which the kernel's documents ask too.
+    /// The groups an access list of a plugin's kind names, as the kernel's groups tell of them.
+    ///
+    /// A plugin's `StoredDocument` is made with them, as `lifecycle` makes its lifecycle. It is the
+    /// one `GroupManager` of the instance, which the kernel's documents ask too.
     pub fn named_groups(&self) -> Arc<dyn NamedGroups> {
         Arc::<GroupManager>::clone(&self.groups)
     }
