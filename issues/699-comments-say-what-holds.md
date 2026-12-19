@@ -1,0 +1,34 @@
+# 699 — Comments say what holds
+
+**Status:** open
+**Type:** refactoring
+**Priority:** medium
+**Area:** Code structure
+**Epic:** [698](698-epic-the-code-follows-the-revised-rules.md)
+**Summary:** Comments hold about 5,460 issue references, many tell how the code came to be or who calls it, and doc comments run longer than their code in asides between dashes, so that a reader has to dig the rule out of the history.
+
+## The problem
+
+CODING-GUIDELINES.md ("Comments and documentation") now asks that comments say what holds, with
+the first sentence standing alone and plain sentences after it. The code has about 5,460 issue
+references in comments (in October 2026 there were 670), history ("no longer", "now"), callers
+named in doc comments, and asides between dashes. The `reason` of every
+`#[expect(clippy::too_many_lines)]` names its issue instead of what is to be simplified.
+
+## Considerations
+
+*   **One sweep** strips the issue numbers mechanically. It is cheap, but leaves the history and the
+    form of the sentences, and a reason the number stood for is lost where nobody rewrites it.
+*   **Per subject, as it moves into its service (epic 692):** each module's comments are rewritten
+    once, by someone reading the code. More work, but the result is what the rule asks.
+
+Recommended: per subject within epic 692; a sweep only for what 692 does not touch.
+
+## Done when
+
+`scripts/comment-issues.sh` finds no issue number in a comment of the workspace, and the `reason`
+of every `#[expect]` names what is to be simplified.
+
+## History
+
+*   2026-12-19: opened.
