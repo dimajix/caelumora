@@ -41,12 +41,9 @@
 
 use crate::lifecycle::Lifecycle;
 use async_trait::async_trait;
-use caelumora_domain::channel::Channel;
-use caelumora_domain::project::Project;
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::{Scope, Scoped, ScopedField};
-use caelumora_domain::session::Session;
+use caelumora_domain::scope::{Holder, Scope, Scoped, ScopedField};
 use caelumora_domain::store::{
     EntityKind, NoEntity, StoreError, StoreResult, StoreResultExt, Stored,
 };
@@ -313,57 +310,108 @@ impl ScopedEntities {
     }
 }
 
-/// The holders of scopes - sessions, channels, projects -: whether one is there for whoever puts
-/// something into its scope (issue 458), as the `Lifecycle` of a kind with a scope asks it
-/// (`Lifecycle::guarded`): before anything is written (`require`) and once it is (`still_there`).
-/// A holder is marked deleted before its scope is gone through (`ScopedEntities::delete_lying_in`),
-/// so that who asks afterwards is refused, and what was written meanwhile is taken back.
+/// A kind that holds scopes - the sessions, the channels, the projects -: whether its holder of a
+/// scope is there for whoever puts something into it (issue 458), as `ScopedKind` is what one kind
+/// does for the scopes it lies in.
+#[async_trait]
+pub(crate) trait HolderKind: Send + Sync {
+    /// Whether `scope` is one a holder of this kind holds.
+    fn holds_scope(&self, scope: &Scope) -> bool;
+
+    /// Requires that `ctx` may put something into `scope`, one this kind holds: they read its
+    /// holder, it is not deleted, and it holds that very scope.
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` for a holder `ctx` may not read, one that is deleted, or one that
+    /// holds another scope than `scope` names - a channel of another session -; whatever else the
+    /// store reports.
+    async fn require(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()>;
+}
+
+/// The holders of one kind, as its store keeps them: the one `HolderKind` of every kind that holds
+/// scopes, by what the domain tells of the kind - which one holds a scope (`Holder::holder_id`) and
+/// which scope one holds (`Holder::holds`).
+pub(crate) struct StoredHolders<H: Holder> {
+    store: Arc<dyn EntityStore<H>>,
+}
+
+impl<H: Holder> StoredHolders<H> {
+    /// The holders kept in `store`.
+    pub(crate) fn new(store: Arc<dyn EntityStore<H>>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl<H: Holder> HolderKind for StoredHolders<H> {
+    fn holds_scope(&self, scope: &Scope) -> bool {
+        H::holder_id(scope).is_some()
+    }
+
+    async fn require(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
+        let Some(id) = H::holder_id(scope) else {
+            return Err(no_holder(scope));
+        };
+        if self.store.get(ctx, id.clone()).await?.holds() != *scope {
+            return Err(StoreError::NotFound { entity: H::KIND.name(), id: id.to_string() });
+        }
+        Ok(())
+    }
+}
+
+/// That no holder of `scope` is found: none of the kinds asked holds it.
+fn no_holder(scope: &Scope) -> StoreError {
+    StoreError::NotFound { entity: "holder of a scope", id: format!("{scope:?}") }
+}
+
+/// The holders of scopes, one kind each - sessions, channels, projects -: whether one is there for
+/// whoever puts something into its scope (issue 458), as the `Lifecycle` of a kind with a scope
+/// asks it (`Lifecycle::guarded`): before anything is written (`require`) and once it is
+/// (`still_there`). A holder is marked deleted before its scope is gone through
+/// (`ScopedEntities::delete_lying_in`), so that who asks afterwards is refused, and what was
+/// written meanwhile is taken back.
 pub(crate) struct ScopeHolders {
-    sessions: Arc<dyn EntityStore<Session>>,
-    channels: Arc<dyn EntityStore<Channel>>,
-    projects: Arc<dyn EntityStore<Project>>,
+    kinds: Vec<Arc<dyn HolderKind>>,
 }
 
 impl ScopeHolders {
-    /// The holders as `stores` keep them.
-    pub(crate) fn new(stores: &EntityStores) -> Self {
-        Self {
-            sessions: Arc::clone(&stores.sessions),
-            channels: Arc::clone(&stores.channels),
-            projects: Arc::clone(&stores.projects),
-        }
+    /// The kinds `kinds`, each asked for the scopes it holds.
+    pub(crate) fn new(kinds: Vec<Arc<dyn HolderKind>>) -> Self {
+        Self { kinds }
     }
 
-    /// Requires that `ctx` may put something into `scope`: they read its holder - a session, a
-    /// channel, a project -, and it is not deleted. A channel's session is asked after the channel,
-    /// in the kernel's name, since a channel is not marked with its session - after, so that who
-    /// may not read the channel learns nothing of the session; a scope without a holder - a user's,
-    /// a group's, the global one - asks nothing. Asked whatever the kind, also of a scope the kind
-    /// cannot lie in, which the store then refuses (`Stored::validate`).
+    /// Requires that `ctx` may put something into `scope`: they read its holder, of the kind that
+    /// holds it, and it is not deleted. The holder of the scope around it - a channel's session -
+    /// is asked after it, in the kernel's name, since a channel is not marked with its session -
+    /// after, so that who may not read the channel learns nothing of the session. A scope without
+    /// a holder - a user's, a group's, the global one - asks nothing; one with a holder that no
+    /// kind registered holds is refused, so that a kind left out refuses rather than admits.
+    /// Asked whatever the kind, also of a scope the kind cannot lie in, which the store then
+    /// refuses (`Stored::validate`).
     ///
     /// # Errors
-    /// `StoreError::NotFound` for a holder `ctx` may not read or that is deleted, or a channel of
-    /// another session than the scope names.
+    /// `StoreError::NotFound` for a holder `ctx` may not read, that is deleted or that no kind
+    /// holds, or a channel of another session than the scope names.
     pub(crate) async fn require(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
-        match scope {
-            Scope::SessionScope { session_id } => {
-                self.sessions.get(ctx, *session_id).await?;
-            }
-            Scope::ChannelScope { session_id, channel_id } => {
-                if self.channels.get(ctx, *channel_id).await?.session_id != *session_id {
-                    return Err(StoreError::NotFound {
-                        entity: Channel::KIND.name(),
-                        id: channel_id.to_string(),
-                    });
-                }
-                self.sessions.get(&SecurityContext::system(), *session_id).await?;
-            }
-            Scope::ProjectScope { project_id } => {
-                self.projects.get(ctx, *project_id).await?;
-            }
-            Scope::UserScope { .. } | Scope::GroupScope { .. } | Scope::GlobalScope => {}
+        self.require_held(ctx, scope).await?;
+        if let Some(around) = scope.around() {
+            self.require_held(&SecurityContext::system(), &around).await?;
         }
         Ok(())
+    }
+
+    /// Requires of the kind that holds `scope` that `ctx` may put something into it, as `require`
+    /// asks it of one scope.
+    async fn require_held(&self, ctx: &SecurityContext, scope: &Scope) -> StoreResult<()> {
+        match scope {
+            Scope::SessionScope { .. }
+            | Scope::ChannelScope { .. }
+            | Scope::ProjectScope { .. } => {
+                let kind = self.kinds.iter().find(|kind| kind.holds_scope(scope));
+                kind.ok_or_else(|| no_holder(scope))?.require(ctx, scope).await
+            }
+            Scope::UserScope { .. } | Scope::GroupScope { .. } | Scope::GlobalScope => Ok(()),
+        }
     }
 
     /// Whether the holder of `scope` is still there, asked in the kernel's name, once something was
@@ -380,6 +428,17 @@ impl ScopeHolders {
             Ok(()) => Ok(()),
         }
     }
+}
+
+/// The holders of the scopes of the kernel's kinds - the sessions, the channels and the projects -,
+/// as `stores` keep them: the one place they are listed, for the kernel's builder and the kernel's
+/// tests alike.
+pub(crate) fn scope_holders(stores: &EntityStores) -> Arc<ScopeHolders> {
+    Arc::new(ScopeHolders::new(vec![
+        Arc::new(StoredHolders::new(Arc::clone(&stores.sessions))),
+        Arc::new(StoredHolders::new(Arc::clone(&stores.channels))),
+        Arc::new(StoredHolders::new(Arc::clone(&stores.projects))),
+    ]))
 }
 
 /// Whether `deleted` says it was deleted; `false` also if it was not the
@@ -448,12 +507,13 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{found_or_made, ScopeHolders};
+    use super::{found_or_made, HolderKind, ScopeHolders, StoredHolders};
     use crate::event::EventBus;
     use crate::lifecycle::Lifecycle;
     use crate::testing::{Announced, World};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::make_channel;
+    use caelumora_domain::channel::Channel;
     use caelumora_domain::component::{ComponentBundle, ComponentBundleId};
     use caelumora_domain::event::EventPublisher;
     use caelumora_domain::event::{EntityChange, GlobalEvent};
@@ -462,11 +522,11 @@ mod tests {
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::SecurityAttributes;
     use caelumora_domain::session::testing::bare_session;
-    use caelumora_domain::session::SessionId;
+    use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_security::{AllowAllPolicy, Policies, SecurityContext};
+    use caelumora_security::{AllowAllPolicy, OwnershipPolicy, Policies, SecurityContext};
     use caelumora_store::{EntityStores, Persistence};
     use std::slice;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -514,13 +574,32 @@ mod tests {
         matches!(asked, Err(StoreError::NotFound { .. }))
     }
 
+    /// The holders of scopes that `stores` keep, of the three kinds that hold them: the sessions,
+    /// the channels and the projects.
+    fn holders_in(stores: &EntityStores) -> ScopeHolders {
+        let kinds: Vec<Arc<dyn HolderKind>> = vec![
+            Arc::new(StoredHolders::new(Arc::clone(&stores.sessions))),
+            Arc::new(StoredHolders::new(Arc::clone(&stores.channels))),
+            Arc::new(StoredHolders::new(Arc::clone(&stores.projects))),
+        ];
+        ScopeHolders::new(kinds)
+    }
+
+    /// The holders of sessions alone that `stores` keep, for the tests of what is put into a
+    /// session's scope.
+    fn sessions_in(stores: &EntityStores) -> Arc<ScopeHolders> {
+        let sessions: Arc<dyn HolderKind> =
+            Arc::new(StoredHolders::new(Arc::clone(&stores.sessions)));
+        Arc::new(ScopeHolders::new(vec![sessions]))
+    }
+
     /// Issue 458: something is put into a scope only while its holder is there - a channel's
     /// session among it, which is not marked with the session.
     #[tokio::test]
     async fn a_scope_is_entered_only_while_its_holder_is_there() {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
-        let holders = ScopeHolders::new(&stores);
+        let holders = holders_in(&stores);
         let system = SecurityContext::system();
         let mut session = bare_session(SessionId::new());
         let mut channel = make_channel(session.id, "main");
@@ -551,6 +630,46 @@ mod tests {
             .expect("the global scope has no holder");
     }
 
+    /// Issue 458: a holder `ctx` may not read holds nothing they put into its scope, but a
+    /// channel's session is asked in the kernel's name, after the channel, so that who reads the
+    /// channel puts into its scope what they may; a scope whose holder no kind registered holds
+    /// is refused, so that a kind left out refuses rather than admits.
+    #[tokio::test]
+    async fn a_holder_is_asked_by_its_kind_and_a_channels_session_in_the_kernels_name() {
+        let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let holders = holders_in(&stores);
+        let system = SecurityContext::system();
+        let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
+        let hers = SecurityContext::new(alice);
+        let mut session = Session {
+            security_attributes: SecurityAttributes::owned_by(bob),
+            ..bare_session(SessionId::new())
+        };
+        let mut channel = Channel {
+            security_attributes: SecurityAttributes::owned_by(alice),
+            ..make_channel(session.id, "hers")
+        };
+        stores.sessions.create(&system, &mut session).await.unwrap();
+        stores.channels.create(&system, &mut channel).await.unwrap();
+        let in_session = Scope::SessionScope { session_id: session.id };
+        let in_channel = Scope::ChannelScope { session_id: session.id, channel_id: channel.id };
+
+        let asked = holders.require(&hers, &in_session).await;
+        assert!(matches!(asked, Err(StoreError::NotFound { .. })), "not hers: {asked:?}");
+        holders.require(&hers, &in_channel).await.expect("her channel, its session the kernel's");
+
+        let without_channels = sessions_in(&stores);
+        assert!(refused(&without_channels, &in_channel).await, "no kind holds a channel's");
+        without_channels.require(&system, &in_session).await.expect("a session's is held");
+        let none = ScopeHolders::new(Vec::new());
+        assert!(refused(&none, &in_session).await, "nor anything held, by none");
+        let user = Scope::UserScope { user_id: UserId::new() };
+        for scope in [&user, &Scope::GlobalScope] {
+            none.require(&system, scope).await.expect("no holder to ask");
+        }
+    }
+
     /// A bundle `name` in `scope`, the system's.
     fn bundle(name: &str, scope: &Scope) -> ComponentBundle {
         ComponentBundle::new(
@@ -576,7 +695,7 @@ mod tests {
     async fn what_is_put_into_a_scope_whose_holder_went_is_taken_back() {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
-        let holders = Arc::new(ScopeHolders::new(&stores));
+        let holders = sessions_in(&stores);
         let bundles = guarded(&stores, Arc::new(()), &holders);
         let system = SecurityContext::system();
         let mut session = bare_session(SessionId::new());
@@ -626,7 +745,7 @@ mod tests {
     async fn what_is_taken_back_is_announced_as_the_counterpart_of_what_was() {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
-        let holders = Arc::new(ScopeHolders::new(&stores));
+        let holders = sessions_in(&stores);
         let announced = Arc::new(Announced::default());
         let bundles = guarded(&stores, Arc::<Announced>::clone(&announced), &holders);
         let system = SecurityContext::system();

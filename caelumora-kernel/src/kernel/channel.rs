@@ -220,6 +220,7 @@ impl ChannelRuntime {
     /// one are (issue 658). Nobody else writes a channel outside a session; started again, it
     /// keeps its controller (`restarted`).
     pub fn outside_a_session(kernel: Arc<Kernel>, session: Session, channel: Channel) -> Self {
+        use crate::group::GroupManager;
         let command_executor = Arc::new(CommandExecutor::empty(Arc::clone(kernel.access_policy())));
         let stores = kernel.entity_stores();
         let event_bus = kernel.event_bus();
@@ -228,10 +229,13 @@ impl ChannelRuntime {
         let policies = kernel.policies();
         let policy = Arc::clone(policies.access_policy());
         let participants = groups.participant_groups();
-        let session = SessionController::new(session, events, stores, policy, participants);
+        let named = Arc::<GroupManager>::clone(groups);
+        let session = SessionController::new(session, events, stores, named, policy, participants);
         let events = Arc::<EventBus>::clone(event_bus);
         let participants = groups.participant_groups();
-        let channel = ChannelController::new(channel, events, stores, policies, participants);
+        let named = Arc::<GroupManager>::clone(groups);
+        let channel =
+            ChannelController::new(channel, events, stores, named, policies, participants);
         Self::new(kernel, command_executor, Arc::new(session), Arc::new(channel), Weak::new())
     }
 

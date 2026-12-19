@@ -1,6 +1,6 @@
 //! `ProjectController`: the one writer of a live project in this instance (issue 467).
 
-use super::document::LiveDocument;
+use super::document::{LiveDocument, NamedGroups, NamedUsers};
 use super::follower::SharedController;
 use crate::lifecycle::Companion;
 use crate::project::{ProjectError, ProjectResult};
@@ -10,9 +10,9 @@ use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
 use caelumora_domain::scope::Scope;
 use caelumora_domain::security::{AclEntry, Grant, Subject};
 use caelumora_domain::store::StoreResult;
-use caelumora_domain::user::{User, UserId};
+use caelumora_domain::user::UserId;
 use caelumora_security::{AccessPolicy, SecurityContext};
-use caelumora_store::{EntityStore, EntityStores};
+use caelumora_store::EntityStores;
 use std::sync::Arc;
 
 /// The live project in this instance (issue 467), shared by everything that uses it - the
@@ -29,7 +29,7 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub struct ProjectController {
     project: LiveDocument<Project>,
-    users: Arc<dyn EntityStore<User>>,
+    users: Arc<dyn NamedUsers>,
 }
 
 impl ProjectController {
@@ -38,6 +38,8 @@ impl ProjectController {
         project: Project,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        groups: Arc<dyn NamedGroups>,
+        users: Arc<dyn NamedUsers>,
         access_policy: Arc<dyn AccessPolicy>,
         participants: Arc<dyn Companion<Project>>,
     ) -> Self {
@@ -45,12 +47,12 @@ impl ProjectController {
             project: LiveDocument::new(
                 project,
                 Arc::clone(&stores.projects),
-                Arc::clone(&stores.groups),
+                groups,
                 access_policy,
                 Arc::clone(&event_publisher),
             )
             .following(vec![participants]),
-            users: Arc::clone(&stores.users),
+            users,
         }
     }
 

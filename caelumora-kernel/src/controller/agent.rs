@@ -1,6 +1,6 @@
 //! `AgentController`: the one writer of an agent's document in this instance (issue 121).
 
-use super::document::LiveDocument;
+use super::document::{LiveDocument, NamedGroups};
 use super::follower::SharedController;
 use super::UserController;
 use async_trait::async_trait;
@@ -31,13 +31,14 @@ impl AgentController {
         owner: Option<Arc<UserController>>,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        groups: Arc<dyn NamedGroups>,
         access_policy: Arc<dyn AccessPolicy>,
     ) -> Self {
         Self {
             agent: LiveDocument::new(
                 agent,
                 Arc::clone(&stores.agents),
-                Arc::clone(&stores.groups),
+                groups,
                 access_policy,
                 event_publisher,
             ),
@@ -107,6 +108,7 @@ impl SharedController for AgentController {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::group::GroupManager;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Personality;
@@ -130,7 +132,9 @@ mod tests {
         let ctx = SecurityContext::default();
         stores.agents.create(&ctx, &mut agent).await.unwrap();
         let policy = Arc::new(AllowAllPolicy::new());
-        let controller = AgentController::new(agent.clone(), None, Arc::new(()), &stores, policy);
+        let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::new(())));
+        let controller =
+            AgentController::new(agent.clone(), None, Arc::new(()), &stores, groups, policy);
 
         controller.set_name(&ctx, "new_name").await.unwrap();
 
@@ -163,8 +167,10 @@ mod tests {
             ActorId::User(alice.id),
         );
         let policy = Arc::new(AllowAllPolicy::new());
+        let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::new(())));
+        let owner_of = Some(Arc::clone(&owner));
         let controller =
-            AgentController::new(agent, Some(Arc::clone(&owner)), Arc::new(()), &stores, policy);
+            AgentController::new(agent, owner_of, Arc::new(()), &stores, groups, policy);
 
         let context = controller.security_context(personality.limiting_roles());
         assert_eq!(

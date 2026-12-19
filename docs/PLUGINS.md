@@ -99,6 +99,9 @@ it registers, a plugin
     document lies in, and puts it there only while the holder is there: asked before it writes
     (`require_creatable`) and once it has written (`create`, `restore`), so that nothing is left in
     the scope of a holder deleted meanwhile (issue 458);
+*   makes the documents of its kind with the groups their access lists name, as the kernel's
+    groups tell of them (`named_groups`, a `NamedGroups`): whether a group may be named, and
+    whether one is gone, which the writing of a document asks, not the store of the groups;
 *   makes what it keeps behind an agent or a channel go with it (`keeps_behind`, a `KeptBehind` of
     the kind, which `KeepsBehind`): removed by the `Lifecycle` of the kind when the entity is purged
     or discarded, after what the kernel keeps behind it - an agent's whether it is purged alone or

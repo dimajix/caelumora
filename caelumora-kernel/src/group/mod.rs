@@ -26,7 +26,8 @@
 //! Whoever names a group in an access list must be able to read it: naming one grants its members
 //! something, and nobody grants what they cannot tell to whom. An entry naming a group that is gone
 //! stays until the list is stored again, which drops it (issue 347). Both are rules of the writing
-//! of a document (`controller::document`); whether a group is gone is the groups' (`is_gone`).
+//! of a document (`controller::document`); whether a group may be named and whether it is gone is
+//! the groups' to tell, the `GroupManager`'s (`NamedGroups`).
 
 mod manager;
 mod participants;
@@ -42,8 +43,6 @@ use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::ValueError;
 use caelumora_security::SecurityContext;
-use caelumora_store::EntityStore;
-use tracing::warn;
 
 #[derive(Debug, thiserror::Error)]
 pub enum GroupError {
@@ -77,16 +76,6 @@ impl From<StoreError> for GroupError {
 }
 
 pub type GroupResult<T> = Result<T, GroupError>;
-
-/// Whether group `id` is neither there nor deleted, looked for in the kernel's name; `false` if
-/// that cannot be told.
-pub(crate) async fn is_gone(store: &dyn EntityStore<Group>, id: GroupId) -> bool {
-    let found = store.get_kept(&SecurityContext::system(), id).await;
-    found.map(|kept| kept.is_none()).unwrap_or_else(|e| {
-        warn!(group = %id, "Cannot tell whether group is gone; the entries naming it stay: {e}");
-        false
-    })
-}
 
 /// Stores `participants` as the group of the participants of a session or channel - or of the
 /// members of a project (issue 467) -, in the kernel's name, by `groups`, the lifecycle of groups:
@@ -146,7 +135,7 @@ mod tests {
     use caelumora_domain::value::name::ScopedName;
     use caelumora_security::{AllowAllPolicy, Policies};
     use caelumora_store::testing::ContendedStore;
-    use caelumora_store::{Deleted, EntityStores, Persistence};
+    use caelumora_store::{Deleted, EntityStore, EntityStores, Persistence};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
 
@@ -357,15 +346,22 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = GroupManager::new(Arc::new(unannounced(&groups)));
+        let manager = Arc::new(GroupManager::new(Arc::new(unannounced(&groups))));
         let system = SecurityContext::system();
         // The session's document alone: what is tested is how its controller stores a change.
         let mut session = bare_session(SessionId::new());
         stores.sessions.create(&system, &mut session).await.unwrap();
         let policy = Arc::new(AllowAllPolicy::new());
         let participants = manager.participant_groups();
-        let controller =
-            SessionController::new(session.clone(), Arc::new(()), &stores, policy, participants);
+        let named = Arc::<GroupManager>::clone(&manager);
+        let controller = SessionController::new(
+            session.clone(),
+            Arc::new(()),
+            &stores,
+            named,
+            policy,
+            participants,
+        );
         let (bob, carol, dave) = (UserId::new(), UserId::new(), UserId::new());
         controller.add_participant(&system, Participant::User(bob)).await.unwrap();
         let group = |groups: Arc<dyn EntityStore<Group>>| async move {
@@ -399,15 +395,22 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = GroupManager::new(Arc::new(unannounced(&groups)));
+        let manager = Arc::new(GroupManager::new(Arc::new(unannounced(&groups))));
         let system = SecurityContext::system();
         // The session's document alone: what is tested is how its controller stores a change.
         let mut session = bare_session(SessionId::new());
         stores.sessions.create(&system, &mut session).await.unwrap();
         let policy = Arc::new(AllowAllPolicy::new());
         let participants = manager.participant_groups();
-        let controller =
-            SessionController::new(session.clone(), Arc::new(()), &stores, policy, participants);
+        let named = Arc::<GroupManager>::clone(&manager);
+        let controller = SessionController::new(
+            session.clone(),
+            Arc::new(()),
+            &stores,
+            named,
+            policy,
+            participants,
+        );
         let (bob, carol) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
         let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());
@@ -437,15 +440,22 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = GroupManager::new(Arc::new(unannounced(&groups)));
+        let manager = Arc::new(GroupManager::new(Arc::new(unannounced(&groups))));
         let system = SecurityContext::system();
         // The channel's document alone: what is tested is how its controller stores a change.
         let mut channel = bare_channel(SessionId::new());
         stores.channels.create(&system, &mut channel).await.unwrap();
         let policies = Policies::permitting_all();
         let participants = manager.participant_groups();
-        let controller =
-            ChannelController::new(channel.clone(), Arc::new(()), &stores, &policies, participants);
+        let named = Arc::<GroupManager>::clone(&manager);
+        let controller = ChannelController::new(
+            channel.clone(),
+            Arc::new(()),
+            &stores,
+            named,
+            &policies,
+            participants,
+        );
         let bob = ActorId::User(UserId::new());
         controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
         let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());
@@ -472,7 +482,7 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = GroupManager::new(Arc::new(unannounced(&groups)));
+        let manager = Arc::new(GroupManager::new(Arc::new(unannounced(&groups))));
         let participants = manager.participant_groups();
         let system = SecurityContext::system();
         let alice = ActorId::User(UserId::new());

@@ -5,19 +5,20 @@
 //! The rules of its access lists and its members are the writing's: whoever names a group must be
 //! able to read it (`require_nameable`), an entry naming a group that is gone is dropped as the
 //! list is stored (`prune_gone_groups`, issue 347), and a member is a user who exists
-//! (`existing_users`, issue 312).
+//! (`existing_users`, issue 312). What they ask of the groups and the users named is asked of
+//! their kinds (`NamedGroups`, `NamedUsers`), which know nothing of documents.
 
-use crate::group::is_gone;
 use crate::lifecycle::Companion;
 use arc_swap::ArcSwap;
+use async_trait::async_trait;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
-use caelumora_domain::group::{Group, Membered};
+use caelumora_domain::group::{GroupId, Membered};
 use caelumora_domain::security::{AclEntry, Grant, SecuredMut, Subject};
 use caelumora_domain::store::{
     Address, StoreError, StoreResult, StoreResultExt, Stored, Updatable,
 };
-use caelumora_domain::user::{User, UserId};
+use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::{Name, Named};
 use caelumora_domain::value::text::{Described, Description};
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
@@ -28,17 +29,17 @@ use tokio::sync::{Mutex, MutexGuard};
 use tracing::{debug, info, warn};
 
 /// A document as its controller writes it, read as stored (issue 677): where it lies, the store it
-/// is written to, the groups whose being gone its access lists are pruned of, the access policy a
-/// change asks ahead of the store, where its changes are announced, and the companions that follow
-/// each of them. A controller of a kind nobody holds live
-/// (a team, a skill, an artifact) holds it as it is: each change begun from the document as stored,
-/// then changed, stored and announced by a `Writing`, nothing ordering two changes in this instance
-/// but their revisions, each stored on the one it read (issue 492). A `LiveDocument` holds it live.
+/// is written to, the groups its access lists name, which they are pruned of once gone, the access
+/// policy a change asks ahead of the store, where its changes are announced, and the companions
+/// that follow each of them. A controller of a kind nobody holds live (a team, a skill, an
+/// artifact) holds it as it is: each change begun from the document as stored, then changed,
+/// stored and announced by a `Writing`, nothing ordering two changes in this instance but their
+/// revisions, each stored on the one it read (issue 492). A `LiveDocument` holds it live.
 pub struct StoredDocument<T: Stored> {
     id: T::Id,
     address: Address<T>,
     store: Arc<dyn EntityStore<T>>,
-    groups: Arc<dyn EntityStore<Group>>,
+    groups: Arc<dyn NamedGroups>,
     /// Asked whether whom a change is for may make it where the change answers, or asks of
     /// others, before the store asks it (`Writing::reached_to_change`, issue 312).
     access_policy: Arc<dyn AccessPolicy>,
@@ -58,11 +59,11 @@ impl<T: Stored> Debug for StoredDocument<T> {
 impl<T: Stored + SecuredMut> StoredDocument<T> {
     /// The stored `document`, written to `store`, a change asked of `access_policy` where the
     /// writer asks ahead of the store, and announced through `event_publisher`; whether a group its
-    /// access lists name is gone is looked up in `groups`.
+    /// access lists name is gone, or may be named, is told by `groups`.
     pub fn new(
         document: &T,
         store: Arc<dyn EntityStore<T>>,
-        groups: Arc<dyn EntityStore<Group>>,
+        groups: Arc<dyn NamedGroups>,
         access_policy: Arc<dyn AccessPolicy>,
         event_publisher: Arc<dyn EventPublisher>,
     ) -> Self {
@@ -123,11 +124,11 @@ impl<T: Stored + Debug> Debug for LiveDocument<T> {
 impl<T: Stored + SecuredMut> LiveDocument<T> {
     /// `document`, written to `store`, a change asked of `access_policy` where the writer asks
     /// ahead of the store, and announced through `event_publisher`; whether a group its access
-    /// lists name is gone is looked up in `groups`.
+    /// lists name is gone, or may be named, is told by `groups`.
     pub(super) fn new(
         document: T,
         store: Arc<dyn EntityStore<T>>,
-        groups: Arc<dyn EntityStore<Group>>,
+        groups: Arc<dyn NamedGroups>,
         access_policy: Arc<dyn AccessPolicy>,
         event_publisher: Arc<dyn EventPublisher>,
     ) -> Self {
@@ -512,10 +513,10 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
 
     /// Makes `members` the members of the document (issues 286, 467): reached as the views reach
     /// it, asked whether whom it is changed for may change it (`ActionType::update`) before whether
-    /// each member exists is asked of `users` in the kernel's name (issue 312), changed as `change`
-    /// changes it, and announced to whoever reads it and to who left besides
-    /// (`Membered::members_changed`). The users are handed to it rather than held by every
-    /// document, since only the kinds that have members need them (issue 677).
+    /// each member exists is asked of `users` (issue 312), changed as `change` changes it, and
+    /// announced to whoever reads it and to who left besides (`Membered::members_changed`). The
+    /// users are handed to it rather than held by every document, since only the kinds that have
+    /// members need them (issue 677).
     ///
     /// # Errors
     /// What `unknown` makes of a user that does not exist; `StoreError::NotFound` if whom it is
@@ -523,7 +524,7 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// `change`.
     pub(super) async fn set_members<E: From<StoreError>>(
         &mut self,
-        users: &dyn EntityStore<User>,
+        users: &dyn NamedUsers,
         members: Vec<UserId>,
         unknown: impl FnOnce(UserId) -> E,
     ) -> Result<(), E>
@@ -574,16 +575,45 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     }
 }
 
-/// Whether `ctx` may name every group among `entries` that `before` does
-/// not name already: it reads the group (`GetGroup`, asked by the store).
-/// What a list named before stays, so that its owner keeps a list they
-/// change, whoever named a group in it.
+/// The groups an access list names, as their kind tells of them: whether one may be named by
+/// whoever names it, and whether one is gone. A fact, not a decision - which entries stay is the
+/// rule of access lists (`require_nameable`, `prune_gone_groups`) -, answered by the groups' owner
+/// (`GroupManager`), as `StoreMemberships` answers `Memberships`.
+#[async_trait]
+pub trait NamedGroups: Send + Sync + Debug {
+    /// Whether `ctx` reads group `id` (`GetGroup`, asked by its store), so that they may name it.
+    ///
+    /// # Errors
+    /// Whatever the store reports but that it is not found.
+    async fn readable(&self, ctx: &SecurityContext, id: GroupId) -> StoreResult<bool>;
+
+    /// Whether group `id` is gone - neither there nor deleted -, looked for in the kernel's name.
+    ///
+    /// # Errors
+    /// Whatever the store reports but that it is not found.
+    async fn is_gone(&self, id: GroupId) -> StoreResult<bool>;
+}
+
+/// The users a membership names, as their kind tells of them (issue 312): whether one exists,
+/// answered by the users' owner (`UserManager`).
+#[async_trait]
+pub(crate) trait NamedUsers: Send + Sync + Debug {
+    /// Whether user `id` exists, looked for in the kernel's name.
+    ///
+    /// # Errors
+    /// Whatever the store reports but that it is not found.
+    async fn exists(&self, id: UserId) -> StoreResult<bool>;
+}
+
+/// Whether `ctx` may name every group among `entries` that `before` does not name already: they
+/// read the group (`NamedGroups::readable`). What a list named before stays, so that its owner
+/// keeps a list they change, whoever named a group in it.
 ///
 /// # Errors
-/// `StoreError::Validation` naming the first group `ctx` may not read, or
-/// whatever else the store reports.
+/// `StoreError::Validation` naming the first group `ctx` may not read, or whatever else the groups
+/// report.
 async fn require_nameable(
-    store: &dyn EntityStore<Group>,
+    groups: &dyn NamedGroups,
     ctx: &SecurityContext,
     before: &[AclEntry],
     entries: &[AclEntry],
@@ -593,7 +623,7 @@ async fn require_nameable(
         if before.iter().any(|named| named.subject == entry.subject) {
             continue;
         }
-        if store.get(ctx, group).await.optional()?.is_none() {
+        if !groups.readable(ctx, group).await? {
             return Err(StoreError::Validation(format!(
                 "an access list names group {group}, which you cannot read"
             )));
@@ -602,21 +632,20 @@ async fn require_nameable(
     Ok(())
 }
 
-/// `members`, each once in the order given, where each is a user who exists, read in the kernel's
-/// name. The caller asks first whether the change of what they become members of - a team, a
-/// project - is permitted (issue 312): who may not learns nothing of who exists.
+/// `members`, each once in the order given, where each is a user who exists (`NamedUsers::exists`).
+/// The caller asks first whether the change of what they become members of - a team, a project -
+/// is permitted (issue 312): who may not learns nothing of who exists.
 ///
 /// # Errors
-/// `unknown` of the first who does not exist, or whatever the store reports.
+/// `unknown` of the first who does not exist, or whatever the users report.
 async fn existing_users<E: From<StoreError>>(
-    users: &dyn EntityStore<User>,
+    users: &dyn NamedUsers,
     members: &[UserId],
     unknown: impl FnOnce(UserId) -> E,
 ) -> Result<Vec<UserId>, E> {
-    let system = SecurityContext::system();
     let mut existing = Vec::with_capacity(members.len());
     for member in members {
-        if users.get(&system, *member).await.optional()?.is_none() {
+        if !users.exists(*member).await? {
             return Err(unknown(*member));
         }
         if !existing.contains(member) {
@@ -627,13 +656,13 @@ async fn existing_users<E: From<StoreError>>(
 }
 
 /// Drops from `lists` - the access lists of one entity - the entries that name a group which is
-/// gone (issue 347): purged, neither there nor deleted, as the kernel finds it. Called wherever
-/// such an entity is stored, so that an entry for a session long purged goes as the list is next
-/// written, not as the group is purged: that would have to find every list naming it, of every
-/// kind. A deleted group comes back with what it belongs to and keeps its entries, and so does one
-/// that cannot be looked up: an entry is dropped only for certain.
+/// gone (issue 347): purged, neither there nor deleted, as `groups` tell. Called wherever such an
+/// entity is stored, so that an entry for a session long purged goes as the list is next written,
+/// not as the group is purged: that would have to find every list naming it, of every kind. A
+/// deleted group comes back with what it belongs to and keeps its entries, and so does one whose
+/// being gone cannot be told, logged: an entry is dropped only for certain.
 async fn prune_gone_groups<'a>(
-    store: &dyn EntityStore<Group>,
+    groups: &dyn NamedGroups,
     lists: impl IntoIterator<Item = &'a mut Vec<AclEntry>>,
 ) {
     let mut lists: Vec<&mut Vec<AclEntry>> = lists.into_iter().collect();
@@ -646,8 +675,15 @@ async fn prune_gone_groups<'a>(
     }
     let mut gone = Vec::new();
     for group in named {
-        if is_gone(store, group).await {
-            gone.push(group);
+        match groups.is_gone(group).await {
+            Ok(true) => gone.push(group),
+            Ok(false) => {}
+            Err(e) => {
+                warn!(
+                    %group,
+                    "Cannot tell whether group is gone; the entries naming it stay: {e}"
+                );
+            }
         }
     }
     if gone.is_empty() {
@@ -700,14 +736,9 @@ mod tests {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let system = SecurityContext::system();
-        let owner = UserId::new();
-        let mut team = Group::team(
-            ScopedName::new("team", Scope::UserScope { user_id: owner }).unwrap(),
-            ActorId::User(owner),
-        );
-        stores.groups.create(&system, &mut team).await.unwrap();
+        let team = GroupId::new();
         let mut agent = assistant();
-        let there = Subject::Group(team.id);
+        let there = Subject::Group(team);
         let gone = Subject::Group(GroupId::new());
         for subject in [there, gone] {
             agent.security_attributes.acl.push(AclEntry { subject, grant: Grant::Read });
@@ -716,7 +747,7 @@ mod tests {
         let document = LiveDocument::new(
             agent,
             Arc::clone(&stores.agents),
-            stores.groups,
+            known(&[team]),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
         );
@@ -744,7 +775,7 @@ mod tests {
         let document = LiveDocument::new(
             agent,
             Arc::clone(&stores.agents),
-            stores.groups,
+            known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
         );
@@ -779,7 +810,7 @@ mod tests {
         let document = LiveDocument::new(
             agent,
             Arc::clone(&stores.agents),
-            stores.groups,
+            known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
         );
@@ -816,7 +847,7 @@ mod tests {
         let document = LiveDocument::new(
             agent,
             Arc::clone(&stores.agents),
-            stores.groups,
+            known(&[]),
             Arc::clone(policies.access_policy()),
             publisher,
         )
@@ -882,7 +913,7 @@ mod tests {
         let document = LiveDocument::new(
             agent,
             Arc::clone(&stores.agents),
-            stores.groups,
+            known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
         );
@@ -912,7 +943,7 @@ mod tests {
         let document = LiveDocument::new(
             project,
             Arc::clone(&stores.projects),
-            stores.groups,
+            known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
         );
@@ -948,7 +979,7 @@ mod tests {
         let document = LiveDocument::new(
             agent,
             stores.agents,
-            stores.groups,
+            known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
         );
@@ -981,7 +1012,7 @@ mod tests {
         let document = StoredDocument::new(
             &agent,
             Arc::clone(&stores.agents),
-            stores.groups,
+            known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::<Announced>::clone(&announced),
         );
@@ -1019,7 +1050,7 @@ mod tests {
         let document = StoredDocument::new(
             &agent,
             agents,
-            stores.groups,
+            known(&[]),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
         );
@@ -1061,7 +1092,7 @@ mod tests {
         let document = StoredDocument::new(
             &workspace,
             workspaces,
-            stores.groups,
+            known(&[]),
             Arc::clone(policies.access_policy()),
             publisher,
         );
@@ -1105,60 +1136,106 @@ mod tests {
         }
     }
 
+    /// The groups as a test knows them (`NamedGroups`): those it names there, readable by
+    /// everyone; those it names hidden, there but readable by nobody; every other gone, as the
+    /// groups' store tells of one never made; and those whose being gone cannot be told.
+    #[derive(Debug, Default)]
+    struct KnownGroups {
+        there: Vec<GroupId>,
+        hidden: Vec<GroupId>,
+        untold: Vec<GroupId>,
+    }
+
+    #[async_trait]
+    impl NamedGroups for KnownGroups {
+        async fn readable(&self, _ctx: &SecurityContext, id: GroupId) -> StoreResult<bool> {
+            Ok(self.there.contains(&id))
+        }
+
+        async fn is_gone(&self, id: GroupId) -> StoreResult<bool> {
+            if self.untold.contains(&id) {
+                return Err(StoreError::Backend("not read".to_string()));
+            }
+            Ok(!self.there.contains(&id) && !self.hidden.contains(&id))
+        }
+    }
+
+    /// The groups `there`, every other gone.
+    fn known(there: &[GroupId]) -> Arc<KnownGroups> {
+        Arc::new(KnownGroups { there: there.to_vec(), ..KnownGroups::default() })
+    }
+
+    /// The users as a test knows them (`NamedUsers`): those it names exist, no other.
+    #[derive(Debug)]
+    struct KnownUsers(Vec<UserId>);
+
+    #[async_trait]
+    impl NamedUsers for KnownUsers {
+        async fn exists(&self, id: UserId) -> StoreResult<bool> {
+            Ok(self.0.contains(&id))
+        }
+    }
+
+    /// Issue 347: from every list given, the entries naming a group that is gone are dropped; those
+    /// naming one there, one whose being gone cannot be told, and no group, stay.
     #[tokio::test]
     async fn only_the_entries_naming_a_group_known_to_be_gone_are_dropped() {
-        use caelumora_store::documents::Document;
-        use caelumora_store::memory::MemoryStore;
-        use caelumora_store::PersistenceBackend;
-        use serde_json::Value;
-        let memory = Arc::new(MemoryStore::new());
-        let stores = Persistence::over(Arc::<MemoryStore>::clone(&memory)).unwrap();
-        let groups = EntityStores::open(&stores, &Policies::permitting_all()).unwrap().groups;
-        let system = SecurityContext::system();
-        let owner = UserId::new();
-        let team = |name: &str| {
-            Group::team(
-                ScopedName::new(name, Scope::UserScope { user_id: owner }).unwrap(),
-                ActorId::User(owner),
-            )
-        };
-        let mut there = team("there");
-        let mut deleted = team("deleted");
-        let mut purged = team("purged");
-        let mut unreadable = team("unreadable");
-        for group in [&mut there, &mut deleted, &mut purged, &mut unreadable] {
-            groups.create(&system, group).await.unwrap();
-        }
-        groups.delete(&system, deleted.id, &Removal::now(system.caller_id)).await.unwrap();
-        groups.delete(&system, purged.id, &Removal::now(system.caller_id)).await.unwrap();
-        groups.purge(&system, purged.id).await.unwrap();
-        // Kept as something that is no group, past the store.
-        let storage = memory
-            .documents(Group::KIND, |_| Err(StoreError::Backend("not read".to_string())))
-            .unwrap();
-        storage
-            .replace(
-                Document {
-                    id: unreadable.id.into(),
-                    revision: unreadable.record.revision().next(),
-                    name: None,
-                    removal_id: None,
-                    security_attributes: SecurityAttributes::systems(),
-                    body: Value::from("not a group"),
-                },
-                unreadable.record.revision(),
-            )
-            .await
-            .unwrap();
-
-        let entry =
-            |group: &Group| AclEntry { subject: Subject::Group(group.id), grant: Grant::Read };
+        let (there, gone, untold) = (GroupId::new(), GroupId::new(), GroupId::new());
+        let groups =
+            KnownGroups { there: vec![there], untold: vec![untold], ..KnownGroups::default() };
+        let entry = |group| AclEntry { subject: Subject::Group(group), grant: Grant::Read };
         let everyone = AclEntry { subject: Subject::Everyone, grant: Grant::Read };
-        let mut acl =
-            vec![entry(&there), entry(&deleted), entry(&purged), entry(&unreadable), everyone];
-        let mut of_version = vec![entry(&purged)];
-        prune_gone_groups(groups.as_ref(), [&mut acl, &mut of_version]).await;
-        assert_eq!(acl, [entry(&there), entry(&deleted), entry(&unreadable), everyone], "the one purged alone: deleted, it may come back, and one that cannot be read may be there");
+        let mut acl = vec![entry(there), entry(gone), entry(untold), everyone];
+        let mut of_version = vec![entry(gone)];
+
+        prune_gone_groups(&groups, [&mut acl, &mut of_version]).await;
+
+        assert_eq!(acl, [entry(there), entry(untold), everyone], "the one gone alone");
         assert!(of_version.is_empty(), "from every list given");
+    }
+
+    /// A group is named anew only by who reads it, and what a list named before stays named,
+    /// whoever reads it; a member is a user who exists, each once in the order given - as the
+    /// lists and the members of a document are changed.
+    #[tokio::test]
+    async fn a_group_is_named_by_who_reads_it_and_a_member_is_a_user_who_exists() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let system = SecurityContext::system();
+        let (readable, unreadable, unseen) = (GroupId::new(), GroupId::new(), GroupId::new());
+        let entry = |group| AclEntry { subject: Subject::Group(group), grant: Grant::Read };
+        let owner = UserId::new();
+        let name = ScopedName::new("report", Scope::UserScope { user_id: owner }).unwrap();
+        let mut project = Project::new(name, ActorId::User(owner));
+        project.security_attributes.acl.push(entry(unreadable));
+        stores.projects.create(&system, &mut project).await.unwrap();
+        let hidden = vec![unreadable, unseen];
+        let groups = KnownGroups { there: vec![readable], hidden, ..KnownGroups::default() };
+        let document = LiveDocument::new(
+            project,
+            Arc::clone(&stores.projects),
+            Arc::new(groups),
+            Arc::clone(policies.access_policy()),
+            Arc::new(()),
+        );
+        let ctx = SecurityContext::new(ActorId::User(UserId::new()));
+
+        let named = vec![entry(readable), entry(unseen)];
+        let refused = document.write(&ctx).await.set_access(named).await;
+        assert!(matches!(refused, Err(StoreError::Validation(_))), "{refused:?}");
+        let named = vec![entry(readable), entry(unreadable)];
+        document.write(&ctx).await.set_access(named.clone()).await.expect("named before");
+        assert_eq!(document.load().security_attributes.acl, named);
+
+        let (alice, bob, nobody) = (UserId::new(), UserId::new(), UserId::new());
+        let users = KnownUsers(vec![alice, bob]);
+        let unknown = |id: UserId| StoreError::Validation(id.to_string());
+        let mut writing = document.write(&ctx).await;
+        writing.set_members(&users, vec![bob, alice, bob], unknown).await.unwrap();
+        drop(writing);
+        assert_eq!(document.load().members, [bob, alice], "each once, in the order given");
+        let mut writing = document.write(&ctx).await;
+        let refused = writing.set_members(&users, vec![alice, nobody], unknown).await;
+        assert!(matches!(refused, Err(StoreError::Validation(id)) if id == nobody.to_string()));
     }
 }

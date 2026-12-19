@@ -1,9 +1,11 @@
 //! `UserManager`: the ordered chain of `UserBackend`s, and the one writer of user records (issue
-//! 306).
+//! 306), which tells of the users a membership names whether each exists (`NamedUsers`).
 
 use super::{AuthError, AuthResult, Credential, UserBackend};
+use crate::controller::NamedUsers;
+use async_trait::async_trait;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
-use caelumora_domain::store::{StoreError, StoreResultExt};
+use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserUpdateEvent};
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
@@ -164,11 +166,19 @@ impl UserManager {
     }
 }
 
+/// The users a membership names, as their owner tells of them: one exists while its record is
+/// there, looked for in the kernel's name - neither deleted nor purged (issue 312).
+#[async_trait]
+impl NamedUsers for UserManager {
+    async fn exists(&self, id: UserId) -> StoreResult<bool> {
+        Ok(self.store.get(&SecurityContext::system(), id).await.optional()?.is_some())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::Announced;
-    use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::removal::Removal;
@@ -489,5 +499,24 @@ mod tests {
             ),
             "taken at a login"
         );
+    }
+
+    /// Issue 312: a user a membership names exists while their record is there - not once it is
+    /// deleted, nor one never recorded.
+    #[tokio::test]
+    async fn a_user_exists_while_their_record_is_there() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let manager = UserManager::new(Vec::new(), Arc::clone(&stores.users), Arc::new(()));
+        let system = SecurityContext::system();
+        let (mut there, mut deleted) = (make_user("there"), make_user("deleted"));
+        for user in [&mut there, &mut deleted] {
+            stores.users.create(&system, user).await.unwrap();
+        }
+        stores.users.delete(&system, deleted.id, &Removal::now(ActorId::System)).await.unwrap();
+
+        assert!(manager.exists(there.id).await.unwrap(), "there");
+        assert!(!manager.exists(deleted.id).await.unwrap(), "deleted");
+        assert!(!manager.exists(UserId::new()).await.unwrap(), "never recorded");
     }
 }

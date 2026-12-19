@@ -1,6 +1,6 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
-use super::document::LiveDocument;
+use super::document::{LiveDocument, NamedGroups};
 use super::follower::SharedController;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
@@ -62,13 +62,14 @@ impl WorkspaceController {
         storage: Option<Arc<dyn WorkspaceStorage>>,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        groups: Arc<dyn NamedGroups>,
         policies: &Policies,
     ) -> Self {
         Self {
             workspace: LiveDocument::new(
                 workspace,
                 Arc::clone(&stores.workspaces),
-                Arc::clone(&stores.groups),
+                groups,
                 Arc::clone(policies.access_policy()),
                 event_publisher,
             ),

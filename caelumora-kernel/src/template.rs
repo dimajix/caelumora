@@ -157,7 +157,7 @@ mod tests {
     use crate::agent::AgentManager;
     use crate::event::EventBus;
     use crate::lifecycle::Lifecycle;
-    use crate::scoped::ScopeHolders;
+    use crate::scoped::scope_holders;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, Personality, PersonalityId};
     use caelumora_domain::query::Query;
@@ -224,7 +224,7 @@ mod tests {
     ) -> Result<Vec<(String, Participant)>> {
         let events = Arc::new(EventBus::new(policies));
         let stores = EntityStores::open(store, policies).unwrap();
-        let holders = Arc::new(ScopeHolders::new(&stores));
+        let holders = scope_holders(&stores);
         let policy = Arc::clone(policies.access_policy());
         let lifecycle = Lifecycle::new(&stores.agents, events, Arc::clone(&policy));
         let agents = AgentManager::new(Arc::new(lifecycle.guarded(&holders)), &stores, policy);

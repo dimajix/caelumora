@@ -510,20 +510,18 @@ mod tests {
         let stores = EntityStores::open(&store, &policies).unwrap();
         let events = Arc::new(EventBus::new(&policies));
         let groups = GroupManager::permitting(&stores.groups, Arc::<EventBus>::clone(&events));
+        let announced = Arc::<EventBus>::clone(&events);
+        let users = Arc::new(UserManager::new(backends, Arc::clone(&stores.users), announced));
         let controllers = Arc::new(ControllerManager::new(
             stores.clone(),
-            Arc::<EventBus>::clone(&events),
+            events,
             &policies,
             Default::default(),
-            store.state_store(),
-            store.history_store(),
-            &groups,
+            &store,
+            &Arc::new(groups),
+            &users,
         ));
-        Arc::new(Auth {
-            tokens: tokens(),
-            users: Arc::new(UserManager::new(backends, Arc::clone(&stores.users), events)),
-            controllers,
-        })
+        Arc::new(Auth { tokens: tokens(), users, controllers })
     }
 
     /// Auth that accepts anybody, finding and recording users in one store.

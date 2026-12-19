@@ -15,7 +15,7 @@ use crate::channel::{ChannelLoop, Participation};
 use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
-use crate::controller::ControllerManager;
+use crate::controller::{ControllerManager, NamedGroups};
 use crate::event::EventBus;
 use crate::group::GroupManager;
 use crate::library::ForLibrary;
@@ -24,7 +24,7 @@ use crate::plugin::Plugin;
 use crate::procedure::ProcedureExecutor;
 use crate::project::{OwnProject, ProjectManager};
 use crate::registration::{Origin, Registrations};
-use crate::scoped::{ScopeHolders, ScopedEntities, ScopedKind};
+use crate::scoped::{scope_holders, ScopeHolders, ScopedEntities, ScopedKind};
 use crate::seed::SeedSection;
 use crate::session::{SessionManager, SessionRegister};
 use crate::user::{UserBackend, UserManager};
@@ -247,9 +247,8 @@ impl KernelBuilder {
     ) -> Result<Self> {
         let access_policy = Arc::clone(policies.access_policy());
         let confidentiality = Arc::clone(policies.confidentiality());
-        let state_store = persistence.state_store();
         let entity_stores = EntityStores::open(&persistence, &policies)?;
-        let scope_holders = Arc::new(ScopeHolders::new(&entity_stores));
+        let scope_holders = scope_holders(&entity_stores);
         let event_bus = Arc::new(EventBus::new(&policies));
         // What a backend may ask for: the policies, the secrets and, for a user backend, the
         // records of the users.
@@ -277,6 +276,18 @@ impl KernelBuilder {
             &config.workspaces.storage,
             &backend_services,
         )?);
+        // Users are recorded and their changes announced on the event bus (issue 306); whether a
+        // member named exists the controllers ask of them, made before.
+        let user_backends = backends.make_chain::<dyn UserBackend>(
+            "user backend",
+            &config.users.backends,
+            &backend_services,
+        )?;
+        let user_manager = Arc::new(UserManager::new(
+            user_backends,
+            Arc::clone(&entity_stores.users),
+            Arc::<EventBus>::clone(&event_bus),
+        ));
         // The one lifecycle of groups, the `GroupManager`'s, with the companions by which the
         // groups of participants follow sessions, channels and projects, which the controllers and
         // the lifecycles of those kinds are given.
@@ -291,9 +302,9 @@ impl KernelBuilder {
             Arc::clone(&event_bus),
             &policies,
             Arc::clone(&storages),
-            Arc::clone(&state_store),
-            persistence.history_store(),
+            &persistence,
             &groups,
+            &user_manager,
         ));
         let process_reaper = ProcessReaper::new(
             &entity_stores,
@@ -327,18 +338,6 @@ impl KernelBuilder {
             Arc::clone(&content_storages),
             &config.attachments,
         )?);
-        // Users are recorded and their changes announced on the event bus
-        // (issue 306).
-        let user_backends = backends.make_chain::<dyn UserBackend>(
-            "user backend",
-            &config.users.backends,
-            &backend_services,
-        )?;
-        let user_manager = Arc::new(UserManager::new(
-            user_backends,
-            Arc::clone(&entity_stores.users),
-            Arc::<EventBus>::clone(&event_bus),
-        ));
         let mut services =
             Registrations::new(|service: &TypeKey| format!("The service {}", service.name()));
         let kernel_services = [
@@ -704,6 +703,13 @@ impl KernelBuilder {
         let events = Arc::<EventBus>::clone(&self.event_bus);
         Lifecycle::new(store, events, Arc::clone(self.policies.access_policy()))
             .keeping_behind(behind)
+    }
+
+    /// The groups an access list of a plugin's kind names, as the kernel's groups tell of them:
+    /// what a plugin's `StoredDocument` is made with, as `lifecycle` makes its lifecycle - the one
+    /// `GroupManager` of the instance, which the kernel's documents ask too.
+    pub fn named_groups(&self) -> Arc<dyn NamedGroups> {
+        Arc::<GroupManager>::clone(&self.groups)
     }
 
     /// The lifecycle of the documents of a kind that lies in scopes, made as `lifecycle` makes it

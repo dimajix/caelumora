@@ -31,7 +31,7 @@ impl Plugin for SkillsPlugin {
         let skills = kernel.entity_store::<Skill>()?;
         let manager = Arc::new(SkillManager::new(
             kernel.scoped_lifecycle(&skills, Vec::new()),
-            Arc::clone(&kernel.entity_stores().groups),
+            kernel.named_groups(),
             Arc::clone(kernel.event_bus()),
             kernel.policies(),
         ));

@@ -1,7 +1,7 @@
 //! `ChannelController`: the one writer of a channel's document in this instance.
 
 use super::check_restricting;
-use super::document::LiveDocument;
+use super::document::{LiveDocument, NamedGroups};
 use crate::channel::ChannelError;
 use crate::group::ParticipantGroups;
 use crate::session::require_classification;
@@ -41,6 +41,7 @@ impl ChannelController {
         channel: Channel,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        groups: Arc<dyn NamedGroups>,
         policies: &Policies,
         participants: Arc<ParticipantGroups>,
     ) -> Self {
@@ -48,7 +49,7 @@ impl ChannelController {
             channel: LiveDocument::new(
                 channel,
                 Arc::clone(&stores.channels),
-                Arc::clone(&stores.groups),
+                groups,
                 Arc::clone(policies.access_policy()),
                 Arc::clone(&event_publisher),
             )
