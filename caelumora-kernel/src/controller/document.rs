@@ -664,7 +664,7 @@ async fn prune_gone_groups<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::EventBus;
+    use crate::testing::Announced;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{Agent, PersonalityId};
     use caelumora_domain::confidentiality::Confidentiality;
@@ -740,14 +740,13 @@ mod tests {
         let system = SecurityContext::system();
         let mut agent = assistant();
         stores.agents.create(&system, &mut agent).await.unwrap();
-        let bus = Arc::new(EventBus::new(&policies));
-        let mut events = bus.subscribe_all();
+        let announced = Arc::new(Announced::default());
         let document = LiveDocument::new(
             agent,
             Arc::clone(&stores.agents),
             stores.groups,
             Arc::clone(policies.access_policy()),
-            bus,
+            Arc::<Announced>::clone(&announced),
         );
         let reader = Subject::Actor(ActorId::User(UserId::new()));
         let nobody = Subject::Actor(ActorId::User(UserId::new()));
@@ -756,7 +755,7 @@ mod tests {
         document.write(&system).await.share(reader, Grant::Read).await.unwrap();
         document.write(&system).await.unshare(nobody).await.unwrap();
 
-        let heard = events.drain().await;
+        let heard = announced.taken();
         let changes: Vec<EntityChange> =
             heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
         assert_eq!(changes, [EntityChange::AccessChanged], "once, for the one change");
@@ -776,14 +775,13 @@ mod tests {
             AclEntry { subject: Subject::Actor(ActorId::User(UserId::new())), grant: Grant::Read };
         agent.security_attributes.acl.push(reader);
         stores.agents.create(&system, &mut agent).await.unwrap();
-        let bus = Arc::new(EventBus::new(&policies));
-        let mut events = bus.subscribe_all();
+        let announced = Arc::new(Announced::default());
         let document = LiveDocument::new(
             agent,
             Arc::clone(&stores.agents),
             stores.groups,
             Arc::clone(policies.access_policy()),
-            bus,
+            Arc::<Announced>::clone(&announced),
         );
         let writer =
             AclEntry { subject: Subject::Actor(ActorId::User(UserId::new())), grant: Grant::Write };
@@ -797,7 +795,7 @@ mod tests {
 
         let stored = stores.agents.get(&system, document.load().id).await.unwrap();
         assert_eq!(stored.security_attributes.acl, [reader, writer]);
-        let heard = events.drain().await;
+        let heard = announced.taken();
         let changes: Vec<EntityChange> =
             heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
         assert_eq!(changes, [EntityChange::AccessChanged], "once, as the lists' change");
@@ -880,14 +878,13 @@ mod tests {
         let system = SecurityContext::system();
         let mut agent = assistant();
         stores.agents.create(&system, &mut agent).await.unwrap();
-        let bus = Arc::new(EventBus::new(&policies));
-        let mut events = bus.subscribe_all();
+        let announced = Arc::new(Announced::default());
         let document = LiveDocument::new(
             agent,
             Arc::clone(&stores.agents),
             stores.groups,
             Arc::clone(policies.access_policy()),
-            bus,
+            Arc::<Announced>::clone(&announced),
         );
 
         document.write(&system).await.rename("helper").await.unwrap();
@@ -896,7 +893,7 @@ mod tests {
 
         assert!(matches!(refused, Err(StoreError::Invalid(_))), "{refused:?}");
         assert_eq!(document.load().name.name.as_str(), "helper", "unchanged by what is none");
-        let heard = events.drain().await;
+        let heard = announced.taken();
         let changes: Vec<EntityChange> =
             heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
         assert_eq!(changes, [EntityChange::Renamed("helper".to_string())], "announced once");
@@ -911,14 +908,13 @@ mod tests {
         let system = SecurityContext::system();
         let mut project = Project::own_of(SessionId::new(), ActorId::User(UserId::new()));
         stores.projects.create(&system, &mut project).await.unwrap();
-        let bus = Arc::new(EventBus::new(&policies));
-        let mut events = bus.subscribe_all();
+        let announced = Arc::new(Announced::default());
         let document = LiveDocument::new(
             project,
             Arc::clone(&stores.projects),
             stores.groups,
             Arc::clone(policies.access_policy()),
-            bus,
+            Arc::<Announced>::clone(&announced),
         );
 
         document.write(&system).await.describe(Some("The figures")).await.unwrap();
@@ -929,7 +925,7 @@ mod tests {
         document.write(&system).await.describe(Some("")).await.unwrap();
 
         assert_eq!(document.load().description, None, "taken away");
-        let heard = events.drain().await;
+        let heard = announced.taken();
         let changes: Vec<EntityChange> =
             heard.iter().filter_map(|e| e.about::<Project>()).map(|(_, c)| c.clone()).collect();
         assert_eq!(
@@ -981,14 +977,13 @@ mod tests {
         let gone = Subject::Group(GroupId::new());
         agent.security_attributes.acl.push(AclEntry { subject: gone, grant: Grant::Read });
         stores.agents.create(&system, &mut agent).await.unwrap();
-        let bus = Arc::new(EventBus::new(&policies));
-        let mut events = bus.subscribe_all();
+        let announced = Arc::new(Announced::default());
         let document = StoredDocument::new(
             &agent,
             Arc::clone(&stores.agents),
             stores.groups,
             Arc::clone(policies.access_policy()),
-            bus,
+            Arc::<Announced>::clone(&announced),
         );
 
         let mut writing = document.write(&system).await.unwrap();
@@ -1004,7 +999,7 @@ mod tests {
         let named: Vec<Subject> =
             stored.security_attributes.acl.iter().map(|entry| entry.subject).collect();
         assert_eq!(named, [reader], "what was written meanwhile stays, the group gone does not");
-        let heard = events.drain().await;
+        let heard = announced.taken();
         let changes: Vec<EntityChange> =
             heard.iter().filter_map(|e| e.about::<Agent>()).map(|(_, c)| c.clone()).collect();
         assert_eq!(changes, [EntityChange::Renamed("helper".to_string())]);
