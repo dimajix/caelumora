@@ -148,7 +148,7 @@ pub async fn running_session_of_a_user(
     let (owner_id, other_id) = (ActorId::User(owner.id), ActorId::User(other.id));
     let mut session = make_session("with-users", owner.id);
     session.participants = record_users(kernel.entity_stores(), &[&owner, &other]).await;
-    let ctx = SecurityContext::new(owner_id, session.id, Default::default());
+    let ctx = SecurityContext::new(owner_id);
     let session_loop = create(kernel, &ctx, session).await.expect("the session starts");
     (session_loop, ctx, other_id)
 }

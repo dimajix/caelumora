@@ -58,7 +58,6 @@ use crate::workspace::WorkspaceManager;
 use anyhow::Result;
 use caelumora_api::component::Services;
 use caelumora_domain::approval::ApprovalRule;
-use caelumora_domain::channel::ChannelId;
 use caelumora_domain::component::ComponentConfig;
 use caelumora_domain::prompt_catalogue::PromptCatalogue;
 use caelumora_domain::session::Session;
@@ -158,9 +157,7 @@ impl Kernel {
     /// the session does not start then; whatever the store reports reading its owner.
     pub async fn new_command_executor(&self, session: &Session) -> Result<CommandExecutor> {
         let owner = session.security_attributes.owner_id;
-        let security =
-            owner_context(&self.controller_manager, owner, session.id, ChannelId::default())
-                .await?;
+        let security = owner_context(&self.controller_manager, owner).await?;
         let context = BuildContext::new(security, self.services().clone());
         let mut providers = Vec::new();
         // Each configuration on its own, so that component ids only need to

@@ -518,7 +518,7 @@ mod tests {
         let owner = ActorId::User(UserId::new());
         let attributes = SecurityAttributes::owned_by(owner);
         let secret = [classified(Confidential, &["hr"])];
-        let as_owner = SecurityContext::new(owner, Default::default(), Default::default());
+        let as_owner = SecurityContext::new(owner);
         let contexts = [
             as_owner.clone().with_roles(vec![hr], None),
             as_owner,
@@ -549,11 +549,7 @@ mod tests {
         .unwrap();
         let rules = ConfidentialityRules::new(organisation()).with_roles(roles);
         let secret = classified(Confidential, &["hr"]);
-        let alice = SecurityContext::new(
-            ActorId::User(UserId::new()),
-            Default::default(),
-            Default::default(),
-        );
+        let alice = SecurityContext::new(ActorId::User(UserId::new()));
         assert!(!rules.cleared_for(&alice, &secret), "without roles");
         let hers = alice.clone().with_roles(vec![hr], None);
         assert!(rules.cleared_for(&hers, &secret));
@@ -576,7 +572,7 @@ mod tests {
         .unwrap();
         let rules = ConfidentialityRules::new(organisation()).with_roles(roles);
         let owner = ActorId::User(UserId::new());
-        let context = SecurityContext::new(owner, Default::default(), Default::default());
+        let context = SecurityContext::new(owner);
         let agents = context.with_roles(vec![head], Some(vec![staff]));
         assert!(rules.cleared_for(&agents, &classified(Internal, &[])), "up to the limit's");
         assert!(!rules.cleared_for(&agents, &classified(Confidential, &[])), "not above it");
@@ -639,7 +635,7 @@ mod tests {
     }
 
     fn someone() -> SecurityContext {
-        SecurityContext::new(ActorId::User(UserId::new()), Default::default(), Default::default())
+        SecurityContext::new(ActorId::User(UserId::new()))
     }
 
     #[test]
@@ -683,11 +679,7 @@ mod tests {
         let rules = ConfidentialityRules::default();
         let reader = in_session(hers(PrivacyConfig::Private, &[]), Internal, &[]);
         let elsewhere = |policy, level| in_session(hers(policy, &[bob]), level, &[]);
-        let agent = SecurityContext::new(
-            ActorId::Agent(AgentId::new()),
-            Default::default(),
-            Default::default(),
-        );
+        let agent = SecurityContext::new(ActorId::Agent(AgentId::new()));
         assert!(
             !rules.may_copy_information(
                 &agent,

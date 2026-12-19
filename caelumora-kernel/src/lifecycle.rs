@@ -709,7 +709,7 @@ mod tests {
     async fn no_companion_is_made_for_who_may_not_make_the_document() {
         let (lifecycle, told) = lifecycle(Arc::new(RefusingToMake));
         let owner = ActorId::User(UserId::new());
-        let hers = SecurityContext::new(owner, Default::default(), Default::default());
+        let hers = SecurityContext::new(owner);
         let mut refused = bundle("refused", owner);
 
         let made = lifecycle.create(&hers, &mut refused).await;

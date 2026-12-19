@@ -197,8 +197,7 @@ mod tests {
 
     fn user(expires_in: i64) -> AuthenticatedUser {
         let id = UserId::new();
-        let context =
-            SecurityContext::new(ActorId::User(id), Default::default(), Default::default());
+        let context = SecurityContext::new(ActorId::User(id));
         AuthenticatedUser { id, context, expires_at: Utc::now().timestamp() + expires_in }
     }
 

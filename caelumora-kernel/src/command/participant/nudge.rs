@@ -68,10 +68,10 @@ impl ChannelCommand for NudgeCommand {
         };
         // Of those who take part in the thread it is issued in (issue 602), where it asks.
         let there: Vec<_> = context
-            .channel()
+            .channel_loop()
             .participants()
             .into_iter()
-            .filter(|m| context.channel().runs_in(m.id, context.thread()))
+            .filter(|m| context.channel_loop().runs_in(m.id, context.thread()))
             .collect();
         let participant =
             named_one(NUDGE_COMMAND_NAME, wanted, there, |m| &m.name, "in this thread")?;

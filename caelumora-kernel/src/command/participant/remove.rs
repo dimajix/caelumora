@@ -70,7 +70,7 @@ impl ChannelCommand for RemoveCommand {
             "in this channel",
         )?;
         let context_of_issuer = context.security_context();
-        let from = Some(context.channel().id());
+        let from = Some(context.channel_loop().id());
         context
             .carry_out(|session| LetGo::removed(context_of_issuer, session, participant.id(), from))
             .await

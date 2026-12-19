@@ -735,7 +735,7 @@ impl Talk {
             return vec![printed];
         }
         let rule = ApprovalRule::new(matcher.clone(), RuleDecision::Allow, reach, None);
-        let context = self.user.security_context(Default::default(), Default::default());
+        let context = self.user.security_context();
         let added = match rule {
             Ok(rule) => {
                 self.user.add_approval_rule(&context, rule).await.map_err(anyhow::Error::from)
@@ -1586,7 +1586,7 @@ mod tests {
         let agent = an_agent_in(&running.kernel, &session_loop, &running.owner, channel.id()).await;
         let matcher = ToolMatcher { tool: "test_tool".to_string(), arguments: Default::default() };
         let controller = owner_controller(&running).await;
-        let context = controller.security_context(Default::default(), Default::default());
+        let context = controller.security_context();
         for _ in 0..MAX_PERSONAL_RULES {
             let rule =
                 ApprovalRule::new(matcher.clone(), RuleDecision::Allow, Reach::Everywhere, None);

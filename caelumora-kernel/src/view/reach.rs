@@ -274,7 +274,7 @@ mod tests {
         );
         kernel.state_store().put(hers.id, &mut state).await.unwrap();
 
-        let context = SecurityContext::new(ActorId::User(bob.id), session.id, team.id).next(
+        let context = SecurityContext::new(ActorId::User(bob.id)).next(
             ActorId::Agent(helper.id),
             ActorId::User(bob.id),
             ActorId::User(bob.id),
@@ -389,8 +389,11 @@ mod tests {
 
         // The agent, reading from one of its channels, as its components do.
         let reading_from = |channel: &Channel| {
-            let context = SecurityContext::new(ActorId::User(alice.id), session.id, channel.id)
-                .next(ActorId::Agent(helper.id), ActorId::User(alice.id), ActorId::User(alice.id));
+            let context = SecurityContext::new(ActorId::User(alice.id)).next(
+                ActorId::Agent(helper.id),
+                ActorId::User(alice.id),
+                ActorId::User(alice.id),
+            );
             let from = Place {
                 channel: channel.id,
                 classification: channel.classification.clone(),
@@ -456,11 +459,7 @@ mod tests {
             "and read from its storage"
         );
         let whole_secret = kernel
-            .views(Viewer::new(SecurityContext::new(
-                ActorId::User(alice.id),
-                session.id,
-                secret.id,
-            )))
+            .views(Viewer::new(SecurityContext::new(ActorId::User(alice.id))))
             .channel(session.id, secret.id)
             .await
             .unwrap();
@@ -663,8 +662,7 @@ mod tests {
 
         // Alice owns both, and is cleared for internal alone (issue 304).
         let hers = kernel.views(Viewer::new(
-            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default())
-                .with_roles(vec![staff], None),
+            SecurityContext::new(ActorId::User(alice.id)).with_roles(vec![staff], None),
         ));
         assert!(
             matches!(hers.channel_of(session.id, internal.id).await.unwrap(), Reached::Gone(_)),
@@ -688,8 +686,7 @@ mod tests {
         let alice_id = ActorId::User(alice.id);
         let bob_id = ActorId::User(bob.id);
         // Her context carries her roles, as her controller gives it (issue 304).
-        let alice_ctx = SecurityContext::new(alice_id, Default::default(), Default::default())
-            .with_roles(alice.roles.clone(), None);
+        let alice_ctx = SecurityContext::new(alice_id).with_roles(alice.roles.clone(), None);
         let mut session = make_session("hers", alice.id);
         session.security_attributes =
             session.security_attributes.clone().granting(Subject::Actor(bob_id), Grant::Read);
@@ -788,7 +785,7 @@ mod tests {
         let kernel = owned_kernel(ConfidentialityRules::new(compartments));
         let alice = make_user("alice");
         let alice_id = ActorId::User(alice.id);
-        let alice_ctx = SecurityContext::new(alice_id, Default::default(), Default::default());
+        let alice_ctx = SecurityContext::new(alice_id);
         let mut session = make_session("hers", alice.id);
         session.participants = record_users(kernel.entity_stores(), &[&alice]).await;
         let session = create(&kernel, &alice_ctx, session).await.unwrap();

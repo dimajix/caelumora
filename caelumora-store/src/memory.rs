@@ -574,8 +574,7 @@ mod tests {
             }
         }
         hers.sort();
-        let ctx =
-            SecurityContext::new(ActorId::User(alice), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(alice));
         let mut read = Vec::new();
         let mut query = Query::all().limited(1);
         loop {

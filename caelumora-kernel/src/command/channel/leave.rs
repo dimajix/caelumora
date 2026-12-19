@@ -62,7 +62,7 @@ impl ChannelCommand for LeaveCommand {
             agent: Option<&'a str>,
         }
         let Arguments { agent } = arguments(self.description(), args)?;
-        let name = context.channel().name();
+        let name = context.channel_loop().name();
         let (leaving, done) = if let Some(wanted) = agent {
             let mut participants = taking_part(LEAVE_COMMAND_NAME, context).await?;
             participants.retain(|p| p.id().as_agent_id().is_some() && p.may_leave());
@@ -78,7 +78,7 @@ impl ChannelCommand for LeaveCommand {
             (context.issuer(), format!("You left {name}."))
         };
         let context_of_issuer = context.security_context();
-        let from = Some(context.channel().id());
+        let from = Some(context.channel_loop().id());
         context
             .carry_out(|session| LetGo::leaving(context_of_issuer, session, leaving, from))
             .await

@@ -2185,8 +2185,7 @@ mod tests {
     async fn a_session_is_created_from_a_template_for_its_owner() {
         let kernel = test_kernel();
         let (owner, template) = pairing(&kernel).await;
-        let hers =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let hers = SecurityContext::new(ActorId::User(owner));
         let mut profile = UserProfile::new(owner, None);
         profile.preferred_language = Some(Language::new("de").unwrap());
         kernel.entity_stores().user_profiles.create(&hers, &mut profile).await.unwrap();
@@ -2358,8 +2357,7 @@ mod tests {
         let (kernel, passing) = failing_kernel(Workspace::KIND);
         let stores = kernel.entity_stores().clone();
         let (owner, template) = pairing(&kernel).await;
-        let hers =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let hers = SecurityContext::new(ActorId::User(owner));
         let system = SecurityContext::system();
         let mut docs = Workspace::new(
             ScopedName::new("docs", Scope::UserScope { user_id: owner }).unwrap(),
@@ -2415,8 +2413,7 @@ mod tests {
         };
         let system = SecurityContext::system();
         stores.session_templates.create(&system, &mut template).await.unwrap();
-        let hers =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let hers = SecurityContext::new(ActorId::User(owner));
 
         // The session is stored, then fails to be changed as the workspace is attached to it.
         passing.store(0, Ordering::SeqCst);
@@ -2719,8 +2716,7 @@ mod tests {
         let (kernel, passing) = failing_kernel(Session::KIND);
         let stores = kernel.entity_stores().clone();
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let session = create(&kernel, &ctx, make_session("moving", owner)).await.unwrap();
         let own = session.session().project;
         let project = kernel
@@ -2756,8 +2752,7 @@ mod tests {
     async fn a_session_that_does_not_run_is_moved_without_starting_it() {
         let kernel = test_kernel();
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let session = make_session("moving", owner);
         let id = session.id;
         persist(&kernel, &ctx, session.clone(), &mut [main_channel(&session)]).await;
@@ -2783,8 +2778,7 @@ mod tests {
     async fn a_session_that_does_not_run_is_changed_without_starting_it() {
         let (kernel, locks) = shared_kernel();
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let session = make_session("changing", owner);
         let id = session.id;
         persist(&kernel, &ctx, session.clone(), &mut [main_channel(&session)]).await;
@@ -2877,8 +2871,7 @@ mod tests {
         let config = AppConfig { workspaces, ..Default::default() };
         let (kernel, passing) = failing_kernel_configured(Workspace::KIND, config);
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let session = create(&kernel, &ctx, make_session("hers", owner)).await.unwrap();
         let id = session.id();
         let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: owner }, "main");
@@ -2905,8 +2898,7 @@ mod tests {
         let (kernel, passing) = failing_kernel(Session::KIND);
         let mut events = kernel.event_bus().subscribe_all();
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let session = create(&kernel, &ctx, make_session("moving", owner)).await.unwrap();
         let project = kernel
             .project_manager()
@@ -3278,8 +3270,7 @@ mod tests {
 
         let register = kernel.session_register();
 
-        let as_user =
-            |id| SecurityContext::new(ActorId::User(id), Default::default(), Default::default());
+        let as_user = |id| SecurityContext::new(ActorId::User(id));
         let (alice, bob, carol) = (UserId::new(), UserId::new(), UserId::new());
         let mut session = make_session("hers", alice);
         session.security_attributes = session
@@ -3352,8 +3343,7 @@ mod tests {
         .await;
         let agent = ActorId::Agent(thinker.id);
 
-        let alice_ctx =
-            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+        let alice_ctx = SecurityContext::new(ActorId::User(alice.id));
         let mut session = make_session("thinking", UserId::new());
         session.participants = participants;
         session.participants.push(Participant::Agent(thinker.id));
@@ -3600,8 +3590,7 @@ mod tests {
         let kernel = owned_kernel(Default::default());
         let mut events = kernel.event_bus().subscribe_all();
         let alice = make_user("alice");
-        let ctx =
-            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(alice.id));
         let session = make_session("twice", alice.id);
         let first = main_channel(&session);
         let second = Channel { id: ChannelId::new(), ..first.clone() };

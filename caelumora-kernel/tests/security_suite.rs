@@ -282,21 +282,15 @@ async fn a_stranger_finds_nothing_of_a_session() {
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
 }
 
-/// Issue 23: a channel is read by who takes part in it now - wherever they
-/// act -, not by a list copied when it was made: a participant removed is
-/// told of it, and reads it no more.
+/// Issue 23: a channel is read by who takes part in it now, not by a list copied when it was made:
+/// a participant removed is told of it, and reads it no more.
 #[tokio::test]
-async fn a_channel_is_read_by_its_participants_wherever_they_act_and_no_more_once_removed() {
+async fn a_channel_is_read_by_its_participants_and_no_more_once_removed() {
     let world = World::new().await;
     let session = world.session_of(&[world.bob, world.carol], &[], &[]).await;
     let main = Arc::clone(&session.channels()[0]);
-    let elsewhere =
-        SecurityContext::new(ActorId::User(world.carol), SessionId::new(), ChannelId::new())
-            .with_roles(vec![*STAFF], None);
-    assert!(
-        session.channel_for(&elsewhere, main.id()).await.is_ok(),
-        "a participant, though she acts elsewhere"
-    );
+    let carol = World::as_user(world.carol);
+    assert!(session.channel_for(&carol, main.id()).await.is_ok(), "a participant");
 
     let mut events = world
         .kernel
@@ -847,7 +841,7 @@ async fn a_participant_follows_a_channel_through_their_own_actor_whether_it_runs
         stopped.user_follow().await.expect("read").is_some(),
         "and follows the channel while it does not run"
     );
-    assert!(stopped.running().is_none(), "without starting it");
+    assert!(!stopped.runs(), "without starting it");
 }
 
 // --- Taking someone into a session (issue 221) ------------------------------
@@ -1684,11 +1678,7 @@ async fn an_agent_reads_by_its_owners_role_and_its_limit_together() {
         .agent_controller(&SecurityContext::system(), helper)
         .await
         .unwrap();
-    let as_agent = controller.security_context(
-        SessionId::default(),
-        ChannelId::default(),
-        accounting.limiting_roles(),
-    );
+    let as_agent = controller.security_context(accounting.limiting_roles());
 
     for (name, roles, readable) in [
         ("both", vec![*STAFF, accountant], true),
@@ -4830,8 +4820,7 @@ async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_now
     let line = main.at_the_line(world.alice).await;
     let opening = thread::Open::new(&alice, session.id(), main.id(), ThreadSpec::new(line));
     world.kernel.procedures().run(opening).await.expect("hers to open, cleared");
-    let uncleared =
-        SecurityContext::new(ActorId::User(world.alice), Default::default(), Default::default());
+    let uncleared = SecurityContext::new(ActorId::User(world.alice));
     let views = world.kernel.views(Viewer::new(uncleared.clone()));
     let internal = main.say_as(world.alice, "internal", Vec::new()).await;
     let in_session = || async { views.session(session.id()).await.unwrap() };
@@ -4959,8 +4948,7 @@ async fn a_deleted_channel_read_in_part_is_gone_where_something_was_released() {
     let kept = session.create_channel(&alice, spec("kept")).await.unwrap();
     say_classified(&released, world.alice, "for everyone", Classification::PUBLIC).await;
     kept.say_as(world.alice, "internal", Vec::new()).await;
-    let uncleared =
-        SecurityContext::new(ActorId::User(world.alice), Default::default(), Default::default());
+    let uncleared = SecurityContext::new(ActorId::User(world.alice));
     let views = world.kernel.views(Viewer::new(uncleared));
     time::timeout(Duration::from_secs(5), async {
         while views.channel(session.id(), released.id()).await.is_err() {
@@ -5077,8 +5065,7 @@ async fn a_workspace_one_is_not_cleared_for_is_not_found() {
         .expect("hers");
 
     // Alice without the role that clears her for internal: cleared for what is public alone.
-    let uncleared =
-        SecurityContext::new(ActorId::User(world.alice), Default::default(), Default::default());
+    let uncleared = SecurityContext::new(ActorId::User(world.alice));
     let public_alone =
         |asked: &Checks| asked.lines().contains(&"alice: Cleared(alice) public".into());
     let (reached, asked) = world.asked(workspace(&world, docs.id).await.files(&uncleared)).await;
@@ -5760,7 +5747,7 @@ async fn a_person_runs_a_command_in_the_workspace_if_they_may_change_its_files_t
 /// files as far as the list grants; only its owner shares it, never with an
 /// agent; who it is not shared with does not learn it exists.
 #[tokio::test]
-async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
+async fn a_workspace_is_reached_by_its_list() {
     let world = World::new().await;
     let workspaces = world.kernel.workspace_manager();
     let alice = World::as_user(world.alice);
@@ -5801,17 +5788,11 @@ async fn a_workspace_is_reached_by_its_list_wherever_one_acts() {
         "changing it: whether she reads a group it names tells her nothing of others (issue 312)"
     );
 
-    let elsewhere =
-        SecurityContext::new(ActorId::User(world.bob), SessionId::new(), ChannelId::new())
-            .with_roles(vec![*STAFF], None);
-    let his = views(&elsewhere)
-        .entity::<WorkspaceView>(docs.id)
-        .await
-        .expect("he reads it, wherever he acts");
-    workspace(&world, docs.id).await.reader(&elsewhere).await.expect("its files");
+    let his = views(&bob).entity::<WorkspaceView>(docs.id).await.expect("he reads it");
+    workspace(&world, docs.id).await.reader(&bob).await.expect("its files");
     assert!(
         matches!(
-            workspace(&world, docs.id).await.files(&elsewhere).await,
+            workspace(&world, docs.id).await.files(&bob).await,
             Err(WorkspaceError::ReadOnly { .. })
         ),
         "not to change them"
@@ -6029,13 +6010,7 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
         .share(&alice, Subject::Group(project.id), Grant::Read)
         .await
         .expect("shared with the team");
-    let elsewhere =
-        SecurityContext::new(ActorId::User(world.bob), SessionId::new(), ChannelId::new())
-            .with_roles(vec![*STAFF], None);
-    views(&elsewhere)
-        .entity::<WorkspaceView>(docs.id)
-        .await
-        .expect("a member reads it, wherever he acts");
+    views(&bob).entity::<WorkspaceView>(docs.id).await.expect("a member reads it");
     let hidden = |ctx: &SecurityContext| {
         let views = views(ctx);
         async move {
@@ -6063,10 +6038,10 @@ async fn what_is_shared_with_a_team_is_read_by_its_members_while_they_are_member
 
     set_members(&world, &alice, project.id, vec![world.bob]).await.unwrap();
     groups.delete(&alice, project.id).await.unwrap();
-    assert!(hidden(&elsewhere).await, "a team deleted grants nothing");
+    assert!(hidden(&bob).await, "a team deleted grants nothing");
     hears(&mut bobs, [GlobalEvent::deleted::<Group>(&project.id)]).await;
     groups.restore(&alice, project.id).await.unwrap();
-    views(&elsewhere).entity::<WorkspaceView>(docs.id).await.expect("restored, it grants again");
+    views(&bob).entity::<WorkspaceView>(docs.id).await.expect("restored, it grants again");
 }
 
 /// G2 (issue 286): whoever names a group in an access list must read it -

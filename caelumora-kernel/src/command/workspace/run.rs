@@ -97,7 +97,7 @@ async fn ran(
     let session = context.session_loop(RUN_COMMAND_NAME)?;
     let controller = session.workspace().map_err(|e| failed(e.into()))?;
     let (workspace, shell) = controller
-        .shell_in(context.security_context(), &session.session(), &context.channel().channel())
+        .shell_in(context.security_context(), &session.session(), &context.channel_loop().channel())
         .await
         .map_err(|e| failed(e.into()))?;
     let shell = shell.ok_or_else(|| CommandError::Failed {

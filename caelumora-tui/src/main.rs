@@ -275,9 +275,9 @@ async fn sessions_for(
         .map_err(|e| anyhow::anyhow!("The terminal cannot act for '{user}': {e}"))?
         .id;
     // Read in their own name: their profile, which the controller holds, is theirs.
-    let own = SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+    let own = SecurityContext::new(ActorId::User(owner));
     let controller = kernel.controller_manager().user_controller(&own, owner).await?;
-    let security = controller.security_context(Default::default(), Default::default());
+    let security = controller.security_context();
     let place = match config.workspaces.storage.contains_key(HERE) {
         true => Some(place_of(kernel, &security, owner, here).await?),
         false => None,
@@ -577,7 +577,7 @@ mod tests {
         // Someone outside the session, whom `Channels` follows no channel for, as it follows none
         // for a participant of the session in none of its channels.
         let stranger = ActorId::User(UserId::new());
-        let stranger = SecurityContext::new(stranger, session_loop.id(), Default::default());
+        let stranger = SecurityContext::new(stranger);
         let views = kernel.views(Viewer::new(stranger));
         let mut screen = LineScreen::new().expect("a screen");
         let bus = Arc::clone(kernel.event_bus());

@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(answer["language"], "de", "{answer}");
         let views = state.kernel.views(Viewer::new(SecurityContext::system()));
         let read = views.session(session).await.unwrap();
-        assert!(read.session_loop().is_none(), "not started");
+        assert!(!read.runs(), "not started");
     }
 
     /// Issue 13: a rule that would allow is no rule a session keeps, answered `400 invalid_rule`.

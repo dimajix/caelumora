@@ -6,9 +6,7 @@ use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::{ApprovalRule, ApprovalRuleId};
-use caelumora_domain::channel::ChannelId;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
-use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserProfile};
 use caelumora_domain::value::language::Language;
@@ -87,11 +85,10 @@ impl UserController {
         self.user.load().username.to_string()
     }
 
-    /// The context of the user acting for themselves in `channel` of
-    /// `session`, with their roles as they are now (issue 304): what the
-    /// `UserManager` stored and announced last (issue 306).
-    pub fn security_context(&self, session: SessionId, channel: ChannelId) -> SecurityContext {
-        SecurityContext::new(ActorId::User(self.id), session, channel)
+    /// The context of the user acting for themselves, with their roles as they are now (issue
+    /// 304): what the `UserManager` stored and announced last (issue 306).
+    pub fn security_context(&self) -> SecurityContext {
+        SecurityContext::new(ActorId::User(self.id))
             .with_roles(self.user.load().roles.clone(), None)
     }
 
@@ -275,7 +272,7 @@ mod tests {
     use std::slice;
 
     fn as_user(id: UserId) -> SecurityContext {
-        SecurityContext::new(ActorId::User(id), Default::default(), Default::default())
+        SecurityContext::new(ActorId::User(id))
     }
 
     /// The controller of `user`, keeping everything in `store`.

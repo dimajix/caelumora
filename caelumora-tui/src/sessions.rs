@@ -476,8 +476,7 @@ pub(crate) mod testing {
         .build();
         let user = make_user("owner");
         record_users(kernel.entity_stores(), &[&user]).await;
-        let owner =
-            SecurityContext::new(ActorId::User(user.id), Default::default(), Default::default());
+        let owner = SecurityContext::new(ActorId::User(user.id));
         let place = place_of(&kernel, &owner, user.id, directory.path()).await.unwrap();
         let sessions = sessions_of(&kernel, &owner, Some(place)).await;
         InDirectory { sessions, kernel, owner, directory }

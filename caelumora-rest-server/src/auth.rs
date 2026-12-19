@@ -372,9 +372,9 @@ async fn authenticate(auth: Arc<Auth>, mut request: Request, next: Next, renew: 
     // The user as this instance holds them, with their roles as they are
     // now (issues 304, 306).
     // Read in their own name: their profile, which the controller holds, is theirs.
-    let own = SecurityContext::new(ActorId::User(user), Default::default(), Default::default());
+    let own = SecurityContext::new(ActorId::User(user));
     let context = match auth.controllers.user_controller(&own, user).await {
-        Ok(controller) => controller.security_context(Default::default(), Default::default()),
+        Ok(controller) => controller.security_context(),
         Err(StoreError::NotFound { .. }) => {
             tracing::info!("Session of {} ended: the user no longer exists", user);
             return unauthorized(&auth, true);

@@ -10,17 +10,17 @@ in [CONFIGURATION.md](CONFIGURATION.md).
 
 Security is a context that travels with every act, and explicit checks against it.
 
-*   **`SecurityContext`** carries four identities, and the session and channel an action happens
-    in: the *caller*, who acts; the *owner*, who answers for the caller; the *principal*, in whose
-    name - with whose rights - the caller acts; and the *initiator*, who caused it (see [Who acts,
-    for whom](#who-acts-for-whom)). There is no delegation chain. It carries the *roles* of the
-    owner and the roles the caller is limited to - an agent's personality's. What a decision needs
-    to know of the subject is in the context, put there where the context is built - a user's by
-    their `UserController`, an agent's by its `AgentController` from its owner's, each with the
-    roles as they are now, and an agent's limit as its `LivePersonality` last took it in -
-    and not looked up while the decision is made. A context continued for
-    another caller (`SecurityContext::next`) carries no roles until whoever continues it gives
-    them: the initiator lends none.
+*   **`SecurityContext`** carries four identities: the *caller*, who acts; the *owner*, who answers
+    for the caller; the *principal*, in whose name - with whose rights - the caller acts; and the
+    *initiator*, who caused it (see [Who acts, for whom](#who-acts-for-whom)). It names who, not
+    where: what an act concerns, and where that lies, a decision is given as its arguments. There is
+    no delegation chain. It carries the *roles* of the owner and the roles the caller is limited
+    to - an agent's personality's. What a decision needs to know of the subject is in the context,
+    put there where the context is built - a user's by their `UserController`, an agent's by its
+    `AgentController` from its owner's, each with the roles as they are now, and an agent's limit
+    as its `LivePersonality` last took it in - and not looked up while the decision is made. A
+    context continued for another caller (`SecurityContext::next`) carries no roles until whoever
+    continues it gives them: the initiator lends none.
 *   **`AccessPolicy`** authorizes actions: `check(context, action)`. For a verb on entities it may
     also give an **`Admission`** (`admission(context, kind, verb)`, issue
     [332](../issues/332-policy-as-a-predicate.md)): which entities it admits by their attributes
@@ -846,10 +846,12 @@ never asks the access questions itself.
 
 A node is data the viewer was allowed to reach; it decides nothing, and it does nothing: a view is
 read, and offers nothing that changes something or acts in someone's name - not a workspace's files,
-not a command - which is its owner's, the manager's. An act never relies on a node: it checks
-its own permission when it acts. Where it acts in a channel, it asks first whether the caller may
-read the channel, as the views reach one: `view::channel_reading`, the one place that decides how a
-channel is read.
+not a command, which is its owner's, the manager's, nor a running session or channel, which the
+session register holds; a plugin's command is handed what it acts on by its context
+(`CommandContext::session_loop`, `channel_loop`). An act never relies on a node: it checks its own
+permission when it acts. Where it acts in a channel, it asks first whether the caller may read the
+channel, as the views reach one: `view::channel_reading`, the one place that decides how a channel
+is read.
 
 The agent side reads through **readers** (`SessionReader`, `ChannelReader`, `ParticipantReader`,
 issue [516](../issues/516-the-runtime-trusts-the-agents-linked-into-it.md)): the part of the views

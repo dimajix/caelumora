@@ -244,17 +244,9 @@ does with its kind it offers as **extensions**, by one pattern:
     the face from its views - as the plugin's own views are built - so that it acts in the work's
     context, may make it asynchronously, and may answer none where it is not offered - the
     artifacts' writer where no storage of content is configured, the workspace's reader where the
-    work may use none, the directories of the stores where their backend tells none. A face that
-    acts on a running channel acts through the running session the work's `SessionView` gives out
-    (`session_loop`), reaching the channel as a frontend does (`channel_for`). What it changes there
-    that has to hold objects against other such changes it carries out as a procedure of its own
-    (issue 593) - or as one of the kernel's
-    (`procedure::thread::Close`, issue 598) -: built of what the kernel's procedures share
-    (`procedure::thread::open`) and the methods of its objects (`ChannelLoop::delegate`), given the
-    kernel as the executor hands it over, carried out by that executor, which the running session
-    hands out (`SessionLoop::procedures`), and answering the face's error type, into which it
-    translates what the executor fails with (`From<ProcedureError>`) - as a plugin's command does
-    too, the sub-agents' start (`Starting`, issues 558, 690). No method of a face takes a context
+    work may use none, the directories of the stores where their backend tells none. A face reaches
+    no running object: the work's `SessionView` gives none out, as a view offers nothing that acts
+    ([SECURITY.md](SECURITY.md)). No method of a face takes a context
     or an identity, and what it hands out is data, not an object of the kernel - but for a handle,
     named as one, that carries a right beyond the call: the workspace's files and shell.
 *   **Asked for where it is used, never kept.** A face acts in the context of the call that asked
@@ -309,8 +301,20 @@ plugin or a library depends on:
     `ExternalStream`, `ExternalAgentError` and `ExternalAgentResult`; for a user command of a
     session, which only a plugin brings, `CommandProvider` and `ChannelCommand`, the
     `CommandContext` it runs in - who issued it (`issuer`, `security_context`), the channel a
-    command's argument names, or its own (`channel_view_or_named`) - and `command_error`, by which
-    what failed is told its issuer.
+    command's argument names, or its own (`channel_view_or_named`), the session's views in the
+    issuer's name (`views`), the running channel and session it acts on (`channel_loop`,
+    `session_loop`), and `record_call` - and `command_error`, by which what failed is told its
+    issuer. A command that acts on a running
+    channel is handed the running session by its context (`CommandContext::session_loop`, issue
+    664), as it is the running channel, and reaches the channel as a frontend does
+    (`channel_for`). What it changes there that has to hold objects against other such changes it
+    carries out as a procedure of its own (issue 593) - or as one of the kernel's
+    (`procedure::thread::Close`, issue 598) -: built of what the kernel's procedures share
+    (`procedure::thread::open`) and the methods of its objects (`ChannelLoop::delegate`), given the
+    kernel as the executor hands it over, carried out by that executor, which the running session
+    hands out (`SessionLoop::procedures`), and answering an error type of the plugin's own
+    (`SubAgentError`), into which it translates what the executor fails with
+    (`From<ProcedureError>`) - the sub-agents' start (`Starting`, issues 558, 690).
 *   **If it talks to a remote system:** its errors described as the kernel's are -
     `caelumora_api::error::describe_request_error`, `describe_chain` (issue 326) -, what it reads
     of its remote side kept for a time (`caelumora_api::cache::ExpiringCache`), and the `Secrets`

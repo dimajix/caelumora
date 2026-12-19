@@ -297,7 +297,6 @@ mod tests {
     use crate::{EntityStores, Persistence};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::AgentId;
-    use caelumora_domain::channel::ChannelId;
     use caelumora_domain::query::Query;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::role::RoleId;
@@ -342,7 +341,7 @@ mod tests {
 
     fn user() -> (ActorId, SecurityContext) {
         let id = ActorId::User(UserId::new());
-        (id, SecurityContext::new(id, Default::default(), Default::default()))
+        (id, SecurityContext::new(id))
     }
 
     fn session(owner: ActorId, contributors: Vec<ActorId>) -> Session {
@@ -381,11 +380,8 @@ mod tests {
         .unwrap()
         .workspaces;
         let owner = UserId::new();
-        let cleared =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default())
-                .with_roles(vec![staff], None);
-        let uncleared =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let cleared = SecurityContext::new(ActorId::User(owner)).with_roles(vec![staff], None);
+        let uncleared = SecurityContext::new(ActorId::User(owner));
         let mut workspace = Workspace::new(
             ScopedName::new("docs", Scope::UserScope { user_id: owner }).unwrap(),
             "main",
@@ -709,8 +705,7 @@ mod tests {
         .users;
         let system = SecurityContext::system();
         let alice_id = UserId::new();
-        let alice_ctx =
-            SecurityContext::new(ActorId::User(alice_id), Default::default(), Default::default());
+        let alice_ctx = SecurityContext::new(ActorId::User(alice_id));
         let (_, bob_ctx) = user();
         let mut record = User { id: alice_id, roles: vec![RoleId::new()], ..make_user("alice") };
 
@@ -772,9 +767,7 @@ mod tests {
         .unwrap()
         .user_profiles;
         let (alice, bob) = (UserId::new(), UserId::new());
-        let as_user = |id| {
-            SecurityContext::new(ActorId::User(id), SessionId::default(), ChannelId::default())
-        };
+        let as_user = |id| SecurityContext::new(ActorId::User(id));
 
         let mut hers =
             UserProfile::new(alice, Some(Introduction::new("I run the budget.").unwrap()));

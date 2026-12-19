@@ -175,17 +175,12 @@ impl ProcessReaper {
         for participant in &channel.participants {
             let as_participant = match participant {
                 // One whose record is gone asks with no roles, as before.
-                Participant::User(user) => match self
-                    .controllers
-                    .user_controller(&system, *user)
-                    .await
-                    .optional()?
-                {
-                    Some(controller) => controller.security_context(channel.session_id, channel.id),
-                    None => {
-                        SecurityContext::new(ActorId::User(*user), channel.session_id, channel.id)
+                Participant::User(user) => {
+                    match self.controllers.user_controller(&system, *user).await.optional()? {
+                        Some(controller) => controller.security_context(),
+                        None => SecurityContext::new(ActorId::User(*user)),
                     }
-                },
+                }
                 Participant::Agent(agent) => {
                     match self.controllers.agent_controller(&system, *agent).await.optional()? {
                         Some(agent) => {
@@ -196,8 +191,6 @@ impl ProcessReaper {
                                 .optional()?;
                             let personality = personality.as_ref().map(|p| p.load());
                             agent.security_context(
-                                channel.session_id,
-                                channel.id,
                                 personality.as_ref().and_then(|p| p.limiting_roles()),
                             )
                         }

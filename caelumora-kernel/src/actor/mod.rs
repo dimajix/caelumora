@@ -22,11 +22,10 @@ use caelumora_security::SecurityContext;
 /// of a user's, or replying to an event - the agent side answers only as it is asked
 /// (`Answering::to`, `continuing`, `own`).
 pub(crate) trait ChannelAnswering: Sized {
-    /// The context in which the caller of `security`, called `name`, speaks
-    /// in the channel `channel_id` of session `session_id`, whatever place
-    /// `security` names - what the channel says in someone's name: that a
-    /// participant was removed, in the name of who removed them, and why it
-    /// did not let something in, in its own (`SecurityContext::system`).
+    /// The context in which the caller of `security`, called `name`, speaks in the channel
+    /// `channel_id` of session `session_id` - what the channel says in someone's name: that a
+    /// participant was removed, in the name of who removed them, and why it did not let something
+    /// in, in its own (`SecurityContext::system`).
     fn in_channel(
         session_id: SessionId,
         channel_id: ChannelId,
@@ -85,9 +84,8 @@ mod tests {
     use caelumora_domain::actor::{ActorEvent, ActorId};
     use caelumora_domain::channel::ThreadId;
 
-    /// What the channel says of an event in its own name: in its place,
-    /// whatever its context names, in the span and the thread of the event
-    /// and answering it (issues 352, 557).
+    /// What the channel says of an event in its own name: in its place, in the span and the thread
+    /// of the event and answering it (issues 352, 557).
     #[test]
     fn what_is_said_of_an_event_is_said_in_the_channel_and_answers_it() {
         let (session, channel) = (SessionId::new(), ChannelId::new());
@@ -103,7 +101,7 @@ mod tests {
         assert_eq!(
             (said.context.session_id, said.context.channel_id),
             (session, channel),
-            "in the channel, not where the system context is"
+            "in the channel"
         );
         assert_eq!(
             said.context.sender_id,

@@ -198,8 +198,9 @@ impl ChannelView {
     }
 
     /// Whether the channel runs: its loop is where an operation goes - `None` also for a viewer who
-    /// reads it in part, who acts nowhere in it (issue 655).
-    pub fn running(&self) -> Option<&Arc<ChannelLoop>> {
+    /// reads it in part, who acts nowhere in it (issue 655). The kernel's alone: a view offers
+    /// nothing that acts (issue 664).
+    pub(crate) fn running(&self) -> Option<&Arc<ChannelLoop>> {
         if !self.whole() {
             return None;
         }
@@ -1909,13 +1910,11 @@ mod tests {
             ["second"],
             "bob joined after the first"
         );
-        let as_helper = Viewer::new(
-            SecurityContext::new(ActorId::User(alice.id), session.id, channel.id).next(
-                ActorId::Agent(helper.id),
-                ActorId::User(alice.id),
-                ActorId::User(alice.id),
-            ),
-        );
+        let as_helper = Viewer::new(SecurityContext::new(ActorId::User(alice.id)).next(
+            ActorId::Agent(helper.id),
+            ActorId::User(alice.id),
+            ActorId::User(alice.id),
+        ));
         assert_eq!(
             texts(&messages(&whole(&reach(as_helper).await).await.unwrap())),
             ["second"],
@@ -2050,8 +2049,7 @@ mod tests {
         .await;
         let agent = ActorId::Agent(thinker.id);
 
-        let alice_ctx =
-            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+        let alice_ctx = SecurityContext::new(ActorId::User(alice.id));
         let mut session = make_session("thinking", UserId::new());
         session.participants = participants;
         session.participants.push(Participant::Agent(thinker.id));

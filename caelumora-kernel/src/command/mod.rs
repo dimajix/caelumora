@@ -116,8 +116,8 @@ impl<'p> CommandContext<'p> {
     }
 
     /// The channel it is issued in.
-    pub fn channel(&self) -> &ChannelLoop {
-        self.operations.channel()
+    pub fn channel_loop(&self) -> &ChannelLoop {
+        self.operations.channel_loop()
     }
 
     /// The thread of the channel it is issued in (issue 602): where what it sends happens.
@@ -187,15 +187,26 @@ impl<'p> CommandContext<'p> {
     }
 
     /// The running session the channel belongs to, for the command `command`: what a command acts
-    /// on in the session, in the issuer's context (`security_context`).
+    /// on in the session, in the issuer's context (`security_context`), each of its operations
+    /// checking itself - handed here, to the command bound to the channel, as the running channel
+    /// is (`channel_loop`), and by no view, which offers nothing that acts (issue 664).
     ///
     /// # Errors
     /// `CommandError::Failed` if the channel belongs to no session, which a channel a command
     /// runs in always does.
-    pub(crate) fn session_loop(&self, command: &str) -> CommandResult<Arc<SessionLoop>> {
-        self.channel()
+    pub fn session_loop(&self, command: &str) -> CommandResult<Arc<SessionLoop>> {
+        self.running_session().map_err(|e| command_error(command, &e))
+    }
+
+    /// The running session the channel belongs to, which a channel a command runs in always has:
+    /// the one place a command's context finds it, for `session_loop` and `carry_out` alike.
+    ///
+    /// # Errors
+    /// If the channel belongs to no session.
+    fn running_session(&self) -> Result<Arc<SessionLoop>, Error> {
+        self.channel_loop()
             .session_loop()
-            .ok_or_else(|| command_error(command, &Error::msg("the channel belongs to no session")))
+            .ok_or_else(|| Error::msg("the channel belongs to no session"))
     }
 
     /// Carries out the procedure `make` builds for the session the channel belongs to (issue 593) -
@@ -211,10 +222,7 @@ impl<'p> CommandContext<'p> {
     where
         P: Procedure<Error = SessionError>,
     {
-        let session = self
-            .channel()
-            .session_loop()
-            .ok_or_else(|| Error::msg("the channel belongs to no session"))?;
+        let session = self.running_session()?;
         let procedure = make(session.id());
         session.procedures().run(procedure).await.map_err(SessionError::untyped)
     }
@@ -224,7 +232,7 @@ impl<'p> CommandContext<'p> {
     ///
     /// # Errors
     /// As `session_loop`.
-    pub(crate) fn views(&self, command: &str) -> CommandResult<Views> {
+    pub fn views(&self, command: &str) -> CommandResult<Views> {
         Ok(self.session_loop(command)?.views(self.operations.viewer().clone()))
     }
 
@@ -233,10 +241,10 @@ impl<'p> CommandContext<'p> {
     ///
     /// # Errors
     /// `CommandError::Failed` if the channel belongs to no session or the session cannot be read.
-    pub async fn session_view(&self, command: &str) -> CommandResult<SessionView> {
+    pub(crate) async fn session_view(&self, command: &str) -> CommandResult<SessionView> {
         let views = self.views(command)?;
         views
-            .session(self.channel().session_id())
+            .session(self.channel_loop().session_id())
             .await
             .map_err(|e| command_error(command, &e.into()))
     }
@@ -250,7 +258,7 @@ impl<'p> CommandContext<'p> {
     pub(crate) async fn channel_view(&self, command: &str) -> CommandResult<ChannelView> {
         let views = self.views(command)?;
         views
-            .channel(self.channel().session_id(), self.channel().id())
+            .channel(self.channel_loop().session_id(), self.channel_loop().id())
             .await
             .map_err(|e| command_error(command, &e.into()))
     }
@@ -454,7 +462,7 @@ impl CommandExecutor {
         context: &CommandContext<'_>,
     ) -> CommandResult<CommandOutput> {
         let description = command.description();
-        let channel = context.channel().security_attributes();
+        let channel = context.channel_loop().security_attributes();
         self.access_policy
             .require(
                 context.security_context(),

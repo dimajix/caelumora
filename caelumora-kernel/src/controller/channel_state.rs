@@ -849,7 +849,7 @@ mod tests {
         let document = controllers.channel_controller(channel).await;
         let state = controllers.channel_state_controller(&document).await.unwrap();
         let line = ThreadId::line(id);
-        let hers = SecurityContext::new(ActorId::User(UserId::new()), session, id);
+        let hers = SecurityContext::new(ActorId::User(UserId::new()));
         let announcing = Answering::in_channel(session, id, "alice", &hers).in_thread(line);
         let open_with = async |circle| {
             let thread = ThreadId::new();

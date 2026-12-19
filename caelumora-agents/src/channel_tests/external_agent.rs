@@ -1574,8 +1574,7 @@ async fn an_external_agent_taken_in_again_while_stopped_gives_its_task_up_as_it_
         ActorId::User(alice.id),
     )
     .await;
-    let context =
-        SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+    let context = SecurityContext::new(ActorId::User(alice.id));
     participants.push(Participant::Agent(hermes.id));
     let session =
         create(&kernel, &context, Session { participants, ..make_session("away", alice.id) });
@@ -2498,8 +2497,7 @@ async fn an_external_agent_is_told_who_is_in_its_channel_and_who_joined_or_left_
     )
     .await;
 
-    let alice_ctx =
-        SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+    let alice_ctx = SecurityContext::new(ActorId::User(alice.id));
     let mut session = make_session("roster", UserId::new());
     session.participants = participants;
     session.participants.push(Participant::Agent(hermes.id));

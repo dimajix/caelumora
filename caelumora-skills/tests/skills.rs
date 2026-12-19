@@ -716,7 +716,7 @@ async fn an_agent_loads_the_skills_its_owner_may_use_that_flow_into_its_channel_
         store(&world).create(&World::system(), &mut made).await.unwrap();
     }
 
-    let context = SecurityContext::new(ActorId::User(bob), session_id, channel)
+    let context = SecurityContext::new(ActorId::User(bob))
         .next(ActorId::Agent(helper), ActorId::User(bob), ActorId::User(bob))
         .with_roles(vec![*STAFF], None);
     let from = Place {

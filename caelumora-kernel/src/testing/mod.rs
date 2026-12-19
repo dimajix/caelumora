@@ -53,7 +53,7 @@ use crate::registration::Origin;
 use crate::session::testing::{SharedLocks, SharedStore};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
-use crate::view::Viewer;
+use crate::view::{ChannelView, SessionView, Viewer};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -329,6 +329,23 @@ impl<'p> CommandContext<'p> {
     }
 }
 
+/// What the tests of other crates ask of a session's view past its API: whether the session runs.
+impl SessionView {
+    /// Whether the session the view was made of runs.
+    pub fn runs(&self) -> bool {
+        self.session_loop().is_some()
+    }
+}
+
+/// What the tests of other crates ask of a channel's view past its API: whether the channel runs,
+/// as its viewer reaches it.
+impl ChannelView {
+    /// Whether the channel the view was made of runs, for a viewer who reads it whole (issue 655).
+    pub fn runs(&self) -> bool {
+        self.running().is_some()
+    }
+}
+
 /// The attributes of the entity `action` is about, if it is about one.
 pub fn attributes_of<'a>(action: &ActionType<'a>) -> Option<&'a SecurityAttributes> {
     use ActionType::*;
@@ -597,8 +614,7 @@ impl World {
     /// The context of `user` acting for themselves, as their controller
     /// gives it (issue 304): with the role every user of the world holds.
     pub fn as_user(user: UserId) -> SecurityContext {
-        SecurityContext::new(ActorId::User(user), SessionId::default(), ChannelId::default())
-            .with_roles(vec![*STAFF], None)
+        SecurityContext::new(ActorId::User(user)).with_roles(vec![*STAFF], None)
     }
 
     pub async fn user(&self, name: &str) -> UserId {

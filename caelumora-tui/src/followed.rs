@@ -2629,11 +2629,7 @@ mod tests {
         let followed_by = |ctx: SecurityContext| {
             Followed::new(Arc::clone(&channel), kernel.views(Viewer::new(ctx)))
         };
-        let stranger = SecurityContext::new(
-            ActorId::User(UserId::new()),
-            session_loop.id(),
-            Default::default(),
-        );
+        let stranger = SecurityContext::new(ActorId::User(UserId::new()));
         assert!(followed_by(stranger).await.is_none(), "a stranger");
         assert!(followed_by(SecurityContext::system()).await.is_none(), "no user");
         let followed = followed_by(ctx).await.expect("the owner takes part");
@@ -2647,7 +2643,7 @@ mod tests {
     async fn following_ends_where_the_user_no_longer_takes_part() {
         let kernel = owned_kernel(ConfidentialityRules::default());
         let (session_loop, owner, other) = running_session_of_a_user(&kernel).await;
-        let theirs = SecurityContext::new(other, session_loop.id(), Default::default());
+        let theirs = SecurityContext::new(other);
         let views = kernel.views(Viewer::new(theirs.clone()));
         let side = |name| spec(name, vec![owner.caller_id, other]);
         let is_end = |shown: &Shown| matches!(shown, Shown::Ended);
@@ -2682,7 +2678,7 @@ mod tests {
     async fn following_a_channel_outlives_a_run_of_the_users_actor() {
         let kernel = owned_kernel(ConfidentialityRules::default());
         let (session_loop, owner, other) = running_session_of_a_user(&kernel).await;
-        let theirs = SecurityContext::new(other, session_loop.id(), Default::default());
+        let theirs = SecurityContext::new(other);
         let views = kernel.views(Viewer::new(theirs.clone()));
         let spec = spec("again", vec![owner.caller_id, other]);
         let channel = session_loop.create_channel(&owner, spec).await.unwrap();

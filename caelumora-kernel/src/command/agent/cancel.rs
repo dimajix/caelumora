@@ -75,10 +75,10 @@ impl ChannelCommand for CancelCommand {
         let Arguments { agent } = arguments(self.description(), args)?;
         let Some(wanted) = agent else {
             // Issued in a thread, it ends the turns of that thread; in the line, of the channel.
-            let line = ThreadId::line(context.channel().id());
+            let line = ThreadId::line(context.channel_loop().id());
             let thread = Some(context.thread()).filter(|thread| *thread != line);
             let ended = context
-                .channel()
+                .channel_loop()
                 .cancel(context.security_context(), thread)
                 .await
                 .map_err(|e| command_error(CANCEL_COMMAND_NAME, &e))?;
@@ -89,12 +89,12 @@ impl ChannelCommand for CancelCommand {
         let participant = named_one(
             CANCEL_COMMAND_NAME,
             wanted,
-            context.channel().participants(),
+            context.channel_loop().participants(),
             |m| &m.name,
             "in this channel",
         )?;
         let had_a_turn = context
-            .channel()
+            .channel_loop()
             .cancel_actor(context.security_context(), participant.id)
             .await
             .map_err(|e| command_error(CANCEL_COMMAND_NAME, &e))?;

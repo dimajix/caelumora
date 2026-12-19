@@ -256,8 +256,7 @@ mod tests {
     #[tokio::test]
     async fn cancelling_and_waking_deliberately_ask_the_access_policy() {
         let alice = make_user("alice");
-        let context =
-            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+        let context = SecurityContext::new(ActorId::User(alice.id));
         let refused = channel_with(&[&alice], Arc::new(DenyAll)).await;
         // Refused before the actor is looked up: who may not learns nothing
         // of who is in the channel.

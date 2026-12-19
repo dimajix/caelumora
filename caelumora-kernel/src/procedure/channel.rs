@@ -867,7 +867,7 @@ mod tests {
         let kernel = TestKernel::default().build();
         let alice = make_user("alice");
         let hers = ActorId::User(alice.id);
-        let ctx = SecurityContext::new(hers, Default::default(), Default::default());
+        let ctx = SecurityContext::new(hers);
         let personality = make_personality("plain");
         let helper = stored_agent(kernel.entity_stores(), "helper", personality, hers).await;
         let agent = ActorId::Agent(helper.id);
@@ -908,7 +908,7 @@ mod tests {
         let kernel = TestKernel { access_policy, ..Default::default() }.build();
         let alice = make_user("alice");
         let hers = ActorId::User(alice.id);
-        let ctx = SecurityContext::new(hers, Default::default(), Default::default());
+        let ctx = SecurityContext::new(hers);
         let personality = make_personality("plain");
         let helper = stored_agent(kernel.entity_stores(), "helper", personality, hers).await;
         let agent = ActorId::Agent(helper.id);
@@ -1024,14 +1024,12 @@ mod tests {
         classified_as(&hr.channel, hr.bobs, &released).await;
 
         let lowered = classified(Confidentiality::Internal, &["hr"]);
-        let bob =
-            SecurityContext::new(ActorId::User(hr.bob), Default::default(), Default::default());
+        let bob = SecurityContext::new(ActorId::User(hr.bob));
         assert!(
             hr.channel.reclassify_by_procedure(&bob, lowered.clone()).await.is_err(),
             "only the owner reclassifies the channel"
         );
-        let alice =
-            SecurityContext::new(ActorId::User(hr.alice), Default::default(), Default::default());
+        let alice = SecurityContext::new(ActorId::User(hr.alice));
         let nowhere = classified(Confidentiality::Internal, &["nowhere"]);
         let reclassifying = Reclassify::new(&alice, hr.session, hr.channel.id(), nowhere);
         let refused = hr.kernel.procedures().run(reclassifying).await;
@@ -1090,11 +1088,7 @@ mod tests {
             let kernel = owned_kernel(ConfidentialityRules::new(compartments));
             let (alice, bob) = (make_user("alice"), make_user("bob"));
             let bob_id = ActorId::User(bob.id);
-            let alice_ctx = SecurityContext::new(
-                ActorId::User(alice.id),
-                Default::default(),
-                Default::default(),
-            );
+            let alice_ctx = SecurityContext::new(ActorId::User(alice.id));
             let mut session = make_session("hers", alice.id);
             session.security_attributes =
                 session.security_attributes.clone().granting(Subject::Actor(bob_id), Grant::Read);

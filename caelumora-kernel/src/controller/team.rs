@@ -97,7 +97,7 @@ mod tests {
 
     /// The context of `user`.
     fn as_user(user: UserId) -> SecurityContext {
-        SecurityContext::new(ActorId::User(user), Default::default(), Default::default())
+        SecurityContext::new(ActorId::User(user))
     }
 
     /// Issue 492: a team is changed once more, as it is now, when it was written meanwhile, and

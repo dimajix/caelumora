@@ -1154,9 +1154,7 @@ pub async fn names_are_unique(stores: &EntityStores) {
 /// A name is taken also by what the caller may not read (issue 250): the
 /// store must ask an `OwnershipPolicy`.
 pub async fn names_are_unique_beyond_what_is_read(stores: &EntityStores) {
-    let as_user = |id: UserId| {
-        SecurityContext::new(ActorId::User(id), Default::default(), Default::default())
-    };
+    let as_user = |id: UserId| SecurityContext::new(ActorId::User(id));
     let (alice, bob) = (UserId::new(), UserId::new());
     let owned_by = |name: &str, owner: UserId| {
         Agent::new(
@@ -2978,17 +2976,13 @@ pub async fn lists_admit_what_check_decides(
     let with_one = all_folders(folders, &system, Presence::DeletedWith(one.id)).await;
 
     let contexts = [
-        SecurityContext::new(hers, SessionId::new(), ChannelId::new()),
-        SecurityContext::new(his, SessionId::new(), ChannelId::new()),
-        SecurityContext::new(ActorId::User(UserId::new()), SessionId::new(), ChannelId::new()),
-        SecurityContext::new(his, SessionId::new(), ChannelId::new()).with_roles(vec![role], None),
-        SecurityContext::new(his, SessionId::new(), ChannelId::new()).next(agent, his, his),
-        SecurityContext::new(his, SessionId::new(), ChannelId::new())
-            .next(agent, his, his)
-            .with_roles(vec![role], Some(Vec::new())),
-        SecurityContext::new(his, SessionId::new(), ChannelId::new())
-            .next(agent, his, his)
-            .with_roles(vec![role], Some(vec![limit])),
+        SecurityContext::new(hers),
+        SecurityContext::new(his),
+        SecurityContext::new(ActorId::User(UserId::new())),
+        SecurityContext::new(his).with_roles(vec![role], None),
+        SecurityContext::new(his).next(agent, his, his),
+        SecurityContext::new(his).next(agent, his, his).with_roles(vec![role], Some(Vec::new())),
+        SecurityContext::new(his).next(agent, his, his).with_roles(vec![role], Some(vec![limit])),
         SecurityContext::default(),
     ];
     for context in &contexts {

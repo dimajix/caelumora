@@ -5,11 +5,9 @@ use super::follower::SharedController;
 use super::UserController;
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
-use caelumora_domain::channel::ChannelId;
 use caelumora_domain::event::EventPublisher;
 use caelumora_domain::role::RoleId;
 use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
 use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
@@ -72,18 +70,12 @@ impl AgentController {
         self.agent.load().personality_id
     }
 
-    /// The context the agent acts in, in `channel` of `session`: its owner's
-    /// delegate (issue 255), with its owner's roles as they are now, limited
-    /// to `limiting_roles` - its personality's (`Personality::limiting_roles`,
-    /// issues 179, 304).
-    pub fn security_context(
-        &self,
-        session: SessionId,
-        channel: ChannelId,
-        limiting_roles: Option<&[RoleId]>,
-    ) -> SecurityContext {
+    /// The context the agent acts in: its owner's delegate (issue 255), with its owner's roles as
+    /// they are now, limited to `limiting_roles` - its personality's
+    /// (`Personality::limiting_roles`, issues 179, 304).
+    pub fn security_context(&self, limiting_roles: Option<&[RoleId]>) -> SecurityContext {
         let roles = self.owner.as_ref().map(|owner| owner.load().roles.clone()).unwrap_or_default();
-        SecurityContext::of_agent(&self.agent.load(), session, channel)
+        SecurityContext::of_agent(&self.agent.load())
             .with_roles(roles, limiting_roles.map(<[_]>::to_vec))
     }
 
@@ -173,9 +165,8 @@ mod tests {
         let policy = Arc::new(AllowAllPolicy::new());
         let controller =
             AgentController::new(agent, Some(Arc::clone(&owner)), Arc::new(()), &stores, policy);
-        let (session, channel) = (Default::default(), Default::default());
 
-        let context = controller.security_context(session, channel, personality.limiting_roles());
+        let context = controller.security_context(personality.limiting_roles());
         assert_eq!(
             (context.principal_id, context.roles.clone(), context.limiting_roles.clone()),
             (ActorId::User(alice.id), vec![staff], Some(vec![staff]))
@@ -183,7 +174,7 @@ mod tests {
         alice.roles = vec![staff, hr];
         stores.users.update(&system, &mut alice).await.unwrap();
         owner.reload().await.unwrap();
-        let context = controller.security_context(session, channel, personality.limiting_roles());
+        let context = controller.security_context(personality.limiting_roles());
         assert_eq!(context.roles, [staff, hr], "her roles as they are now");
         assert_eq!(context.limiting_roles, Some(vec![staff]), "limited by its personality still");
     }

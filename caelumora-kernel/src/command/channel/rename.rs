@@ -57,7 +57,7 @@ impl ChannelCommand for RenameCommand {
         };
         Name::new(name).map_err(|e| invalid(e.to_string()))?;
         context
-            .channel()
+            .channel_loop()
             .controller()
             .set_name(context.security_context(), name)
             .await

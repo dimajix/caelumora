@@ -933,9 +933,7 @@ mod tests {
         let kernel = owned_kernel(Default::default());
 
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let as_user = |id: UserId| {
-            SecurityContext::new(ActorId::User(id), Default::default(), Default::default())
-        };
+        let as_user = |id: UserId| SecurityContext::new(ActorId::User(id));
         let (alice_ctx, bob_ctx) = (as_user(alice.id), as_user(bob.id));
         let mut session = make_session("hers", alice.id);
         session.security_attributes = session
@@ -964,9 +962,7 @@ mod tests {
     async fn a_channel_its_viewer_may_not_read_is_not_there_for_them() {
         let kernel = owned_kernel(Default::default());
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let as_user = |id: UserId| {
-            SecurityContext::new(ActorId::User(id), Default::default(), Default::default())
-        };
+        let as_user = |id: UserId| SecurityContext::new(ActorId::User(id));
         let mut session = make_session("hers", alice.id);
         session.security_attributes = session
             .security_attributes

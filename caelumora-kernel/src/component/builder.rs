@@ -412,7 +412,6 @@ mod tests {
     use async_trait::async_trait;
     use caelumora_api::component::{ComponentFacets, ComponentKind, Params, Services};
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::channel::ChannelId;
     use caelumora_domain::component::{ComponentBundleId, ComponentFailPolicy};
     use caelumora_domain::query::{Page, Query};
     use caelumora_domain::remote::RemoteEndpoint;
@@ -420,7 +419,6 @@ mod tests {
     use caelumora_domain::scope::ScopeField;
     use caelumora_domain::secret::SecretError;
     use caelumora_domain::security::SecurityAttributes;
-    use caelumora_domain::session::SessionId;
     use caelumora_domain::store::{StoreError, StoreResult};
     use caelumora_domain::user::UserId;
     use caelumora_security::{OwnershipPolicy, Policies};
@@ -1202,11 +1200,7 @@ mod tests {
             let params = json!({ "server": { "url": url, "auth": auth } });
             ComponentConfig { component_nodes: vec![descriptor("remote", "reaching", params)] }
         };
-        let alice = SecurityContext::new(
-            ActorId::User(UserId::new()),
-            SessionId::default(),
-            ChannelId::default(),
-        );
+        let alice = SecurityContext::new(ActorId::User(UserId::new()));
         let refused = |result: ComponentResult<()>| match result {
             Ok(()) => None,
             Err(ComponentError::Build { cause, .. }) => match *cause {

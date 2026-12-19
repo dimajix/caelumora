@@ -575,7 +575,6 @@ mod tests {
     use crate::event::EventBus;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::{Agent, PersonalityId};
-    use caelumora_domain::channel::ChannelId;
     use caelumora_domain::confidentiality::Confidentiality;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::group::GroupId;
@@ -937,8 +936,7 @@ mod tests {
             Arc::clone(policies.access_policy()),
             Arc::new(()),
         );
-        let stranger =
-            SecurityContext::new(ActorId::User(UserId::new()), SessionId::new(), ChannelId::new());
+        let stranger = SecurityContext::new(ActorId::User(UserId::new()));
 
         let mut writing = document.write(&stranger).await.expect("begun as stored");
         let reached = writing.reached().await.err();

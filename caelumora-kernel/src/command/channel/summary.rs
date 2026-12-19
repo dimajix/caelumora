@@ -61,10 +61,10 @@ impl ChannelCommand for SummaryCommand {
                 reason: e.to_string(),
             })?;
         }
-        let channel = context.channel().channel();
+        let channel = context.channel_loop().channel();
         let briefing = channel.briefing.as_ref().map(|briefing| briefing.as_str());
         context
-            .channel()
+            .channel_loop()
             .controller()
             .set_purpose(context.security_context(), summary, briefing)
             .await

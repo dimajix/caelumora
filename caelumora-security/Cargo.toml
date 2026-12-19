@@ -6,7 +6,6 @@ license.workspace = true
 
 [dependencies]
 caelumora-domain.workspace = true
-serde.workspace = true
 async-trait.workspace = true
 tracing.workspace = true
 

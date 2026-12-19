@@ -85,7 +85,7 @@ impl<'p> SessionOperations<'p> {
     }
 
     /// The channel they are issued in.
-    pub(crate) fn channel(&self) -> &Arc<ChannelLoop> {
+    pub(crate) fn channel_loop(&self) -> &Arc<ChannelLoop> {
         &self.channel
     }
 

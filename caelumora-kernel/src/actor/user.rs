@@ -1828,7 +1828,7 @@ mod tests {
         let rule =
             ApprovalRule::new(matcher, RuleDecision::Allow, Reach::Everywhere, None).unwrap();
         let ActorId::User(user) = actor.id() else { unreachable!("a user") };
-        let hers = SecurityContext::new(actor.id(), Default::default(), Default::default());
+        let hers = SecurityContext::new(actor.id());
         let controller = kernel
             .controller_manager()
             .user_controller(&SecurityContext::system(), user)

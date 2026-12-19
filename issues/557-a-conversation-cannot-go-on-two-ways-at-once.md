@@ -1385,3 +1385,9 @@ Decided with it, on the author's proposal:
   agents open a thread at any open thread alike (`ChannelError::NotAtTheLine` is gone); keeping a
   person at the line is the frontends' choice - the REST API opens threads at the line until a
   frontend offers more.
+- **2026-12-19** — T2's route moved by issue [664](664-views-hand-out-running-loops.md), part 1,
+  decided by the maintainer: a plugin's command reaches the running session through its context
+  (`CommandContext::session_loop`), no longer through a view (`SessionView::session_loop` is the
+  kernel's now), so that a view offers nothing that acts. What T2 decided stays: the plugin acts on
+  a running channel through its public operations, each checking itself, reaching it as a frontend
+  does (`SessionLoop::channel_for`).

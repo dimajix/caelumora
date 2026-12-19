@@ -460,7 +460,7 @@ mod tests {
         let stores = kernel.entity_stores();
         let users = (make_user("alice"), make_user("bob"));
         let (alice, bob) = (ActorId::User(users.0.id), ActorId::User(users.1.id));
-        let as_user = |actor| SecurityContext::new(actor, Default::default(), Default::default());
+        let as_user = |actor| SecurityContext::new(actor);
         let mut session = make_session("hers", users.0.id);
         session.participants = record_users(kernel.entity_stores(), &[&users.0, &users.1]).await;
         let running = create(&kernel, &as_user(alice), session).await.unwrap();

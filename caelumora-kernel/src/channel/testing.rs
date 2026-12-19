@@ -205,8 +205,7 @@ pub async fn alice_and_an_agent(
     let stores = EntityStores::open(store, &Policies::permitting_all()).unwrap();
     let alice = make_user("alice");
     record_users(&stores, &[&alice]).await;
-    let context =
-        SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+    let context = SecurityContext::new(ActorId::User(alice.id));
     let agent = stored_agent(&stores, name, personality, context.initiator_id).await;
     (context, agent.id, alice.id)
 }

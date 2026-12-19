@@ -175,7 +175,7 @@ mod tests {
 
         let (alice, carol) = (make_user("alice"), make_user("carol"));
         let (alice_id, carol_id) = (ActorId::User(alice.id), ActorId::User(carol.id));
-        let alice_ctx = SecurityContext::new(alice_id, Default::default(), Default::default());
+        let alice_ctx = SecurityContext::new(alice_id);
 
         let mut hers = make_session("hers", alice.id);
         hers.participants = record_users(kernel.entity_stores(), &[&alice]).await;
@@ -184,7 +184,7 @@ mod tests {
         let theirs = make_session("theirs", carol.id);
         persist(
             &kernel,
-            &SecurityContext::new(carol_id, Default::default(), Default::default()),
+            &SecurityContext::new(carol_id),
             theirs.clone(),
             &mut [main_channel(&theirs)],
         )

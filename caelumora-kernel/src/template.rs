@@ -251,7 +251,7 @@ mod tests {
     }
 
     fn as_user(owner: UserId) -> SecurityContext {
-        SecurityContext::new(ActorId::User(owner), Default::default(), Default::default())
+        SecurityContext::new(ActorId::User(owner))
     }
 
     #[tokio::test]
