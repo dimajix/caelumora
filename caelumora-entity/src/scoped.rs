@@ -503,13 +503,14 @@ where
 mod tests {
     use super::{found_or_made, HolderKind, ScopeHolders, StoredHolders};
     use crate::lifecycle::Lifecycle;
-    use crate::testing::Announced;
+    use crate::testing::{changes_of, Announced};
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::make_channel;
     use caelumora_domain::channel::Channel;
-    use caelumora_domain::component::{ComponentBundle, ComponentBundleId};
+    use caelumora_domain::component::testing::make_bundle;
+    use caelumora_domain::component::ComponentBundle;
+    use caelumora_domain::event::EntityChange;
     use caelumora_domain::event::EventPublisher;
-    use caelumora_domain::event::{EntityChange, GlobalEvent};
     use caelumora_domain::project::Project;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::scope::Scope;
@@ -518,7 +519,6 @@ mod tests {
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::UserId;
-    use caelumora_domain::value::name::ScopedName;
     use caelumora_security::{AllowAllPolicy, OwnershipPolicy, Policies, SecurityContext};
     use caelumora_store::{EntityStores, Persistence};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -566,8 +566,10 @@ mod tests {
         matches!(asked, Err(StoreError::NotFound { .. }))
     }
 
-    /// The holders of scopes that `stores` keep, of the three kinds that hold them: the sessions,
-    /// the channels and the projects.
+    /// The holders of scopes that `stores` keep: the test's own example, of the three kinds the
+    /// domain makes holders, the sessions, the channels and the projects.
+    ///
+    /// Which kinds hold scopes is the kernel's to list; the machinery is tested with these.
     fn holders_in(stores: &EntityStores) -> ScopeHolders {
         let kinds: Vec<Arc<dyn HolderKind>> = vec![
             Arc::new(StoredHolders::new(Arc::clone(&stores.sessions))),
@@ -659,15 +661,6 @@ mod tests {
         }
     }
 
-    /// A bundle `name` in `scope`, the system's.
-    fn bundle(name: &str, scope: &Scope) -> ComponentBundle {
-        ComponentBundle::new(
-            ScopedName::new(name, scope.clone()).unwrap(),
-            Default::default(),
-            SecurityAttributes::systems(),
-        )
-    }
-
     /// The lifecycle of bundles in `stores`, announced on `events` and guarded by `holders`.
     fn guarded(
         stores: &EntityStores,
@@ -691,7 +684,7 @@ mod tests {
         stores.sessions.create(&system, &mut session).await.unwrap();
         let in_session = Scope::SessionScope { session_id: session.id };
 
-        let mut kept = bundle("kept", &in_session);
+        let mut kept = make_bundle("kept", &in_session);
         bundles.create(&system, &mut kept).await.expect("its session is there");
         let alone = Removal::now(ActorId::System);
         stores.component_bundles.delete(&system, kept.id, &alone).await.unwrap();
@@ -701,7 +694,7 @@ mod tests {
         let mark = Removal::now(ActorId::System);
         stores.sessions.delete(&system, session.id, &mark).await.unwrap();
         stores.component_bundles.delete(&system, kept.id, &mark).await.unwrap();
-        let mut late = bundle("late", &in_session);
+        let mut late = make_bundle("late", &in_session);
         let refused = bundles.create(&system, &mut late).await;
         assert!(matches!(refused, Err(StoreError::NotFound { .. })), "made too late: {refused:?}");
         assert!(
@@ -718,15 +711,6 @@ mod tests {
         );
     }
 
-    /// The changes of `bundle` among `announced`, in order.
-    fn changes_of(announced: &[GlobalEvent], bundle: ComponentBundleId) -> Vec<EntityChange> {
-        let about = |event: &GlobalEvent| match event.about::<ComponentBundle>() {
-            Some((id, change)) if id == bundle => Some(change.clone()),
-            _ => None,
-        };
-        announced.iter().filter_map(about).collect()
-    }
-
     /// What is taken back as the holder of its scope went meanwhile is announced as it is undone,
     /// as its making or restoring was announced: made, then deleted; restored, then deleted again.
     #[tokio::test]
@@ -740,20 +724,28 @@ mod tests {
         let mut session = bare_session(SessionId::new());
         stores.sessions.create(&system, &mut session).await.unwrap();
         let in_session = Scope::SessionScope { session_id: session.id };
-        let mut kept = bundle("kept", &in_session);
+        let mut kept = make_bundle("kept", &in_session);
         bundles.create(&system, &mut kept).await.unwrap();
         let mark = Removal::now(ActorId::System);
         bundles.delete(&system, &kept, &mark).await.unwrap();
         stores.sessions.delete(&system, session.id, &mark).await.unwrap();
         announced.taken();
 
-        let mut late = bundle("late", &in_session);
+        let mut late = make_bundle("late", &in_session);
         bundles.create(&system, &mut late).await.expect_err("made too late");
         let made = [EntityChange::Created, EntityChange::Deleted];
-        assert_eq!(changes_of(&announced.taken(), late.id), made, "made, then taken back");
+        assert_eq!(
+            changes_of::<ComponentBundle>(&announced.taken(), &late.id),
+            made,
+            "made, then taken back"
+        );
 
         bundles.restore(&system, kept.id).await.expect_err("restored too late");
         let restored = [EntityChange::Restored, EntityChange::Deleted];
-        assert_eq!(changes_of(&announced.taken(), kept.id), restored, "restored, then taken back");
+        assert_eq!(
+            changes_of::<ComponentBundle>(&announced.taken(), &kept.id),
+            restored,
+            "restored, then taken back"
+        );
     }
 }

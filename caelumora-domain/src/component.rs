@@ -132,6 +132,23 @@ pub enum ComponentFailPolicy {
     FailClosed,
 }
 
+/// What the tests of other crates make bundles by.
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing {
+    use super::*;
+    use crate::scope::Scope;
+
+    /// A bundle `name` in `scope`, the system's, of no components.
+    #[expect(
+        clippy::expect_used,
+        reason = "test code: a name that is none fails the test that gives it"
+    )]
+    pub fn make_bundle(name: &str, scope: &Scope) -> ComponentBundle {
+        let name = ScopedName::new(name, scope.clone()).expect("a test's name of a bundle is one");
+        ComponentBundle::new(name, ComponentConfig::default(), SecurityAttributes::systems())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

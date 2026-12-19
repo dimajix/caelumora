@@ -3,11 +3,14 @@
 //! It is held live where running sessions hold it (`LiveDocument`), and read as stored where
 //! nothing does (`StoredDocument`); a `Writing` changes either alike.
 //!
-//! The rules of its access lists and its members are the writing's:
+//! The rules of its access lists and its members are the writing's. Two are asked before a change
+//! is stored, and refuse it:
 //!
 //! - whoever names a group must be able to read it (`require_nameable`);
-//! - an entry naming a group that is gone is dropped as the list is stored (`prune_gone_groups`);
 //! - a member is a user who exists (`existing_users`).
+//!
+//! One holds as every change is stored, and refuses nothing: an entry naming a group that is gone
+//! is dropped (`prune_gone_groups`).
 //!
 //! What they ask of the groups and the users named is asked of their kinds (`NamedGroups`,
 //! `NamedUsers`), which know nothing of documents.

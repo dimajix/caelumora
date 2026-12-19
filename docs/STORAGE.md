@@ -904,31 +904,29 @@ six points are about the controllers of documents.
     name, a description and an access list are not announced (issue 677). One that replaces
     nothing keeps its verb (`share`, `add_approval_rule`, `mark_read`), and the building blocks of
     `Writing` keep the domain's (`rename`, `describe`).
-*   **Its permissions.** Reading through a controller asks nothing: whoever holds it may read.
-    The controller of an agent, a user, a workspace or a project is handed out by its kind's
-    `SharedControllers`, the one way out of it, only to whom may read what it shows (its document,
-    a user's profile). It is asked as its store asks it (`caelumora_store::require_readable`) at
-    every hand-out; the kernel asks in its own name (`SecurityContext::system()`). A user's state
-    in a channel is handed out to that user alone. The controller of a stored
-    document is made anew at every hand-out, since nothing of it is live, and handed out only to
-    whom reaches its document, read in their name - of a kernel's kind by the `ControllerManager`,
-    of a plugin's kind by its plugin's manager (`ArtifactManager::controller`), since the
-    `ControllerManager` knows none. A frontend keeps a controller no
-    longer than the act it fetched it for, and reads what it shows through the views: a right taken
-    away meanwhile reaches it at the next hand-out.
- The terminal alone keeps the user's own controller while it runs: it acts for
-    one user, on their own profile, which no one takes from them. A session's and a channel's
-    controller are not handed out so: they have a holding process, and are reached through their
-    procedures (`procedure::session::Update`) or their running loop. Every setter enforces all that
-    a change of its own document asks, in the caller's name, whoever calls it: the verb of its kind,
-    asked by the store as it stores - and ahead by the `Writing`, of the access policy its document
-    holds, where the change answers or asks of others before it stores: an access change, the
-    members set (`reached_to_change`, issue 677) -, and a verb or a rule of its own by itself -
-    reclassifying a
-    channel (`ChannelController::require_reclassifying`), the classification a workspace's storage
-    holds. A procedure asks the same ahead where it must know it before it asks or changes anything
-    of others - reclassifying a channel asks its participants' clearance after it -, which is the
-    pair of [SECURITY.md](SECURITY.md#where-permission-checks-go), not a double. What concerns other
+*   **Its permissions.** Reading through a controller asks nothing: whoever holds it may read. The
+    controller of an agent, a user, a workspace or a project is handed out by its kind's
+    `SharedControllers`, the one way out of it, only to whom may read what it shows (its document, a
+    user's profile). It is asked as its store asks it (`caelumora_store::require_readable`) at every
+    hand-out; the kernel asks in its own name (`SecurityContext::system()`). A user's state in a
+    channel is handed out to that user alone. The controller of a stored document is made anew at
+    every hand-out, since nothing of it is live, and handed out only to whom reaches its document,
+    read in their name - of a kernel's kind by the `ControllerManager`, of a plugin's kind by its
+    plugin's manager (`ArtifactManager::controller`), since the `ControllerManager` knows none. A
+    frontend keeps a controller no longer than the act it fetched it for, and reads what it shows
+    through the views: a right taken away meanwhile reaches it at the next hand-out. The terminal
+    alone keeps the user's own controller while it runs: it acts for one user, on their own profile,
+    which no one takes from them. A session's and a channel's controller are not handed out so: they
+    have a holding process, and are reached through their procedures (`procedure::session::Update`)
+    or their running loop. Every setter enforces all that a change of its own document asks, in the
+    caller's name, whoever calls it: the verb of its kind, asked by the store as it stores - and
+    ahead by the `Writing`, of the access policy its document holds, where the change answers or
+    asks of others before it stores: an access change, the members set (`reached_to_change`, issue
+    677) -, and a verb or a rule of its own by itself - reclassifying a channel
+    (`ChannelController::require_reclassifying`), the classification a workspace's storage holds. A
+    procedure asks the same ahead where it must know it before it asks or changes anything of
+    others - reclassifying a channel asks its participants' clearance after it -, which is the pair
+    of [SECURITY.md](SECURITY.md#where-permission-checks-go), not a double. What concerns other
     objects - the workspace attached, a participant's admission - a procedure asks, and the setter
     it calls says so ("the caller's to have asked"); so a join or a leave by one's own act (`JOIN`,
     `LeaveSession`, `LeaveChannel`), asked of the one who comes or goes, is stored in the kernel's

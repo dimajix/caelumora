@@ -1,15 +1,18 @@
 //! What the tests of the machinery and of the kinds built on it make their lifecycles by and hear
 //! announcements through.
 //!
-//! `Announced` is an event publisher that records what is announced, in order.
-//! `Lifecycle::permitting` is a lifecycle whose policy permits all.
+//! It holds:
+//!
+//! - `Announced`, an event publisher that records what is announced, in order;
+//! - `changes_of`, the changes of one entity among what was announced;
+//! - `Lifecycle::permitting`, a lifecycle whose policy permits all.
 #![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
 use crate::lifecycle::Lifecycle;
 use caelumora_domain::confidentiality::Classification;
-use caelumora_domain::event::{EventPublisher, GlobalEvent};
+use caelumora_domain::event::{EntityChange, EventPublisher, GlobalEvent};
 use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::store::Stored;
+use caelumora_domain::store::{Address, Stored};
 use caelumora_security::AllowAllPolicy;
 use caelumora_store::EntityStore;
 use std::mem;
@@ -36,6 +39,18 @@ impl EventPublisher for Announced {
     ) {
         self.0.lock().unwrap().push(event);
     }
+}
+
+/// The changes of the entity of kind `T` at `address` among `announced`, in order.
+pub fn changes_of<T: Stored>(announced: &[GlobalEvent], address: &Address<T>) -> Vec<EntityChange>
+where
+    Address<T>: PartialEq,
+{
+    let about = |event: &GlobalEvent| match event.about::<T>() {
+        Some((at, change)) if &at == address => Some(change.clone()),
+        _ => None,
+    };
+    announced.iter().filter_map(about).collect()
 }
 
 /// What tests do with a lifecycle past the registration of their kinds: make one of a store they

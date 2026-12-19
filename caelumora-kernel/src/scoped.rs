@@ -36,38 +36,21 @@ mod tests {
     use crate::event::EventBus;
     use crate::testing::World;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::component::{ComponentBundle, ComponentBundleId};
-    use caelumora_domain::event::{EntityChange, GlobalEvent};
+    use caelumora_domain::component::testing::make_bundle;
+    use caelumora_domain::component::ComponentBundle;
+    use caelumora_domain::event::EntityChange;
     use caelumora_domain::removal::Removal;
     use caelumora_domain::scope::Scope;
-    use caelumora_domain::security::SecurityAttributes;
-    use caelumora_domain::value::name::ScopedName;
     use caelumora_entity::lifecycle::Lifecycle;
+    use caelumora_entity::testing::changes_of;
     use caelumora_security::{AllowAllPolicy, SecurityContext};
     use std::slice;
     use std::sync::Arc;
 
-    /// A bundle `name` in `scope`, the system's.
-    fn bundle(name: &str, scope: &Scope) -> ComponentBundle {
-        ComponentBundle::new(
-            ScopedName::new(name, scope.clone()).unwrap(),
-            Default::default(),
-            SecurityAttributes::systems(),
-        )
-    }
-
-    /// The changes of `bundle` among `announced`, in order.
-    fn changes_of(announced: &[GlobalEvent], bundle: ComponentBundleId) -> Vec<EntityChange> {
-        let about = |event: &GlobalEvent| match event.about::<ComponentBundle>() {
-            Some((id, change)) if id == bundle => Some(change.clone()),
-            _ => None,
-        };
-        announced.iter().filter_map(about).collect()
-    }
-
-    /// Issue 593: what lies in a scope and announces nothing of its own - here a
-    /// component bundle - is deleted and restored with its holder without a word, though the
-    /// kernel's bus carries what other writers announce of the same kind.
+    /// What lies in a scope and announces nothing of its own, such as a component bundle, is
+    /// deleted and restored with its holder without a word.
+    ///
+    /// The kernel's bus carries all the same what other writers announce of the same kind.
     #[tokio::test]
     async fn what_announces_nothing_goes_with_its_holder_without_a_word() {
         let world = World::new().await;
@@ -76,14 +59,14 @@ mod tests {
         let stores = world.kernel.entity_stores();
         let system = SecurityContext::system();
         let mut subscription = world.kernel.event_bus().subscribe_all();
-        let mut bundle = bundle("quiet", &in_session);
+        let mut bundle = make_bundle("quiet", &in_session);
         let announcing = Lifecycle::new(
             &stores.component_bundles,
             Arc::<EventBus>::clone(world.kernel.event_bus()),
             Arc::new(AllowAllPolicy::new()),
         );
         announcing.create(&system, &mut bundle).await.unwrap();
-        let heard = changes_of(&subscription.drain().await, bundle.id);
+        let heard = changes_of::<ComponentBundle>(&subscription.drain().await, &bundle.id);
         assert_eq!(heard, [EntityChange::Created], "the bus carries it");
 
         let scoped = world.kernel.scoped_entities();
@@ -93,7 +76,7 @@ mod tests {
         assert!(stores.component_bundles.get(&system, bundle.id).await.is_err(), "gone with it");
         scoped.restore_lying_in(&system, holders, &mark).await.unwrap();
         stores.component_bundles.get(&system, bundle.id).await.expect("back with it");
-        let heard = changes_of(&subscription.drain().await, bundle.id);
+        let heard = changes_of::<ComponentBundle>(&subscription.drain().await, &bundle.id);
         assert!(heard.is_empty(), "neither announced: {heard:?}");
         world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
     }
