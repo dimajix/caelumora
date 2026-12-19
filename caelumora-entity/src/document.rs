@@ -785,23 +785,29 @@ mod tests {
 
     /// Every change of a document, of any kind a controller writes, drops from its access list the
     /// entries naming a group that is gone, and keeps the others.
+    ///
+    /// The others are those naming a group that is there, one whose being gone cannot be told, and
+    /// no group.
     #[tokio::test]
     async fn a_change_drops_the_entries_naming_a_group_that_is_gone() {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let system = SecurityContext::system();
-        let team = GroupId::new();
+        let (team, untold) = (GroupId::new(), GroupId::new());
         let mut agent = assistant();
         let there = Subject::Group(team);
         let gone = Subject::Group(GroupId::new());
-        for subject in [there, gone] {
+        let not_told = Subject::Group(untold);
+        for subject in [there, gone, not_told, Subject::Everyone] {
             agent.security_attributes.acl.push(AclEntry { subject, grant: Grant::Read });
         }
         stores.agents.create(&system, &mut agent).await.unwrap();
+        let groups =
+            KnownGroups { there: vec![team], untold: vec![untold], ..KnownGroups::default() };
         let document = LiveDocument::new(
             agent,
             Arc::clone(&stores.agents),
-            known(&[team]),
+            Arc::new(groups),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
         );
@@ -810,7 +816,7 @@ mod tests {
 
         let named: Vec<Subject> =
             changed.security_attributes.acl.iter().map(|entry| entry.subject).collect();
-        assert_eq!(named, [there], "only the entry naming a group never there is dropped");
+        assert_eq!(named, [there, not_told, Subject::Everyone], "the one gone alone is dropped");
         let stored = stores.agents.get(&system, changed.id).await.unwrap();
         assert_eq!(stored.security_attributes.acl, changed.security_attributes.acl, "as stored");
     }
@@ -1232,24 +1238,6 @@ mod tests {
         async fn exists(&self, id: UserId) -> StoreResult<bool> {
             Ok(self.0.contains(&id))
         }
-    }
-
-    /// From every list given, the entries naming a group that is gone are dropped; those naming one
-    /// there, one whose being gone cannot be told, and no group, stay.
-    #[tokio::test]
-    async fn only_the_entries_naming_a_group_known_to_be_gone_are_dropped() {
-        let (there, gone, untold) = (GroupId::new(), GroupId::new(), GroupId::new());
-        let groups =
-            KnownGroups { there: vec![there], untold: vec![untold], ..KnownGroups::default() };
-        let entry = |group| AclEntry { subject: Subject::Group(group), grant: Grant::Read };
-        let everyone = AclEntry { subject: Subject::Everyone, grant: Grant::Read };
-        let mut acl = vec![entry(there), entry(gone), entry(untold), everyone];
-        let mut of_version = vec![entry(gone)];
-
-        prune_gone_groups(&groups, [&mut acl, &mut of_version]).await;
-
-        assert_eq!(acl, [entry(there), entry(untold), everyone], "the one gone alone");
-        assert!(of_version.is_empty(), "from every list given");
     }
 
     /// A group is named newly only by whoever reads it, and what a list named before stays named,

@@ -1614,6 +1614,40 @@ async fn an_artifact_is_written_by_its_controller_for_whom_reaches_it() {
     );
 }
 
+/// A change of an artifact drops the entries naming a group that is gone from each of its lists:
+/// its own and its versions'.
+#[tokio::test]
+async fn a_change_drops_a_gone_group_from_the_versions_too() {
+    let world = world().await;
+    let alice = World::as_user(world.alice);
+    let hers = world
+        .kernel
+        .project_manager()
+        .create(&alice, ProjectSpec::new("hers", Scope::UserScope { user_id: world.alice }))
+        .await
+        .unwrap();
+    let internal = Classification::general(Confidentiality::Internal);
+    let name = ScopedName::new("r.csv", hers.holds()).unwrap();
+    let channel = (SessionId::new(), ChannelId::new());
+    let (artifact, _) = manager(&world)
+        .publish(&alice, channel, (3, file("a,b")), &internal, &name, None)
+        .await
+        .expect("into her project");
+    let gone = AclEntry { subject: Subject::Group(GroupId::new()), grant: Grant::Read };
+    let system = World::system();
+    let mut named = store(&world).get(&system, artifact.id).await.unwrap();
+    named.security_attributes.acl.push(gone);
+    named.versions[0].acl.push(gone);
+    store(&world).update(&system, &mut named).await.unwrap();
+
+    let controller = manager(&world).controller(&alice, artifact.id).await.unwrap();
+    controller.set_description(&alice, Some("The figures")).await.expect("hers to describe");
+
+    let changed = store(&world).get(&system, artifact.id).await.unwrap();
+    assert!(!changed.security_attributes.acl.contains(&gone), "gone from its own list");
+    assert!(!changed.versions[0].acl.contains(&gone), "and from its version's");
+}
+
 /// An agent's publication of an artifact (issue 271) asks what a call on
 /// the workspace asks, and makes the artifact its owner's - asked in the
 /// same context, `CreateArtifact` for alice.
