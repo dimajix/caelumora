@@ -327,3 +327,12 @@ is no reviewer -, the record and the report to the maintainer follow as for any 
     then.
 *   Never use `pkill -f` with a pattern that appears in the current command line: it can kill your
     own shell. Find the exact PID first, and kill that PID.
+*   Where the IDE's MCP server is connected (`mcp__rustrover__*`, tested 2026-12-19), a Rust
+    symbol is renamed by `rename_refactoring`, pointed at its declaration by `contextSnippet`: it
+    resolves every reference across the crates, where a text replacement cannot tell a method
+    from another of its name. It has no preview for Rust and reports only whether it wrote, so
+    `git diff --stat` and `cargo check` are its check; names in doc comments and documents it
+    leaves, and they are changed by hand after it. `get_file_problems` checks one file in seconds,
+    before `cargo check`; `get_symbol_info` tells a symbol's declaration at an exact line and
+    column. `analyze_calls` finds no Rust symbol, and `build_project` is slower than `cargo check`:
+    neither is used.
