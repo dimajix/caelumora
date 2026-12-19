@@ -7,7 +7,6 @@
 //! the kernel's name, each by the lifecycle of projects, which keeps the group of its members with
 //! it.
 
-use crate::lifecycle::{Companion, Lifecycle};
 use async_trait::async_trait;
 use caelumora_domain::project::Project;
 use caelumora_domain::query::Query;
@@ -15,6 +14,7 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Holder, LiesIn, Scope};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, Stored};
+use caelumora_entity::lifecycle::{Companion, Lifecycle};
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;

@@ -7,7 +7,6 @@
 //! or made once the session is, and taken into it as anyone is taken into a running session.
 
 use crate::agent::AgentSpec;
-use crate::compensation::Compensation;
 use crate::kernel::Kernel;
 use crate::procedure::in_session::{ChannelAt, SessionAt};
 use crate::procedure::participant::{take_in, Entry};
@@ -22,6 +21,7 @@ use caelumora_domain::template::{
     ParticipantRequest, SessionTemplate, TemplateResult, WorkspaceTemplate,
 };
 use caelumora_domain::workspace::WorkspaceId;
+use caelumora_entity::compensation::Compensation;
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
@@ -156,8 +156,7 @@ mod tests {
     use crate::agent::AgentError;
     use crate::agent::AgentManager;
     use crate::event::EventBus;
-    use crate::lifecycle::Lifecycle;
-    use crate::scoped::ScopeHolders;
+    use crate::scoped::scope_holders;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, Personality, PersonalityId};
     use caelumora_domain::query::Query;
@@ -171,6 +170,7 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId};
     use caelumora_domain::value::name::{Name, ScopedName};
+    use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_security::{AccessPolicy, ActionType, Policies, Verb};
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::Persistence;
@@ -224,7 +224,7 @@ mod tests {
     ) -> Result<Vec<(String, Participant)>> {
         let events = Arc::new(EventBus::new(policies));
         let stores = EntityStores::open(store, policies).unwrap();
-        let holders = Arc::new(ScopeHolders::new(&stores));
+        let holders = scope_holders(&stores);
         let policy = Arc::clone(policies.access_policy());
         let lifecycle = Lifecycle::new(&stores.agents, events, Arc::clone(&policy));
         let agents = AgentManager::new(Arc::new(lifecycle.guarded(&holders)), &stores, policy);

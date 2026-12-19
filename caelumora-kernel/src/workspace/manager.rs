@@ -3,9 +3,6 @@
 
 use super::{require_classification, WorkspaceSpec};
 use crate::backend::NamedBackends;
-use crate::compensation::all_or_nothing;
-use crate::lifecycle::Lifecycle;
-use crate::scoped::found_or_made;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::removal::Removal;
@@ -13,6 +10,9 @@ use caelumora_domain::store::{StoreError, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
+use caelumora_entity::compensation::all_or_nothing;
+use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::scoped::found_or_made;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::SecurityContext;
 use std::fmt;

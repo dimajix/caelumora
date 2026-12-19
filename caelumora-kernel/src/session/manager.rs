@@ -2,9 +2,9 @@
 //! session and of a channel make, delete, restore and purge them (`procedure::session`,
 //! `procedure::channel`, issues 593, 639).
 
-use crate::lifecycle::Lifecycle;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::session::Session;
+use caelumora_entity::lifecycle::Lifecycle;
 use std::fmt;
 use std::sync::Arc;
 

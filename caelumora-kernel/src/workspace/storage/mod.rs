@@ -33,7 +33,6 @@ mod processes;
 pub use processes::{Process, ProcessKey, Processes};
 
 use crate::backend::{Backends, NamedBackends};
-use crate::behind::KeptBehind;
 use async_trait::async_trait;
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::error::RegisteredTwice;
@@ -44,6 +43,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
+use caelumora_entity::behind::KeptBehind;
 use std::fmt::Debug;
 use std::sync::Arc;
 

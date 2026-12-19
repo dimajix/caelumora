@@ -304,6 +304,17 @@ impl Holder for Session {
     fn holds(&self) -> Scope {
         Scope::SessionScope { session_id: self.id }
     }
+
+    fn holder_id(scope: &Scope) -> Option<SessionId> {
+        match scope {
+            Scope::SessionScope { session_id } => Some(*session_id),
+            Scope::GlobalScope
+            | Scope::UserScope { .. }
+            | Scope::GroupScope { .. }
+            | Scope::ProjectScope { .. }
+            | Scope::ChannelScope { .. } => None,
+        }
+    }
 }
 
 /// A session lies in the project it names - a value of its document, since it is moved between

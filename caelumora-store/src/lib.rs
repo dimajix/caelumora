@@ -105,10 +105,10 @@ impl Presence {
     }
 }
 
-/// Nothing if `ctx` may read `value`, a document that is there, as its store asks it (issue 659):
-/// the kind's read verb of its attributes, and cleared for how it is classified. What the kernel
-/// asks of whoever is handed a live copy of it (`ControllerManager`), so that it asks what the
-/// store asks, in one place.
+/// Nothing if `ctx` may read `value`, a document that is there, as its store asks it: the kind's
+/// read verb of its attributes, and cleared for how it is classified.
+///
+/// It asks what a read of the store asks, so that whoever hands out a live copy asks the same.
 ///
 /// # Errors
 /// `StoreError::NotFound` if `ctx` may not read it, as the store answers.
@@ -196,6 +196,18 @@ pub trait EntityStore<T: Stored>: Debug + Send + Sync {
     async fn begin_purge(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<Option<T>>;
     async fn purge(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<bool>;
     async fn get_deleted(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<Deleted<T>>;
+    /// The entity `id` as the store still keeps it, there or marked deleted, as `ctx` sees it.
+    ///
+    /// `None` if it is neither: never made, purged, or not the caller's to see.
+    ///
+    /// # Errors
+    /// Whatever the store reports but that it is not found.
+    async fn get_kept(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<Option<T>> {
+        match self.get(ctx, id.clone()).await.optional()? {
+            Some(entity) => Ok(Some(entity)),
+            None => Ok(self.get_deleted(ctx, id).await.optional()?.map(|deleted| deleted.entity)),
+        }
+    }
     async fn list_deleted(
         &self,
         ctx: &SecurityContext,
@@ -710,6 +722,31 @@ mod tests {
         assert!(matches!(refused, Err(StoreError::Outdated { .. })), "{refused:?}");
         let after = sessions.get(&system, session.id).await.unwrap();
         assert_eq!(after.updated_at, session.updated_at, "not by a write it refused");
+    }
+
+    /// What the store still keeps of an entity is found whether it is there or marked deleted;
+    /// one purged, or never made, is not.
+    #[tokio::test]
+    async fn an_entity_is_kept_until_it_is_purged() {
+        let stores = EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all());
+        let sessions = &stores.unwrap().sessions;
+        let system = SecurityContext::system();
+        let mut there = bare_session(SessionId::new());
+        let mut deleted = bare_session(SessionId::new());
+        let mut purged = bare_session(SessionId::new());
+        for session in [&mut there, &mut deleted, &mut purged] {
+            sessions.create(&system, session).await.unwrap();
+        }
+        let removal = Removal::now(system.caller_id);
+        sessions.delete(&system, deleted.id, &removal).await.unwrap();
+        sessions.delete(&system, purged.id, &removal).await.unwrap();
+        sessions.purge(&system, purged.id).await.unwrap();
+
+        let kept = async |id: SessionId| sessions.get_kept(&system, id).await.unwrap();
+        assert_eq!(kept(there.id).await.map(|kept| kept.id), Some(there.id), "there");
+        assert_eq!(kept(deleted.id).await.map(|kept| kept.id), Some(deleted.id), "deleted");
+        assert!(kept(purged.id).await.is_none(), "purged");
+        assert!(kept(SessionId::new()).await.is_none(), "never made");
     }
 
     /// A change of an entity written meanwhile elsewhere is made again on the entity as stored,

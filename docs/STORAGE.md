@@ -878,16 +878,18 @@ effect of the `EntityStore`.
 ## Controllers
 
 Every document changed through the kernel has a controller, its one writer (issue 677) - the
-kernel's kinds' in `caelumora_kernel::controller`, a plugin's kind's in its plugin, built on the
-same `StoredDocument`. The live state of the entities of a running session is
-held by theirs: `SessionController`, `ChannelController`, `AgentController`, `UserController`,
-`WorkspaceController` and `ProjectController`, made by the `ControllerManager`, which keeps a
-personality's `LivePersonality` too, and the controllers of a channel's state and of a user's in a
-channel (below). A document nobody holds live has a controller that writes it as stored
+kernel's kinds' in `caelumora_kernel::controller`, a plugin's kind's in its plugin -, built on the
+machinery beneath the kernel (`caelumora-entity`, issue 694): the `StoredDocument` and the
+`LiveDocument` (`caelumora_entity::document`), the `LiveRegistry` (`caelumora_entity::registry`) and
+the `SharedControllers` of a kind (`caelumora_entity::controller`). The live state of the entities
+of a running session is held by theirs: `SessionController`, `ChannelController`, `AgentController`,
+`UserController`, `WorkspaceController` and `ProjectController`, made by the `ControllerManager`,
+which keeps a personality's `LivePersonality` too, and the controllers of a channel's state and of a
+user's in a channel (below). A document nobody holds live has a controller that writes it as stored
 (`StoredDocument`). The domain only defines the documents; keeping them live, writing them and
-announcing changes is the kernel's. What a controller changes and what its entity's manager
-does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first six points are
-about the controllers of documents.
+announcing changes is the controllers', on the machinery. What a controller changes and what its
+entity's manager does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first
+six points are about the controllers of documents.
 
 *   **Live state.** A controller of a live document holds its entity for atomic, lock-free reads
     of the current value; one of a stored document holds no copy, and reads it as stored.
@@ -903,10 +905,11 @@ about the controllers of documents.
     nothing keeps its verb (`share`, `add_approval_rule`, `mark_read`), and the building blocks of
     `Writing` keep the domain's (`rename`, `describe`).
 *   **Its permissions.** Reading through a controller asks nothing: whoever holds it may read.
-    The `ControllerManager` hands the controller of an agent, a user, a workspace or a project out
-    only to whom may read its document, asked as its store asks it
-    (`caelumora_store::require_readable`, issue 659) at every hand-out - the kernel asks in its own
-    name -, and a user's state in a channel to that user alone. The controller of a stored
+    The controller of an agent, a user, a workspace or a project is handed out by its kind's
+    `SharedControllers`, the one way out of it, only to whom may read what it shows (its document,
+    a user's profile). It is asked as its store asks it (`caelumora_store::require_readable`) at
+    every hand-out; the kernel asks in its own name (`SecurityContext::system()`). A user's state
+    in a channel is handed out to that user alone. The controller of a stored
     document is made anew at every hand-out, since nothing of it is live, and handed out only to
     whom reaches its document, read in their name - of a kernel's kind by the `ControllerManager`,
     of a plugin's kind by its plugin's manager (`ArtifactManager::controller`), since the
@@ -1047,14 +1050,16 @@ since, a join would list one let go after it (issue
 whether its participants are renamed, which decides whom a mention addresses; whether its agents are
 deleted or restored, which decides which actors run in its channels, the session follower follows
 for every running session (`procedure::follower::SessionFollower`, see [CHANNELS.md](CHANNELS.md)).
-The `ControllerManager` has the live controller of an agent, a user, a workspace or a project read
-its document anew as stored on every change announced about it (`SharedController::reload`), once
-per instance - the place where changes made in other instances will arrive (see
-[Several instances](#several-instances)). One rule for every kind: an announcement need not carry
-what it changed - a new access list does not -, and an instance's own change coming back changes
-nothing; it costs one read of the store per change. Changes whose announcements it lost it makes up
-for by reading every live controller anew the same way (issue 502). Reading anew holds the lock of a
-change, so that a change of this instance under way is not set back by what was read before it.
+The live controller of an agent, a user, a workspace or a project reads its document anew as stored
+on every change announced about it (`SharedController::reload`), once per instance - the place where
+changes made in other instances will arrive (see [Several instances](#several-instances)). Each kind
+follows by a subscription of its own (`SharedControllers::follow`), begun before its first
+controller is loaded, by the `ControllerManager` as it hands the first out. One rule for every
+kind: an announcement need not carry what it changed - a new access list does not -, and an
+instance's own change coming back changes nothing; it costs one read of the store per change.
+Changes whose announcements a kind lost it makes up for by reading every live controller of it anew
+the same way (issue 502). Reading anew holds the lock of a change, so that a change of this instance
+under way is not set back by what was read before it.
 
 No change of a personality is announced. Its `LivePersonality` takes in the personality as stored
 whenever it is asked for - as an agent of it is resolved to take part, and by the `ProcessReaper` -,

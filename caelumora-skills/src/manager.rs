@@ -16,15 +16,14 @@ use crate::extension::SkillResult;
 use crate::skill::{Skill, SkillBody, SkillId};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::EventPublisher;
-use caelumora_domain::group::Group;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
 use caelumora_domain::store::StoreResultExt;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
-use caelumora_kernel::controller::StoredDocument;
+use caelumora_entity::document::{NamedGroups, StoredDocument};
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_kernel::event::EventBus;
-use caelumora_kernel::lifecycle::Lifecycle;
 use caelumora_security::Policies;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
@@ -37,8 +36,8 @@ pub struct SkillManager {
     /// 593), put into a scope only while its holder is there (issue 458), and going with the
     /// holders of their scopes (`KernelBuilder::scoped_lifecycle`).
     skills: Arc<Lifecycle<Skill>>,
-    /// The groups, which the controllers prune their lists of.
-    groups: Arc<dyn EntityStore<Group>>,
+    /// The groups the skills' lists name: the controllers prune their lists of those gone.
+    groups: Arc<dyn NamedGroups>,
     events: Arc<EventBus>,
     /// Who may do what, which the controllers' documents ask where they ask ahead of the store,
     /// and what may flow where and who is cleared for what (issue 304).
@@ -52,14 +51,15 @@ impl fmt::Debug for SkillManager {
 }
 
 impl SkillManager {
-    /// Who may do what is asked by the store of `skills`, which every write goes through - the
-    /// clearance for a skill reached included (issue 322) -, and of `policies` by a controller's
-    /// document where it asks ahead of the store; what may flow where the manager and the
-    /// controllers ask of `policies` themselves (issue 304); announcing on `events`; whether a
-    /// group a skill's list names is gone is looked up in `groups`.
+    /// The manager of the skills in `skills`, announcing on `events`.
+    ///
+    /// Who may do what is asked by the store of `skills`, which every write goes through, the
+    /// clearance for a skill reached included. It is asked of `policies` by a controller's document
+    /// where it asks ahead of the store. The manager and the controllers ask `policies` themselves
+    /// what may flow where. `groups` tells whether a group a skill's list names is gone.
     pub fn new(
         skills: Arc<Lifecycle<Skill>>,
-        groups: Arc<dyn EntityStore<Group>>,
+        groups: Arc<dyn NamedGroups>,
         events: Arc<EventBus>,
         policies: &Policies,
     ) -> Self {

@@ -14,12 +14,14 @@ the kernel when something fails. How components are declared and built is in
 A plugin (issue 323) is a crate linked into the program that brings a subject the kernel does not
 know - a kind of entity with what keeps it, its components, its views and its routes, or a service
 of its own (`caelumora-model`, issue 520) - or a backend of a service of the kernel (issue 324) or
-of another plugin (`caelumora-model-ollama`). It implements `caelumora_kernel::plugin::Plugin` - a
-name for messages, `backends` and `register` - and the program lists it: `caelumora-app` in
-`rest_plugins()` if it serves routes, otherwise in `plugins()`, and builds the kernel with both;
-`caelumora-tui` in its own `plugins()`. A program builds the kernel with
-`KernelBuilder::from_config`, given the configuration and its plugins, in two steps, and registers
-its libraries after (see [What a library is](#what-a-library-is)):
+of another plugin (`caelumora-model-ollama`). A kind of its own it builds on the machinery beneath
+the kernel, as the kernel builds its own (`caelumora-entity`): its `Lifecycle`, the `StoredDocument`
+its controllers write. It implements `caelumora_kernel::plugin::Plugin` - a name for messages,
+`backends` and `register` - and the program lists it: `caelumora-app` in `rest_plugins()` if it
+serves routes, otherwise in `plugins()`, and builds the kernel with both; `caelumora-tui` in its own
+`plugins()`. A program builds the kernel with `KernelBuilder::from_config`, given the configuration
+and its plugins, in two steps, and registers its libraries after (see
+[What a library is](#what-a-library-is)):
 
 1.  Each plugin registers its backends (`backends`, see
     [CONFIGURATION.md](CONFIGURATION.md#backends)) with the kernel's (`Backends::with_plugins`),
@@ -99,6 +101,9 @@ it registers, a plugin
     document lies in, and puts it there only while the holder is there: asked before it writes
     (`require_creatable`) and once it has written (`create`, `restore`), so that nothing is left in
     the scope of a holder deleted meanwhile (issue 458);
+*   makes the documents of its kind with the groups their access lists name, as the kernel's
+    groups tell of them (`named_groups`, a `NamedGroups`): whether a group may be named, and
+    whether one is gone, which the writing of a document asks, not the store of the groups;
 *   makes what it keeps behind an agent or a channel go with it (`keeps_behind`, a `KeptBehind` of
     the kind, which `KeepsBehind`): removed by the `Lifecycle` of the kind when the entity is purged
     or discarded, after what the kernel keeps behind it - an agent's whether it is purged alone or

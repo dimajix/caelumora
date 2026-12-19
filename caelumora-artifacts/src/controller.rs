@@ -8,7 +8,7 @@ use crate::extension::ArtifactResult;
 use caelumora_domain::event::GlobalEvent;
 use caelumora_domain::security::AclEntry;
 use caelumora_domain::store::{StoreError, Stored};
-use caelumora_kernel::controller::StoredDocument;
+use caelumora_entity::document::StoredDocument;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext, WRITE};
 use std::sync::Arc;
 

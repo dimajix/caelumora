@@ -10,7 +10,7 @@ use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
-use crate::behind::{KeepsBehind, KeptBehind, States};
+use crate::behind::{KeepsBehind, SessionChannels, States};
 use crate::channel::{ChannelLoop, Participation};
 use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
@@ -19,12 +19,11 @@ use crate::controller::ControllerManager;
 use crate::event::EventBus;
 use crate::group::GroupManager;
 use crate::library::ForLibrary;
-use crate::lifecycle::Lifecycle;
 use crate::plugin::Plugin;
 use crate::procedure::ProcedureExecutor;
 use crate::project::{OwnProject, ProjectManager};
 use crate::registration::{Origin, Registrations};
-use crate::scoped::{ScopeHolders, ScopedEntities, ScopedKind};
+use crate::scoped::scope_holders;
 use crate::seed::SeedSection;
 use crate::session::{SessionManager, SessionRegister};
 use crate::user::{UserBackend, UserManager};
@@ -57,6 +56,10 @@ use caelumora_domain::store::{NoEntity, StoreResult, Stored};
 use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::workspace::Workspace;
+use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::document::NamedGroups;
+use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::scoped::{ScopeHolders, ScopedEntities, ScopedKind};
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};
@@ -247,9 +250,8 @@ impl KernelBuilder {
     ) -> Result<Self> {
         let access_policy = Arc::clone(policies.access_policy());
         let confidentiality = Arc::clone(policies.confidentiality());
-        let state_store = persistence.state_store();
         let entity_stores = EntityStores::open(&persistence, &policies)?;
-        let scope_holders = Arc::new(ScopeHolders::new(&entity_stores));
+        let scope_holders = scope_holders(&entity_stores);
         let event_bus = Arc::new(EventBus::new(&policies));
         // What a backend may ask for: the policies, the secrets and, for a user backend, the
         // records of the users.
@@ -277,6 +279,18 @@ impl KernelBuilder {
             &config.workspaces.storage,
             &backend_services,
         )?);
+        // Users are recorded and their changes announced on the event bus. They are made before the
+        // controllers, which ask of them whether a member named exists.
+        let user_backends = backends.make_chain::<dyn UserBackend>(
+            "user backend",
+            &config.users.backends,
+            &backend_services,
+        )?;
+        let user_manager = Arc::new(UserManager::new(
+            user_backends,
+            Arc::clone(&entity_stores.users),
+            Arc::<EventBus>::clone(&event_bus),
+        ));
         // The one lifecycle of groups, the `GroupManager`'s, with the companions by which the
         // groups of participants follow sessions, channels and projects, which the controllers and
         // the lifecycles of those kinds are given.
@@ -291,9 +305,9 @@ impl KernelBuilder {
             Arc::clone(&event_bus),
             &policies,
             Arc::clone(&storages),
-            Arc::clone(&state_store),
-            persistence.history_store(),
+            &persistence,
             &groups,
+            &user_manager,
         ));
         let process_reaper = ProcessReaper::new(
             &entity_stores,
@@ -327,18 +341,6 @@ impl KernelBuilder {
             Arc::clone(&content_storages),
             &config.attachments,
         )?);
-        // Users are recorded and their changes announced on the event bus
-        // (issue 306).
-        let user_backends = backends.make_chain::<dyn UserBackend>(
-            "user backend",
-            &config.users.backends,
-            &backend_services,
-        )?;
-        let user_manager = Arc::new(UserManager::new(
-            user_backends,
-            Arc::clone(&entity_stores.users),
-            Arc::<EventBus>::clone(&event_bus),
-        ));
         let mut services =
             Registrations::new(|service: &TypeKey| format!("The service {}", service.name()));
         let kernel_services = [
@@ -706,6 +708,14 @@ impl KernelBuilder {
             .keeping_behind(behind)
     }
 
+    /// The groups an access list of a plugin's kind names, as the kernel's groups tell of them.
+    ///
+    /// A plugin's `StoredDocument` is made with them, as `lifecycle` makes its lifecycle. It is the
+    /// one `GroupManager` of the instance, which the kernel's documents ask too.
+    pub fn named_groups(&self) -> Arc<dyn NamedGroups> {
+        Arc::<GroupManager>::clone(&self.groups)
+    }
+
     /// The lifecycle of the documents of a kind that lies in scopes, made as `lifecycle` makes it
     /// and guarded by the holders of scopes (issue 458), which goes with them: deleted, restored
     /// and purged with the session, channel or project whose scope a document lies in, after the
@@ -763,7 +773,7 @@ impl KernelBuilder {
         own: &Arc<OwnProject>,
     ) -> Arc<Lifecycle<Session>> {
         let channels_behind: Arc<dyn KeptBehind<Session>> =
-            Arc::<Lifecycle<Channel>>::clone(channels);
+            Arc::new(SessionChannels(Arc::clone(channels)));
         let lifecycle = self
             .lifecycle(&self.entity_stores.sessions, vec![channels_behind])
             .with_companion(self.groups.participant_groups())
@@ -1475,7 +1485,6 @@ mod tests {
     /// purge tries again.
     #[tokio::test]
     async fn what_a_plugin_keeps_behind_an_agent_goes_when_the_agent_is_purged() {
-        use crate::behind::KeptBehind;
         use caelumora_domain::actor::ActorId;
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::agent::{Agent, AgentChannelState, AgentId};
@@ -1483,6 +1492,7 @@ mod tests {
         use caelumora_domain::store::StoreError;
         use caelumora_domain::user::UserId;
         use caelumora_domain::work::Work;
+        use caelumora_entity::behind::KeptBehind;
         use caelumora_security::SecurityContext;
         use caelumora_store::testing::stored_agent;
         use caelumora_store::StateStore;

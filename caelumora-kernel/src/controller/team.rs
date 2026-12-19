@@ -2,12 +2,11 @@
 //! writing it as stored, since nothing holds a team live (`StoredDocument`). The `GroupManager`
 //! makes, deletes, restores and purges teams; the `ControllerManager` hands their controllers out.
 
-use super::document::StoredDocument;
 use crate::group::{GroupError, GroupResult};
 use caelumora_domain::group::Group;
-use caelumora_domain::user::{User, UserId};
+use caelumora_domain::user::UserId;
+use caelumora_entity::document::{NamedUsers, StoredDocument};
 use caelumora_security::SecurityContext;
-use caelumora_store::EntityStore;
 use std::fmt;
 use std::sync::Arc;
 
@@ -17,7 +16,7 @@ use std::sync::Arc;
 pub struct TeamController {
     team: StoredDocument<Group>,
     /// The users, whether each member named exists is asked of, in the kernel's name.
-    users: Arc<dyn EntityStore<User>>,
+    users: Arc<dyn NamedUsers>,
 }
 
 impl fmt::Debug for TeamController {
@@ -28,7 +27,7 @@ impl fmt::Debug for TeamController {
 
 impl TeamController {
     /// The writer of `team`, whose members are looked up in `users`.
-    pub(super) fn new(team: StoredDocument<Group>, users: Arc<dyn EntityStore<User>>) -> Self {
+    pub(super) fn new(team: StoredDocument<Group>, users: Arc<dyn NamedUsers>) -> Self {
         Self { team, users }
     }
 
@@ -66,11 +65,14 @@ impl TeamController {
 mod tests {
     use super::*;
     use crate::event::{EventBus, SubscriptionTopic};
+    use crate::group::GroupManager;
+    use crate::user::UserManager;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::{EntityChange, EventPublisher, GlobalEvent};
     use caelumora_domain::group::GroupUpdateEvent;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::store::Stored;
+    use caelumora_domain::user::User;
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_security::{OwnershipPolicy, Policies};
     use caelumora_store::testing::ContendedStore;
@@ -80,11 +82,12 @@ mod tests {
     /// The controller of `team`, kept in `stores` and announced on `events`.
     fn controller(team: &Group, stores: &EntityStores, events: &Arc<EventBus>) -> TeamController {
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(events);
-        let groups = Arc::clone(&stores.groups);
+        let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::clone(&events)));
+        let users = Arc::new(UserManager::new(Vec::new(), Arc::clone(&stores.users), Arc::new(())));
         let policy = Arc::new(OwnershipPolicy::new());
         let document =
             StoredDocument::new(team, Arc::clone(&stores.groups), groups, policy, events);
-        TeamController::new(document, Arc::clone(&stores.users))
+        TeamController::new(document, users)
     }
 
     /// The team `name` of `owner`, stored in `stores`.

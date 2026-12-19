@@ -48,6 +48,7 @@ use caelumora_domain::user::{UserId, UserProfile};
 use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, WorkspaceId};
+use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::agent::{AgentError, AgentSpec};
 use caelumora_kernel::channel::testing::{as_command_error, given_from};
@@ -60,7 +61,6 @@ use caelumora_kernel::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
 use caelumora_kernel::procedure::session::{self, AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::procedure::{channel, thread, ProcedureError};
 use caelumora_kernel::project::{ProjectError, ProjectSpec};
-use caelumora_kernel::scoped::ScopeNotEmpty;
 use caelumora_kernel::session::testing::{create, ended};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{

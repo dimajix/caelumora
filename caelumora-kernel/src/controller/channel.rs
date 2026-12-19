@@ -1,7 +1,6 @@
 //! `ChannelController`: the one writer of a channel's document in this instance.
 
 use super::check_restricting;
-use super::document::LiveDocument;
 use crate::channel::ChannelError;
 use crate::group::ParticipantGroups;
 use crate::session::require_classification;
@@ -18,6 +17,7 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::security::Subject;
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
 use caelumora_domain::value::name::Name;
+use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, RECLASSIFY};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
@@ -41,6 +41,7 @@ impl ChannelController {
         channel: Channel,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        groups: Arc<dyn NamedGroups>,
         policies: &Policies,
         participants: Arc<ParticipantGroups>,
     ) -> Self {
@@ -48,7 +49,7 @@ impl ChannelController {
             channel: LiveDocument::new(
                 channel,
                 Arc::clone(&stores.channels),
-                Arc::clone(&stores.groups),
+                groups,
                 Arc::clone(policies.access_policy()),
                 Arc::clone(&event_publisher),
             )

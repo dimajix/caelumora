@@ -18,9 +18,7 @@ use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
 use super::{Conflict, Key, Locks, Procedure};
 use crate::channel::{ChannelLoop, ResolvedParticipant};
-use crate::compensation::Compensation;
 use crate::kernel::Kernel;
-use crate::lifecycle::Lifecycle;
 use crate::session::{
     require_classification, unavailable, ChannelRun, ChannelSpec, SessionError, SessionLoop,
 };
@@ -36,6 +34,8 @@ use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::template::InternalActorTemplate;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::value::name::Name;
+use caelumora_entity::compensation::Compensation;
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::{ActionType, Enforcement, SecurityContext};
 use caelumora_store::Deleted;
 use std::iter;

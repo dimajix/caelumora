@@ -6,7 +6,6 @@
 
 use super::{Conflict, Key, Locks, Procedure};
 use crate::channel::ChannelLoop;
-use crate::compensation::Compensation;
 use crate::controller::{ChannelController, ChannelStateController, SessionController};
 use crate::kernel::Kernel;
 use crate::session::{reaches, Found, SessionError, SessionLoop, Unavailable};
@@ -14,6 +13,7 @@ use async_trait::async_trait;
 use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::{StoreError, StoreResultExt};
+use caelumora_entity::compensation::Compensation;
 use caelumora_security::{AccessQuestions, SecurityContext, Verb, JOIN};
 use std::sync::Arc;
 

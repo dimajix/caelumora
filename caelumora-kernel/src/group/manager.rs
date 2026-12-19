@@ -1,16 +1,21 @@
-//! `GroupManager`: making, deleting, restoring and purging teams (issue 286), whose attributes
-//! their controllers change (`TeamController`, issue 677); the groups of participants and members
-//! go with their session, channel or project by the same lifecycle, as their companions
-//! (`ParticipantGroups`, issues 348, 467, 639), which it makes once and hands to the lifecycles and
-//! the documents of those kinds alike (`participant_groups`).
+//! `GroupManager`: making, deleting, restoring and purging teams.
+//!
+//! The attributes of a team are changed by its controller (`TeamController`). The groups of
+//! participants and members go with their session, channel or project by the same lifecycle, as
+//! their companions (`ParticipantGroups`). It makes the companions once and hands them to the
+//! lifecycles and the documents of those kinds alike (`participant_groups`).
+//!
+//! It tells of the groups an access list names what the writing of a document asks (`NamedGroups`).
 
 use super::participants::ParticipantGroups;
 use super::{GroupError, GroupResult, GroupSpec};
-use crate::lifecycle::Lifecycle;
+use async_trait::async_trait;
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::removal::Removal;
-use caelumora_domain::store::StoreResultExt;
+use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
+use caelumora_entity::document::NamedGroups;
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::fmt;
@@ -126,5 +131,95 @@ impl GroupManager {
             info!(group = %id, by = %ctx.caller_id, "Group purged");
         }
         Ok(purged)
+    }
+}
+
+/// The groups an access list names, as their owner tells of them.
+///
+/// A group is readable by whom its store lets read it (`GetGroup`). It is gone once its store keeps
+/// none, neither there nor deleted, looked for in the kernel's name (`EntityStore::get_kept`).
+/// There is one in the instance, which the writing of every document asks, the plugins' too
+/// (`KernelBuilder::named_groups`).
+#[async_trait]
+impl NamedGroups for GroupManager {
+    async fn readable(&self, ctx: &SecurityContext, id: GroupId) -> StoreResult<bool> {
+        Ok(self.groups.store().get(ctx, id).await.optional()?.is_some())
+    }
+
+    async fn is_gone(&self, id: GroupId) -> StoreResult<bool> {
+        Ok(self.groups.store().get_kept(&SecurityContext::system(), id).await?.is_none())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use caelumora_domain::actor::ActorId;
+    use caelumora_domain::scope::Scope;
+    use caelumora_domain::security::SecurityAttributes;
+    use caelumora_domain::store::{StoreError, Stored};
+    use caelumora_domain::user::UserId;
+    use caelumora_security::Policies;
+    use caelumora_store::documents::Document;
+    use caelumora_store::memory::MemoryStore;
+    use caelumora_store::{EntityStores, Persistence, PersistenceBackend};
+    use serde_json::Value;
+
+    /// A group is gone once its store keeps none, not while it is there or deleted, since it comes
+    /// back with what it belongs to; one whose being gone cannot be told, as its document cannot be
+    /// read, is told as the store's error; a group is readable by whom the store lets read it, not
+    /// one deleted or never made.
+    #[tokio::test]
+    async fn a_group_is_gone_once_its_store_keeps_none() {
+        let memory = Arc::new(MemoryStore::new());
+        let stores = Persistence::over(Arc::<MemoryStore>::clone(&memory)).unwrap();
+        let groups = EntityStores::open(&stores, &Policies::permitting_all()).unwrap().groups;
+        let manager = GroupManager::permitting(&groups, Arc::new(()));
+        let system = SecurityContext::system();
+        let owner = UserId::new();
+        let team = |name: &str| {
+            Group::team(
+                ScopedName::new(name, Scope::UserScope { user_id: owner }).unwrap(),
+                ActorId::User(owner),
+            )
+        };
+        let mut there = team("there");
+        let mut deleted = team("deleted");
+        let mut purged = team("purged");
+        let mut unreadable = team("unreadable");
+        for group in [&mut there, &mut deleted, &mut purged, &mut unreadable] {
+            groups.create(&system, group).await.unwrap();
+        }
+        groups.delete(&system, deleted.id, &Removal::now(system.caller_id)).await.unwrap();
+        groups.delete(&system, purged.id, &Removal::now(system.caller_id)).await.unwrap();
+        groups.purge(&system, purged.id).await.unwrap();
+        // Kept as something that is no group, past the store.
+        let storage = memory
+            .documents(Group::KIND, |_| Err(StoreError::Backend("not read".to_string())))
+            .unwrap();
+        storage
+            .replace(
+                Document {
+                    id: unreadable.id.into(),
+                    revision: unreadable.record.revision().next(),
+                    name: None,
+                    removal_id: None,
+                    security_attributes: SecurityAttributes::systems(),
+                    body: Value::from("not a group"),
+                },
+                unreadable.record.revision(),
+            )
+            .await
+            .unwrap();
+
+        assert!(!manager.is_gone(there.id).await.unwrap(), "there");
+        assert!(!manager.is_gone(deleted.id).await.unwrap(), "deleted, it may come back");
+        assert!(manager.is_gone(purged.id).await.unwrap(), "purged");
+        assert!(manager.is_gone(GroupId::new()).await.unwrap(), "never made");
+        assert!(manager.is_gone(unreadable.id).await.is_err(), "not to be told");
+
+        assert!(manager.readable(&system, there.id).await.unwrap(), "there");
+        assert!(!manager.readable(&system, deleted.id).await.unwrap(), "deleted");
+        assert!(!manager.readable(&system, GroupId::new()).await.unwrap(), "never made");
     }
 }

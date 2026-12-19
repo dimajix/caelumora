@@ -17,12 +17,12 @@
 //! the views show it as a former participant, removed as its mark says.
 
 use super::{AgentError, AgentResult, AgentSpec};
-use crate::lifecycle::Lifecycle;
-use crate::scoped::found_or_made;
 use caelumora_domain::agent::{Agent, AgentId, Personality};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::store::{StoreError, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
+use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::scoped::found_or_made;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, SecurityContext};
 use caelumora_store::{EntityStore, EntityStores};
 use std::fmt;

@@ -1,9 +1,9 @@
 //! `LiveRegistry`: the objects of one kind this instance holds live and shares among all that use
-//! them, by id (issues 121, 406, 467, 658).
+//! them, by id.
 //!
-//! An object is held weakly: whoever uses it - an actor, a running session, a view - keeps it
-//! alive, and one nobody uses any more is loaded again the next time it is asked for. However many
-//! ask for it at the same time, it is loaded once: the registry stays locked while it is loaded.
+//! An object is held weakly. Whoever uses it keeps it alive, and one nobody uses is loaded again
+//! the next time it is asked for. However many ask for it at the same time, it is loaded once: the
+//! registry stays locked while it is loaded.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -11,11 +11,12 @@ use std::hash::Hash;
 use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
 
-/// The objects of one kind this instance holds live and shares among all that use them, by id: a
-/// controller of a session, a channel, an agent, a user, a workspace or a project, of a channel's
-/// state or a user's in a channel, or a personality as it lives.
+/// The objects of one kind this instance holds live and shares among all that use them, by id.
+///
+/// They may be controllers of one kind of document or state, or other live objects of a kind, such
+/// as a personality.
 #[derive(Debug)]
-pub(super) struct LiveRegistry<K, L> {
+pub struct LiveRegistry<K, L> {
     objects: Mutex<HashMap<K, Weak<L>>>,
 }
 
@@ -26,17 +27,14 @@ impl<K, L> Default for LiveRegistry<K, L> {
 }
 
 impl<K: Clone + Eq + Hash, L> LiveRegistry<K, L> {
-    /// The object of `id` that lives, or the one `load` makes - the registry held meanwhile, so
-    /// that it is made once however many ask at the same time. The entries of objects nobody holds
-    /// any more are dropped as a new one is kept.
+    /// The object of `id` that lives, or the one `load` makes.
+    ///
+    /// The registry is held while `load` runs, so that the object is made once however many ask at
+    /// the same time. The entries of objects nobody holds are dropped as a new one is kept.
     ///
     /// # Errors
     /// What `load` fails with; nothing is kept then.
-    pub(super) async fn get_or_load<E, F>(
-        &self,
-        id: K,
-        load: impl FnOnce() -> F,
-    ) -> Result<Arc<L>, E>
+    pub async fn get_or_load<E, F>(&self, id: K, load: impl FnOnce() -> F) -> Result<Arc<L>, E>
     where
         F: Future<Output = Result<L, E>>,
     {
@@ -50,14 +48,16 @@ impl<K: Clone + Eq + Hash, L> LiveRegistry<K, L> {
         Ok(live)
     }
 
-    /// The object of `id` with what `read` reads of it anew - taken in by the one that lives
-    /// (`renew`), or made of it (`make`) -, for an object that follows no change and is read anew
-    /// whenever it is asked for (`LivePersonality`). Read with the registry held, so that what is
-    /// read is taken in in the order it was read.
+    /// The object of `id` with what `read` reads of it: taken in by the object that lives
+    /// (`renew`), or made of it (`make`).
+    ///
+    /// It is for an object that follows no change and is read whenever it is asked for. The
+    /// registry is held while `read` runs, so that what is read is taken in in the order it was
+    /// read.
     ///
     /// # Errors
     /// What `read` fails with; the object that lives is then unchanged, and none is made.
-    pub(super) async fn read_anew<V, E>(
+    pub async fn read_anew<V, E>(
         &self,
         id: K,
         read: impl Future<Output = Result<V, E>>,
@@ -77,12 +77,12 @@ impl<K: Clone + Eq + Hash, L> LiveRegistry<K, L> {
     }
 
     /// The object of `id`, if one lives; the registry is not held once it is found.
-    pub(super) async fn live(&self, id: &K) -> Option<Arc<L>> {
+    pub async fn live(&self, id: &K) -> Option<Arc<L>> {
         self.objects.lock().await.get(id).and_then(Weak::upgrade)
     }
 
     /// Every object that lives; the registry is not held while they are used.
-    pub(super) async fn all_live(&self) -> Vec<Arc<L>> {
+    pub(crate) async fn all_live(&self) -> Vec<Arc<L>> {
         self.objects.lock().await.values().filter_map(Weak::upgrade).collect()
     }
 }
@@ -94,8 +94,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::task;
 
-    /// An object is loaded once while it lives, however many ask at the same time - the second
-    /// asking while the first is loading -, and loaded again once nobody holds it.
+    /// An object is loaded once while it lives, however many ask at the same time, and loaded again
+    /// once nobody holds it.
     #[tokio::test]
     async fn an_object_is_loaded_once_while_it_lives() {
         let registry = LiveRegistry::<u32, String>::default();
@@ -129,7 +129,7 @@ mod tests {
         assert!(registry.live(&1).await.is_none());
     }
 
-    /// What is read anew is taken in by the object that lives, or made into one, in the order it
+    /// What is read again is taken in by the object that lives, or made into one, in the order it
     /// was read.
     #[tokio::test]
     async fn what_is_read_anew_is_taken_in_by_the_one_that_lives() {

@@ -1,7 +1,6 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
-use super::document::LiveDocument;
-use super::follower::SharedController;
+use crate::backend::NamedBackends;
 use crate::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
 use crate::workspace::storage::WorkspaceStorage;
@@ -21,6 +20,8 @@ use caelumora_domain::security::{AclEntry, Grant, Subject};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_domain::workspace::{Workspace, WorkspaceId, WorkspaceUpdateEvent};
+use caelumora_entity::controller::{ControllerLoader, SharedController};
+use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_security::{AccessQuestions, Policies, SecurityContext, Verb};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
@@ -55,20 +56,22 @@ pub struct WorkspaceController {
 }
 
 impl WorkspaceController {
-    /// The live `workspace`, whose files lie in `storage`. Made by the `ControllerManager`, which
-    /// keeps one per workspace.
+    /// The live `workspace`, whose files lie in `storage`.
+    ///
+    /// The instance holds one controller per workspace, kept by its kind's `SharedControllers`.
     pub(crate) fn new(
         workspace: Workspace,
         storage: Option<Arc<dyn WorkspaceStorage>>,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        groups: Arc<dyn NamedGroups>,
         policies: &Policies,
     ) -> Self {
         Self {
             workspace: LiveDocument::new(
                 workspace,
                 Arc::clone(&stores.workspaces),
-                Arc::clone(&stores.groups),
+                groups,
                 Arc::clone(policies.access_policy()),
                 event_publisher,
             ),
@@ -390,12 +393,66 @@ impl WorkspaceController {
 #[async_trait]
 impl SharedController for WorkspaceController {
     type Document = Workspace;
+    type Shown = Workspace;
 
     fn id(&self) -> WorkspaceId {
         WorkspaceController::id(self)
     }
 
+    fn shown(&self) -> Arc<Workspace> {
+        self.load()
+    }
+
     async fn reload(&self) -> StoreResult<()> {
         self.workspace.take_stored().await
+    }
+}
+
+/// What the workspaces' controllers are made of: their store, the storages of their files, where
+/// their changes are announced, the policies they ask, and the groups their access lists name.
+pub(super) struct WorkspaceLoader {
+    stores: EntityStores,
+    storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
+    event_publisher: Arc<dyn EventPublisher>,
+    policies: Policies,
+    groups: Arc<dyn NamedGroups>,
+}
+
+impl WorkspaceLoader {
+    /// The loader of the workspaces in `stores`, their files in `storages`, announced through
+    /// `event_publisher`, asking `policies`.
+    ///
+    /// `groups` tells of the groups their lists name.
+    pub(super) fn new(
+        stores: &EntityStores,
+        storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
+        event_publisher: Arc<dyn EventPublisher>,
+        policies: &Policies,
+        groups: Arc<dyn NamedGroups>,
+    ) -> Self {
+        Self {
+            stores: stores.clone(),
+            storages,
+            event_publisher,
+            policies: policies.clone(),
+            groups,
+        }
+    }
+}
+
+#[async_trait]
+impl ControllerLoader<WorkspaceController> for WorkspaceLoader {
+    /// With its storage, if that is still configured.
+    async fn load(&self, id: WorkspaceId) -> StoreResult<WorkspaceController> {
+        let workspace = self.stores.workspaces.get(&SecurityContext::system(), id).await?;
+        let storage = self.storages.get(&workspace.storage).cloned();
+        Ok(WorkspaceController::new(
+            workspace,
+            storage,
+            Arc::clone(&self.event_publisher),
+            &self.stores,
+            Arc::clone(&self.groups),
+            &self.policies,
+        ))
     }
 }

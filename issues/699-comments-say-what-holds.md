@@ -32,3 +32,6 @@ of every `#[expect]` names what is to be simplified.
 ## History
 
 *   2026-12-19: opened.
+*   2026-12-19: the comments of `caelumora-entity` brought in line as it moved, within step 3 of
+    epic [692](692-epic-a-service-architecture.md) (issue
+    [694](694-the-entity-machinery-into-a-library.md)), with those the step adds in other crates.

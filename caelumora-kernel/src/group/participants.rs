@@ -9,8 +9,6 @@
 //! groups. Which group is a kind's participants' the kind says (`WithParticipants`).
 
 use super::keep_participants;
-use crate::compensation::all_or_nothing;
-use crate::lifecycle::{Companion, Lifecycle};
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::Channel;
@@ -21,6 +19,8 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Holder, LiesIn};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
+use caelumora_entity::compensation::all_or_nothing;
+use caelumora_entity::lifecycle::{Companion, Lifecycle};
 use caelumora_security::SecurityContext;
 use std::future::Future;
 use std::sync::Arc;

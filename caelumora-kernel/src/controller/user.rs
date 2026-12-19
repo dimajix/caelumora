@@ -1,7 +1,5 @@
 //! `UserController`: the live user of this instance, with their profile (issue 121).
 
-use super::document::log_changed;
-use super::follower::SharedController;
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -10,6 +8,8 @@ use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserProfile};
 use caelumora_domain::value::language::Language;
+use caelumora_entity::controller::{ControllerLoader, SharedController};
+use caelumora_entity::document::log_changed;
 use caelumora_security::SecurityContext;
 use caelumora_store::{EntityStore, EntityStores};
 use chrono::Utc;
@@ -45,8 +45,9 @@ pub struct UserController {
 }
 
 impl UserController {
-    /// The live `user` with their `profile`, an empty one if they have none yet. Made by the
-    /// `ControllerManager`, which keeps one per user.
+    /// The live `user` with their `profile`, an empty one if they have none yet.
+    ///
+    /// The instance holds one controller per user, kept by its kind's `SharedControllers`.
     pub(crate) fn new(
         user: User,
         profile: UserProfile,
@@ -234,6 +235,9 @@ impl UserController {
 #[async_trait]
 impl SharedController for UserController {
     type Document = User;
+    /// Their profile, which the controller holds with their record, and which is theirs; the record
+    /// is the system's.
+    type Shown = UserProfile;
 
     /// An update of the user or of their profile, which it reads anew together.
     fn changed(event: &GlobalEvent) -> Option<UserId> {
@@ -248,6 +252,10 @@ impl SharedController for UserController {
         self.id
     }
 
+    fn shown(&self) -> Arc<UserProfile> {
+        self.profile()
+    }
+
     async fn reload(&self) -> StoreResult<()> {
         let _lock = self.write_lock.lock().await;
         let (user, profile) =
@@ -258,15 +266,41 @@ impl SharedController for UserController {
     }
 }
 
+/// What the users' controllers are made of: the stores of the users and of their profiles, and
+/// where the changes of a profile are announced.
+pub(super) struct UserLoader {
+    stores: EntityStores,
+    event_publisher: Arc<dyn EventPublisher>,
+}
+
+impl UserLoader {
+    /// The loader of the users in `stores`, their profiles' changes announced through
+    /// `event_publisher`.
+    pub(super) fn new(stores: &EntityStores, event_publisher: Arc<dyn EventPublisher>) -> Self {
+        Self { stores: stores.clone(), event_publisher }
+    }
+}
+
+#[async_trait]
+impl ControllerLoader<UserController> for UserLoader {
+    async fn load(&self, id: UserId) -> StoreResult<UserController> {
+        let users = self.stores.users.as_ref();
+        let (user, profile) =
+            UserController::load_stored(users, self.stores.user_profiles.as_ref(), id).await?;
+        let event_publisher = Arc::clone(&self.event_publisher);
+        Ok(UserController::new(user, profile, event_publisher, &self.stores))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Announced;
     use caelumora_domain::approval::{Reach, RuleDecision, ToolMatcher};
     use caelumora_domain::role::RoleId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::UserUpdateEvent;
     use caelumora_domain::value::text::Introduction;
+    use caelumora_entity::testing::Announced;
     use caelumora_security::{OwnershipPolicy, Policies};
     use caelumora_store::Persistence;
     use std::slice;

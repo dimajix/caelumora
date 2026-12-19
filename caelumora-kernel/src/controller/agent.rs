@@ -1,14 +1,14 @@
 //! `AgentController`: the one writer of an agent's document in this instance (issue 121).
 
-use super::document::LiveDocument;
-use super::follower::SharedController;
 use super::UserController;
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
 use caelumora_domain::event::EventPublisher;
 use caelumora_domain::role::RoleId;
-use caelumora_domain::security::SecurityAttributes;
-use caelumora_domain::store::StoreResult;
+use caelumora_domain::security::{Secured, SecurityAttributes};
+use caelumora_domain::store::{StoreResult, StoreResultExt};
+use caelumora_entity::controller::{ControllerLoader, SharedController, SharedControllers};
+use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
@@ -24,20 +24,22 @@ pub struct AgentController {
 }
 
 impl AgentController {
-    /// The live `agent`, owned by the user `owner` holds, if any. Made by
-    /// the `ControllerManager`, which keeps one per agent.
+    /// The live `agent`, owned by the user `owner` holds, if any.
+    ///
+    /// The instance holds one controller per agent, kept by its kind's `SharedControllers`.
     pub(crate) fn new(
         agent: Agent,
         owner: Option<Arc<UserController>>,
         event_publisher: Arc<dyn EventPublisher>,
         stores: &EntityStores,
+        groups: Arc<dyn NamedGroups>,
         access_policy: Arc<dyn AccessPolicy>,
     ) -> Self {
         Self {
             agent: LiveDocument::new(
                 agent,
                 Arc::clone(&stores.agents),
-                Arc::clone(&stores.groups),
+                groups,
                 access_policy,
                 event_publisher,
             ),
@@ -94,9 +96,14 @@ impl AgentController {
 #[async_trait]
 impl SharedController for AgentController {
     type Document = Agent;
+    type Shown = Agent;
 
     fn id(&self) -> AgentId {
         AgentController::id(self)
+    }
+
+    fn shown(&self) -> Arc<Agent> {
+        self.load()
     }
 
     async fn reload(&self) -> StoreResult<()> {
@@ -104,9 +111,61 @@ impl SharedController for AgentController {
     }
 }
 
+/// What the agents' controllers are made of: their store, where their changes are announced, the
+/// access policy a change asks ahead of the store, the groups their access lists name, and their
+/// owners' controllers.
+///
+/// An agent acts with its owner's roles, and an owner who is gone leaves it none.
+pub(super) struct AgentLoader {
+    stores: EntityStores,
+    event_publisher: Arc<dyn EventPublisher>,
+    access_policy: Arc<dyn AccessPolicy>,
+    groups: Arc<dyn NamedGroups>,
+    users: Arc<SharedControllers<UserController>>,
+}
+
+impl AgentLoader {
+    /// The loader of the agents in `stores`, announced through `event_publisher`, asking
+    /// `access_policy` ahead of the store.
+    ///
+    /// `groups` tells of the groups their lists name; their owners' controllers are those of
+    /// `users`.
+    pub(super) fn new(
+        stores: &EntityStores,
+        event_publisher: Arc<dyn EventPublisher>,
+        access_policy: Arc<dyn AccessPolicy>,
+        groups: Arc<dyn NamedGroups>,
+        users: Arc<SharedControllers<UserController>>,
+    ) -> Self {
+        Self { stores: stores.clone(), event_publisher, access_policy, groups, users }
+    }
+}
+
+#[async_trait]
+impl ControllerLoader<AgentController> for AgentLoader {
+    async fn load(&self, id: AgentId) -> StoreResult<AgentController> {
+        let system = SecurityContext::system();
+        let agent = self.stores.agents.get(&system, id).await?;
+        // Its owner's roles are what it acts with: an owner who is gone leaves it none.
+        let owner = match agent.owner() {
+            Some(owner) => self.users.controller(&system, owner).await.optional()?,
+            None => None,
+        };
+        Ok(AgentController::new(
+            agent,
+            owner,
+            Arc::clone(&self.event_publisher),
+            &self.stores,
+            Arc::clone(&self.groups),
+            Arc::clone(&self.access_policy),
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::group::GroupManager;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Personality;
@@ -130,7 +189,9 @@ mod tests {
         let ctx = SecurityContext::default();
         stores.agents.create(&ctx, &mut agent).await.unwrap();
         let policy = Arc::new(AllowAllPolicy::new());
-        let controller = AgentController::new(agent.clone(), None, Arc::new(()), &stores, policy);
+        let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::new(())));
+        let controller =
+            AgentController::new(agent.clone(), None, Arc::new(()), &stores, groups, policy);
 
         controller.set_name(&ctx, "new_name").await.unwrap();
 
@@ -163,8 +224,10 @@ mod tests {
             ActorId::User(alice.id),
         );
         let policy = Arc::new(AllowAllPolicy::new());
+        let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::new(())));
+        let owner_of = Some(Arc::clone(&owner));
         let controller =
-            AgentController::new(agent, Some(Arc::clone(&owner)), Arc::new(()), &stores, policy);
+            AgentController::new(agent, owner_of, Arc::new(()), &stores, groups, policy);
 
         let context = controller.security_context(personality.limiting_roles());
         assert_eq!(

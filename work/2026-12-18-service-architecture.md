@@ -289,8 +289,10 @@ alone builds frontends, so that no frontend is built before the opening and noth
 twice. It is today's start named: the kernel makes its stores
 and opens them once its plugins have registered (`Persistence::open`, issue 447), and seeds after
 its build. A wiring error and an error of opening stay apart: the one says the composition is
-wrong, the other that a resource could not be reached. Closing has no counterpart yet: it comes
-with its first user.
+wrong, the other that a resource could not be reached. A service's opening starts the following
+of its kinds too (`SharedControllers::follow`), which until step 5 the `ControllerManager` starts
+with the first controller it hands out (issue 694). Closing has no counterpart yet: it comes with
+its first user.
 
 **A circle and a role are given by the program, never claimed** (decided 2026-12-18). What a plugin
 registers is a client of the circle and role the program lists the plugin with: `platform` gives the
@@ -421,14 +423,14 @@ section of the configuration is claimed, so that an owner is handed a storage co
 space and `remove_under` reaches no other's; today each keeps to its prefix by convention.
 
 **The entity machinery is a library.** `Lifecycle`, `StoredDocument` and `Writing`, the registry of
-live controllers (`LiveRegistry<K, C>`), how a registry follows its kind's events (`Follows`), the
-check on handing a controller out (only to a context that may read its document), `Compensation`,
-`scoped`, `KeptBehind`: public there, generic, knowing no kind. Every service with a kind of its
-own builds on it, on the stores and the policies it links, the kernel's as the plugins' - which
-also answers issue
-[684](../issues/684-plugins-keep-their-controllers-past-the-kernels-registry.md): the registry is
-everybody's, and memory and notes keep their controllers in a `LiveRegistry` of their own, as every
-other service.
+live controllers (`LiveRegistry<K, C>`), the shared controllers of a kind (`SharedControllers`) -
+made by the kind's loader (`ControllerLoader`), following its kind's events, and handed out only to
+a context that may read what each shows -, `Compensation`, `scoped`, `KeptBehind`: public there,
+generic, knowing no kind (`caelumora-entity`, issue 694). Every service with a kind of its own
+builds on it, on the stores and the policies it links, the kernel's as the plugins'. The registry is
+everybody's; the memory and the notes keep their controllers in a `LiveRegistry` of their own once
+their reservations are stored, a step of its own after 694 that answers issue
+[684](../issues/684-plugins-keep-their-controllers-past-the-kernels-registry.md).
 
 ## 5. Reach
 
@@ -775,16 +777,16 @@ and not found in a directory of the stores.
 `controller/manager.rs` bundles five things for every kind: a `LiveRegistry` per kind - agents,
 personalities, users, workspaces, projects, sessions, channels, channel states, the users' channel
 states - with typed accessors; one follower, one subscription to everything reloading four of them
-(`Follows`, `follower.rs`); the check on handing out (`require_readable`); what the controllers
-are built of - the stores, the bus, the policies, the storages, the state and history stores, the
-participants' groups -; and reads across kinds (`agent_exists`, `read_channel_state`, an actor's
-name). It knows every controller type because it carries all these roles for all kinds. Each
-goes to its owner:
+(`Follows`, `follower.rs`; since step 3 a subscription per kind, `SharedControllers::follow`); the
+check on handing out (`require_readable`); what the controllers are built of - the stores, the bus,
+the policies, the storages, the state and history stores, the participants' groups -; and reads
+across kinds (`agent_exists`, `read_channel_state`, an actor's name). It knows every controller type
+because it carries all these roles for all kinds. Each goes to its owner:
 
 | Today, in the `ControllerManager` | Then |
 |---|---|
 | a registry per kind, typed accessors | each service holds the registry of its own kind, its manager hands its controllers out typed: the agents service agents and personalities, the identity service users, the workspaces, the projects, the sessions service sessions, channels and their states; the groups service makes a team anew at every hand-out, as today |
-| one follower of everything | a follower per service, each following its kind's events by `Follows`: four subscriptions instead of one - the bus is what is shared, the following its owner's |
+| one follower of everything | a follower per service, each following its kind's events by `SharedControllers::follow`, started as it opens: four subscriptions instead of one - since step 3 already -, the bus is what is shared, the following its owner's |
 | the check on handing out | the entity machinery's, applied by every manager |
 | what the controllers are built of | each service's own uses |
 | reads across kinds | their owners: `agent_exists` the agents service's, `read_channel_state` and an actor's name the sessions service's, which holds the kinds of actors (section 8) |
@@ -1024,8 +1026,10 @@ holding what it did.
 1.  **The prototype**, and the decisions of section 10.
 2.  *Folded into step 5* (decided 2026-12-19): the microkernel comes with the first service it
     wires, not beside a kernel registered as built, which would check nothing - see step 5.
-3.  **The entity machinery** out of the kernel into a library, `LiveRegistry`, `Follows` and the
-    check on handing out made public there.
+3.  **The entity machinery** out of the kernel into a library, `caelumora-entity` (issue 694):
+    `LiveRegistry` and the shared controllers of a kind made public there (`SharedControllers`,
+    made by a `ControllerLoader`), with the following and the check on handing out. After it, a
+    step of its own: the memory's and the notes' reservations stored (issue 684).
 4.  **The kernel transposed within its crate**, from layers to subjects: `group/` holding its
     manager, controller and views, and so for every subject. No crate moves yet, and the cut can be
     seen before it is made. The `ControllerManager` dissolves completely (section 7): each subject's

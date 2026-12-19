@@ -5,7 +5,6 @@
 
 use super::cache::ContentCache;
 use crate::backend::NamedBackends;
-use crate::behind::KeptBehind;
 use crate::content::{keep_digested, ContentStorage};
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
@@ -24,6 +23,7 @@ use caelumora_domain::message::Message;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::tool::ToolContent;
 use caelumora_domain::value::text::FileName;
+use caelumora_entity::behind::KeptBehind;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::SecurityContext;
 use futures::{stream, StreamExt};

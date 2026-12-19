@@ -16,6 +16,7 @@ api = ["dep:caelumora-api", "dep:async-trait", "dep:thiserror"]
 kernel = [
     "api",
     "dep:caelumora-kernel",
+    "dep:caelumora-entity",
     "dep:caelumora-store",
     "dep:caelumora-security",
     "dep:tracing",
@@ -34,6 +35,7 @@ uuid = { workspace = true, features = ["v4", "serde"] }
 chrono = { workspace = true, features = ["serde"] }
 caelumora-api = { workspace = true, optional = true }
 caelumora-kernel = { workspace = true, optional = true }
+caelumora-entity = { workspace = true, optional = true }
 caelumora-store = { workspace = true, optional = true }
 caelumora-security = { workspace = true, optional = true }
 caelumora-agents = { workspace = true, optional = true }

@@ -15,6 +15,7 @@ api = ["dep:caelumora-api", "dep:async-trait"]
 kernel = [
     "api",
     "dep:caelumora-kernel",
+    "dep:caelumora-entity",
     "dep:caelumora-store",
     "dep:caelumora-security",
     "dep:tokio",
@@ -30,6 +31,7 @@ serde.workspace = true
 uuid = { workspace = true, features = ["v4", "serde"] }
 caelumora-api = { workspace = true, optional = true }
 caelumora-kernel = { workspace = true, optional = true }
+caelumora-entity = { workspace = true, optional = true }
 caelumora-store = { workspace = true, optional = true }
 caelumora-security = { workspace = true, optional = true }
 caelumora-agents = { workspace = true, optional = true }
@@ -44,6 +46,7 @@ caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store = { workspace = true, features = ["test-support"] }
 caelumora-agents = { workspace = true, features = ["test-support"] }
 caelumora-kernel = { workspace = true, features = ["test-support"] }
+caelumora-entity = { workspace = true, features = ["test-support"] }
 caelumora-domain = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["full"] }
 serde_json.workspace = true

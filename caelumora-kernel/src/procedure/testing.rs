@@ -8,9 +8,9 @@
 )]
 
 use super::{Conflict, Key, Locks, Procedure, ProcedureExecutor};
-use crate::compensation::Compensation;
 use crate::kernel::Kernel;
 use async_trait::async_trait;
+use caelumora_entity::compensation::Compensation;
 use std::sync::Arc;
 use tokio::sync::{oneshot, Semaphore};
 use tokio::task::JoinHandle;

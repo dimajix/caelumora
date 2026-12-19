@@ -125,10 +125,10 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
 *   **Restructure, then extend, or rebuild.** A refactoring that prepares a feature is a step of
     its own, without behaviour changes. Code that no longer carries what is asked of it (every
     feature bends it, its faults follow from its shape) is rebuilt rather than renovated when a
-    clear improvement is expected. A rebuild may change behaviour: it fixes the faults it finds. It
-    is an architecture decision, may be prototyped in `work/`, and goes in reviewed steps, each
-    naming the behaviour it changes and holding it by tests. No step rebuilds a fault for a later
-    one to fix.
+    clear improvement is expected. A rebuild may change behaviour: it fixes the faults it finds, and
+    a step may change what the rebuild's target changes. It is an architecture decision, may be
+    prototyped in `work/`, and goes in reviewed steps, each naming the behaviour it changes and
+    holding it by tests. No step rebuilds a fault for a later one to fix.
 
 ## Workflow
 

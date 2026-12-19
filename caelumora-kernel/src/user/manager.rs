@@ -1,10 +1,13 @@
-//! `UserManager`: the ordered chain of `UserBackend`s, and the one writer of user records (issue
-//! 306).
+//! `UserManager`: the ordered chain of `UserBackend`s and the one writer of user records.
+//!
+//! It tells of the users a membership names whether each exists (`NamedUsers`).
 
 use super::{AuthError, AuthResult, Credential, UserBackend};
+use async_trait::async_trait;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
-use caelumora_domain::store::{StoreError, StoreResultExt};
+use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserUpdateEvent};
+use caelumora_entity::document::NamedUsers;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use std::fmt::Debug;
@@ -164,11 +167,18 @@ impl UserManager {
     }
 }
 
+/// The users a membership names, as their owner tells of them: one exists while its record is
+/// there, neither deleted nor purged, looked for in the kernel's name.
+#[async_trait]
+impl NamedUsers for UserManager {
+    async fn exists(&self, id: UserId) -> StoreResult<bool> {
+        Ok(self.store.get(&SecurityContext::system(), id).await.optional()?.is_some())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Announced;
-    use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::event::EntityChange;
     use caelumora_domain::removal::Removal;
@@ -176,6 +186,7 @@ mod tests {
     use caelumora_domain::store::Stored;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::value::name::Name;
+    use caelumora_entity::testing::Announced;
     use caelumora_security::Policies;
     use caelumora_store::testing::ContendedStore;
     use caelumora_store::{EntityStores, Persistence};
@@ -489,5 +500,24 @@ mod tests {
             ),
             "taken at a login"
         );
+    }
+
+    /// A user a membership names exists while their record is there, not once it is deleted, nor
+    /// one never recorded.
+    #[tokio::test]
+    async fn a_user_exists_while_their_record_is_there() {
+        let stores =
+            EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
+        let manager = UserManager::new(Vec::new(), Arc::clone(&stores.users), Arc::new(()));
+        let system = SecurityContext::system();
+        let (mut there, mut deleted) = (make_user("there"), make_user("deleted"));
+        for user in [&mut there, &mut deleted] {
+            stores.users.create(&system, user).await.unwrap();
+        }
+        stores.users.delete(&system, deleted.id, &Removal::now(ActorId::System)).await.unwrap();
+
+        assert!(manager.exists(there.id).await.unwrap(), "there");
+        assert!(!manager.exists(deleted.id).await.unwrap(), "deleted");
+        assert!(!manager.exists(UserId::new()).await.unwrap(), "never recorded");
     }
 }

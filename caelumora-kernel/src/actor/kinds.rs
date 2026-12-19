@@ -124,6 +124,7 @@ mod tests {
     use super::*;
     use crate::command::help::{HelpCommand, HELP_COMMAND_NAME};
     use crate::command::{ChannelCommand, CommandExecutor, CommandProvider};
+    use crate::group::GroupManager;
     use crate::kernel::ChannelRuntime;
     use crate::session::testing::test_kernel;
     use anyhow::anyhow;
@@ -181,7 +182,9 @@ mod tests {
         let participant = channel.new_participant_runtime(ActorId::Agent(agent.id));
         let policy = Arc::clone(kernel.access_policy());
         let stores = kernel.entity_stores();
-        let agent = Arc::new(AgentController::new(agent, None, Arc::new(()), stores, policy));
+        let groups = Arc::<GroupManager>::clone(kernel.group_manager());
+        let agent = AgentController::new(agent, None, Arc::new(()), stores, groups, policy);
+        let agent = Arc::new(agent);
         kinds.build(agent, Arc::new(LivePersonality::new(personality)), participant).await
     }
 

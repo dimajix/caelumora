@@ -238,6 +238,17 @@ impl Holder for Channel {
     fn holds(&self) -> Scope {
         Scope::ChannelScope { session_id: self.session_id, channel_id: self.id }
     }
+
+    fn holder_id(scope: &Scope) -> Option<ChannelId> {
+        match scope {
+            Scope::ChannelScope { channel_id, .. } => Some(*channel_id),
+            Scope::GlobalScope
+            | Scope::UserScope { .. }
+            | Scope::GroupScope { .. }
+            | Scope::ProjectScope { .. }
+            | Scope::SessionScope { .. } => None,
+        }
+    }
 }
 
 /// A channel lies in its session as its part (`Within = Session`), found by the session it names.

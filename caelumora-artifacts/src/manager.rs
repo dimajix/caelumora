@@ -25,7 +25,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::content::ContentId;
 use caelumora_domain::event::EventPublisher;
-use caelumora_domain::group::{Group, GroupId};
+use caelumora_domain::group::GroupId;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::Scope;
@@ -33,13 +33,13 @@ use caelumora_domain::security::{SecurityAttributes, Subject};
 use caelumora_domain::store::{Address, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
+use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::document::{NamedGroups, StoredDocument};
+use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_kernel::backend::NamedBackends;
-use caelumora_kernel::behind::KeptBehind;
 use caelumora_kernel::content::{keep_digested, ContentStorage};
-use caelumora_kernel::controller::StoredDocument;
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::kernel::KernelBuilder;
-use caelumora_kernel::lifecycle::Lifecycle;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::EntityStore;
@@ -98,8 +98,9 @@ pub struct ArtifactManager {
     artifacts: Arc<Lifecycle<Artifact>>,
     /// The projects, reached in the caller's name before anything is published into one.
     projects: Arc<dyn EntityStore<Project>>,
-    /// The groups, which the controllers prune their lists of and ask of a list that names one.
-    groups: Arc<dyn EntityStore<Group>>,
+    /// The groups the artifacts' lists name: the controllers prune their lists of those gone and
+    /// ask of a list that names one.
+    groups: Arc<dyn NamedGroups>,
     events: Arc<EventBus>,
     /// Who may create and write an artifact, and what may flow where (issue 304): into a storage
     /// that keeps it.
@@ -146,7 +147,7 @@ impl ArtifactManager {
         Ok(Self {
             artifacts: kernel.scoped_lifecycle(&artifacts, vec![content]),
             projects: Arc::clone(&kernel.entity_stores().projects),
-            groups: Arc::clone(&kernel.entity_stores().groups),
+            groups: kernel.named_groups(),
             events,
             policies: kernel.policies().clone(),
             storages,

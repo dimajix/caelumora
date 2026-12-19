@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(KEYS.iter().map(TypeKey::name).collect::<Vec<_>>(), ["Facet", "String"]);
         assert_eq!(
             short_name(
-                "dyn caelumora_kernel::behind::KeptBehind<caelumora_domain::channel::Channel>"
+                "dyn caelumora_entity::behind::KeptBehind<caelumora_domain::channel::Channel>"
             ),
             "KeptBehind<Channel>",
             "nor those of the types it is made of"
