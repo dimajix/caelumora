@@ -57,3 +57,62 @@ pub(crate) async fn all_or_nothing<T, E>(
     }
     done
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::anyhow;
+    use std::sync::{Arc, Mutex};
+
+    /// What the undoes of a test record, in the order they ran.
+    type Log = Arc<Mutex<Vec<&'static str>>>;
+
+    /// An undo that records `entry` in `log`.
+    fn undoing(
+        log: &Log,
+        entry: &'static str,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static {
+        let log = Arc::clone(log);
+        async move {
+            log.lock().unwrap().push(entry);
+            Ok(())
+        }
+    }
+
+    /// A part that is done has nothing of it undone and answers what it answered.
+    #[tokio::test]
+    async fn a_part_that_is_done_is_kept() {
+        let log = Log::default();
+
+        let done = all_or_nothing("a part done", async |part: &mut Compensation| {
+            part.record("its step", undoing(&log, "its step undone"));
+            Ok::<_, anyhow::Error>("done")
+        })
+        .await;
+
+        assert_eq!(done.unwrap(), "done");
+        assert!(log.lock().unwrap().is_empty(), "nothing undone");
+    }
+
+    /// A part that fails has what it recorded undone, the last first - also past an undo that
+    /// fails, which is logged and stays -, and fails as it failed.
+    #[tokio::test]
+    async fn a_part_that_fails_is_undone_the_last_first() {
+        let log = Log::default();
+
+        let failed = all_or_nothing("a part failing", async |part: &mut Compensation| {
+            part.record("the first step", undoing(&log, "the first undone"));
+            part.record("the second step", async { Err(anyhow!("it cannot be undone")) });
+            part.record("the third step", undoing(&log, "the third undone"));
+            Err::<(), _>(anyhow!("the part fails"))
+        })
+        .await;
+
+        assert_eq!(failed.unwrap_err().to_string(), "the part fails");
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["the third undone", "the first undone"],
+            "the last first"
+        );
+    }
+}
