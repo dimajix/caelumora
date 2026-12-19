@@ -2,7 +2,7 @@
 //! fails.
 //!
 //! A procedure's compensation is undone by the executor. A part's or a building block's is undone
-//! at once (`all_or_nothing`), as a lifecycle's with its companions is.
+//! at once (`all_or_nothing`), as a lifecycle's with its dependent parts is.
 //!
 //! It is no rollback: an event announced or an actor started can be balanced, not taken back, and
 //! what is no procedure sees the states in between. What cannot be undone is logged and stays.

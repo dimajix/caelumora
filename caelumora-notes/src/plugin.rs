@@ -1,8 +1,13 @@
-//! How agents' notes are joined to the kernel (issue 607): the store of their kind, the
-//! `NotesManager` - announcing on the event bus - as a service, which the views reach them by, and
-//! as what is kept behind every agent and every channel; the `NotesReader` and the `NotesWriter`
-//! bound to the views of an agent's work - the writer committing what a turn staged of the notes -;
-//! and the component that brings `/channel notes`.
+//! How agents' notes are joined to the kernel.
+//!
+//! It joins:
+//!
+//! - the store of their kind;
+//! - the `NotesManager`, announcing on the event bus, as a service, which the views reach them by,
+//!   and as a dependent of agents and of channels;
+//! - the `NotesReader` and the `NotesWriter`, bound to the views of an agent's work, the writer
+//!   committing what a turn staged of the notes;
+//! - the component that brings `/channel notes`.
 
 use crate::command;
 use crate::extension::{NotesReader, NotesWriter};
@@ -33,8 +38,8 @@ impl Plugin for NotesPlugin {
         let manager =
             Arc::new(NotesManager::new(lifecycle, agents, Arc::clone(kernel.event_bus())));
         kernel.provide(Arc::clone(&manager))?;
-        kernel.keeps_behind::<Agent>(Arc::<NotesManager>::clone(&manager));
-        kernel.keeps_behind::<Channel>(Arc::<NotesManager>::clone(&manager));
+        kernel.dependent::<Agent>(Arc::<NotesManager>::clone(&manager));
+        kernel.dependent::<Channel>(Arc::<NotesManager>::clone(&manager));
         let reading = Arc::clone(&manager);
         kernel.extend_readers::<dyn NotesReader, _, _>(move |session| {
             let manager = Arc::clone(&reading);

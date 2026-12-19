@@ -334,9 +334,9 @@ caller in one place and checks a running session like a stored one - `GetSession
 found" alike whether it runs or not. Stopping and deleting check before they stop anything, in the
 procedures of a session (`procedure::session::Stop`, `delete`, issue 593); restoring and purging
 reach only what was deleted: restoring asks `Restore` ahead by the session's lifecycle, since its
-companions come back before it (issue 639), and the store asks again; purging leaves `Purge` to the
-store. A rename is stored first -
-which is where it is checked - and changes the live entity only then.
+dependent parts come back before it (issue 639), and the store asks again; purging leaves `Purge` to
+the store. A rename is stored first - which is where it is checked - and changes the live entity
+only then.
 
 ### Access lists
 
@@ -439,8 +439,8 @@ participants alike are one `Subject::Group`, resolved by `Memberships` from one 
 store's filter by access in Postgres a join of one table of groups - resolved from its holder, it
 would take a subject per kind of holder or a lookup in four stores, three more tables in that
 filter, each with participants of its own shape, and the policy reading sessions, channels and
-projects, deleted ones too. The copy costs one companion of their lifecycles and their documents
-(`ParticipantGroups`).
+projects, deleted ones too. The copy costs one dependent part of their lifecycles and their
+documents (`ParticipantGroups`).
 
 The group of the participants of a session or channel goes and comes back with it (issue 348): the
 session's or channel's own list names it, and its members reach it only while the group is there, so

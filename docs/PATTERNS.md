@@ -292,7 +292,7 @@ looked up at run time for capabilities the code knows.
 ### The machinery asks, the kind answers
 
 Generic code asks what it needs of a kind it does not know through a trait of its own, answered by
-the kind or its owner (`Memberships`, `Companion`, `ScopedKind`, `NamedGroups`,
+the kind or its owner (`Memberships`, `DependentPart`, `Dependent`, `ScopedKind`, `NamedGroups`,
 `ControllerLoader`). The trait asks for a fact; the decision stays the machinery's rule.
 **Not:** the machinery naming a kind, or handed the kind's store to find the answer itself.
 [AGENTS.md](../AGENTS.md#design-principles)

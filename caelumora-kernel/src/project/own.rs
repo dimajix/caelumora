@@ -1,11 +1,16 @@
-//! `OwnProject`: a session's own project, found, made and kept in step with the session (issues
-//! 467, 639, 680). It is the one that lies in the session's scope (`LiesIn<Session> for Project`),
-//! under its fixed name (`Project::own_name`); once lifted into a shared one, it is the session's
-//! no longer. The procedures find it here, and make a new one here for a session whose own was
-//! lifted; the lifecycle of sessions keeps it as its companion: made with the session, of the id
-//! it names, deleted with its mark, restored before it and purged after what lies behind it, in
-//! the kernel's name, each by the lifecycle of projects, which keeps the group of its members with
-//! it.
+//! `OwnProject`: a session's own project, found, made and kept in step with the session.
+//!
+//! It is the one that lies in the session's scope (`LiesIn<Session> for Project`), under its fixed
+//! name (`Project::own_name`). Once lifted into a shared one, it is the session's no longer. The
+//! procedures find it here, and make a new one here for a session whose own was lifted.
+//!
+//! The lifecycle of sessions keeps it as a dependent part, in the kernel's name:
+//!
+//! - made with the session, of the id it names;
+//! - deleted with its mark, and restored before it;
+//! - purged after the session's dependents.
+//!
+//! Each is done by the lifecycle of projects, which keeps the group of its members with it.
 
 use async_trait::async_trait;
 use caelumora_domain::project::Project;
@@ -14,7 +19,7 @@ use caelumora_domain::removal::Removal;
 use caelumora_domain::scope::{Holder, LiesIn, Scope};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, Stored};
-use caelumora_entity::lifecycle::{Companion, Lifecycle};
+use caelumora_entity::lifecycle::{DependentPart, Lifecycle};
 use caelumora_security::SecurityContext;
 use caelumora_store::Deleted;
 use std::sync::Arc;
@@ -92,7 +97,7 @@ impl OwnProject {
 }
 
 #[async_trait]
-impl Companion<Session> for OwnProject {
+impl DependentPart<Session> for OwnProject {
     /// Makes the own project `session` is made with (`Session::own_project`), with the group of its
     /// members - of the id the session names, which is a new one as long as the session is new:
     /// whoever makes a session names a project of its own, never a shared one, which it is moved

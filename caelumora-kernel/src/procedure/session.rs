@@ -307,15 +307,21 @@ pub(crate) async fn establish(
 }
 
 /// Stores the brand-new `session` with its `channels`, whose creation `context` was asked for
-/// (`CreateSession`), all of it or nothing (`all_or_nothing`): the channels as documents of their
-/// own (issue 70). Each is stored by its lifecycle with its companions made before it, in the
-/// kernel's name (issue 639): the session with the group of its participants (issue 286), which it
-/// is read by, and its own project with the group of its members (issue 467), each channel with the
-/// group of its participants - so that whoever a group lets read it hears of it -, and each is
-/// announced as it is made. The classifications are validated first; the lifecycles ask to create
-/// the session and each channel again, and the store once more, as they store them. If a step
-/// fails, what was stored is taken back, the last first, in the kernel's name - the session's
-/// creation was permitted -: marked deleted again with its companions, announced so, and purged.
+/// (`CreateSession`), all of it or nothing (`all_or_nothing`), the channels as documents of their
+/// own.
+///
+/// Each is stored by its lifecycle with its dependent parts made before it, in the kernel's name,
+/// so that whoever a group lets read it hears of it:
+///
+/// - the session with the group of its participants, which it is read by, and its own project with
+///   the group of its members;
+/// - each channel with the group of its participants.
+///
+/// Each is announced as it is made. The classifications are validated first; the lifecycles ask to
+/// create the session and each channel again, and the store once more, as they store them. If a
+/// step fails, what was stored is taken back, the last first, in the kernel's name, since the
+/// session's creation was permitted: marked deleted again with its parts, announced so, and
+/// purged.
 ///
 /// # Errors
 /// `SessionError::ClassificationRefused` for a classification no channel may be given; whatever
@@ -681,24 +687,30 @@ impl Procedure for Restore {
     }
 }
 
-/// Stops and deletes session `id` on behalf of `context`, marked with `removal` - its own, or the
-/// mark of a deletion it goes with: of the project it lies in (issue 469) -, for a procedure that
-/// holds it exclusively until it is gone from the store, so that nothing starts it again from there
-/// meanwhile (issue 62). Asked before anything happens (`to_delete`): a refused deletion must not
-/// stop the session on the way (issue 11). Deleting marks (issue 164): the session is kept, with
-/// its channels and their state, hidden until it is restored or purged - a channel is reached only
-/// through its session, so they are not announced deleted. Marked before what lies in its scope, so
-/// that nothing of it goes unless its deletion was granted, and nothing is put into its scope
-/// afterwards (`ScopeHolders`, issue 458) - with its companions, in the kernel's name (issue 639):
-/// the groups of its participants and its channels' (issue 348), its own project with the group of
-/// its members (issues 467, 458). Then what lies in its scope and in its own project's is deleted,
-/// as far as `context` may (issue 320), all of it with the session's mark, by `context`'s caller
-/// (issue 469). If something is left, `log` takes the marks away again with the companions, in the
-/// kernel's name - the deletion was permitted -, and the session runs on if it ran, without what
-/// was deleted. Once all of it went, its actors leave, as those of a deleted channel do (issue
-/// 377), and the processes of its channels end (issue 254). Each mark is announced as it is set or
-/// taken away (`SessionManager::session_lifecycle`). `false` if there is no such session or
-/// `context` may not read it, as every deletion answers (issue 510).
+/// Stops and deletes session `id` on behalf of `context`, marked with `removal`, its own or the
+/// mark of a deletion it goes with, such as of the project it lies in.
+///
+/// It is for a procedure that holds the session exclusively until it is gone from the store, so
+/// that nothing starts it again from there meanwhile. It is asked before anything happens
+/// (`to_delete`), since a refused deletion must not stop the session on the way.
+///
+/// Deleting marks. The session is kept, with its channels and their state, hidden until it is
+/// restored or purged. A channel is reached only through its session, so they are not announced
+/// deleted. In this order:
+///
+/// 1. it is marked with its dependent parts, in the kernel's name: the groups of its participants
+///    and its channels', and its own project with the group of its members; marked before what
+///    lies in its scope, so that nothing of it goes unless its deletion was granted, and nothing
+///    is put into its scope afterwards (`ScopeHolders`);
+/// 2. what lies in its scope and in its own project's is deleted, as far as `context` may, all of
+///    it with the session's mark, by `context`'s caller.
+///
+/// If something is left, `log` takes the marks away again with the dependent parts, in the kernel's
+/// name since the deletion was permitted, and the session runs on if it ran, without what was
+/// deleted. Once all of it went, its actors leave, as those of a deleted channel do, and the
+/// processes of its channels end. Each mark is announced as it is set or taken away
+/// (`SessionManager::session_lifecycle`). `false` if there is no such session or `context` may not
+/// read it, as every deletion answers.
 ///
 /// # Errors
 /// As `to_delete`; `SessionError::ScopeNotEmpty` if something of its scope or its own project's is
@@ -750,22 +762,30 @@ async fn to_delete(
 }
 
 /// Restores the deleted session `id` on behalf of `context`, for a procedure that holds it
-/// exclusively, as deleting and purging it do: a purge never meets it half restored (`to_restore`,
-/// issue 164). Its mark is taken away by its lifecycle with its companions first, in the kernel's
-/// name (issue 639) - the groups of its participants and theirs (issue 348), its own project (issue
-/// 467) -, so that whoever they let read the session hears it restored, and its results have their
-/// place, whatever fails later; if `log` undoes it, the session is marked again as it was with its
-/// companions, so that a restoring tried again finds what went with it (issue 469). Then what lay
-/// in its scope and its own project's comes back, as far as `context` may restore it; what cannot
-/// be is logged and stays deleted - the session comes back all the same. Each mark is announced as
-/// it is taken away or set again (`SessionManager::session_lifecycle`). It is not started; opening
-/// it starts it, as any stored session.
+/// exclusively, as deleting and purging it do, so that a purge never meets it half restored
+/// (`to_restore`).
+///
+/// In this order:
+///
+/// 1. its mark is taken away by its lifecycle with its dependent parts first, in the kernel's name:
+///    the groups of its participants and theirs, and its own project; so whoever they let read the
+///    session hears it restored, and its results have their place, whatever fails later;
+/// 2. what lay in its scope and its own project's comes back, as far as `context` may restore it.
+///
+/// If `log` undoes the first, the session is marked again as it was with its parts, so that a
+/// restoring tried again finds what went with it. What cannot come back is logged and stays
+/// deleted, and the session comes back all the same. Each mark is announced as it is taken away or
+/// set again (`SessionManager::session_lifecycle`). It is not started; opening it starts it, as any
+/// stored session.
 ///
 /// # Errors
-/// As `to_restore`; `SessionError::NotFound` if there is no such deleted session or `context` may
-/// not see it as its mark is taken away, `StoreError::PermissionDenied` if they may see but not
-/// restore it (asked by its lifecycle before its companions come back); whatever the store reports
-/// as its companions are restored.
+/// As `to_restore`, and:
+///
+/// - `SessionError::NotFound` if there is no such deleted session or `context` may not see it as
+///   its mark is taken away;
+/// - `StoreError::PermissionDenied` if they may see but not restore it, asked by its lifecycle
+///   before its parts come back;
+/// - whatever the store reports as its parts are restored.
 pub(crate) async fn restore(
     log: &mut Compensation,
     kernel: &Kernel,
@@ -774,8 +794,8 @@ pub(crate) async fn restore(
 ) -> Result<Session, SessionError> {
     let deleted = to_restore(kernel, context, id).await?;
     let removal = deleted.removal.clone();
-    // Its companions first - the groups of its participants, its own project -, so that whoever
-    // they let read the session hears it restored; the last step that can fail.
+    // Its dependent parts first, the groups of its participants and its own project, so that
+    // whoever they let read the session hears it restored. It is the last step that can fail.
     let session = holder::restore(log, kernel, context, deleted).await?;
     holder::restore_lying_in(kernel, context, &session, &removal).await;
     info!(session = %id, by = %context.caller_id, "Session restored");
@@ -811,7 +831,7 @@ async fn to_restore(
     if !lies_in_own && stores.projects.get(&system, session.project).await.optional()?.is_none() {
         return Err(SessionError::ProjectDeleted(session.project));
     }
-    // Whether they may restore it is asked by its lifecycle, before its companions come back.
+    // Whether they may restore it is asked by its lifecycle, before its dependent parts come back.
     Ok(deleted)
 }
 
@@ -863,16 +883,21 @@ impl Procedure for Purge {
     }
 }
 
-/// Removes the deleted session `id` for good on behalf of `context` (issue 164), for a procedure
-/// that holds it exclusively, as deleting and restoring it do, so that a purge never meets it half
-/// deleted or half restored - and the project it lies in, as purging a project purges the sessions
-/// in it (`procedure::project::Purge`). In the order of every purge of what has something behind it
-/// (`Lifecycle::purge_with`): its purge begun, then - in the kernel's name, since the purge was
-/// permitted - what is kept behind it, its channels with theirs, and what lies in its scope and its
-/// own project's (`holder::purge`), then its companions and its document. Only what was deleted is
-/// purged; the store asks `Purge`. A step that fails leaves the session deleted, its purge begun,
-/// so that the next purge removes what is left (issue 496). `false` if there was nothing deleted
-/// the caller could see, as every purge answers (issue 510).
+/// Removes the deleted session `id` for good on behalf of `context`.
+///
+/// It is for a procedure that holds the session exclusively, as deleting and restoring it do, and
+/// the project it lies in, as purging a project purges the sessions in it
+/// (`procedure::project::Purge`). So a purge never meets it half deleted or half restored. It goes
+/// in the order of every purge (`Lifecycle::purge_with`):
+///
+/// 1. its purge begun;
+/// 2. in the kernel's name, since the purge was permitted, its dependents, its channels with
+///    theirs, and what lies in its scope and its own project's (`holder::purge`);
+/// 3. its dependent parts and its document.
+///
+/// Only what was deleted is purged; the store asks `Purge`. A step that fails leaves the session
+/// deleted, its purge begun, so that the next purge removes what is left. `false` if there was
+/// nothing deleted the caller could see, as every purge answers.
 ///
 /// # Errors
 /// `StoreError::PermissionDenied` if they may see it but not purge it, or whatever the stores
@@ -942,7 +967,7 @@ async fn is_there(kernel: &Kernel, id: SessionId) -> bool {
 }
 
 /// A session is a holder the cascade goes through: what lies in its scope and its channels', and in
-/// its own project's (`Companion::holds`), goes with it (issues 178, 467).
+/// its own project's (`DependentPart::holds`), goes with it.
 impl Cascaded for Session {
     type Error = SessionError;
 
@@ -1750,11 +1775,13 @@ mod tests {
         assert!(ch_stopped < stopped, "the channel, then the session: {events:?}");
     }
 
-    /// Issue 639: a session is made with its companions made first - the group of its
-    /// participants, its own project with the group of its members -, deleted with them at once
-    /// after its mark, and restored after them, each announced so.
+    /// A session is made with its dependent parts made first, deleted with them at once after its
+    /// mark, and restored after them, each announced so.
+    ///
+    /// Its parts are the group of its participants, and its own project with the group of its
+    /// members.
     #[tokio::test]
-    async fn a_session_and_its_companions_are_announced_in_the_one_order() {
+    async fn a_session_and_its_parts_are_announced_in_the_one_order() {
         let kernel = test_kernel();
         let mut rx = kernel.event_bus().subscribe_all();
         let session = make_session("ordered", UserId::new());
@@ -1773,17 +1800,13 @@ mod tests {
         };
 
         let made = ["Created group", "Created group", "Created project", "Created session"];
-        assert_eq!(told(rx.drain().await), made, "its companions first, the own's group first");
+        assert_eq!(told(rx.drain().await), made, "its parts first, the own's group first");
         assert!(kernel.delete_session(&SecurityContext::system(), id).await.unwrap());
         let deleted = ["Deleted session", "Deleted group", "Deleted project", "Deleted group"];
-        assert_eq!(told(rx.drain().await), deleted, "its companions at once after its mark");
+        assert_eq!(told(rx.drain().await), deleted, "its parts at once after its mark");
         kernel.restore_session(&SecurityContext::system(), id).await.unwrap();
         let restored = ["Restored group", "Restored group", "Restored project", "Restored session"];
-        assert_eq!(
-            told(rx.drain().await),
-            restored,
-            "its companions before it, the own's group first"
-        );
+        assert_eq!(told(rx.drain().await), restored, "its parts before it, the own's group first");
     }
 
     #[tokio::test]
@@ -2488,56 +2511,57 @@ mod tests {
         assert!(states.get::<ChannelState>(side).await.unwrap().is_none(), "with their state");
     }
 
-    /// Issue 607: what a plugin keeps behind a channel goes when the channel is purged with its
-    /// session - also a channel deleted from it before -, after the channel's state; where it
-    /// cannot be removed, the session stays deleted, and the next purge tries again.
+    /// A plugin's dependent of channels is purged when a channel is purged with its session, also
+    /// a channel deleted from it before, after the channel's state.
+    ///
+    /// Where it cannot be purged, the session stays deleted, and the next purge tries again.
     #[tokio::test]
-    async fn what_a_plugin_keeps_behind_a_channel_goes_when_its_session_is_purged() {
+    async fn a_plugins_dependent_of_channels_goes_when_its_session_is_purged() {
         use crate::kernel::KernelBuilder;
         use crate::plugin::Plugin;
         use caelumora_domain::store::{StoreError, StoreResult};
-        use caelumora_entity::behind::KeptBehind;
+        use caelumora_entity::dependent::Dependent;
         use caelumora_store::StateStore;
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Mutex;
 
         /// Records the channels whose purge reached it, and whether their state was gone by then;
         /// fails while `failing` is set.
-        struct Kept {
+        struct Recorder {
             states: Arc<dyn StateStore>,
-            removed: Mutex<Vec<(ChannelId, bool)>>,
+            purged: Mutex<Vec<(ChannelId, bool)>>,
             failing: AtomicBool,
         }
         #[async_trait]
-        impl KeptBehind<Channel> for Kept {
-            async fn remove_behind(&self, channel: &Channel) -> StoreResult<()> {
+        impl Dependent<Channel> for Recorder {
+            async fn purge(&self, channel: &Channel) -> StoreResult<()> {
                 if self.failing.load(Ordering::SeqCst) {
                     return Err(StoreError::Backend("not now".to_string()));
                 }
                 let gone = self.states.get::<ChannelState>(channel.id).await?.is_none();
-                self.removed.lock().unwrap().push((channel.id, gone));
+                self.purged.lock().unwrap().push((channel.id, gone));
                 Ok(())
             }
         }
-        /// Keeps `Kept` behind every channel.
-        struct Keeps(Arc<Kept>);
-        impl Plugin for Keeps {
+        /// Registers `Recorder` as a dependent of channels.
+        struct AddsDependent(Arc<Recorder>);
+        impl Plugin for AddsDependent {
             fn name(&self) -> &'static str {
-                "keeps"
+                "dependent"
             }
             fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                kernel.keeps_behind::<Channel>(Arc::<Kept>::clone(&self.0));
+                kernel.dependent::<Channel>(Arc::<Recorder>::clone(&self.0));
                 Ok(())
             }
         }
 
         let (entities, states) = (Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new()));
-        let kept = Arc::new(Kept {
+        let recorder = Arc::new(Recorder {
             states: Arc::<MemoryStore>::clone(&states),
-            removed: Mutex::new(Vec::new()),
+            purged: Mutex::new(Vec::new()),
             failing: AtomicBool::new(true),
         });
-        let plugin = Keeps(Arc::clone(&kept));
+        let plugin = AddsDependent(Arc::clone(&recorder));
         let store = Persistence::new(entities, Arc::<MemoryStore>::clone(&states)).unwrap();
         let kernel = TestKernel { store, plugins: vec![&plugin], ..Default::default() }.build();
         let ctx = SecurityContext::default();
@@ -2548,14 +2572,14 @@ mod tests {
         assert!(opened.delete_channel(&ctx, side).await.unwrap(), "deleted before");
         assert!(kernel.delete_session(&ctx, id).await.unwrap());
 
-        kernel.purge_session(&ctx, id).await.expect_err("what it keeps cannot be removed");
-        assert!(kept.removed.lock().unwrap().is_empty(), "nothing removed");
+        kernel.purge_session(&ctx, id).await.expect_err("its dependent cannot be purged");
+        assert!(recorder.purged.lock().unwrap().is_empty(), "nothing purged");
         let stores = kernel.entity_stores();
         assert!(stores.sessions.get_deleted(&ctx, id).await.is_ok(), "the session stays deleted");
 
-        kept.failing.store(false, Ordering::SeqCst);
+        recorder.failing.store(false, Ordering::SeqCst);
         assert!(kernel.purge_session(&ctx, id).await.expect("purged the second time"));
-        let mut removed = kept.removed.lock().unwrap().clone();
+        let mut removed = recorder.purged.lock().unwrap().clone();
         removed.sort();
         let mut expected = vec![(main, true), (side, true)];
         expected.sort();
@@ -3046,8 +3070,8 @@ mod tests {
         );
     }
 
-    /// Issue 639: a channel taken back as it is made (`Lifecycle::discard`) takes what is kept
-    /// behind it along, as purging it does - its state, the attachments its history carries.
+    /// A channel taken back as it is made (`Lifecycle::discard`) takes its dependents along, as
+    /// purging it does: its state and the attachments its history carries.
     #[tokio::test]
     async fn a_channel_taken_back_takes_its_state_and_attachments_along() {
         use crate::testing::World;
@@ -3606,8 +3630,8 @@ mod tests {
         let stores = kernel.entity_stores();
         assert!(stores.sessions.get_deleted(&system, session.id).await.is_err(), "no session");
         assert!(stores.channels.get_deleted(&system, first.id).await.is_err(), "no channel");
-        // Taken back through its companions (issue 639): its own project with its members' group,
-        // the groups of its participants - neither left live nor deleted.
+        // Taken back through its dependent parts, its own project with its members' group and the
+        // groups of its participants: neither left live nor deleted.
         let in_its_scope =
             Query::filtered(Filter::lying_within(&Scope::SessionScope { session_id: session.id }));
         let owns = stores.projects.list(&system, &in_its_scope).await.unwrap().items;

@@ -11,7 +11,7 @@ use caelumora_domain::store::StoreResult;
 use caelumora_domain::user::UserId;
 use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups, NamedUsers};
-use caelumora_entity::lifecycle::Companion;
+use caelumora_entity::lifecycle::DependentPart;
 use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStores;
 use std::sync::Arc;
@@ -44,7 +44,7 @@ impl ProjectController {
         groups: Arc<dyn NamedGroups>,
         users: Arc<dyn NamedUsers>,
         access_policy: Arc<dyn AccessPolicy>,
-        participants: Arc<dyn Companion<Project>>,
+        participants: Arc<dyn DependentPart<Project>>,
     ) -> Self {
         Self {
             project: LiveDocument::new(
@@ -96,9 +96,9 @@ impl ProjectController {
     }
 
     /// Makes `members` the users who work on the project, on behalf of `ctx`, as members are set
-    /// (`Writing::set_members`): `UpdateProject` asked before whether each member exists (issue
-    /// 312), and again by the store. The group of its members follows once it is stored and before
-    /// it is announced, as a channel's participants' does (`Companion::follow`); who is no longer
+    /// (`Writing::set_members`): `UpdateProject` asked before whether each member exists, and
+    /// again by the store. The group of its members follows once it is stored and before it is
+    /// announced, as a channel's participants' does (`DependentPart::follow`); who is no longer
     /// among them reads it no longer, and learns so.
     ///
     /// # Errors

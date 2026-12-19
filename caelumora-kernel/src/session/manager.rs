@@ -13,8 +13,8 @@ pub(crate) struct SessionManager {
     /// By which its sessions are made, deleted, restored and purged by the procedures, each change
     /// but a purge announced as it is stored (issue 593).
     session_lifecycle: Arc<Lifecycle<Session>>,
-    /// Shared with the lifecycle of sessions, behind which their channels lie, each purged with
-    /// what is kept behind it (issue 607).
+    /// Shared with the lifecycle of sessions, whose dependents their channels are, each purged with
+    /// its own dependents.
     channel_lifecycle: Arc<Lifecycle<Channel>>,
 }
 

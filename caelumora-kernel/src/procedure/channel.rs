@@ -90,14 +90,14 @@ impl InSession for Create {
     }
 
     /// Asked before anything is stored (`asked_for`); then the channel stored by its lifecycle
-    /// (`SessionManager::channel_lifecycle`) with the group of its participants, its companion,
-    /// made first in the kernel's name (issues 348, 639) so that whoever it lets read the channel
+    /// (`SessionManager::channel_lifecycle`) with the group of its participants, its dependent
+    /// part, made first in the kernel's name so that whoever it lets read the channel
     /// hears it created (`CreateChannel`, asked by the lifecycle and the store), and announced as
     /// created, listed in the session last - which asks whether
     /// `context` may change it (`UpdateSession`) - and, where the session runs, run, each step
     /// taken back by `log`, the last first, if a later one fails: stopped, taken off the session's
-    /// list, marked deleted and announced so, and purged with what is kept behind it - its state
-    /// with what its actors kept in it, its attachments, what the plugins keep - and its group, in
+    /// list, marked deleted and announced so, and purged with its dependents (its state with what
+    /// its actors kept in it, its attachments, the plugins' dependents) and its group, in
     /// the kernel's name, its creation being permitted. Its founders
     /// join it by the one way in once it is listed (`participant::take_in`, issue 420) - where the
     /// session does not run, its state taken over as it is found (`ChannelAt::stopped`) -, so that
@@ -121,10 +121,10 @@ impl InSession for Create {
         // With its group, made first, so that whoever it lets read the channel hears it created.
         sessions.channel_lifecycle().create(&context, &mut document).await?;
         {
-            // Announced as deleted, as it was announced created, and purged with what is kept
-            // behind it - its state, made as it is built or taken over, with what its actors keep
-            // in it, its attachments, what the plugins keep -, once a channel that runs is stopped,
-            // which is recorded after it.
+            // Announced as deleted, as it was announced created, and purged with its dependents
+            // once a channel that runs is stopped, which is recorded after it. Its dependents are
+            // its state, made as it is built or taken over, with what its actors keep in it, its
+            // attachments and the plugins' dependents.
             let (sessions, made) = (Arc::clone(sessions), document.clone());
             log.record("storing a channel", async move {
                 Ok(sessions.channel_lifecycle().discard(&made).await?)
@@ -285,7 +285,7 @@ impl InSession for Delete {
     /// session's list - which asks whether `context` may change it (`UpdateSession`), so that a
     /// refused deletion leaves the channel listed, and running where it ran -, then deleted with
     /// what lies in it (`holder::delete`): marked with the group of its participants, its
-    /// companion, in the kernel's name (issues 348, 639), then what lies in its scope deleted as
+    /// dependent part, in the kernel's name, then what lies in its scope deleted as
     /// far as `context` may (issue 320) - not put back if a later step fails -; all of it carries
     /// the channel's mark and comes back with it (issues 178, 469).
     /// If any of it fails, the channel is marked no more and listed again, in the kernel's name -
@@ -388,7 +388,7 @@ impl InSession for Restore {
     }
 
     /// Asked first (`to_restore`); then its mark taken away (`holder::restore`) with the group of
-    /// its participants, its companion, restored first in the kernel's name (issues 348, 639) - so
+    /// its participants, its dependent part, restored first in the kernel's name - so
     /// that whoever it lets read the channel hears it restored, and once it runs, its participants
     /// reach it, whatever of its scope comes back -, asked again by the lifecycle and by the store
     /// (`Restore`), and announced (`SessionManager::channel_lifecycle`), who was let go from the
@@ -696,8 +696,10 @@ pub(crate) async fn reclassify(
     Ok(())
 }
 
-/// A channel is a holder the cascade goes through: what lies in its scope goes with it (issue
-/// 178). It is purged with its session, which holds its scope (`KeptBehind<Session>`).
+/// A channel is a holder the cascade goes through: what lies in its scope goes with it.
+///
+/// It is purged with its session, which holds its scope, as a dependent of it
+/// (`Dependent<Session>`).
 impl Cascaded for Channel {
     type Error = SessionError;
 

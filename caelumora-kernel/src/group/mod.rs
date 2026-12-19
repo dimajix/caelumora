@@ -4,19 +4,19 @@
 //! The participants of a session or a channel are a group an access list names: the session's and
 //! the channel's own, a workspace attached to the session, an artifact published in the channel.
 //! Its one writer is what changes the participants. The lifecycles of sessions and channels make
-//! one as they make the session or channel (`ParticipantGroups`, their companion). The same
-//! companion writes it as someone joins or leaves, following every change of the document
-//! (`Companion::follow`). The group is written in the kernel's name after the change of the
+//! one as they make the session or channel (`ParticipantGroups`, their dependent part). The same
+//! part writes it as someone joins or leaves, following every change of the document
+//! (`DependentPart::follow`). The group is written in the kernel's name after the change of the
 //! participants it follows, which is the act that was permitted. The exception is whoever is let
 //! go, whom it lets go first (`ParticipantGroups::removing`). It is derived from the participants
 //! each time, so that a write that failed is corrected by the next change of the participants.
 //!
 //! The group goes and comes back with its session or channel, not with what lies in its scope: it
-//! is a companion of the session's or the channel's lifecycle (`ParticipantGroups`). It is made,
-//! deleted, restored and purged with it in the kernel's name and announced as a team, so that a
-//! session or channel that is there has its group there, too. The members of a project are a group
-//! kept the same way, with the project, but for whoever leaves, whom it lets go after the project
-//! is stored.
+//! is a dependent part of the session's or the channel's lifecycle (`ParticipantGroups`). It is
+//! made, deleted, restored and purged with it in the kernel's name and announced as a team, so that
+//! a session or channel that is there has its group there, too. The members of a project are a
+//! group kept the same way, with the project, but for whoever leaves, whom it lets go after the
+//! project is stored.
 //!
 //! A team is made by the `GroupManager` and changed by its controller (`TeamController`), which
 //! leave the permissions to the store: who reads, changes and deletes a group is the policy's
@@ -131,7 +131,7 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::store::Stored;
     use caelumora_domain::value::name::ScopedName;
-    use caelumora_entity::lifecycle::Companion;
+    use caelumora_entity::lifecycle::DependentPart;
     use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_security::{AllowAllPolicy, Policies};
     use caelumora_store::testing::ContendedStore;
@@ -522,16 +522,18 @@ mod tests {
         assert!(matches!(made, Err(StoreError::NotFound { .. })), "a group not there is not made");
     }
 
-    /// Issues 348, 639: the groups of the participants of a session and its channels go and come
-    /// back with it all or none, as its companion: one that fails takes back those done before it,
-    /// so that a session still there, or left deleted, has them as it has itself.
+    /// The groups of the participants of a session and its channels go and come back with it all
+    /// or none, as its dependent part.
+    ///
+    /// One that fails takes back those done before it, so that a session still there, or left
+    /// deleted, has them as it has itself.
     #[tokio::test]
     async fn the_participants_go_and_come_back_all_or_none() {
         let stores =
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let failing_groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let companion = ParticipantGroups::new(&Arc::new(unannounced(&failing_groups)));
+        let part = ParticipantGroups::new(&Arc::new(unannounced(&failing_groups)));
         let system = SecurityContext::system();
         let owner = ActorId::User(UserId::new());
         let session = bare_session(SessionId::new());
@@ -562,21 +564,21 @@ mod tests {
 
         let removal = Removal::now(owner);
         failing.passing.store(2, Ordering::SeqCst);
-        companion.delete(&session, &removal).await.expect_err("the third fails");
+        part.delete(&session, &removal).await.expect_err("the third fails");
         assert_eq!(how_many_there().await, 3, "none is deleted: those before are restored again");
 
         failing.passing.store(usize::MAX, Ordering::SeqCst);
-        companion.delete(&session, &removal).await.expect("all deleted");
+        part.delete(&session, &removal).await.expect("all deleted");
         assert_eq!(how_many_there().await, 0);
         let marked = stores.groups.get_deleted(&system, of_session.id).await.unwrap().removal;
         assert_eq!(marked, removal, "with the mark of what holds them, in the kernel's name");
 
         failing.passing.store(2, Ordering::SeqCst);
-        companion.restore(&session, &removal).await.expect_err("the third fails");
+        part.restore(&session, &removal).await.expect_err("the third fails");
         assert_eq!(how_many_there().await, 0, "none is restored: those before are deleted again");
 
         failing.passing.store(usize::MAX, Ordering::SeqCst);
-        companion.restore(&session, &removal).await.expect("all restored");
+        part.restore(&session, &removal).await.expect("all restored");
         assert_eq!(how_many_there().await, 3);
     }
 }

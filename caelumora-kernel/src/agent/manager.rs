@@ -7,7 +7,7 @@
 //! it takes part in - and of those that lie in a session's or a channel's
 //! scope, which go with it (`scoped`) by its `Lifecycle`: announced as it
 //! announces them, put into a scope only while its holder is there, and
-//! purged with what is kept behind them. They leave no channel as they go:
+//! purged with their dependents. They leave no channel as they go:
 //! they take part only within the scope they lie in (`Scope::admits`).
 //!
 //! A deleted agent rests in the channels it takes part in (issue 314): their
@@ -31,10 +31,11 @@ use tracing::info;
 
 /// The one owner of agents' lifecycle (issue 314).
 pub struct AgentManager {
-    /// The lifecycle of agents: each made, deleted, restored and purged by it, announced as each is
-    /// (issue 593), put into a scope only while its holder is there (issue 458), and purged with
-    /// what is kept behind it - its states, what the plugins keep. Shared with the agents' scopes,
-    /// which go with their holders (`ScopedEntities`).
+    /// The lifecycle of agents: each made, deleted, restored and purged by it.
+    ///
+    /// Each is announced as it is, put into a scope only while its holder is there, and purged with
+    /// its dependents: its states and the plugins' dependents of agents. It is shared with the
+    /// agents' scopes, which go with their holders (`ScopedEntities`).
     agents: Arc<Lifecycle<Agent>>,
     personalities: Arc<dyn EntityStore<Personality>>,
     access_policy: Arc<dyn AccessPolicy>,
@@ -173,13 +174,15 @@ impl AgentManager {
         Ok(agent)
     }
 
-    /// Removes the deleted agent `id` for good on behalf of `context` (issue 164), what is kept
-    /// behind it first - its states in every channel, what the plugins keep (`KeptBehind`, issue
-    /// 518) -, in the order of every purge of what has something behind it (`Lifecycle::purge`).
-    /// Only what was deleted is purged; the store asks `Purge`. What cannot be removed leaves the
-    /// agent deleted, its purge begun, so that the next purge tries again. Announces nothing, as no
-    /// purge does. What it said stays in the channels' histories, by an agent that no longer
-    /// exists; the channels it rested in show it as a former participant, without when it left.
+    /// Removes the deleted agent `id` for good on behalf of `context`, its dependents first, in the
+    /// order of every purge of an entity with dependents (`Lifecycle::purge`).
+    ///
+    /// Its dependents are its states in every channel and the plugins' dependents of it
+    /// (`Dependent`). Only what was deleted is purged; the store asks `Purge`. A dependent that
+    /// cannot be purged leaves the agent deleted, its purge begun, so that the next purge tries
+    /// again. Announces nothing, as no purge does. What it said stays in the channels' histories,
+    /// by an agent that no longer exists; the channels it rested in show it as a former
+    /// participant, without when it left.
     /// `false` if there was nothing deleted the caller could see.
     ///
     /// # Errors

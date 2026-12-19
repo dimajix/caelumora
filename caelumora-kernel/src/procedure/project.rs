@@ -31,14 +31,18 @@ use caelumora_store::Deleted;
 use std::sync::Arc;
 use tracing::{info, warn};
 
-/// Deletes the shared project `id` on behalf of `context` (`DeleteProject`): marked first, with
-/// the group of its members, its companion, in the kernel's name (issue 639), then the sessions
-/// that lie in it - each deleted whole or not at all, in `context`'s name, with what lies in its
-/// scope -, then what lies in its scope (`ScopedEntities`), as far as `context` may delete it - all
-/// of it with the project's mark, by `context`'s caller (issue 469). If a session or something of
-/// its scope is left that `context` may not delete, the project is kept, its mark taken away again
-/// with its group, and what they could delete stays deleted. Answers `false` if there was none the
-/// caller could see.
+/// Deletes the shared project `id` on behalf of `context` (`DeleteProject`).
+///
+/// In this order, all of it with the project's mark, by `context`'s caller:
+///
+/// 1. it is marked, with the group of its members, its dependent part, in the kernel's name;
+/// 2. the sessions that lie in it are deleted, each whole or not at all, in `context`'s name, with
+///    what lies in its scope;
+/// 3. what lies in its scope is deleted (`ScopedEntities`), as far as `context` may delete it.
+///
+/// If a session or something of its scope is left that `context` may not delete, the project is
+/// kept, its mark taken away again with its group, and what they could delete stays deleted.
+/// Answers `false` if there was none the caller could see.
 pub struct Delete {
     context: SecurityContext,
     id: ProjectId,
@@ -109,11 +113,17 @@ impl Procedure for Delete {
 }
 
 /// Restores the deleted shared project `id` on behalf of `context` (`Restore`, asked ahead by its
-/// lifecycle and by the store again): its mark taken away with the group of its members, its
-/// companion, restored first in the kernel's name so that they hear it restored, announced - both,
-/// or neither, so that it can be tried again (issues 469, 639) -, then the sessions
-/// deleted with it and what lay in its scope - what carries its mark -, as far as `context` may
-/// restore them; what they may not stays deleted, and the project comes back all the same.
+/// lifecycle and by the store again).
+///
+/// In this order:
+///
+/// 1. its mark is taken away with the group of its members, its dependent part, restored first in
+///    the kernel's name so that they hear it restored, and announced; both or neither, so that it
+///    can be tried again;
+/// 2. what carries its mark comes back, the sessions deleted with it and what lay in its scope, as
+///    far as `context` may restore them.
+///
+/// What they may not restore stays deleted, and the project comes back all the same.
 pub struct Restore {
     context: SecurityContext,
     id: ProjectId,
@@ -178,13 +188,16 @@ impl Procedure for Restore {
 }
 
 /// Removes the deleted shared project `id` for good on behalf of `context`, with the sessions
-/// deleted that lie in it, in the order of every purge of what has something behind it
-/// (`Lifecycle::purge_with`): its purge begun (`Purge`, asked before anything is removed), then -
-/// in the kernel's name - what is kept behind it, the sessions deleted that lie in it and what lies
-/// in its scope (`holder::purge`), then the group of its members, its companion, and the project. A
-/// step that fails leaves it deleted, its purge begun, so that the next purge removes what is left
-/// (issue 496). Announces nothing, as no purge does. Answers `false` if there was nothing deleted
-/// the caller could see.
+/// deleted that lie in it, in the order of every purge (`Lifecycle::purge_with`).
+///
+/// 1. its purge begun (`Purge`, asked before anything is removed);
+/// 2. in the kernel's name, its dependents, the sessions deleted that lie in it and what lies in
+///    its scope (`holder::purge`);
+/// 3. the group of its members, its dependent part, and the project.
+///
+/// A step that fails leaves it deleted, its purge begun, so that the next purge removes what is
+/// left. Announces nothing, as no purge does. Answers `false` if there was nothing deleted the
+/// caller could see.
 pub struct Purge {
     context: SecurityContext,
     id: ProjectId,

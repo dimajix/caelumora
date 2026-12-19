@@ -1,8 +1,9 @@
-//! `ProjectManager`: making shared projects (issue 467), and the lifecycle by which every project
-//! is made, deleted, restored and purged - with the group of its members, its companion (issue
-//! 639) -, the latter three by the procedures of a project (`procedure::project`, issue 593); the
-//! own project of a session goes with the session, as its companion, and is found by it
-//! (`OwnProject`).
+//! `ProjectManager`: making shared projects, and the lifecycle by which every project is made,
+//! deleted, restored and purged.
+//!
+//! The group of a project's members is its dependent part. A project is deleted, restored and
+//! purged by the procedures of a project (`procedure::project`). The own project of a session goes
+//! with the session, as its dependent part, and is found by it (`OwnProject`).
 
 use super::{OwnProject, ProjectError, ProjectResult, ProjectSpec};
 use caelumora_domain::project::Project;
@@ -22,10 +23,12 @@ use tracing::info;
 /// the `OwnProject` it holds as well. The kernel's (`Kernel::project_manager`).
 pub struct ProjectManager {
     /// The lifecycle of projects: each made, deleted, restored and purged by it with the group of
-    /// its members (issues 348, 639), announced as each is but a purge (issue 593). Shared with the
-    /// lifecycle of sessions, whose companion a session's own project is.
+    /// its members, announced as each is but a purge.
+    ///
+    /// It is shared with the lifecycle of sessions, whose dependent part a session's own project
+    /// is.
     projects: Arc<Lifecycle<Project>>,
-    /// The finder of the sessions' own projects, a companion of the lifecycle of sessions.
+    /// The finder of the sessions' own projects, a dependent part of the lifecycle of sessions.
     own_projects: Arc<OwnProject>,
 }
 
@@ -85,8 +88,8 @@ impl ProjectManager {
     }
 
     /// The own projects of sessions (`OwnProject`): where a procedure finds the own project of a
-    /// session, as the lifecycle of sessions finds it as its companion, and has a new one made for
-    /// a session whose own was lifted (`procedure::session::move_to`).
+    /// session, as the lifecycle of sessions finds it as its dependent part, and has a new one made
+    /// for a session whose own was lifted (`procedure::session::move_to`).
     pub(crate) fn own_projects(&self) -> &OwnProject {
         &self.own_projects
     }

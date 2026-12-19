@@ -1,10 +1,13 @@
-//! What is kept behind the kernel's kinds, by the kernel or a plugin.
+//! The dependents of the kernel's kinds, the kernel's own and those of the plugins.
 //!
-//! The kernel's own keepers are each a `KeptBehind` of the entity machinery's
-//! (`caelumora_entity::behind`): the state store behind agents and channels, and the lifecycle of
-//! channels behind sessions. A plugin may keep something behind the kinds `KeepsBehind` names.
-//! Their `Lifecycle` holds the kernel's own keepers first, then what the plugins registered
-//! (`KernelBuilder::keeps_behind`).
+//! Each is a `Dependent` of the entity machinery's (`caelumora_entity::dependent`). The kernel's
+//! own are:
+//!
+//! - the state store, a dependent of agents and of channels;
+//! - the lifecycle of channels, a dependent of sessions.
+//!
+//! A plugin may add a dependent to the kinds `KeepsBehind` names. Their `Lifecycle` holds the
+//! kernel's own dependents first, then those the plugins registered (`KernelBuilder::dependent`).
 
 use async_trait::async_trait;
 use caelumora_domain::actor::ActorId;
@@ -14,49 +17,53 @@ use caelumora_domain::query::Query;
 use caelumora_domain::scope::LiesIn;
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, Stored};
-use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::SecurityContext;
 use caelumora_store::{Deleted, StateStore};
 use std::sync::Arc;
 
-/// A kind of the kernel's that a plugin may keep something behind (`KernelBuilder::keeps_behind`):
-/// one whose `Lifecycle` the builder makes once the plugins registered, so that what they keep
-/// reaches it - agents and channels.
+/// A kind of the kernel's that a plugin may add a dependent to (`KernelBuilder::dependent`): agents
+/// and channels.
+///
+/// The builder makes its `Lifecycle` once the plugins registered, so that their dependents reach
+/// it.
 pub trait KeepsBehind: Stored {}
 
 impl KeepsBehind for Agent {}
 
 impl KeepsBehind for Channel {}
 
-/// The state store, as what it keeps behind agents - their states in every channel - and behind
-/// channels - their state, with what their actors keep in it.
+/// The state store, as a dependent of agents and of channels.
+///
+/// It keeps an agent's states in every channel, and a channel's state with what its actors keep in
+/// it.
 pub(crate) struct States(pub(crate) Arc<dyn StateStore>);
 
 #[async_trait]
-impl KeptBehind<Agent> for States {
-    async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
+impl Dependent<Agent> for States {
+    async fn purge(&self, agent: &Agent) -> StoreResult<()> {
         self.0.delete_held_by(ActorId::Agent(agent.id)).await
     }
 }
 
 #[async_trait]
-impl KeptBehind<Channel> for States {
-    async fn remove_behind(&self, channel: &Channel) -> StoreResult<()> {
+impl Dependent<Channel> for States {
+    async fn purge(&self, channel: &Channel) -> StoreResult<()> {
         self.0.delete_channel(channel.id).await
     }
 }
 
-/// The channels of a session, as what lies behind it, by the lifecycle of channels.
+/// The channels of a session, as a dependent of it, by the lifecycle of channels.
 ///
 /// They are hidden with the session as it is deleted, since a channel is reached only through its
-/// session. They are purged with it, each with what is kept behind it and the group of its
+/// session. They are purged with it, each with its own dependents and the group of its
 /// participants: those it lists and those deleted from it before.
 pub(crate) struct SessionChannels(pub(crate) Arc<Lifecycle<Channel>>);
 
 #[async_trait]
-impl KeptBehind<Session> for SessionChannels {
-    async fn remove_behind(&self, session: &Session) -> StoreResult<()> {
+impl Dependent<Session> for SessionChannels {
+    async fn purge(&self, session: &Session) -> StoreResult<()> {
         let system = SecurityContext::system();
         let of_it = Query::filtered(Channel::lying_in(session));
         let deleted = self.0.store().list_deleted(&system, &of_it).await?.items;

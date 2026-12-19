@@ -1,12 +1,18 @@
 //! `ParticipantGroups`: the groups of the participants of a session or a channel, and of the
-//! members of a project, as a companion of its lifecycle and of its documents (issues 348, 467,
-//! 639, 677) - made before it, so that whoever the group lets read it hears it made, deleted with
-//! its mark, restored before it, purged after what lies behind it, kept in step with each change of
-//! it - one who leaves a session or a channel taken out of it first (issue 679) -, all in the
-//! kernel's name: the act that was permitted is the one on what the group belongs to, and a
-//! session, channel or project that is there has its group there as well, whatever the caller may
-//! do with groups. Each change is announced as a team's is (issue 319), by the one lifecycle of
-//! groups. Which group is a kind's participants' the kind says (`WithParticipants`).
+//! members of a project, as a dependent part of its lifecycle and of its documents.
+//!
+//! The group of a document is:
+//!
+//! - made before it, so that whoever the group lets read it hears it made;
+//! - deleted with its mark and restored before it;
+//! - purged after its dependents;
+//! - kept in step with each change of it, one who leaves a session or a channel taken out of it
+//!   first.
+//!
+//! All of it is done in the kernel's name. The act that was permitted is the one on what the group
+//! belongs to, and a session, channel or project that is there has its group there as well,
+//! whatever the caller may do with groups. Each change is announced as a team's is, by the one
+//! lifecycle of groups. Which group is a kind's participants' the kind says (`WithParticipants`).
 
 use super::keep_participants;
 use async_trait::async_trait;
@@ -20,7 +26,7 @@ use caelumora_domain::scope::{Holder, LiesIn};
 use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_entity::compensation::all_or_nothing;
-use caelumora_entity::lifecycle::{Companion, Lifecycle};
+use caelumora_entity::lifecycle::{DependentPart, Lifecycle};
 use caelumora_security::SecurityContext;
 use std::future::Future;
 use std::sync::Arc;
@@ -51,9 +57,14 @@ impl WithParticipants for Project {
     }
 }
 
-/// The groups of participants lying in the scope of a document of a kind with participants - of a
-/// session, its own and its channels'; of a channel, its own; of a project, its members' -, as the
-/// one companion of the lifecycles and the documents of all of them.
+/// The groups of participants lying in the scope of a document of a kind with participants, as the
+/// one dependent part of the lifecycles and the documents of all of them.
+///
+/// They are:
+///
+/// - of a session, its own and its channels';
+/// - of a channel, its own;
+/// - of a project, its members'.
 #[derive(Debug)]
 pub(crate) struct ParticipantGroups {
     /// The one lifecycle of groups.
@@ -66,19 +77,22 @@ impl ParticipantGroups {
         Self { groups: Arc::clone(groups) }
     }
 
-    /// Has `removal` take `participant` out of `holder` - a session or a channel -, the group of
-    /// its participants letting them go first (issue 679) - so that one removed reaches nothing by
-    /// it once the removal is stored, and a group that cannot be written refuses the removal -,
-    /// and putting them back where `removal` fails. For the one writer of the document, which holds
-    /// its writing meanwhile, so that nothing else in this instance changes who takes part in it
-    /// in between - those a change adds join the group as it is stored (`Companion::follow`), since
-    /// a group written first would grant one the change then refuses (issue 286). In the kernel's
-    /// name: the caller asked whether the removal is permitted, the store asking it again as it is
-    /// stored.
+    /// Has `removal` take `participant` out of `holder`, a session or a channel, the group of its
+    /// participants letting them go first, and puts them back where `removal` fails.
     ///
-    /// Another instance removing them meanwhile - which no session that runs allows, as it runs in
-    /// one instance - lets the removal find them out already (`NotFound`) and puts them back into
-    /// the group of a document that no longer lists them, until its participants change next.
+    /// Letting them go first means that one removed reaches nothing by the group once the removal
+    /// is stored, and that a group that cannot be written refuses the removal. Those a change adds
+    /// join the group as it is stored instead (`DependentPart::follow`), since a group written
+    /// first would grant one the change then refuses.
+    ///
+    /// The one writer of the document holds its writing meanwhile, so that nothing else in this
+    /// instance changes who takes part in it in between. It is done in the kernel's name: the
+    /// caller asked whether the removal is permitted, and the store asks it again as it is stored.
+    ///
+    /// Another instance removing them meanwhile lets the removal find them out already
+    /// (`NotFound`), and puts them back into the group of a document that no longer lists them,
+    /// until its participants change next. No session that runs allows it, as it runs in one
+    /// instance.
     ///
     /// # Errors
     /// What writing the group reports, `removal` then not carried out; what `removal` reports, the
@@ -167,7 +181,7 @@ async fn change_stored(
 }
 
 #[async_trait]
-impl<H: WithParticipants> Companion<H> for ParticipantGroups {
+impl<H: WithParticipants> DependentPart<H> for ParticipantGroups {
     /// Stores the group of `holder`'s participants as they are (`keep_participants`): made, or
     /// restored if it was left deleted, announced so.
     async fn make(&self, holder: &H) -> StoreResult<()> {

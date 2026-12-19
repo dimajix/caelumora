@@ -4291,7 +4291,7 @@ async fn restoring_a_session_needs_owning_it() {
         asked.lines(),
         lines(&[
             // Read by its lifecycle, once (`Lifecycle::deleted`), and asked ahead, as its
-            // companions come back before it (issue 639).
+            // dependent parts come back before it.
             "alice: ReadDeletedSession(alice's) yes",
             "alice: RestoreSession(alice's) yes",
             "alice: ReadDeletedSession(alice's) yes",

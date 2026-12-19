@@ -12,7 +12,7 @@
 //! What they ask of the groups and the users named is asked of their kinds (`NamedGroups`,
 //! `NamedUsers`), which know nothing of documents.
 
-use crate::lifecycle::Companion;
+use crate::lifecycle::DependentPart;
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use caelumora_domain::confidentiality::Classification;
@@ -36,10 +36,10 @@ use tracing::{debug, info, warn};
 ///
 /// It holds where the document lies, the store it is written to, the groups its access lists name
 /// and are pruned of once gone, the access policy a change asks ahead of the store, where its
-/// changes are announced, and the companions that follow each change. A controller of a kind nobody
-/// holds live, such as a team, holds it as it is. Each change begins from the document as stored,
-/// and is changed, stored and announced by a `Writing`. Nothing orders two changes in this instance
-/// but their revisions: each is stored on the one it read. A `LiveDocument` holds it live.
+/// changes are announced, and the dependent parts that follow each change. A controller of a kind
+/// nobody holds live, such as a team, holds it as it is. Each change begins from the document as
+/// stored, and is changed, stored and announced by a `Writing`. Nothing orders two changes in this
+/// instance but their revisions: each is stored on the one it read. A `LiveDocument` holds it live.
 pub struct StoredDocument<T: Stored> {
     id: T::Id,
     address: Address<T>,
@@ -50,8 +50,8 @@ pub struct StoredDocument<T: Stored> {
     access_policy: Arc<dyn AccessPolicy>,
     event_publisher: Arc<dyn EventPublisher>,
     /// What follows every change of it, once stored and before it is announced
-    /// (`Companion::follow`), such as the group of its participants as its lifecycle keeps it.
-    companions: Vec<Arc<dyn Companion<T>>>,
+    /// (`DependentPart::follow`), such as the group of its participants as its lifecycle keeps it.
+    parts: Vec<Arc<dyn DependentPart<T>>>,
 }
 
 impl<T: Stored> Debug for StoredDocument<T> {
@@ -74,14 +74,14 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
         event_publisher: Arc<dyn EventPublisher>,
     ) -> Self {
         let (id, address) = (document.id(), document.address());
-        let companions = Vec::new();
-        Self { id, address, store, groups, access_policy, event_publisher, companions }
+        let parts = Vec::new();
+        Self { id, address, store, groups, access_policy, event_publisher, parts }
     }
 
-    /// The document, followed by `companions` at every change, once it is stored and before it is
-    /// announced (`Companion::follow`).
-    fn following(mut self, companions: Vec<Arc<dyn Companion<T>>>) -> Self {
-        self.companions = companions;
+    /// The document, followed by `parts` at every change, once it is stored and before it is
+    /// announced (`DependentPart::follow`).
+    fn following(mut self, parts: Vec<Arc<dyn DependentPart<T>>>) -> Self {
+        self.parts = parts;
         self
     }
 
@@ -115,8 +115,8 @@ impl<T: Stored + SecuredMut> StoredDocument<T> {
 /// live and announced. The revision keeps a change from overwriting another. The lock held
 /// meanwhile keeps the live copy and the announcements in the order the changes were stored. Every
 /// change drops from its access lists the entries naming a group that is gone, and is followed by
-/// the companions it was built following (`StoredDocument::following`). What a controller does
-/// besides, such as an event of its own, it does between the steps of a `Writing`.
+/// the dependent parts it was built following (`StoredDocument::following`). What a controller
+/// does besides, such as an event of its own, it does between the steps of a `Writing`.
 pub struct LiveDocument<T: Stored> {
     stored: StoredDocument<T>,
     current: ArcSwap<T>,
@@ -148,10 +148,10 @@ impl<T: Stored + SecuredMut> LiveDocument<T> {
         }
     }
 
-    /// The document, followed by `companions` at every change, as a `StoredDocument` is
+    /// The document, followed by `parts` at every change, as a `StoredDocument` is
     /// (`StoredDocument::following`).
-    pub fn following(mut self, companions: Vec<Arc<dyn Companion<T>>>) -> Self {
-        self.stored = self.stored.following(companions);
+    pub fn following(mut self, parts: Vec<Arc<dyn DependentPart<T>>>) -> Self {
+        self.stored = self.stored.following(parts);
         self
     }
 
@@ -336,8 +336,8 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
     /// - `change` is applied to a copy of the document as it stands;
     /// - its access lists lose the entries naming a group that is gone (`prune_gone_groups`);
     /// - it is stored, which notes when it was changed and is where the permission is checked;
-    /// - it is taken over, live where it is held so, and its companions follow it
-    ///   (`Companion::follow`).
+    /// - it is taken over, live where it is held so, and its parts follow it
+    ///   (`DependentPart::follow`).
     ///
     /// It is not announced yet. If it was changed elsewhere meanwhile (`StoreError::Outdated`), the
     /// document is read again as stored in the kernel's name, the change begins from it as
@@ -368,15 +368,15 @@ impl<T: Stored + SecuredMut> Writing<'_, T> {
         }
     }
 
-    /// Has the companions of the document follow its change from `had` (`Companion::follow`).
+    /// Has the parts of the document follow its change from `had` (`DependentPart::follow`).
     ///
-    /// The change is stored by then, so a companion that fails is logged, and corrected by a later
+    /// The change is stored by then, so a part that fails is logged, and corrected by a later
     /// change.
     async fn follow(&self, had: &T, document: &T) {
-        for companion in &self.stored.companions {
-            if let Err(e) = companion.follow(had, document).await {
+        for part in &self.stored.parts {
+            if let Err(e) = part.follow(had, document).await {
                 let id = document.id();
-                warn!(kind = %T::KIND, %id, "A companion does not follow the change: {e}");
+                warn!(kind = %T::KIND, %id, "A part does not follow the change: {e}");
             }
         }
     }
@@ -883,17 +883,17 @@ mod tests {
         assert_eq!(changes, [EntityChange::AccessChanged], "once, as the lists' change");
     }
 
-    /// The companions a document is built following follow each change of it, once it is stored and
+    /// The parts a document is built following follow each change of it, once it is stored and
     /// before it is announced, given the document as it was and as it is.
     #[tokio::test]
-    async fn a_documents_companions_follow_each_change_before_it_is_announced() {
+    async fn a_documents_parts_follow_each_change_before_it_is_announced() {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let system = SecurityContext::system();
         let mut agent = assistant();
         stores.agents.create(&system, &mut agent).await.unwrap();
         let log = Arc::new(Logged::default());
-        let companion: Arc<dyn Companion<Agent>> = Arc::<Logged>::clone(&log);
+        let part: Arc<dyn DependentPart<Agent>> = Arc::<Logged>::clone(&log);
         let publisher: Arc<dyn EventPublisher> = Arc::<Logged>::clone(&log);
         let document = LiveDocument::new(
             agent,
@@ -902,7 +902,7 @@ mod tests {
             Arc::clone(policies.access_policy()),
             publisher,
         )
-        .following(vec![companion]);
+        .following(vec![part]);
 
         document.write(&system).await.rename("helper").await.unwrap();
 
@@ -910,12 +910,12 @@ mod tests {
         assert_eq!(logged, ["followed assistant to helper", "announced"], "followed, then told");
     }
 
-    /// Records, in order, what it followed as a companion and what was announced.
+    /// Records, in order, what it followed as a part and what was announced.
     #[derive(Debug, Default)]
     struct Logged(Mutex<Vec<String>>);
 
     #[async_trait::async_trait]
-    impl Companion<Agent> for Logged {
+    impl DependentPart<Agent> for Logged {
         async fn make(&self, _document: &Agent) -> StoreResult<()> {
             Ok(())
         }

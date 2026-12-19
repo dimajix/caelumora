@@ -28,9 +28,11 @@ pub struct WorkspaceManager {
     /// Whether a workspace's classification is one at all, may flow into the storage it is made
     /// in, and is one whom it is made for is cleared for (`require_classification`, issue 304).
     confidentiality: Arc<dyn ConfidentialityPolicy>,
-    /// The storages, by name, in which it makes places - and which remove them, as what is kept
-    /// behind a workspace (`KeptBehind`) -; shared with the `ControllerManager`, which gives a
-    /// workspace's controller its own, and the `ProcessReaper`.
+    /// The storages, by name, in which it makes places and which purge them, as dependents of
+    /// workspaces (`Dependent`).
+    ///
+    /// They are shared with the `ControllerManager`, which gives a workspace's controller its own,
+    /// and with the `ProcessReaper`.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
 }
 
@@ -185,10 +187,11 @@ impl WorkspaceManager {
     }
 
     /// Removes the deleted workspace `id` for good, its place first, by the storage it lies in, in
-    /// the order of every purge of what has something behind it (`Lifecycle::purge`); `Purge` is
-    /// asked before anything is removed. A place that cannot be removed leaves the workspace
-    /// deleted, its purge begun, so that the next purge tries again. Announces nothing, as no purge
-    /// does. `false` if there was nothing deleted the caller could see.
+    /// the order of every purge of an entity with dependents (`Lifecycle::purge`).
+    ///
+    /// `Purge` is asked before anything is removed. A place that cannot be removed leaves the
+    /// workspace deleted, its purge begun, so that the next purge tries again. Announces nothing,
+    /// as no purge does. `false` if there was nothing deleted the caller could see.
     ///
     /// # Errors
     /// `PermissionDenied`; `StoreError::Backend` if its storage is no longer configured or cannot

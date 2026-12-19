@@ -62,7 +62,7 @@ module it uses:
 | workspaces | `session::SessionLoop`, `view`, `controller`, `event`, `backend`, `local_file` | `controller`, `view`, `kernel`, `template`, `backend` |
 
 The generic machinery they share - `Lifecycle`, `StoredDocument` and `Writing`, the `LiveRegistry`
-of the controllers, `Compensation`, `scoped`, `KeptBehind`, `Backends` - is neither the microkernel
+of the controllers, `Compensation`, `scoped`, `Dependent`, `Backends` - is neither the microkernel
 nor a service: it is shared code beneath the services (section 4). The `EventBus` they share too
 becomes a service of its own, `bus` in `caelumora-events` (section 8), the first the microkernel
 wires (section 11). The workspace is
@@ -425,7 +425,7 @@ space and `remove_under` reaches no other's; today each keeps to its prefix by c
 **The entity machinery is a library.** `Lifecycle`, `StoredDocument` and `Writing`, the registry of
 live controllers (`LiveRegistry<K, C>`), the shared controllers of a kind (`SharedControllers`) -
 made by the kind's loader (`ControllerLoader`), following its kind's events, and handed out only to
-a context that may read what each shows -, `Compensation`, `scoped`, `KeptBehind`: public there,
+a context that may read what each shows -, `Compensation`, `scoped`, `Dependent`: public there,
 generic, knowing no kind (`caelumora-entity`, issue 694). Every service with a kind of its own
 builds on it, on the stores and the policies it links, the kernel's as the plugins'. The registry is
 everybody's; the memory and the notes keep their controllers in a `LiveRegistry` of their own once
@@ -445,7 +445,7 @@ not: within a service its own layers see each other, as the modules of a crate d
 | the executor of procedures (`caelumora-locks`) | yes | yes | yes (a follower) | - | - | - |
 | a service's steps (`…Steps`, section 7) | - | yes | its own | - | - | - |
 | the locks (`LockTable`) | - | - (by the executor) | - (by the executor) | - | - | - |
-| an extension point of a holder (`UserCompanion`, section 7) | - | - | the holder alone | - | - | - |
+| an extension point of a holder (the prototype's `UserCompanion`, section 7) | - | - | the holder alone | - | - | - |
 | a shared controller of one act (agent, user, workspace, project) | yes | yes | yes | - | - | - |
 | the stores, the policies, the `SecretManager` | - | yes (to read, to ask) | yes | - | - | - |
 | the events, read (`Events`) | yes | - | yes | - | - | - |
@@ -519,7 +519,7 @@ crate is what makes the wiring the one way between services. A service may offer
 each with its reach: what seems two things of one crate is mostly one service with two interfaces,
 and two services of two subjects are two crates. Not limited by it are the services of one subject,
 which see each other's implementations as one subject's parts do - the prototype's groups register
-their companion of users apart from their views (section 7) -, a service's own backends, the
+their dependent part of users apart from their views (section 7) -, a service's own backends, the
 component kinds of one plugin - the tools of `caelumora-tool-web`; a component is a client, not a
 service - and the libraries, which register nothing. The prototype's `foundation`, with the security
 and the event bus, was split for it.
@@ -724,8 +724,8 @@ be stated and held.
 **What another service registered goes with the holder, in the holder's procedure** (decided
 2026-12-18, question 13). Most changes across services today run through an extension point of the
 holder's kind: the groups of who belongs to a session, a channel or a project, and a session's own
-project, as companions of its lifecycle (`Companion`); what lies in a scope (`ScopedKind`, which
-becomes generic in its holder as the others are, `ScopedKind<H>`, so that the sessions and the
+project, as dependent parts of its lifecycle (`DependentPart`); what lies in a scope (`ScopedKind`,
+which becomes generic in its holder as the others are, `ScopedKind<H>`, so that the sessions and the
 projects each hold their own; decided 2026-12-18); a project's sessions (`Within`). Such a change is
 the holder's own procedure. The holder's service defines the extension point, in its `api`; the
 other service implements it and registers it, and the holder's service links nothing of it - the
@@ -740,11 +740,11 @@ gathers it so. It is handed to that one service alone (decided 2026-12-18): the 
 a second service that gathers it and any client that `uses` it, naming the holder (`NotTheHolder`),
 since whoever reaches it takes steps on the objects of its providers without the role `Procedure`. A
 provider must not use its holder's service, or the two cannot be built one before the other - the
-microkernel refuses it as a cycle -; the prototype's groups register their companion of users
-(`UserCompanion`) as a service apart from their views, which read the users, the two sharing one
-store. One subject may so register several services in its crate: two subjects, two crates (section
-5) counts subjects. That the holder's crate links no crate of its providers is held by Cargo, which
-refuses a cycle of crates, not by the script, by which a service may link any service.
+microkernel refuses it as a cycle -; the prototype's groups register their dependent part of users
+(`UserCompanion` there) as a service apart from their views, which read the users, the two sharing
+one store. One subject may so register several services in its crate: two subjects, two crates
+(section 5) counts subjects. That the holder's crate links no crate of its providers is held by
+Cargo, which refuses a cycle of crates, not by the script, by which a service may link any service.
 
 The orchestrator (`caelumora-procedures`) holds what is left: the procedures that call several
 services directly and are no one subject's - making a session of a template, with the agents and the
@@ -867,7 +867,7 @@ questions 13 to 16 of section 10; what is still uncertain stands in the last col
 |---|---|---|
 | `caelumora-microkernel` (new) | the microkernel, the crate of its circle: wiring, circles and roles, reach, registration | parts of `KernelBuilder`, `Services`, `ComponentRegistry`, `registration.rs` |
 | `caelumora-domain` | the vocabulary: ids, values, messages, classifications, `SecurityAttributes`, the addresses of the session graph, `LockKey` | stays, smaller, without `AppConfig` |
-| `caelumora-entity` (new) | the entity machinery: `Lifecycle`, `StoredDocument` and `Writing`, the registry of controllers, `Compensation`, `scoped`, `KeptBehind` | the kernel |
+| `caelumora-entity` (new) | the entity machinery: `Lifecycle`, `StoredDocument` and `Writing`, the registry of controllers, `Compensation`, `scoped`, `Dependent` | the kernel |
 | `caelumora-rest-api` | the wire of the sessions service, on which the subjects' wires build | stays |
 | `caelumora-logging` | the setup of the log | stays |
 
@@ -994,7 +994,7 @@ its largest heir is the sessions service, of some 43,000, and 21,000 of producti
     an extension point of the holder's kind is the holder's own procedure (section 7). Measured on
     today's procedures: of some 5,500 lines of production code, the executor and the locks left
     out, about 690 call several services directly; the rest changes another service's objects
-    only through `Companion`, `ScopedKind` and `Within`, or not at all. Counted as the
+    only through `DependentPart`, `ScopedKind` and `Within`, or not at all. Counted as the
     orchestrator's, those would have made the commands of a session clients of the orchestrator
     above it, a cycle.
 14. **The names** - decided 2026-12-18: circles (`Microkernel`, `Platform`, `Agent`, the outside)

@@ -43,7 +43,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::config::DEFAULT_MAX_FILE_BYTES;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::workspace::{Workspace, WorkspaceId};
-use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::dependent::Dependent;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -153,10 +153,10 @@ pub(crate) fn register_backends(backends: &mut Backends) -> Result<(), Registere
 /// The place of a workspace goes with it: removed by the storage it lies in, as the workspace is
 /// purged or discarded.
 #[async_trait]
-impl KeptBehind<Workspace> for NamedBackends<dyn WorkspaceStorage> {
+impl Dependent<Workspace> for NamedBackends<dyn WorkspaceStorage> {
     /// # Errors
     /// As `StoreError::Backend`, a storage no longer configured or one that cannot remove it.
-    async fn remove_behind(&self, workspace: &Workspace) -> StoreResult<()> {
+    async fn purge(&self, workspace: &Workspace) -> StoreResult<()> {
         let removed = async {
             self.kept_in(&workspace.storage)?.remove(workspace.id).await?;
             Ok::<_, WorkspaceError>(())

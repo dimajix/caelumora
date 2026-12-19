@@ -2,7 +2,7 @@
 //!
 //! The attributes of a team are changed by its controller (`TeamController`). The groups of
 //! participants and members go with their session, channel or project by the same lifecycle, as
-//! their companions (`ParticipantGroups`). It makes the companions once and hands them to the
+//! their dependent parts (`ParticipantGroups`). It makes the part once and hands it to the
 //! lifecycles and the documents of those kinds alike (`participant_groups`).
 //!
 //! It tells of the groups an access list names what the writing of a document asks (`NamedGroups`).
@@ -22,15 +22,15 @@ use std::fmt;
 use std::sync::Arc;
 use tracing::info;
 
-/// The one maker of teams (issue 286), holding the one lifecycle of groups and the companion by
-/// which the groups of participants follow sessions, channels and projects.
+/// The one maker of teams, holding the one lifecycle of groups and the dependent part by which the
+/// groups of participants follow sessions, channels and projects.
 pub struct GroupManager {
     /// The lifecycle of groups: each made, deleted, restored and purged by it, announced as each is
     /// (issue 593) - the one there is.
     groups: Arc<Lifecycle<Group>>,
-    /// The companion by which the group of the participants of a session, a channel or a project
-    /// follows it, made once (issues 639, 677): given to the lifecycles and the documents of those
-    /// kinds alike (`participant_groups`).
+    /// The dependent part by which the group of the participants of a session, a channel or a
+    /// project follows it, made once and given to the lifecycles and the documents of those kinds
+    /// alike (`participant_groups`).
     participant_groups: Arc<ParticipantGroups>,
 }
 
@@ -41,16 +41,18 @@ impl fmt::Debug for GroupManager {
 }
 
 impl GroupManager {
-    /// The manager of the groups `groups` keeps, and of the companion by which the groups of
-    /// participants follow sessions, channels and projects (issues 639, 677).
+    /// The manager of the groups `groups` keeps, and of the dependent part by which the groups of
+    /// participants follow sessions, channels and projects.
     pub(crate) fn new(groups: Arc<Lifecycle<Group>>) -> Self {
         Self { participant_groups: Arc::new(ParticipantGroups::new(&groups)), groups }
     }
 
-    /// The companion by which the groups of participants follow what they belong to - a
-    /// session's, a channel's, a project's members' -: the one their lifecycles and their
-    /// documents are given, and by which the controllers of sessions and channels let someone go
-    /// from the group first (`ParticipantGroups::removing`).
+    /// The dependent part by which the groups of participants follow what they belong to: a
+    /// session, a channel, or a project as its members' group.
+    ///
+    /// It is the one their lifecycles and their documents are given, and by which the controllers
+    /// of sessions and channels let someone go from the group first
+    /// (`ParticipantGroups::removing`).
     pub(crate) fn participant_groups(&self) -> Arc<ParticipantGroups> {
         Arc::clone(&self.participant_groups)
     }

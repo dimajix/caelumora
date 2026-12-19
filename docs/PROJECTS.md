@@ -42,9 +42,9 @@ participants - but for who leaves, whom it lets go after the project is stored, 
     a name no other project may have -, owned by the session's owner and read by its participants
     (`Session::own_project`, of the id the session names; `Session::new_own_project` for a new one
     once its own was lifted). The session keeps it as it keeps the group of its participants, as a
-    companion of its lifecycle (`OwnProject`, issue 639): made with it, deleted and restored with
-    its mark, purged with it, in the kernel's name; what lies in it
-    goes with the session in the name of whoever deletes or restores the session. A session is a
+    dependent part of its lifecycle (`OwnProject`, issue 639): made with it, deleted and restored
+    with its mark, purged with it, in the kernel's name; what lies in it goes with the session in
+    the name of whoever deletes or restores the session. A session is a
     user's, so that its project has an owner.
 *   **A shared one it lies in.** Whoever may change the session (`UpdateSession`) and reads a shared
     project (`GetProject`) puts the session into it (`procedure::session::Move`), or takes it out
@@ -83,7 +83,7 @@ goes with the session, and deleting a project reaches it.
 The `ProjectManager`, the kernel's (`Kernel::project_manager`), makes shared projects
 (`caelumora-kernel/src/project`), finds one by its name or makes it (`find_or_create`), for the
 terminal program, and holds the one `Lifecycle` of every project, with the group of its members as
-its companion, which a session's own project goes by as the session's companion; deleting,
+its dependent part, which a session's own project goes by as the session's dependent part; deleting,
 restoring and purging a shared one are procedures (`procedure::project`, issue 593), which hold the
 project and the sessions in it and carry the change out by that lifecycle, and so is lifting a
 session's own, which holds the project and that session. Deleting a project deletes its sessions as
@@ -92,9 +92,9 @@ deleting one does (`procedure::session::delete`) and what lies in its scope thro
 keeps the project (`ScopeNotEmpty`), and what they could delete stays deleted. Restoring brings back
 what went with it, as far as the restorer may; a session in a deleted project is not restored alone.
 Purging purges all of it, the artifacts' content included. A session's own project goes with its
-session alone. Each of them goes by the one cascade of a holder (`procedure::holder`), the
-sessions of a project as what lies within it (`procedure::project::SessionsOf`); a session's own
-project is found where its lifecycle keeps it as its companion (`OwnProject`,
+session alone. Each of them goes by the one cascade of a holder (`procedure::holder`), the sessions
+of a project as what lies within it (`procedure::project::SessionsOf`); a session's own project is
+found where its lifecycle keeps it as its dependent part (`OwnProject`,
 `ProjectManager::own_projects`), as the one that lies in the session's scope.
 
 ## Not done yet

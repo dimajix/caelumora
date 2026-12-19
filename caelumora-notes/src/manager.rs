@@ -11,7 +11,7 @@ use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::store::{StoreResult, StoreResultExt};
-use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_kernel::event::EventBus;
 use caelumora_security::SecurityContext;
@@ -122,8 +122,8 @@ impl NotesManager {
 /// An agent's notes go with it: removed, in the kernel's name, in every channel, when the agent is
 /// purged.
 #[async_trait]
-impl KeptBehind<Agent> for NotesManager {
-    async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
+impl Dependent<Agent> for NotesManager {
+    async fn purge(&self, agent: &Agent) -> StoreResult<()> {
         self.purge_all(Filter::eq(NotesField::Agent, agent.id), |(of, _)| *of != agent.id).await
     }
 }
@@ -131,8 +131,8 @@ impl KeptBehind<Agent> for NotesManager {
 /// The notes noted in a channel go with it: removed, in the kernel's name, of every agent, when
 /// the channel is purged with its session, or taken back as it is made.
 #[async_trait]
-impl KeptBehind<Channel> for NotesManager {
-    async fn remove_behind(&self, channel: &Channel) -> StoreResult<()> {
+impl Dependent<Channel> for NotesManager {
+    async fn purge(&self, channel: &Channel) -> StoreResult<()> {
         let filter = Filter::eq(NotesField::Channel, channel.id);
         self.purge_all(filter, |(_, of)| *of != channel.id).await
     }
@@ -161,7 +161,7 @@ mod tests {
 
         let first = manager.controller(agent, channel.id).await;
         let again = manager.controller(agent, channel.id).await;
-        manager.remove_behind(&channel).await.unwrap();
+        manager.purge(&channel).await.unwrap();
         let after = manager.controller(agent, channel.id).await;
 
         assert!(Arc::ptr_eq(&first, &again), "kept while the channel is there");

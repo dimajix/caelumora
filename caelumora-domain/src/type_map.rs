@@ -26,8 +26,8 @@ impl TypeKey {
     }
 
     /// The type's name without its paths, nor `dyn`: `dyn crate::prompt::PromptProvider` is
-    /// `PromptProvider`, `dyn kernel::behind::KeptBehind<domain::channel::Channel>` is
-    /// `KeptBehind<Channel>`.
+    /// `PromptProvider`, `dyn kernel::dependent::Dependent<domain::channel::Channel>` is
+    /// `Dependent<Channel>`.
     pub fn name(&self) -> String {
         short_name((self.name)())
     }
@@ -195,9 +195,9 @@ mod tests {
         assert_eq!(KEYS.iter().map(TypeKey::name).collect::<Vec<_>>(), ["Facet", "String"]);
         assert_eq!(
             short_name(
-                "dyn caelumora_entity::behind::KeptBehind<caelumora_domain::channel::Channel>"
+                "dyn caelumora_entity::dependent::Dependent<caelumora_domain::channel::Channel>"
             ),
-            "KeptBehind<Channel>",
+            "Dependent<Channel>",
             "nor those of the types it is made of"
         );
     }

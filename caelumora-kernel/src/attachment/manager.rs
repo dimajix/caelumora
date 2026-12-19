@@ -23,7 +23,7 @@ use caelumora_domain::message::Message;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::tool::ToolContent;
 use caelumora_domain::value::text::FileName;
-use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::dependent::Dependent;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::SecurityContext;
 use futures::{stream, StreamExt};
@@ -592,10 +592,10 @@ impl AttachmentManager {
 /// purged, with the history that carries them - from every storage, since one configured before
 /// may hold some -, and the uploads that wait for a message there and the files remembered for it.
 #[async_trait]
-impl KeptBehind<Channel> for AttachmentManager {
+impl Dependent<Channel> for AttachmentManager {
     /// # Errors
     /// As `StoreError::Backend`, a storage that cannot remove them.
-    async fn remove_behind(&self, channel: &Channel) -> StoreResult<()> {
+    async fn purge(&self, channel: &Channel) -> StoreResult<()> {
         let prefix = channel_key(channel.id);
         self.uploads
             .lock()
@@ -1073,7 +1073,7 @@ mod tests {
             attachments.load(main.id, &mut messages(), &sighted).await.is_ok(),
             "held: not read again"
         );
-        attachments.remove_behind(&main).await.unwrap();
+        attachments.purge(&main).await.unwrap();
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, b"another image").unwrap();
         let changed = attachments.load(main.id, &mut messages(), &sighted).await;
@@ -1140,7 +1140,7 @@ mod tests {
         assert!(attachments.claim(alice, main.id, slice::from_ref(&claimed), &[]));
         let waiting = attachments.create(&hers, &main, "c.txt", None, bytes(b"c")).await.unwrap();
 
-        attachments.remove_behind(&main).await.unwrap();
+        attachments.purge(&main).await.unwrap();
         assert!(
             matches!(attachments.content_of(&claimed).await, Err(AttachmentError::NotFound(_))),
             "gone with its channel"

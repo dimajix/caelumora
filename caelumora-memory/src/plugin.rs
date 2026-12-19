@@ -1,7 +1,11 @@
-//! How an agent's memory is joined to the kernel (issue 518): the store of its kind, the
-//! `MemoryManager` - announcing on the event bus - as what is kept behind every agent, and the
-//! `MemoryReader` and the `MemoryWriter` bound to the views of an agent's work - the writer
-//! committing what a turn staged of the memory.
+//! How an agent's memory is joined to the kernel.
+//!
+//! It joins:
+//!
+//! - the store of its kind;
+//! - the `MemoryManager`, announcing on the event bus, as a dependent of agents;
+//! - the `MemoryReader` and the `MemoryWriter`, bound to the views of an agent's work, the writer
+//!   committing what a turn staged of the memory.
 
 use crate::extension::{MemoryReader, MemoryWriter};
 use crate::manager::MemoryManager;
@@ -29,7 +33,7 @@ impl Plugin for MemoryPlugin {
         let agents = &kernel.entity_stores().agents;
         let manager =
             Arc::new(MemoryManager::new(lifecycle, agents, Arc::clone(kernel.event_bus())));
-        kernel.keeps_behind::<Agent>(Arc::<MemoryManager>::clone(&manager));
+        kernel.dependent::<Agent>(Arc::<MemoryManager>::clone(&manager));
         let reading = Arc::clone(&manager);
         kernel.extend_readers::<dyn MemoryReader, _, _>(move |session| {
             let manager = Arc::clone(&reading);

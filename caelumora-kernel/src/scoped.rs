@@ -11,7 +11,7 @@
 //! - what lies in a project's scope goes with the project, and with the session whose own project
 //!   it is;
 //! - the group of the participants of a session or channel lies in its scope too, but is not among
-//!   it: it is the session's or channel's companion, deleted and restored with its own mark;
+//!   it: it is the session's or channel's dependent part, deleted and restored with its own mark;
 //! - personalities, session templates and component bundles, which have no owner of their own, have
 //!   a lifecycle that announces nothing.
 

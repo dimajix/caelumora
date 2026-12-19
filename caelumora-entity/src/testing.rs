@@ -41,8 +41,7 @@ impl EventPublisher for Announced {
 /// What tests do with a lifecycle past the registration of their kinds: make one of a store they
 /// opened themselves, for a manager they make on its own.
 impl<T: Stored> Lifecycle<T> {
-    /// The lifecycle of the documents in `store`, announced through `events`, with nothing kept
-    /// behind them.
+    /// The lifecycle of the documents in `store`, announced through `events`, with no dependents.
     ///
     /// Its policy permits all; only `require_creatable` asks it.
     pub fn permitting(store: &Arc<dyn EntityStore<T>>, events: Arc<dyn EventPublisher>) -> Self {

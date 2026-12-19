@@ -7,7 +7,7 @@ use crate::memory::{AgentMemory, AgentMemoryId};
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::store::StoreResult;
-use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::dependent::Dependent;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_kernel::event::EventBus;
 use caelumora_store::EntityStore;
@@ -66,8 +66,8 @@ impl MemoryManager {
 
 /// An agent's memory goes with it: removed, in the kernel's name, when the agent is purged.
 #[async_trait]
-impl KeptBehind<Agent> for MemoryManager {
-    async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
+impl Dependent<Agent> for MemoryManager {
+    async fn purge(&self, agent: &Agent) -> StoreResult<()> {
         self.controllers.lock().await.remove(&agent.id);
         self.memories.purge_for_good(AgentMemoryId::of(agent.id)).await?;
         Ok(())

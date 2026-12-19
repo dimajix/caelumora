@@ -474,15 +474,15 @@ whether the caller is cleared for it, the deleted alike (issue 322, see
 its `AccessPolicy`.
 
 Purging only what is still marked keeps a purge from removing what was restored meanwhile. Where
-something goes with an entity as it is purged - what is kept behind it (`KeptBehind`): an agent's
-states in its channels and its memory, a workspace's place, an artifact's content, a session's
-channels with their states and attachments; or, for a holder, what lies in it: a project's
-sessions, what lies in its scopes (see [CHANNELS.md](CHANNELS.md), `procedure::holder`) -, its purge
-is begun first (`begin_purge`, issue
-[492](../issues/492-a-document-is-written-under-two-locks.md)): the entity records it, apart from
+something goes with an entity as it is purged, its purge is begun first. What goes with it is its
+dependents (`Dependent`), such as an agent's states in its channels and its memory, a workspace's
+place, an artifact's content or a session's channels with their states and attachments; or, for a
+holder, what lies in it, such as a project's sessions and what lies in its scopes (see
+[CHANNELS.md](CHANNELS.md), `procedure::holder`). As its purge is begun (`begin_purge`, issue
+[492](../issues/492-a-document-is-written-under-two-locks.md)), the entity records it, apart from
 the mark of its deletion (`StoreRecord::purging`) - deleting and purging are two acts, each with a
-permission of its own -, and no restoring takes it back from then on; then what lies behind it is
-removed, then the document. The order is written once, in `EntityStore::purge_behind`, which every
+permission of its own -, and no restoring takes it back from then on; then what goes with it is
+removed, then the document. The order is written once, in `EntityStore::purge_with`, which every
 such purge goes through: a manager's in its caller's name and in its own errors, what goes with the
 holder of its scope in the kernel's name. A purge that fails between leaves it deleted with its
 purge begun, for the next purge to finish; the record holds across every writer of the store, as no
@@ -872,7 +872,7 @@ documents it keeps.
 Deleting a session or a channel keeps its state, hidden with it; purging removes the state too, with
 its histories. The entity store and the state store may be different stores, so a purge deletes the
 state explicitly - a channel's with that of every agent and user in it, an agent's in every channel,
-each with what plugins keep behind it (`KeptBehind`), an agent's memory say. It is never a side
+each with the plugins' dependents of it (`Dependent`), an agent's memory say. It is never a side
 effect of the `EntityStore`.
 
 ## Controllers
@@ -965,13 +965,14 @@ six points are about the controllers of documents.
     these, has no update event of its own. So are the members of a team
     and of a project, users named by hand (`Writing::set_members`, `Membered`): asked
     whether they may be changed before whether each exists, and told to who left besides, as the
-    kind's own change. What follows every change of a document, once it is stored and before it is
-    announced - the group of the participants of a session, a channel or a project - is a companion
-    of its lifecycle - made once, by the `GroupManager` (`GroupManager::participant_groups`) -
-    which the document is built following (`StoredDocument::following`, `Companion::follow`),
-    whichever setter makes the change; one a session's or a channel's controller removes, the
-    group lets go first, and puts back where the removal fails (`ParticipantGroups::removing`,
-    issue 679). What a controller does besides - an event of its own, the
+    kind's own change. What follows every change of a document once it is stored and before it is
+    announced, such as the group of the participants of a session, a channel or a project, is a
+    dependent part of its lifecycle, made once by the `GroupManager`
+    (`GroupManager::participant_groups`). The document is built following it
+    (`StoredDocument::following`, `DependentPart::follow`), whichever setter makes the change.
+    One a session's or a channel's controller removes, the group lets go first, and puts back where
+    the removal fails (`ParticipantGroups::removing`, issue 679).
+    What a controller does besides - an event of its own, the
     checks of a workspace, which is changed as stored rather than as live - it does between the
     steps of a `Writing`, the change under way; what it changes of its lists along with the access
     list - an artifact's versions, read by whom the list newly names - is the change it hands the

@@ -1733,7 +1733,7 @@ async fn a_purge_that_fails_between_is_restored_by_nobody_and_finished_by_the_ne
     let system = SecurityContext::system();
 
     let failed = stranded.purge(&system, artifact.id).await;
-    // What lies behind it answers in the store's type (issue 639).
+    // Its dependent answers in the store's type.
     let gone = matches!(failed, Err(ArtifactError::Store(StoreError::Backend(_))));
     assert!(gone, "{failed:?}");
     let artifacts = persistence.entity_store::<Artifact>(&Policies::permitting_all()).unwrap();

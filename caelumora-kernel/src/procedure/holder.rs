@@ -1,16 +1,21 @@
-//! The cascade of a holder - a session, a channel, a project -, written once (issue 639): what goes
-//! with it goes and comes back with it, by the three relations of a kind to its holder, in one
-//! order for every holder. Its companions go with its mark, by its `Lifecycle`; what lies in it is
-//! deleted and restored as far as the caller may - what lies in the scopes it holds, its own and
-//! those its companions hold, a session's own project's (`ScopedEntities`), and what lies within it
-//! apart from its scopes, a project's sessions (`Within`); what lies behind it is removed by its
-//! `Lifecycle` as it is purged (`KeptBehind`). What is left that the caller may not delete keeps
-//! the holder (`ScopeNotEmpty`); a purge removes all of it, in the kernel's name.
+//! The cascade of a holder, a session, a channel or a project, written once.
 //!
-//! The procedures of a holder lock, read and ask what concerns them and do what belongs to what
-//! runs - stopping a running session, taking a channel off its session's list -; the cascade is
-//! the change of the holder and what lies in it, which they carry out by it, each step recorded to
-//! be undone (`Compensation`).
+//! What goes with a holder goes and comes back with it, in one order for every holder:
+//!
+//! - its dependent parts go with its mark, by its `Lifecycle` (`DependentPart`);
+//! - what it holds is deleted and restored as far as the caller may: what lies in the scopes it
+//!   holds, its own and those its parts hold, such as a session's own project's
+//!   (`ScopedEntities`), and what lies within it apart from its scopes, such as a project's
+//!   sessions (`Within`);
+//! - its dependents are purged by its `Lifecycle` as it is purged (`Dependent`).
+//!
+//! What is left that the caller may not delete keeps the holder (`ScopeNotEmpty`). A purge removes
+//! all of it, in the kernel's name.
+//!
+//! The procedures of a holder lock, read and ask what concerns them, and do what belongs to what
+//! runs, such as stopping a running session or taking a channel off its session's list. The
+//! cascade is the change of the holder and what lies in it, which they carry out by it, each step
+//! recorded to be undone (`Compensation`).
 
 use crate::kernel::Kernel;
 use async_trait::async_trait;
@@ -77,21 +82,26 @@ pub(crate) trait Within<H: Cascaded>: Send + Sync {
     async fn purge_within(&self, kernel: &Kernel, holder: &H) -> Result<(), H::Error>;
 }
 
-/// The scopes `holder` holds, whose content goes with it: its own, and those its companions hold.
+/// The scopes `holder` holds, whose content goes with it: its own, and those its parts hold.
 ///
 /// # Errors
 /// Whatever the store reports.
 async fn scopes<H: Cascaded>(kernel: &Kernel, holder: &H) -> StoreResult<Vec<Scope>> {
     let mut scopes = vec![holder.holds()];
-    scopes.extend(H::lifecycle(kernel).companions_hold(holder).await?);
+    scopes.extend(H::lifecycle(kernel).parts_hold(holder).await?);
     Ok(scopes)
 }
 
-/// Deletes `holder` on behalf of `ctx` with what lies in it, marked with `removal`: marked first
-/// with its companions (`Lifecycle::delete`), so that nothing is put into its scopes afterwards -
-/// the mark taken away again by `log`, in the kernel's name, if a later step fails -, then what
-/// lies within it, then what lies in its scopes, as far as `ctx` may. What is left refuses its
-/// deletion (`ScopeNotEmpty`). `false` if there was nothing to mark.
+/// Deletes `holder` on behalf of `ctx` with what lies in it, marked with `removal`.
+///
+/// In this order:
+///
+/// 1. it is marked with its parts (`Lifecycle::delete`), so that nothing is put into its scopes
+///    afterwards; `log` takes the mark away again, in the kernel's name, if a later step fails;
+/// 2. what lies within it is deleted, as far as `ctx` may;
+/// 3. what lies in its scopes is deleted, as far as `ctx` may.
+///
+/// What is left refuses its deletion (`ScopeNotEmpty`). `false` if there was nothing to mark.
 ///
 /// # Errors
 /// `ScopeNotEmpty` with how many of each kind are left; whatever else the stores or what lies
@@ -127,10 +137,12 @@ pub(crate) async fn delete<H: Cascaded>(
     Ok(true)
 }
 
-/// Takes the mark of the deleted holder `deleted` away on behalf of `ctx` - read by its procedure
-/// (`Lifecycle::deleted`), which asks what concerns it first -, with its companions first
-/// (`Lifecycle::restore_deleted`), and records in `log` how it is marked again with them, in the
-/// kernel's name, if a later step fails. What lay in it comes back by `restore_lying_in`, once
+/// Takes the mark of the deleted holder `deleted` away on behalf of `ctx`, with its parts first
+/// (`Lifecycle::restore_deleted`).
+///
+/// `deleted` is read by its procedure (`Lifecycle::deleted`), which asks what concerns it first.
+/// It records in `log` how it is marked again with its parts, in the kernel's name, if a later
+/// step fails. What lay in it comes back by `restore_lying_in`, once
 /// whatever else the procedure does with the holder is done.
 ///
 /// # Errors
@@ -177,13 +189,18 @@ pub(crate) async fn restore_lying_in<H: Cascaded>(
 }
 
 /// Removes the deleted holder `id` for good on behalf of `ctx` with what lies in it, in the order
-/// of every purge (`Lifecycle::purge_with`): its purge begun (`Purge`, asked by the store), what is
-/// kept behind it, then - in the kernel's name - what lies within it and in its scopes, then its
-/// companions and itself. A step that fails leaves it deleted, its purge begun, for the next purge
-/// to finish (issue 496). `false` if there was nothing deleted the caller could see.
+/// of every purge (`Lifecycle::purge_with`).
+///
+/// 1. its purge begun (`Purge`, asked by the store);
+/// 2. its dependents;
+/// 3. in the kernel's name, what lies within it and in its scopes;
+/// 4. its parts and itself.
+///
+/// A step that fails leaves it deleted, its purge begun, for the next purge to finish. `false` if
+/// there was nothing deleted the caller could see.
 ///
 /// # Errors
-/// Whatever the stores, a keeper or what lies within it fail with.
+/// Whatever the stores, a dependent or what lies within it fail with.
 pub(crate) async fn purge<H: Cascaded>(
     kernel: &Kernel,
     ctx: &SecurityContext,

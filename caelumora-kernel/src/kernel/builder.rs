@@ -1,6 +1,6 @@
 //! `KernelBuilder`: what makes the `Kernel` of a process - its own services and managers first,
 //! then what each plugin registers (issue 323), then what goes with both: the `AgentManager` with
-//! what the plugins keep behind an agent, and the members of a scope.
+//! the plugins' dependents of agents, and the members of a scope.
 
 use super::directories::WorkDirectories;
 use super::extension::Extensions;
@@ -10,12 +10,12 @@ use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
-use crate::behind::{KeepsBehind, SessionChannels, States};
 use crate::channel::{ChannelLoop, Participation};
 use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
 use crate::controller::ControllerManager;
+use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::event::EventBus;
 use crate::group::GroupManager;
 use crate::library::ForLibrary;
@@ -56,7 +56,7 @@ use caelumora_domain::store::{NoEntity, StoreResult, Stored};
 use caelumora_domain::turn::StagedChange;
 use caelumora_domain::type_map::{ErasedArc, TypeKey};
 use caelumora_domain::workspace::Workspace;
-use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::{ScopeHolders, ScopedEntities, ScopedKind};
@@ -80,7 +80,7 @@ use std::sync::{Arc, Weak};
 /// What builds the `Kernel` (issue 323): the kernel's services and managers, made first - their
 /// backends by `Backends`, the kernel's and the plugins' (issue 324) -, what the plugins register
 /// with it (`Plugin::register`) - their component kinds, the stores of their kinds, the services
-/// they provide, the members of a scope, what they keep behind an agent, their sections of the
+/// they provide, the members of a scope, their dependents of agents, their sections of the
 /// configuration and of the seed -, and what the libraries register through a `LibraryBuilder`
 /// (`Library::register`, issue 516). `build` makes the kernel of it, with what goes with what the
 /// plugins registered: the `AgentManager` and the members of a scope, the kernel's before the
@@ -113,9 +113,11 @@ pub struct KernelBuilder {
     backend_services: Services,
     attachments: Arc<AttachmentManager>,
     groups: Arc<GroupManager>,
-    /// What the plugins keep behind an agent or a channel (issues 518, 607), which the manager
-    /// that purges it - made with the kernel, once they registered - removes with it.
-    kept_behind: Vec<ErasedArc>,
+    /// The plugins' dependents of agents and channels.
+    ///
+    /// The lifecycles of those kinds are made with the kernel, once the plugins registered, and
+    /// purge them with each entity.
+    plugin_dependents: Vec<ErasedArc>,
     /// The lifecycle of workspaces, made with the builder, which the `WorkspaceManager` holds and
     /// which goes with the holders of the scopes workspaces lie in (`scoped_kinds`).
     workspace_lifecycle: Arc<Lifecycle<Workspace>>,
@@ -291,7 +293,7 @@ impl KernelBuilder {
             Arc::clone(&entity_stores.users),
             Arc::<EventBus>::clone(&event_bus),
         ));
-        // The one lifecycle of groups, the `GroupManager`'s, with the companions by which the
+        // The one lifecycle of groups, the `GroupManager`'s, with the dependent parts by which the
         // groups of participants follow sessions, channels and projects, which the controllers and
         // the lifecycles of those kinds are given.
         let group_lifecycle = Arc::new(Lifecycle::new(
@@ -315,7 +317,7 @@ impl KernelBuilder {
             Arc::clone(&controller_manager),
             Arc::clone(&storages),
         )?;
-        let places: Arc<dyn KeptBehind<Workspace>> =
+        let places: Arc<dyn Dependent<Workspace>> =
             Arc::<NamedBackends<dyn WorkspaceStorage>>::clone(&storages);
         let workspace_lifecycle = Arc::new(
             Lifecycle::new(
@@ -323,7 +325,7 @@ impl KernelBuilder {
                 Arc::<EventBus>::clone(&event_bus),
                 Arc::clone(&access_policy),
             )
-            .keeping_behind(vec![places])
+            .with_dependents(vec![places])
             .guarded(&scope_holders),
         );
         let workspaces = Arc::new(WorkspaceManager::new(
@@ -379,7 +381,7 @@ impl KernelBuilder {
             backend_services,
             attachments,
             groups,
-            kept_behind: Vec::new(),
+            plugin_dependents: Vec::new(),
             workspace_lifecycle,
             scoped_lifecycles: Vec::new(),
             scope_holders,
@@ -696,16 +698,17 @@ impl KernelBuilder {
     }
 
     /// The lifecycle of the documents in `store`, asked by the kernel's policy and announced on its
-    /// bus, removing what `behind` keep behind a document - in their order - as it is purged or
-    /// discarded (issue 639): a plugin's for a kind that lies in no scope, and the kernel's.
+    /// bus, purging `dependents` with a document, in their order, as it is purged or discarded.
+    ///
+    /// It is the lifecycle of the kernel's kinds, and of a plugin's kind that lies in no scope.
     pub fn lifecycle<T: Stored>(
         &self,
         store: &Arc<dyn EntityStore<T>>,
-        behind: Vec<Arc<dyn KeptBehind<T>>>,
+        dependents: Vec<Arc<dyn Dependent<T>>>,
     ) -> Lifecycle<T> {
         let events = Arc::<EventBus>::clone(&self.event_bus);
         Lifecycle::new(store, events, Arc::clone(self.policies.access_policy()))
-            .keeping_behind(behind)
+            .with_dependents(dependents)
     }
 
     /// The groups an access list of a plugin's kind names, as the kernel's groups tell of them.
@@ -723,61 +726,61 @@ impl KernelBuilder {
     pub fn scoped_lifecycle<T>(
         &mut self,
         store: &Arc<dyn EntityStore<T>>,
-        behind: Vec<Arc<dyn KeptBehind<T>>>,
+        dependents: Vec<Arc<dyn Dependent<T>>>,
     ) -> Arc<Lifecycle<T>>
     where
         T: Stored<Parent = NoEntity, Field: ScopedField> + Scoped,
     {
-        let lifecycle = Arc::new(self.lifecycle(store, behind).guarded(&self.scope_holders));
+        let lifecycle = Arc::new(self.lifecycle(store, dependents).guarded(&self.scope_holders));
         self.scoped_lifecycles.push(Arc::<Lifecycle<T>>::clone(&lifecycle));
         lifecycle
     }
 
-    /// Makes what `keeper` keeps behind the entities of the kernel's kind `T` go with them (issues
-    /// 518, 607): removed when one is purged or discarded, after what the kernel keeps behind it.
-    pub fn keeps_behind<T: KeepsBehind>(&mut self, keeper: Arc<dyn KeptBehind<T>>) {
-        self.kept_behind.push(ErasedArc::of(keeper));
+    /// Makes `dependent` a dependent of the entities of the kernel's kind `T`: purged when one is
+    /// purged or discarded, after the kernel's own dependents.
+    pub fn dependent<T: KeepsBehind>(&mut self, dependent: Arc<dyn Dependent<T>>) {
+        self.plugin_dependents.push(ErasedArc::of(dependent));
     }
 
-    /// What is kept behind the entities of kind `T`: what the kernel keeps, `kernels`, then what
-    /// the plugins keep, in the order they registered it.
-    fn kept_behind<T: KeepsBehind>(
+    /// The dependents of the entities of kind `T`: the kernel's, `kernels`, then the plugins', in
+    /// the order they registered them.
+    fn dependents_of<T: KeepsBehind>(
         &self,
-        kernels: impl IntoIterator<Item = Arc<dyn KeptBehind<T>>>,
-    ) -> Vec<Arc<dyn KeptBehind<T>>> {
-        let plugins = self.kept_behind.iter().filter_map(ErasedArc::get::<dyn KeptBehind<T>>);
+        kernels: impl IntoIterator<Item = Arc<dyn Dependent<T>>>,
+    ) -> Vec<Arc<dyn Dependent<T>>> {
+        let plugins = self.plugin_dependents.iter().filter_map(ErasedArc::get::<dyn Dependent<T>>);
         kernels.into_iter().chain(plugins.cloned()).collect()
     }
 
-    /// The lifecycle of channels, with what `behind` keep behind them and the group of their
-    /// participants as their companion (issue 639).
+    /// The lifecycle of channels, with `dependents` and the group of their participants as their
+    /// dependent part.
     fn channel_lifecycle(
         &self,
-        behind: Vec<Arc<dyn KeptBehind<Channel>>>,
+        dependents: Vec<Arc<dyn Dependent<Channel>>>,
     ) -> Arc<Lifecycle<Channel>> {
-        let lifecycle = self.lifecycle(&self.entity_stores.channels, behind);
-        Arc::new(lifecycle.with_companion(self.groups.participant_groups()))
+        let lifecycle = self.lifecycle(&self.entity_stores.channels, dependents);
+        Arc::new(lifecycle.with_part(self.groups.participant_groups()))
     }
 
-    /// The lifecycle of projects, with the group of their members as their companion (issue 639).
+    /// The lifecycle of projects, with the group of their members as their dependent part.
     fn project_lifecycle(&self) -> Arc<Lifecycle<Project>> {
         let lifecycle = self.lifecycle(&self.entity_stores.projects, Vec::new());
-        Arc::new(lifecycle.with_companion(self.groups.participant_groups()))
+        Arc::new(lifecycle.with_part(self.groups.participant_groups()))
     }
 
-    /// The lifecycle of sessions, with their channels behind them (`channels`), and as their
-    /// companions the groups of their participants and their own projects (`own`, issue 639).
+    /// The lifecycle of sessions, with their channels as their dependent (`channels`), and as
+    /// their dependent parts the groups of their participants and their own projects (`own`).
     fn session_lifecycle(
         &self,
         channels: &Arc<Lifecycle<Channel>>,
         own: &Arc<OwnProject>,
     ) -> Arc<Lifecycle<Session>> {
-        let channels_behind: Arc<dyn KeptBehind<Session>> =
+        let session_channels: Arc<dyn Dependent<Session>> =
             Arc::new(SessionChannels(Arc::clone(channels)));
         let lifecycle = self
-            .lifecycle(&self.entity_stores.sessions, vec![channels_behind])
-            .with_companion(self.groups.participant_groups())
-            .with_companion(Arc::<OwnProject>::clone(own));
+            .lifecycle(&self.entity_stores.sessions, vec![session_channels])
+            .with_part(self.groups.participant_groups())
+            .with_part(Arc::<OwnProject>::clone(own));
         Arc::new(lifecycle)
     }
 
@@ -886,9 +889,9 @@ impl KernelBuilder {
         let prompts = Arc::new(mem::take(&mut self.prompts));
         self.provide(Arc::clone(&prompts))?;
         let states = Arc::new(States(self.persistence.state_store()));
-        let behind_agents: [Arc<dyn KeptBehind<Agent>>; 1] = [Arc::<States>::clone(&states)];
+        let of_agents: [Arc<dyn Dependent<Agent>>; 1] = [Arc::<States>::clone(&states)];
         let agent_lifecycle =
-            self.lifecycle(&self.entity_stores.agents, self.kept_behind(behind_agents));
+            self.lifecycle(&self.entity_stores.agents, self.dependents_of(of_agents));
         let agent_lifecycle = Arc::new(agent_lifecycle.guarded(&self.scope_holders));
         let agents = Arc::new(AgentManager::new(
             Arc::clone(&agent_lifecycle),
@@ -896,9 +899,9 @@ impl KernelBuilder {
             Arc::clone(self.policies.access_policy()),
         ));
         self.provide(Arc::clone(&agents))?;
-        let behind_channels: [Arc<dyn KeptBehind<Channel>>; 2] =
+        let of_channels: [Arc<dyn Dependent<Channel>>; 2] =
             [states, Arc::<AttachmentManager>::clone(&self.attachments)];
-        let channel_lifecycle = self.channel_lifecycle(self.kept_behind(behind_channels));
+        let channel_lifecycle = self.channel_lifecycle(self.dependents_of(of_channels));
         let project_lifecycle = self.project_lifecycle();
         let own_projects = Arc::new(OwnProject::new(&project_lifecycle));
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
@@ -1480,11 +1483,12 @@ mod tests {
         );
     }
 
-    /// Issue 518: what a plugin keeps behind an agent goes when the agent is purged, after the
-    /// kernel's own state of it; where it cannot be removed, the agent stays deleted, and the next
-    /// purge tries again.
+    /// A plugin's dependent of agents is purged when an agent is purged, after the kernel's own
+    /// state of it.
+    ///
+    /// Where it cannot be purged, the agent stays deleted, and the next purge tries again.
     #[tokio::test]
-    async fn what_a_plugin_keeps_behind_an_agent_goes_when_the_agent_is_purged() {
+    async fn a_plugins_dependent_of_agents_goes_when_an_agent_is_purged() {
         use caelumora_domain::actor::ActorId;
         use caelumora_domain::agent::testing::make_personality;
         use caelumora_domain::agent::{Agent, AgentChannelState, AgentId};
@@ -1492,7 +1496,7 @@ mod tests {
         use caelumora_domain::store::StoreError;
         use caelumora_domain::user::UserId;
         use caelumora_domain::work::Work;
-        use caelumora_entity::behind::KeptBehind;
+        use caelumora_entity::dependent::Dependent;
         use caelumora_security::SecurityContext;
         use caelumora_store::testing::stored_agent;
         use caelumora_store::StateStore;
@@ -1501,15 +1505,15 @@ mod tests {
 
         /// Records the agents whose purge reached it, and whether their state in `channel` was
         /// gone by then; fails while `failing` is set.
-        struct Kept {
+        struct Recorder {
             state_store: Arc<dyn StateStore>,
             channel: ChannelId,
-            removed: Mutex<Vec<(AgentId, bool)>>,
+            purged: Mutex<Vec<(AgentId, bool)>>,
             failing: AtomicBool,
         }
         #[async_trait::async_trait]
-        impl KeptBehind<Agent> for Kept {
-            async fn remove_behind(&self, agent: &Agent) -> StoreResult<()> {
+        impl Dependent<Agent> for Recorder {
+            async fn purge(&self, agent: &Agent) -> StoreResult<()> {
                 if self.failing.load(Ordering::SeqCst) {
                     return Err(StoreError::Backend("not now".to_string()));
                 }
@@ -1518,31 +1522,31 @@ mod tests {
                     .get::<AgentChannelState>((agent.id, self.channel))
                     .await?
                     .is_none();
-                self.removed.lock().unwrap().push((agent.id, gone));
+                self.purged.lock().unwrap().push((agent.id, gone));
                 Ok(())
             }
         }
-        /// Keeps `Kept` behind every agent.
-        struct Keeps(Arc<Kept>);
-        impl Plugin for Keeps {
+        /// Registers `Recorder` as a dependent of agents.
+        struct AddsDependent(Arc<Recorder>);
+        impl Plugin for AddsDependent {
             fn name(&self) -> &'static str {
-                "keeps"
+                "dependent"
             }
             fn register(&self, kernel: &mut KernelBuilder) -> Result<()> {
-                kernel.keeps_behind::<Agent>(Arc::<Kept>::clone(&self.0));
+                kernel.dependent::<Agent>(Arc::<Recorder>::clone(&self.0));
                 Ok(())
             }
         }
 
         let store = Persistence::in_memory();
         let channel = ChannelId::new();
-        let kept = Arc::new(Kept {
+        let recorder = Arc::new(Recorder {
             state_store: store.state_store(),
             channel,
-            removed: Mutex::new(Vec::new()),
+            purged: Mutex::new(Vec::new()),
             failing: AtomicBool::new(true),
         });
-        let plugin = Keeps(Arc::clone(&kept));
+        let plugin = AddsDependent(Arc::clone(&recorder));
         let kernel = TestKernel { store, plugins: vec![&plugin], ..Default::default() }.build();
         let owner = ActorId::User(UserId::new());
         let personality = make_personality("helper");
@@ -1556,15 +1560,15 @@ mod tests {
         let system = SecurityContext::system();
         assert!(agents.delete(&system, agent.id).await.unwrap());
 
-        agents.purge(&system, agent.id).await.expect_err("what it keeps cannot be removed");
-        assert!(kept.removed.lock().unwrap().is_empty(), "nothing removed");
+        agents.purge(&system, agent.id).await.expect_err("its dependent cannot be purged");
+        assert!(recorder.purged.lock().unwrap().is_empty(), "nothing purged");
         assert!(
             kernel.entity_stores().agents.get_deleted(&system, agent.id).await.is_ok(),
             "the agent stays deleted"
         );
 
-        kept.failing.store(false, Ordering::SeqCst);
+        recorder.failing.store(false, Ordering::SeqCst);
         assert!(agents.purge(&system, agent.id).await.expect("purged the second time"));
-        assert_eq!(*kept.removed.lock().unwrap(), [(agent.id, true)], "after the agent's state");
+        assert_eq!(*recorder.purged.lock().unwrap(), [(agent.id, true)], "after the agent's state");
     }
 }

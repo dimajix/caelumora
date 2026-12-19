@@ -54,7 +54,7 @@ and `private_notes` -, which a program lists as it lists the memory (issue 607).
     (`notes`), kept under the agent and the channel (`AgentNotesId::of`) and owned by the agent's
     owner; it holds both chains, the public and the private one. Every entry records the message it
     follows. It goes when its agent is purged, and when its channel is purged with its session or
-    taken back as it is made (`KeptBehind`, see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)).
+    taken back as it is made (`Dependent`, see [PLUGINS.md](PLUGINS.md#what-a-plugin-is)).
 *   **Reached as a system service.** A work reads its agent's chains in its channel, and what it
     may read of the notes elsewhere, through the `NotesReader` of its situation; a tool's call
     stages its changes with its output (`ToolOutput::stage`, a `NoteChange`), which the plugin

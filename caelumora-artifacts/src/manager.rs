@@ -33,7 +33,7 @@ use caelumora_domain::security::{SecurityAttributes, Subject};
 use caelumora_domain::store::{Address, StoreError, StoreResult, StoreResultExt, Stored};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
-use caelumora_entity::behind::KeptBehind;
+use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::{NamedGroups, StoredDocument};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_kernel::backend::NamedBackends;
@@ -135,7 +135,7 @@ impl ArtifactManager {
         config: &ArtifactsConfig,
     ) -> ComponentResult<Self> {
         let storages = Arc::clone(kernel.content_storages());
-        let content: Arc<dyn KeptBehind<Artifact>> =
+        let content: Arc<dyn Dependent<Artifact>> =
             Arc::<NamedBackends<dyn ContentStorage>>::clone(&storages);
         let keep_in = storages
             .chosen(config.keep_in.as_deref())
@@ -433,10 +433,11 @@ impl ArtifactManager {
     }
 
     /// Removes the deleted artifact `id` for good, its content first, by the storage it lies in,
-    /// in the order of every purge of what has something behind it (`Lifecycle::purge`); `Purge`
-    /// is asked before anything is removed. Content that cannot be removed leaves the artifact
-    /// deleted, its purge begun, so that the next purge tries again. `false` if there was nothing
-    /// deleted the caller could see.
+    /// in the order of every purge of an entity with dependents (`Lifecycle::purge`).
+    ///
+    /// `Purge` is asked before anything is removed. Content that cannot be removed leaves the
+    /// artifact deleted, its purge begun, so that the next purge tries again. `false` if there was
+    /// nothing deleted the caller could see.
     ///
     /// # Errors
     /// `PermissionDenied`; `StoreError::Backend` if its storage is no longer configured or cannot
@@ -453,11 +454,11 @@ impl ArtifactManager {
 /// The content of an artifact goes with it - every version of it -: removed by the storage it lies
 /// in, as the artifact is purged or discarded.
 #[async_trait]
-impl KeptBehind<Artifact> for NamedBackends<dyn ContentStorage> {
+impl Dependent<Artifact> for NamedBackends<dyn ContentStorage> {
     /// # Errors
     /// As `StoreError::Backend`, a storage no longer configured or one that cannot remove it, or a
     /// document that could not be stored.
-    async fn remove_behind(&self, artifact: &Artifact) -> StoreResult<()> {
+    async fn purge(&self, artifact: &Artifact) -> StoreResult<()> {
         let removed = async {
             let key = versions_key_of(artifact)?;
             self.kept_in(&artifact.storage)?.remove_under(&key).await?;

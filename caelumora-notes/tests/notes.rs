@@ -591,7 +591,7 @@ async fn a_change_of_notes_not_the_turns_to_make_is_refused_as_it_is_committed()
 }
 
 /// An agent's notes go with it when it is purged, and those noted in a channel with the channel
-/// when its session is purged (`KeptBehind`).
+/// when its session is purged (`Dependent`).
 #[tokio::test]
 async fn notes_go_with_their_agent_and_with_their_channel_when_purged() {
     let world = World::with(&[&NotesPlugin], &[&AgentsLibrary], |_| Ok(())).await;

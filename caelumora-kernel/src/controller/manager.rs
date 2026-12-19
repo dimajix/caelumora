@@ -66,8 +66,9 @@ use tracing::warn;
 #[derive(Debug)]
 pub struct ControllerManager {
     stores: EntityStores,
-    /// The companion by which the groups of the participants of sessions, channels and projects
-    /// follow them (`GroupManager::participant_groups`), which their documents are built following.
+    /// The dependent part by which the groups of the participants of sessions, channels and
+    /// projects follow them (`GroupManager::participant_groups`), which their documents are built
+    /// following.
     participants: Arc<ParticipantGroups>,
     /// The groups the access lists of the documents name and the users the members of a team or a
     /// project are, as their owners tell of them: what their writing asks (`NamedGroups`,
@@ -114,7 +115,7 @@ impl ControllerManager {
     ///
     /// The workspaces' files lie in `storages`, and the states and histories of channels in the
     /// stores of `persistence`. The groups of participants follow sessions, channels and projects
-    /// by the companion `groups` hands out (`GroupManager::participant_groups`). `groups` and
+    /// by the dependent part `groups` hands out (`GroupManager::participant_groups`). `groups` and
     /// `users` tell what the documents' writing asks of the groups their access lists name and of
     /// the users their members are.
     pub fn new(

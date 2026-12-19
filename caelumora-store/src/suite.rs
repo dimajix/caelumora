@@ -2685,10 +2685,11 @@ pub async fn storage_judges_writes_on_their_revision(backend: &dyn PersistenceBa
     assert!(outdated(storage.replace(next, read.next()).await), "what is gone is not replaced");
 }
 
-/// A purge is begun before what lies behind an entity goes (issue 492): the entity says so, apart
-/// from the mark of its deletion, no restoring takes it back from then on, and it is purged as any
-/// deleted entity is. Only what was deleted is begun, once, and only by beginning it: nothing is
-/// created or changed with its purge begun.
+/// A purge is begun before what goes with an entity goes.
+///
+/// The entity says so, apart from the mark of its deletion, no restoring takes it back from then
+/// on, and it is purged as any deleted entity is. Only what was deleted is begun, once, and only by
+/// beginning it: nothing is created or changed with its purge begun.
 pub async fn purges_are_begun(stores: &EntityStores) {
     let system = SecurityContext::system();
     let mut begun_before = session();

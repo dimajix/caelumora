@@ -283,9 +283,10 @@ impl StoreRecord {
         self.revision = revision;
     }
 
-    /// Whether its purge has begun (issue 492): what lies behind it is being removed, and no
-    /// restoring takes it back any more. Begun today only for what was deleted, which then stays
-    /// deleted until it is purged.
+    /// Whether its purge has begun: what goes with it is being removed, and no restoring takes it
+    /// back any more.
+    ///
+    /// It is begun only for what was deleted, which then stays deleted until it is purged.
     pub fn purging(&self) -> bool {
         self.purging
     }

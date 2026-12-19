@@ -2,17 +2,16 @@
 //!
 //! A holder holds scopes, and what lies in them is deleted, restored and purged with it, such as
 //! what lies in a session's scope with the session. Whoever deletes, restores and purges a holder
-//! does so through `ScopedEntities`. What is the holder's companion may lie in its scope too, but
-//! is not among it: it is deleted and restored with its own mark (a `Companion` of its kind).
+//! does so through `ScopedEntities`. A dependent part of the holder may lie in its scope too, but
+//! is not among it: it is deleted and restored with its own mark (a `DependentPart` of its kind).
 //!
 //! Each kind that may lie in a scope goes with its holder by its `Lifecycle`, kept by
 //! `ScopedEntities` in the order the kinds were registered. What is done with what lies in a scope
 //! is the same for every kind and written once (`ScopedKind`):
 //!
 //! - what is deleted and restored is announced as its lifecycle announces it;
-//! - what is kept behind an entity is removed by its keepers through the kind's `Lifecycle` once
-//!   the entity's purge has begun, before the entity is purged, so that no restoring takes it back
-//!   meanwhile.
+//! - the dependents of an entity are purged through the kind's `Lifecycle` once the entity's purge
+//!   has begun, before the entity is purged, so that no restoring takes it back meanwhile.
 //!
 //! Nothing is put into a scope whose holder is gone. The `Lifecycle` of a kind with a scope asks
 //! `ScopeHolders` first that the holder is there and not deleted, and asks again once it has
@@ -102,7 +101,7 @@ fn shown_left(left: &[(EntityKind, usize)]) -> String {
 ///
 /// What of the kind lies in a scope is listed in the kernel's name, deleted and restored in the
 /// caller's, and purged in the kernel's. This is the same for every kind: each is announced as its
-/// lifecycle announces it and purged with what is kept behind it.
+/// lifecycle announces it and purged with its dependents.
 #[async_trait]
 pub trait ScopedKind: Send + Sync {
     /// The kind it deletes, restores and purges.
@@ -137,11 +136,11 @@ pub trait ScopedKind: Send + Sync {
         removal: &Removal,
     ) -> StoreResult<()>;
 
-    /// Purges what of its kind lies in `holder` or within it and is deleted, each after what is
-    /// kept behind it (`Lifecycle::purge`), in the kernel's name.
+    /// Purges what of its kind lies in `holder` or within it and is deleted, each after its
+    /// dependents (`Lifecycle::purge`), in the kernel's name.
     ///
     /// # Errors
-    /// Whatever a keeper and the store report; what was purged before stays purged.
+    /// Whatever a dependent and the store report; what was purged before stays purged.
     async fn purge_lying_in(&self, holder: &Scope) -> StoreResult<()>;
 }
 
@@ -290,11 +289,11 @@ impl ScopedEntities {
         Ok(())
     }
 
-    /// Purges what lies in `holders` or within them and is deleted, with what is kept behind it,
-    /// such as an agent's state.
+    /// Purges what lies in `holders` or within them and is deleted, with its dependents, such as an
+    /// agent's states.
     ///
     /// # Errors
-    /// Whatever the store reports, and what a keeper fails with (`KeptBehind`); what was purged
+    /// Whatever the store reports, and what a dependent fails with (`Dependent`); what was purged
     /// before stays purged.
     pub async fn purge_lying_in(&self, holders: &[Scope]) -> StoreResult<()> {
         for kind in &self.kinds {

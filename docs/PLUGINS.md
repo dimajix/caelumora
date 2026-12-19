@@ -30,8 +30,8 @@ and its plugins, in two steps, and registers its libraries after (see
     component kinds (`KernelBuilder::new`), with the backends the configuration names; then each
     plugin registers the rest of what it brings (`register`). Once the libraries registered too,
     `build` makes the kernel, and with it what goes with what the plugins registered: the
-    lifecycle of agents with what they keep behind an agent, the lifecycle of channels with what
-    they keep behind a channel (`KeptBehind`), and the lifecycles of the kinds that lie in scopes.
+    lifecycles of agents and of channels with the dependents the plugins add to them
+    (`Dependent`), and the lifecycles of the kinds that lie in scopes.
 
 What the kernel, a plugin or a library registers - a backend of a service, a component kind or a
 single, a service, an extension and what commits a kind of staged change, a section of the
@@ -95,8 +95,8 @@ it registers, a plugin
     `caelumora-model-ollama`, the backend `comfyui` of `caelumora-model-comfyui` (issue 525) and the
     backend `systemone` of `caelumora-model-systemone` (issue 551);
 *   has the `Lifecycle` of its kind made by the builder (`lifecycle`), which announces what it
-    makes, deletes and restores, and removes what the keepers it is given keep behind an entity -
-    an artifact's content by the storage it lies in - as it is purged or discarded; for a kind
+    makes, deletes and restores, and purges the dependents it is given with an entity, such as an
+    artifact's content by the storage it lies in, as it is purged or discarded; for a kind
     that lies in scopes (`scoped_lifecycle`), the lifecycle goes with what holds the scope a
     document lies in, and puts it there only while the holder is there: asked before it writes
     (`require_creatable`) and once it has written (`create`, `restore`), so that nothing is left in
@@ -104,10 +104,10 @@ it registers, a plugin
 *   makes the documents of its kind with the groups their access lists name, as the kernel's
     groups tell of them (`named_groups`, a `NamedGroups`): whether a group may be named, and
     whether one is gone, which the writing of a document asks, not the store of the groups;
-*   makes what it keeps behind an agent or a channel go with it (`keeps_behind`, a `KeptBehind` of
-    the kind, which `KeepsBehind`): removed by the `Lifecycle` of the kind when the entity is purged
-    or discarded, after what the kernel keeps behind it - an agent's whether it is purged alone or
-    with its scope, a channel's as its session is purged -, as the agent's memory goes;
+*   adds a dependent to agents or channels (`dependent`, a `Dependent` of the kind, which
+    `KeepsBehind`), as the agent's memory is: purged by the `Lifecycle` of the kind when the entity
+    is purged or discarded, after the kernel's own dependents of it, an agent's whether it is
+    purged alone or with its scope, a channel's as its session is purged;
 *   claims its section of the configuration (`config::<C>(name)`), read as `C`, under `plugins`, and
     of the seed files (`seed_section`, a `SeedSection`), at their top level - the seed holds what
     the plugins keep, and no library claims a section of it, so that it has nothing to keep apart;
@@ -337,9 +337,9 @@ rather than reached around (issue 325).
 
 ## Errors: a plugin answers the kernel in the kernel's types
 
-Where the kernel calls a plugin - a facet of its component, a `KeptBehind` - the
-plugin answers with an error type of the kernel, never with one of its own inside an `anyhow` (issue
-336). The kernel decides what a person is told of an error by the types it knows -
+Where the kernel calls a plugin, such as a facet of its component or a `Dependent`, the plugin
+answers with an error type of the kernel, never with one of its own inside an `anyhow` (issue 336).
+The kernel decides what a person is told of an error by the types it knows -
 `caelumora_kernel::error::user_message` for the user of a command and the TUI, and
 `From<anyhow::Error> for ApiError` for the REST API -, and a plugin's types are not among them:
 inside an `anyhow`, whatever a plugin's error says is shown as a failure that points to the log. The
@@ -363,9 +363,9 @@ answers - deciding there what may be shown, what is a refusal and what is a fail
 *   a prompt provider and a context provider answer `prompt::ContextError`, a message processor
     `message::ProcessingError` - each with `Failed`, a failure in words that may be shown, and the
     view's and the store's errors, judged as those are;
-*   a `KeptBehind` answers `StoreResult` for what it keeps behind an entity (`remove_behind`) - an
-    artifact's content, an agent's memory -: a failure to remove what is no document of the store -
-    a storage gone or failing - is a `StoreError::Backend`;
+*   a `Dependent` answers `StoreResult` as it is purged (`purge`), such as an artifact's content or
+    an agent's memory: a failure to purge what is no document of the store, such as a storage gone
+    or failing, is a `StoreError::Backend`;
 *   a responder policy answers `moderator::Undecided` when it could not choose, in words for the
     log alone, without anything that was said.
 

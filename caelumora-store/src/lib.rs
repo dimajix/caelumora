@@ -159,10 +159,12 @@ impl<T: Stored> Deleted<T> {
 /// `list_deleted` read it (`ReadDeleted`), each with its mark (`Deleted`), and `list_deleted_with`
 /// what was deleted with one deletion (issue 478); `restore` takes the mark away (`Restore`) and
 /// returns what it restored, and `purge` removes what was deleted for good (`Purge`) - only what is
-/// marked, so that a purge never takes what was restored. Where something lies behind an entity - a
-/// workspace's place, an artifact's content -, its purge is begun first (`begin_purge`): from then
-/// on no restoring takes it back, while what lies behind it is removed before `purge` (issue 492).
-/// Such a purge goes through `EntityStore::purge_behind`, which keeps that order.
+/// marked, so that a purge never takes what was restored.
+///
+/// Where something goes with an entity as it is purged, such as a workspace's place or an
+/// artifact's content, its purge is begun first (`begin_purge`). From then on no restoring takes it
+/// back, while what goes with it is removed before `purge`. Such a purge goes through
+/// `EntityStore::purge_with`, which keeps that order.
 ///
 /// Every write is judged on the revision that was read (issue 492), and writes the one after it:
 /// `create` a new entity, which carries the first, as the one after it (issue 500); `update`
@@ -189,8 +191,8 @@ pub trait EntityStore<T: Stored>: Debug + Send + Sync {
     async fn list(&self, ctx: &SecurityContext, query: &Query<T::Field>) -> StoreResult<Page<T>>;
     async fn restore(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<T>;
     /// Begins the purge of the deleted entity `id`, asked as `purge` asks: it says so from then
-    /// on (`StoreRecord::purging`), and `restore` refuses it, so that what lies behind it can be
-    /// removed before `purge` removes it - and again, if that failed, by a purge begun once more.
+    /// on (`StoreRecord::purging`), and `restore` refuses it, so that what goes with it can be
+    /// removed before `purge` removes it, and again by a purge begun once more if that failed.
     /// Answers the entity with its purge begun; `None` if there is nothing deleted the caller could
     /// see.
     async fn begin_purge(&self, ctx: &SecurityContext, id: T::Id) -> StoreResult<Option<T>>;
@@ -264,23 +266,29 @@ impl<T: Stored> dyn EntityStore<T> + '_ {
         }
     }
 
-    /// Purges the deleted entity `id` on behalf of `ctx`, what lies behind it first: its purge
-    /// begun (`EntityStore::begin_purge`), so that no restoring takes it back while that goes
-    /// (issue 492), then `remove_behind` given the entity, then the entity. The one order of every
-    /// purge of what has something behind it (issue 497); each caller answers in its own errors.
-    /// `false` if there was nothing deleted the caller could see.
+    /// Purges the deleted entity `id` on behalf of `ctx`, with what goes with it, `besides`.
+    ///
+    /// It is the one order of every purge of an entity with something that goes with it:
+    ///
+    /// 1. its purge begun (`EntityStore::begin_purge`), so that no restoring takes it back
+    ///    meanwhile;
+    /// 2. `besides`, given the entity;
+    /// 3. the entity.
+    ///
+    /// Each caller answers in its own errors. `false` if there was nothing deleted the caller could
+    /// see.
     ///
     /// # Errors
-    /// What `remove_behind` reports, or whatever the store reports; if it fails once the purge is
-    /// begun, the entity stays deleted, its purge begun, so that the next purge tries again.
-    pub async fn purge_behind<E: From<StoreError>>(
+    /// What `besides` reports, or whatever the store reports. If it fails once the purge is begun,
+    /// the entity stays deleted, its purge begun, so that the next purge tries again.
+    pub async fn purge_with<E: From<StoreError>>(
         &self,
         ctx: &SecurityContext,
         id: T::Id,
-        remove_behind: impl AsyncFnOnce(&T) -> Result<(), E>,
+        besides: impl AsyncFnOnce(&T) -> Result<(), E>,
     ) -> Result<bool, E> {
         let Some(entity) = self.begin_purge(ctx, id.clone()).await? else { return Ok(false) };
-        remove_behind(&entity).await?;
+        besides(&entity).await?;
         Ok(self.purge(ctx, id).await?)
     }
 }
@@ -859,26 +867,27 @@ mod tests {
         }
     }
 
-    /// What a caller of `EntityStore::purge_behind` answers in: its own errors beside the store's.
+    /// What a caller of `EntityStore::purge_with` answers in: its own errors beside the store's.
     #[derive(Debug)]
-    enum Behind {
+    enum CallerError {
         Unremovable,
         Store(
             #[expect(dead_code, reason = "shown by `Debug` alone, when a test fails")] StoreError,
         ),
     }
 
-    impl From<StoreError> for Behind {
+    impl From<StoreError> for CallerError {
         fn from(error: StoreError) -> Self {
             Self::Store(error)
         }
     }
 
-    /// Issue 497: a purge with something behind it removes that between beginning the purge and
-    /// purging; if removing fails, the caller's error comes back as it was given, and the entity
-    /// stays deleted, its purge begun, so that no restoring takes it back.
+    /// A purge removes what goes with the entity between beginning the purge and purging.
+    ///
+    /// If removing it fails, the caller's error comes back as it was given, and the entity stays
+    /// deleted, its purge begun, so that no restoring takes it back.
     #[tokio::test]
-    async fn what_lies_behind_goes_between_beginning_the_purge_and_purging() {
+    async fn what_goes_with_it_goes_between_beginning_the_purge_and_purging() {
         let notes = Persistence::in_memory()
             .entity_store::<Note>(&Policies::permitting_all())
             .expect("the store of notes opens");
@@ -886,28 +895,29 @@ mod tests {
         let mut note = new_note();
         notes.create(&system, &mut note).await.unwrap();
         let removed = Mutex::new(Vec::new());
-        let remove = async |behind: &Note| {
-            removed.lock().unwrap().push(behind.id);
-            Ok::<_, Behind>(())
+        let remove = async |entity: &Note| {
+            removed.lock().unwrap().push(entity.id);
+            Ok::<_, CallerError>(())
         };
 
-        assert!(!notes.purge_behind(&system, note.id, remove).await.unwrap());
+        assert!(!notes.purge_with(&system, note.id, remove).await.unwrap());
         assert!(removed.lock().unwrap().is_empty(), "nothing removed for what is not deleted");
 
         notes.delete(&system, note.id, &Removal::now(ActorId::System)).await.unwrap();
-        let failed = notes.purge_behind(&system, note.id, async |_| Err(Behind::Unremovable)).await;
-        assert!(matches!(failed, Err(Behind::Unremovable)), "the caller's error: {failed:?}");
+        let failed =
+            notes.purge_with(&system, note.id, async |_| Err(CallerError::Unremovable)).await;
+        assert!(matches!(failed, Err(CallerError::Unremovable)), "the caller's error: {failed:?}");
         let left = notes.get_deleted(&system, note.id).await.expect("still deleted");
         assert!(left.entity.record().purging(), "its purge begun");
         assert!(notes.restore(&system, note.id).await.is_err(), "not to be restored");
 
-        let remove = async |behind: &Note| {
-            assert!(behind.record().purging(), "removed once its purge is begun");
-            removed.lock().unwrap().push(behind.id);
-            Ok::<_, Behind>(())
+        let remove = async |entity: &Note| {
+            assert!(entity.record().purging(), "removed once its purge is begun");
+            removed.lock().unwrap().push(entity.id);
+            Ok::<_, CallerError>(())
         };
-        assert!(notes.purge_behind(&system, note.id, remove).await.unwrap());
-        assert_eq!(*removed.lock().unwrap(), vec![note.id], "what lies behind it, removed");
+        assert!(notes.purge_with(&system, note.id, remove).await.unwrap());
+        assert_eq!(*removed.lock().unwrap(), vec![note.id], "what goes with it, removed");
         let gone = notes.get_deleted(&system, note.id).await;
         assert!(matches!(gone, Err(StoreError::NotFound { .. })), "purged: {gone:?}");
     }

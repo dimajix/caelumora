@@ -52,35 +52,36 @@ carried. A channel's session is asked as well, since a channel is not marked wit
 Each kind that may lie in a scope goes with its holder by its `Lifecycle` (issues 323, 639), and
 `ScopedEntities` goes through them in order, the kernel's kinds first, then the plugins' as they
 were registered (`KernelBuilder::scoped_lifecycle`); what is done with them is the same for every
-kind. What has a
-manager of its own - agents, workspaces, skills, artifacts - goes by the lifecycle its manager
-holds, which announces each deletion and restoring as the manager announces its own (issues 319,
-316, 593), and what is kept behind an entity - an agent's states in its channels and its memory, a
-workspace's place, an artifact's content - is removed before the entity is purged. Personalities,
-session templates and component bundles, which have none, go by a lifecycle that announces nothing.
+kind. What has a manager of its own - agents, workspaces, skills, artifacts - goes by the lifecycle
+its manager holds, which announces each deletion and restoring as the manager announces its own
+(issues 319, 316, 593), and the dependents of an entity, such as an agent's states in its channels
+and its memory, a workspace's place or an artifact's content, are purged before the entity is.
+Personalities, session templates and component bundles, which have none, go by a lifecycle that
+announces nothing.
 
 What lies in a holder is the domain's to say (`LiesIn`, issue 639): what lies in the scope it holds,
 for every kind with a scope, and what lies in it by a value of its own - a session in its project,
 a channel in its session. A session, a channel and a project go with what lies in them, their
-companions and what is kept behind them by one cascade (`procedure::holder`), the same for each:
-marked with its companions, then what lies within it - a project's sessions - and what lies in the
-scopes it holds - its own and its companions', a session's own project's -; restored with its
-companions first, what lay in it last; purged after what is kept behind it, what lies within and in
-its scopes, then its companions.
+dependent parts and their dependents by one cascade (`procedure::holder`), the same for each:
+
+*   marked with its parts, then what lies within it (a project's sessions) and what lies in the
+    scopes it holds (its own and its parts', such as a session's own project's) is deleted;
+*   restored with its parts first, what lay in it last;
+*   purged after its dependents, what lies within and in its scopes, then its parts.
 
 The groups of the participants of a session and of its channels lie in its scope as well, but are
 not among what lies there: they belong to the session or channel itself, and its participants reach
-it by them (issue 348). They are its companions (`ParticipantGroups`, issue 639), as a session's own
-project is the session's: made, deleted, restored and purged with it by its lifecycle, in the
-kernel's name, whoever deletes or restores it - all of them or none -, each announced as a team is;
-the controllers of the session, the channel or the project keep them following the participants by
-the same lifecycle of groups, and who joins and leaves is announced as they do, not as a change of
-the group. They are made and restored before what they go with, so that its participants hear it
-made or restored, and deleted at once after its mark, before what lies in its scope is gone
-through: if something of the scope is left, the mark is taken away again with them. If they cannot
-come back, the session or channel stays deleted as it was - with them, so that a restoring tried
-again finds all of it -, and the restoring fails. So a session or channel that is there always has
-the group of its participants there, too. Purging purges them after what is kept behind it.
+it by them (issue 348). They are its dependent parts (`ParticipantGroups`, issue 639), as a
+session's own project is the session's: made, deleted, restored and purged with it by its lifecycle,
+in the kernel's name, whoever deletes or restores it - all of them or none -, each announced as a
+team is; the controllers of the session, the channel or the project keep them following the
+participants by the same lifecycle of groups, and who joins and leaves is announced as they do, not
+as a change of the group. They are made and restored before what they go with, so that its
+participants hear it made or restored, and deleted at once after its mark, before what lies in its
+scope is gone through: if something of the scope is left, the mark is taken away again with them. If
+they cannot come back, the session or channel stays deleted as it was - with them, so that a
+restoring tried again finds all of it -, and the restoring fails. So a session or channel that is
+there always has the group of its participants there, too. Purging purges them after its dependents.
 
 That holds because what lies in a session's or a channel's scope is used only within it
 (`Scope::admits`): an agent of it takes part only in that session's channels, or in that channel,
@@ -91,12 +92,12 @@ sessions it can never lie in, and is not stored.
 
 Every session has a **project** its results go to (`Session::project`, issue 467): one of its own,
 made with it in its scope, or a shared one it lies in, which it goes with. The session keeps its own
-project as it keeps the group of its participants, as a companion of its lifecycle (`OwnProject`,
-issue 639): made with it, deleted and restored with its mark and purged with it, in the kernel's
-name, all of them or none. What lies in the project's scope goes
-with the session as what lies in the session's does, and what is left of it keeps the session as
-well (`ScopeNotEmpty`). Its own project is the session's owner's, a user's (issue 641). How a
-session is put into a project, and how its own is kept, is in [PROJECTS.md](PROJECTS.md).
+project as it keeps the group of its participants, as a dependent part of its lifecycle
+(`OwnProject`, issue 639): made with it, deleted and restored with its mark and purged with it, in
+the kernel's name, all of them or none. What lies in the project's scope goes with the session as
+what lies in the session's does, and what is left of it keeps the session as well (`ScopeNotEmpty`).
+Its own project is the session's owner's, a user's (issue 641). How a session is put into a project,
+and how its own is kept, is in [PROJECTS.md](PROJECTS.md).
 
 Every session has a privacy policy: whom it lets read what was said in it from other sessions. It is
 taken over from its template (private unless the template says otherwise), changed only by the
