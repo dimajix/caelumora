@@ -3,7 +3,7 @@
 Ausgabe je Methode: Typ, Name, Zahl der Definitionen dieses Namens, Aufrufe im Produktivcode,
 Aufrufe in Tests. Ein Name, der mehrfach definiert ist, wird als mehrdeutig markiert."""
 import os, re, sys, collections, json
-ROOT = sys.argv[1] if len(sys.argv) > 1 else '/opt/kaya/style/caelumora-2'
+ROOT = sys.argv[1]
 def is_test(p):
     return any(x in p for x in ('/tests/', 'channel_tests', '/testing', 'suite.rs')) or p.endswith('/tests.rs')
 prod, test = {}, {}

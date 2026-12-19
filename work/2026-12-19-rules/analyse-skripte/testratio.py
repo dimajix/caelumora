@@ -1,4 +1,6 @@
 import os, re
+import sys
+FLOWMAN, CAELUMORA = sys.argv[1], sys.argv[2]  # roots of the two projects
 def count(root, ext, test_pred, strip_inline):
     main=test=0
     for d,_,fs in os.walk(root):
@@ -15,5 +17,5 @@ def count(root, ext, test_pred, strip_inline):
             main+=code(L)
     print(root, 'main code', main, 'test code', test, 'ratio %.2f'%(test/main))
 isT=lambda p: any(x in p for x in ('/test/','/tests/','channel_tests','/testing','suite.rs')) or p.endswith('/tests.rs') or p.endswith('Test.scala')
-count('/opt/kaya/style/flowman','.scala',isT,False)
-count('/opt/kaya/style/caelumora-2','.rs',isT,True)
+count(FLOWMAN,'.scala',isT,False)
+count(CAELUMORA,'.rs',isT,True)

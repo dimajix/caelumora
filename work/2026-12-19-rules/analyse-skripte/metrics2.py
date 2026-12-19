@@ -1,4 +1,6 @@
 import os, re, collections, statistics
+import sys
+FLOWMAN, CAELUMORA = sys.argv[1], sys.argv[2]  # roots of the two projects
 def is_test(p):
     return any(x in p for x in ('/test/','/tests/','channel_tests','/testing','suite.rs')) or p.endswith('/tests.rs') or p.endswith('Test.scala')
 def files(root, ext):
@@ -43,5 +45,5 @@ def doc(name, root, ext):
                 code+=1
     lens.sort()
     print(f"{name}: files={files_n} median_file={lens[len(lens)//2]} p90={lens[int(len(lens)*.9)]}  code={code} doc_text={docl} doc_empty/markup={empty}  doc_text/code={docl/code:.2f}")
-doc('flowman', '/opt/kaya/style/flowman', '.scala')
-doc('caelumora', '/opt/kaya/style/caelumora-2', '.rs')
+doc('flowman', FLOWMAN, '.scala')
+doc('caelumora', CAELUMORA, '.rs')

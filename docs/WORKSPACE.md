@@ -98,7 +98,7 @@ directory itself, never the link, so that a path a model is shown is the one it 
 storage's key is resolved through its vault in the system's name, since the storage is the
 operator's, to be sent to the storage's origin.
 
-A storage is a backend (issue 324, see [ARCHITECTURE.md](ARCHITECTURE.md#backends)): it is made by
+A storage is a backend (issue 324, see [CONFIGURATION.md](CONFIGURATION.md#backends)): it is made by
 the factory registered for its `type`, which reads and checks its parameters. The kernel brings
 `local` and `directory`, registered by `storage::register_backends` beside their code in
 `caelumora-kernel/src/workspace/storage/`, which tests, development and the terminal program need.

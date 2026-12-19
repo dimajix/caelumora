@@ -1,6 +1,6 @@
 """Traits in Caelumora: Crate, Zahl der Implementierungen und der Stellen, die den Namen nennen."""
 import os, re, collections, sys
-ROOT = sys.argv[1] if len(sys.argv) > 1 else '/opt/kaya/style/caelumora-2'
+ROOT = sys.argv[1]
 def is_test(p):
     return any(x in p for x in ('/tests/', 'channel_tests', '/testing', 'suite.rs')) or p.endswith('/tests.rs')
 src = {}

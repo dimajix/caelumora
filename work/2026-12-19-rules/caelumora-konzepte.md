@@ -122,7 +122,7 @@ Ohne Vorschläge, die schon entschieden sind (639, 645 erledigt; 646, 647 abgele
 | Z1 | **Beziehungen einer Entität als ein Begriff**: was mit ihr mitgeht, mit einer Art der Beziehung (enthält, Begleiter, zurückgelassen) statt eigener Traits und Namen | 10 Namen aus 4 Wortfamilien → 1 Begriff in 3 Formen | mittel | **entschieden**, Entwurf in §5 | revidiert Teile von 639 und von Frage 13 in Epic 692 |
 | Z2 | **Ein Abgleich mit zwei Auslösern**: Follower und „Reconciled as it starts“ als ein Konzept, das beim Ereignis und beim Start dieselbe Funktion ruft | 3 → 1 | gering | mittel | 658, 659 |
 | Z3 | **Entry point streichen**: Wer eine Procedure in Auftrag gibt, ist einfach ihr Aufrufer | 1 → 0 | gering | hoch | Service-Architektur (Step/Orchestrator) |
-| Z4 | **Eine Schicht für jede Fähigkeit der Agentenseite**: `Situation` und `Turn` reichen `WorkRuntime` nicht noch einmal weiter (§3) | 11 doppelte Methoden → 0 | mittel | hoch | 211, 644 (erledigt), Epic 692 |
+| Z4 | **Keine abgeleiteten oder doppelten Methoden an der Grenze der Agentenseite**: `label_having_*`, `time_zone`/`session_time_zone`, `classification`/`channel_classification` (§3; das Weiterreichen selbst ist die Freigabe und bleibt) | ≈ 10 Methoden in zwei Schichten | mittel | hoch | 211, 644 (erledigt), Epic 692 |
 | Z5 | **Teilnahme als ein Konzept über Session, Channel und Thread** | mehrere Prozeduren und Methodenfamilien → eine | mittel | hoch | **offen: 662** |
 | Z6 | **Delegation einmal verfolgen**: die Familie `follow_deferred`, `follow_given`, `follow_giver`, `follow_read`, `follow_refused` auf `ChannelState` und `follow_*` auf `Delegation` | 2 × 5 → 1 × 5 | mittel | hoch | **offen: 661** |
 | Z7 | **Manager, Controller und State controller als ein Begriff „Schreiber“** einer Art, mit Lebenszyklus und Attributen als zwei Teilen | 3 → 1 | hoch | gering | Service-Architektur (Innenleben eines Service) |
@@ -189,9 +189,12 @@ Wissensquellen hat.
 
 ### 3.3 Hebel, die die Grenze nicht antasten
 
-1.  **Jede Fähigkeit einmal auf der Agentenseite.** Was `WorkRuntime` anbietet, reichen
-    `Situation` und `Turn` nicht noch einmal weiter, sondern geben die Runtime heraus (die sie ja
-    schon halten). Das entfernt 11 doppelte Methoden, ohne irgendeine Freigabe zu ändern.
+1.  **Weiterreichen ist hier die Freigabe, keine Doppelung.** `Situation` geht an
+    Komponenten, Prompt-Teile und Tools zum Lesen. Dass es nur eine Teilmenge von `WorkRuntime`
+    weiterreicht und die Runtime selbst nicht herausgibt (`Turn::work_runtime` ist
+    `pub(crate)`), ist die Grenze. Korrektur zum ersten Entwurf: Die Runtime herauszugeben würde
+    `admit_tool_call`, `commit_staged` und `create_content` erreichbar machen. Zu kürzen sind
+    nur die abgeleiteten und doppelten Methoden (2. und 3.).
 2.  **Abgeleitete Werte rechnet die Domäne aus Daten**, nicht die Runtime: Etiketten,
     Zeitzonen, „schon gegeben?“. Die Runtime liefert die Daten, ein Domänentyp oder der Aufrufer
     rechnet.
@@ -488,8 +491,8 @@ von `KeepsBehind`.
     Service, Interface, API, Step, Orchestrator, Circle, Role, Reach, Client) und ersetzt einige.
     Ist dir dieser Zuwachs recht, oder sollen wir dort schon Begriffe zusammenlegen, bevor sie
     sich im Code festsetzen (z. B. Interface/API, Role/Reach, Step/Building block)?
-2.  **Reihenfolge:** Mit den offenen Issues 661 und 662 (Z5, Z6) und mit Z4 (eine Schicht pro
-    Fähigkeit auf der Agentenseite) anfangen?
+2.  **Reihenfolge:** Mit den offenen Issues 661 und 662 (Z5, Z6) und mit Z4 (abgeleitete und
+    doppelte Methoden der Agentenseite) anfangen?
 3.  **Beziehungen einer Entität (Z1):** entschieden am 2026-12-19, zusammenlegen (§5). Offen
     ist, ob Z1 als Änderung von Frage 13 in Epic 692 eingeht und welcher Name es wird.
 4.  **Regelkandidat aus §4.4:** So übernehmen? Und soll „Nothing without a user“ ausdrücklich

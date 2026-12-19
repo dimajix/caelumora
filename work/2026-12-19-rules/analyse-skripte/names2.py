@@ -1,4 +1,6 @@
 import os, re, collections, statistics
+import sys
+FLOWMAN, CAELUMORA = sys.argv[1], sys.argv[2]  # roots of the two projects
 def is_test(p):
     return any(x in p for x in ('/test/','/tests/','channel_tests','/testing','suite.rs')) or p.endswith('/tests.rs') or p.endswith('Test.scala')
 def files(root, ext):
@@ -59,5 +61,5 @@ def analyse(name, root, ext):
     print(f"   params mean={statistics.mean(params):.2f} >=4: {sum(1 for x in params if x>=4)/len(params)*100:.1f}%")
     print(f"   fns with bool params: {sum(1 for b in boolp if b)/len(boolp)*100:.1f}%  with >=2 bool params: {sum(1 for b in boolp if b>=2)}  max bools in one fn: {max(boolp)}");print("   type suffixes:", suf.most_common(30))
     print("   fn first words:", first.most_common(30))
-analyse('flowman', '/opt/kaya/style/flowman', '.scala')
-analyse('caelumora', '/opt/kaya/style/caelumora-2', '.rs')
+analyse('flowman', FLOWMAN, '.scala')
+analyse('caelumora', CAELUMORA, '.rs')

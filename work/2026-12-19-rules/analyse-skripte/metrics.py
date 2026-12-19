@@ -1,4 +1,6 @@
 import os, re, sys, statistics, collections
+import sys
+FLOWMAN, CAELUMORA = sys.argv[1], sys.argv[2]  # roots of the two projects
 def files(root, ext, test):
     out=[]
     for d,_,fs in os.walk(root):
@@ -46,7 +48,7 @@ def stats(name, fl, lang):
     print(f"   code={code} doc={doc} comment={com} blank={blank} (doc+comment)/code={((doc+com)/code):.2f} doc/code={doc/code:.2f}")
     linelens.sort()
     print(f"   code line len median={linelens[len(linelens)//2]} p95={linelens[int(len(linelens)*.95)]} >100chars={longl/total*100:.1f}%  issue-refs={issues}")
-F='/opt/kaya/style/flowman'; C='/opt/kaya/style/caelumora-2'
+F=FLOWMAN; C=CAELUMORA
 stats('flowman main scala', files(F,'.scala',False),'scala')
 stats('flowman test scala', files(F,'.scala',True),'scala')
 stats('caelumora main rs', files(C,'.rs',False),'rs')

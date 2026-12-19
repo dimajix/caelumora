@@ -1,4 +1,6 @@
 import os, re, statistics
+import sys
+FLOWMAN, CAELUMORA = sys.argv[1], sys.argv[2]  # roots of the two projects
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'names2.py')).read().split('def camel')[0])
 def blocks(name, root, ext, pat, member):
     res=[]
@@ -17,5 +19,5 @@ def blocks(name, root, ext, pat, member):
     ns=sorted(r[0] for r in res)
     print(f"{name}: count={len(res)} methods median={ns[len(ns)//2]} mean={statistics.mean(ns):.1f} p90={ns[int(len(ns)*.9)]} max={ns[-1]} ; >=10: {sum(1 for x in ns if x>=10)}")
     print("   widest:", sorted(res,reverse=True)[:8])
-blocks('flowman traits+abstract classes','/opt/kaya/style/flowman','.scala', r'\s*(sealed\s+)?(trait|abstract class)\s+(\w+)', r'(override\s+|protected\s+|final\s+)*def\s')
-blocks('caelumora traits','/opt/kaya/style/caelumora-2','.rs', r'\s*(pub(\(\w+\))?\s+)?trait\s+(\w+)', r'(async\s+)?fn\s')
+blocks('flowman traits+abstract classes',FLOWMAN,'.scala', r'\s*(sealed\s+)?(trait|abstract class)\s+(\w+)', r'(override\s+|protected\s+|final\s+)*def\s')
+blocks('caelumora traits',CAELUMORA,'.rs', r'\s*(pub(\(\w+\))?\s+)?trait\s+(\w+)', r'(async\s+)?fn\s')
