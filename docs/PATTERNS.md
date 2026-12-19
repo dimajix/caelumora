@@ -204,8 +204,8 @@ it - the revision keeps those apart -, but a session's (`procedure::session::Upd
 
 ### Entry point
 
-A REST handler, the terminal, a command, a plugin's writer and the session follower make the
-procedure, as what they ask for, and have the `ProcedureExecutor` carry it out.
+A REST handler, the terminal, a command and the session follower make the procedure, as what they
+ask for, and have the `ProcedureExecutor` carry it out.
 **Not:** an entry point carrying out a structural change by the building blocks itself, past the
 procedure's locks.
 [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers)

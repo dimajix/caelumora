@@ -624,7 +624,7 @@ mod tests {
     }
 
     fn as_user(id: UserId) -> SecurityContext {
-        SecurityContext::new(ActorId::User(id), Default::default(), Default::default())
+        SecurityContext::new(ActorId::User(id))
     }
 
     /// What `events` are about: the kind, and the change or the name of a

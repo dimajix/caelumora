@@ -124,8 +124,7 @@ mod tests {
         let kernel = TestKernel::default().build();
         let projects = kernel.project_manager();
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let spec = ProjectSpec::new("report", Scope::UserScope { user_id: owner });
 
         let (one, other) = tokio::join!(

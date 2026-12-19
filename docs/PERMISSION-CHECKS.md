@@ -78,8 +78,7 @@ error what was refused (`Refused`, see [SECURITY.md](SECURITY.md)). The flow is 
 | **Views** (`caelumora-kernel/src/view`), rule 5 and reach | reaching (concept 4) and the flags of a snapshot | `may`, `may_*`; `require` for reading a participant's tools, components and context | `*NotFound`, a flag false, `Forbidden` |
 | **Filters** (event bus, command lists, store lists), rule 5 | the read question per item | `check` | silently left out |
 
-The REST server asks nothing itself. It builds one context per request (`auth.rs`, without a place:
-no decision reads the place from the context, the flow is given its places as arguments), reaches
+The REST server asks nothing itself. It builds one context per request (`auth.rs`), reaches
 a session through `procedure::session::Open` and a channel through `channel_for`, reads through the
 views, and maps refusals to `403`, every `*NotFound` to `404`.
 
@@ -398,7 +397,6 @@ An agent's views are built per piece of work, with the agent's place, and handed
   name to make anew.
 - **`GetPersonality` twice.** An agent's personality is read as the participant is admitted and
   again as the channel is built: two acts.
-- **The place in a REST context.** No decision reads it; the flow is given its places as arguments.
 - **`CallTool`** stays a hook for another `AccessPolicy`. A secret is decided by its vault's
   access list (`UseSecret`, issue [310](../issues/310-secrets-have-no-owner.md)).
 

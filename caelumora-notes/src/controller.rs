@@ -281,11 +281,7 @@ mod tests {
 
     /// The context of the work of `agent`, acting for `owner`.
     fn work_of(agent: AgentId, owner: ActorId) -> SecurityContext {
-        SecurityContext::new(owner, Default::default(), Default::default()).next(
-            ActorId::Agent(agent),
-            owner,
-            owner,
-        )
+        SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner)
     }
 
     /// A commit that finds the notes changed by another process meanwhile reads them again, judges
@@ -419,9 +415,7 @@ mod tests {
         let events = Arc::new(EventBus::new(&policies));
         let manager = keeper(&notes, &agents, Arc::clone(&events));
         let channel = bare_channel(SessionId::new());
-        let as_user = |user| {
-            SecurityContext::new(ActorId::User(user), Default::default(), Default::default())
-        };
+        let as_user = |user| SecurityContext::new(ActorId::User(user));
         let mut hers = events.subscribe(as_user(alice), vec![SubscriptionTopic::All]);
         let mut his = events.subscribe(as_user(bob), vec![SubscriptionTopic::All]);
         let context = work_of(agent, ActorId::User(alice));

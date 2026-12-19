@@ -602,8 +602,7 @@ mod tests {
         let (alice_id, bob_id) = (ActorId::User(alice.id), ActorId::User(bob.id));
         // Her roles in her context, as her login gives them: she reaches the channels she is
         // cleared for (issue 593, reclassifying reaches the channel as `channel_for` does).
-        let alice_ctx = SecurityContext::new(alice_id, Default::default(), Default::default())
-            .with_roles(alice.roles.clone(), None);
+        let alice_ctx = SecurityContext::new(alice_id).with_roles(alice.roles.clone(), None);
         let mut session = make_session("hers", alice.id);
         session.security_attributes =
             session.security_attributes.clone().granting(Subject::Actor(bob_id), Grant::Read);
@@ -1063,7 +1062,7 @@ mod tests {
         let alice_id = ActorId::User(alice.id);
         let bob_id = ActorId::User(bob.id);
         let carol_id = ActorId::User(carol.id);
-        let as_user = |actor| SecurityContext::new(actor, Default::default(), Default::default());
+        let as_user = |actor| SecurityContext::new(actor);
         let mut session = make_session("hers", alice.id);
         session.participants = record_users(kernel.entity_stores(), &[&alice, &bob, &carol]).await;
         session.security_attributes = session
@@ -1114,7 +1113,7 @@ mod tests {
         let alice_id = ActorId::User(alice.id);
         let bob_id = ActorId::User(bob.id);
         let carol_id = ActorId::User(carol.id);
-        let as_user = |actor| SecurityContext::new(actor, Default::default(), Default::default());
+        let as_user = |actor| SecurityContext::new(actor);
         let mut session = make_session("hers", alice.id);
         session.participants = record_users(kernel.entity_stores(), &[&alice, &bob, &carol]).await;
         session.security_attributes = session
@@ -1186,7 +1185,7 @@ mod tests {
         let refuse_leaving = Policy(|action| !matches!(action, ActionType::LeaveChannel(_)));
         let channel = channel_with(&[&alice], Arc::new(refuse_leaving)).await;
         let leaving = ActorId::User(alice.id);
-        let context = SecurityContext::new(leaving, Default::default(), Default::default());
+        let context = SecurityContext::new(leaving);
         let refused = channel.leave(&context, leaving).await.expect_err("leaving is refused");
         assert!(is_forbidden(&refused), "{refused}");
         assert!(channel.user_actor(alice.id).is_some(), "she stays");

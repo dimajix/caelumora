@@ -81,11 +81,11 @@ impl SessionView {
         &self.views
     }
 
-    /// The running session the view was made of, if it runs: what a plugin acts on a running
-    /// channel through (issue 557, T2) - reaching the channel as a frontend does
-    /// (`SessionLoop::channel_for`), which asks whether the work may, then by the channel's public
-    /// operations, each checking itself.
-    pub fn session_loop(&self) -> Option<&Arc<SessionLoop>> {
+    /// The running session the view was made of, if it runs: for the kernel, where it acts on what
+    /// it reads - never handed out of the crate, as a view offers nothing that acts (issue 664); a
+    /// plugin's command is handed the running session by its context
+    /// (`CommandContext::session_loop`).
+    pub(crate) fn session_loop(&self) -> Option<&Arc<SessionLoop>> {
         self.session_loop.as_ref()
     }
 

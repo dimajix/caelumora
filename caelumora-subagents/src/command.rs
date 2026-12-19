@@ -161,15 +161,16 @@ impl Texts {
 /// `limits`.
 ///
 /// # Errors
-/// `CommandError::Failed` if the session cannot be read.
-async fn giver(
+/// `CommandError::Failed` if the channel belongs to no running session.
+fn giver(
     context: &CommandContext<'_>,
     command: &str,
     agents: &Arc<AgentManager>,
     limits: SubAgentsConfig,
 ) -> CommandResult<SubAgents> {
-    let session = context.session_view(command).await?;
-    Ok(SubAgents::new(session, Arc::clone(agents), limits))
+    let views = context.views(command)?;
+    let session = context.session_loop(command)?;
+    Ok(SubAgents::new(views, session, context.channel().id(), Arc::clone(agents), limits))
 }
 
 /// What an operation tells of what it did with `sub_agent`, `done`, to a person and a model alike
@@ -260,7 +261,7 @@ impl StartSubAgent {
                 reason: format!("'{personality}' is none of {allowed}"),
             });
         }
-        let giver = giver(context, START_SUBAGENT, &self.agents, self.limits).await?;
+        let giver = giver(context, START_SUBAGENT, &self.agents, self.limits)?;
         let origin = ThreadOrigin { thread: context.thread(), message: context.calling_message() };
         let starting = giver.start(&personality, origin, brief, context.turn()).await;
         let sub_agent = starting.map_err(|e| self.texts.refusal(START_SUBAGENT, e))?;
@@ -319,7 +320,7 @@ impl AskSubAgent {
         }
         let Ask { subagent, brief } = arguments(self.description(), args)?;
         let refused = |e| self.texts.refusal(ASK_SUBAGENT, e);
-        let giver = giver(context, ASK_SUBAGENT, &self.agents, self.limits).await?;
+        let giver = giver(context, ASK_SUBAGENT, &self.agents, self.limits)?;
         let sub_agent = giver.named(&subagent).await.map_err(refused)?;
         let from = ThreadOrigin { thread: context.thread(), message: context.calling_message() };
         let asking = giver.ask(&sub_agent, brief, from, context.turn()).await;
@@ -378,7 +379,7 @@ impl EndSubAgent {
         }
         let End { subagent } = arguments(self.description(), args)?;
         let refused = |e| self.texts.refusal(END_SUBAGENT, e);
-        let giver = giver(context, END_SUBAGENT, &self.agents, self.limits).await?;
+        let giver = giver(context, END_SUBAGENT, &self.agents, self.limits)?;
         let sub_agent = giver.named(&subagent).await.map_err(refused)?;
         giver.end(&sub_agent, context.thread()).await.map_err(refused)?;
         Ok(told_of(&sub_agent, Done::Ended(self.texts.ended.clone())))

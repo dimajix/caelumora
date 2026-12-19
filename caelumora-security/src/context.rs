@@ -4,10 +4,8 @@
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
 use caelumora_domain::approval::Approver;
-use caelumora_domain::channel::{Channel, ChannelId, ThreadId};
+use caelumora_domain::channel::{Channel, ThreadId};
 use caelumora_domain::role::RoleId;
-use caelumora_domain::session::SessionId;
-use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
 /// Who acts, who answers for it, with whose rights, and for whom (issues
@@ -34,45 +32,35 @@ use std::fmt::Debug;
 ///   owner's roles allow it and the limit's do as well, held by the owner or not.
 ///
 /// An empty context names nobody and has no rights.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SecurityContext {
     pub initiator_id: ActorId,
     pub caller_id: ActorId,
     pub owner_id: ActorId,
     pub principal_id: ActorId,
-    pub session_id: SessionId,
-    pub channel_id: ChannelId,
     pub roles: Vec<RoleId>,
     pub limiting_roles: Option<Vec<RoleId>>,
 }
 
 impl SecurityContext {
-    /// The context of `actor` acting for themselves, in the channel
-    /// `channel_id` of session `session_id`: caller, owner, principal and
-    /// initiator at once.
-    pub fn new(actor: ActorId, session_id: SessionId, channel_id: ChannelId) -> Self {
+    /// The context of `actor` acting for themselves: caller, owner, principal and initiator at
+    /// once.
+    pub fn new(actor: ActorId) -> Self {
         Self {
             initiator_id: actor,
             caller_id: actor,
             owner_id: actor,
             principal_id: actor,
-            session_id,
-            channel_id,
             roles: Vec::new(),
             limiting_roles: None,
         }
     }
 
-    /// The context `agent` acts in when nobody asked it, in the channel `channel` of session
-    /// `session` (issue 87): begun by the agent itself, answered for by its owner and acting in
-    /// the name of its principal (issues 255, 341).
-    pub fn of_agent(agent: &Agent, session: SessionId, channel: ChannelId) -> Self {
+    /// The context `agent` acts in when nobody asked it (issue 87): begun by the agent itself,
+    /// answered for by its owner and acting in the name of its principal (issues 255, 341).
+    pub fn of_agent(agent: &Agent) -> Self {
         let actor = ActorId::Agent(agent.id);
-        Self::new(actor, session, channel).next(
-            actor,
-            agent.security_attributes.owner_id,
-            agent.principal_id,
-        )
+        Self::new(actor).next(actor, agent.security_attributes.owner_id, agent.principal_id)
     }
 
     /// The context `approver` acts in, in `channel`: its own, answered for by the owner of its
@@ -81,7 +69,7 @@ impl SecurityContext {
     pub fn of_approver(approver: &Approver, channel: &Channel) -> Self {
         Self {
             owner_id: channel.security_attributes.owner_id,
-            ..Self::new(ActorId::Approver(approver.id), channel.session_id, channel.id)
+            ..Self::new(ActorId::Approver(approver.id))
         }
     }
 
@@ -91,7 +79,7 @@ impl SecurityContext {
     pub fn of_delegate(thread: ThreadId, channel: &Channel) -> Self {
         Self {
             owner_id: channel.security_attributes.owner_id,
-            ..Self::new(ActorId::Delegate(thread), channel.session_id, channel.id)
+            ..Self::new(ActorId::Delegate(thread))
         }
     }
 
@@ -118,7 +106,7 @@ impl SecurityContext {
     /// permitted, or that no user started (initial data, records kept in step with events). The
     /// ownership policy allows it everything, so it is used deliberately and never as a fallback.
     pub fn system() -> Self {
-        Self::new(ActorId::System, SessionId::default(), ChannelId::default())
+        Self::new(ActorId::System)
     }
 
     /// Whether this is the system itself: caller, owner and principal the system, as `system`
@@ -128,19 +116,16 @@ impl SecurityContext {
         [self.caller_id, self.owner_id, self.principal_id].iter().all(|id| *id == ActorId::System)
     }
 
-    /// This context continued by `caller_id`, answered for by `owner_id`,
-    /// acting with the rights of `principal_id` - an agent taking up a
-    /// request, owned by and acting for its owner - for the same initiator,
-    /// in the same place. Without roles: whoever continues it gives the new
-    /// owner's (`with_roles`), so that the initiator lends nothing.
+    /// This context continued by `caller_id`, answered for by `owner_id`, acting with the rights of
+    /// `principal_id` - an agent taking up a request, owned by and acting for its owner - for the
+    /// same initiator. Without roles: whoever continues it gives the new owner's (`with_roles`), so
+    /// that the initiator lends nothing.
     pub fn next(&self, caller_id: ActorId, owner_id: ActorId, principal_id: ActorId) -> Self {
         Self {
             initiator_id: self.initiator_id,
             caller_id,
             owner_id,
             principal_id,
-            session_id: self.session_id,
-            channel_id: self.channel_id,
             roles: Vec::new(),
             limiting_roles: None,
         }
@@ -165,7 +150,7 @@ mod tests {
             PersonalityId::new(),
             owner,
         );
-        let context = SecurityContext::of_agent(&agent, Default::default(), Default::default());
+        let context = SecurityContext::of_agent(&agent);
         let itself = ActorId::Agent(agent.id);
         assert_eq!(
             (context.caller_id, context.initiator_id),
@@ -186,7 +171,7 @@ mod tests {
     fn a_context_covers_a_limit_that_names_no_role_its_own_does_not() {
         let (staff, admin, other) = (RoleId::new(), RoleId::new(), RoleId::new());
         let owner = ActorId::User(UserId::new());
-        let context = SecurityContext::new(owner, Default::default(), Default::default());
+        let context = SecurityContext::new(owner);
         let unlimited = context.clone().with_roles(vec![staff, admin], None);
         let staff_only = context.with_roles(vec![staff, admin], Some(vec![staff]));
 

@@ -259,9 +259,9 @@ impl ChannelRuntime {
     /// in nothing, acting in its own name without roles (issue 516). The channel makes its actors'
     /// runtimes of their participants (`participant_runtime`).
     pub fn new_participant_runtime(&self, actor: ActorId) -> ParticipantRuntime {
-        let (session_id, channel_id) = (self.session.id(), self.channel.id());
-        let acting = Acting(ActingKind::Itself { actor, session_id, channel_id });
-        let threads = Arc::new(ArcSwap::from_pointee(BTreeSet::from([ThreadId::line(channel_id)])));
+        let acting = Acting(ActingKind::Itself { actor });
+        let line = ThreadId::line(self.channel.id());
+        let threads = Arc::new(ArcSwap::from_pointee(BTreeSet::from([line])));
         self.runtime_acting(actor, acting, threads)
     }
 

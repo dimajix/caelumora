@@ -245,7 +245,7 @@ mod tests {
         /// test gives the runtime the context the kernel builds for a participant (`acting_as`,
         /// issue 516).
         fn runtime_in(&self, sessions: &Sessions, at: &At, agent: AgentId) -> ParticipantRuntime {
-            let context = SecurityContext::new(self.owner, at.0 .0, at.0 .1).next(
+            let context = SecurityContext::new(self.owner).next(
                 ActorId::Agent(agent),
                 self.owner,
                 self.owner,
@@ -399,16 +399,12 @@ mod tests {
     }
 
     fn as_user(user: UserId) -> SecurityContext {
-        SecurityContext::new(ActorId::User(user), Default::default(), Default::default())
+        SecurityContext::new(ActorId::User(user))
     }
 
     /// What the owner of `session` acts in.
     fn owner_of(session: &SessionLoop) -> SecurityContext {
-        SecurityContext::new(
-            session.session().security_attributes.owner_id,
-            Default::default(),
-            Default::default(),
-        )
+        SecurityContext::new(session.session().security_attributes.owner_id)
     }
 
     /// Remembers `text` in a turn in channel `at` that was told something

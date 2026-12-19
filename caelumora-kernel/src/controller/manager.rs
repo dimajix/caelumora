@@ -670,7 +670,7 @@ mod tests {
 
     /// What `actor` does, for itself.
     fn acting(actor: ActorId) -> SecurityContext {
-        SecurityContext::new(actor, Default::default(), Default::default())
+        SecurityContext::new(actor)
     }
 
     async fn agent_in(store: &Persistence) -> Agent {
@@ -1122,17 +1122,12 @@ mod tests {
             .update(&SecurityContext::system(), &mut alice)
             .await
             .unwrap();
-        let (session, channel) = (SessionId::new(), ChannelId::new());
-
-        let hers =
-            owner_context(&manager, ActorId::User(alice.id), session, channel).await.unwrap();
+        let hers = owner_context(&manager, ActorId::User(alice.id)).await.unwrap();
         assert_eq!(hers.principal_id, ActorId::User(alice.id));
         assert_eq!(hers.roles, [staff], "her roles");
-        assert_eq!((hers.session_id, hers.channel_id), (session, channel));
-        let gone =
-            owner_context(&manager, ActorId::User(UserId::new()), session, channel).await.unwrap();
+        let gone = owner_context(&manager, ActorId::User(UserId::new())).await.unwrap();
         assert!(gone.roles.is_empty(), "a user who is gone has none");
-        let system = owner_context(&manager, ActorId::System, session, channel).await.unwrap();
+        let system = owner_context(&manager, ActorId::System).await.unwrap();
         assert_eq!(system.principal_id, ActorId::System);
     }
 }

@@ -457,7 +457,7 @@ mod tests {
         let (session_loop, owner, other) = running_session_of_a_user(&kernel).await;
         let side = spec("side", vec![owner.caller_id, other]);
         session_loop.create_channel(&owner, side).await.expect("the owner creates it");
-        let theirs = SecurityContext::new(other, session_loop.id(), Default::default());
+        let theirs = SecurityContext::new(other);
         session_loop.create_channel(&theirs, spec("theirs", vec![])).await.expect("they create it");
         let views = kernel.views(Viewer::new(owner.clone()));
         let channels =
@@ -968,7 +968,7 @@ mod tests {
         session_loop.create_channel(&owner, side).await.expect("the owner creates it");
         let late = spec("late", vec![owner.caller_id]);
         let late = session_loop.create_channel(&owner, late).await.expect("the owner creates it");
-        let theirs = SecurityContext::new(other, session_loop.id(), Default::default());
+        let theirs = SecurityContext::new(other);
         let views = kernel.views(Viewer::new(theirs));
         let mut channels =
             Channels::new(Arc::clone(&session_loop), views, Arc::clone(kernel.event_bus()))
@@ -996,7 +996,7 @@ mod tests {
         let late = session_loop.create_channel(&owner, late).await.expect("the owner creates it");
         let agent_id = an_agent_in(&kernel, &session_loop, &owner, late.id()).await;
         let id = approval_waiting_in(&kernel, &late, agent_id).await;
-        let theirs = SecurityContext::new(other, session_loop.id(), Default::default());
+        let theirs = SecurityContext::new(other);
         let views = kernel.views(Viewer::new(theirs));
         let mut channels =
             Channels::new(Arc::clone(&session_loop), views, Arc::clone(kernel.event_bus()))

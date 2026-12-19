@@ -751,9 +751,7 @@ mod tests {
         let kernel = owned_kernel(Default::default());
 
         let (alice, bob) = (make_user("alice"), make_user("bob"));
-        let as_user = |id: UserId| {
-            SecurityContext::new(ActorId::User(id), Default::default(), Default::default())
-        };
+        let as_user = |id: UserId| SecurityContext::new(ActorId::User(id));
         let mut session = make_session("hers", alice.id);
         session.security_attributes = session
             .security_attributes

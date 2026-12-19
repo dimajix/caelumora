@@ -1564,7 +1564,7 @@ mod tests {
     }
 
     fn as_user(user: &User) -> SecurityContext {
-        SecurityContext::new(ActorId::User(user.id), Default::default(), Default::default())
+        SecurityContext::new(ActorId::User(user.id))
     }
 
     fn refused_by_the_store(error: &Error) -> bool {

@@ -399,7 +399,7 @@ async fn kept_in(store: Persistence) -> Kept {
     .build();
     let manager = Arc::clone(kernel.services().get::<ArtifactManager>().unwrap());
     let owner = UserId::new();
-    let alice = SecurityContext::new(ActorId::User(owner), SessionId::new(), ChannelId::new());
+    let alice = SecurityContext::new(ActorId::User(owner));
     let mut project = Project::new(
         ScopedName::new("report", Scope::UserScope { user_id: owner }).unwrap(),
         ActorId::User(owner),
@@ -921,13 +921,10 @@ async fn an_artifact_is_published_in_a_channel_for_its_publisher_and_read_by_who
         Read::Content(3, "a,b".to_string()),
         "its owner reads every version, as it was then"
     );
-    let elsewhere =
-        SecurityContext::new(ActorId::User(world.bob), SessionId::new(), ChannelId::new())
-            .with_roles(vec![*STAFF], None);
     assert_eq!(
-        read_version(&world, &elsewhere, artifact.id, 2).await,
+        read_version(&world, &bob, artifact.id, 2).await,
         Read::Content(7, "a,b\n1,2".to_string()),
-        "a member of the channel reads what was published there, wherever he acts"
+        "a member of the channel reads what was published there"
     );
     assert_eq!(read_version(&world, &bob, artifact.id, 3).await, Read::NoVersion);
     assert_eq!(

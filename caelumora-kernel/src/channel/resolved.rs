@@ -161,17 +161,14 @@ impl ResolvedParticipant {
         }
     }
 
-    /// The context the participant acts in, in its place: a user's own, an
-    /// agent's with its owner's rights and roles, limited by its
-    /// personality's (issue 179) - as the controllers hold them now (issues
-    /// 304, 306). None for an internal actor of the channel. A participant of the session alone
-    /// acts in no channel, which a `SecurityContext` names as the default id.
+    /// The context the participant acts in: a user's own, an agent's with its owner's rights and
+    /// roles, limited by its personality's (issue 179) - as the controllers hold them now (issues
+    /// 304, 306). None for an internal actor of the channel.
     pub(super) fn context(&self) -> Option<SecurityContext> {
-        let (session, channel) = (self.session_id, self.channel_id.unwrap_or_default());
         match &self.kind {
-            ResolvedKind::User(user) => Some(user.security_context(session, channel)),
+            ResolvedKind::User(user) => Some(user.security_context()),
             ResolvedKind::Agent(agent, personality) => {
-                Some(agent.security_context(session, channel, personality.load().limiting_roles()))
+                Some(agent.security_context(personality.load().limiting_roles()))
             }
             ResolvedKind::Approver(_) | ResolvedKind::Delegate(_) => None,
         }
@@ -181,15 +178,14 @@ impl ResolvedParticipant {
     /// own, an agent's with its owner's rights and roles, limited by its personality, as the
     /// controllers hold them now, the approver's and a delegate's - internal actors of the
     /// channel - answered for by the channel's owner (`SecurityContext::of_approver`,
-    /// `of_delegate`).
+    /// `of_delegate`). For a user and an agent it is the context `context` gives, made the same
+    /// way here, since only the internal actors need the channel: a change of one is made in both.
     pub(crate) fn context_in(&self, channel: &Channel, initiator: ActorId) -> SecurityContext {
         let own = match &self.kind {
-            ResolvedKind::User(user) => user.security_context(channel.session_id, channel.id),
-            ResolvedKind::Agent(agent, personality) => agent.security_context(
-                channel.session_id,
-                channel.id,
-                personality.load().limiting_roles(),
-            ),
+            ResolvedKind::User(user) => user.security_context(),
+            ResolvedKind::Agent(agent, personality) => {
+                agent.security_context(personality.load().limiting_roles())
+            }
             ResolvedKind::Approver(approver) => SecurityContext::of_approver(approver, channel),
             ResolvedKind::Delegate(thread) => SecurityContext::of_delegate(*thread, channel),
         };

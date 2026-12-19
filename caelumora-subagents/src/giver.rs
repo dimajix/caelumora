@@ -14,7 +14,6 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
 use caelumora_domain::channel::{ChannelId, Circle, ThreadId, ThreadOrigin};
 use caelumora_domain::scope::Scope;
-use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::value::name::{named, Name};
 use caelumora_domain::work::TurnId;
@@ -25,11 +24,9 @@ use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::procedure::thread;
 use caelumora_kernel::procedure::SessionAt;
-use caelumora_kernel::procedure::{
-    Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor,
-};
+use caelumora_kernel::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
 use caelumora_kernel::session::{SessionError, SessionLoop};
-use caelumora_kernel::view::SessionView;
+use caelumora_kernel::view::Views;
 use caelumora_security::SecurityContext;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -100,28 +97,35 @@ pub(crate) enum SubAgentError {
 
 pub(crate) type SubAgentResult<T> = Result<T, SubAgentError>;
 
-/// Sub-agents as the giver whose view of the session `session` is starts, asks and ends them, with
-/// the agents' manager the kernel provides, within `limits`.
+/// Sub-agents as the giver starts, asks and ends them: in the context of its views, which it reads
+/// by, in its channel `channel` of the running session `session`, with the agents' manager the
+/// kernel provides, within `limits`.
 #[derive(Clone)]
 pub(crate) struct SubAgents {
-    session: SessionView,
+    views: Views,
+    session: Arc<SessionLoop>,
+    channel: ChannelId,
     agents: Arc<AgentManager>,
     limits: SubAgentsConfig,
 }
 
 impl SubAgents {
-    /// Sub-agents of the giver who reads the session as `session`, in its context, making and
+    /// Sub-agents of the giver whose views of the session are `views` - who acts in their context
+    /// and reads by them -, in its channel `channel` of the running session `session`, making and
     /// deleting agents by `agents`, starting them within `limits`.
     pub(crate) fn new(
-        session: SessionView,
+        views: Views,
+        session: Arc<SessionLoop>,
+        channel: ChannelId,
         agents: Arc<AgentManager>,
         limits: SubAgentsConfig,
     ) -> Self {
-        Self { session, agents, limits }
+        Self { views, session, channel, agents, limits }
     }
 
+    /// The giver's context: that of its views, so that it acts in the name it reads in.
     fn context(&self) -> &SecurityContext {
-        self.session.views().context()
+        self.views.context()
     }
 
     /// Starts an agent of the personality `personality` on `brief`, given by `turn` - the giver's,
@@ -144,18 +148,15 @@ impl SubAgents {
     ) -> SubAgentResult<SubAgent> {
         let unknown = || SubAgentError::UnknownPersonality(personality.to_string());
         let personality = Name::new(personality).map_err(|_| unknown())?;
-        let context = self.context();
         let starting = Starting {
             giver: self.clone(),
             personality,
             origin,
             brief,
             turn,
-            session: context.session_id,
-            channel: context.channel_id,
             thread: ThreadId::new(),
         };
-        self.procedures()?.run(starting).await
+        self.session.procedures().run(starting).await
     }
 
     /// The sub-agent of the giver's that `text` names in the giver's channel - its thread, or its
@@ -167,7 +168,7 @@ impl SubAgents {
     /// `NoSubAgent` if `text` names none of the giver's; `Forbidden` or `Failed` if the channel
     /// cannot be reached.
     pub(crate) async fn named(&self, text: &str) -> SubAgentResult<SubAgent> {
-        let (_, channel) = self.running().await?;
+        let channel = self.running().await?;
         let participants = channel.participants();
         let threads = match text.parse::<ThreadId>() {
             Ok(thread) => vec![thread],
@@ -210,7 +211,7 @@ impl SubAgents {
         from: ThreadOrigin,
         turn: Option<TurnId>,
     ) -> SubAgentResult<()> {
-        let (_, channel) = self.running().await?;
+        let channel = self.running().await?;
         let SubAgent { thread, agent, name } = sub_agent;
         let recipient = ActorId::Agent(*agent);
         let asking = channel.delegate(self.context(), *thread, recipient, brief, from, turn).await;
@@ -236,12 +237,12 @@ impl SubAgents {
     /// `NoSubAgent` for one closed meanwhile; `NotWhereStarted`; `Forbidden` or `Failed` as for
     /// `start`.
     pub(crate) async fn end(&self, sub_agent: &SubAgent, from: ThreadId) -> SubAgentResult<()> {
-        let (_, channel) = self.running().await?;
+        let channel = self.running().await?;
         let SubAgent { thread, agent, name } = sub_agent;
         require_ended_from(&channel, sub_agent, from)?;
         let context = self.context();
-        let closing = thread::Close::new(context, context.session_id, context.channel_id, *thread);
-        let closed = self.procedures()?.run(closing).await.map_err(|e| told(e.untyped()))?;
+        let closing = thread::Close::new(context, self.session.id(), self.channel, *thread);
+        let closed = self.session.procedures().run(closing).await.map_err(|e| told(e.untyped()))?;
         if !closed {
             return Err(SubAgentError::NoSubAgent(name.to_string()));
         }
@@ -249,14 +250,10 @@ impl SubAgents {
         Ok(())
     }
 
-    /// The running session and the giver's channel in it, reached as a frontend reaches a channel
+    /// The giver's running channel, reached as a frontend reaches a channel
     /// (`SessionLoop::channel_for`), which asks whether the giver may.
-    async fn running(&self) -> SubAgentResult<(Arc<SessionLoop>, Arc<ChannelLoop>)> {
-        let no_session = || SubAgentError::Failed("its session does not run".to_string());
-        let session = self.session.session_loop().ok_or_else(no_session)?;
-        let context = self.context();
-        let channel = session.channel_for(context, context.channel_id).await.map_err(told)?;
-        Ok((Arc::clone(session), channel))
+    async fn running(&self) -> SubAgentResult<Arc<ChannelLoop>> {
+        self.session.channel_for(self.context(), self.channel).await.map_err(told)
     }
 
     /// The personality `personality` an agent may be made of in the giver's channel: the one whom
@@ -266,7 +263,7 @@ impl SubAgents {
     /// (`SecurityContext::covers_limit`, issue 597).
     async fn personality(&self, personality: &Name) -> SubAgentResult<PersonalityId> {
         let place = self.scope();
-        let found = match self.session.views().personality_named(personality, &place).await {
+        let found = match self.views.personality_named(personality, &place).await {
             Ok(found) => found,
             Err(ViewError::NoPersonalityNamed(_)) => {
                 return Err(SubAgentError::UnknownPersonality(personality.to_string()))
@@ -282,13 +279,12 @@ impl SubAgents {
     /// The scope of the giver's channel: where a sub-agent lies, and where its personality is
     /// found from.
     fn scope(&self) -> Scope {
-        let context = self.context();
-        Scope::ChannelScope { session_id: context.session_id, channel_id: context.channel_id }
+        Scope::ChannelScope { session_id: self.session.id(), channel_id: self.channel }
     }
 
     /// The names the giver's channel has had, among its participants and its former ones.
     async fn names_had(&self) -> SubAgentResult<Vec<Name>> {
-        let channel = self.session.channel(self.context().channel_id).await.map_err(told)?;
+        let channel = self.views.channel(self.session.id(), self.channel).await.map_err(told)?;
         let participants = channel.participants().await;
         let former = channel.former_participants().await;
         Ok(participants.iter().chain(&former).filter_map(|p| p.name().cloned()).collect())
@@ -315,13 +311,6 @@ impl SubAgents {
             }
         }
         Err(SubAgentError::Failed("no name for the sub-agent was free".to_string()))
-    }
-
-    /// The executor of the kernel, reached through the session the giver reads, which carries out
-    /// the procedures of the sub-agents.
-    fn procedures(&self) -> SubAgentResult<&Arc<ProcedureExecutor>> {
-        let no_session = || SubAgentError::Failed("its session does not run".to_string());
-        Ok(self.session.session_loop().ok_or_else(no_session)?.procedures())
     }
 }
 
@@ -361,8 +350,6 @@ struct Starting {
     origin: ThreadOrigin,
     brief: String,
     turn: Option<TurnId>,
-    session: SessionId,
-    channel: ChannelId,
     thread: ThreadId,
 }
 
@@ -373,8 +360,9 @@ impl Procedure for Starting {
     type Error = SubAgentError;
 
     async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        locks.exclusive(Key::Thread(self.session, self.channel, self.thread))?;
-        locks.shared(Key::Thread(self.session, self.channel, self.origin.thread))
+        let (session, channel) = (self.giver.session.id(), self.giver.channel);
+        locks.exclusive(Key::Thread(session, channel, self.thread))?;
+        locks.shared(Key::Thread(session, channel, self.origin.thread))
     }
 
     async fn carry_out(
@@ -383,8 +371,9 @@ impl Procedure for Starting {
         kernel: &Kernel,
         log: &mut Compensation,
     ) -> SubAgentResult<SubAgent> {
-        let Self { giver, personality, origin, brief, turn, channel, thread, .. } = self;
-        let (session, channel_loop) = giver.running().await?;
+        let Self { giver, personality, origin, brief, turn, thread } = self;
+        let channel = giver.channel;
+        let channel_loop = giver.running().await?;
         let SubAgentsConfig { max_open, max_depth } = giver.limits;
         let giver_id = giver.context().caller_id;
         if channel_loop.ownership_depth(giver_id).await >= max_depth {
@@ -416,7 +405,7 @@ impl Procedure for Starting {
             ..ThreadSpec::new(origin)
         };
         // It runs: an agent of it starts the sub-agent.
-        let session = SessionAt::Running(session);
+        let session = SessionAt::Running(Arc::clone(&giver.session));
         let opening = thread::open(log, kernel, &session, &context, channel, thread, &spec);
         opening.await.map_err(told)?;
         // Recorded by the channel once `open` returns, which waits for it to draw the author in.

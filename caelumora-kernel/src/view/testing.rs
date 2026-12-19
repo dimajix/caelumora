@@ -28,7 +28,7 @@ pub(super) fn messages(page: &HistoryPage) -> Vec<Message> {
 }
 
 pub(super) fn as_user(id: UserId) -> Viewer {
-    Viewer::new(SecurityContext::new(ActorId::User(id), Default::default(), Default::default()))
+    Viewer::new(SecurityContext::new(ActorId::User(id)))
 }
 
 /// `session` with `channels`, stored as the kernel stores a brand-new one (`persist`), the
@@ -71,6 +71,6 @@ pub(super) async fn an_agent_of_kind(
 pub(super) async fn read_from(channel: &ChannelLoop, actor: ActorId) -> ViewResult<SessionView> {
     let session = channel.session_loop().expect("its session runs");
     let from = Place::of(&channel.channel(), session.privacy());
-    let context = SecurityContext::new(actor, session.id(), channel.id());
+    let context = SecurityContext::new(actor);
     session.views(Viewer::from_place(context, from)).session(session.id()).await
 }

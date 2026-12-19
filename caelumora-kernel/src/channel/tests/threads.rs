@@ -269,8 +269,7 @@ async fn a_brief_is_not_delegated_to_one_without_turns_of_its_own() {
     use caelumora_domain::channel::Circle;
     let alice = make_user("alice");
     let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
-    let context =
-        SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+    let context = SecurityContext::new(ActorId::User(alice.id));
     let line = ThreadId::line(channel.id());
     // A closed thread at the line, as `run` opens one, and in it one without turns.
     let thread = ThreadId::new();

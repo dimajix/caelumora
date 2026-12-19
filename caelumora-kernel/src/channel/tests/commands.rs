@@ -750,8 +750,7 @@ async fn wakeup_ends_the_quiet_of_the_thread_it_is_issued_in_or_of_the_channel()
         let channel = Arc::clone(&channel);
         async move { channel.run().await }
     });
-    let context =
-        SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+    let context = SecurityContext::new(ActorId::User(alice.id));
     let line = ThreadId::line(channel.id());
     let thread = aside(&channel, &context).await;
     channel.cancel(&context, None).await.expect("permitted");

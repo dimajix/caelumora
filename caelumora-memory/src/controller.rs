@@ -259,11 +259,7 @@ mod tests {
         // Two processes, each with a keeper of its own, on one store.
         let here = keeper(&memories, &agents, Arc::clone(&events));
         let there = keeper(&memories, &agents, events);
-        let context = SecurityContext::new(owner, Default::default(), Default::default()).next(
-            ActorId::Agent(agent),
-            owner,
-            owner,
-        );
+        let context = SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
         let origin = MemoryOrigin::default();
         let first = vec![remember(MemoryId(1), "first")];
         here.controller(agent)
@@ -327,11 +323,7 @@ mod tests {
         let owner = ActorId::User(UserId::new());
         let (memories, agents, agent) = with_agent_of(owner, &policies).await;
         let manager = keeper(&memories, &agents, Arc::new(EventBus::new(&policies)));
-        let context = SecurityContext::new(owner, Default::default(), Default::default()).next(
-            ActorId::Agent(agent),
-            owner,
-            owner,
-        );
+        let context = SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
         let origin = MemoryOrigin::default();
         let first = judged(vec![remember(MemoryId(1), "first")]);
         manager
@@ -355,13 +347,8 @@ mod tests {
         let (alice, bob) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         let (memories, agents, agent) = with_agent_of(alice, &policies).await;
         let manager = keeper(&memories, &agents, Arc::new(EventBus::new(&policies)));
-        let in_the_name_of = |owner: ActorId| {
-            SecurityContext::new(owner, Default::default(), Default::default()).next(
-                ActorId::Agent(agent),
-                owner,
-                owner,
-            )
-        };
+        let in_the_name_of =
+            |owner: ActorId| SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
         let origin = MemoryOrigin::default();
         let hers = judged(vec![remember(MemoryId(1), "hers")]);
         let as_alice = in_the_name_of(alice);
@@ -391,17 +378,11 @@ mod tests {
         let (memories, agents, agent) = with_agent_of(ActorId::User(alice), &policies).await;
         let events = Arc::new(EventBus::new(&policies));
         let manager = keeper(&memories, &agents, Arc::clone(&events));
-        let as_user = |user| {
-            SecurityContext::new(ActorId::User(user), Default::default(), Default::default())
-        };
+        let as_user = |user| SecurityContext::new(ActorId::User(user));
         let mut hers = events.subscribe(as_user(alice), vec![SubscriptionTopic::All]);
         let mut his = events.subscribe(as_user(bob), vec![SubscriptionTopic::All]);
         let owner = ActorId::User(alice);
-        let context = SecurityContext::new(owner, Default::default(), Default::default()).next(
-            ActorId::Agent(agent),
-            owner,
-            owner,
-        );
+        let context = SecurityContext::new(owner).next(ActorId::Agent(agent), owner, owner);
         let origin = MemoryOrigin::default();
         for (id, text) in [(1, "first"), (2, "second")] {
             let changes = judged(vec![remember(MemoryId(id), text)]);

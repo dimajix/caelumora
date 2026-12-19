@@ -334,7 +334,7 @@ mod tests {
     use caelumora_domain::role::RoleId;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::security::Subject;
-    use caelumora_domain::session::{Session, SessionId};
+    use caelumora_domain::session::Session;
     use caelumora_domain::store::EntityKind;
     use caelumora_domain::store::Stored;
     use caelumora_domain::template::SessionTemplate;
@@ -752,15 +752,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn members_of_a_group_read_while_they_are_members_wherever_they_stand() {
+    async fn members_of_a_group_read_while_they_are_members() {
         let (alice, bob, carol) = (user(), user(), user());
         let place = GroupId::new();
         let hers = SecurityAttributes::owned_by(alice).granting(Subject::Group(place), Grant::Read);
         let access_policy = knowing(Known { members: vec![(bob, place)], ..Known::default() });
-        let elsewhere = SecurityContext::new(bob, SessionId::new(), ChannelId::new());
         assert!(
-            access_policy.check(&elsewhere, ActionType::get(Session::KIND, &hers)).await,
-            "a member, though he acts somewhere else"
+            access_policy.check(&context(bob), ActionType::get(Session::KIND, &hers)).await,
+            "a member"
         );
         assert!(
             !access_policy.check(&context(carol), ActionType::get(Session::KIND, &hers)).await,

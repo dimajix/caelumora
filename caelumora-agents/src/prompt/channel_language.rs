@@ -186,8 +186,7 @@ mod tests {
         .await;
         let owner = make_user("owner");
         record_users(kernel.entity_stores(), &[&owner]).await;
-        let as_owner =
-            SecurityContext::new(ActorId::User(owner.id), Default::default(), Default::default());
+        let as_owner = SecurityContext::new(ActorId::User(owner.id));
         let session = make_session("s", owner.id);
         let mut channel = Channel::build(
             ChannelId::new(),

@@ -1091,7 +1091,7 @@ mod tests {
     /// Whether channel `channel` of `session` runs.
     async fn runs(state: &AppState, session: SessionId, channel: ChannelId) -> bool {
         let views = state.kernel.views(Viewer::new(SecurityContext::system()));
-        views.channel(session, channel).await.unwrap().running().is_some()
+        views.channel(session, channel).await.unwrap().runs()
     }
 
     /// The page of a history `uri` names, as whoever `cookie` logs in reads it.

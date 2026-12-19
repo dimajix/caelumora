@@ -4,8 +4,6 @@
 use crate::channel::ResolvedParticipant;
 use crate::controller::{ChannelController, ControllerManager};
 use caelumora_domain::actor::ActorId;
-use caelumora_domain::channel::ChannelId;
-use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_security::SecurityContext;
 use std::sync::Arc;
@@ -33,7 +31,7 @@ pub(crate) enum ActingKind {
     Given(SecurityContext),
     /// In a test, an actor that takes part in nothing: in its own name, without roles.
     #[cfg(any(test, feature = "test-support"))]
-    Itself { actor: ActorId, session_id: SessionId, channel_id: ChannelId },
+    Itself { actor: ActorId },
 }
 
 impl Acting {
@@ -44,7 +42,7 @@ impl Acting {
             ActingKind::Participant { participant, .. } => self.context_for(participant.actor_id()),
             ActingKind::Given(context) => context.clone(),
             #[cfg(any(test, feature = "test-support"))]
-            ActingKind::Itself { actor, .. } => self.context_for(*actor),
+            ActingKind::Itself { actor } => self.context_for(*actor),
         }
     }
 
@@ -57,27 +55,23 @@ impl Acting {
             }
             ActingKind::Given(context) => context.clone(),
             #[cfg(any(test, feature = "test-support"))]
-            ActingKind::Itself { actor, session_id, channel_id } => SecurityContext {
-                initiator_id: initiator,
-                ..SecurityContext::new(*actor, *session_id, *channel_id)
-            },
+            ActingKind::Itself { actor } => {
+                SecurityContext { initiator_id: initiator, ..SecurityContext::new(*actor) }
+            }
         }
     }
 }
 
-/// The context in which what `owner` owns is built, in `channel` of `session`: a channel's
-/// components, a session's commands (issue 321) - what an `Acting` is given once
-/// (`ActingKind::Given`). A user's as their controller gives it, with their roles as they are now;
-/// a user who no longer exists, or an owner that is no user, with none - as an agent whose owner is
-/// gone. Read in the kernel's name.
+/// The context in which what `owner` owns is built: a channel's components, a session's commands
+/// (issue 321) - what an `Acting` is given once (`ActingKind::Given`). A user's as their controller
+/// gives it, with their roles as they are now; a user who no longer exists, or an owner that is no
+/// user, with none - as an agent whose owner is gone. Read in the kernel's name.
 ///
 /// # Errors
 /// Whatever the store reports, other than that the user is gone.
 pub(crate) async fn owner_context(
     controllers: &ControllerManager,
     owner: ActorId,
-    session: SessionId,
-    channel: ChannelId,
 ) -> StoreResult<SecurityContext> {
     let user = match owner {
         ActorId::User(id) => {
@@ -86,7 +80,7 @@ pub(crate) async fn owner_context(
         _ => None,
     };
     Ok(match user {
-        Some(user) => user.security_context(session, channel),
-        None => SecurityContext::new(owner, session, channel),
+        Some(user) => user.security_context(),
+        None => SecurityContext::new(owner),
     })
 }

@@ -595,8 +595,7 @@ mod tests {
         let (kernel, locks) = shared_kernel();
         let executor = Arc::clone(kernel.procedures());
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let session = create(&kernel, &ctx, make_session("held", owner)).await.unwrap();
         let (id, own) = (session.id(), session.session().project);
         assert!(kernel.stop_session(&ctx, id).await.unwrap());
@@ -624,8 +623,7 @@ mod tests {
         let projects = Arc::clone(kernel.project_manager());
         let executor = Arc::clone(kernel.procedures());
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let system = SecurityContext::system();
         let session = create(&kernel, &ctx, make_session("in it", owner)).await.unwrap();
         let project = projects
@@ -675,8 +673,7 @@ mod tests {
         let projects = kernel.project_manager();
         let executor = kernel.procedures();
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let system = SecurityContext::system();
         let project = projects
             .create(&ctx, ProjectSpec::new("report", Scope::UserScope { user_id: owner }))
@@ -705,8 +702,7 @@ mod tests {
         let projects = Arc::clone(kernel.project_manager());
         let executor = Arc::clone(kernel.procedures());
         let owner = UserId::new();
-        let ctx =
-            SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+        let ctx = SecurityContext::new(ActorId::User(owner));
         let system = SecurityContext::system();
         let session = create(&kernel, &ctx, make_session("in it", owner)).await.unwrap();
         let project = projects

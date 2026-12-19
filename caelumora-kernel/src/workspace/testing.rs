@@ -84,8 +84,7 @@ pub async fn session_with_workspace() -> WithWorkspace {
     let owner = make_user("owner");
     record_users(kernel.entity_stores(), &[&owner]).await;
     let owner = owner.id;
-    let as_owner =
-        SecurityContext::new(ActorId::User(owner), Default::default(), Default::default());
+    let as_owner = SecurityContext::new(ActorId::User(owner));
     let spec = WorkspaceSpec {
         description: Some("Drafts".to_string()),
         classification: internal.clone(),
@@ -119,12 +118,11 @@ pub async fn session_with_workspace() -> WithWorkspace {
         ..session
     };
     let session = kernel.create_session(&as_owner, session, vec![channel]).await.unwrap();
-    let context = SecurityContext::new(
+    let context = SecurityContext::new(ActorId::User(owner)).next(
+        ActorId::Agent(agent.id),
         ActorId::User(owner),
-        session.id(),
-        session.channels()[0].id(),
-    )
-    .next(ActorId::Agent(agent.id), ActorId::User(owner), ActorId::User(owner));
+        ActorId::User(owner),
+    );
     WithWorkspace { files, session, agent: agent.id, context, workspace, kernel }
 }
 

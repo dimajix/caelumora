@@ -260,7 +260,7 @@ mod tests {
         #[derive(Debug, PartialEq)]
         struct Denied(Refused);
         let (owner, stranger) = (user(), user());
-        let context = |actor| SecurityContext::new(actor, Default::default(), Default::default());
+        let context = |actor| SecurityContext::new(actor);
         let hers = SecurityAttributes::owned_by(owner);
         let access_policy = OwnershipPolicy::new();
 

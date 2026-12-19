@@ -47,17 +47,15 @@ mod fixtures {
     use crate::{AccessPolicy, ActionType, Memberships, OwnershipPolicy, SecurityContext};
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::channel::ChannelId;
     use caelumora_domain::group::{Group, GroupId};
     use caelumora_domain::removal::Removal;
     use caelumora_domain::scope::Scope;
-    use caelumora_domain::session::SessionId;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::ScopedName;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     pub(crate) fn context(actor: ActorId) -> SecurityContext {
-        SecurityContext::new(actor, SessionId::default(), ChannelId::default())
+        SecurityContext::new(actor)
     }
 
     pub(crate) async fn allows(actor: ActorId, action: ActionType<'_>) -> bool {

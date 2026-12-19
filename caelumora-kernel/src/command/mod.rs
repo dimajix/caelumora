@@ -187,12 +187,14 @@ impl<'p> CommandContext<'p> {
     }
 
     /// The running session the channel belongs to, for the command `command`: what a command acts
-    /// on in the session, in the issuer's context (`security_context`).
+    /// on in the session, in the issuer's context (`security_context`), each of its operations
+    /// checking itself - handed here, to the command bound to the channel, as the running channel
+    /// is (`channel`), and by no view, which offers nothing that acts (issue 664).
     ///
     /// # Errors
     /// `CommandError::Failed` if the channel belongs to no session, which a channel a command
     /// runs in always does.
-    pub(crate) fn session_loop(&self, command: &str) -> CommandResult<Arc<SessionLoop>> {
+    pub fn session_loop(&self, command: &str) -> CommandResult<Arc<SessionLoop>> {
         self.channel()
             .session_loop()
             .ok_or_else(|| command_error(command, &Error::msg("the channel belongs to no session")))
@@ -224,7 +226,7 @@ impl<'p> CommandContext<'p> {
     ///
     /// # Errors
     /// As `session_loop`.
-    pub(crate) fn views(&self, command: &str) -> CommandResult<Views> {
+    pub fn views(&self, command: &str) -> CommandResult<Views> {
         Ok(self.session_loop(command)?.views(self.operations.viewer().clone()))
     }
 
@@ -233,7 +235,7 @@ impl<'p> CommandContext<'p> {
     ///
     /// # Errors
     /// `CommandError::Failed` if the channel belongs to no session or the session cannot be read.
-    pub async fn session_view(&self, command: &str) -> CommandResult<SessionView> {
+    pub(crate) async fn session_view(&self, command: &str) -> CommandResult<SessionView> {
         let views = self.views(command)?;
         views
             .session(self.channel().session_id())

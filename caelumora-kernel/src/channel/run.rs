@@ -731,10 +731,9 @@ impl ChannelLoop {
     ) -> SecurityContext {
         match self.actors.get(sender) {
             Some(actor) => actor.participant.context_in(&self.channel.load(), initiator),
-            None => SecurityContext {
-                initiator_id: initiator,
-                ..SecurityContext::new(ActorId::None, self.session_id, self.id)
-            },
+            None => {
+                SecurityContext { initiator_id: initiator, ..SecurityContext::new(ActorId::None) }
+            }
         }
     }
 
@@ -1588,7 +1587,6 @@ mod tests {
             (her, her, her, her),
             "her own"
         );
-        assert_eq!((hers.session_id, hers.channel_id), (channel.session_id, channel.id));
         let its_own = channel.security_context_of(its, her);
         assert_eq!(
             (its_own.caller_id, its_own.owner_id, its_own.principal_id, its_own.initiator_id),
@@ -2068,8 +2066,7 @@ mod tests {
     #[tokio::test]
     async fn the_channel_wakes_only_whom_the_moderator_asks_to_respond() {
         let alice = make_user("alice");
-        let context =
-            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+        let context = SecurityContext::new(ActorId::User(alice.id));
         let (asked, other) = (sleeper(), sleeper());
         let channel =
             channel_moderated_by(&[&alice], Arc::new(AskBack::mentioned(asked.id()))).await;
@@ -3192,8 +3189,7 @@ mod tests {
     #[tokio::test]
     async fn a_newcomer_reads_what_it_was_given_then_its_join_then_what_is_said_from_there_on() {
         let alice = make_user("alice");
-        let context =
-            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+        let context = SecurityContext::new(ActorId::User(alice.id));
         let channel = channel_with(&[&alice], Arc::new(AllowAllPolicy::new())).await;
         let said = || {
             Envelope::new(
@@ -3249,8 +3245,7 @@ mod tests {
     #[tokio::test]
     async fn a_cancelled_channel_delivers_what_is_said_but_asks_no_agent_until_asked_to_wake() {
         let alice = make_user("alice");
-        let context =
-            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+        let context = SecurityContext::new(ActorId::User(alice.id));
         let bob = ActorId::Agent(AgentId::new());
         let channel = channel_moderated_by(&[&alice], Arc::new(AskBack::mentioned(bob))).await;
         let mut actors = none_running(&channel);
@@ -3299,8 +3294,7 @@ mod tests {
     #[tokio::test]
     async fn cancelling_one_actor_ends_its_turn_alone_and_keeps_the_channel_answering() {
         let alice = make_user("alice");
-        let context =
-            SecurityContext::new(ActorId::User(alice.id), Default::default(), Default::default());
+        let context = SecurityContext::new(ActorId::User(alice.id));
         let (cancelled, other) = (sleeper(), sleeper());
         let channel =
             channel_moderated_by(&[&alice], Arc::new(AskBack::mentioned(other.id()))).await;
@@ -3518,15 +3512,14 @@ mod tests {
             )
         };
         assert_eq!(channel.try_admit(&said("while open")).await, Ok(()), "let in while it is open");
-        let agent =
-            SecurityContext::new(ActorId::Agent(AgentId::new()), Default::default(), channel.id);
+        let agent = SecurityContext::new(ActorId::Agent(AgentId::new()));
         let deeper = ThreadOrigin { thread, message: MessageId::new() };
         let opening = async |context: &SecurityContext| {
             let open = channel.is_open(deeper.thread);
             require_opening(access.as_ref(), context, &channel.channel(), deeper, open).await
         };
         opening(&agent).await.expect("an agent opens one at a thread");
-        let person = SecurityContext::new(alice_id, Default::default(), channel.id);
+        let person = SecurityContext::new(alice_id);
         opening(&person).await.expect("a person opens one at a thread as well");
 
         // Closing waits until `run` closed it, which the test carries out by hand.

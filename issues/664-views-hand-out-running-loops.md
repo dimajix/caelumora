@@ -1,6 +1,6 @@
 # 664 — The views hand out running loops, and a security context carries a place no decision reads
 
-**Status:** open
+**Status:** in progress
 **Type:** refactoring
 **Priority:** low
 **Area:** Identity and access management
@@ -51,3 +51,27 @@ The view is the route to the thing that acts, and identity and location share on
   of them is checked as they are taken. Part 2, `Views` as one type holding the services, is
   answered by the design's section 7: each service's views hold what they read. Part 4, the roles
   and compartments as configuration, the design does not decide: it stays with epic 632.
+- **2026-12-18** — Part 3 done: `SecurityContext` names who, not where - its `session_id` and
+  `channel_id` are gone, and with them the place `SecurityContext::new`, `of_agent`,
+  `UserController::security_context`, `AgentController::security_context` and
+  `acting::owner_context` were given only to pass it on. Its one reader was not the writer, which
+  issue 690 removed, but its successor, the sub-agents' giver (`caelumora-subagents/src/giver.rs`,
+  six sites), which now takes its channel from the command it is built for
+  (`CommandContext::channel`). No decision read the place; the tests that asserted it are gone. No
+  stored data holds a context: nothing to delete. Part 1 is not done: the giver reaches the running
+  session through `SessionView::session_loop` as the writer did, so every way out changes a public
+  interface and the route 557 T2 decided -
+  [work/2026-12-18-issue-664-plan.md](../work/2026-12-18-issue-664-plan.md) lays out the options,
+  the command context handing the session recommended.
+- **2026-12-19** — Part 1 done, by option A of the plan, decided by the maintainer: a plugin's
+  command is handed the running session by its context (`CommandContext::session_loop`, public
+  now), as it is the running channel; `SessionView::session_loop` and `ChannelView::running` are
+  the kernel's (`pub(crate)`), so no view hands out a running object. The sub-agents' giver holds
+  the session it acts on beside the session's views it reads by and acts in the context of
+  (`CommandContext::views`, public now; `session_view` the kernel's), both of the command it is
+  built for, until the sessions service's client API (step 6 of epic 692, issue 673) replaces
+  both; it still reaches its channel through `SessionLoop::channel_for`, which asks again, as 557
+  T2 decided. The tests of other crates ask whether a session or a channel runs by `runs()`,
+  offered for tests alone (`caelumora_kernel::testing`). With part 3, `SecurityContext` lost
+  `Serialize` and `Deserialize`, which nothing used: a context is made for each act and never
+  stored. Parts 2 and 4 stay: part 2 answered by the design of epic 692, part 4 with epic 632.
