@@ -185,3 +185,5 @@ and 71 (640), 520 step 1 (663), 557 T2 (664), T3 (661) and "a person branches on
   answered by its design. 660, 661, 662, 665, 669, 670, 675, 676, 683 and 682's log of ids are the
   sessions service's own or the REST server's, and wait or are taken by priority outside its steps;
   part 4 of 664, the roles and compartments as configuration, stays here.
+- **2026-12-19** — [684](684-plugins-keep-their-controllers-past-the-kernels-registry.md) taken
+  into epic [692](692-epic-a-service-architecture.md), as the step after its step 3.

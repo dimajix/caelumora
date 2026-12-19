@@ -27,16 +27,18 @@ reviewed without a crate moving.
   documents - has left with the entity machinery in step 3
   ([694](694-the-entity-machinery-into-a-library.md)).
 - The `ControllerManager` dissolves completely (decided 2026-12-19, the design's section 7): each
-  subject's module holds the registry of its kind and its follower, by the library's
-  `LiveRegistry` and `Follows`, and its manager hands its controllers out typed, checked as they
-  are handed out; the reads across kinds go to their owners (`agent_exists` to the agents,
-  `read_channel_state` and an actor's name to the sessions). Every caller, the REST server
-  included, is changed to its subject's manager; no facade is kept until step 6, as a layer that
-  only forwards would be a second way to the same controllers.
+  subject's module holds the shared controllers of its kind, by `caelumora-entity`'s
+  `SharedControllers`, which step 3 builds - its registry, its follower and the check on handing
+  one out -, made with its kind's loader (`ControllerLoader`), its following started by its
+  subject (`SharedControllers::follow`; from step 5 by the service's `Opens`), and its manager
+  hands its controllers out typed over it; the reads across kinds go to their owners
+  (`agent_exists` to the agents, `read_channel_state` and an actor's name to the sessions). Every
+  caller, the REST server included, is changed to its subject's manager; no facade is kept until
+  step 6, as a layer that only forwards would be a second way to the same controllers.
 - Otherwise moves only: `pub(crate)` paths change, and the public interface where the
-  `ControllerManager` dissolves; behaviour does not - the one follower becomes one per subject,
-  each subscribing to its kind's events, and the tests hold that the controllers follow as before.
-  The step is cut into one commit per subject if its diff would hide a change.
+  `ControllerManager` dissolves; behaviour does not - each kind follows its events by a
+  subscription of its own from step 3 on, and the tests hold that the controllers follow as
+  before. The step is cut into one commit per subject if its diff would hide a change.
 
 ## Done when
 
@@ -49,3 +51,18 @@ reviewed without a crate moving.
 - **2026-12-19** — The maintainer decided that the `ControllerManager` dissolves in this step,
   completely and without a facade (the design's sections 4, 7 and 11); *Considerations* and *Done
   when* say so.
+- **2026-12-19** — The plan of step 3 ([694](694-the-entity-machinery-into-a-library.md)) builds
+  the shared controllers of a kind as one type, `SharedControllers` - registry, follower and the
+  check on handing out -, and the `ControllerManager` on it already, a subscription per kind; this
+  step moves one to each subject's module. *Considerations* says so.
+- **2026-12-19** — Decided with the plan of step 3: a kind's shared controllers are made by its
+  loader, beside the kind, and follow once whoever starts the kind hands them the subscription
+  (`SharedControllers::follow`); the `ControllerManager` starts all four until this step gives
+  each subject its own start. *Considerations* says so.
+- **2026-12-19** — Found with the plan of step 3 (its question 12), for this step: a controller
+  given its `LiveDocument` made, as `ArtifactController::new(document, policy)` is, would lose
+  the parameters it only passes on to `LiveDocument::new` - the stores, what tells of the groups,
+  the bus -; its makers are rearranged by subject here, so that is weighed here. The kind's loader
+  and its `SharedControllers` go with their subject, and the subject's manager keeps the typed
+  hand-out the `ControllerManager` keeps until then; what tells of the groups and the users is
+  their managers' own (`impl NamedGroups for GroupManager`, `impl NamedUsers for UserManager`).

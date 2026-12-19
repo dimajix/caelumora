@@ -42,7 +42,10 @@ The steps of the design's section 11, each reviewed and committed on its own:
     taken again (sections 2, 7, 8, 10 and 11, by the prototype's `measure.sh`).
 1.  **The prototype** and the decisions - done.
 2.  *Folded into step 5* (decided 2026-12-19).
-3.  **The entity machinery into a library:** [694](694-the-entity-machinery-into-a-library.md).
+3.  **The entity machinery into a library:** [694](694-the-entity-machinery-into-a-library.md);
+    after it, the memory's and the notes' reservations stored and their controllers kept in a
+    `LiveRegistry` of their own:
+    [684](684-plugins-keep-their-controllers-past-the-kernels-registry.md).
 4.  **The kernel transposed within its crate**, the `ControllerManager` dissolved:
     [695](695-the-kernel-transposed-from-layers-to-subjects.md).
 5.  **The subjects into crates of their own:**
@@ -56,7 +59,6 @@ The steps of the design's section 11, each reviewed and committed on its own:
 ## What it answers
 
 Of epic [632](632-epic-architecture-of-the-core.md): [678](678-manager-names-several-roles.md),
-[684](684-plugins-keep-their-controllers-past-the-kernels-registry.md),
 [685](685-the-views-find-each-kinds-store-by-hand.md) and
 [682](682-what-is-left-of-the-session-manager.md) but its log of ids; part 2 of
 [664](664-views-hand-out-running-loops.md). It reopens the crate cut of the review of 2026-11-29
@@ -67,8 +69,8 @@ it stays with epic 632.
 
 ## Done when
 
-- The steps 3 to 7 are done: today's kernel is gone, its subjects are services in crates of their
-  own, and everything is wired through the microkernel.
+- The steps 3 to 7 are done, 684 with step 3: today's kernel is gone, its subjects are services
+  in crates of their own, and everything is wired through the microkernel.
 
 ## History
 
@@ -84,3 +86,14 @@ it stays with epic 632.
   [673](673-the-rest-routes-act-on-running-loops.md) takes this epic as its own, as step 6;
   [556](556-what-an-id-lies-in-is-found-by-searching.md) is closed with its decision, its
   implementation [696](696-the-subjects-into-crates-of-their-own.md)'s. *The order* says so.
+- **2026-12-19** — A step after step 3 decided by the maintainer, from the plan of
+  [694](694-the-entity-machinery-into-a-library.md): the memory's and the notes' reservations of
+  new numbers are stored in their documents, not held by their controllers, so that their managers
+  keep the controllers weakly in a `LiveRegistry` of their own, as every service, and - once
+  `reserve_id` writes on the revision it read (issue 492) - two processes sharing the stores no
+  longer hand out one number twice. It answers
+  [684](684-plugins-keep-their-controllers-past-the-kernels-registry.md), which is its issue, and
+  builds on the registry step 3 makes public.
+- **2026-12-19** — [684](684-plugins-keep-their-controllers-past-the-kernels-registry.md) takes
+  this epic as its own, after step 3; *The order* and *Done when* say so, and *What it answers*
+  no longer counts it among epic 632's.

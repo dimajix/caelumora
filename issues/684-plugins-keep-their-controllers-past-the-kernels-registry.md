@@ -1,11 +1,11 @@
 # 684 — Plugins keep their controllers past the kernel's registry
 
 **Status:** open
-**Type:** question
+**Type:** refactoring
 **Priority:** low
 **Area:** Code structure
-**Epic:** [632](632-epic-architecture-of-the-core.md)
-**Summary:** The kernel keeps the controllers it holds per instance in a `LiveRegistry`, weakly, dropping those nobody holds, while the memory's and the notes' managers keep theirs in a map of their own, strongly, until their agent or channel is removed, since the registry is not the plugins' to use: should it be?
+**Epic:** [692](692-epic-a-service-architecture.md)
+**Summary:** The kernel keeps the controllers it holds per instance in a `LiveRegistry`, weakly, dropping those nobody holds, while the memory's and the notes' managers keep theirs in a map of their own, strongly, until their agent or channel is removed, since the registry is not the plugins' to use and a controller dropped would hand out again the numbers it reserved.
 
 ## The problem
 
@@ -36,12 +36,18 @@ memory and the notes would need no removal of their own as their documents go.
 - **Open the `LiveRegistry` to plugins and keep them in it**: one form for every controller held
   per instance. Whether a reservation survives depends on whether the writer of a work holds its
   controller from `reserve_id` to the commit - `MemoryUse` and `NotesUse` hold it for as long as
-  they live -, which is to be checked before.
+  they live -, which is to be checked before. Checked: it does not survive (History of
+  2026-12-19).
+- **Store the reservation, and keep them weakly** (decided 2026-12-19): `reserve_id` stores the
+  highest number handed out in the document, so that a controller made anew counts on from it, and
+  the managers keep their controllers in a `LiveRegistry` of their own, as every service. It
+  changes behaviour and stored data, so it is a step of its own after
+  [694](694-the-entity-machinery-into-a-library.md), which makes the registry public.
 
 ## Done when
 
-- The controllers plugins keep per instance are kept as the kernel's are, or the second form is
-  kept by decision, with its reason.
+- The controllers plugins keep per instance are kept as the kernel's are, weakly in a
+  `LiveRegistry`, the memory's and the notes' reservations stored in their documents.
 
 ## History
 
@@ -61,3 +67,17 @@ memory and the notes would need no removal of their own as their documents go.
   kind, and the memory and the notes keep their controllers in a `LiveRegistry` of their own, as
   every other service; the check of whether a reservation survives a weak entry is made as they
   move.
+- **2026-12-19** — Checked as the plan of [694](694-the-entity-machinery-into-a-library.md) was
+  written: a reservation does not survive a weak entry. The controller holds it in memory
+  (`next_id`, counted on from the memory as stored), and nothing holds the controller between
+  `reserve_id` and the commit, the writer face being made anew for each ask. Decided by the
+  maintainer: the reservation is stored, not held - `reserve_id` stores the highest number handed
+  out in the document -, so that the memory's and the notes' managers keep their controllers
+  weakly in a `LiveRegistry` of their own, as every service, and - once `reserve_id` writes on the
+  revision it read (issue 492) - two processes sharing the stores (issue 554) no longer hand out
+  one number twice. Not the turn holding its writer, for which the agent side has no holder. A
+  step of its own after 694, which builds on the public registry; this issue is its issue.
+- **2026-12-19** — Taken into epic [692](692-epic-a-service-architecture.md) as the step after its
+  step 3, from epic [632](632-epic-architecture-of-the-core.md): a refactoring now, its question
+  answered. *Considerations* names the option decided, *Done when* that option alone, and the
+  *Summary* the reason the second form was kept, in place of its question.
