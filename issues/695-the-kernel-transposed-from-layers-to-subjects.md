@@ -71,3 +71,10 @@ reviewed without a crate moving.
   controllers they make take them for their `LiveDocument` (the finding above); and the tests of
   `caelumora_entity::scoped` list the three holders of the kernel's kinds once more, as the kernel's
   `scope_holders` does, which they cannot reach from beneath the kernel.
+- **2026-12-19** — Two requirements for the plan, decided with the acceptance of
+  [694](694-the-entity-machinery-into-a-library.md):
+  *   Each service's shared controllers follow its kind by a subscription of its own, as the
+      `ControllerManager` has them follow today, held by a test where the wiring lands.
+  *   A service, a loader and a controller get the stores they use, not `EntityStores` or
+      `Persistence`: the `ControllerManager` takes `&Persistence` for two stores, and its loaders
+      copy every entity store to hand on.

@@ -101,3 +101,31 @@ subjects into crates (step 5) needs it outside the kernel first.
 - **2026-12-19** — The comments of `caelumora-entity` and those the step adds elsewhere brought in
   line with the revised rules (issue [699](699-comments-say-what-holds.md)): no issue numbers, no
   history, no callers, plain sentences.
+- **2026-12-19** — The questions put to the maintainer with the acceptance decided, one by one:
+  *   Done on the branch `issue-694-acceptance`:
+      *   the dropping of gone groups is tested through `Writing::change`, with a group whose being
+          gone cannot be told and an entry naming none, and through an artifact's versions in
+          `caelumora-artifacts`; the test of the private function goes;
+      *   the module docs of `document.rs` say the rules in the file's order and when each holds;
+      *   a scope with a holder that no kind holds is a fault of the composition
+          (`StoreError::Backend`), refused as something is made or restored there, the scope
+          around it too, and a test of the kernel holds that `scope_holders` lists every holder's
+          kind;
+      *   the test helpers lie with their subjects (`component::testing::make_bundle`,
+          `caelumora_entity::testing::changes_of`); `holders_in` says it is the test's example;
+          the item *Its permissions* of STORAGE.md is filled anew. Left as a finding: the tests of
+          other crates still make bundles by hand (`ComponentBundle::new`), some of them helpers
+          that differ from `make_bundle` only in owner or components.
+  *   Requirements of step 4 ([695](695-the-kernel-transposed-from-layers-to-subjects.md)): each
+      service follows its kind by a subscription of its own, held by a test where the wiring lands;
+      a service, a loader and a controller get the stores they use, not `EntityStores` or
+      `Persistence`.
+  *   Kept as they are: the `Debug` bounds of `NamedGroups` and `NamedUsers`, as `Memberships`
+      has; the order of the errors of the configuration, which changed with this step (a broken
+      user backend is told before a broken storage of content) and which the microkernel sets by
+      the services' uses; the kernel's reads in its own name through the checked hand-out
+      (`SecurityContext::system()`), the design's rule that services ask at every call; the
+      `Debug` of `SharedControllers`; `pub` in `caelumora-entity` and `dyn EventPublisher` in the
+      loaders; the kernel's module `scoped` private.
+  *   Settled by themselves: the cut of two commits, merged already; the imports of a test, which
+      the review replaced; the doc comments reworded, all rewritten by the comment commit since.
