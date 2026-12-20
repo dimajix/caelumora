@@ -3,15 +3,14 @@
 //! them or past them: a channel's state where none is kept, and what an actor is called - with it,
 //! how a channel speaks in someone's name.
 
-use super::project::ProjectLoader;
 use super::{
-    ChannelController, ChannelStateController, ProjectController, SessionController,
-    UserChannelStateController,
+    ChannelController, ChannelStateController, SessionController, UserChannelStateController,
 };
 use crate::actor::ChannelAnswering;
 use crate::agent::AgentManager;
 use crate::event::EventBus;
 use crate::group::{GroupManager, ParticipantGroups};
+use crate::project::{ProjectController, ProjectLoader};
 use crate::user::UserManager;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;

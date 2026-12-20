@@ -47,11 +47,10 @@
 pub mod channel;
 mod executor;
 pub mod follower;
-mod holder;
+pub(crate) mod holder;
 pub(crate) mod in_session;
 mod locks;
 pub mod participant;
-pub mod project;
 pub mod session;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;

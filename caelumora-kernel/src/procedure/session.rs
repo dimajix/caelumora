@@ -887,7 +887,7 @@ impl Procedure for Purge {
 ///
 /// It is for a procedure that holds the session exclusively, as deleting and restoring it do, and
 /// the project it lies in, as purging a project purges the sessions in it
-/// (`procedure::project::Purge`). So a purge never meets it half deleted or half restored. It goes
+/// (`project::procedure::Purge`). So a purge never meets it half deleted or half restored. It goes
 /// in the order of every purge (`Lifecycle::purge_with`):
 ///
 /// 1. its purge begun;
@@ -921,7 +921,7 @@ pub(crate) async fn purge(
 /// Locks session `id` exclusively, and the project it lies in - deleted or not - shared, as read
 /// once the session is locked (`project_of`): deleting, restoring and purging a project enumerate
 /// the sessions in it, so that every procedure that changes whether a session is in a project, or
-/// whether it is deleted, locks that project (`procedure::project`). A project that cannot be read
+/// whether it is deleted, locks that project (`project::procedure`). A project that cannot be read
 /// is not locked: carrying the procedure out then fails at the session. Whether there is the
 /// session (`is_there`): nothing is locked of one there is none of, live or deleted.
 async fn lock_with_its_project(

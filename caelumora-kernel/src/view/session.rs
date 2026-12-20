@@ -2,9 +2,10 @@
 //! runs.
 
 use super::{channel_reading, ReadingBasis};
-use super::{ChannelView, ProjectView, Views};
+use super::{ChannelView, Views};
 use crate::agent::AgentView;
 use crate::channel::{ChannelError, ResolvedParticipant};
+use crate::project::ProjectView;
 use crate::session::{ChannelRun, Found, SessionError, SessionLoop};
 use crate::workspace::WorkspaceView;
 use anyhow::Error;

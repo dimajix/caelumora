@@ -40,8 +40,8 @@ use crate::procedure::session::{
     establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open, Purge,
     Restore, Stop,
 };
-use crate::procedure::{channel, project, Conflict, Key, Locks, Procedure};
-use crate::project::{ProjectError, ProjectResult};
+use crate::procedure::{channel, Conflict, Key, Locks, Procedure};
+use crate::project::{procedure, ProjectError, ProjectResult};
 use crate::registration::Origin;
 use crate::session::testing::{SharedLocks, SharedStore};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
@@ -1153,47 +1153,47 @@ impl Kernel {
         resume_interrupted(self).await
     }
 
-    /// Deletes the shared project `id` on behalf of `context` (`procedure::project::Delete`).
+    /// Deletes the shared project `id` on behalf of `context` (`project::procedure::Delete`).
     ///
     /// # Errors
-    /// As `procedure::project::Delete`.
+    /// As `project::procedure::Delete`.
     pub async fn delete_project(
         &self,
         context: &SecurityContext,
         id: ProjectId,
     ) -> ProjectResult<bool> {
-        self.procedures().run(project::Delete::new(context, id)).await
+        self.procedures().run(procedure::Delete::new(context, id)).await
     }
 
-    /// Restores the shared project `id` on behalf of `context` (`procedure::project::Restore`).
+    /// Restores the shared project `id` on behalf of `context` (`project::procedure::Restore`).
     ///
     /// # Errors
-    /// As `procedure::project::Restore`.
+    /// As `project::procedure::Restore`.
     pub async fn restore_project(
         &self,
         context: &SecurityContext,
         id: ProjectId,
     ) -> ProjectResult<Project> {
-        self.procedures().run(project::Restore::new(context, id)).await
+        self.procedures().run(procedure::Restore::new(context, id)).await
     }
 
-    /// Purges the shared project `id` on behalf of `context` (`procedure::project::Purge`).
+    /// Purges the shared project `id` on behalf of `context` (`project::procedure::Purge`).
     ///
     /// # Errors
-    /// As `procedure::project::Purge`.
+    /// As `project::procedure::Purge`.
     pub async fn purge_project(
         &self,
         context: &SecurityContext,
         id: ProjectId,
     ) -> ProjectResult<bool> {
-        self.procedures().run(project::Purge::new(context, id)).await
+        self.procedures().run(procedure::Purge::new(context, id)).await
     }
 
     /// Lifts project `id` into `scope` under `name` on behalf of `context`
-    /// (`procedure::project::Lift`).
+    /// (`project::procedure::Lift`).
     ///
     /// # Errors
-    /// As `procedure::project::Lift`.
+    /// As `project::procedure::Lift`.
     pub async fn lift_project(
         &self,
         context: &SecurityContext,
@@ -1201,7 +1201,7 @@ impl Kernel {
         name: &str,
         scope: Scope,
     ) -> ProjectResult<()> {
-        self.procedures().run(project::Lift::new(context, id, name, scope)).await
+        self.procedures().run(procedure::Lift::new(context, id, name, scope)).await
     }
 }
 

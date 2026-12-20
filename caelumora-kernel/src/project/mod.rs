@@ -1,20 +1,28 @@
-//! Projects (issue 467): what holds the results of sessions. Making a project is the
-//! `ProjectManager`'s (`manager`), which holds their lifecycle; deleting, restoring and purging
-//! one, with the sessions that lie in it and what lies in its scope, are the procedures of a
-//! project (`procedure::project`); what a project is - its name, description, members, access
-//! list and where it lies - its controller changes (`controller::ProjectController`). A session's
-//! own project is the session's: made, deleted, restored and purged with the session
-//! (`procedure::session`), by the same lifecycle. A session is put into a project or taken out
-//! into its own by `procedure::session::move_to`, which has `OwnProject` make it a new own where
-//! its own was lifted.
+//! Projects: what holds the results of sessions.
+//!
+//! Making a project is the `ProjectManager`'s, which holds the lifecycle of every one; deleting,
+//! restoring and purging one, with the sessions that lie in it and what lies in its scope, are the
+//! procedures of a project (`procedure`). What a project is, its name, description, members, access
+//! list and where it lies, its `ProjectController` changes; reading it is the `ProjectView`'s.
+//!
+//! A session's own project is the session's: made, deleted, restored and purged with the session
+//! (`procedure::session`), by the same lifecycle. A session is put into a project or taken out into
+//! its own by `procedure::session::move_to`, which has `OwnProject` make it a new own where its own
+//! was lifted.
 
+mod controller;
 mod manager;
 mod own;
+pub mod procedure;
 mod spec;
+mod view;
 
+pub use controller::ProjectController;
+pub(crate) use controller::ProjectLoader;
 pub use manager::ProjectManager;
 pub(crate) use own::OwnProject;
 pub use spec::ProjectSpec;
+pub use view::ProjectView;
 
 use crate::procedure::ProcedureError;
 use anyhow::Error;

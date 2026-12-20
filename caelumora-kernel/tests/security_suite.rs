@@ -61,14 +61,14 @@ use caelumora_kernel::group::{GroupError, GroupSpec, GroupView};
 use caelumora_kernel::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
 use caelumora_kernel::procedure::session::{self, AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::procedure::{channel, thread, ProcedureError};
-use caelumora_kernel::project::{ProjectError, ProjectSpec};
+use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};
 use caelumora_kernel::session::testing::{create, ended};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
     attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Checks,
     Script, ScriptedAgents, World, STAFF,
 };
-use caelumora_kernel::view::{ProjectView, Reached, Viewer};
+use caelumora_kernel::view::{Reached, Viewer};
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
 use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
 use caelumora_security::SecurityContext;

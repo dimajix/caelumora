@@ -2,7 +2,7 @@
 //! deleted, restored and purged.
 //!
 //! The group of a project's members is its dependent part. A project is deleted, restored and
-//! purged by the procedures of a project (`procedure::project`). The own project of a session goes
+//! purged by the procedures of a project (`project::procedure`). The own project of a session goes
 //! with the session, as its dependent part, and is found by it (`OwnProject`).
 
 use super::{OwnProject, ProjectError, ProjectResult, ProjectSpec};
@@ -95,7 +95,7 @@ impl ProjectManager {
     }
 
     /// The lifecycle of projects, shared ones and the own projects of sessions, by which the
-    /// procedures of a project delete, restore and purge them (`procedure::project`).
+    /// procedures of a project delete, restore and purge them (`project::procedure`).
     pub(crate) fn lifecycle(&self) -> &Arc<Lifecycle<Project>> {
         &self.projects
     }

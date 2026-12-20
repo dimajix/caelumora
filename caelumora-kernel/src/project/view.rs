@@ -2,7 +2,7 @@
 //! the results of a session they read go to. It is read alone: whoever changes it asks again
 //! (`ProjectController`).
 
-use super::{EntityView, SessionView, Views};
+use crate::view::{EntityView, SessionView, Views};
 use async_trait::async_trait;
 use caelumora_api::reader::ViewResult;
 use caelumora_domain::actor::ActorId;

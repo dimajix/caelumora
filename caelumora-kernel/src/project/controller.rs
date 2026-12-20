@@ -1,7 +1,7 @@
 //! `ProjectController`: the one writer of a live project in this instance (issue 467).
 
+use super::{ProjectError, ProjectResult};
 use crate::group::ParticipantGroups;
-use crate::project::{ProjectError, ProjectResult};
 use async_trait::async_trait;
 use caelumora_domain::event::EventPublisher;
 use caelumora_domain::project::{Project, ProjectId, ProjectUpdateEvent};
@@ -19,7 +19,7 @@ use std::sync::Arc;
 /// sessions that lie in it, a description a running system reads: the one writer of what it is -
 /// its name, its description, its members, its access list and where it lies. Making it is the
 /// `ProjectManager`'s, deleting, restoring and purging it the procedures of a project
-/// (`procedure::project`); a session's own goes with its session.
+/// (`project::procedure`); a session's own goes with its session.
 ///
 /// Every change reaches the project first as the views reach it - by the store, in the caller's
 /// name -, so that whoever does not reach it learns nothing else of it, and is applied to it as
@@ -144,7 +144,7 @@ impl ProjectController {
     ///
     /// Reached first, so that who does not reach it learns nothing of it, and refused as stored
     /// under the lock of its writing, so that it is lifted once - for a procedure that holds it and
-    /// its session (`procedure::project::Lift`).
+    /// its session (`project::procedure::Lift`).
     ///
     /// # Errors
     /// `NotFound` if the caller does not reach it; `InvalidScope` for a project that is shared
@@ -191,7 +191,7 @@ impl SharedController for ProjectController {
 /// What the projects' controllers are made of: their store, where their changes are announced, the
 /// access policy a change asks ahead of the store, the groups their access lists name, the users
 /// their members are, and the groups of their participants, which follow them.
-pub(super) struct ProjectLoader {
+pub(crate) struct ProjectLoader {
     projects: Arc<dyn EntityStore<Project>>,
     event_publisher: Arc<dyn EventPublisher>,
     access_policy: Arc<dyn AccessPolicy>,

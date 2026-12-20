@@ -8,14 +8,14 @@
 //! none comes in meanwhile. Lifting a session's own locks the session whose own it is instead,
 //! wherever that session lies, since moving it locks no project it leaves.
 
-use super::holder::{self, Cascaded, Within};
-use super::session::{
-    self, delete as delete_session, purge as purge_session, restore as restore_session,
-};
-use super::{Conflict, Key, Locks, Procedure, ProcedureError};
+use super::{ProjectError, ProjectResult};
 use crate::error::is_forbidden;
 use crate::kernel::Kernel;
-use crate::project::{ProjectError, ProjectResult};
+use crate::procedure::holder::{self, Cascaded, Within};
+use crate::procedure::session::{
+    self, delete as delete_session, purge as purge_session, restore as restore_session,
+};
+use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::session::SessionError;
 use async_trait::async_trait;
 use caelumora_domain::project::{Project, ProjectId};
