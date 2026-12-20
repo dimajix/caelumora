@@ -275,7 +275,7 @@ async fn complete(
 ) -> Result<(), SessionError> {
     take_in_participants(log, kernel, context, template, session, participants).await?;
     if let Some(WorkspaceChoice::Existing { id, share: Some(grant) }) = &spec.workspace {
-        let controller = kernel.controller_manager().workspace_controller(context, *id).await?;
+        let controller = kernel.workspace_manager().controller(context, *id).await?;
         let group = Subject::Group(GroupId::of_session(session.id()));
         controller.share(context, group, *grant).await.map_err(Error::from)?;
     }
@@ -1291,8 +1291,7 @@ async fn attach(
         running.follow_workspace().await?;
     }
     if let (Some(workspace), Some(grant)) = (workspace, share) {
-        let controller =
-            kernel.controller_manager().workspace_controller(context, workspace).await?;
+        let controller = kernel.workspace_manager().controller(context, workspace).await?;
         let participants = Subject::Group(GroupId::of_session(id));
         controller.share(context, participants, grant).await.map_err(Error::from)?;
     }

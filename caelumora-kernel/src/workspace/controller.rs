@@ -125,7 +125,7 @@ impl WorkspaceController {
     ///
     /// # Errors
     /// Whatever reading the workspace reports, other than its absence.
-    pub(crate) async fn usable_in(
+    pub async fn usable_in(
         &self,
         ctx: &SecurityContext,
         session: &Session,
@@ -231,7 +231,7 @@ impl WorkspaceController {
     /// `NotUsableInChannel` if they may not use it there, `ReadOnly` if they
     /// may not change its files where `need` asks to, or what the store
     /// reports.
-    pub(crate) async fn usable_in_channel(
+    pub async fn usable_in_channel(
         &self,
         ctx: &SecurityContext,
         session: &Session,
@@ -397,7 +397,7 @@ impl SharedController for WorkspaceController {
 
 /// What the workspaces' controllers are made of: their store, the storages of their files, where
 /// their changes are announced, the policies they ask, and the groups their access lists name.
-pub(crate) struct WorkspaceLoader {
+pub(super) struct WorkspaceLoader {
     workspaces: Arc<dyn EntityStore<Workspace>>,
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     event_publisher: Arc<dyn EventPublisher>,

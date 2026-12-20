@@ -6,9 +6,9 @@
 //! asks: a task ends every other process its storage lists, at each event that can change the
 //! answer and besides every `PROCESSES_CHECKED_EVERY`.
 
+use super::WorkspaceManager;
 use crate::agent::AgentManager;
 use crate::backend::NamedBackends;
-use crate::controller::ControllerManager;
 use crate::event::EventBus;
 use crate::user::UserManager;
 use crate::workspace::storage::{ProcessKey, WorkspaceStorage};
@@ -55,8 +55,8 @@ fn channel_of(scope: &str) -> Option<ChannelId> {
 pub(crate) struct ProcessReaper {
     sessions: Arc<dyn EntityStore<Session>>,
     channels: Arc<dyn EntityStore<Channel>>,
-    /// The workspaces asked.
-    controllers: Arc<ControllerManager>,
+    /// The workspaces asked whether a participant may use them.
+    workspaces: Arc<WorkspaceManager>,
     /// The agents a channel's participants are, with their personalities.
     agents: Arc<AgentManager>,
     /// The users a channel's participants are, with their roles as they are now.
@@ -74,7 +74,7 @@ impl fmt::Debug for ProcessReaper {
 }
 
 impl ProcessReaper {
-    /// The reaper of the processes of `storages`, asking what `stores` hold and `controllers`,
+    /// The reaper of the processes of `storages`, asking what `stores` hold and `workspaces`,
     /// `agents` and `users` give.
     ///
     /// Where one of the storages has a shell, it starts the task that ends the processes nobody may
@@ -86,7 +86,7 @@ impl ProcessReaper {
     pub fn new(
         stores: &EntityStores,
         events: &EventBus,
-        controllers: Arc<ControllerManager>,
+        workspaces: Arc<WorkspaceManager>,
         agents: Arc<AgentManager>,
         users: Arc<UserManager>,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
@@ -95,7 +95,7 @@ impl ProcessReaper {
         let reaper = Arc::new(Self {
             sessions: Arc::clone(&stores.sessions),
             channels: Arc::clone(&stores.channels),
-            controllers,
+            workspaces,
             agents,
             users,
             storages,
@@ -178,8 +178,7 @@ impl ProcessReaper {
         let Some(session) = self.sessions.get(&system, channel.session_id).await.optional()? else {
             return Ok(false);
         };
-        let Some(workspace) =
-            self.controllers.workspace_controller(&system, *workspace).await.optional()?
+        let Some(workspace) = self.workspaces.controller(&system, *workspace).await.optional()?
         else {
             return Ok(false);
         };

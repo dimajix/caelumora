@@ -24,7 +24,7 @@ use crate::event::{EventBus, EventSubscription, Following, SubscriptionTopic};
 use crate::kernel::{ChannelRuntime, Kernel};
 use crate::procedure::{ProcedureError, ProcedureExecutor};
 use crate::view::{Viewer, Views};
-use crate::workspace::WorkspaceController;
+use crate::workspace::{WorkspaceController, WorkspaceManager};
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
 use caelumora_api::component::ComponentError;
@@ -316,12 +316,12 @@ pub struct SessionLoop {
 /// # Errors
 /// Whatever else the store reports.
 async fn held_workspace(
-    controllers: &ControllerManager,
+    workspaces: &WorkspaceManager,
     session_id: SessionId,
     id: Option<WorkspaceId>,
 ) -> StoreResult<Option<Arc<WorkspaceController>>> {
     let Some(id) = id else { return Ok(None) };
-    let held = controllers.workspace_controller(&SecurityContext::system(), id).await.optional()?;
+    let held = workspaces.controller(&SecurityContext::system(), id).await.optional()?;
     if held.is_none() {
         tracing::warn!(
             session = %session_id,
@@ -370,7 +370,7 @@ impl SessionLoop {
     ) -> Result<Arc<Self>> {
         let id = session.id;
         let commands = Arc::new(kernel.new_command_executor(&session).await?);
-        let workspace = held_workspace(kernel.controller_manager(), id, session.workspace).await?;
+        let workspace = held_workspace(kernel.workspace_manager(), id, session.workspace).await?;
         let topics = session.participants.iter().map(SubscriptionTopic::of_participant).collect();
         let subscription = kernel.event_bus().subscribe(SecurityContext::system(), topics);
         let following = subscription.following();
@@ -562,7 +562,7 @@ impl SessionLoop {
     /// Whatever reading the workspace reports but that it is gone; the session holds what it held.
     pub(crate) async fn follow_workspace(&self) -> StoreResult<()> {
         let named = self.session().workspace;
-        let held = held_workspace(&self.controllers, self.id, named).await?;
+        let held = held_workspace(self.kernel.workspace_manager(), self.id, named).await?;
         self.workspace.store(held);
         Ok(())
     }

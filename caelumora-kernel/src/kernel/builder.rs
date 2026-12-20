@@ -102,7 +102,7 @@ pub struct KernelBuilder {
     approval_rules: Arc<[ApprovalRule]>,
     event_bus: Arc<EventBus>,
     workspaces: Arc<WorkspaceManager>,
-    /// The storages of workspaces, whose files and processes the kernel reaches.
+    /// The storages of workspaces, whose processes the `ProcessReaper` ends.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The storages of content (issue 282), which their owners - a
     /// plugin's manager - are made with.
@@ -324,8 +324,10 @@ impl KernelBuilder {
         );
         let workspaces = Arc::new(WorkspaceManager::new(
             Arc::clone(&workspace_lifecycle),
-            Arc::clone(&confidentiality),
             Arc::clone(&storages),
+            Arc::<GroupManager>::clone(&groups),
+            Arc::clone(&event_bus),
+            &policies,
         ));
         let content_storages = Arc::new(backends.make_named::<dyn ContentStorage>(
             "storage of content",
@@ -922,7 +924,6 @@ impl KernelBuilder {
             self.entity_stores.clone(),
             Arc::clone(&self.event_bus),
             &self.policies,
-            Arc::clone(&self.storages),
             &self.persistence,
             &self.participant_groups,
             &self.groups,
@@ -932,7 +933,7 @@ impl KernelBuilder {
         let process_reaper = ProcessReaper::new(
             &self.entity_stores,
             &self.event_bus,
-            Arc::clone(&controller_manager),
+            Arc::clone(&self.workspaces),
             Arc::clone(&agents),
             Arc::clone(&self.user_manager),
             Arc::clone(&self.storages),

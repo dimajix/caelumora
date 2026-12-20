@@ -111,9 +111,9 @@ impl ChannelView {
         let Some(id) = session.workspace.filter(|_| self.whole()) else { return Ok(None) };
         let Some(workspace) = self
             .views()
-            .controller_manager()
+            .workspace_manager()
             // Whether the viewer may use it here, `usable_in` decides.
-            .workspace_controller(&SecurityContext::system(), id)
+            .controller(&SecurityContext::system(), id)
             .await
             .optional()
             .map_err(|e| ViewError::failed(e, "reading the session's workspace"))?

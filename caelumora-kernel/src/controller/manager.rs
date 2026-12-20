@@ -1,5 +1,5 @@
-//! `ControllerManager`: where the kernel gets the controllers of sessions, channels, their states,
-//! workspaces and projects, one per document or state held in this instance, and what is read of
+//! `ControllerManager`: where the kernel gets the controllers of sessions, channels, their states
+//! and projects, one per document or state held in this instance, and what is read of
 //! them or past them: a channel's state where none is kept, and what an actor is called - with it,
 //! how a channel speaks in someone's name.
 
@@ -10,12 +10,9 @@ use super::{
 };
 use crate::actor::ChannelAnswering;
 use crate::agent::AgentManager;
-use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::group::{GroupManager, ParticipantGroups};
 use crate::user::UserManager;
-use crate::workspace::storage::WorkspaceStorage;
-use crate::workspace::{WorkspaceController, WorkspaceLoader};
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};
@@ -25,7 +22,6 @@ use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::user::{UserChannelState, UserId};
-use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::controller::SharedControllers;
 use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_entity::registry::LiveRegistry;
@@ -44,7 +40,7 @@ use tracing::warn;
 ///   one made. The document is taken over as the caller read it, with its own permissions, as the
 ///   session or the channel starts, or is changed while it does not run here. They follow no change
 ///   made elsewhere: where the session runs, they are its one writer.
-/// - `…_controller(ctx, id)` gives the controller of a workspace or a project that this instance
+/// - `…_controller(ctx, id)` gives the controller of a project that this instance
 ///   shares among all that use it, by its kind's `SharedControllers`: the one that lives, or one
 ///   loaded by its kind's loader if none does. It is handed to `ctx` only if it may read its
 ///   document, as the store asks; the kernel asks in its own name, `SecurityContext::system()`.
@@ -74,9 +70,7 @@ pub struct ControllerManager {
     /// The users and the agents, which an actor is named by and a participant resolved to.
     users: Arc<UserManager>,
     agents: Arc<AgentManager>,
-    /// The shared controllers of workspaces and projects, one `SharedControllers` per kind, each
-    /// following its kind's events by a subscription of its own.
-    workspaces: SharedControllers<WorkspaceController>,
+    /// The projects' controllers, which follow the changes made of them elsewhere.
     projects: SharedControllers<ProjectController>,
     /// The writers of the sessions' and the channels' documents (issue 658), each held by whoever
     /// runs or changes it, and made anew once nobody does. They follow no change announced: where
@@ -95,17 +89,15 @@ impl ControllerManager {
     /// The manager of the controllers of the documents in `stores`, announcing on `event_bus` and
     /// asking `policies`.
     ///
-    /// The workspaces' files lie in `storages`, and the states and histories of channels in the
-    /// stores of `persistence`. The groups of participants follow sessions, channels and projects
-    /// by the dependent part `participants`. `groups` and `users` tell what the documents' writing
-    /// asks of the groups their access lists name and of the users their members are. An actor is
-    /// named by `users` and `agents`.
+    /// The states and histories of channels lie in the stores of `persistence`. The groups of
+    /// participants follow sessions, channels and projects by the dependent part `participants`.
+    /// `groups` and `users` tell what the documents' writing asks of the groups their access lists
+    /// name and of the users their members are. An actor is named by `users` and `agents`.
     #[expect(clippy::too_many_arguments, reason = "one for each subject it keeps controllers of")]
     pub fn new(
         stores: EntityStores,
         event_bus: Arc<EventBus>,
         policies: &Policies,
-        storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
         persistence: &Persistence,
         participants: &Arc<ParticipantGroups>,
         groups: &Arc<GroupManager>,
@@ -116,13 +108,6 @@ impl ControllerManager {
         let named_groups: Arc<dyn NamedGroups> = Arc::<GroupManager>::clone(groups);
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&event_bus);
         let access_policy = policies.access_policy();
-        let workspaces = WorkspaceLoader::new(
-            Arc::clone(&stores.workspaces),
-            storages,
-            Arc::clone(&events),
-            policies,
-            Arc::clone(&named_groups),
-        );
         let projects = ProjectLoader::new(
             Arc::clone(&stores.projects),
             events,
@@ -134,7 +119,6 @@ impl ControllerManager {
         Self {
             users: Arc::clone(users),
             agents: Arc::clone(agents),
-            workspaces: SharedControllers::new(workspaces, policies, event_bus.subscriptions()),
             projects: SharedControllers::new(projects, policies, event_bus.subscriptions()),
             participants,
             named_groups,
@@ -290,24 +274,7 @@ impl ControllerManager {
         Ok(read(&stored.unwrap_or_default()))
     }
 
-    /// The controller of workspace `id` in this instance, kept as an agent's is
-    /// (`AgentManager::controller`), with its storage if that is still configured.
-    ///
-    /// It is handed out to `ctx` only if it may read the workspace; whoever changes or uses the
-    /// workspace through it is asked as they do.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` if the workspace does not exist, and equally if `ctx` may not read
-    /// it; whatever else the store reports.
-    pub async fn workspace_controller(
-        &self,
-        ctx: &SecurityContext,
-        id: WorkspaceId,
-    ) -> StoreResult<Arc<WorkspaceController>> {
-        self.workspaces.controller(ctx, id).await
-    }
-
-    /// The controller of project `id` in this instance, like `workspace_controller`: handed out to
+    /// The controller of project `id` in this instance, shared by all that use it: handed out to
     /// `ctx` only if it may read the project; whoever changes the project through it is asked as
     /// they do.
     ///
@@ -365,8 +332,6 @@ impl ControllerManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use caelumora_api::error::StorageGone;
-    use caelumora_api::workspace::WorkspaceError;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Agent;
     use caelumora_domain::approval::ApproverId;
@@ -380,7 +345,6 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::User;
     use caelumora_domain::value::name::{Name, ScopedName};
-    use caelumora_domain::workspace::Workspace;
     use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_entity::testing::eventually;
     use caelumora_security::Policies;
@@ -410,7 +374,6 @@ mod tests {
             stores,
             Arc::clone(&bus),
             policies,
-            Default::default(),
             &store,
             &participants,
             &groups,
@@ -432,14 +395,6 @@ mod tests {
         let stranger = acting(ActorId::User(UserId::new()));
         let not_found = |found: StoreResult<_>| matches!(found, Err(StoreError::NotFound { .. }));
 
-        let workspace = workspace_in(&store, "main").await;
-        let owner = acting(workspace.security_attributes.owner_id);
-        assert!(not_found(manager.workspace_controller(&stranger, workspace.id).await.map(drop)));
-        assert!(manager.workspace_controller(&owner, workspace.id).await.is_ok());
-        assert!(
-            not_found(manager.workspace_controller(&stranger, workspace.id).await.map(drop)),
-            "nor once it lives"
-        );
         let project = project_in(&store).await;
         let owner = acting(project.security_attributes.owner_id);
         assert!(manager.project_controller(&owner, project.id).await.is_ok());
@@ -517,24 +472,6 @@ mod tests {
         user
     }
 
-    /// A workspace of a user of its own, in the storage named `storage`.
-    async fn workspace_in(store: &Persistence, storage: &str) -> Workspace {
-        let owner = UserId::new();
-        let mut workspace = Workspace::new(
-            ScopedName::new("docs", Scope::UserScope { user_id: owner }).unwrap(),
-            storage,
-            Default::default(),
-            ActorId::User(owner),
-        );
-        EntityStores::open(store, &Policies::permitting_all())
-            .unwrap()
-            .workspaces
-            .create(&SecurityContext::system(), &mut workspace)
-            .await
-            .unwrap();
-        workspace
-    }
-
     /// A project of a user of its own.
     async fn project_in(store: &Persistence) -> Project {
         let owner = UserId::new();
@@ -606,57 +543,6 @@ mod tests {
         assert_eq!(manager.channel_controller(channel).await.name().to_string(), "main");
     }
 
-    /// A workspace has one controller in the instance, however many use it
-    /// (issue 344); a change made elsewhere reaches it as stored - an access
-    /// list too, which its announcement does not carry.
-    #[tokio::test]
-    async fn a_workspace_has_one_controller_which_takes_over_what_was_changed_elsewhere() {
-        let (store, bus, manager) = manager();
-        let workspace = workspace_in(&store, "main").await;
-        let controller =
-            manager.workspace_controller(&SecurityContext::system(), workspace.id).await.unwrap();
-        assert!(
-            Arc::ptr_eq(
-                &controller,
-                &manager
-                    .workspace_controller(&SecurityContext::system(), workspace.id)
-                    .await
-                    .unwrap()
-            ),
-            "every session gets the same one"
-        );
-
-        // As another instance would change it: stored, then announced.
-        let mut changed = workspace.clone();
-        changed.name.name = Name::new("notes").unwrap();
-        changed.security_attributes.acl = vec![AclEntry {
-            subject: Subject::Actor(ActorId::User(UserId::new())),
-            grant: Grant::Read,
-        }];
-        EntityStores::open(&store, &Policies::permitting_all())
-            .unwrap()
-            .workspaces
-            .update(&SecurityContext::system(), &mut changed)
-            .await
-            .unwrap();
-        bus.publish(
-            GlobalEvent::access_changed::<Workspace>(&workspace.id),
-            SecurityAttributes::systems(),
-        );
-
-        let taken_over = || {
-            controller.load().name.name.as_str() == "notes"
-                && controller.load().security_attributes.acl.len() == 1
-        };
-        eventually(taken_over, "what was changed is taken over").await;
-        let gone =
-            manager.workspace_controller(&SecurityContext::system(), WorkspaceId::new()).await;
-        assert!(
-            matches!(gone, Err(StoreError::NotFound { .. })),
-            "a workspace that does not exist has none, got {gone:?}"
-        );
-    }
-
     /// A project has one controller in the instance, however many sessions lie in it (issue
     /// 467); a change made elsewhere reaches it as stored - an access list too.
     #[tokio::test]
@@ -699,27 +585,6 @@ mod tests {
         assert!(
             matches!(gone, Err(StoreError::NotFound { .. })),
             "a project that does not exist has none, got {gone:?}"
-        );
-    }
-
-    /// A workspace whose storage was removed from the configuration has its controller, but no
-    /// files: its storage is gone, which is the server's, not that the caller named a storage
-    /// unknown (issue 466).
-    #[tokio::test]
-    async fn a_workspace_whose_storage_is_gone_has_no_files() {
-        let (store, _, manager) = manager();
-        let workspace = workspace_in(&store, "removed").await;
-        let controller =
-            manager.workspace_controller(&SecurityContext::system(), workspace.id).await.unwrap();
-
-        let files = controller.reader(&SecurityContext::system()).await;
-        assert!(
-            matches!(
-                &files,
-                Err(WorkspaceError::StorageGone(StorageGone(name))) if name == "removed"
-            ),
-            "{:?}",
-            files.err()
         );
     }
 }

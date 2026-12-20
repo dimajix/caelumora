@@ -2798,7 +2798,8 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     let (found, asked) = world.asked(agents.controller(&bob, helper)).await;
     assert!(not_found(found.map(drop)), "not his agent");
     assert_eq!(asked.permissions(), permissions(&["bob: GetAgent(alice's) no"]));
-    let (found, asked) = world.asked(controllers.workspace_controller(&bob, docs.id)).await;
+    let (found, asked) =
+        world.asked(world.kernel.workspace_manager().controller(&bob, docs.id)).await;
     assert!(not_found(found.map(drop)), "nor her workspace");
     assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
     let (found, asked) = world.asked(controllers.project_controller(&bob, report.id)).await;

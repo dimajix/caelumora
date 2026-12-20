@@ -36,7 +36,6 @@ pub mod testing;
 mod view;
 
 pub use controller::WorkspaceController;
-pub(crate) use controller::WorkspaceLoader;
 pub(crate) use extension::{UsableWorkspace, WorkspaceUse};
 pub use manager::WorkspaceManager;
 pub use spec::WorkspaceSpec;

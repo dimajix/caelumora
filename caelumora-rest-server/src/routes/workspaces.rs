@@ -312,7 +312,7 @@ async fn controller(
     id: WorkspaceId,
 ) -> Result<Arc<WorkspaceController>, ApiError> {
     let context = user.security_context();
-    Ok(state.kernel.controller_manager().workspace_controller(&context, id).await?)
+    Ok(state.kernel.workspace_manager().controller(&context, id).await?)
 }
 
 /// The user's workspace `id`, as they see it.

@@ -32,7 +32,7 @@ impl UsableWorkspace {
     /// (`ChannelView::workspace`); `None` where there is none it may use, where it reads from no
     /// channel the running session holds, or where the work may not read the channel - and where
     /// reading the workspace failed, which is logged.
-    pub(crate) async fn of_work(session: &SessionView) -> Option<Self> {
+    pub async fn of_work(session: &SessionView) -> Option<Self> {
         let at = session.views().viewer().place()?.channel;
         let controller = session.session_loop()?.workspace().ok()?;
         let channel = session.channel(at).await.ok()?;
@@ -91,7 +91,7 @@ pub(crate) struct WorkspaceUse {
 impl WorkspaceUse {
     /// The use of the workspace of its channel by the work that reads `session`; `None` where it
     /// reads from no channel, or its session does not run.
-    pub(crate) fn of_work(session: &SessionView) -> Option<Self> {
+    pub fn of_work(session: &SessionView) -> Option<Self> {
         let views = session.views();
         Some(Self {
             context: views.context().clone(),

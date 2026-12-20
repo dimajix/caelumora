@@ -1008,12 +1008,7 @@ pub async fn read(files: &dyn WorkspaceFilesReader, path: &str) -> String {
 /// The controller through which what workspace `id` is changes (issue 344).
 pub async fn workspace(world: &World, id: WorkspaceId) -> Arc<WorkspaceController> {
     let system = SecurityContext::system();
-    world
-        .kernel
-        .controller_manager()
-        .workspace_controller(&system, id)
-        .await
-        .expect("the workspace")
+    world.kernel.workspace_manager().controller(&system, id).await.expect("the workspace")
 }
 
 /// What tests do with groups past the builder: make a manager on its own.
