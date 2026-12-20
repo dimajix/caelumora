@@ -5,8 +5,8 @@
 //! through them and knows no actor of an agent by name; the users' and the approvers' actors are
 //! the kernel's own.
 
+use crate::agent::{AgentController, LivePersonality};
 use crate::channel::ChannelError;
-use crate::controller::{AgentController, LivePersonality};
 use crate::kernel::{AgentRuntime, ParticipantRuntime};
 use crate::registration::{Origin, Registrations};
 use anyhow::Result;

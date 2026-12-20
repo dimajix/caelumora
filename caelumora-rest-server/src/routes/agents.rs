@@ -11,8 +11,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use caelumora_domain::agent::AgentId;
-use caelumora_kernel::agent::AgentSpec;
-use caelumora_kernel::view::AgentView;
+use caelumora_kernel::agent::{AgentSpec, AgentView};
 use caelumora_rest_api::agent::{
     AgentChannelResponse, AgentResponse, CreateAgentRequest, PersonalityResponse,
     RenameAgentRequest,

@@ -3,8 +3,8 @@
 
 use super::work::AgentWork;
 use super::{Kernel, ParticipantRuntime};
+use crate::agent::{AgentController, LivePersonality};
 use crate::component::BuildContext;
-use crate::controller::{AgentController, LivePersonality};
 use async_trait::async_trait;
 use caelumora_api::component::ComponentContainer;
 use caelumora_api::component::ComponentResult;

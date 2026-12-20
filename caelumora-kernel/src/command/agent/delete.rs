@@ -1,9 +1,8 @@
 //! The built-in `/agent delete` command (issue 560).
 
 use super::session_agents;
-use crate::agent::AgentManager;
+use crate::agent::{AgentManager, AgentView};
 use crate::command::{command_error, named_one, ChannelCommand, CommandContext};
-use crate::view::AgentView;
 use async_trait::async_trait;
 use caelumora_api::command::{CommandError, CommandResult};
 use caelumora_api::operation::{arguments, Operation};

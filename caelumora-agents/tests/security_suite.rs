@@ -85,6 +85,7 @@ use caelumora_domain::workspace::WorkspaceChoice;
 use caelumora_functions::echo::ECHO_KIND;
 use caelumora_functions::library::FunctionsLibrary;
 use caelumora_kernel::actor::user::ChannelWatch;
+use caelumora_kernel::agent::AgentView;
 use caelumora_kernel::channel::testing::as_command_error;
 use caelumora_kernel::channel::{ChannelError, ChannelLoop};
 use caelumora_kernel::component::BUNDLE_REF_KIND;
@@ -94,7 +95,7 @@ use caelumora_kernel::testing::{
     approval_put, asked_for, attributes, call_answered, denied, lines, not_found, permissions,
     quiet, shown, shown_where, workspace, World, STAFF,
 };
-use caelumora_kernel::view::{AgentView, ChannelView, Viewer, WorkspaceView};
+use caelumora_kernel::view::{ChannelView, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use futures::stream;
 use futures::stream::BoxStream;

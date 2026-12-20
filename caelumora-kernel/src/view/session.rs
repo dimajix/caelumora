@@ -2,7 +2,8 @@
 //! runs.
 
 use super::{channel_reading, ReadingBasis};
-use super::{AgentView, ChannelView, ProjectView, Views, WorkspaceView};
+use super::{ChannelView, ProjectView, Views, WorkspaceView};
+use crate::agent::AgentView;
 use crate::channel::{ChannelError, ResolvedParticipant};
 use crate::session::{ChannelRun, Found, SessionError, SessionLoop};
 use anyhow::Error;
@@ -336,10 +337,7 @@ impl SessionView {
     /// The channels the viewer reaches, as `channels` lists them, of those whose document meets
     /// `wanted` - looked at before anything of them is read. One whose history cannot be read is
     /// left out, as `ChannelView` logged it.
-    pub(super) async fn channels_where(
-        &self,
-        wanted: impl Fn(&Channel) -> bool,
-    ) -> Vec<ChannelView> {
+    pub async fn channels_where(&self, wanted: impl Fn(&Channel) -> bool) -> Vec<ChannelView> {
         let mut reachable = Vec::new();
         for (channel, run) in self.channel_documents().await {
             if wanted(&channel) {

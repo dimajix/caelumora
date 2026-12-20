@@ -100,7 +100,7 @@ impl SharedController for AgentController {
 /// owners' controllers.
 ///
 /// An agent acts with its owner's roles, and an owner who is gone leaves it none.
-pub(super) struct AgentLoader {
+pub(crate) struct AgentLoader {
     agents: Arc<dyn EntityStore<Agent>>,
     event_publisher: Arc<dyn EventPublisher>,
     access_policy: Arc<dyn AccessPolicy>,

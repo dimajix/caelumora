@@ -38,22 +38,18 @@
 //! personalities are changed in the store, and its `LivePersonality` holds the one copy what runs
 //! answers from, taken in whenever it is asked for.
 
-mod agent;
 mod channel;
 mod channel_state;
 mod manager;
-mod personality;
 mod project;
 mod session;
 mod state;
 mod user_channel_state;
 mod workspace;
 
-pub use agent::AgentController;
 pub use channel::ChannelController;
 pub(crate) use channel_state::{Announcements, ChannelStateController};
 pub use manager::ControllerManager;
-pub use personality::LivePersonality;
 pub use project::ProjectController;
 pub use session::SessionController;
 pub use user_channel_state::UserChannelStateController;

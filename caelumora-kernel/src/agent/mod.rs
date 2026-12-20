@@ -3,11 +3,18 @@
 //! making, deleting, restoring and purging them -, with what a caller asks for of a new one
 //! (`spec`) and how it fails (`AgentError`).
 
+mod controller;
 mod manager;
+mod personality;
 mod spec;
+mod view;
 
+pub use controller::AgentController;
+pub(crate) use controller::AgentLoader;
 pub use manager::AgentManager;
+pub use personality::LivePersonality;
 pub use spec::AgentSpec;
+pub use view::AgentView;
 
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::store::StoreError;

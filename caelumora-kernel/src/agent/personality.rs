@@ -38,7 +38,7 @@ impl LivePersonality {
     }
 
     /// Takes over `personality`, as it was read from the store.
-    pub(super) fn take_over(&self, personality: Personality) {
+    pub fn take_over(&self, personality: Personality) {
         self.personality.store(Arc::new(personality));
     }
 }

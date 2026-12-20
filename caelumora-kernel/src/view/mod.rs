@@ -36,7 +36,6 @@
 //! for a client that lists and offers: the node's data with its questions
 //! answered at one moment.
 
-mod agent;
 mod channel;
 mod context;
 mod entity;
@@ -50,7 +49,6 @@ mod session;
 pub(crate) mod testing;
 mod workspace;
 
-pub use agent::AgentView;
 pub use channel::{ChannelView, ParticipantView};
 pub use context::{AgentContextError, AgentContextView};
 pub use entity::EntityView;
@@ -305,7 +303,10 @@ impl Views {
     ///
     /// # Errors
     /// `Failed` if the store cannot list them.
-    async fn sessions_where(&self, query: &Query<SessionField>) -> ViewResult<Vec<SessionView>> {
+    pub async fn sessions_where(
+        &self,
+        query: &Query<SessionField>,
+    ) -> ViewResult<Vec<SessionView>> {
         let sessions = self
             .stores
             .sessions

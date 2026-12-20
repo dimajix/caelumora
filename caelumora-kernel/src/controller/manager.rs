@@ -4,14 +4,14 @@
 //! exists, which its controller cannot tell, a channel's state where none is kept, and what an
 //! actor is called - with it, how a channel speaks in someone's name.
 
-use super::agent::AgentLoader;
 use super::project::ProjectLoader;
 use super::workspace::WorkspaceLoader;
 use super::{
-    AgentController, ChannelController, ChannelStateController, LivePersonality, ProjectController,
-    SessionController, UserChannelStateController, WorkspaceController,
+    ChannelController, ChannelStateController, ProjectController, SessionController,
+    UserChannelStateController, WorkspaceController,
 };
 use crate::actor::ChannelAnswering;
+use crate::agent::{AgentController, AgentLoader, LivePersonality};
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::group::{GroupManager, ParticipantGroups};

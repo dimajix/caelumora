@@ -2,7 +2,8 @@
 //! instance - what its actor is built from, and what its context and clearances follow from.
 
 use crate::actor::AgentKinds;
-use crate::controller::{AgentController, ControllerManager, LivePersonality};
+use crate::agent::{AgentController, LivePersonality};
+use crate::controller::ControllerManager;
 use crate::user::UserController;
 use anyhow::Result;
 use caelumora_api::actor::Threads;
