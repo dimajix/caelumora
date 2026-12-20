@@ -1,6 +1,6 @@
 //! `TeamController`: the one writer of a team's attributes (issue 677), its name and its members,
 //! writing it as stored, since nothing holds a team live (`StoredDocument`). The `GroupManager`
-//! makes, deletes, restores and purges teams; the `ControllerManager` hands their controllers out.
+//! makes, deletes, restores and purges teams, and hands out their controllers.
 
 use crate::group::{GroupError, GroupResult};
 use caelumora_domain::group::Group;
@@ -66,9 +66,8 @@ mod tests {
     use super::*;
     use crate::event::{EventBus, SubscriptionTopic};
     use crate::group::GroupManager;
-    use crate::user::UserManager;
     use caelumora_domain::actor::ActorId;
-    use caelumora_domain::event::{EntityChange, EventPublisher, GlobalEvent};
+    use caelumora_domain::event::{EntityChange, GlobalEvent};
     use caelumora_domain::group::GroupUpdateEvent;
     use caelumora_domain::scope::Scope;
     use caelumora_domain::store::Stored;
@@ -80,14 +79,13 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     /// The controller of `team`, kept in `stores` and announced on `events`.
-    fn controller(team: &Group, stores: &EntityStores, events: &Arc<EventBus>) -> TeamController {
-        let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(events);
-        let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::clone(&events)));
-        let users = Arc::new(UserManager::permitting(Vec::new(), stores, Arc::new(())));
-        let policy = Arc::new(OwnershipPolicy::new());
-        let document =
-            StoredDocument::new(team, Arc::clone(&stores.groups), groups, policy, events);
-        TeamController::new(document, users)
+    async fn controller(
+        team: &Group,
+        stores: &EntityStores,
+        events: &Arc<EventBus>,
+    ) -> TeamController {
+        let manager = Arc::new(GroupManager::permitting(stores, Arc::<EventBus>::clone(events)));
+        manager.controller(&SecurityContext::system(), team.id).await.unwrap()
     }
 
     /// The team `name` of `owner`, stored in `stores`.
@@ -116,7 +114,7 @@ mod tests {
 
         refusals.store(1, Ordering::SeqCst);
         let hers = as_user(alice);
-        controller(&team, &stores, &events).set_name(&hers, "Experts").await.unwrap();
+        controller(&team, &stores, &events).await.set_name(&hers, "Experts").await.unwrap();
 
         assert_eq!(refusals.load(Ordering::SeqCst), 0, "refused once");
         assert_eq!(stores.groups.get(&hers, team.id).await.unwrap().name.name, "Experts");
@@ -145,7 +143,7 @@ mod tests {
         let (alice, bob, carol) = (users[0], users[1], users[2]);
         let events = Arc::new(EventBus::new(&policies));
         let team = team(&stores, alice, "Helpers").await;
-        let controller = controller(&team, &stores, &events);
+        let controller = controller(&team, &stores, &events).await;
         controller.set_members(&as_user(alice), vec![bob]).await.unwrap();
         let mut his = events.subscribe(as_user(bob), vec![SubscriptionTopic::All]);
         let mut hers = events.subscribe(as_user(carol), vec![SubscriptionTopic::All]);

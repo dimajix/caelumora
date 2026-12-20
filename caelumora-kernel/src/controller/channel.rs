@@ -13,6 +13,7 @@ use caelumora_domain::channel::{
 };
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::GlobalEvent;
+use caelumora_domain::group::GroupId;
 use caelumora_domain::removal::Removal;
 use caelumora_domain::security::Subject;
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
@@ -239,7 +240,8 @@ impl ChannelController {
         let (left, channel) = if before.lists(participant) {
             rolling_back.await?
         } else {
-            self.participants.removing(&*self.channel.load(), participant, rolling_back).await?
+            let group = GroupId::of_channel(self.id());
+            self.participants.removing(group, participant, rolling_back).await?
         };
         if let Some(event) = self.joined_or_left_event(participant, false).filter(|_| left) {
             writing.announce_also_to(event, &channel, [Subject::Actor(participant)]);
@@ -274,8 +276,8 @@ impl ChannelController {
                 id: participant.to_string(),
             })
         });
-        let (removed, channel) =
-            self.participants.removing(&*self.channel.load(), participant, letting_go).await?;
+        let group = GroupId::of_channel(self.id());
+        let (removed, channel) = self.participants.removing(group, participant, letting_go).await?;
         if let Some(event) = self.joined_or_left_event(participant, false) {
             writing.announce_also_to(event, &channel, [Subject::Actor(participant)]);
         }

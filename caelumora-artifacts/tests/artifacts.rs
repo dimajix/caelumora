@@ -790,7 +790,7 @@ async fn an_artifact_shared_with_a_team_is_among_its_members_artifacts() {
         .create(&alice, GroupSpec::new("project", Scope::UserScope { user_id: world.alice }))
         .await
         .unwrap();
-    let team = world.kernel.controller_manager().team_controller(&alice, project.id).await.unwrap();
+    let team = world.kernel.group_manager().controller(&alice, project.id).await.unwrap();
     team.set_members(&alice, vec![world.carol]).await.unwrap();
     let the_team = AclEntry { subject: Subject::Group(project.id), grant: Grant::Read };
     let with_the_team =

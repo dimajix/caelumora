@@ -37,7 +37,7 @@ mod view;
 
 pub use controller::TeamController;
 pub use manager::GroupManager;
-pub(crate) use participants::ParticipantGroups;
+pub use participants::ParticipantGroups;
 pub use spec::GroupSpec;
 pub use view::GroupView;
 
@@ -342,17 +342,22 @@ mod tests {
         assert_eq!(groups.get(&system, participants.id).await.unwrap().members, [bob]);
     }
 
-    /// The controller of `session`, kept in `stores`, the groups of its participants by `groups`.
+    /// The controller of `session`, kept in `stores`, the group of its participants in `groups`.
     fn session_controller(
         session: Session,
         stores: &EntityStores,
-        groups: &Arc<GroupManager>,
+        groups: &Arc<dyn EntityStore<Group>>,
     ) -> SessionController {
-        let named = Arc::<GroupManager>::clone(groups);
+        let named = Arc::new(GroupManager::permitting(stores, Arc::new(())));
         let policy = Arc::new(AllowAllPolicy::new());
         let store = Arc::clone(&stores.sessions);
         let document = LiveDocument::new(session, store, named, policy, Arc::new(()));
-        SessionController::new(document, groups.participant_groups())
+        SessionController::new(document, participant_groups(groups))
+    }
+
+    /// The groups of participants kept in `groups`.
+    fn participant_groups(groups: &Arc<dyn EntityStore<Group>>) -> Arc<ParticipantGroups> {
+        Arc::new(ParticipantGroups::new(&Arc::new(unannounced(groups))))
     }
 
     /// Issue 679: one removed from a session is removed only once its group lets them go, so that a
@@ -364,12 +369,11 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = Arc::new(GroupManager::permitting(&groups, Arc::new(())));
         let system = SecurityContext::system();
         // The session's document alone: what is tested is how its controller stores a change.
         let mut session = bare_session(SessionId::new());
         stores.sessions.create(&system, &mut session).await.unwrap();
-        let controller = session_controller(session.clone(), &stores, &manager);
+        let controller = session_controller(session.clone(), &stores, &groups);
         let (bob, carol, dave) = (UserId::new(), UserId::new(), UserId::new());
         controller.add_participant(&system, Participant::User(bob)).await.unwrap();
         let group = |groups: Arc<dyn EntityStore<Group>>| async move {
@@ -403,12 +407,11 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = Arc::new(GroupManager::permitting(&groups, Arc::new(())));
         let system = SecurityContext::system();
         // The session's document alone: what is tested is how its controller stores a change.
         let mut session = bare_session(SessionId::new());
         stores.sessions.create(&system, &mut session).await.unwrap();
-        let controller = session_controller(session.clone(), &stores, &manager);
+        let controller = session_controller(session.clone(), &stores, &groups);
         let (bob, carol) = (ActorId::User(UserId::new()), ActorId::User(UserId::new()));
         controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
         let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());
@@ -438,7 +441,6 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = Arc::new(GroupManager::permitting(&groups, Arc::new(())));
         let system = SecurityContext::system();
         // The channel's document alone: what is tested is how its controller stores a change.
         let mut channel = bare_channel(SessionId::new());
@@ -447,11 +449,11 @@ mod tests {
         let document = LiveDocument::new(
             channel.clone(),
             Arc::clone(&stores.channels),
-            Arc::<GroupManager>::clone(&manager),
+            Arc::new(GroupManager::permitting(&stores, Arc::new(()))),
             Arc::clone(policies.access_policy()),
             Arc::new(()),
         );
-        let controller = ChannelController::new(document, policies, manager.participant_groups());
+        let controller = ChannelController::new(document, policies, participant_groups(&groups));
         let bob = ActorId::User(UserId::new());
         controller.add_participant(&system, Participant::of(bob).unwrap()).await.unwrap();
         let listed_before = controller.add_participant(&system, Participant::of(bob).unwrap());
@@ -478,8 +480,7 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let manager = Arc::new(GroupManager::permitting(&groups, Arc::new(())));
-        let participants = manager.participant_groups();
+        let participants = participant_groups(&groups);
         let system = SecurityContext::system();
         let alice = ActorId::User(UserId::new());
         let bob = ActorId::User(UserId::new());
@@ -491,11 +492,11 @@ mod tests {
         let members = || async { stores.groups.get(&system, group.id).await.unwrap().members };
         let failed = || async { Err::<(), _>(StoreError::Backend("failing".to_string())) };
 
-        let undone = participants.removing(&session, bob, failed()).await;
+        let undone = participants.removing(group.id, bob, failed()).await;
         let after_undone = members().await;
         failing.writes_fail.store(true, Ordering::SeqCst);
         let carried_out = AtomicBool::new(false);
-        let refused = participants.removing(&session, bob, async {
+        let refused = participants.removing(group.id, bob, async {
             carried_out.store(true, Ordering::SeqCst);
             Ok(())
         });
@@ -506,9 +507,12 @@ mod tests {
             joined.members.push(carol);
             stores.groups.update(&system, &mut joined).await
         };
-        participants.removing(&session, bob, meanwhile).await.unwrap();
+        participants.removing(group.id, bob, meanwhile).await.unwrap();
         let elsewhere = bare_session(SessionId::new());
-        participants.removing(&elsewhere, bob, async { Ok(()) }).await.unwrap();
+        participants
+            .removing(GroupId::of_session(elsewhere.id), bob, async { Ok(()) })
+            .await
+            .unwrap();
 
         assert!(undone.is_err(), "the removal failed");
         assert_eq!(after_undone, [alice, bob], "bob back where the removal failed");
@@ -529,7 +533,7 @@ mod tests {
             EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap();
         let failing = Arc::new(Failing::on(&stores.groups));
         let failing_groups: Arc<dyn EntityStore<Group>> = Arc::<Failing>::clone(&failing);
-        let part = ParticipantGroups::new(&Arc::new(unannounced(&failing_groups)));
+        let part = participant_groups(&failing_groups);
         let system = SecurityContext::system();
         let owner = ActorId::User(UserId::new());
         let session = bare_session(SessionId::new());

@@ -5884,7 +5884,7 @@ async fn a_team_is_renamed_through_its_controller_by_its_owner_alone() {
         .expect("alice makes a team");
     set_members(&world, &alice, project.id, vec![world.bob]).await.expect("with bob in it");
 
-    let refused = world.kernel.controller_manager().team_controller(&carol, project.id).await;
+    let refused = world.kernel.group_manager().controller(&carol, project.id).await;
     assert!(
         matches!(refused, Err(GroupError::NotFound(id)) if id == project.id),
         "its controller not handed out to a stranger: {:?}",
@@ -5920,7 +5920,7 @@ async fn set_name(
     id: GroupId,
     name: &str,
 ) -> Result<(), GroupError> {
-    world.kernel.controller_manager().team_controller(ctx, id).await?.set_name(ctx, name).await
+    world.kernel.group_manager().controller(ctx, id).await?.set_name(ctx, name).await
 }
 
 /// Makes `members` the members of team `id` on behalf of `ctx`, through its controller (issue 677).
@@ -5930,13 +5930,7 @@ async fn set_members(
     id: GroupId,
     members: Vec<UserId>,
 ) -> Result<(), GroupError> {
-    world
-        .kernel
-        .controller_manager()
-        .team_controller(ctx, id)
-        .await?
-        .set_members(ctx, members)
-        .await
+    world.kernel.group_manager().controller(ctx, id).await?.set_members(ctx, members).await
 }
 /// G1 (issue 286): a team's members read what is shared with it, wherever
 /// they act; who leaves it no longer does, and a stranger never did. Its

@@ -301,9 +301,7 @@ impl Kernel {
         &self.attachments
     }
 
-    /// The one maker of teams (issue 286), whose controllers change them
-    /// (`ControllerManager::team_controller`, issue 677), and what deletes and restores the groups
-    /// of the participants with their session or channel (issue 348).
+    /// The one maker of teams, which hands out the controllers that change them.
     pub fn group_manager(&self) -> &Arc<GroupManager> {
         &self.groups
     }

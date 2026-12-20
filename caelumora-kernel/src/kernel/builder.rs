@@ -17,7 +17,7 @@ use crate::content::ContentStorage;
 use crate::controller::ControllerManager;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::event::EventBus;
-use crate::group::GroupManager;
+use crate::group::{GroupManager, ParticipantGroups};
 use crate::library::ForLibrary;
 use crate::plugin::Plugin;
 use crate::procedure::ProcedureExecutor;
@@ -113,6 +113,9 @@ pub struct KernelBuilder {
     backend_services: Services,
     attachments: Arc<AttachmentManager>,
     groups: Arc<GroupManager>,
+    /// The dependent part by which the groups of participants follow sessions, channels and
+    /// projects, given to the lifecycles and the documents of those kinds alike.
+    participant_groups: Arc<ParticipantGroups>,
     /// The plugins' dependents of agents and channels.
     ///
     /// The lifecycles of those kinds are made with the kernel, once the plugins registered, and
@@ -295,21 +298,27 @@ impl KernelBuilder {
             &policies,
             &event_bus,
         ));
-        // The one lifecycle of groups, the `GroupManager`'s, with the dependent parts by which the
-        // groups of participants follow sessions, channels and projects, which the controllers and
-        // the lifecycles of those kinds are given.
+        // The one lifecycle of groups, the teams' and by which the groups of participants follow
+        // what they belong to.
         let group_lifecycle = Arc::new(Lifecycle::new(
             &entity_stores.groups,
             Arc::<EventBus>::clone(&event_bus),
             Arc::clone(&access_policy),
         ));
-        let groups = Arc::new(GroupManager::new(group_lifecycle));
+        let participant_groups = Arc::new(ParticipantGroups::new(&group_lifecycle));
+        let groups = Arc::new(GroupManager::new(
+            group_lifecycle,
+            Arc::<UserManager>::clone(&user_manager),
+            Arc::<EventBus>::clone(&event_bus),
+            &policies,
+        ));
         let controller_manager = Arc::new(ControllerManager::new(
             entity_stores.clone(),
             Arc::clone(&event_bus),
             &policies,
             Arc::clone(&storages),
             &persistence,
+            &participant_groups,
             &groups,
             &user_manager,
         ));
@@ -384,6 +393,7 @@ impl KernelBuilder {
             backend_services,
             attachments,
             groups,
+            participant_groups,
             plugin_dependents: Vec::new(),
             workspace_lifecycle,
             scoped_lifecycles: Vec::new(),
@@ -762,13 +772,13 @@ impl KernelBuilder {
         dependents: Vec<Arc<dyn Dependent<Channel>>>,
     ) -> Arc<Lifecycle<Channel>> {
         let lifecycle = self.lifecycle(&self.entity_stores.channels, dependents);
-        Arc::new(lifecycle.with_part(self.groups.participant_groups()))
+        Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
     }
 
     /// The lifecycle of projects, with the group of their members as their dependent part.
     fn project_lifecycle(&self) -> Arc<Lifecycle<Project>> {
         let lifecycle = self.lifecycle(&self.entity_stores.projects, Vec::new());
-        Arc::new(lifecycle.with_part(self.groups.participant_groups()))
+        Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
     }
 
     /// The lifecycle of sessions, with their channels as their dependent (`channels`), and as
@@ -782,7 +792,7 @@ impl KernelBuilder {
             Arc::new(SessionChannels(Arc::clone(channels)));
         let lifecycle = self
             .lifecycle(&self.entity_stores.sessions, vec![session_channels])
-            .with_part(self.groups.participant_groups())
+            .with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups))
             .with_part(Arc::<OwnProject>::clone(own));
         Arc::new(lifecycle)
     }

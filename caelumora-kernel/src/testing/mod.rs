@@ -47,6 +47,7 @@ use crate::registration::Origin;
 use crate::session::testing::{SharedLocks, SharedStore};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
+use crate::user::UserManager;
 use crate::view::{ChannelView, SessionView, Viewer};
 use anyhow::{Error, Result};
 use async_trait::async_trait;
@@ -72,7 +73,6 @@ use caelumora_domain::confidentiality::{
 use caelumora_domain::config::AppConfig;
 use caelumora_domain::config::{BackendConfig, ContentConfig, WorkspacesConfig};
 use caelumora_domain::event::{EventPublisher, GlobalEvent};
-use caelumora_domain::group::Group;
 use caelumora_domain::inquiry::{Inquiry, InquiryId};
 use caelumora_domain::operation::Invoker;
 use caelumora_domain::privacy::SessionPrivacy;
@@ -106,7 +106,7 @@ use caelumora_security::{
 use caelumora_store::memberships::StoreMemberships;
 use caelumora_store::memory::MemoryStore;
 use caelumora_store::testing::record_users;
-use caelumora_store::{EntityStore, Persistence};
+use caelumora_store::{EntityStore, EntityStores, Persistence};
 use futures::stream;
 use futures::StreamExt;
 use serde_json::json;
@@ -1016,16 +1016,14 @@ pub async fn workspace(world: &World, id: WorkspaceId) -> Arc<WorkspaceControlle
         .expect("the workspace")
 }
 
-/// What the tests of other crates do with groups past the builder: a manager of the groups in a
-/// store they opened themselves, for a `ControllerManager` they make without a kernel.
+/// What tests do with groups past the builder: make a manager on its own.
 impl GroupManager {
-    /// The manager of the groups in `store`, announced through `events`, by a lifecycle permitting
+    /// The manager of the groups in `stores`, announced through `events`, by a lifecycle permitting
     /// all (`Lifecycle::permitting`).
-    pub fn permitting(
-        store: &Arc<dyn EntityStore<Group>>,
-        events: Arc<dyn EventPublisher>,
-    ) -> Self {
-        GroupManager::new(Arc::new(Lifecycle::permitting(store, events)))
+    pub fn permitting(stores: &EntityStores, events: Arc<dyn EventPublisher>) -> Self {
+        let groups = Lifecycle::permitting(&stores.groups, Arc::clone(&events));
+        let users = UserManager::permitting(Vec::new(), stores, Arc::clone(&events));
+        Self::new(Arc::new(groups), Arc::new(users), events, &Policies::permitting_all())
     }
 }
 

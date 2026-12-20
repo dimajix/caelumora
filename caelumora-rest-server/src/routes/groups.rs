@@ -76,7 +76,7 @@ pub(super) async fn rename_group(
     Json(request): Json<RenameGroupRequest>,
 ) -> Result<Json<GroupResponse>, ApiError> {
     let ctx = user.security_context();
-    let team = state.kernel.controller_manager().team_controller(&ctx, group_id).await?;
+    let team = state.kernel.group_manager().controller(&ctx, group_id).await?;
     team.set_name(&ctx, &request.name).await?;
     Ok(Json(readable(&state, &user, group_id).await?))
 }
@@ -90,7 +90,7 @@ pub(super) async fn set_members(
     Json(members): Json<Vec<UserId>>,
 ) -> Result<Json<GroupResponse>, ApiError> {
     let ctx = user.security_context();
-    let team = state.kernel.controller_manager().team_controller(&ctx, group_id).await?;
+    let team = state.kernel.group_manager().controller(&ctx, group_id).await?;
     team.set_members(&ctx, members).await?;
     Ok(Json(readable(&state, &user, group_id).await?))
 }

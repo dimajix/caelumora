@@ -6,6 +6,7 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::channel::{ChannelId, Participant};
 use caelumora_domain::event::GlobalEvent;
+use caelumora_domain::group::GroupId;
 use caelumora_domain::privacy::PrivacyConfig;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::security::Subject;
@@ -238,7 +239,8 @@ impl SessionController {
         let (left, session) = if before.takes_part(participant) {
             rolling_back.await?
         } else {
-            self.participants.removing(&*self.session.load(), participant, rolling_back).await?
+            let group = GroupId::of_session(self.id());
+            self.participants.removing(group, participant, rolling_back).await?
         };
         if left {
             let left = self.left(participant);
@@ -272,8 +274,8 @@ impl SessionController {
                 id: participant.to_string(),
             })
         });
-        let (removed, session) =
-            self.participants.removing(&*self.session.load(), participant, letting_go).await?;
+        let group = GroupId::of_session(self.id());
+        let (removed, session) = self.participants.removing(group, participant, letting_go).await?;
         writing.announce_also_to(self.left(participant), &session, [Subject::Actor(participant)]);
         Ok(removed)
     }
@@ -355,6 +357,7 @@ mod tests {
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::ValueError;
+    use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_entity::testing::Announced;
     use caelumora_security::{AllowAllPolicy, Policies};
     use caelumora_store::{EntityStores, Persistence};
@@ -367,16 +370,17 @@ mod tests {
         bare_session(SessionId::new())
     }
 
-    /// The controller of `session` in `stores`, announcing on `events`, the groups of its
-    /// participants kept by a manager of its own.
+    /// The controller of `session` in `stores`, announcing on `events`, the group of its
+    /// participants kept in them, too.
     fn controller(
         session: Session,
         events: Arc<dyn EventPublisher>,
         stores: &EntityStores,
     ) -> SessionController {
         let policy = Arc::new(AllowAllPolicy::new());
-        let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::clone(&events)));
-        let participants = groups.participant_groups();
+        let groups = Arc::new(GroupManager::permitting(stores, Arc::clone(&events)));
+        let lifecycle = Lifecycle::permitting(&stores.groups, Arc::clone(&events));
+        let participants = Arc::new(ParticipantGroups::new(&Arc::new(lifecycle)));
         let store = Arc::clone(&stores.sessions);
         let document = LiveDocument::new(session, store, groups, policy, events);
         SessionController::new(document, participants)

@@ -14,7 +14,7 @@ use super::{
 use crate::actor::ChannelAnswering;
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
-use crate::group::{GroupError, GroupManager, GroupResult, ParticipantGroups, TeamController};
+use crate::group::{GroupManager, ParticipantGroups};
 use crate::user::UserManager;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::actor::Answering;
@@ -22,7 +22,6 @@ use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::{AgentId, PersonalityId};
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};
 use caelumora_domain::event::EventPublisher;
-use caelumora_domain::group::GroupId;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
@@ -30,7 +29,7 @@ use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::controller::SharedControllers;
-use caelumora_entity::document::{LiveDocument, NamedGroups, StoredDocument};
+use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::history::HistoryStore;
@@ -39,7 +38,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use tracing::warn;
 
-/// Where the kernel gets its controllers, in three ways that differ on purpose, and whether an
+/// Where the kernel gets its controllers, in two ways that differ on purpose, and whether an
 /// agent exists (`agent_exists`), which the shared controllers cannot tell.
 ///
 /// - `session_controller(document)` and `channel_controller(document)` give the controller of a
@@ -55,9 +54,6 @@ use tracing::warn;
 ///   id rather than a document, since whether to load is the manager's to decide, and `async` and
 ///   fallible. So are the controllers of a user's state in a channel and of a channel's state, the
 ///   latter by the controller of the channel's document, which it announces through.
-/// - `team_controller(ctx, id)` gives the controller of a team, which nothing holds live: made at
-///   every hand-out, writing the team as stored, to `ctx` only if it reaches it, read in their
-///   name.
 ///
 /// A channel's state is also read without keeping a controller (`read_channel_state`): of the one
 /// that lives, else as stored, whether the channel runs or not.
@@ -65,8 +61,7 @@ use tracing::warn;
 pub struct ControllerManager {
     stores: EntityStores,
     /// The dependent part by which the groups of the participants of sessions, channels and
-    /// projects follow them (`GroupManager::participant_groups`), which their documents are built
-    /// following.
+    /// projects follow them, which their documents are built following.
     participants: Arc<ParticipantGroups>,
     /// The groups the access lists of the documents name, as their owner tells of them: what their
     /// writing asks.
@@ -107,19 +102,20 @@ impl ControllerManager {
     ///
     /// The workspaces' files lie in `storages`, and the states and histories of channels in the
     /// stores of `persistence`. The groups of participants follow sessions, channels and projects
-    /// by the dependent part `groups` hands out (`GroupManager::participant_groups`). `groups` and
-    /// `users` tell what the documents' writing asks of the groups their access lists name and of
-    /// the users their members are.
+    /// by the dependent part `participants`. `groups` and `users` tell what the documents' writing
+    /// asks of the groups their access lists name and of the users their members are.
+    #[expect(clippy::too_many_arguments, reason = "one for each subject it keeps controllers of")]
     pub fn new(
         stores: EntityStores,
         event_bus: Arc<EventBus>,
         policies: &Policies,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
         persistence: &Persistence,
+        participants: &Arc<ParticipantGroups>,
         groups: &Arc<GroupManager>,
         users: &Arc<UserManager>,
     ) -> Self {
-        let participants = groups.participant_groups();
+        let participants = Arc::clone(participants);
         let named_groups: Arc<dyn NamedGroups> = Arc::<GroupManager>::clone(groups);
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&event_bus);
         let access_policy = policies.access_policy();
@@ -382,34 +378,6 @@ impl ControllerManager {
         self.projects.controller(ctx, id).await
     }
 
-    /// The controller of team `id` (issue 677), handed out to `ctx` only if it reaches the team -
-    /// read and cleared for, as the views reach it -, made anew at every hand-out, since nothing
-    /// of a team is live; whoever changes the team through it is asked as they do.
-    ///
-    /// # Errors
-    /// `NotFound` if there is no such group, and equally if `ctx` does not reach it; `NotATeam`
-    /// for a group that is no team, which changes with what it belongs to; whatever else the store
-    /// reports.
-    pub async fn team_controller(
-        &self,
-        ctx: &SecurityContext,
-        id: GroupId,
-    ) -> GroupResult<TeamController> {
-        let team = self.stores.groups.get(ctx, id).await?;
-        if !team.is_team() {
-            return Err(GroupError::NotATeam(id));
-        }
-        let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&self.event_bus);
-        let document = StoredDocument::new(
-            &team,
-            Arc::clone(&self.stores.groups),
-            Arc::clone(&self.named_groups),
-            Arc::clone(self.policies.access_policy()),
-            events,
-        );
-        Ok(TeamController::new(document, Arc::<UserManager>::clone(&self.users)))
-    }
-
     /// The name `actor` is shown with: its fixed one (`ActorId::fixed_name`),
     /// or its user's or agent's current one, from the controller this
     /// instance shares - an actor that runs holds it already.
@@ -492,7 +460,8 @@ mod tests {
         let events = Arc::<EventBus>::clone(&bus);
         let lifecycle =
             Lifecycle::new(&stores.groups, events, Arc::clone(policies.access_policy()));
-        let groups = Arc::new(GroupManager::new(Arc::new(lifecycle)));
+        let lifecycle = Arc::new(lifecycle);
+        let participants = Arc::new(ParticipantGroups::new(&lifecycle));
         let users = Arc::new(UserManager::new(
             Vec::new(),
             Arc::clone(&stores.users),
@@ -500,12 +469,16 @@ mod tests {
             policies,
             &bus,
         ));
+        let events = Arc::<EventBus>::clone(&bus);
+        let named_users = Arc::<UserManager>::clone(&users);
+        let groups = Arc::new(GroupManager::new(lifecycle, named_users, events, policies));
         let manager = ControllerManager::new(
             stores,
             Arc::clone(&bus),
             policies,
             Default::default(),
             &store,
+            &participants,
             &groups,
             &users,
         );

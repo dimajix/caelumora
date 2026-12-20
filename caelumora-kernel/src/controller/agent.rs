@@ -166,7 +166,7 @@ mod tests {
         owner: Option<Arc<UserController>>,
         stores: &EntityStores,
     ) -> AgentController {
-        let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::new(())));
+        let groups = Arc::new(GroupManager::permitting(stores, Arc::new(())));
         let policy = Arc::new(AllowAllPolicy::new());
         let store = Arc::clone(&stores.agents);
         AgentController::new(LiveDocument::new(agent, store, groups, policy, Arc::new(())), owner)
