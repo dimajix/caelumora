@@ -567,8 +567,8 @@ impl SessionLoop {
     }
 
     /// Holds the workspace its document names now, live (issue 344): how the running session
-    /// follows the workspace attached to it or taken away (`session::procedure::AttachWorkspace`,
-    /// `DetachWorkspace`), or chosen as it was made (`session::procedure::Create`).
+    /// follows the workspace attached to it or taken away (`procedure::workspace::AttachWorkspace`,
+    /// `DetachWorkspace`), or chosen as it was made (`procedure::template::Create`).
     ///
     /// # Errors
     /// Whatever reading the workspace reports but that it is gone; the session holds what it held.

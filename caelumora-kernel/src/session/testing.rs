@@ -14,13 +14,12 @@ pub use crate::testing::participant_runtime_in;
 use crate::backend::Backends;
 use crate::kernel::{ChannelRuntime, Kernel, KernelBuilder, ParticipantRuntime};
 use crate::plugin::Plugin;
+use crate::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use crate::session::actor::user::ChannelWatch;
 use crate::session::actor::Shown;
 use crate::session::channel::{ChannelLoop, ThreadSpec};
 use crate::session::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
-use crate::session::procedure::{
-    channel, persist as persist_new, thread, AttachWorkspace, DetachWorkspace,
-};
+use crate::session::procedure::{channel, persist as persist_new, thread};
 use crate::session::{ChannelSpec, SessionError, SessionLoop};
 use crate::testing::TestKernel;
 use anyhow::{Error, Result};

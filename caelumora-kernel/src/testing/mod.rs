@@ -31,6 +31,8 @@ use crate::group::GroupManager;
 use crate::kernel::{Kernel, KernelBuilder, ParticipantRuntime};
 use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::plugin::Plugin;
+use crate::procedure::project::Move;
+use crate::procedure::template::Create;
 use crate::project::{procedure, ProjectError, ProjectResult};
 use crate::registration::Origin;
 use crate::session::actor::user::{ChannelWatch, UserActor};
@@ -40,8 +42,8 @@ use crate::session::procedure::follower::SessionFollower;
 use crate::session::procedure::in_session::{ChannelAt, SessionAt};
 use crate::session::procedure::participant::{take_in, Entry, TakeIn};
 use crate::session::procedure::{
-    channel, establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open,
-    Purge, Restore, Stop,
+    channel, establish, record_creation, resume_interrupted, shut_down, Delete, Open, Purge,
+    Restore, Stop,
 };
 use crate::session::testing::{SharedLocks, SharedStore};
 use crate::session::view::{ChannelView, SessionView, Viewer};
@@ -1045,10 +1047,10 @@ impl Kernel {
     }
 
     /// Creates a session from the template `template_id` as `spec` asks, on behalf of `context`
-    /// (`session::procedure::Create::from_template`).
+    /// (`procedure::template::Create::from_template`).
     ///
     /// # Errors
-    /// As `session::procedure::Create`.
+    /// As `procedure::template::Create`.
     pub async fn create_session_from_template(
         &self,
         context: &SecurityContext,
@@ -1115,7 +1117,7 @@ impl Kernel {
     }
 
     /// Puts session `id` into `project` on behalf of `context`, or into its own with `None`
-    /// (`session::procedure::Move`).
+    /// (`procedure::project::Move`).
     ///
     /// # Errors
     /// As `Move`.
@@ -1207,7 +1209,7 @@ impl Kernel {
 
 /// Creates `session` with its `channels` on behalf of `context`, as a template would build them,
 /// and starts it - holding it, and rolling its creation back if it fails, as
-/// `session::procedure::Create` does: asked to create it (`CreateSession`) before anything else,
+/// `procedure::template::Create` does: asked to create it (`CreateSession`) before anything else,
 /// its results going to a project of its own, made with it, whatever project it names (issue
 /// 467), and the participants the channels name joining them as their founders once it runs, as a
 /// template's do (issue 420).

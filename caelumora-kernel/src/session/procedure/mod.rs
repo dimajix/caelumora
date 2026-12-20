@@ -1,6 +1,7 @@
-//! The procedures of a session (issue 593): creating, opening, stopping, deleting,
-//! restoring and purging it, changing what it is, moving it into another project, attaching a
-//! workspace to it and taking it away, and stopping every session as the process ends.
+//! The procedures of a session: opening, stopping, deleting, restoring and purging it, changing
+//! what it is, and stopping every session as the process ends. Creating one from a template,
+//! putting it into a project and attaching a workspace to it go over several services
+//! (`procedure`), by the steps offered here (`establish`, `record_creation`).
 //!
 //! Each locks its session exclusively - opening or changing one that runs locks it shared -, and
 //! the project where it changes whether the session is in it or deleted; but for creating one, it
@@ -25,35 +26,19 @@ pub use in_session::SessionAt;
 
 use crate::kernel::Kernel;
 use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor};
-use crate::procedure::template::{
-    resolve_participants, resolve_workspace, take_in_participants, TemplateParticipants,
-};
-use crate::project::ProjectError;
 use crate::session::channel::Ending;
 use crate::session::{
     require_classification, Found, SessionController, SessionError, SessionLoop, SessionRegister,
-    SessionSpec,
 };
-use anyhow::{Error, Result};
+use anyhow::Result;
 use async_trait::async_trait;
-use caelumora_api::workspace::WorkspaceError;
 use caelumora_domain::agent::AgentChannelState;
 use caelumora_domain::channel::Channel;
-use caelumora_domain::group::GroupId;
-use caelumora_domain::project::{Project, ProjectId};
+use caelumora_domain::project::ProjectId;
 use caelumora_domain::removal::Removal;
-use caelumora_domain::scope::Scope;
-use caelumora_domain::security::{Grant, Subject};
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt, Stored};
-use caelumora_domain::template::{
-    ScopeTemplate, SessionTemplate, SessionTemplateId, WorkspaceTemplate,
-};
-use caelumora_domain::value::language::Language;
-use caelumora_domain::value::name::Name;
-use caelumora_domain::value::time_zone::TimeZone;
-use caelumora_domain::workspace::{Workspace, WorkspaceChoice, WorkspaceId};
 use caelumora_entity::compensation::{all_or_nothing, Compensation};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_security::{ActionType, Enforcement, SecurityContext, STOP};
@@ -61,7 +46,7 @@ use caelumora_store::Deleted;
 use follower::close_delegations_let_go;
 use futures::future::{join_all, BoxFuture};
 use holder::Cascaded;
-use in_session::{found, InSession, Reach, Reaching};
+use in_session::{InSession, Reach, Reaching};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -71,58 +56,6 @@ use tracing::{info, warn};
 /// leaves between SIGTERM and SIGKILL, with the actors' `STOP_GRACE` and the time a process's kill
 /// waits.
 pub(crate) const SHUTDOWN_BOUND: Duration = Duration::from_secs(8);
-
-/// Creates a session from a template and starts it, holding it until it is complete: its
-/// workspace, its participants and its project (issue 88). If any of it fails, its creation is
-/// rolled back, with what was made in its scope or for it.
-pub struct Create {
-    context: SecurityContext,
-    /// Chosen before it is built, so that it is held before anyone can find it.
-    id: SessionId,
-    template_id: SessionTemplateId,
-    spec: SessionSpec,
-}
-
-impl Create {
-    /// Creates a session from the template `template_id` as `spec` asks, on behalf of `context`,
-    /// whose user owns it and is the template's "user" (`make_from_template`).
-    pub fn from_template(
-        context: &SecurityContext,
-        template_id: SessionTemplateId,
-        spec: SessionSpec,
-    ) -> Self {
-        Self { context: context.clone(), id: SessionId::new(), template_id, spec }
-    }
-}
-
-#[async_trait]
-impl Procedure for Create {
-    type Plan = ();
-    type Output = Arc<SessionLoop>;
-    type Error = SessionError;
-
-    async fn enumerate(&self, _: &Kernel, locks: &mut Locks<'_>) -> Result<(), Conflict> {
-        locks.exclusive(Key::Session(self.id))?;
-        // The project it is put into, which must not go meanwhile.
-        if let Some(project) = self.spec.project {
-            locks.shared(Key::Project(project))?;
-        }
-        Ok(())
-    }
-
-    /// # Errors
-    /// As `make_from_template`.
-    async fn carry_out(
-        self,
-        (): (),
-        kernel: &Kernel,
-        log: &mut Compensation,
-    ) -> Result<Arc<SessionLoop>, SessionError> {
-        let Self { context, id, template_id, spec } = self;
-        record_creation(log, &kernel.session_register().kernel()?, id);
-        make_from_template(log, kernel, &context, id, template_id, spec).await
-    }
-}
 
 /// Records in `log` how creating session `id` in `kernel` is rolled back (`roll_back_creation`) -
 /// before it is made: a session not made yet is not there to delete or purge, and what storing it
@@ -149,147 +82,6 @@ async fn roll_back_creation(kernel: &Kernel, id: SessionId) -> Result<()> {
     .await?;
     if !purge(kernel, &system, id).await? {
         kernel.session_register().leases().forget(id)?;
-    }
-    Ok(())
-}
-
-/// Creates session `id` from the template `template_id` as `spec` asks, on behalf of `context`,
-/// whose user owns it and is the template's "user", and starts it (issue 88), for `Create`, which
-/// holds it until it is complete and rolls its creation back if any of it fails. Asked first, in
-/// the order of issue 312: what `spec` names is checked - its name, language and time zone -, the
-/// template read, then creating the session (`CreateSession`) before anything of others is asked
-/// or anything is found or made for it, so that who may not create it learns nothing of the
-/// agents, the workspace or anyone's clearance; then one of the user's own workspaces that `spec`
-/// chooses, which is attached as the session is made. Then the session is built and established
-/// (`establish`) - a channel whose components the owner cannot read is left out as a session
-/// opens (issue 463), but making it is the owner's own request, refused as creating a channel
-/// refuses it -, and completed (`complete`): the workspace to be found or made - one `spec` chooses
-/// to be made for it alone, else the template's - found or made and attached, once the session is,
-/// so that one of its scope is made where `context` may put it (issue 344), and the rest. A
-/// workspace made for it is deleted and purged by `log` if a later step fails - one not in its
-/// scope would not go with the session as its creation is rolled back.
-///
-/// # Errors
-/// A `StoreError` - `PermissionDenied` if `context` may make no session (`owner_of_new`, issue
-/// 641) -, also if the template, a user or a personality it names does not exist or may not be
-/// read; a `ValueError` if the name
-/// `spec` asks for is no name, its language no language tag or its time zone no time zone; a
-/// `TemplateError` if the template cannot be made into a session; what attaching an existing
-/// workspace, making one or sharing one reports; `SessionError::ChannelUnavailable` if the
-/// components of one of its channels cannot be read in the owner's name (issue 463); as
-/// `establish` and `complete`.
-async fn make_from_template(
-    log: &mut Compensation,
-    kernel: &Kernel,
-    context: &SecurityContext,
-    id: SessionId,
-    template_id: SessionTemplateId,
-    spec: SessionSpec,
-) -> Result<Arc<SessionLoop>, SessionError> {
-    let stores = kernel.entity_stores();
-    let owner = stores.sessions.owner_of_new(context)?;
-    // Before anything is found or made for it.
-    let name = Name::optional(spec.name.as_deref()).map_err(Error::from)?;
-    let language = Language::optional(spec.language.as_deref()).map_err(Error::from)?;
-    let time_zone = TimeZone::optional(spec.time_zone.as_deref()).map_err(Error::from)?;
-    let template =
-        stores.session_templates.get(context, template_id).await.map_err(|e| match e
-            .not_found::<SessionTemplate>()
-        {
-            Some(id) => SessionError::TemplateNotFound(id),
-            None => SessionError::Store(e),
-        })?;
-    let attributes = Session::attributes_of(id, owner, &template.access);
-    let creating = ActionType::create(Session::KIND, &attributes);
-    kernel.access_policy().require(context, creating, StoreError::PermissionDenied).await?;
-    let workspaces = kernel.workspace_manager();
-    let existing = match &spec.workspace {
-        Some(WorkspaceChoice::Existing { id: chosen, .. }) => {
-            require_attachable(kernel, context, *chosen, id).await?;
-            Some(*chosen)
-        }
-        _ => None,
-    };
-    let (users, agents) = resolve_participants(stores, context, &template, id, owner).await?;
-    let name = name.unwrap_or_else(|| template.name.name.clone());
-    let built = template.build(id, owner, name, language, time_zone, users.clone());
-    let (mut session, channels) = built.map_err(Error::from)?;
-    session.workspace = existing;
-    let session_loop = establish(kernel, context, session, channels).await?;
-    for (channel, run) in session_loop.listed_channels() {
-        session_loop.running(channel.id, run)?;
-    }
-    let wanted = wanted_workspace(&template, &spec, &session_loop);
-    let resolved = match &wanted {
-        Some(wanted) => Some(resolve_workspace(workspaces, context, wanted, id, owner).await?),
-        None => None,
-    };
-    if let Some((made, true)) = resolved {
-        let workspaces = Arc::clone(workspaces);
-        log.record("making the session's workspace", async move {
-            let system = SecurityContext::system();
-            workspaces.delete(&system, made).await?;
-            Ok(workspaces.purge(&system, made).await.map(drop)?)
-        });
-    }
-    if let Some((workspace, _)) = resolved {
-        session_loop.controller().set_workspace(context, Some(workspace)).await?;
-        session_loop.follow_workspace().await?;
-    }
-    let participants = (users, agents);
-    complete(log, kernel, context, &template, &session_loop, &spec, participants).await?;
-    Ok(session_loop)
-}
-
-/// The workspace to be found or made for `session`, made from `template` as `spec` asks: one
-/// `spec` chooses to be made for it alone, in its scope, else the template's; none where `spec`
-/// chooses none or one of the user's own.
-fn wanted_workspace(
-    template: &SessionTemplate,
-    spec: &SessionSpec,
-    session: &SessionLoop,
-) -> Option<WorkspaceTemplate> {
-    match &spec.workspace {
-        None => template.workspace.clone(),
-        Some(WorkspaceChoice::New { storage, classification }) => Some(WorkspaceTemplate {
-            name: session.name(),
-            scope: ScopeTemplate::SessionScope,
-            storage: storage.clone(),
-            classification: classification.clone(),
-            description: None,
-        }),
-        Some(WorkspaceChoice::None | WorkspaceChoice::Existing { .. }) => None,
-    }
-}
-
-/// Completes `session`, just made from `template` as `spec` asks on behalf of `context`, its
-/// workspace attached: the template's agents found or made and taken in (issues 227, 344), and its
-/// users and agents - `participants`, as `resolve_participants` gives them - taken into the
-/// channels that name them as their founders (issue 420); then one of the user's own workspaces
-/// that `spec` chooses shared with its participants as far as it says (issue 23), once the session
-/// it is shared with exists, and the session put into the shared project `spec` names by the one
-/// way into a project (`move_to`, issue 467).
-///
-/// # Errors
-/// What finding or making the agents reports, or taking them in, sharing the workspace or putting
-/// the session into the project.
-async fn complete(
-    log: &mut Compensation,
-    kernel: &Kernel,
-    context: &SecurityContext,
-    template: &SessionTemplate,
-    session: &Arc<SessionLoop>,
-    spec: &SessionSpec,
-    participants: TemplateParticipants,
-) -> Result<(), SessionError> {
-    take_in_participants(log, kernel, context, template, session, participants).await?;
-    if let Some(WorkspaceChoice::Existing { id, share: Some(grant) }) = &spec.workspace {
-        let controller = kernel.workspace_manager().controller(context, *id).await?;
-        let group = Subject::Group(GroupId::of_session(session.id()));
-        controller.share(context, group, *grant).await.map_err(Error::from)?;
-    }
-    if let Some(project) = spec.project {
-        move_to(log, kernel, session.controller(), context, Some(project)).await?;
     }
     Ok(())
 }
@@ -985,248 +777,12 @@ impl Cascaded for Session {
     }
 }
 
-/// Puts session `id` into the shared project `project` on behalf of `context`, or with `None` into
-/// a project of its own again (`move_to`, issue 467), by the controller of its document, which a
-/// session that runs here holds - one that does not is not started (issue 659). Locks the
-/// project it goes to shared, so that it is not deleted meanwhile: deleting a project enumerates
-/// the sessions that lie in it, and one put into it meanwhile would be missed. The project it
-/// leaves needs no lock: deleting that one locks the session, and enumerates anew once it is moved.
-pub struct Move {
-    context: SecurityContext,
-    id: SessionId,
-    project: Option<ProjectId>,
-}
-
-impl Move {
-    /// Puts session `id` into `project` on behalf of `context`, or into its own with `None`.
-    pub fn new(context: &SecurityContext, id: SessionId, project: Option<ProjectId>) -> Self {
-        Self { context: context.clone(), id, project }
-    }
-}
-
-#[async_trait]
-impl Procedure for Move {
-    /// Whether there is the session.
-    type Plan = bool;
-    type Output = ();
-    type Error = SessionError;
-
-    /// Not one there is none of.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
-        if !lock_if_there(kernel, locks, self.id).await? {
-            return Ok(false);
-        }
-        if let Some(project) = self.project {
-            locks.shared(Key::Project(project))?;
-        }
-        Ok(true)
-    }
-
-    /// Found as `context` may read it, running or not (`SessionRegister::find`).
-    ///
-    /// # Errors
-    /// `SessionError::NotFound` if there is no such session or `context` may not read it; as
-    /// `move_to`.
-    async fn carry_out(
-        self,
-        there: bool,
-        kernel: &Kernel,
-        log: &mut Compensation,
-    ) -> Result<(), SessionError> {
-        if !there {
-            return Err(SessionError::NotFound(self.id));
-        }
-        let Self { context, id, project } = self;
-        let session = found(kernel, &context, id).await?;
-        move_to(log, kernel, session.controller(), &context, project).await
-    }
-
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(refused(kernel, &self.context, self.id, refusal).await)
-    }
-}
-
-/// Puts the session `session` is the controller of into the shared project `project` on behalf of
-/// `context`, or with `None` takes it out into its own (issue 467), for a procedure that holds the
-/// session exclusively and the project it goes to shared - `Move`, and the creation of a session
-/// (issue 593). Asked first (`project_to_move_to`); nothing where it lies already. The project it
-/// goes to is shared with its participants for reading, or its new own made, before the session is
-/// stored as lying there (`SessionController::set_project`, which asks `UpdateSession`), so that
-/// it never lies where its participants read nothing - taken back by `log` if storing it fails, a
-/// new own marked deleted again, announced so as it was announced made, and purged -; then the
-/// shared project it left has the entry of its participants taken away, in the kernel's name - what
-/// cannot be is logged. Nothing moves: what went to the project before stays there, only what comes
-/// now goes to the other.
-///
-/// # Errors
-/// As `project_to_move_to`; whatever making, sharing or storing reports.
-pub(crate) async fn move_to(
-    log: &mut Compensation,
-    kernel: &Kernel,
-    session: &SessionController,
-    context: &SecurityContext,
-    project: Option<ProjectId>,
-) -> Result<(), SessionError> {
-    let found = project_to_move_to(kernel, session, context, project).await?;
-    let Some(target) = found else {
-        return Ok(());
-    };
-    let projects = kernel.project_manager();
-    let system = SecurityContext::system();
-    let lying_in = session.project();
-    let left = kernel.entity_stores().projects.get(&system, lying_in).await.optional()?;
-    let left = left.filter(|left| !left.is_own());
-    let to = match target {
-        MoveTarget::NewOwn => {
-            let owns = Arc::clone(kernel.session_manager().own_projects());
-            let own = owns.make_anew(&session.load()).await?;
-            let to = own.id;
-            log.record(
-                "making a session's own project",
-                async move { Ok(owns.discard(&own).await?) },
-            );
-            to
-        }
-        MoveTarget::Shared(shared) => {
-            let participants = Subject::Group(GroupId::of_session(session.id()));
-            let controller = projects.controller(&system, shared.id).await?;
-            let sharing = controller.share(&system, participants, Grant::Read);
-            sharing.await.map_err(Error::from)?;
-            log.record("sharing a project with a session's participants", async move {
-                Ok(controller.unshare(&SecurityContext::system(), participants).await?)
-            });
-            shared.id
-        }
-        MoveTarget::Own(own) => own.id,
-    };
-    session.set_project(context, to).await?;
-    if let Some(left) = left {
-        let participants = Subject::Group(GroupId::of_session(session.id()));
-        let unsharing = async {
-            let controller = projects.controller(&system, left.id).await?;
-            Ok::<_, anyhow::Error>(controller.unshare(&system, participants).await?)
-        };
-        if let Err(e) = unsharing.await {
-            warn!(
-                session = %session.id(),
-                project = %left.id,
-                "The project a session left is still shared with its participants: {e:#}"
-            );
-        }
-    }
-    info!(
-        session = %session.id(),
-        project = %to,
-        by = %context.caller_id,
-        "Session's project changed"
-    );
-    Ok(())
-}
-
-/// Attaches workspace `workspace` to session `id` on behalf of `context`, running or not, sharing
-/// it with the session's participants as far as `share` says (issue 253): by the controller of the
-/// session's document, as `Move` changes it - one that does not run is not started (issue 659).
-/// Holds the session exclusively, so that it is not deleted - with the group of its participants,
-/// which the workspace is shared with - nor attached to otherwise meanwhile.
-pub struct AttachWorkspace {
-    context: SecurityContext,
-    id: SessionId,
-    workspace: WorkspaceId,
-    share: Option<Grant>,
-}
-
-impl AttachWorkspace {
-    /// Attaches `workspace` to session `id` on behalf of `context`, shared as `share` says.
-    pub fn new(
-        context: &SecurityContext,
-        id: SessionId,
-        workspace: WorkspaceId,
-        share: Option<Grant>,
-    ) -> Self {
-        Self { context: context.clone(), id, workspace, share }
-    }
-}
-
-#[async_trait]
-impl Procedure for AttachWorkspace {
-    /// Whether there is the session.
-    type Plan = bool;
-    type Output = ();
-    type Error = SessionError;
-
-    /// Not one there is none of.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
-        lock_if_there(kernel, locks, self.id).await
-    }
-
-    /// # Errors
-    /// `SessionError::NotFound` if there is no such session or `context` may not read it; as
-    /// `attach`.
-    async fn carry_out(
-        self,
-        there: bool,
-        kernel: &Kernel,
-        log: &mut Compensation,
-    ) -> Result<(), SessionError> {
-        let Self { context, id, workspace, share } = self;
-        attach(log, kernel, there, &context, id, Some(workspace), share).await
-    }
-
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(refused(kernel, &self.context, self.id, refusal).await)
-    }
-}
-
-/// Takes the workspace attached to session `id` away on behalf of `context`, running or not, as
-/// `AttachWorkspace` attaches one; its access list stays as it is - the workspace's, and its
-/// owner's to change.
-pub struct DetachWorkspace {
-    context: SecurityContext,
-    id: SessionId,
-}
-
-impl DetachWorkspace {
-    /// Takes the workspace attached to session `id` away on behalf of `context`.
-    pub fn new(context: &SecurityContext, id: SessionId) -> Self {
-        Self { context: context.clone(), id }
-    }
-}
-
-#[async_trait]
-impl Procedure for DetachWorkspace {
-    /// Whether there is the session.
-    type Plan = bool;
-    type Output = ();
-    type Error = SessionError;
-
-    /// Not one there is none of.
-    async fn enumerate(&self, kernel: &Kernel, locks: &mut Locks<'_>) -> Result<bool, Conflict> {
-        lock_if_there(kernel, locks, self.id).await
-    }
-
-    /// # Errors
-    /// `SessionError::NotFound` if there is no such session or `context` may not read it; as
-    /// `attach`.
-    async fn carry_out(
-        self,
-        there: bool,
-        kernel: &Kernel,
-        log: &mut Compensation,
-    ) -> Result<(), SessionError> {
-        attach(log, kernel, there, &self.context, self.id, None, None).await
-    }
-
-    async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> Result<(), SessionError> {
-        Err(refused(kernel, &self.context, self.id, refusal).await)
-    }
-}
-
 /// Locks session `id` exclusively, if there is it (`is_there`) - nothing of one there is none of,
 /// live or deleted; whether there is.
 ///
 /// # Errors
 /// `Conflict` if it is held otherwise.
-async fn lock_if_there(
+pub(crate) async fn lock_if_there(
     kernel: &Kernel,
     locks: &mut Locks<'_>,
     id: SessionId,
@@ -1236,167 +792,6 @@ async fn lock_if_there(
     }
     locks.exclusive(Key::Session(id))?;
     Ok(true)
-}
-
-/// Attaches `workspace` to session `id` on behalf of `context`, or with `None` takes the one
-/// attached away (issue 253), for `AttachWorkspace` and `DetachWorkspace`, which hold it
-/// exclusively - `there` whether it was there as they locked it. Found as `context` may read it,
-/// running or not (`SessionRegister::find`). Whoever may change the session asks first
-/// (`UpdateSession`); to attach one, it must be theirs to share and lie where this session may use
-/// it (`require_attachable`); taking it away shares nothing and asks no more. Then stored by the
-/// session's controller, and where the session runs here, held by its loop
-/// (`SessionLoop::follow_workspace`) - both taken back by `log`, in the kernel's name, if a later
-/// step fails -, and last shared with the group of the session's participants as far as `share`
-/// says, which adds an entry to the workspace's access list. Its channels use it as their
-/// classifications and switches let them, from their next use - and as its access list lets each
-/// participant (issue 23).
-///
-/// # Errors
-/// `SessionError::NotFound` if there is no such session or `context` may not read it;
-/// `SessionError::Store(StoreError::PermissionDenied)` if they may not change the session;
-/// `SessionError::WorkspaceOutOfScope`; `SessionError::Failed` with what else
-/// `require_attachable` reports of the workspace - `WorkspaceError::NotFound` if there is none they
-/// may read or are cleared for, `WorkspaceError::Store(StoreError::PermissionDenied)` if it is not
-/// theirs to attach -, or with what sharing it reports; whatever else storing it or holding it
-/// reports.
-async fn attach(
-    log: &mut Compensation,
-    kernel: &Kernel,
-    there: bool,
-    context: &SecurityContext,
-    id: SessionId,
-    workspace: Option<WorkspaceId>,
-    share: Option<Grant>,
-) -> Result<(), SessionError> {
-    if !there {
-        return Err(SessionError::NotFound(id));
-    }
-    let reached = found(kernel, context, id).await?;
-    let session = Arc::clone(reached.controller());
-    let running = match reached {
-        SessionAt::Running(running) => Some(running),
-        SessionAt::Stopped(_) => None,
-    };
-    let document = session.load();
-    let changing = ActionType::update(Session::KIND, &document.security_attributes);
-    kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
-    if let Some(workspace) = workspace {
-        require_attachable(kernel, context, workspace, id).await?;
-    }
-    let before = document.workspace;
-    session.set_workspace(context, workspace).await?;
-    {
-        // Its attaching was permitted: taken back in the kernel's name.
-        let (session, running) = (Arc::clone(&session), running.clone());
-        log.record("attaching a workspace to a session", async move {
-            session.set_workspace(&SecurityContext::system(), before).await?;
-            if let Some(running) = running {
-                running.follow_workspace().await?;
-            }
-            Ok(())
-        });
-    }
-    if let Some(running) = &running {
-        running.follow_workspace().await?;
-    }
-    if let (Some(workspace), Some(grant)) = (workspace, share) {
-        let controller = kernel.workspace_manager().controller(context, workspace).await?;
-        let participants = Subject::Group(GroupId::of_session(id));
-        controller.share(context, participants, grant).await.map_err(Error::from)?;
-    }
-    info!(
-        session = %id,
-        workspace = ?workspace,
-        by = %context.caller_id,
-        "Session's workspace changed"
-    );
-    Ok(())
-}
-
-/// Asks whether `context` may attach the workspace `id` to the session `session_id` (issue 253),
-/// as the session is made or later: reached as the views reach it, by the store - its access list
-/// lets them read it (`GetWorkspace`) and they are cleared for its classification (issues 304,
-/// 322) -, theirs to attach (`UpdateWorkspace`: its owner, issue 251, decision 12), and lying
-/// where the session may use it, not in another session's scope. Whether they may change the
-/// session is the caller's to ask - or not, for a session they are making (issue 266).
-///
-/// # Errors
-/// `SessionError::Failed` with `WorkspaceError::NotFound` if there is none they may read or are
-/// cleared for, so that nothing can be probed, with `WorkspaceError::Store(PermissionDenied)` if
-/// they may not change it, or with whatever else the store reports;
-/// `SessionError::WorkspaceOutOfScope`.
-async fn require_attachable(
-    kernel: &Kernel,
-    context: &SecurityContext,
-    id: WorkspaceId,
-    session_id: SessionId,
-) -> Result<(), SessionError> {
-    let reached = async {
-        let workspace = kernel.entity_stores().workspaces.get(context, id).await?;
-        let changing = ActionType::update(Workspace::KIND, &workspace.security_attributes);
-        kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
-        Ok::<_, WorkspaceError>(workspace)
-    };
-    let workspace = reached.await.map_err(Error::from)?;
-    if !workspace.name.scope.admits(&Scope::SessionScope { session_id }) {
-        return Err(SessionError::WorkspaceOutOfScope(id));
-    }
-    Ok(())
-}
-
-/// The project a session is to be moved into (`project_to_move_to`): what moving it there does
-/// besides storing it as lying there differs by it.
-#[derive(Debug)]
-enum MoveTarget {
-    /// A shared project, shared with the session's participants for reading first.
-    Shared(Project),
-    /// Its own, which its participants read already.
-    Own(Project),
-    /// A new own project, made first (`OwnProject::make_anew`) - the one in its scope was lifted
-    /// (issue 467).
-    NewOwn,
-}
-
-/// The project `session` is to be put into on behalf of `context` - the shared project `project`,
-/// or with `None` its own (issue 467): the one in its scope, or a new one if that was lifted -,
-/// once it is asked whether `context` may change the session (`UpdateSession`) and reach the
-/// project (`GetProject`); `None` where it lies already. Stores nothing.
-///
-/// # Errors
-/// `StoreError::PermissionDenied` if `context` may not change the session,
-/// `ProjectError::NotFound` if there is no project they may read,
-/// `SessionError::ProjectOutOfScope` for another session's own; whatever reading reports.
-async fn project_to_move_to(
-    kernel: &Kernel,
-    session: &SessionController,
-    context: &SecurityContext,
-    project: Option<ProjectId>,
-) -> Result<Option<MoveTarget>> {
-    let document = session.load();
-    let changing = ActionType::update(Session::KIND, &document.security_attributes);
-    kernel.access_policy().require(context, changing, StoreError::PermissionDenied).await?;
-    let stores = kernel.entity_stores();
-    let target = match project {
-        Some(id) => {
-            let target = stores.projects.get(context, id).await.map_err(ProjectError::from)?;
-            match target {
-                own if own.is_own_of(&document) => MoveTarget::Own(own),
-                others if others.is_own() => {
-                    return Err(SessionError::ProjectOutOfScope(id).into());
-                }
-                shared => MoveTarget::Shared(shared),
-            }
-        }
-        None => match kernel.session_manager().own_projects().find(&document).await? {
-            Some(own) => MoveTarget::Own(own),
-            None => MoveTarget::NewOwn,
-        },
-    };
-    let lies_there = match &target {
-        MoveTarget::Shared(project) | MoveTarget::Own(project) => project.id == document.project,
-        MoveTarget::NewOwn => false,
-    };
-    Ok((!lies_there).then_some(target))
 }
 
 /// Stops every session that runs as Caelumora ends (issue 297), as `Stop` stops one, all at once -
@@ -1514,12 +909,8 @@ async fn interrupted(kernel: &Kernel) -> Vec<SessionId> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        AttachWorkspace, Create, Delete, DetachWorkspace, Move, Open, Purge, Restore, Update,
-        SHUTDOWN_BOUND,
-    };
+    use super::{Delete, Open, Purge, Restore, Update, SHUTDOWN_BOUND};
     use crate::agent::AgentError;
-    use crate::component::BUNDLE_REF_KIND;
     use crate::error::is_forbidden;
     use crate::kernel::Kernel;
     use crate::lock::testing::{waits_for, Held};
@@ -1531,11 +922,10 @@ mod tests {
     use crate::session::procedure::participant::Follow;
     use crate::session::testing::*;
     use crate::session::view::Viewer;
+    use crate::session::SessionError;
     use crate::session::SessionLoop;
-    use crate::session::{SessionError, SessionSpec};
     use crate::testing::TestKernel;
     use crate::testing::World;
-    use crate::workspace::WorkspaceSpec;
     use anyhow::Result;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
@@ -1543,16 +933,11 @@ mod tests {
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::Agent;
     use caelumora_domain::agent::{AgentChannelState, AgentId};
-    use caelumora_domain::approval::{Approval, ApprovalStrategy};
+    use caelumora_domain::approval::Approval;
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::channel::ThreadId;
-    use caelumora_domain::channel::{
-        self, moderation_components, Channel, ChannelId, ChannelState, InternalActor, Participant,
-    };
+    use caelumora_domain::channel::{self, Channel, ChannelId, ChannelState, Participant};
     use caelumora_domain::component::testing::make_bundle;
-    use caelumora_domain::component::{ComponentConfig, ComponentDescriptor};
-    use caelumora_domain::confidentiality::Classification;
-    use caelumora_domain::config::{AppConfig, BackendConfig, WorkspacesConfig};
     use caelumora_domain::event::{EntityChange, GlobalEvent};
     use caelumora_domain::group::{Group, GroupId};
     use caelumora_domain::project::Project;
@@ -1565,28 +950,19 @@ mod tests {
     use caelumora_domain::session::testing::make_session;
     use caelumora_domain::session::{Session, SessionId};
     use caelumora_domain::store::{StoreError, Stored};
-    use caelumora_domain::template::testing::{make_channel_template, make_template};
-    use caelumora_domain::template::{
-        ChannelTemplate, InternalActorTemplate, ScopeTemplate, SessionTemplate, SessionTemplateId,
-        WorkspaceTemplate,
-    };
     use caelumora_domain::turn::{GivenUpReason, TurnState};
     use caelumora_domain::user::testing::make_user;
-    use caelumora_domain::user::UserProfile;
-    use caelumora_domain::user::{User, UserId};
+    use caelumora_domain::user::UserId;
     use caelumora_domain::value::language::Language;
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::value::time_zone::TimeZone;
-    use caelumora_domain::value::ValueError;
-    use caelumora_domain::workspace::{Workspace, WorkspaceChoice};
     use caelumora_entity::compensation::Compensation;
     use caelumora_security::SecurityContext;
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::testing::record_users;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::{Deleted, Persistence, StateStore};
-    use serde_json::{json, Value};
-    use std::fs;
+    use serde_json::Value;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
     use std::time::Duration;
@@ -1643,20 +1019,6 @@ mod tests {
         let held = Held::key(&executor, Key::Project(project), true).await;
         let purging = Purge::new(&World::system(), id);
         assert!(waits_for(held, &executor, purging).await.unwrap(), "purged once let go");
-    }
-
-    /// Moving a session holds the project it goes to, which is not deleted meanwhile.
-    #[tokio::test]
-    async fn moving_a_session_holds_the_project_it_goes_to() {
-        let world = World::new().await;
-        let executor = Arc::clone(world.kernel.procedures());
-        let alice = World::as_user(world.alice);
-        let id = world.shared_session(&[], &[]).await.id();
-        let project = project_of_alice(&world).await;
-
-        let held = Held::key(&executor, Key::Project(project), true).await;
-        let moving = Move::new(&alice, id, Some(project));
-        waits_for(held, &executor, moving).await.expect("moved once it is let go");
     }
 
     #[tokio::test]
@@ -2185,274 +1547,6 @@ mod tests {
         kernel.stop_session(&system, session.id()).await.unwrap();
     }
 
-    /// The template "pairing", stored: one channel "main" for its "user", moderated by a broadcast
-    /// and with an approver deciding by all. Returned with the user it is made for, stored too.
-    async fn pairing(kernel: &Kernel) -> (UserId, SessionTemplate) {
-        let system = SecurityContext::system();
-        let owner = UserId::new();
-        record_users(kernel.entity_stores(), &[&User { id: owner, ..make_user("alice") }]).await;
-        let mut template = SessionTemplate {
-            channels: vec![ChannelTemplate {
-                components: moderation_components(None, Some("broadcast_policy")),
-                internal_actors: vec![InternalActorTemplate::Approver {
-                    strategy: ApprovalStrategy::All,
-                }],
-                ..make_channel_template("main")
-            }],
-            ..make_template("pairing")
-        };
-        kernel.entity_stores().session_templates.create(&system, &mut template).await.unwrap();
-        (owner, template)
-    }
-
-    #[tokio::test]
-    #[expect(clippy::too_many_lines, reason = "to be split, longer since rustfmt (issue 490)")]
-    async fn a_session_is_created_from_a_template_for_its_owner() {
-        let kernel = test_kernel();
-        let (owner, template) = pairing(&kernel).await;
-        let hers = SecurityContext::new(ActorId::User(owner));
-        let mut profile = UserProfile::new(owner, None);
-        profile.preferred_language = Some(Language::new("de").unwrap());
-        kernel.entity_stores().user_profiles.create(&hers, &mut profile).await.unwrap();
-
-        let session = kernel
-            .create_session_from_template(&hers, template.id, SessionSpec::default())
-            .await
-            .expect("created and started");
-        assert_eq!(session.name(), "pairing", "named after the template unless named");
-        assert_eq!(session.session().security_attributes.owner_id, ActorId::User(owner));
-        let main = session.channel_named("main").expect("the template's channel runs");
-        assert!(main.user_actor(owner).is_some(), "the owner is the template's \"user\"");
-        assert_eq!(
-            (session.session().language.clone(), main.channel().language.clone()),
-            (None, None),
-            "not in the one the owner prefers: that is the frontend's to set (issue 331)"
-        );
-        let stored = kernel.entity_stores().channels.get(&hers, main.id()).await.unwrap();
-        assert!(
-            matches!(
-                stored.internal_actors.as_slice(),
-                [InternalActor::Approver(a)] if a.strategy == ApprovalStrategy::All
-            ),
-            "an approver deciding as the template says"
-        );
-        assert!(
-            stored.internal_actors.iter().all(|internal| main.actor(internal.actor_id()).is_some()),
-            "and its actor runs"
-        );
-        kernel.stop_session(&SecurityContext::system(), session.id()).await.unwrap();
-
-        let missing = kernel
-            .create_session_from_template(&hers, SessionTemplateId::new(), SessionSpec::default())
-            .await
-            .expect_err("no such template");
-        assert!(
-            matches!(
-                missing.downcast_ref::<SessionError>(),
-                Some(SessionError::TemplateNotFound(_))
-            ),
-            "{missing}"
-        );
-        let not_a_user = kernel
-            .create_session_from_template(
-                &SecurityContext::system(),
-                template.id,
-                SessionSpec::default(),
-            )
-            .await
-            .expect_err("the system owns no session");
-        assert!(
-            matches!(
-                not_a_user.downcast_ref::<StoreError>(),
-                Some(StoreError::PermissionDenied(_))
-            ),
-            "{not_a_user}"
-        );
-
-        let asked = kernel
-            .create_session_from_template(
-                &hers,
-                template.id,
-                SessionSpec {
-                    name: Some("in French".to_string()),
-                    language: Some("fr".to_string()),
-                    ..SessionSpec::default()
-                },
-            )
-            .await
-            .expect("held in the language asked for");
-        assert_eq!(
-            asked.session().language,
-            Some(Language::new("fr").unwrap()),
-            "the session, issue 425"
-        );
-        let stored = kernel.entity_stores().sessions.get(&hers, asked.id()).await.unwrap();
-        assert_eq!(
-            stored.language,
-            Some(Language::new("fr").unwrap()),
-            "stored, not only in memory"
-        );
-        let no_tag = kernel
-            .create_session_from_template(
-                &hers,
-                template.id,
-                SessionSpec {
-                    name: Some("in no language".to_string()),
-                    language: Some("no language".to_string()),
-                    ..SessionSpec::default()
-                },
-            )
-            .await
-            .expect_err("no language tag");
-        assert!(no_tag.downcast_ref::<ValueError>().is_some(), "{no_tag}");
-        let zoned = kernel
-            .create_session_from_template(
-                &hers,
-                template.id,
-                SessionSpec {
-                    name: Some("in Berlin".to_string()),
-                    time_zone: Some("Europe/Berlin".to_string()),
-                    ..SessionSpec::default()
-                },
-            )
-            .await
-            .expect("held in the time zone asked for");
-        assert_eq!(
-            zoned.session().time_zone,
-            Some(TimeZone::new("Europe/Berlin").unwrap()),
-            "issue 424"
-        );
-        let no_zone = kernel
-            .create_session_from_template(
-                &hers,
-                template.id,
-                SessionSpec {
-                    name: Some("nowhere".to_string()),
-                    time_zone: Some("Europe/Atlantis".to_string()),
-                    ..SessionSpec::default()
-                },
-            )
-            .await
-            .expect_err("no time zone");
-        assert!(no_zone.downcast_ref::<ValueError>().is_some(), "{no_zone}");
-
-        // A channel whose bundle she cannot read is refused, not left out
-        // (issue 463): making it is her own request. Nothing of it stays.
-        let gone = ComponentDescriptor {
-            params: serde_json::json!({ "name": "gone" }),
-            ..ComponentDescriptor::new("policy", BUNDLE_REF_KIND)
-        };
-        let channel = ChannelTemplate {
-            components: ComponentConfig { component_nodes: vec![gone] },
-            ..template.channels[0].clone()
-        };
-        let mut broken = SessionTemplate {
-            id: SessionTemplateId::new(),
-            name: ScopedName::new("broken", Default::default()).unwrap(),
-            channels: vec![channel],
-            ..template
-        };
-        kernel
-            .entity_stores()
-            .session_templates
-            .create(&SecurityContext::system(), &mut broken)
-            .await
-            .unwrap();
-        let refused = kernel
-            .create_session_from_template(&hers, broken.id, SessionSpec::default())
-            .await
-            .expect_err("a bundle she cannot read");
-        let Some(&SessionError::ChannelUnavailable { session, .. }) =
-            refused.downcast_ref::<SessionError>()
-        else {
-            panic!("unavailable: {refused}")
-        };
-        let system = SecurityContext::system();
-        assert!(
-            kernel.entity_stores().sessions.get(&system, session).await.is_err()
-                && kernel.entity_stores().sessions.get_deleted(&system, session).await.is_err(),
-            "rolled back"
-        );
-    }
-
-    /// Issue 476: a session given one of its owner's workspaces is not made if the workspace
-    /// cannot be shared with its participants as asked, as one that cannot be completed is not.
-    #[tokio::test]
-    async fn a_session_whose_workspace_cannot_be_shared_is_not_made() {
-        let (kernel, passing) = failing_kernel(Workspace::KIND);
-        let stores = kernel.entity_stores().clone();
-        let (owner, template) = pairing(&kernel).await;
-        let hers = SecurityContext::new(ActorId::User(owner));
-        let system = SecurityContext::system();
-        let mut docs = Workspace::new(
-            ScopedName::new("docs", Scope::UserScope { user_id: owner }).unwrap(),
-            "dev",
-            Classification::default(),
-            ActorId::User(owner),
-        );
-        stores.workspaces.create(&system, &mut docs).await.unwrap();
-
-        passing.store(0, Ordering::SeqCst);
-        kernel
-            .create_session_from_template(
-                &hers,
-                template.id,
-                SessionSpec {
-                    workspace: Some(WorkspaceChoice::Existing {
-                        id: docs.id,
-                        share: Some(Grant::Read),
-                    }),
-                    ..SessionSpec::default()
-                },
-            )
-            .await
-            .expect_err("the workspace cannot be stored as shared");
-        let made = stores.sessions.list(&system, &Query::all()).await.unwrap().items;
-        let deleted = stores.sessions.list_deleted(&system, &Query::all()).await.unwrap().items;
-        assert!(made.is_empty() && deleted.is_empty(), "rolled back: {made:?}, {deleted:?}");
-    }
-
-    /// Issue 639: a workspace made for a session from its template, outside its scope - which would
-    /// not go with the session as its creation is rolled back -, is taken back with its place by
-    /// the procedure's compensation if completing the session fails.
-    #[tokio::test]
-    async fn a_workspace_made_for_a_session_not_made_is_taken_back() {
-        let files = tempfile::tempdir().unwrap();
-        let dev = BackendConfig::new("local", json!({ "root": files.path() }));
-        let workspaces = WorkspacesConfig { storage: [("dev".to_string(), dev)].into() };
-        let config = AppConfig { workspaces, ..Default::default() };
-        let (kernel, passing) = failing_kernel_configured(Session::KIND, config);
-        let stores = kernel.entity_stores().clone();
-        let (owner, template) = pairing(&kernel).await;
-        let mut template = SessionTemplate {
-            id: SessionTemplateId::new(),
-            name: ScopedName::new("with docs", Default::default()).unwrap(),
-            workspace: Some(WorkspaceTemplate {
-                name: Name::new("docs").unwrap(),
-                scope: ScopeTemplate::UserScope,
-                storage: "dev".to_string(),
-                classification: Classification::default(),
-                description: None,
-            }),
-            ..template
-        };
-        let system = SecurityContext::system();
-        stores.session_templates.create(&system, &mut template).await.unwrap();
-        let hers = SecurityContext::new(ActorId::User(owner));
-
-        // The session is stored, then fails to be changed as the workspace is attached to it.
-        passing.store(0, Ordering::SeqCst);
-        kernel
-            .create_session_from_template(&hers, template.id, SessionSpec::default())
-            .await
-            .expect_err("the session cannot be changed");
-        let made = stores.workspaces.list(&system, &Query::all()).await.unwrap().items;
-        let deleted = stores.workspaces.list_deleted(&system, &Query::all()).await.unwrap().items;
-        assert!(made.is_empty() && deleted.is_empty(), "taken back: {made:?}, {deleted:?}");
-        let places: Vec<_> = fs::read_dir(files.path()).unwrap().collect();
-        assert!(places.is_empty(), "with its place: {places:?}");
-    }
-
     #[tokio::test]
     async fn a_deleted_session_keeps_its_state_until_it_is_purged_and_can_be_restored() {
         let (entities, states) = (Arc::new(MemoryStore::new()), Arc::new(MemoryStore::new()));
@@ -2727,68 +1821,6 @@ mod tests {
         );
     }
 
-    /// Issue 467: a session whose move into a project cannot be stored leaves the project as it
-    /// was - not shared with its participants -, and lies where it lay.
-    #[tokio::test]
-    async fn a_session_that_cannot_be_put_into_a_project_leaves_it_unshared() {
-        let (kernel, passing) = failing_kernel(Session::KIND);
-        let stores = kernel.entity_stores().clone();
-        let owner = UserId::new();
-        let ctx = SecurityContext::new(ActorId::User(owner));
-        let session = create(&kernel, &ctx, make_session("moving", owner)).await.unwrap();
-        let own = session.session().project;
-        let project = kernel
-            .project_manager()
-            .create(&ctx, ProjectSpec::new("report", Scope::UserScope { user_id: owner }))
-            .await
-            .unwrap();
-
-        passing.store(0, Ordering::SeqCst);
-        kernel
-            .move_session(&ctx, session.id(), Some(project.id))
-            .await
-            .expect_err("the session cannot be stored");
-        assert_eq!(session.session().project, own, "it lies where it lay");
-        let shared = stores
-            .projects
-            .get(&SecurityContext::system(), project.id)
-            .await
-            .unwrap()
-            .security_attributes
-            .acl;
-        assert!(
-            !shared
-                .iter()
-                .any(|entry| entry.subject == Subject::Group(GroupId::of_session(session.id()))),
-            "the share is taken back: {shared:?}"
-        );
-    }
-
-    /// Issue 659: a session that does not run is put into another project without being started -
-    /// its document changed by its controller, and taken out of the project again the same way.
-    #[tokio::test]
-    async fn a_session_that_does_not_run_is_moved_without_starting_it() {
-        let kernel = test_kernel();
-        let owner = UserId::new();
-        let ctx = SecurityContext::new(ActorId::User(owner));
-        let session = make_session("moving", owner);
-        let id = session.id;
-        persist(&kernel, &ctx, session.clone(), &mut [main_channel(&session)]).await;
-        let project = kernel
-            .project_manager()
-            .create(&ctx, ProjectSpec::new("report", Scope::UserScope { user_id: owner }))
-            .await
-            .unwrap();
-        let stored = async || kernel.entity_stores().sessions.get(&ctx, id).await.unwrap();
-
-        kernel.move_session(&ctx, id, Some(project.id)).await.unwrap();
-        assert_eq!(stored().await.project, project.id, "it lies in the project");
-        assert!(kernel.session_register().running(id).is_none(), "and was not started");
-        kernel.move_session(&ctx, id, None).await.unwrap();
-        assert_ne!(stored().await.project, project.id, "taken out again");
-        assert!(kernel.session_register().running(id).is_none(), "still not started");
-    }
-
     /// Issue 659: the attributes of a session that does not run are changed by its controller
     /// without starting it, held against the other processes while it is changed - and refused
     /// while another holds it.
@@ -2833,127 +1865,6 @@ mod tests {
         );
         assert!(elsewhere, "as running elsewhere: {refused:?}");
         assert_eq!(stored().await.name.as_str(), "renamed", "unchanged");
-    }
-
-    /// Issue 659: a workspace is attached to a session that does not run, shared with its
-    /// participants, and taken away again, without the session being started - its document
-    /// changed by its controller -; attached to one that runs, its loop holds it.
-    #[tokio::test]
-    async fn a_workspace_is_attached_to_a_session_that_does_not_run_without_starting_it() {
-        let world = World::new().await;
-        let alice = World::as_user(world.alice);
-        let hers = Scope::UserScope { user_id: world.alice };
-        let workspaces = world.kernel.workspace_manager();
-        let spec = WorkspaceSpec::new("docs", hers, "main");
-        let docs = workspaces.create(&alice, spec).await.unwrap().id;
-        let session = world.session_of(&[world.bob], &[], &[]).await;
-        let id = session.id();
-        drop(session);
-        assert!(world.kernel.stop_session(&alice, id).await.unwrap());
-        let procedures = world.kernel.procedures();
-        let not_started = || world.kernel.session_register().running(id).is_none();
-        let stores = world.kernel.entity_stores();
-        let attached = async || stores.sessions.get(&alice, id).await.unwrap().workspace;
-
-        let attaching = AttachWorkspace::new(&alice, id, docs, Some(Grant::Read));
-        procedures.run(attaching).await.expect("attached");
-        assert!(not_started(), "not started to attach it");
-        assert_eq!(attached().await, Some(docs), "stored");
-        let acl = stores.workspaces.get(&alice, docs).await.unwrap().security_attributes.acl;
-        let participants = Subject::Group(GroupId::of_session(id));
-        let shared = acl.iter().any(|entry| entry.subject == participants);
-        assert!(shared, "shared with its participants: {acl:?}");
-        procedures.run(DetachWorkspace::new(&alice, id)).await.expect("taken away");
-        assert!(not_started(), "nor to take it away");
-        assert_eq!(attached().await, None, "stored");
-
-        let session = world.kernel.open_session(&alice, id).await.unwrap();
-        assert!(session.workspace().is_err(), "none held");
-        let attaching = AttachWorkspace::new(&alice, id, docs, None);
-        procedures.run(attaching).await.expect("attached");
-        let held = session.workspace().expect("held by the running session");
-        assert_eq!(held.id(), docs);
-        procedures.run(DetachWorkspace::new(&alice, id)).await.expect("taken away");
-        assert!(session.workspace().is_err(), "held no more");
-        world.kernel.stop_session(&alice, id).await.unwrap();
-    }
-
-    /// Issue 659: a workspace whose sharing cannot be stored is not left attached, unshared: the
-    /// attaching is taken back, the session's document as it was and what its running loop holds,
-    /// whether the session runs or not.
-    #[tokio::test]
-    async fn a_workspace_that_cannot_be_shared_is_not_left_attached() {
-        let files = tempfile::tempdir().unwrap();
-        let main = BackendConfig::new("local", json!({ "root": files.path() }));
-        let workspaces = WorkspacesConfig { storage: [("main".to_string(), main)].into() };
-        let config = AppConfig { workspaces, ..Default::default() };
-        let (kernel, passing) = failing_kernel_configured(Workspace::KIND, config);
-        let owner = UserId::new();
-        let ctx = SecurityContext::new(ActorId::User(owner));
-        let session = create(&kernel, &ctx, make_session("hers", owner)).await.unwrap();
-        let id = session.id();
-        let spec = WorkspaceSpec::new("docs", Scope::UserScope { user_id: owner }, "main");
-        let docs = kernel.workspace_manager().create(&ctx, spec).await.unwrap().id;
-        let attached = async || kernel.entity_stores().sessions.get(&ctx, id).await.unwrap();
-        passing.store(0, Ordering::SeqCst);
-
-        let attaching = AttachWorkspace::new(&ctx, id, docs, Some(Grant::Read));
-        kernel.procedures().run(attaching).await.expect_err("its sharing fails");
-        assert_eq!(attached().await.workspace, None, "taken back");
-        assert!(session.workspace().is_err(), "and not held by the running session");
-        kernel.stop_session(&ctx, id).await.unwrap();
-        passing.store(0, Ordering::SeqCst);
-        let attaching = AttachWorkspace::new(&ctx, id, docs, Some(Grant::Read));
-        kernel.procedures().run(attaching).await.expect_err("its sharing fails");
-        assert_eq!(attached().await.workspace, None, "taken back, the session not running");
-    }
-
-    /// Issue 593: a session taken out of a shared project into a new own - the one in its scope was
-    /// lifted - that cannot be stored there lies where it lay, and the own made for it is purged
-    /// again.
-    #[tokio::test]
-    async fn a_session_that_cannot_be_taken_into_a_new_own_leaves_none_behind() {
-        let (kernel, passing) = failing_kernel(Session::KIND);
-        let mut events = kernel.event_bus().subscribe_all();
-        let owner = UserId::new();
-        let ctx = SecurityContext::new(ActorId::User(owner));
-        let session = create(&kernel, &ctx, make_session("moving", owner)).await.unwrap();
-        let project = kernel
-            .project_manager()
-            .create(&ctx, ProjectSpec::new("report", Scope::UserScope { user_id: owner }))
-            .await
-            .unwrap();
-        kernel.move_session(&ctx, session.id(), Some(project.id)).await.unwrap();
-        // Its own gone, as lifting it takes it out of the session's scope.
-        let own = kernel
-            .session_manager()
-            .own_projects()
-            .find(&session.session())
-            .await
-            .unwrap()
-            .expect("its own");
-        kernel.project_manager().lifecycle().purge_for_good(own.id).await.unwrap();
-
-        events.drain().await;
-        passing.store(0, Ordering::SeqCst);
-        kernel
-            .move_session(&ctx, session.id(), None)
-            .await
-            .expect_err("the session cannot be stored");
-        assert_eq!(session.session().project, project.id, "it lies where it lay");
-        let made = kernel.session_manager().own_projects().find(&session.session()).await.unwrap();
-        assert!(made.is_none(), "the own made for it is purged: {made:?}");
-        // Announced as made, and as taken back, as it happened (issue 593).
-        let changes: Vec<_> = events
-            .drain()
-            .await
-            .iter()
-            .filter_map(|e| e.about::<Project>().map(|(_, change)| change.clone()))
-            .collect();
-        assert!(
-            matches!(changes.as_slice(), [EntityChange::Created, EntityChange::Deleted]),
-            "created, then deleted: {changes:?}"
-        );
     }
 
     /// Issue 554: a session runs in one process of those that share the stores - held while it
@@ -3547,19 +2458,6 @@ mod tests {
         let joined = kernel.join_session(&ctx, id, ActorId::User(UserId::new()), None).await;
         assert!(not_found(joined), "nor joined");
         assert!(!locks.tried.lock().unwrap().contains(&id), "never held");
-    }
-
-    /// Issue 659: a session whose creation fails - one of a template that is not there - leaves
-    /// nothing behind of what held it against the other processes.
-    #[tokio::test]
-    async fn a_session_not_created_leaves_nothing_of_its_hold_behind() {
-        let (kernel, locks) = shared_kernel();
-        let ctx = SecurityContext::default();
-        let template = SessionTemplateId::new();
-        let creating = Create::from_template(&ctx, template, SessionSpec::default());
-        kernel.procedures().run(creating).await.expect_err("no such template");
-        let forgotten = locks.forgotten.lock().unwrap();
-        assert_eq!(forgotten.len(), 1, "what held it removed: {forgotten:?}");
     }
 
     /// Issue 659: a session with work under way that another process holds is not started again

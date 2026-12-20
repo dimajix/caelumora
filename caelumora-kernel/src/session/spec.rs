@@ -1,5 +1,5 @@
 //! What a caller chooses of a new session and of a new channel: `SessionSpec`, taken by
-//! `session::procedure::Create::from_template`, and `ChannelSpec`, taken by
+//! `procedure::template::Create::from_template`, and `ChannelSpec`, taken by
 //! `procedure::channel::Create`.
 
 use caelumora_domain::actor::ActorId;

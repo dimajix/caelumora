@@ -55,15 +55,14 @@ use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec, GroupView};
 use caelumora_kernel::lock::ProcedureError;
+use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};
 use caelumora_kernel::session::actor::user::UserActor;
 use caelumora_kernel::session::channel::testing::{as_command_error, given_from};
 use caelumora_kernel::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
 use caelumora_kernel::session::command::SHELL_KIND;
 use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
-use caelumora_kernel::session::procedure::{
-    self, channel, thread, AttachWorkspace, DetachWorkspace,
-};
+use caelumora_kernel::session::procedure::{self, channel, thread};
 use caelumora_kernel::session::testing::{create, ended};
 use caelumora_kernel::session::view::{Reached, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};

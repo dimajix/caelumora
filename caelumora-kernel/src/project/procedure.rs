@@ -4,9 +4,9 @@
 //!
 //! Each locks the project exclusively, and then each session that lies in it - those that run and
 //! are stored for a deletion, those deleted for a restoring or a purge -, read once the project is
-//! locked: putting a session into a project locks the project shared (`session::Move`), so that
-//! none comes in meanwhile. Lifting a session's own locks the session whose own it is instead,
-//! wherever that session lies, since moving it locks no project it leaves.
+//! locked: putting a session into a project locks the project shared (`procedure::project::Move`),
+//! so that none comes in meanwhile. Lifting a session's own locks the session whose own it is
+//! instead, wherever that session lies, since moving it locks no project it leaves.
 
 use super::{ProjectError, ProjectResult};
 use crate::error::is_forbidden;

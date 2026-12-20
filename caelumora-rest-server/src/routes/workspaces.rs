@@ -23,7 +23,7 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::workspace::{ProcessState, WorkspaceId};
-use caelumora_kernel::session::procedure::{AttachWorkspace, DetachWorkspace};
+use caelumora_kernel::procedure::workspace::{AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::workspace::{WorkspaceController, WorkspaceSpec, WorkspaceView};
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::channel::ChannelResponse;
