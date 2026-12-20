@@ -29,10 +29,10 @@ use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::work::Work;
-use caelumora_kernel::channel::ChannelLoop;
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::kernel::ChannelRuntime;
-use caelumora_kernel::procedure::participant::{LetGo, TakeIn};
+use caelumora_kernel::session::channel::ChannelLoop;
+use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn};
 use caelumora_kernel::session::testing::*;
 use caelumora_kernel::testing::TestKernel;
 use caelumora_security::SecurityContext;
@@ -205,7 +205,7 @@ async fn an_external_agent_does_not_answer_again() {
 async fn an_external_agent_is_not_taken_into_a_further_thread() {
     use caelumora_domain::channel::ThreadOrigin;
     use caelumora_domain::message::MessageId;
-    use caelumora_kernel::channel::ChannelError;
+    use caelumora_kernel::session::channel::ChannelError;
     let remote = Arc::new(ScriptedExternalAgent::answering(Vec::new()));
     let Stuck { channel, context, agent, running, .. } = with_an_external_agent(remote).await;
     let origin = ThreadOrigin { thread: ThreadId::line(channel.id()), message: MessageId::new() };
@@ -714,7 +714,7 @@ async fn an_external_agent_tells_that_it_works_while_it_answers() {
 #[tokio::test]
 async fn an_external_agent_offers_a_person_no_operation() {
     use caelumora_api::command::CommandError;
-    use caelumora_kernel::channel::testing::as_command_error;
+    use caelumora_kernel::session::channel::testing::as_command_error;
     let remote = Arc::new(ScriptedExternalAgent::answering(Vec::new()));
     let Stuck { channel, context, running, .. } = with_an_external_agent(remote).await;
     let actor = channel.user_actor(alice_of(&context)).unwrap();

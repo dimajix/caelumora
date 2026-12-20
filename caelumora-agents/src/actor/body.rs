@@ -442,7 +442,7 @@ mod tests {
     use caelumora_domain::message::testing::make_message;
     use caelumora_domain::message::MessageId;
     use caelumora_domain::value::time_zone::TimeZone;
-    use caelumora_kernel::transport::InMemoryEventSender;
+    use caelumora_kernel::session::transport::InMemoryEventSender;
     use tokio::sync::mpsc;
 
     /// Issue 602: what the agent recorded is told in the thread of the branch it was recorded on,

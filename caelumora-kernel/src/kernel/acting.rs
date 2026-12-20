@@ -1,8 +1,7 @@
 //! In whose name something acts or is built (`Acting`, issues 516, 520): what the kernel builds the
 //! context of each call from, never handed in by whoever acts.
 
-use crate::channel::ResolvedParticipant;
-use crate::controller::ChannelController;
+use crate::session::channel::{ChannelController, ResolvedParticipant};
 use crate::user::UserManager;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::store::{StoreResult, StoreResultExt};

@@ -11,15 +11,16 @@
 
 pub use crate::testing::participant_runtime_in;
 
-use crate::actor::user::ChannelWatch;
-use crate::actor::Shown;
 use crate::backend::Backends;
-use crate::channel::{ChannelLoop, ThreadSpec};
 use crate::kernel::{ChannelRuntime, Kernel, KernelBuilder, ParticipantRuntime};
 use crate::plugin::Plugin;
-use crate::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
-use crate::procedure::session::{persist as persist_new, AttachWorkspace, DetachWorkspace};
-use crate::procedure::{channel, thread};
+use crate::session::actor::user::ChannelWatch;
+use crate::session::actor::Shown;
+use crate::session::channel::{ChannelLoop, ThreadSpec};
+use crate::session::procedure::participant::{LetGo, LetGoFromThread, TakeIn, TakeIntoThread};
+use crate::session::procedure::{
+    channel, persist as persist_new, thread, AttachWorkspace, DetachWorkspace,
+};
 use crate::session::{ChannelSpec, SessionError, SessionLoop};
 use crate::testing::TestKernel;
 use anyhow::{Error, Result};
@@ -122,7 +123,7 @@ pub async fn create(
 }
 
 /// Stores `session` with `channels` on behalf of `ctx` as the kernel stores a brand-new one
-/// (`procedure::session::persist`) - with a project of its own, each announced as it is made -,
+/// (`session::procedure::persist`) - with a project of its own, each announced as it is made -,
 /// without starting it: the session as stored, and `channels` then as stored, too. The channels
 /// keep the participants they name, without their joins in their histories (the domain's
 /// `channel::testing::founded`).

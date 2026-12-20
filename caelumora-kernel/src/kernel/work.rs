@@ -3,7 +3,7 @@
 
 use super::call_policy::CallPolicy;
 use super::{Kernel, ParticipantRuntime};
-use crate::view::{SessionView, Viewer, Views};
+use crate::session::view::{SessionView, Viewer, Views};
 use anyhow::anyhow;
 use async_trait::async_trait;
 use caelumora_api::component::Face;

@@ -1,12 +1,7 @@
-pub mod actor;
 pub mod agent;
-pub mod attachment;
 pub mod backend;
-pub mod channel;
-pub mod command;
 pub mod component;
 pub mod content;
-pub mod controller;
 pub mod dependent;
 pub mod error;
 pub mod event;
@@ -14,7 +9,6 @@ pub mod group;
 pub mod kernel;
 mod library;
 mod local_file;
-pub mod moderator;
 pub mod plugin;
 pub mod procedure;
 pub mod project;
@@ -26,7 +20,5 @@ pub mod session;
 mod template;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
-pub mod transport;
 pub mod user;
-pub mod view;
 pub mod workspace;

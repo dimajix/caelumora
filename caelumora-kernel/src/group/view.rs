@@ -2,7 +2,7 @@
 //! someone belongs to, or the participants of a session or channel they
 //! read. A node decides nothing: whoever changes it asks again.
 
-use crate::view::{EntityView, Views};
+use crate::session::view::{EntityView, Views};
 use async_trait::async_trait;
 use caelumora_api::reader::ViewResult;
 use caelumora_domain::group::{Group, GroupField, GroupId};
@@ -91,7 +91,7 @@ impl GroupView {
 mod tests {
     use super::*;
     use crate::session::testing::*;
-    use crate::view::testing::*;
+    use crate::session::view::testing::*;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::main_channel;
     use caelumora_domain::channel::Participant;

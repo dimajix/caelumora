@@ -23,31 +23,31 @@ pub use scripted_agent::{Script, ScriptedAgent, ScriptedAgents};
 pub(crate) use stand_in::StandIn;
 pub use unasked_language_model::with_unasked_language_model;
 
-use crate::actor::user::{ChannelWatch, UserActor};
 use crate::agent::AgentError;
 use crate::backend::Backends;
-use crate::channel::ChannelLoop;
-use crate::command::{CommandContext, CommandExecutor, SessionOperations};
 use crate::component::ComponentRegistry;
 use crate::error::refusal;
 use crate::group::GroupManager;
 use crate::kernel::{Kernel, KernelBuilder, ParticipantRuntime};
 use crate::plugin::Plugin;
-use crate::procedure::follower::SessionFollower;
-use crate::procedure::in_session::{ChannelAt, SessionAt};
-use crate::procedure::participant::{take_in, Entry, TakeIn};
-use crate::procedure::session::{
-    establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open, Purge,
-    Restore, Stop,
-};
-use crate::procedure::{channel, Conflict, Key, Locks, Procedure};
+use crate::procedure::{Conflict, Key, Locks, Procedure};
 use crate::project::{procedure, ProjectError, ProjectResult};
 use crate::registration::Origin;
+use crate::session::actor::user::{ChannelWatch, UserActor};
+use crate::session::channel::ChannelLoop;
+use crate::session::command::{CommandContext, CommandExecutor, SessionOperations};
+use crate::session::procedure::follower::SessionFollower;
+use crate::session::procedure::in_session::{ChannelAt, SessionAt};
+use crate::session::procedure::participant::{take_in, Entry, TakeIn};
+use crate::session::procedure::{
+    channel, establish, record_creation, resume_interrupted, shut_down, Create, Delete, Move, Open,
+    Purge, Restore, Stop,
+};
 use crate::session::testing::{SharedLocks, SharedStore};
+use crate::session::view::{ChannelView, SessionView, Viewer};
 use crate::session::{SessionError, SessionLoop, SessionSpec};
 use crate::testing::checks::{Asking, Check};
 use crate::user::UserManager;
-use crate::view::{ChannelView, SessionView, Viewer};
 use crate::workspace::WorkspaceController;
 use anyhow::{Error, Result};
 use async_trait::async_trait;
@@ -1033,7 +1033,7 @@ impl Kernel {
     /// (`Built`).
     ///
     /// # Errors
-    /// As `procedure::session::establish` and taking the founders in.
+    /// As `session::procedure::establish` and taking the founders in.
     pub async fn create_session(
         &self,
         context: &SecurityContext,
@@ -1045,10 +1045,10 @@ impl Kernel {
     }
 
     /// Creates a session from the template `template_id` as `spec` asks, on behalf of `context`
-    /// (`procedure::session::Create::from_template`).
+    /// (`session::procedure::Create::from_template`).
     ///
     /// # Errors
-    /// As `procedure::session::Create`.
+    /// As `session::procedure::Create`.
     pub async fn create_session_from_template(
         &self,
         context: &SecurityContext,
@@ -1059,7 +1059,7 @@ impl Kernel {
         self.procedures().run(creating).await.map_err(SessionError::untyped)
     }
 
-    /// Opens session `id` for `context` (`procedure::session::Open`), and builds again the
+    /// Opens session `id` for `context` (`session::procedure::Open`), and builds again the
     /// channels left out as it started (`procedure::channel::Start`), as the REST server does.
     ///
     /// # Errors
@@ -1078,7 +1078,7 @@ impl Kernel {
         Ok(opened)
     }
 
-    /// Stops session `id` on behalf of `context` (`procedure::session::Stop`).
+    /// Stops session `id` on behalf of `context` (`session::procedure::Stop`).
     ///
     /// # Errors
     /// As `Stop`.
@@ -1086,18 +1086,18 @@ impl Kernel {
         self.procedures().run(Stop::new(context, id)).await.map_err(SessionError::untyped)
     }
 
-    /// Deletes session `id` on behalf of `context` (`procedure::session::Delete`).
+    /// Deletes session `id` on behalf of `context` (`session::procedure::Delete`).
     ///
     /// # Errors
-    /// As `procedure::session::delete`.
+    /// As `session::procedure::delete`.
     pub async fn delete_session(&self, context: &SecurityContext, id: SessionId) -> Result<bool> {
         self.procedures().run(Delete::new(context, id)).await.map_err(SessionError::untyped)
     }
 
-    /// Restores session `id` on behalf of `context` (`procedure::session::Restore`).
+    /// Restores session `id` on behalf of `context` (`session::procedure::Restore`).
     ///
     /// # Errors
-    /// As `procedure::session::restore`.
+    /// As `session::procedure::restore`.
     pub async fn restore_session(
         &self,
         context: &SecurityContext,
@@ -1106,16 +1106,16 @@ impl Kernel {
         self.procedures().run(Restore::new(context, id)).await.map_err(SessionError::untyped)
     }
 
-    /// Purges session `id` on behalf of `context` (`procedure::session::Purge`).
+    /// Purges session `id` on behalf of `context` (`session::procedure::Purge`).
     ///
     /// # Errors
-    /// As `procedure::session::purge`.
+    /// As `session::procedure::purge`.
     pub async fn purge_session(&self, context: &SecurityContext, id: SessionId) -> Result<bool> {
         self.procedures().run(Purge::new(context, id)).await.map_err(SessionError::untyped)
     }
 
     /// Puts session `id` into `project` on behalf of `context`, or into its own with `None`
-    /// (`procedure::session::Move`).
+    /// (`session::procedure::Move`).
     ///
     /// # Errors
     /// As `Move`.
@@ -1143,12 +1143,12 @@ impl Kernel {
         self.procedures().run(joining).await.map_err(SessionError::untyped)
     }
 
-    /// Shuts the sessions down as the process ends (`procedure::session::shut_down`).
+    /// Shuts the sessions down as the process ends (`session::procedure::shut_down`).
     pub async fn shut_down_sessions(&self) {
         shut_down(self.procedures()).await;
     }
 
-    /// Starts the sessions interrupted again (`procedure::session::resume_interrupted`).
+    /// Starts the sessions interrupted again (`session::procedure::resume_interrupted`).
     pub async fn resume_interrupted_sessions(&self) -> usize {
         resume_interrupted(self).await
     }
@@ -1207,7 +1207,7 @@ impl Kernel {
 
 /// Creates `session` with its `channels` on behalf of `context`, as a template would build them,
 /// and starts it - holding it, and rolling its creation back if it fails, as
-/// `procedure::session::Create` does: asked to create it (`CreateSession`) before anything else,
+/// `session::procedure::Create` does: asked to create it (`CreateSession`) before anything else,
 /// its results going to a project of its own, made with it, whatever project it names (issue
 /// 467), and the participants the channels name joining them as their founders once it runs, as a
 /// template's do (issue 420).

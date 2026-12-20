@@ -47,13 +47,13 @@ use caelumora_domain::transcript::{GivenSource, TranscriptEntry};
 use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
-use caelumora_kernel::actor::user::ChannelWatch;
-use caelumora_kernel::channel::ChannelLoop;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::plugin::Plugin;
+use caelumora_kernel::session::actor::user::ChannelWatch;
+use caelumora_kernel::session::channel::ChannelLoop;
+use caelumora_kernel::session::view::{EntityView, Viewer};
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{approval_put, asked_for, call_answered, TestKernel, World, STAFF};
-use caelumora_kernel::view::{EntityView, Viewer};
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_skills::component::{
     CREATE_SKILL_TOOL_NAME, LIST_SKILLS_TOOL_NAME, LOAD_SKILL_TOOL_NAME, SKILLS_KIND,

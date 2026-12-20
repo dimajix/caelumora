@@ -38,11 +38,10 @@ use caelumora_functions::library::FunctionsLibrary;
 use caelumora_kernel::event::EventBus;
 use caelumora_kernel::kernel::{Kernel, KernelBuilder};
 use caelumora_kernel::plugin::Plugin;
-use caelumora_kernel::procedure::follower::SessionFollower;
-use caelumora_kernel::procedure::session;
-use caelumora_kernel::session::SessionLoop;
+use caelumora_kernel::session::procedure::follower::SessionFollower;
+use caelumora_kernel::session::view::{Viewer, Views};
+use caelumora_kernel::session::{procedure, SessionLoop};
 use caelumora_kernel::user::{Credential, UserController};
-use caelumora_kernel::view::{Viewer, Views};
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
@@ -353,7 +352,7 @@ async fn main() -> Result<()> {
         talk(session_loop, views, sessions, controller, bus, screen.as_mut(), signalled).await;
     // The terminal given back first: the shutdown may take a while.
     drop(screen);
-    session::shut_down(kernel.procedures()).await;
+    procedure::shut_down(kernel.procedures()).await;
     talked
 }
 

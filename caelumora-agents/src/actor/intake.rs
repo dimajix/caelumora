@@ -582,7 +582,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::work::TurnId;
     use caelumora_domain::work::Work;
-    use caelumora_kernel::transport::InMemoryEventReceiver;
+    use caelumora_kernel::session::transport::InMemoryEventReceiver;
     use chrono::Utc;
     use futures::future::BoxFuture;
     use std::collections::BTreeSet;

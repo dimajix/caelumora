@@ -12,10 +12,10 @@ use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::value::name::NameMatch;
-use caelumora_kernel::procedure::participant::{LetGo, TakeIn};
-use caelumora_kernel::procedure::session::{Create, Delete, Purge, Restore, Update};
+use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn};
+use caelumora_kernel::session::procedure::{Create, Delete, Purge, Restore, Update};
+use caelumora_kernel::session::view::SessionView;
 use caelumora_kernel::session::SessionSpec;
-use caelumora_kernel::view::SessionView;
 use caelumora_rest_api::actor::ActorPath;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::session::{
@@ -336,7 +336,7 @@ mod tests {
     use crate::routes::testing::{send, state, stopped_session_of_alice};
     use axum::http::{Method, StatusCode};
     use caelumora_domain::approval::{ApprovalRule, Reach, RuleDecision, ToolMatcher};
-    use caelumora_kernel::view::Viewer;
+    use caelumora_kernel::session::view::Viewer;
     use caelumora_security::SecurityContext;
     use serde_json::json;
 

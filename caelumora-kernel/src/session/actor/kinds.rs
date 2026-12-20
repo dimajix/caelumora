@@ -1,0 +1,319 @@
+//! The kinds of agent a program runs (issue 370): for each kind of personality, how the actor of an
+//! agent of that kind is built and which facets its components are asked for. Built after the
+//! pattern of `ComponentRegistry` and `Backends`: empty to begin with, filled by the libraries -
+//! the agents' (`caelumora_agents::library::AgentsLibrary`). The channel builds an agent's actor
+//! through them and knows no actor of an agent by name; the users' and the approvers' actors are
+//! the kernel's own.
+
+use crate::agent::{AgentController, LivePersonality};
+use crate::kernel::{AgentRuntime, ParticipantRuntime};
+use crate::registration::{Origin, Registrations};
+use crate::session::channel::ChannelError;
+use anyhow::Result;
+use caelumora_api::actor::{Actor, AgentFactory, Threads};
+use caelumora_api::error::RegisteredTwice;
+use caelumora_domain::actor::ActorId;
+use caelumora_domain::agent::PersonalityKind;
+use caelumora_domain::operation::told_apart;
+use caelumora_domain::type_map::TypeKey;
+use std::fmt;
+use std::sync::Arc;
+use tracing::warn;
+
+/// A registered kind of agent.
+struct Registration {
+    facets: &'static [TypeKey],
+    threads: Threads,
+    factory: AgentFactory,
+}
+
+/// The kinds of agent a program runs, by the kind of their personality: what
+/// the `KernelBuilder` is given them by, and what the channel builds an
+/// agent's actor with.
+pub struct AgentKinds {
+    kinds: Registrations<PersonalityKind, Registration>,
+}
+
+/// None registered.
+impl Default for AgentKinds {
+    fn default() -> Self {
+        Self { kinds: Registrations::new(|kind| format!("The kind of agent {kind:?}")) }
+    }
+}
+
+impl fmt::Debug for AgentKinds {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kinds: Vec<_> = self.kinds.iter().map(|(kind, _, _)| kind).collect();
+        f.debug_struct("AgentKinds").field("kinds", &kinds).finish()
+    }
+}
+
+impl AgentKinds {
+    /// Registers the agents of personalities of `kind`, as `origin`'s: their actor is built
+    /// by `factory` from the agent's runtime (issue 516), their components are asked for `facets`
+    /// (issue 337), and they take part in as many threads as `threads` says (issue 602).
+    ///
+    /// # Errors
+    /// `RegisteredTwice` if `kind` is registered already: the first registration is kept (issue
+    /// 521).
+    pub(crate) fn register(
+        &mut self,
+        kind: PersonalityKind,
+        facets: &'static [TypeKey],
+        threads: Threads,
+        factory: AgentFactory,
+        origin: Origin,
+    ) -> Result<(), RegisteredTwice> {
+        self.kinds.insert(kind, Registration { facets, threads, factory }, origin)
+    }
+
+    /// In how many threads of a channel an agent of `kind` takes part; `None` for a kind the
+    /// program runs no agent of.
+    pub fn threads(&self, kind: PersonalityKind) -> Option<Threads> {
+        self.kinds.get(&kind).map(|registration| registration.threads)
+    }
+
+    /// The facets the components of an agent of `kind` are asked for;
+    /// `None` for a kind the program runs no agent of.
+    pub fn facets(&self, kind: PersonalityKind) -> Option<&'static [TypeKey]> {
+        self.kinds.get(&kind).map(|registration| registration.facets)
+    }
+
+    /// The actor of the agent `agent` holds, built as the kind of the
+    /// personality `personality` holds builds it, running with `runtime` in its channel - given
+    /// its `AgentRuntime` (issue 516).
+    ///
+    /// # Errors
+    /// `ChannelError::UnknownAgentKind` for a kind the program runs no agent
+    /// of; an error if the agent's state cannot be loaded; whatever building the actor reports.
+    /// A command of it that a line could not tell from one of the session refuses nothing: the
+    /// session's hides it, and the channel does not offer it (`ChannelLoop::commands_held`) -
+    /// warned of here, once for the actor (`told_apart`).
+    pub(crate) async fn build(
+        &self,
+        agent: Arc<AgentController>,
+        personality: Arc<LivePersonality>,
+        runtime: ParticipantRuntime,
+    ) -> Result<Box<dyn Actor>> {
+        let Some(registration) = self.kinds.get(&personality.load().kind) else {
+            return Err(ChannelError::UnknownAgentKind {
+                participant: ActorId::Agent(agent.id()),
+                channel: runtime.channel_controller().id(),
+            }
+            .into());
+        };
+        let session = runtime.command_executor().commands().descriptions();
+        let agent_runtime = AgentRuntime::new(runtime, agent, personality);
+        let actor = (registration.factory)(Arc::new(agent_runtime)).await?;
+        for left_out in told_apart(&session, actor.commands(), |c| c).left_out {
+            warn!(
+                "Command /{} of agent '{}' ({}) cannot be told apart from command /{} of the \
+                 session, which hides it: it is not offered in the channel",
+                left_out.name,
+                actor.name(),
+                actor.id(),
+                left_out.hidden_by,
+            );
+        }
+        Ok(actor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernel::ChannelRuntime;
+    use crate::session::command::help::{HelpCommand, HELP_COMMAND_NAME};
+    use crate::session::command::{ChannelCommand, CommandExecutor, CommandProvider};
+    use crate::session::testing::test_kernel;
+    use anyhow::anyhow;
+    use async_trait::async_trait;
+    use caelumora_api::actor::agent_factory;
+    use caelumora_api::component::ComponentImpl;
+    use caelumora_api::transport::{EventReceiver, EventSender};
+    use caelumora_domain::actor::Envelope;
+    use caelumora_domain::agent::testing::make_personality;
+    use caelumora_domain::agent::{Agent, Personality};
+    use caelumora_domain::channel::testing::bare_channel;
+    use caelumora_domain::operation::OperationDescription;
+    use caelumora_domain::scope::Scope;
+    use caelumora_domain::session::testing::bare_session;
+    use caelumora_domain::session::SessionId;
+    use caelumora_domain::user::UserId;
+    use caelumora_domain::value::name::{Name, ScopedName};
+    use caelumora_domain::value::operation_name::OperationName;
+    use caelumora_security::AccessPolicy;
+    use std::sync::Weak;
+
+    /// The names of `facets`, to compare them by.
+    fn names(facets: Option<&[TypeKey]>) -> Option<Vec<String>> {
+        facets.map(|facets| facets.iter().map(TypeKey::name).collect())
+    }
+
+    /// Builds the actor of an agent of `personality` with `kinds`, in a
+    /// channel of no running session, whose session has no commands.
+    async fn built(kinds: &AgentKinds, personality: Personality) -> Result<Box<dyn Actor>> {
+        built_with(kinds, personality, CommandExecutor::empty).await
+    }
+
+    /// As `built`, the session's commands those `commands` makes of the access policy.
+    async fn built_with(
+        kinds: &AgentKinds,
+        personality: Personality,
+        commands: impl FnOnce(Arc<dyn AccessPolicy>) -> CommandExecutor,
+    ) -> Result<Box<dyn Actor>> {
+        let kernel = test_kernel();
+        let agent = Agent::new(
+            ScopedName::new("agent", Scope::GlobalScope).unwrap(),
+            personality.id,
+            ActorId::User(UserId::new()),
+        );
+        let session = bare_session(SessionId::new());
+        let channel = bare_channel(session.id);
+        let channel = ChannelRuntime::new(
+            Arc::clone(&kernel),
+            Arc::new(commands(Arc::clone(kernel.access_policy()))),
+            kernel.session_manager().session_controller(session).await,
+            kernel.session_manager().channel_controller(channel).await,
+            Weak::new(),
+        );
+        let participant = channel.new_participant_runtime(ActorId::Agent(agent.id));
+        let agent = AgentController::permitting(agent, None, kernel.entity_stores());
+        let agent = Arc::new(agent);
+        kinds.build(agent, Arc::new(LivePersonality::new(personality)), participant).await
+    }
+
+    /// An actor that carries out `/help` itself.
+    #[derive(Debug)]
+    struct Helping(ActorId);
+
+    #[async_trait]
+    impl Actor for Helping {
+        fn id(&self) -> ActorId {
+            self.0
+        }
+
+        fn name(&self) -> Name {
+            Name::new("helping").unwrap()
+        }
+
+        fn event_filter(&self) -> fn(&Envelope) -> bool {
+            |_| true
+        }
+
+        async fn run(&self, _: Box<dyn EventReceiver>, _: Box<dyn EventSender>) -> Result<()> {
+            Ok(())
+        }
+
+        fn commands(&self) -> Vec<OperationDescription> {
+            vec![OperationDescription::new(OperationName::fixed(HELP_COMMAND_NAME))]
+        }
+
+        fn stop(&self) {}
+
+        fn end(&self) {}
+    }
+
+    /// An agent of a kind the program runs none of cannot take part: its
+    /// actor is refused, saying why (issue 370).
+    #[tokio::test]
+    async fn an_agent_of_a_kind_nobody_registered_is_refused() {
+        let error = built(
+            &AgentKinds::default(),
+            Personality { kind: PersonalityKind::External, ..make_personality("plain") },
+        )
+        .await
+        .expect_err("no kind registered");
+        assert!(
+            matches!(
+                error.downcast_ref::<ChannelError>(),
+                Some(ChannelError::UnknownAgentKind { .. })
+            ),
+            "{error:#}"
+        );
+    }
+
+    /// The actor of an agent is built by its personality's kind, as it was registered; a kind
+    /// registered again is refused, and the first registration kept (issue 521).
+    #[tokio::test]
+    async fn an_agent_is_built_by_the_kind_of_its_personality() {
+        let mut kinds = AgentKinds::default();
+        assert!(kinds.facets(PersonalityKind::Internal).is_none(), "none unless registered");
+        let failing = |why: &'static str| agent_factory(move |_| async move { Err(anyhow!(why)) });
+        let agents = Origin::Library("agents");
+        kinds
+            .register(
+                PersonalityKind::Internal,
+                &[],
+                Threads::Several,
+                failing("built as internal"),
+                agents,
+            )
+            .unwrap();
+        kinds
+            .register(
+                PersonalityKind::External,
+                &[],
+                Threads::Several,
+                failing("built as external"),
+                agents,
+            )
+            .unwrap();
+        let again = failing("built as registered again");
+        let refused = kinds
+            .register(
+                PersonalityKind::External,
+                &[],
+                Threads::Several,
+                again,
+                Origin::Library("again"),
+            )
+            .expect_err("registered already");
+        assert_eq!(
+            refused.to_string(),
+            "The kind of agent External is registered by the library agents and again by the \
+             library again",
+            "{refused:#}"
+        );
+
+        let error = built(
+            &kinds,
+            Personality { kind: PersonalityKind::External, ..make_personality("plain") },
+        )
+        .await
+        .expect_err("the stand-in builds nothing");
+        assert_eq!(error.to_string(), "built as external", "the first kept");
+        let error = built(&kinds, make_personality("plain"))
+            .await
+            .expect_err("the stand-in builds nothing");
+        assert_eq!(error.to_string(), "built as internal", "by its own kind");
+        assert_eq!(names(kinds.facets(PersonalityKind::External)), Some(Vec::new()));
+    }
+
+    /// Issues 37, 645: an agent's command of the name of a command of its session is hidden by it -
+    /// its actor is built all the same, whatever its kind: the channel does not offer that command
+    /// (`ChannelLoop::commands_held`), as its operations a person may invoke are many, and some are
+    /// named by a remote side.
+    #[tokio::test]
+    async fn an_agent_whose_command_a_command_of_the_session_hides_is_built() {
+        let mut kinds = AgentKinds::default();
+        let helping = agent_factory(|runtime| async move {
+            Ok(Box::new(Helping(runtime.actor_id())) as Box<dyn Actor>)
+        });
+        kinds
+            .register(PersonalityKind::Internal, &[], Threads::Several, helping, Origin::Test)
+            .unwrap();
+        let help = |policy| {
+            let help = ComponentImpl {
+                id: "help".to_string(),
+                fail_policy: Default::default(),
+                facet: Arc::new(vec![Arc::new(HelpCommand::new()) as Arc<dyn ChannelCommand>])
+                    as Arc<dyn CommandProvider>,
+            };
+            CommandExecutor::new(policy, vec![help]).unwrap()
+        };
+
+        built_with(&kinds, make_personality("plain"), help).await.expect("hidden, not refused");
+        built(&kinds, make_personality("plain")).await.expect("no session command hides it");
+    }
+}

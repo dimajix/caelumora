@@ -14,7 +14,7 @@ use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::query::{Filter, Query};
 use caelumora_domain::scope::{found_from, Scope};
 use caelumora_domain::value::name::Name;
-use caelumora_kernel::view::{EntityView, Views};
+use caelumora_kernel::session::view::{EntityView, Views};
 use caelumora_security::{AccessQuestions, Verb};
 use caelumora_store::EntityStore;
 use std::sync::Arc;

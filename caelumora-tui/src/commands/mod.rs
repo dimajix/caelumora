@@ -19,8 +19,8 @@ use caelumora_api::component::ComponentResult;
 use caelumora_api::operation::{arguments, Operation};
 use caelumora_domain::command::help_topic;
 use caelumora_domain::operation::OperationDescription;
-use caelumora_kernel::command::help::{HelpArguments, HelpCommand};
-use caelumora_kernel::command::RUN_COMMAND_NAME;
+use caelumora_kernel::session::command::help::{HelpArguments, HelpCommand};
+use caelumora_kernel::session::command::RUN_COMMAND_NAME;
 use serde_json::Value;
 use std::sync::Arc;
 

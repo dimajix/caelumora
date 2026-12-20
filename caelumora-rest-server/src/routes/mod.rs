@@ -34,16 +34,16 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::snapshot::Detail;
 use caelumora_domain::store::StoreError;
-use caelumora_kernel::channel::ChannelLoop;
-use caelumora_kernel::procedure::channel::Start;
-use caelumora_kernel::procedure::session::Open;
+use caelumora_kernel::session::channel::ChannelLoop;
+use caelumora_kernel::session::procedure::channel::Start;
+use caelumora_kernel::session::procedure::Open;
+use caelumora_kernel::session::view::{ChannelView, Viewer, Views};
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::view::{ChannelView, Viewer, Views};
 use caelumora_rest_api::channel::ChannelResponse;
 use caelumora_rest_api::session::SessionSnapshot;
 use std::sync::Arc;
 
-/// Session `session_id` as `user` may read it, opened (`procedure::session::Open`) - the running
+/// Session `session_id` as `user` may read it, opened (`session::procedure::Open`) - the running
 /// one, or loaded from the store and started -, and its channels left out as it started built
 /// again where they can be now (`procedure::channel::Start`, issue 463): how `open_channel`
 /// reaches the session of a channel a handler acts in. A handler that only reads reaches the

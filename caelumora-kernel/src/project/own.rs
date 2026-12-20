@@ -101,7 +101,7 @@ impl DependentPart<Session> for OwnProject {
     /// Makes the own project `session` is made with (`Session::own_project`), with the group of its
     /// members - of the id the session names, which is a new one as long as the session is new:
     /// whoever makes a session names a project of its own, never a shared one, which it is moved
-    /// into once it is made (`procedure::session::move_to`).
+    /// into once it is made (`session::procedure::move_to`).
     async fn make(&self, session: &Session) -> StoreResult<()> {
         self.made(session.own_project()).await.map(drop)
     }

@@ -68,7 +68,7 @@ impl AgentRuntime {
     /// If `participant` is no agent's: the kernel makes the runtime of an agent alone.
     pub fn in_test(participant: ParticipantRuntime) -> Self {
         use super::ActingKind;
-        use crate::channel::ResolvedKind;
+        use crate::session::channel::ResolvedKind;
         let (agent, personality) = match &participant.acting.0 {
             ActingKind::Participant { participant: resolved, .. } => match resolved.kind() {
                 ResolvedKind::Agent(agent, personality) => {

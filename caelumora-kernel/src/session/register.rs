@@ -3,10 +3,10 @@
 //! or stored (issues 554, 601, 639).
 
 use super::{SessionError, SessionLeases, SessionLoop};
-use crate::channel::Ending;
 use crate::event::EventBus;
 use crate::kernel::Kernel;
 use crate::procedure::ProcedureError;
+use crate::session::channel::Ending;
 use anyhow::Result;
 use caelumora_domain::channel::Channel;
 use caelumora_domain::event::{Announcing, GlobalEvent};
@@ -228,7 +228,7 @@ impl SessionRegister {
     }
 
     /// The kernel it starts its sessions in - for an undo that repeats procedures, and so holds it
-    /// (`procedure::session::record_creation`).
+    /// (`session::procedure::record_creation`).
     ///
     /// # Errors
     /// `ProcedureError::Gone` once it is gone, as the process ends.
@@ -244,7 +244,7 @@ impl SessionRegister {
 
 #[cfg(test)]
 mod tests {
-    use crate::channel::Ending;
+    use crate::session::channel::Ending;
     use crate::session::testing::{running_session_of_a_user, test_kernel};
     use std::sync::Arc;
     use tokio::runtime::Runtime;

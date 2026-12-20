@@ -2,8 +2,8 @@
 //! holding those that do not run.
 
 use super::{ChannelEntry, ChannelRun, Listed, SessionError, SessionLoop, Unavailable};
-use crate::channel::{ChannelError, ChannelLoop, Ending};
-use crate::view::{channel_reading, ReadingBasis};
+use crate::session::channel::{ChannelError, ChannelLoop, Ending};
+use crate::session::view::{channel_reading, ReadingBasis};
 use anyhow::{Error, Result};
 use caelumora_api::error::describe_chain;
 use caelumora_domain::actor::ActorId;
@@ -76,7 +76,7 @@ impl SessionLoop {
     }
 
     /// Has every channel of the session follow whether its agents exist (issue 314), for
-    /// `procedure::participant::Follow` and a session as it starts (`procedure::session::open`) -
+    /// `procedure::participant::Follow` and a session as it starts (`session::procedure::open`) -
     /// those of `only`, or every agent if `None`: a deleted one rests in them, a restored one runs
     /// again (`ChannelLoop::follow_agents`).
     pub(crate) async fn follow_agents(&self, only: Option<&HashSet<AgentId>>) {
@@ -116,7 +116,7 @@ impl SessionLoop {
     }
 
     /// The channel `channel_id`, if the user `context` acts for may read it, as
-    /// `procedure::session::Open` opens a session (issues 70, 102): reached to act in it
+    /// `session::procedure::Open` opens a session: reached to act in it
     /// (`reaches`, issue 304), by `GetChannel` and their clearance for it as a whole - one they
     /// read only in part is not reached (issue 655).
     ///
@@ -140,7 +140,7 @@ impl SessionLoop {
 
     /// The loop of the channel `channel_id` if `run` says it runs: for whoever reaches a channel of
     /// the session - who reads it (`channel_for`), who joins it (`procedure::in_session`), who
-    /// makes it and checks that every channel runs (`procedure::session`).
+    /// makes it and checks that every channel runs (`session::procedure`).
     ///
     /// # Errors
     /// `SessionError::ChannelUnavailable` if it does not (issue 463).
@@ -259,18 +259,17 @@ impl SessionLoop {
 #[cfg(test)]
 mod tests {
     use super::unavailable;
-    use crate::channel::testing::under_hold;
-    use crate::channel::ChannelError;
-    use crate::channel::ChannelLoop;
     use crate::error::is_forbidden;
-    use crate::moderator::broadcast_policy::BROADCAST_POLICY_KIND;
-    use crate::moderator::random_policy::RANDOM_POLICY_KIND;
     use crate::procedure::Key;
+    use crate::session::channel::testing::under_hold;
+    use crate::session::channel::{ChannelError, ChannelLoop};
+    use crate::session::moderator::broadcast_policy::BROADCAST_POLICY_KIND;
+    use crate::session::moderator::random_policy::RANDOM_POLICY_KIND;
     use crate::session::testing::*;
+    use crate::session::view::Viewer;
     use crate::session::ChannelRun;
     use crate::session::{ChannelSpec, SessionError, SessionLoop, Unavailable};
     use crate::testing::World;
-    use crate::view::Viewer;
     use anyhow::Error;
     use anyhow::Result;
     use caelumora_api::component::ComponentError;
@@ -338,9 +337,9 @@ mod tests {
     /// run is answered that it does not run, as a running session answers.
     #[tokio::test]
     async fn a_channel_whose_history_cannot_be_read_is_left_out_as_its_session_opens() {
-        use crate::channel::ThreadSpec;
-        use crate::procedure::participant::LetGo;
-        use crate::procedure::{channel, thread};
+        use crate::session::channel::ThreadSpec;
+        use crate::session::procedure::participant::LetGo;
+        use crate::session::procedure::{channel, thread};
         use caelumora_domain::channel::{ThreadId, ThreadOrigin};
         use caelumora_domain::confidentiality::{Classification, Confidentiality};
         use caelumora_domain::message::MessageId;
@@ -415,8 +414,8 @@ mod tests {
     /// and it is held as one that cannot run as the session opens.
     #[tokio::test]
     async fn a_channel_whose_history_cannot_be_read_is_restored_in_a_session_that_does_not_run() {
-        use crate::procedure::channel;
-        use crate::procedure::participant::LetGo;
+        use crate::session::procedure::channel;
+        use crate::session::procedure::participant::LetGo;
         let world = World::new().await;
         let alice = World::as_user(world.alice);
         let session = world.session_of(&[world.bob], &[], &[]).await;
@@ -448,8 +447,8 @@ mod tests {
     /// it: it stays deleted, listing whom the session let go meanwhile.
     #[tokio::test]
     async fn a_channel_whose_history_cannot_be_read_is_not_restored_in_a_session_that_runs() {
-        use crate::procedure::channel;
-        use crate::procedure::participant::LetGo;
+        use crate::session::procedure::channel;
+        use crate::session::procedure::participant::LetGo;
         let world = World::new().await;
         let alice = World::as_user(world.alice);
         let session = world.session_of(&[world.bob], &[], &[]).await;

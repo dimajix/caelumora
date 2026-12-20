@@ -21,9 +21,9 @@ use caelumora_domain::config::AppConfig;
 use caelumora_functions::library::FunctionsLibrary;
 use caelumora_kernel::kernel::{Kernel, KernelBuilder};
 use caelumora_kernel::plugin::Plugin;
-use caelumora_kernel::procedure::follower::SessionFollower;
-use caelumora_kernel::procedure::session;
 use caelumora_kernel::procedure::ProcedureExecutor;
+use caelumora_kernel::session::procedure;
+use caelumora_kernel::session::procedure::follower::SessionFollower;
 use caelumora_logging::{init, LogTarget};
 use caelumora_memory::library::MemoryLibrary;
 use caelumora_memory::plugin::MemoryPlugin;
@@ -127,7 +127,7 @@ async fn main() -> Result<()> {
     // beside the requests rather than before them.
     tokio::spawn({
         let kernel = Arc::clone(&kernel);
-        async move { session::resume_interrupted(&kernel).await }
+        async move { procedure::resume_interrupted(&kernel).await }
     });
 
     let shutdown = CancellationToken::new();
@@ -182,7 +182,7 @@ const CONNECTIONS_CLOSE: Duration = Duration::from_secs(1);
 async fn shutdown_on_signal(procedures: Arc<ProcedureExecutor>, shutdown: CancellationToken) {
     signalled().await;
     tracing::info!("Caelumora is shutting down");
-    session::shut_down(&procedures).await;
+    procedure::shut_down(&procedures).await;
     shutdown.cancel();
 }
 
@@ -301,9 +301,9 @@ mod tests {
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::value::text::Description;
     use caelumora_kernel::backend::Backends;
-    use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::seed::{self, Seed};
+    use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::workspace::storage::WorkspaceStorage;
     use caelumora_model::plugin::{IMAGE, LANGUAGE, MODEL};
     use caelumora_model_ollama::client::OLLAMA_BACKEND;

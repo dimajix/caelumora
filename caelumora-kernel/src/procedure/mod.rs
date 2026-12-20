@@ -44,20 +44,12 @@
 //! around them, in the executor: the objects know nothing of locking, and nothing of it is in their
 //! signatures.
 
-pub mod channel;
 mod executor;
-pub mod follower;
-pub(crate) mod holder;
-pub(crate) mod in_session;
 mod locks;
-pub mod participant;
-pub mod session;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
-pub mod thread;
 
 pub use executor::ProcedureExecutor;
-pub use in_session::SessionAt;
 pub use locks::{Conflict, Locks};
 
 use crate::kernel::Kernel;
@@ -155,7 +147,7 @@ pub trait Procedure: Send + Sync + 'static {
 
     /// What it answers, refused as it enumerated - `refusal`, that another process holds a session
     /// it would lock -: the refusal, but where its caller is to learn nothing of a session they may
-    /// not read, as of the procedures of a session (`procedure::session::refused`, issue 659).
+    /// not read, as of the procedures of a session (`session::procedure::refused`).
     async fn refused(
         self,
         _kernel: &Kernel,

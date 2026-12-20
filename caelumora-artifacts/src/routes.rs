@@ -20,7 +20,7 @@ use caelumora_domain::channel::ChannelId;
 use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::SessionId;
 use caelumora_kernel::project::ProjectView;
-use caelumora_kernel::view::EntityView;
+use caelumora_kernel::session::view::EntityView;
 use caelumora_rest_api::access::AccessEntry;
 use caelumora_rest_api::deleted::{DeletedResponse, ListOptions};
 use caelumora_rest_api::scope::ItemDescriptionRequest;

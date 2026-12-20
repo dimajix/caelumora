@@ -2,7 +2,7 @@
 //! host (issue 577): an extension of the kernel's, the reader `StoreDirectoriesReader`, found as it
 //! is bound from the `StoreDirectories` made beside the entity store (`Backends::make_beside`).
 
-use crate::view::SessionView;
+use crate::session::view::SessionView;
 use caelumora_api::directories::StoreDirectoriesReader;
 use caelumora_domain::scope::Scope;
 use caelumora_store::directories::StoreDirectories;

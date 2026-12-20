@@ -4,8 +4,8 @@
 //! at every use of its files or its shell (`WorkspaceController::files_in`, `shell_in`).
 
 use super::{WorkspaceController, WorkspaceView};
+use crate::session::view::{ChannelView, SessionView};
 use crate::session::SessionLoop;
-use crate::view::{ChannelView, SessionView};
 use async_trait::async_trait;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;

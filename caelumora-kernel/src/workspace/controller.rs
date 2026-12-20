@@ -1,7 +1,7 @@
 //! `WorkspaceController`: the one writer of a live workspace in this instance, with its storage.
 
 use crate::backend::NamedBackends;
-use crate::view::{channel_reading, ReadingBasis};
+use crate::session::view::{channel_reading, ReadingBasis};
 use crate::workspace::reaper::scope_of;
 use crate::workspace::storage::WorkspaceStorage;
 use crate::workspace::{require_classification, require_write};

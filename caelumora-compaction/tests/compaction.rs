@@ -22,7 +22,7 @@ use caelumora_domain::inquiry::InquiryReply;
 use caelumora_domain::message::{CallMeasures, Message};
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::tool::ToolCall;
-use caelumora_kernel::channel::ChannelLoop;
+use caelumora_kernel::session::channel::ChannelLoop;
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{approval_put, call_answered, World};
 use serde_json::json;

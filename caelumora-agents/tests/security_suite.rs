@@ -84,18 +84,18 @@ use caelumora_domain::work::TurnId;
 use caelumora_domain::workspace::WorkspaceChoice;
 use caelumora_functions::echo::ECHO_KIND;
 use caelumora_functions::library::FunctionsLibrary;
-use caelumora_kernel::actor::user::ChannelWatch;
 use caelumora_kernel::agent::AgentView;
-use caelumora_kernel::channel::testing::as_command_error;
-use caelumora_kernel::channel::{ChannelError, ChannelLoop};
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::project::ProjectSpec;
+use caelumora_kernel::session::actor::user::ChannelWatch;
+use caelumora_kernel::session::channel::testing::as_command_error;
+use caelumora_kernel::session::channel::{ChannelError, ChannelLoop};
+use caelumora_kernel::session::view::{ChannelView, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
     approval_put, asked_for, attributes, call_answered, denied, lines, not_found, permissions,
     quiet, shown, shown_where, workspace, World, STAFF,
 };
-use caelumora_kernel::view::{ChannelView, Viewer};
 use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
 use futures::stream;
 use futures::stream::BoxStream;
@@ -2172,7 +2172,7 @@ async fn a_persons_invocation_decides_only_where_one_answer_does() {
 #[tokio::test]
 async fn a_call_nobody_could_approve_is_denied_at_once_and_holds_nothing() {
     use caelumora_domain::tool::ToolResultStatus;
-    use caelumora_kernel::channel::testing::settled;
+    use caelumora_kernel::session::channel::testing::settled;
     let (world, session, main, helper) = with_a_call_to_approve_deciding_by(None).await;
     main.user_actor(world.alice)
         .unwrap()

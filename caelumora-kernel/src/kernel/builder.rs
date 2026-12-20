@@ -5,15 +5,8 @@
 use super::directories::WorkDirectories;
 use super::extension::Extensions;
 use super::Kernel;
-use crate::actor::AgentKinds;
-use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
-use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
-use crate::channel::{
-    ActorDirectory, ChannelLoop, ChannelStates, Participation, UserChannelStates,
-};
-use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
@@ -26,9 +19,15 @@ use crate::project::{OwnProject, ProjectManager};
 use crate::registration::{Origin, Registrations};
 use crate::scoped::scope_holders;
 use crate::seed::SeedSection;
+use crate::session::actor::{AgentKinds, OutboxManager};
+use crate::session::attachment::AttachmentManager;
+use crate::session::channel::{
+    ActorDirectory, ChannelLoop, ChannelStates, Participation, UserChannelStates,
+};
+use crate::session::command::{CommandExecutor, SessionOperations};
+use crate::session::view::SessionView;
 use crate::session::{SessionManager, SessionRegister};
 use crate::user::{UserBackend, UserManager};
-use crate::view::SessionView;
 use crate::workspace::reaper::ProcessReaper;
 use crate::workspace::storage::WorkspaceStorage;
 use crate::workspace::{UsableWorkspace, WorkspaceManager, WorkspaceUse};
@@ -1035,8 +1034,8 @@ impl KernelBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::CommandProvider;
-    use crate::moderator::{Moderator, ResponderPolicy};
+    use crate::session::command::CommandProvider;
+    use crate::session::moderator::{Moderator, ResponderPolicy};
     use crate::testing::{Script, ScriptedAgents, TestKernel};
     use crate::user::Credential;
     use caelumora_api::component::{ComponentFacets, ComponentKind, LibraryComponents};

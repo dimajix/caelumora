@@ -1,29 +1,41 @@
-//! Sessions in the kernel: the running session (`SessionLoop`) - how it is built, runs its channels
-//! and holds its workspace -, the register of those that run here with their leases against the
-//! other processes (`SessionRegister`, `SessionLeases`), and the lifecycles of sessions and their
-//! channels (`SessionManager`).
+//! Sessions, with all that lies in them: their channels and the actors in these, the moderators and
+//! commands of a channel, the attachments of its messages, and the views of it all.
+//!
+//! The running session is the `SessionLoop`. The `SessionRegister` knows those that run here, each
+//! leased against the other processes (`SessionLeases`). The `SessionManager` keeps the lifecycles
+//! of sessions and their channels, and the one controller of each, which writes its document. The
+//! procedures of a session and of what lies in it are in `procedure`.
 
+pub mod actor;
+pub mod attachment;
+pub mod channel;
 mod channels;
+pub mod command;
+mod controller;
 mod leases;
 mod manager;
+pub mod moderator;
+pub mod procedure;
 mod register;
 mod spec;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+pub mod transport;
+pub mod view;
 
 pub(crate) use channels::{reaches, unavailable};
+pub use controller::SessionController;
 pub(crate) use leases::SessionLeases;
 pub(crate) use manager::SessionManager;
 pub(crate) use register::{Found, SessionRegister};
 pub use spec::{ChannelSpec, SessionSpec};
 
-use crate::channel::ChannelLoop;
-use crate::command::CommandExecutor;
-use crate::controller::SessionController;
 use crate::event::{EventBus, EventSubscription, Following, SubscriptionTopic};
 use crate::kernel::{ChannelRuntime, Kernel};
 use crate::procedure::{ProcedureError, ProcedureExecutor};
-use crate::view::{Viewer, Views};
+use crate::session::channel::ChannelLoop;
+use crate::session::command::CommandExecutor;
+use crate::session::view::{Viewer, Views};
 use crate::workspace::{WorkspaceController, WorkspaceManager};
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
@@ -32,7 +44,7 @@ use caelumora_api::error::component_message;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::Agent;
-use caelumora_domain::channel::{self, Channel, ChannelId, Participant};
+use caelumora_domain::channel::{Channel, ChannelId, Participant, STARTED, STOPPED};
 use caelumora_domain::confidentiality::Classification;
 use caelumora_domain::event::{Announcing, EntityChange, GlobalEvent};
 use caelumora_domain::privacy::SessionPrivacy;
@@ -525,7 +537,7 @@ impl SessionLoop {
         let ChannelEntry::Running { channel, task } = &mut *entry else { return };
         let channel = Arc::clone(channel);
         self.events.announce(
-            GlobalEvent::custom::<Channel>(&(self.id, id), channel::STARTED, &()),
+            GlobalEvent::custom::<Channel>(&(self.id, id), STARTED, &()),
             &*channel.channel(),
         );
         let session = self.id;
@@ -539,7 +551,7 @@ impl SessionLoop {
         *task = Some(ChannelTask { abort, ended });
     }
 
-    /// Announces every channel it started stopped (`channel::STOPPED`), as `channel::STARTED`
+    /// Announces every channel it started stopped (`STOPPED`), as `STARTED`
     /// announced it, for a session whose task has ended - and with it every channel's aborted -,
     /// and takes their tasks: a channel deleted meanwhile is not announced stopped again.
     fn announce_channels_stopped(&self) {
@@ -548,7 +560,7 @@ impl SessionLoop {
             if let ChannelEntry::Running { channel, task } = entry.value_mut() {
                 if task.take().is_some() {
                     self.events.announce(
-                        GlobalEvent::custom::<Channel>(&(self.id, id), channel::STOPPED, &()),
+                        GlobalEvent::custom::<Channel>(&(self.id, id), STOPPED, &()),
                         &*channel.channel(),
                     );
                 }
@@ -557,8 +569,8 @@ impl SessionLoop {
     }
 
     /// Holds the workspace its document names now, live (issue 344): how the running session
-    /// follows the workspace attached to it or taken away (`procedure::session::AttachWorkspace`,
-    /// `DetachWorkspace`), or chosen as it was made (`procedure::session::Create`).
+    /// follows the workspace attached to it or taken away (`session::procedure::AttachWorkspace`,
+    /// `DetachWorkspace`), or chosen as it was made (`session::procedure::Create`).
     ///
     /// # Errors
     /// Whatever reading the workspace reports but that it is gone; the session holds what it held.
@@ -586,7 +598,7 @@ mod tests {
     use super::SessionError;
     use crate::kernel::Kernel;
     use crate::session::testing::*;
-    use crate::view::Viewer;
+    use crate::session::view::Viewer;
     use caelumora_api::actor::Actor;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;

@@ -3,15 +3,17 @@
 
 use super::{Acting, ActingKind};
 use super::{Kernel, ParticipantRuntime};
-use crate::actor::AgentKinds;
 use crate::agent::AgentManager;
-use crate::attachment::AttachmentManager;
-use crate::channel::{ChannelLoop, ChannelStates, Participation, ResolvedParticipant};
-use crate::command::CommandExecutor;
 use crate::component::ComponentBuilder;
-use crate::controller::{ChannelController, SessionController};
 #[cfg(any(test, feature = "test-support"))]
 use crate::event::EventBus;
+use crate::session::actor::AgentKinds;
+use crate::session::attachment::AttachmentManager;
+use crate::session::channel::{
+    ChannelController, ChannelLoop, ChannelStates, Participation, ResolvedParticipant,
+};
+use crate::session::command::CommandExecutor;
+use crate::session::SessionController;
 use crate::session::SessionLoop;
 use crate::user::UserManager;
 use arc_swap::ArcSwap;

@@ -11,11 +11,11 @@
 use super::{ProjectError, ProjectResult};
 use crate::error::is_forbidden;
 use crate::kernel::Kernel;
-use crate::procedure::holder::{self, Cascaded, Within};
-use crate::procedure::session::{
+use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
+use crate::session::procedure::holder::{self, Cascaded, Within};
+use crate::session::procedure::{
     self, delete as delete_session, purge as purge_session, restore as restore_session,
 };
-use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::session::SessionError;
 use async_trait::async_trait;
 use caelumora_domain::project::{Project, ProjectId};
@@ -345,7 +345,7 @@ impl Cascaded for Project {
 }
 
 /// The sessions that lie in a project (`Holding<Project> for Session`), each going with it whole or
-/// not at all, by its own cascade (`procedure::session`).
+/// not at all, by its own cascade (`session::procedure`).
 struct SessionsOf;
 
 #[async_trait]
@@ -355,7 +355,7 @@ impl Within<Project> for SessionsOf {
     }
 
     /// Each session that lies in `project` deleted on behalf of `ctx` as one part
-    /// (`procedure::session::delete`, `all_or_nothing`); left - counted - is one not the caller's
+    /// (`session::procedure::delete`, `all_or_nothing`); left - counted - is one not the caller's
     /// to read or delete, or with something in its scope that is not.
     ///
     /// # Errors
@@ -388,7 +388,7 @@ impl Within<Project> for SessionsOf {
     }
 
     /// Each session deleted with `project` - that carries `removal` - restored on behalf of `ctx`
-    /// as one part (`procedure::session::restore`, `all_or_nothing`); one that cannot be stays
+    /// as one part (`session::procedure::restore`, `all_or_nothing`); one that cannot be stays
     /// deleted, and is logged.
     async fn restore_within(
         &self,
@@ -465,7 +465,7 @@ async fn refused(
         ProcedureError::RunsElsewhere(session) | ProcedureError::Unleased(session, _) => *session,
         _ => return refusal.into(),
     };
-    if session::sees(kernel, context, session).await {
+    if procedure::sees(kernel, context, session).await {
         return refusal.into();
     }
     let store = kernel.project_manager().lifecycle().store();

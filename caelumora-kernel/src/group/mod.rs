@@ -122,7 +122,8 @@ pub(crate) async fn keep_participants(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::{ChannelController, SessionController};
+    use crate::session::channel::ChannelController;
+    use crate::session::SessionController;
     use async_trait::async_trait;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::channel::testing::bare_channel;

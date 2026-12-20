@@ -13,12 +13,12 @@ use caelumora_domain::inquiry::{Asked, InquiryId};
 use caelumora_domain::operation::ParameterKind;
 use caelumora_domain::question::Questions;
 use caelumora_domain::session::SessionId;
-use caelumora_kernel::actor::user::Lagged;
-use caelumora_kernel::actor::Shown;
 use caelumora_kernel::agent::AgentView;
 use caelumora_kernel::event::{EventBus, EventSubscription, SubscriptionTopic};
+use caelumora_kernel::session::actor::user::Lagged;
+use caelumora_kernel::session::actor::Shown;
+use caelumora_kernel::session::view::Views;
 use caelumora_kernel::session::SessionLoop;
-use caelumora_kernel::view::Views;
 use futures::future::select_all;
 use std::future;
 use std::sync::Arc;
@@ -438,12 +438,12 @@ mod tests {
     use caelumora_domain::session::SessionId;
     use caelumora_domain::user::UserId;
     use caelumora_domain::work::TurnId;
-    use caelumora_kernel::channel::ChannelLoop;
     use caelumora_kernel::kernel::Kernel;
+    use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::session::testing::{
         owned_kernel, running_session_of_a_user, spec, test_kernel,
     };
-    use caelumora_kernel::view::Viewer;
+    use caelumora_kernel::session::view::Viewer;
     use caelumora_security::confidentiality::ConfidentialityRules;
     use caelumora_security::SecurityContext;
     use std::sync::Arc;
@@ -687,7 +687,7 @@ mod tests {
     #[tokio::test]
     async fn the_threads_open_are_kept_with_whom_they_were_delegated_to() {
         use crate::followed::testing::closed_circle_in;
-        use caelumora_kernel::channel::testing::given_from;
+        use caelumora_kernel::session::channel::testing::given_from;
         let (mut channels, session_loop, owner, kernel) = alone().await;
         let channel_id = channels.talked_in().expect("talked in").channel_id();
         let channel = session_loop.channel(channel_id).expect("its first channel");

@@ -16,7 +16,7 @@
 use caelumora_domain::command::{addressed, parse_input, UserInput};
 use caelumora_domain::mention::{handle_of, handle_typed_at, GROUP_HANDLES};
 use caelumora_domain::operation::{OperationDescription, ParameterKind};
-use caelumora_kernel::command::RUN_COMMAND_NAME;
+use caelumora_kernel::session::command::RUN_COMMAND_NAME;
 use std::collections::{BTreeSet, HashMap};
 
 /// What the user can type now, as the talk last read it.

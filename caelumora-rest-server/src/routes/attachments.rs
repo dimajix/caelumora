@@ -104,7 +104,7 @@ mod tests {
     use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE};
     use axum::http::{Method, Request};
     use caelumora_domain::config::{AppConfig, BackendConfig, ContentConfig};
-    use caelumora_kernel::view::Viewer;
+    use caelumora_kernel::session::view::Viewer;
     use caelumora_security::SecurityContext;
     use serde_json::json;
     use std::time::Duration;

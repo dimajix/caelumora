@@ -36,12 +36,12 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::operation_name::OperationName;
 use caelumora_domain::work::TurnId;
-use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
-use caelumora_kernel::command::CommandProvider;
 use caelumora_kernel::component::testing::{built, descriptor};
 use caelumora_kernel::component::ComponentRegistry;
 use caelumora_kernel::procedure::testing::Held;
 use caelumora_kernel::procedure::Key;
+use caelumora_kernel::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
+use caelumora_kernel::session::command::CommandProvider;
 use caelumora_kernel::session::SessionLoop;
 use caelumora_kernel::testing::{participant_runtime_in, World, STAFF};
 use caelumora_subagents::command::{

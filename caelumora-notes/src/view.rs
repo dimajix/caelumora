@@ -33,7 +33,7 @@ use caelumora_domain::digest::Digest;
 use caelumora_domain::ledger::Change;
 use caelumora_domain::message::MessageId;
 use caelumora_domain::store::StoreResult;
-use caelumora_kernel::view::{ChannelView, SessionView, Views};
+use caelumora_kernel::session::view::{ChannelView, SessionView, Views};
 use caelumora_security::{ActionType, Enforcement, Verb, RECLASSIFY};
 use std::collections::HashSet;
 use std::sync::Arc;

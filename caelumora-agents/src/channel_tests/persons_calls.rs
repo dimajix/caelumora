@@ -10,7 +10,7 @@ use caelumora_domain::component::ComponentDescriptor;
 use caelumora_domain::message::testing::make_message;
 use caelumora_domain::tool::testing::make_tool_call;
 use caelumora_domain::transcript::TranscriptEntry;
-use caelumora_kernel::command::{CommandContext, CommandReply};
+use caelumora_kernel::session::command::{CommandContext, CommandReply};
 use caelumora_security::{Verb, APPROVE};
 
 /// A running channel with alice and an agent, `helper`, whose operation `mark` a person may invoke,
@@ -442,7 +442,7 @@ async fn a_sleeping_agent_carries_out_a_persons_call_and_sleeps_on() {
 
 #[tokio::test]
 async fn help_lists_the_commands_of_the_agents_with_their_handles() {
-    use caelumora_kernel::command::ChannelCommand;
+    use caelumora_kernel::session::command::ChannelCommand;
     use serde_json::json;
     let Stuck { channel, context, running, .. } = with_a_marking_agent(false).await;
     // This channel's session has no commands of its own: `/help` is run

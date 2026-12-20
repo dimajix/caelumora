@@ -50,25 +50,27 @@ use caelumora_domain::value::name::{Name, NameMatch, ScopedName};
 use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::{ProcessState, ProcessStatus, Workspace, WorkspaceId};
 use caelumora_entity::scoped::ScopeNotEmpty;
-use caelumora_kernel::actor::user::UserActor;
 use caelumora_kernel::agent::{AgentError, AgentSpec};
-use caelumora_kernel::channel::testing::{as_command_error, given_from};
-use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
-use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec, GroupView};
-use caelumora_kernel::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
-use caelumora_kernel::procedure::session::{self, AttachWorkspace, DetachWorkspace};
-use caelumora_kernel::procedure::{channel, thread, ProcedureError};
+use caelumora_kernel::procedure::ProcedureError;
 use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};
+use caelumora_kernel::session::actor::user::UserActor;
+use caelumora_kernel::session::channel::testing::{as_command_error, given_from};
+use caelumora_kernel::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
+use caelumora_kernel::session::command::SHELL_KIND;
+use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
+use caelumora_kernel::session::procedure::{
+    self, channel, thread, AttachWorkspace, DetachWorkspace,
+};
 use caelumora_kernel::session::testing::{create, ended};
+use caelumora_kernel::session::view::{Reached, Viewer};
 use caelumora_kernel::session::{ChannelSpec, SessionError, SessionLoop, SessionSpec};
 use caelumora_kernel::testing::{
     attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Checks,
     Script, ScriptedAgents, World, STAFF,
 };
-use caelumora_kernel::view::{Reached, Viewer};
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
 use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
 use caelumora_security::SecurityContext;
@@ -5194,24 +5196,24 @@ async fn a_session_is_changed_while_it_does_not_run_asking_the_same() {
     let in_turn = async |name: &'static str| {
         let mut each = Vec::new();
         for context in [&bob, &alice] {
-            let changes: [session::Update; 6] = [
-                session::Update::new(context, id, move |session, context| {
+            let changes: [procedure::Update; 6] = [
+                procedure::Update::new(context, id, move |session, context| {
                     Box::pin(async move { session.set_name(&context, name).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     Box::pin(async move { session.set_language(&context, Some("de")).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     Box::pin(async move { session.set_time_zone(&context, None).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     let privacy = session.load().privacy;
                     Box::pin(async move { session.set_privacy(&context, privacy).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     Box::pin(async move { session.set_approval_rules(&context, vec![]).await })
                 }),
-                session::Update::new(context, id, |session, context| {
+                procedure::Update::new(context, id, |session, context| {
                     Box::pin(
                         async move { session.set_purpose(&context, Some("what for"), None).await },
                     )

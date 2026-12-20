@@ -220,7 +220,7 @@ mod tests {
     use caelumora_domain::scope::Scope;
     use caelumora_domain::tool::testing::make_tool_call;
     use caelumora_domain::tool::ToolCall;
-    use caelumora_kernel::command::SHELL_KIND;
+    use caelumora_kernel::session::command::SHELL_KIND;
     use caelumora_kernel::testing::World;
     use caelumora_kernel::workspace::WorkspaceSpec;
     use serde_json::Value;

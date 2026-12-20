@@ -4,11 +4,11 @@
 #[cfg(any(test, feature = "test-support"))]
 use super::ActingKind;
 use super::{Acting, ChannelRuntime, Kernel};
-use crate::actor::OutboxManager;
-use crate::attachment::AttachmentManager;
-use crate::channel::ChannelLoop;
-use crate::command::CommandExecutor;
-use crate::controller::{ChannelController, SessionController};
+use crate::session::actor::OutboxManager;
+use crate::session::attachment::AttachmentManager;
+use crate::session::channel::{ChannelController, ChannelLoop};
+use crate::session::command::CommandExecutor;
+use crate::session::SessionController;
 use arc_swap::ArcSwap;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;

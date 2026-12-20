@@ -3,8 +3,8 @@
 //! shell in a channel, as a frontend reaches them.
 #![expect(clippy::unwrap_used, reason = "test code: what fails here fails the test that runs it")]
 
-use crate::command::SHELL_KIND;
 use crate::kernel::Kernel;
+use crate::session::command::SHELL_KIND;
 use crate::session::SessionLoop;
 use crate::testing::TestKernel;
 use crate::workspace::WorkspaceSpec;

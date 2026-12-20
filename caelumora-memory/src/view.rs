@@ -27,7 +27,7 @@ use caelumora_domain::message::MessageId;
 use caelumora_domain::privacy::SessionPrivacy;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::{StoreResult, Stored};
-use caelumora_kernel::view::SessionView;
+use caelumora_kernel::session::view::SessionView;
 use caelumora_security::confidentiality::ConfidentialityQuestions;
 use caelumora_security::{AccessQuestions, ActionType, Enforcement, Verb, RECLASSIFY};
 use std::collections::HashSet;

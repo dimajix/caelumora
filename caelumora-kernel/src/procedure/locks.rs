@@ -10,7 +10,7 @@
 //! is in the table only while it is held or waited for.
 
 use super::{Key, ProcedureError};
-use crate::channel::LEAVE_GRACE;
+use crate::session::channel::LEAVE_GRACE;
 use crate::session::SessionLeases;
 use caelumora_domain::session::SessionId;
 use caelumora_store::sessions::SessionLease;

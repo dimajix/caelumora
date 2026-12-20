@@ -1,12 +1,13 @@
 //! `SessionManager`: the lifecycles of sessions and their channels, by which the procedures of a
-//! session and of a channel make, delete, restore and purge them (`procedure::session`,
+//! session and of a channel make, delete, restore and purge them (`session::procedure`,
 //! `procedure::channel`), the sessions' own projects, which go with them, and the one controller of
 //! each session and channel in this instance.
 
-use crate::controller::{ChannelController, SessionController};
 use crate::event::EventBus;
 use crate::group::ParticipantGroups;
 use crate::project::OwnProject;
+use crate::session::channel::ChannelController;
+use crate::session::SessionController;
 use caelumora_domain::channel::{Channel, ChannelId};
 use caelumora_domain::security::SecuredMut;
 use caelumora_domain::session::{Session, SessionId};
@@ -78,14 +79,14 @@ impl SessionManager {
     }
 
     /// The lifecycle of its sessions: each made, deleted, restored and purged by the procedures of
-    /// a session through it, and announced as it is (`procedure::session`).
+    /// a session through it, and announced as it is (`session::procedure`).
     pub fn session_lifecycle(&self) -> &Arc<Lifecycle<Session>> {
         &self.session_lifecycle
     }
 
     /// The lifecycle of the channels of its sessions: each made, deleted and restored by the
     /// procedures of a channel through it, and announced as it is (`procedure::channel`), and
-    /// purged with its session (`procedure::session`).
+    /// purged with its session (`session::procedure`).
     pub fn channel_lifecycle(&self) -> &Arc<Lifecycle<Channel>> {
         &self.channel_lifecycle
     }
