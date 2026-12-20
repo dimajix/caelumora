@@ -142,8 +142,8 @@ impl ParticipantRuntime {
     }
 }
 
-/// What the tests make of a participant's runtime past its own API: one acting in a context they
-/// give it, and one whose actor takes part in a further thread.
+/// What the tests do with a participant's runtime past its own API: make one acting in a context
+/// they give it and one whose actor takes part in a further thread, and change its session.
 #[cfg(any(test, feature = "test-support"))]
 impl ParticipantRuntime {
     /// The controller of the session its channel lies in, as it reads it (`session_controller`):

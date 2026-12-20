@@ -60,11 +60,10 @@ other. The session keeps its workspace and its agents; what it finds by name doe
 nothing is found from a project's scope yet.
 
 **Keeping is lifting.** The owner of a session's own project keeps it by lifting it into their scope
-or the global one under a name of its own (`project::procedure::Lift`, which the project's
-controller carries out): it is a shared project then, with the session in it and every artifact
-published so far. No artifact is kept by itself. Lifting it holds the project and the session, so
-that the session's procedures and moving it never meet it half lifted: once lifted, it no longer
-goes with the session, and deleting a project reaches it.
+or the global one under a name of its own (`project::procedure::Lift`): it is a shared project then,
+with the session in it and every artifact published so far. No artifact is kept by itself. Lifting
+it holds the project and the session, so that the session's procedures and moving it never meet it
+half lifted: once lifted, it no longer goes with the session, and deleting a project reaches it.
 
 ## Who reads what
 

@@ -36,7 +36,12 @@ listed by running it against the empty tree.
     692 (issue [696](696-the-subjects-into-crates-of-their-own.md)), a step asks for the proof
     `Locked`, which the executor of procedures alone hands out, and is public then. Until then a
     step needed within its subject alone is a function of its module with a reach of its own, as
-    `project::controller::lift` is; the 18 methods named in the history keep theirs.
+    `project::controller::lift` is. The 18 methods on public types keep theirs: `require_approver`,
+    `may_answer_questions`, `require_may_say`, `agents_named_in`, `announce_waiting_changed`,
+    `lies_in`, `announce_resting`, `send_call`, `take_invocation`, `cancel_actors`,
+    `require_reclassifying`, `start_member`, `threads_taken_part_in`, `set_workspace`,
+    `set_project`, `follow_workspace`, `close_thread` and `kept_content`. So does the field `kernel`
+    of the `ChannelRuntime`, read by the `ParticipantRuntime`, until that type is converted.
 *   **A type's `impl` stays in its module.** Seven types have one elsewhere: `Filter` by design (its
     conditions beside each kind's fields), `SessionLoop`, `ToolOutput`, `Chain`, `SkillsComponent`,
     `McpServer` and `OpenApiServer` to be looked at.

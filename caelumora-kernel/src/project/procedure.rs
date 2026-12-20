@@ -262,7 +262,7 @@ impl Procedure for Purge {
     }
 }
 
-/// Lifts the own project `id` of a session into `scope` - its owner's or the global one - under
+/// Lifts the own project `id` of a session into `scope`, its owner's or the global one, under
 /// `name`, on behalf of `context`: a shared project then, with all that lies in it, the session
 /// included, which no longer takes it along (`controller::lift`).
 ///
@@ -298,8 +298,8 @@ impl Procedure for Lift {
         locks: &mut Locks<'_>,
     ) -> Result<Self::Plan, Conflict> {
         locks.exclusive(Key::Project(self.id))?;
-        // Read in the kernel's name, once it is locked: whether the caller reaches it is the
-        // controller's to ask, as it lifts it.
+        // Read in the kernel's name, once it is locked: whether the caller reaches it is asked as
+        // it is lifted (`controller::lift`).
         let store = lifecycle(kernel.project_manager()).store();
         let project = match store.get(&SecurityContext::system(), self.id).await {
             Ok(project) => project,

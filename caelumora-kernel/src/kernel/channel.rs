@@ -164,9 +164,8 @@ impl ChannelRuntime {
     }
 }
 
-/// What a channel is built with (`build_channel`), each read once there into what the channel holds
-/// or builds: the runtime offers the services by name rather than handing out the `Kernel` behind
-/// it, and `build_channel` takes no service beside it.
+/// The services a channel is built with and works by. The runtime offers each by name rather than
+/// handing out the `Kernel` behind it, and `build_channel` takes no service beside it.
 impl ChannelRuntime {
     pub fn policies(&self) -> &Policies {
         self.kernel.policies()
@@ -227,9 +226,8 @@ impl ChannelRuntime {
     }
 }
 
-/// What the tests do with a channel's runtime past its own API: make one outside a session, and
-/// the runtime of a participant in it, and read the session's controller and the stores the views
-/// of a test read.
+/// What the tests do with a channel's runtime past its own API: make one outside a session or one
+/// built again, make the runtime of a participant in it, and read the transcripts.
 #[cfg(any(test, feature = "test-support"))]
 impl ChannelRuntime {
     /// A runtime for `channel` of `session`, which is not running - in tests: it has no loop and

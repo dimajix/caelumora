@@ -128,8 +128,8 @@ impl ProjectManager {
 /// The lifecycle of projects `manager` holds, shared ones and the own projects of sessions, by
 /// which the procedures of a project delete, restore and purge them (`project::procedure`).
 ///
-/// It is no method of the manager, which plugins and frontends hold: a project purged by it alone
-/// is asked of nobody and leaves behind what lies in it.
+/// It is no method of the manager, which plugins and frontends hold: by it a project can be purged
+/// in the kernel's name, without its locks and leaving behind what lies in it.
 pub(super) fn lifecycle(manager: &ProjectManager) -> &Arc<Lifecycle<Project>> {
     &manager.projects
 }

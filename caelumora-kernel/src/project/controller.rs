@@ -139,8 +139,8 @@ impl ProjectController {
     }
 }
 
-/// Lifts a session's own project, which `controller` holds, into `scope` - its owner's or the
-/// global one - under `name`, on behalf of `ctx`: it becomes a shared project with all that lies in
+/// Lifts a session's own project, which `controller` holds, into `scope`, its owner's or the
+/// global one, under `name`, on behalf of `ctx`: it becomes a shared project with all that lies in
 /// it, the session included, which no longer takes it along.
 ///
 /// It is a step of the procedure that holds the project and its session
