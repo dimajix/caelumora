@@ -4853,6 +4853,8 @@ async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_now
     assert!(matches!(read.reading(), Reading::Released(_)), "entry by entry");
     assert!(in_session().await.channel(main.id()).await.is_ok(), "found by its id");
     assert!(in_session().await.channel_named("main").await.is_ok(), "and by its name");
+    let listing = in_session().await.channels_listing(ActorId::User(world.alice)).await;
+    assert!(listing.is_empty(), "not among those that show who takes part in them");
     let texts: Vec<String> = read
         .history_page(None, 10)
         .await
@@ -4887,6 +4889,9 @@ async fn a_person_not_cleared_for_a_channel_reads_what_was_released_and_acts_now
         "and nothing it holds beyond: {shown:?}"
     );
     let as_her = world.kernel.views(Viewer::new(alice.clone()));
+    let listing = as_her.session(session.id()).await.unwrap();
+    let listing = listing.channels_listing(ActorId::User(world.alice)).await;
+    assert_eq!(listing.len(), 1, "which it is where she is cleared");
     let cleared = as_her.channel(session.id(), main.id()).await.unwrap().snapshot(details).await;
     assert!(
         cleared.summary.is_some()

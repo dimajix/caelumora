@@ -39,7 +39,8 @@ session lies in `session`: its channels, the actors, the moderators, the command
 and the views from which everything else is reached.
 
 Beneath the subjects lies what they share: `component`, `event`, `content`, `secret`, the kinds'
-common machinery, and `lock`, which keeps procedures apart. A procedure over several subjects, such
+common machinery, and `lock`, which keeps procedures apart. Only `component` reaches back up: its
+registry registers the moderators and commands of `session`. A procedure over several subjects, such
 as creating a session from a template, lies in `procedure`, which calls the subjects and is called
 by none. `kernel` builds it all and is what the rest is reached through (`KernelBuilder`, `Kernel`).
 A plugin's crate is cut the same way for its kind.

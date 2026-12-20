@@ -91,7 +91,7 @@ reviewed without a crate moving.
   content in commits of their own: the subjects `user`, `group`, `agent`, `workspace`, `project`
   and `session`, each with its manager, controllers, views and procedures; `lock` with what keeps
   procedures apart; `procedure` with those over several subjects, which calls the subjects and is
-  called by none. The `ControllerManager` is gone. Two changes of behaviour: each kind begins to
-  follow at its own first hand-out, not all four together, and a storage with a shell outside a
-  runtime fails in `KernelBuilder::build`, not in `KernelBuilder::new`. Awaiting the maintainer's
-  acceptance.
+  called by none. The `ControllerManager` is gone. Three changes of behaviour, beside *Done when*:
+  each kind begins to follow at its own first hand-out, not all four together; a storage with a
+  shell outside a runtime fails in `KernelBuilder::build`, not in `KernelBuilder::new`; and a long
+  wait at a lock is logged after ten seconds, not six. Awaiting the maintainer's acceptance.
