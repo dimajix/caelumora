@@ -16,7 +16,7 @@ use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext};
 /// whom - asked by whoever enforces them: a loop as it acts, a procedure as it acts or ahead, each
 /// refusal turned into the asker's error. One for the instance, held by the `Kernel`, deciding by
 /// its `AccessPolicy` and `ConfidentialityPolicy` alone; who a participant is, it is given
-/// (`ResolvedParticipant::resolve`).
+/// (`ActorDirectory::resolve`).
 #[derive(Debug)]
 pub(crate) struct Participation {
     policies: Policies,
@@ -172,7 +172,7 @@ impl Participation {
     /// a session, and into a channel of it where one is named (`procedure::participant`) -, before
     /// anything of a new or restored channel is stored, of the founders of a new one (issue 420)
     /// and the participants of a restored one, those that still exist
-    /// (`ResolvedParticipant::resolve_existing`), and what says whom one cannot take in
+    /// (`ActorDirectory::resolve_existing`), and what says whom one cannot take in
     /// (`SessionView::candidates`). Each is asked in turn, once all are resolved: whatever
     /// resolving them reported comes before a refusal.
     ///
@@ -224,7 +224,6 @@ fn own_context(
 
 #[cfg(test)]
 mod tests {
-    use crate::channel::ResolvedParticipant;
     use crate::session::testing::*;
     use crate::session::ChannelSpec;
     use caelumora_domain::actor::ActorId;
@@ -331,8 +330,7 @@ mod tests {
                     None,
                 );
                 let named = [Participant::Agent(id)];
-                let controllers = kernel.controller_manager();
-                let founders = ResolvedParticipant::resolve_existing(controllers, &named, &channel);
+                let founders = kernel.actor_directory().resolve_existing(&named, &channel);
                 let founders = founders.await.unwrap();
                 kernel
                     .participation()

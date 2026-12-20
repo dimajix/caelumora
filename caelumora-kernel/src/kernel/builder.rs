@@ -10,11 +10,12 @@ use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::backend::{Backends, NamedBackends};
-use crate::channel::{ChannelLoop, Participation};
+use crate::channel::{
+    ActorDirectory, ChannelLoop, ChannelStates, Participation, UserChannelStates,
+};
 use crate::command::{CommandExecutor, SessionOperations};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
-use crate::controller::ControllerManager;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
 use crate::event::EventBus;
 use crate::group::{GroupManager, ParticipantGroups};
@@ -784,6 +785,15 @@ impl KernelBuilder {
         )
     }
 
+    /// The states of the users in channels, as the stores of the kernel keep them.
+    fn user_channel_states(&self) -> UserChannelStates {
+        UserChannelStates::new(
+            self.persistence.state_store(),
+            Arc::clone(&self.entity_stores.channels),
+            self.persistence.history_store(),
+        )
+    }
+
     /// The lifecycle of sessions, with their channels as their dependent (`channels`), and as
     /// their dependent parts the groups of their participants and their own projects (`own`).
     fn session_lifecycle(
@@ -937,16 +947,6 @@ impl KernelBuilder {
         let agent_lifecycle = Arc::new(agent_lifecycle.guarded(&self.scope_holders));
         let agents = Arc::new(self.agent_manager(Arc::clone(&agent_lifecycle)));
         self.provide(Arc::clone(&agents))?;
-        let controller_manager = Arc::new(ControllerManager::new(
-            self.entity_stores.clone(),
-            Arc::clone(&self.event_bus),
-            &self.policies,
-            &self.persistence,
-            &self.participant_groups,
-            &self.groups,
-            &self.user_manager,
-            &agents,
-        ));
         let process_reaper = ProcessReaper::new(
             &self.entity_stores,
             &self.event_bus,
@@ -963,6 +963,8 @@ impl KernelBuilder {
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds(agent_lifecycle)));
         let participation = Arc::new(Participation::new(&self.policies));
+        let actor_directory = ActorDirectory::new(&self.user_manager, &agents);
+        let user_channel_states = Arc::new(self.user_channel_states());
         let projects = Arc::new(self.project_manager(project_lifecycle));
         let component_builder = Arc::new(ComponentBuilder::new(
             Arc::new(self.component_registry),
@@ -981,8 +983,15 @@ impl KernelBuilder {
                 Arc::clone(&self.event_bus),
                 Arc::clone(&self.entity_stores.sessions),
             ));
-            let sessions =
-                Arc::new(SessionManager::new(session_lifecycle, channel_lifecycle, own_projects));
+            let sessions = Arc::new(SessionManager::new(
+                session_lifecycle,
+                channel_lifecycle,
+                own_projects,
+                Arc::clone(&self.participant_groups),
+                Arc::<GroupManager>::clone(&self.groups),
+                Arc::clone(&self.event_bus),
+                &self.policies,
+            ));
             Kernel {
                 policies: self.policies,
                 state_store: self.persistence.state_store(),
@@ -994,7 +1003,9 @@ impl KernelBuilder {
                 component_builder,
                 agent_kinds: Arc::new(self.agent_kinds),
                 event_bus: self.event_bus,
-                controller_manager,
+                actor_directory,
+                channel_states: Arc::new(ChannelStates::new(self.persistence.state_store())),
+                user_channel_states,
                 participation,
                 commands: self.commands,
                 approval_rules: self.approval_rules,

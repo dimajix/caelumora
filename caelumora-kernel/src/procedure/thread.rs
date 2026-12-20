@@ -17,7 +17,7 @@ use super::participant::{
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
 };
 use super::{Conflict, Key, Locks};
-use crate::channel::{self, require_opening, require_origin, ResolvedParticipant, ThreadSpec};
+use crate::channel::{self, require_opening, require_origin, ThreadSpec};
 use crate::controller::{ChannelController, ChannelStateController};
 use crate::kernel::Kernel;
 use crate::session::{SessionError, SessionLoop};
@@ -227,7 +227,7 @@ async fn open_in(
         ChannelAt::Stopped(_, state) => {
             let opening = spec.opening(context.caller_id);
             let line = ThreadId::line(listed.id);
-            let announcing = kernel.controller_manager().answering(&listed, context, line).await;
+            let announcing = kernel.actor_directory().answering(&listed, context, line).await;
             state.open(thread, opening, &announcing).await.stored?;
             let state = Arc::clone(state);
             let (id, by) = (listed.id, context.caller_id);
@@ -280,9 +280,8 @@ async fn draw_in_author(
         let author = said.and_then(|(_, item)| item.event().said().map(|said| said.sender_id));
         let listed = channel.participants.iter().find(|p| Some(p.actor_id()) == author);
         let Some(listed) = listed else { return Ok(None) };
-        let controllers = kernel.controller_manager();
         let resolving =
-            ResolvedParticipant::resolve(controllers, listed, channel.session_id, Some(channel.id));
+            kernel.actor_directory().resolve(listed, channel.session_id, Some(channel.id));
         let Some(resolved) = resolving.await? else { return Ok(None) };
         let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
         let draws = state.draws_in(resolved.actor_id(), thread, several).await;
@@ -296,9 +295,9 @@ async fn draw_in_author(
         }
     };
     let Some((author, several)) = resolved else { return };
-    let controllers = kernel.controller_manager();
-    let name = controllers.named(author).await;
-    let announcing = controllers.answering(&channel, context, ThreadId::line(channel.id)).await;
+    let directory = kernel.actor_directory();
+    let name = directory.named(author).await;
+    let announcing = directory.answering(&channel, context, ThreadId::line(channel.id)).await;
     let joined = state.join_thread(author, name, thread, several, &announcing).await;
     if let Err(e) = joined.map_err(Error::from).and_then(|joined| Ok(joined.stored?)) {
         warn!("Cannot draw the author into thread {} of channel {}: {}", thread, channel.id, e);
@@ -464,7 +463,7 @@ async fn close(
     }
     let listed = controller.load();
     let line = ThreadId::line(listed.id);
-    let announcing = kernel.controller_manager().answering(&listed, context, line).await;
+    let announcing = kernel.actor_directory().answering(&listed, context, line).await;
     let closed = state.close(thread, &announcing).await;
     let Some(closed) = closed else { return Ok(false) };
     closed.stored?;

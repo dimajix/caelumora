@@ -14,27 +14,25 @@
 //!
 //! A session and its channels run in one instance, and so do their controllers, which are the one
 //! writer of their document where the session runs and follow no change made elsewhere. The
-//! `ControllerManager` keeps one controller per session and per channel of its instance, shared by
+//! `SessionManager` keeps one controller per session and per channel of its instance, shared by
 //! all that use it (`LiveRegistry`); it takes the document over as it is given, as the session or
 //! the channel starts.
 //!
 //! A channel's state and a user's in a channel have controllers of their own, which hold it as a
 //! `LiveState`. That is what a `LiveDocument` is for a document, but for the order: loaded once,
 //! changed in memory under its lock, then stored with what changed of it, which the store asks no
-//! permission for. The `ControllerManager` keeps them in a `LiveRegistry` too, by the channel, or
-//! the user and the channel. Written by nobody else in the instance, they follow no change
-//! announced.
+//! permission for. `ChannelStates` and `UserChannelStates` keep them in a `LiveRegistry` too, by
+//! the channel, or the user and the channel. Written by nobody else in the instance, they follow
+//! no change announced.
 
 mod channel;
 mod channel_state;
-mod manager;
 mod session;
 mod state;
 mod user_channel_state;
 
 pub use channel::ChannelController;
 pub(crate) use channel_state::{Announcements, ChannelStateController};
-pub use manager::ControllerManager;
 pub use session::SessionController;
 pub use user_channel_state::UserChannelStateController;
 

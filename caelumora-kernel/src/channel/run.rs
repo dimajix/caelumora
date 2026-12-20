@@ -203,7 +203,7 @@ impl ChannelLoop {
                 if let Some(adder) = &joined {
                     let threads = BTreeSet::clone(&started.threads.load());
                     let by = self
-                        .controllers
+                        .directory
                         .answering(&self.channel(), adder, ThreadId::line(self.id))
                         .await;
                     let name = started.actor.name().to_string();
@@ -251,7 +251,7 @@ impl ChannelLoop {
             ChannelLoopChange::Open(thread, opening, opened, by) => {
                 self.take_in_thread(thread, &opened);
                 let announcing =
-                    self.controllers.answering(&self.channel(), &by, ThreadId::line(self.id)).await;
+                    self.directory.answering(&self.channel(), &by, ThreadId::line(self.id)).await;
                 let opened = self.state.open(thread, opening, &announcing).await;
                 self.deliver_announced(opened, running).await;
                 let _ = carried_out.send(());
@@ -310,7 +310,7 @@ impl ChannelLoop {
         by: SecurityContext,
         running: &RunningActors,
     ) -> bool {
-        let by = self.controllers.answering(&self.channel(), &by, thread).await;
+        let by = self.directory.answering(&self.channel(), &by, thread).await;
         let recorded = match change {
             ThreadChange::Joins { several } => {
                 self.state.join_thread(id, name, thread, several, &by).await
@@ -431,7 +431,7 @@ impl ChannelLoop {
     /// and their leave is recorded there.
     async fn close(&self, thread: ThreadId, by: SecurityContext, running: &RunningActors) {
         let announcing =
-            self.controllers.answering(&self.channel(), &by, ThreadId::line(self.id)).await;
+            self.directory.answering(&self.channel(), &by, ThreadId::line(self.id)).await;
         let closed = self.state.close(thread, &announcing).await;
         self.threads.rcu(|threads| {
             let mut threads = HashMap::clone(threads);
@@ -457,8 +457,7 @@ impl ChannelLoop {
         running: &RunningActors,
     ) {
         let Leaving { remover, name, until, carried_out, .. } = leaving;
-        let by =
-            self.controllers.answering(&self.channel(), &remover, ThreadId::line(self.id)).await;
+        let by = self.directory.answering(&self.channel(), &remover, ThreadId::line(self.id)).await;
         let announced = self.state.leave(participant, name, until, &by).await;
         self.deliver_announced(announced, running).await;
         for asked in carried_out {
@@ -467,9 +466,9 @@ impl ChannelLoop {
     }
 
     /// What `actor` is called, as the channel names whoever it announces something in the name of
-    /// (`ControllerManager::named`).
+    /// (`ActorDirectory::named`).
     pub(super) async fn name_of(&self, actor: ActorId) -> String {
-        self.controllers.named(actor).await
+        self.directory.named(actor).await
     }
 
     /// Delivers what a change of who takes part recorded (`ChannelStateController::join`, `leave`,

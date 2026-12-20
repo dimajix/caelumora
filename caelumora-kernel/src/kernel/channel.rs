@@ -6,10 +6,10 @@ use super::{Kernel, ParticipantRuntime};
 use crate::actor::AgentKinds;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
-use crate::channel::{ChannelLoop, Participation, ResolvedParticipant};
+use crate::channel::{ChannelLoop, ChannelStates, Participation, ResolvedParticipant};
 use crate::command::CommandExecutor;
 use crate::component::ComponentBuilder;
-use crate::controller::{ChannelController, ControllerManager, SessionController};
+use crate::controller::{ChannelController, SessionController};
 #[cfg(any(test, feature = "test-support"))]
 use crate::event::EventBus;
 use crate::session::SessionLoop;
@@ -190,8 +190,10 @@ impl ChannelRuntime {
         self.kernel.history_store()
     }
 
-    pub(crate) fn controller_manager(&self) -> &Arc<ControllerManager> {
-        self.kernel.controller_manager()
+    /// The states of the channels of this instance, the channel's among them.
+    #[expect(private_interfaces, reason = "the states of channels are written by the kernel alone")]
+    pub fn channel_states(&self) -> &ChannelStates {
+        self.kernel.channel_states()
     }
 
     /// The agents of this instance, whose manager hands out their controllers.
@@ -227,7 +229,7 @@ impl ChannelRuntime {
     /// A runtime for `channel` of `session`, which is not running - in tests: it has no loop and
     /// no user commands (the domain's `session::testing::bare_session` and
     /// `channel::testing::bare_channel` for ones that hold nothing but their ids). Its controllers
-    /// are its own, not the instance's (`ControllerManager::channel_controller`), which are had
+    /// are its own, not the instance's (`SessionManager::channel_controller`), which are had
     /// asynchronously: so it stays synchronous, as the many helpers of the agents' tests that make
     /// one are (issue 658). Nobody else writes a channel outside a session; started again, it
     /// keeps its controller (`restarted`).

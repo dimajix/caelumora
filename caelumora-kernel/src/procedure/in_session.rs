@@ -131,7 +131,7 @@ impl SessionAt {
         if reading && !reaches(kernel.policies(), context, &session, &channel).await {
             return Err(not_found());
         }
-        let controller = kernel.controller_manager().channel_controller(channel).await;
+        let controller = kernel.session_manager().channel_controller(channel).await;
         ChannelAt::stopped(kernel, controller).await
     }
 
@@ -322,10 +322,10 @@ impl ChannelAt {
             },
             cause => cause.into(),
         };
-        let controllers = kernel.controller_manager();
-        let state = controllers.channel_state_controller(&controller).await.map_err(unavailable)?;
+        let directory = kernel.actor_directory();
+        let state = kernel.channel_states().controller(&controller).await.map_err(unavailable)?;
         state
-            .reconcile_stored(|participant| controllers.named(participant))
+            .reconcile_stored(|participant| directory.named(participant))
             .await
             .map_err(unavailable)?;
         Ok(ChannelAt::Stopped(controller, state))
@@ -352,7 +352,7 @@ impl ChannelAt {
 /// `lock_session` locks it, which reached it for its caller and reads it in the kernel's name, or
 /// one of the session's that holds it exclusively: running here, or as the controller of its
 /// document in this instance holds it, the store's document taken over
-/// (`ControllerManager::session_controller`).
+/// (`SessionManager::session_controller`).
 ///
 /// # Errors
 /// `SessionError::NotFound` if there is no such session, or `context` may not read it; whatever
@@ -365,7 +365,7 @@ pub(crate) async fn found(
     Ok(match kernel.session_register().find(context, id).await? {
         Found::Running(running) => SessionAt::Running(running),
         Found::Stored(stored) => {
-            SessionAt::Stopped(kernel.controller_manager().session_controller(stored).await)
+            SessionAt::Stopped(kernel.session_manager().session_controller(stored).await)
         }
     })
 }

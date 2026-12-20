@@ -168,14 +168,13 @@ mod tests {
             personality.id,
             ActorId::User(UserId::new()),
         );
-        let controllers = kernel.controller_manager();
         let session = bare_session(SessionId::new());
         let channel = bare_channel(session.id);
         let channel = ChannelRuntime::new(
             Arc::clone(&kernel),
             Arc::new(commands(Arc::clone(kernel.access_policy()))),
-            controllers.session_controller(session).await,
-            controllers.channel_controller(channel).await,
+            kernel.session_manager().session_controller(session).await,
+            kernel.session_manager().channel_controller(channel).await,
             Weak::new(),
         );
         let participant = channel.new_participant_runtime(ActorId::Agent(agent.id));

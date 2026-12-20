@@ -249,8 +249,8 @@ pub async fn channel_of_alice_and(
     kernel.state_store().put(channel.id, &mut founded(&channel)).await.unwrap();
     let commands = Arc::new(builtin_commands(&kernel));
     let session =
-        kernel.controller_manager().session_controller(bare_session(channel.session_id)).await;
-    let channel = kernel.controller_manager().channel_controller(channel).await;
+        kernel.session_manager().session_controller(bare_session(channel.session_id)).await;
+    let channel = kernel.session_manager().channel_controller(channel).await;
     ChannelLoop::new(ChannelRuntime::new(kernel, commands, session, channel, Weak::new()))
         .await
         .unwrap()
@@ -621,7 +621,7 @@ impl ChannelLoop {
         let moderator = self.moderator().await.expect("a moderator");
         self.take_in_thread(thread, &Arc::new(Thread::new(moderator, Some(opening.clone()))));
         let announcing =
-            self.controllers.answering(&self.channel(), context, ThreadId::line(self.id)).await;
+            self.directory.answering(&self.channel(), context, ThreadId::line(self.id)).await;
         assert!(self.state.open(thread, opening, &announcing).await.stored.is_ok(), "opened");
         thread
     }

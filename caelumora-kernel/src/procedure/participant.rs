@@ -630,9 +630,7 @@ async fn newcomer(
         running.follow(&participant);
     }
     let channel_id = channel.map(|channel| channel.id);
-    let controllers = kernel.controller_manager();
-    let resolving =
-        ResolvedParticipant::resolve(controllers, &participant, document.id, channel_id);
+    let resolving = kernel.actor_directory().resolve(&participant, document.id, channel_id);
     let resolved = resolving.await?.ok_or(SessionError::CannotTakeIn(actor))?;
     if !in_session && entry == Entry::Joining {
         let joining = ActionType::custom(Session::KIND, &JOIN, &document.security_attributes);
@@ -771,10 +769,10 @@ pub(crate) async fn take_into_channel(
             // Recorded at once, as `run` records it as it starts their actor (issue 659); one let
             // go before whose leave was not recorded has it recorded first
             // (`ChannelStateController::join`).
-            let controllers = kernel.controller_manager();
-            let name = controllers.named(participant).await;
+            let directory = kernel.actor_directory();
+            let name = directory.named(participant).await;
             let line = ThreadId::line(id);
-            let announcing = controllers.answering(&document, context, line).await;
+            let announcing = directory.answering(&document, context, line).await;
             let threads = BTreeSet::from([thread]);
             let before = all_or_nothing("taking someone into a channel", async |step| {
                 let before = list(step).await?;
@@ -897,7 +895,7 @@ pub(crate) async fn let_go_from_session(
                     // building it again holds too (`procedure::channel::Start`).
                     Some((held, ChannelRun::Unavailable(cause))) if held.lists(participant) => {
                         let held = Channel::clone(&held);
-                        let controller = kernel.controller_manager().channel_controller(held).await;
+                        let controller = kernel.session_manager().channel_controller(held).await;
                         let_go_out_of_stopped(kernel, &controller, context, &system, participant)
                             .await?;
                         running.hold_unavailable(Channel::clone(&controller.load()), cause);
@@ -911,7 +909,7 @@ pub(crate) async fn let_go_from_session(
             let mut stopped = Vec::new();
             for channel in channels.into_iter().filter(|channel| channel.lists(participant)) {
                 let channel = Channel::clone(&channel);
-                stopped.push(kernel.controller_manager().channel_controller(channel).await);
+                stopped.push(kernel.session_manager().channel_controller(channel).await);
             }
             let letting_go = stopped.iter().map(|controller| {
                 let_go_out_of_stopped(kernel, controller, context, &system, participant)
@@ -942,7 +940,7 @@ pub(crate) async fn let_go_from_session(
 ///
 /// # Errors
 /// `SessionError::NotAParticipant`; `StoreError::PermissionDenied` if they may not leave; what
-/// resolving the participant reports (`ResolvedParticipant::resolve`).
+/// resolving the participant reports (`ActorDirectory::resolve`).
 async fn require_exit_from_session(
     kernel: &Kernel,
     document: &Session,
@@ -961,8 +959,7 @@ async fn require_exit_from_session(
     };
     if exit == Exit::Leaving {
         let leaving = ActionType::LeaveSession(&document.security_attributes);
-        let controllers = kernel.controller_manager();
-        let resolving = ResolvedParticipant::resolve(controllers, &leaver, document.id, None);
+        let resolving = kernel.actor_directory().resolve(&leaver, document.id, None);
         let Some(resolved) = resolving.await? else {
             return Err(StoreError::PermissionDenied(leaving.refused()).into());
         };
@@ -1006,7 +1003,7 @@ pub(crate) async fn let_go_from_channel(
 /// # Errors
 /// `StoreError::PermissionDenied` if whoever removes them may not change the channel;
 /// `ChannelError::NotAParticipant`; `ChannelError::Forbidden` if they may not leave; what
-/// resolving the participant reports (`ResolvedParticipant::resolve`).
+/// resolving the participant reports (`ActorDirectory::resolve`).
 async fn require_exit_from_channel(
     kernel: &Kernel,
     channel: &Channel,
@@ -1059,10 +1056,10 @@ pub(crate) async fn let_go_out_of(
         ChannelAt::Running(running) => running.remove_actor(participant, context).await,
         ChannelAt::Stopped(controller, state) => {
             let channel = controller.load();
-            let controllers = kernel.controller_manager();
-            let name = controllers.named(participant).await;
+            let directory = kernel.actor_directory();
+            let name = directory.named(participant).await;
             let line = ThreadId::line(channel.id);
-            let announcing = controllers.answering(&channel, context, line).await;
+            let announcing = directory.answering(&channel, context, line).await;
             let end = state.read(|state| state.history().end()).await;
             state.leave(participant, name, end, &announcing).await.stored?;
         }
@@ -1181,11 +1178,11 @@ pub(crate) async fn take_into_thread(
         ChannelAt::Stopped(controller, state) => (controller, Arc::clone(state)),
     };
     let channel = controller.load();
-    let controllers = kernel.controller_manager();
+    let directory = kernel.actor_directory();
     let several = resolved.takes_part_in_several_threads(kernel.agent_kinds());
-    let name = controllers.named(participant).await;
+    let name = directory.named(participant).await;
     let line = ThreadId::line(channel.id);
-    let announcing = controllers.answering(&channel, context, line).await;
+    let announcing = directory.answering(&channel, context, line).await;
     let joined = state.join_thread(participant, name.clone(), thread, several, &announcing).await;
     joined.map_err(Error::from)?.stored?;
     let system = state.in_systems_name();
@@ -1249,7 +1246,7 @@ fn listed_in(channel: &Channel, participant: ActorId) -> Result<Participant> {
     listed.ok_or_else(|| ChannelError::NotAParticipant { participant, channel: channel.id }.into())
 }
 
-/// `listed`, a participant of `channel`, resolved (`ResolvedParticipant::resolve`); `None` for one
+/// `listed`, a participant of `channel`, resolved (`ActorDirectory::resolve`); `None` for one
 /// that cannot be resolved - a deleted agent resting in the channel.
 ///
 /// # Errors
@@ -1259,8 +1256,7 @@ async fn resolve_in(
     channel: &Channel,
     listed: &Participant,
 ) -> Result<Option<ResolvedParticipant>> {
-    let controllers = kernel.controller_manager();
-    ResolvedParticipant::resolve(controllers, listed, channel.session_id, Some(channel.id)).await
+    kernel.actor_directory().resolve(listed, channel.session_id, Some(channel.id)).await
 }
 
 /// Lets `participant` go from `thread` of `channel` alone on behalf of `context`, by the way `exit`
@@ -1295,10 +1291,10 @@ pub(crate) async fn let_go_from_thread(
             }
         }
         ChannelAt::Stopped(_, state) => {
-            let controllers = kernel.controller_manager();
-            let name = controllers.named(participant).await;
+            let directory = kernel.actor_directory();
+            let name = directory.named(participant).await;
             let line = ThreadId::line(document.id);
-            let announcing = controllers.answering(&document, context, line).await;
+            let announcing = directory.answering(&document, context, line).await;
             let left = state.leave_thread(participant, name, thread, &announcing).await;
             left.map_err(Error::from)?.stored?;
         }
@@ -1930,7 +1926,7 @@ mod tests {
         let bob = ActorId::User(world.bob);
         // Out of the document alone - its history not stored, as a failed store would leave it.
         let document = world.kernel.entity_stores().channels.get(&alice, channel).await.unwrap();
-        let controller = world.kernel.controller_manager().channel_controller(document).await;
+        let controller = world.kernel.session_manager().channel_controller(document).await;
         let system = SecurityContext::system();
         controller.remove_participant(&system, bob, ActorId::User(world.alice)).await.unwrap();
         let history = world.kernel.history_store();
@@ -1977,7 +1973,7 @@ mod tests {
         let bob = ActorId::User(world.bob);
         // Out of the document alone - its history not stored, as a failed store would leave it.
         let document = world.kernel.entity_stores().channels.get(&alice, channel).await.unwrap();
-        let controller = world.kernel.controller_manager().channel_controller(document).await;
+        let controller = world.kernel.session_manager().channel_controller(document).await;
         let system = SecurityContext::system();
         controller.remove_participant(&system, bob, ActorId::User(world.alice)).await.unwrap();
         let history = world.kernel.history_store();
@@ -2015,7 +2011,7 @@ mod tests {
         let bob = ActorId::User(world.bob);
         // Out of the document alone - its history not stored, as a failed store would leave it.
         let document = world.kernel.entity_stores().channels.get(&alice, channel).await.unwrap();
-        let controller = world.kernel.controller_manager().channel_controller(document).await;
+        let controller = world.kernel.session_manager().channel_controller(document).await;
         let system = SecurityContext::system();
         controller.remove_participant(&system, bob, ActorId::User(world.alice)).await.unwrap();
 
@@ -2052,10 +2048,10 @@ mod tests {
         assert!(world.kernel.stop_session(&alice, id).await.unwrap());
         let bob = ActorId::User(world.bob);
         let line = ThreadId::line(channel);
-        let controllers = world.kernel.controller_manager();
+        let kernel = &world.kernel;
         let document = world.kernel.entity_stores().channels.get(&alice, channel).await.unwrap();
-        let controller = controllers.channel_controller(document).await;
-        let state = controllers.channel_state_controller(&controller).await.unwrap();
+        let controller = kernel.session_manager().channel_controller(document).await;
+        let state = kernel.channel_states().controller(&controller).await.unwrap();
         state.take_stored().await.unwrap();
         let announcing = state.in_systems_name();
         let end = state.read(|state| state.history().end()).await;

@@ -87,8 +87,8 @@ async fn channel_built(
     // Its participants' joins recorded, as if they had founded it (issue 420).
     kernel.state_store().put(channel.id, &mut founded(&channel)).await.unwrap();
     let session =
-        kernel.controller_manager().session_controller(bare_session(channel.session_id)).await;
-    let channel = kernel.controller_manager().channel_controller(channel).await;
+        kernel.session_manager().session_controller(bare_session(channel.session_id)).await;
+    let channel = kernel.session_manager().channel_controller(channel).await;
     ChannelLoop::new(ChannelRuntime::new(kernel, Arc::new(executor), session, channel, Weak::new()))
         .await
         .unwrap()

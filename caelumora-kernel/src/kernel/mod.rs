@@ -39,11 +39,10 @@ use crate::actor::AgentKinds;
 use crate::actor::OutboxManager;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
-use crate::channel::Participation;
+use crate::channel::{ActorDirectory, ChannelStates, Participation, UserChannelStates};
 use crate::command::{command_providers, CommandExecutor};
 use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
-use crate::controller::ControllerManager;
 use crate::event::EventBus;
 use crate::group::GroupManager;
 use crate::procedure::ProcedureExecutor;
@@ -93,7 +92,12 @@ pub struct Kernel {
     /// actor (issue 370).
     agent_kinds: Arc<AgentKinds>,
     event_bus: Arc<EventBus>,
-    controller_manager: Arc<ControllerManager>,
+    /// The users and agents the sessions name, as they are in this instance.
+    actor_directory: ActorDirectory,
+    /// The states of the channels, one controller of each in this instance.
+    channel_states: Arc<ChannelStates>,
+    /// The states of the users in channels, one controller of each in this instance.
+    user_channel_states: Arc<UserChannelStates>,
     /// The decisions on participants: whether one may run, take part in a channel, and act for
     /// whom (issue 356).
     participation: Arc<Participation>,
@@ -247,8 +251,21 @@ impl Kernel {
         &self.component_builder
     }
 
-    pub fn controller_manager(&self) -> &Arc<ControllerManager> {
-        &self.controller_manager
+    /// The users and agents the sessions name, as they are in this instance.
+    #[expect(private_interfaces, reason = "participants are resolved by the kernel alone")]
+    pub fn actor_directory(&self) -> &ActorDirectory {
+        &self.actor_directory
+    }
+
+    /// The states of the channels, one controller of each in this instance.
+    #[expect(private_interfaces, reason = "the states of channels are written by the kernel alone")]
+    pub fn channel_states(&self) -> &Arc<ChannelStates> {
+        &self.channel_states
+    }
+
+    /// The states of the users in channels: up to where each of them read a channel's threads.
+    pub fn user_channel_states(&self) -> &Arc<UserChannelStates> {
+        &self.user_channel_states
     }
 
     /// The decisions on participants: whether one may run, take part in a channel, and act for

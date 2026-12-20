@@ -188,7 +188,7 @@ impl ChannelLoop {
             true => {
                 let recipient_name = self.name_of(delegation.recipient).await;
                 let announcing =
-                    self.controllers.answering(&self.channel(), &by, ThreadId::line(self.id)).await;
+                    self.directory.answering(&self.channel(), &by, ThreadId::line(self.id)).await;
                 self.state.delegate(thread, delegation, &announcing, recipient_name).await
             }
             false => None,

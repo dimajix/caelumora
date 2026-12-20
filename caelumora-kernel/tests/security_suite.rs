@@ -676,11 +676,11 @@ async fn up_to_where_a_channel_was_read_is_marked_by_its_reader_alone() {
         .expect("without what was said");
     let after = side.say_as(world.alice, "after bob", Vec::new()).await;
     let mark = |user: UserId, message: MessageId| {
-        let controllers = world.kernel.controller_manager();
+        let states = world.kernel.user_channel_states();
         let (session, channel) = (session.id(), side.id());
         async move {
-            controllers
-                .user_channel_state_controller(&World::as_user(user), user, channel)
+            states
+                .controller(&World::as_user(user), user, channel)
                 .await
                 .unwrap()
                 .mark_read(&World::as_user(user), session, ThreadId::line(channel), message)
@@ -746,12 +746,10 @@ async fn up_to_where_a_thread_was_read_is_marked_by_its_reader_alone() {
     let thread = session.open_thread(&alice, main.id(), ThreadSpec::new(origin)).await.unwrap();
     let aside = main.said_by(world.alice, thread).await;
     let mark = |user: UserId, message: MessageId| {
-        let controllers = world.kernel.controller_manager();
+        let states = world.kernel.user_channel_states();
         let (session, channel) = (session.id(), main.id());
         async move {
-            let controller = controllers
-                .user_channel_state_controller(&World::as_user(user), user, channel)
-                .await;
+            let controller = states.controller(&World::as_user(user), user, channel).await;
             controller.unwrap().mark_read(&World::as_user(user), session, thread, message).await
         }
     };
@@ -2773,7 +2771,7 @@ async fn a_workspace_is_not_put_into_a_deleted_session() {
 async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     let world = World::new().await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
-    let controllers = world.kernel.controller_manager();
+    let states = world.kernel.user_channel_states();
     let (users, agents) = (world.kernel.user_manager(), world.kernel.agent_manager());
     let not_found =
         |found: Result<(), StoreError>| matches!(found, Err(StoreError::NotFound { .. }));
@@ -2810,8 +2808,7 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     assert!(not_found(found.map(drop)), "nor her profile");
     assert_eq!(asked.permissions(), permissions(&["bob: GetUserProfile(alice's) no"]));
     let channel = ChannelId::new();
-    let (found, asked) =
-        world.asked(controllers.user_channel_state_controller(&bob, world.alice, channel)).await;
+    let (found, asked) = world.asked(states.controller(&bob, world.alice, channel)).await;
     assert!(not_found(found.map(drop)), "nor her state in a channel");
     assert!(asked.permissions().is_empty(), "asked of nobody: it has no attributes");
 

@@ -1,15 +1,28 @@
 //! `SessionManager`: the lifecycles of sessions and their channels, by which the procedures of a
 //! session and of a channel make, delete, restore and purge them (`procedure::session`,
-//! `procedure::channel`), with the sessions' own projects, which go with them.
+//! `procedure::channel`), the sessions' own projects, which go with them, and the one controller of
+//! each session and channel in this instance.
 
+use crate::controller::{ChannelController, SessionController};
+use crate::event::EventBus;
+use crate::group::ParticipantGroups;
 use crate::project::OwnProject;
-use caelumora_domain::channel::Channel;
-use caelumora_domain::session::Session;
+use caelumora_domain::channel::{Channel, ChannelId};
+use caelumora_domain::security::SecuredMut;
+use caelumora_domain::session::{Session, SessionId};
+use caelumora_domain::store::Stored;
+use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_entity::registry::LiveRegistry;
+use caelumora_security::Policies;
 use std::fmt;
 use std::sync::Arc;
 
-/// The lifecycles of sessions and their channels, and the own projects of sessions.
+/// The lifecycles of sessions and their channels, the own projects of sessions, and the one
+/// controller of each session and channel in this instance.
+///
+/// A controller is held by whoever runs or changes its document, and made anew once nobody does. It
+/// follows no change announced: where the session runs, it is the one writer of its document.
 pub(crate) struct SessionManager {
     /// By which its sessions are made, deleted, restored and purged by the procedures, each change
     /// but a purge announced as it is stored (issue 593).
@@ -19,6 +32,14 @@ pub(crate) struct SessionManager {
     channel_lifecycle: Arc<Lifecycle<Channel>>,
     /// The finder of the sessions' own projects, a dependent part of the lifecycle of sessions.
     own_projects: Arc<OwnProject>,
+    /// The groups of the participants, which follow the documents of sessions and channels.
+    participants: Arc<ParticipantGroups>,
+    /// The groups the access lists of the documents name.
+    groups: Arc<dyn NamedGroups>,
+    events: Arc<EventBus>,
+    policies: Policies,
+    sessions: LiveRegistry<SessionId, SessionController>,
+    channels: LiveRegistry<ChannelId, ChannelController>,
 }
 
 impl fmt::Debug for SessionManager {
@@ -30,12 +51,30 @@ impl fmt::Debug for SessionManager {
 impl SessionManager {
     /// The manager of the sessions and channels `session_lifecycle` and `channel_lifecycle` keep,
     /// and of the sessions' own projects `own_projects` finds.
+    ///
+    /// The groups of their participants follow them by the dependent part `participants`. `groups`
+    /// tells of the groups the access lists name. What changes is announced on `events`, and asked
+    /// of `policies`.
     pub fn new(
         session_lifecycle: Arc<Lifecycle<Session>>,
         channel_lifecycle: Arc<Lifecycle<Channel>>,
         own_projects: Arc<OwnProject>,
+        participants: Arc<ParticipantGroups>,
+        groups: Arc<dyn NamedGroups>,
+        events: Arc<EventBus>,
+        policies: &Policies,
     ) -> Self {
-        Self { session_lifecycle, channel_lifecycle, own_projects }
+        Self {
+            session_lifecycle,
+            channel_lifecycle,
+            own_projects,
+            participants,
+            groups,
+            events,
+            policies: policies.clone(),
+            sessions: LiveRegistry::default(),
+            channels: LiveRegistry::default(),
+        }
     }
 
     /// The lifecycle of its sessions: each made, deleted, restored and purged by the procedures of
@@ -56,5 +95,86 @@ impl SessionManager {
     /// session whose own was lifted.
     pub fn own_projects(&self) -> &Arc<OwnProject> {
         &self.own_projects
+    }
+
+    /// The controller of `session` in this instance, as the session starts here, or is changed
+    /// while it does not run.
+    ///
+    /// It is the one that lives, held by a loop of an earlier run, say, with `session` taken over
+    /// as it now stands, or one made of it.
+    pub async fn session_controller(&self, session: Session) -> Arc<SessionController> {
+        let made = || {
+            let document = self.live(session.clone(), &self.session_lifecycle);
+            SessionController::new(document, Arc::clone(&self.participants))
+        };
+        SessionController::shared_in(&self.sessions, session.clone(), made).await
+    }
+
+    /// The controller of `channel` in this instance, as `session_controller` gives a session's.
+    pub async fn channel_controller(&self, channel: Channel) -> Arc<ChannelController> {
+        let made = || {
+            let document = self.live(channel.clone(), &self.channel_lifecycle);
+            let participants = Arc::clone(&self.participants);
+            ChannelController::new(document, self.policies.clone(), participants)
+        };
+        ChannelController::shared_in(&self.channels, channel.clone(), made).await
+    }
+
+    /// `document`, live, written to the store of `lifecycle`.
+    fn live<T: Stored + SecuredMut>(
+        &self,
+        document: T,
+        lifecycle: &Lifecycle<T>,
+    ) -> LiveDocument<T> {
+        LiveDocument::new(
+            document,
+            Arc::clone(lifecycle.store()),
+            Arc::clone(&self.groups),
+            Arc::clone(self.policies.access_policy()),
+            Arc::<EventBus>::clone(&self.events),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::TestKernel;
+    use caelumora_domain::channel::testing::make_channel;
+    use caelumora_domain::session::testing::bare_session;
+    use caelumora_domain::value::name::Name;
+    use caelumora_security::SecurityContext;
+
+    /// A session and a channel have one controller in the instance while it is used, which takes
+    /// over the document whoever asks for it gives, but not a copy older than its own; and a new
+    /// one once nobody uses it.
+    #[tokio::test]
+    async fn a_session_and_a_channel_have_one_controller_in_the_instance_while_it_is_used() {
+        let kernel = TestKernel::default().build();
+        let (manager, stores) = (kernel.session_manager(), kernel.entity_stores());
+        let session = bare_session(SessionId::new());
+        assert!(
+            Arc::ptr_eq(
+                &manager.session_controller(session.clone()).await,
+                &manager.session_controller(session).await
+            ),
+            "one session controller"
+        );
+        let system = SecurityContext::system();
+        let mut channel = make_channel(SessionId::new(), "main");
+        stores.channels.create(&system, &mut channel).await.unwrap();
+        let earlier = manager.channel_controller(channel.clone()).await;
+        let mut renamed = Channel { name: Name::new("renamed").unwrap(), ..channel.clone() };
+        stores.channels.update(&system, &mut renamed).await.unwrap();
+
+        let now = manager.channel_controller(renamed).await;
+        assert!(Arc::ptr_eq(&earlier, &now), "one channel controller");
+        assert_eq!(now.name().to_string(), "renamed", "with the document given");
+        drop(manager.channel_controller(channel.clone()).await);
+        assert_eq!(now.name().to_string(), "renamed", "an older copy sets nothing back");
+
+        // Nobody uses it any more: the next one is made of what is given.
+        drop((earlier, now));
+        assert_eq!(manager.channel_controller(channel).await.name().to_string(), "main");
     }
 }

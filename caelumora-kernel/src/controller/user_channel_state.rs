@@ -18,7 +18,7 @@ use tracing::debug;
 /// The one writer of a user's state in a channel in this instance (issue 658): up to where they
 /// read each of its threads (issues 404, 595) - whether the channel runs or not, and whether they
 /// take part in it or only read it. Held live per process
-/// (`ControllerManager::user_channel_state_controller`) while it is used, and loaded anew after.
+/// (`UserChannelStates::controller`) while it is used, and loaded anew after.
 #[derive(Debug)]
 pub struct UserChannelStateController {
     user: UserId,
@@ -32,12 +32,12 @@ pub struct UserChannelStateController {
 
 impl UserChannelStateController {
     /// The state of `user` in `channel`, as `states` keeps it - an empty one, not stored, while it
-    /// keeps none; the channel reached in `channels`, its messages in `histories`. Made by the
-    /// `ControllerManager`, which keeps one per user and channel.
+    /// keeps none; the channel reached in `channels`, its messages in `histories`.
+    /// `UserChannelStates` keeps one per user and channel.
     ///
     /// # Errors
     /// Whatever the store reports.
-    pub(super) async fn load(
+    pub async fn load(
         user: UserId,
         channel: ChannelId,
         states: Arc<dyn StateStore>,
@@ -50,7 +50,7 @@ impl UserChannelStateController {
     }
 
     /// What `read` reads of the state as it stands, once a change under way is stored.
-    pub(crate) async fn read<R>(&self, read: impl FnOnce(&UserChannelState) -> R) -> R {
+    pub async fn read<R>(&self, read: impl FnOnce(&UserChannelState) -> R) -> R {
         self.state.read(read).await
     }
 

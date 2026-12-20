@@ -678,9 +678,9 @@ impl ChannelView {
     }
 
     /// The threads open in the channel but its line (issue 595), in the order of their ids, as its
-    /// state holds them, whether it runs or not (`ControllerManager::read_channel_state`, issue
-    /// 659): none if it cannot be read, which is logged. Whoever reads the channel reads them
-    /// (issue 557); what is new in each to a viewing user with `Detail::UNREAD` in `detail`.
+    /// state holds them, whether it runs or not (`ChannelStates::read`): none if it cannot be read,
+    /// which is logged. Whoever reads the channel reads them; what is new in each to a
+    /// viewing user with `Detail::UNREAD` in `detail`.
     async fn threads(&self, detail: Detail) -> Vec<ThreadSnapshot> {
         let opened = |state: &ChannelState| {
             let opened = state.threads.keys().filter_map(|&id| {
@@ -690,8 +690,7 @@ impl ChannelView {
             });
             opened.collect::<Vec<_>>()
         };
-        let controllers = self.views().controller_manager();
-        let opened = match controllers.read_channel_state(self.channel.id, opened).await {
+        let opened = match self.views().channel_states().read(self.channel.id, opened).await {
             Ok(opened) => opened,
             Err(e) => {
                 warn!("Cannot read the threads of channel {}: {}", self.channel.id, e);
@@ -737,7 +736,7 @@ impl ChannelView {
     /// and may read, after the last one they read there and from where their view of the history
     /// begins - counted up to `Unread::CAP` -, and whether one of them addresses them. Read whether
     /// the channel runs or not: what they read of the controller of their state where one lives
-    /// (`ControllerManager::read_user_channel_state`), the history from the store.
+    /// (`UserChannelStates::read`), the history from the store.
     ///
     /// # Errors
     /// `Failed` if the history or what the user read cannot be read.
@@ -746,11 +745,15 @@ impl ChannelView {
         if !self.whole() {
             return Ok(None);
         }
-        let controllers = self.views().controller_manager();
         let read = |state: &UserChannelState| {
             (state.read_in(thread).map(|read| read.message), state.unread_from(thread))
         };
-        let reading = controllers.read_user_channel_state(user, self.channel.id, read);
+        let reading = self.views().user_channel_states().read(
+            self.views().context(),
+            user,
+            self.channel.id,
+            read,
+        );
         let (read_up_to, from) = reading.await.map_err(|e| {
             warn!("Cannot read what user {} read of channel {}: {}", user, self.channel.id, e);
             ViewError::failed(e, format!("reading what was read of channel {}", self.channel.id))
@@ -1211,15 +1214,14 @@ impl ParticipantView {
 
     /// The threads the participant takes part in (issue 602), as the channel's history records
     /// its memberships, read from the channel's state whether it runs or not
-    /// (`ControllerManager::read_channel_state`, issue 659): none for a former one, or if they
-    /// cannot be read, which is logged.
+    /// (`ChannelStates::read`): none for a former one, or if they cannot be read, which is logged.
     async fn threads(&self) -> Vec<ThreadId> {
         if self.former {
             return Vec::new();
         }
         let (channel, id) = (self.channel.channel.id, self.id());
         let memberships = |state: &ChannelState| state.attendance().memberships(id);
-        match self.views().controller_manager().read_channel_state(channel, memberships).await {
+        match self.views().channel_states().read(channel, memberships).await {
             Ok(memberships) => memberships.into_keys().collect(),
             Err(e) => {
                 warn!("Cannot read where {} takes part in channel {}: {}", self.id(), channel, e);
@@ -1768,10 +1770,8 @@ mod tests {
         let controller = |user: &User| {
             let (kernel, user) = (&kernel, user.id);
             async move {
-                Arc::clone(kernel.views(as_user(user)).controller_manager())
-                    .user_channel_state_controller(as_user(user).context(), user, channel.id)
-                    .await
-                    .unwrap()
+                let states = kernel.user_channel_states();
+                states.controller(as_user(user).context(), user, channel.id).await.unwrap()
             }
         };
         let line = ThreadId::line(channel.id);

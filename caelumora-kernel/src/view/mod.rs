@@ -56,9 +56,8 @@ pub use session::SessionView;
 
 use crate::actor::OutboxManager;
 use crate::attachment::AttachmentManager;
-use crate::channel::Participation;
+use crate::channel::{ActorDirectory, ChannelStates, Participation, UserChannelStates};
 use crate::component::ComponentRegistry;
-use crate::controller::ControllerManager;
 use crate::group::GroupView;
 use crate::kernel::Kernel;
 use crate::session::{Found, SessionLoop, SessionRegister};
@@ -165,7 +164,9 @@ pub struct Views {
     workspaces: Arc<WorkspaceManager>,
     /// Where a session's workspace is asked whether it may be used in a
     /// channel (issue 344).
-    controllers: Arc<ControllerManager>,
+    directory: ActorDirectory,
+    channel_states: Arc<ChannelStates>,
+    user_channel_states: Arc<UserChannelStates>,
     /// Who may be taken in, asked of the candidates of a session (issue 356).
     participation: Arc<Participation>,
     /// Where a user follows a channel through, running or not (issue 386).
@@ -188,7 +189,9 @@ impl Views {
             prompts: Arc::clone(kernel.prompts()),
             components: Arc::clone(kernel.component_builder().registry()),
             workspaces: Arc::clone(kernel.workspace_manager()),
-            controllers: Arc::clone(kernel.controller_manager()),
+            directory: kernel.actor_directory().clone(),
+            channel_states: Arc::clone(kernel.channel_states()),
+            user_channel_states: Arc::clone(kernel.user_channel_states()),
             participation: Arc::clone(kernel.participation()),
             outboxes: Arc::clone(kernel.outbox_manager()),
             attachments: Arc::clone(kernel.attachment_manager()),
@@ -272,9 +275,19 @@ impl Views {
         &self.outboxes
     }
 
-    /// The controllers of this instance: a session's workspace among them.
-    pub(crate) fn controller_manager(&self) -> &Arc<ControllerManager> {
-        &self.controllers
+    /// The users and agents the sessions name, as they are in this instance.
+    fn actor_directory(&self) -> &ActorDirectory {
+        &self.directory
+    }
+
+    /// What a channel's state holds, whether the channel runs or not.
+    fn channel_states(&self) -> &ChannelStates {
+        &self.channel_states
+    }
+
+    /// What a viewing user read of each channel.
+    fn user_channel_states(&self) -> &UserChannelStates {
+        &self.user_channel_states
     }
 
     pub(crate) fn participation(&self) -> &Participation {

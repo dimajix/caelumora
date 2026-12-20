@@ -46,7 +46,7 @@ struct Entered {
 }
 
 /// The one writer of a channel's state in this instance (issue 658): its history, its threads and
-/// their delegations, held live per process (`ControllerManager::channel_state_controller`) and
+/// their delegations, held live per process (`ChannelStates::controller`) and
 /// reached by the controller of the channel's document. Every change is stored as it is made, under
 /// the lock of its `LiveState`, and what the event bus is told of it - a message said, a delegation
 /// let go - is announced there through the channel's document (`ChannelController`) once it is
@@ -64,11 +64,11 @@ pub(crate) struct ChannelStateController {
 
 impl ChannelStateController {
     /// The state of the channel whose document `channel` holds, as `store` keeps it - a new one,
-    /// stored, if it keeps none. Made by the `ControllerManager`, which keeps one per channel.
+    /// stored, if it keeps none. `ChannelStates` keeps one per channel.
     ///
     /// # Errors
     /// Whatever the store reports.
-    pub(super) async fn load(
+    pub async fn load(
         store: Arc<dyn StateStore>,
         channel: Arc<ChannelController>,
     ) -> StoreResult<Self> {
@@ -118,7 +118,7 @@ impl ChannelStateController {
         if missed.is_empty() {
             return Ok(());
         }
-        // Named before the state is held: naming asks the controllers.
+        // Named before the state is held: naming asks the directory.
         let mut named_missed = Vec::with_capacity(missed.len());
         for participant in missed {
             named_missed.push((participant, named(participant).await));
@@ -661,10 +661,9 @@ mod tests {
         let system = SecurityContext::system();
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
         let (session, id) = (channel.session_id, channel.id);
-        let controllers = kernel.controller_manager();
-        let document = controllers.channel_controller(channel).await;
-        let state = controllers.channel_state_controller(&document).await.unwrap();
-        let again = controllers.channel_state_controller(&document).await.unwrap();
+        let document = kernel.session_manager().channel_controller(channel).await;
+        let state = kernel.channel_states().controller(&document).await.unwrap();
+        let again = kernel.channel_states().controller(&document).await.unwrap();
         assert!(Arc::ptr_eq(&state, &again), "one while it lives");
         let stored = || async {
             let states = kernel.state_store();
@@ -709,7 +708,7 @@ mod tests {
         let system = SecurityContext::system();
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
         let (session, id) = (channel.session_id, channel.id);
-        let document = kernel.controller_manager().channel_controller(channel).await;
+        let document = kernel.session_manager().channel_controller(channel).await;
         let memory = Arc::new(MemoryStore::new());
         let store = FailingStates::over(&memory);
         let states: Arc<dyn StateStore> = Arc::<FailingStates>::clone(&store);
@@ -776,9 +775,8 @@ mod tests {
         let system = SecurityContext::system();
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
         let (session, id) = (channel.session_id, channel.id);
-        let controllers = kernel.controller_manager();
-        let document = controllers.channel_controller(channel).await;
-        let state = controllers.channel_state_controller(&document).await.unwrap();
+        let document = kernel.session_manager().channel_controller(channel).await;
+        let state = kernel.channel_states().controller(&document).await.unwrap();
         let line = ThreadId::line(id);
         let announcing = Answering::in_channel(session, id, "system", &system).in_thread(line);
         let thread = ThreadId::new();
@@ -845,9 +843,8 @@ mod tests {
         let system = SecurityContext::system();
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
         let (session, id) = (channel.session_id, channel.id);
-        let controllers = kernel.controller_manager();
-        let document = controllers.channel_controller(channel).await;
-        let state = controllers.channel_state_controller(&document).await.unwrap();
+        let document = kernel.session_manager().channel_controller(channel).await;
+        let state = kernel.channel_states().controller(&document).await.unwrap();
         let line = ThreadId::line(id);
         let hers = SecurityContext::new(ActorId::User(UserId::new()));
         let announcing = Answering::in_channel(session, id, "alice", &hers).in_thread(line);
@@ -929,9 +926,8 @@ mod tests {
         let system = SecurityContext::system();
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
         let (session, id) = (channel.session_id, channel.id);
-        let controllers = kernel.controller_manager();
-        let document = controllers.channel_controller(channel).await;
-        let state = controllers.channel_state_controller(&document).await.unwrap();
+        let document = kernel.session_manager().channel_controller(channel).await;
+        let state = kernel.channel_states().controller(&document).await.unwrap();
         let line = ThreadId::line(id);
         let announcing = Answering::in_channel(session, id, "system", &system).in_thread(line);
         let (alice, bob) = (ActorId::User(alice), ActorId::User(bob));
@@ -989,7 +985,7 @@ mod tests {
         let system = SecurityContext::system();
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
         let (session, id) = (channel.session_id, channel.id);
-        let document = kernel.controller_manager().channel_controller(channel).await;
+        let document = kernel.session_manager().channel_controller(channel).await;
         let memory = Arc::new(MemoryStore::new());
         let store = FailingStates::over(&memory);
         let states: Arc<dyn StateStore> = Arc::<FailingStates>::clone(&store);

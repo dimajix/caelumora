@@ -15,7 +15,10 @@ use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::document::LiveDocument;
+use caelumora_entity::registry::LiveRegistry;
 use caelumora_security::SecurityContext;
+use std::convert::Infallible;
+use std::future;
 use std::sync::Arc;
 
 /// The one writer of a session's document.
@@ -29,15 +32,28 @@ pub struct SessionController {
 
 impl SessionController {
     /// The writer of the live `session`, followed by the groups of its participants.
+    ///
+    /// It has `participants` follow the document itself, since it takes a participant out of those
+    /// same groups before the document.
     pub fn new(session: LiveDocument<Session>, participants: Arc<ParticipantGroups>) -> Self {
         let session = session.following(vec![Arc::<ParticipantGroups>::clone(&participants)]);
         Self { session, participants }
     }
 
-    /// Takes `session` over as it now stands (`LiveDocument::take_over`): as the session starts
-    /// here (issue 658), or is changed while it does not run (issue 659).
-    pub(super) async fn take_over(&self, session: Session) {
-        self.session.take_over(session).await;
+    /// The one controller of `session` that `registry` holds, with `session` taken over as it now
+    /// stands, or the one `made` makes.
+    ///
+    /// The document is taken over apart from the registry, since that waits for a change under way,
+    /// which the registry is not held for.
+    pub async fn shared_in(
+        registry: &LiveRegistry<SessionId, Self>,
+        session: Session,
+        made: impl FnOnce() -> Self,
+    ) -> Arc<Self> {
+        let made = || future::ready(Ok::<_, Infallible>(made()));
+        let Ok(controller) = registry.get_or_load(session.id, made).await;
+        controller.session.take_over(session).await;
+        controller
     }
 
     /// The session as it is now: a snapshot, to be read or handed on to an operation - not to be

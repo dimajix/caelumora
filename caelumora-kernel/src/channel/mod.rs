@@ -5,6 +5,7 @@
 mod actors;
 mod control;
 mod delegation;
+mod directory;
 mod door;
 mod history;
 mod inbox;
@@ -15,19 +16,24 @@ mod resolved;
 mod run;
 mod running;
 mod spec;
+mod states;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 #[cfg(test)]
 mod tests;
 mod thread;
 mod threads;
+mod user_states;
 
+pub(crate) use directory::ActorDirectory;
 pub(crate) use door::Admitted;
 pub(crate) use history::history_start;
 pub(crate) use participation::Participation;
 pub(crate) use resolved::{ResolvedKind, ResolvedParticipant};
 pub use spec::ThreadSpec;
+pub(crate) use states::ChannelStates;
 pub(crate) use threads::{require_closing, require_opening, require_origin};
+pub use user_states::UserChannelStates;
 
 use crate::actor::approval::ApproverActor;
 use crate::actor::user::UserActor;
@@ -35,7 +41,7 @@ use crate::actor::AgentKinds;
 use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::component::BuildContext;
-use crate::controller::{ChannelController, ChannelStateController, ControllerManager};
+use crate::controller::{ChannelController, ChannelStateController};
 use crate::kernel::{owner_context, ChannelRuntime};
 use crate::moderator::Moderator;
 use crate::session::SessionError;
@@ -213,7 +219,7 @@ pub enum ChannelError {
     ThreadQuiet { thread: ThreadId, channel: ChannelId },
 }
 
-/// Whether `error` of `ResolvedParticipant::resolve` or of building its actor says
+/// Whether `error` of `ActorDirectory::resolve` or of building its actor says
 /// that the participant cannot be run - its agent's personality, or the
 /// component bundles it includes (issue 270), are gone or not the
 /// agent's to read - rather than that the store failed.
@@ -375,7 +381,7 @@ pub struct ChannelLoop {
     runtime: ChannelRuntime,
     /// The services it works with, taken from `runtime` once (issue 229).
     policies: Policies,
-    controllers: Arc<ControllerManager>,
+    directory: ActorDirectory,
     /// The agents it asks whether one still exists, and whose context a reader may read.
     agents: Arc<AgentManager>,
     participation: Arc<Participation>,
@@ -433,7 +439,7 @@ impl ChannelLoop {
         let id = channel.id;
         let session_id = channel.session_id;
         let history_store = Arc::clone(runtime.history_store());
-        let controllers = runtime.controller_manager();
+        let directory = ActorDirectory::new(runtime.user_manager(), runtime.agent_manager());
         // What of its state cannot be read keeps it from being built, as what it is.
         let unreadable = |cause: StoreError| -> Error {
             match cause {
@@ -443,9 +449,9 @@ impl ChannelLoop {
                 cause => Error::new(cause),
             }
         };
-        let state = controllers.channel_state_controller(&channel_controller).await;
+        let state = runtime.channel_states().controller(&channel_controller).await;
         let state = state.map_err(unreadable)?;
-        let named = |participant| controllers.named(participant);
+        let named = |participant| directory.named(participant);
         state.reconcile_stored(named).await.map_err(unreadable)?;
 
         let (requests_tx, requests_rx) = mpsc::unbounded_channel();
@@ -454,7 +460,7 @@ impl ChannelLoop {
             session_id,
             channel: channel_controller,
             policies: runtime.policies().clone(),
-            controllers: Arc::clone(runtime.controller_manager()),
+            directory,
             agents: Arc::clone(runtime.agent_manager()),
             participation: Arc::clone(runtime.participation()),
             attachments: Arc::clone(runtime.attachment_manager()),
@@ -577,10 +583,9 @@ impl ChannelLoop {
     }
 
     /// `participant` with what its actor is built from
-    /// (`ResolvedParticipant::resolve`).
+    /// (`ActorDirectory::resolve`).
     async fn resolve(&self, participant: &Participant) -> Result<Option<ResolvedParticipant>> {
-        ResolvedParticipant::resolve(&self.controllers, participant, self.session_id, Some(self.id))
-            .await
+        self.directory.resolve(participant, self.session_id, Some(self.id)).await
     }
 
     /// The session the channel belongs to (issues 123, 361), given it with

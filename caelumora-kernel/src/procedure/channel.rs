@@ -17,7 +17,7 @@ use super::holder::{self, Cascaded};
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
 use super::{Conflict, Key, Locks, Procedure};
-use crate::channel::{ChannelLoop, ResolvedParticipant};
+use crate::channel::ChannelLoop;
 use crate::kernel::Kernel;
 use crate::session::{
     require_classification, unavailable, ChannelRun, ChannelSpec, SessionError, SessionLoop,
@@ -148,7 +148,7 @@ impl InSession for Create {
                 ChannelAt::Running(channel)
             }
             SessionAt::Stopped(_) => {
-                let controller = kernel.controller_manager().channel_controller(document.clone());
+                let controller = kernel.session_manager().channel_controller(document.clone());
                 ChannelAt::stopped(kernel, controller.await).await?
             }
         };
@@ -240,8 +240,7 @@ async fn asked_for(
             StoreError::PermissionDenied,
         )
         .await?;
-    let controllers = kernel.controller_manager();
-    let founders = ResolvedParticipant::resolve_existing(controllers, &participants, &channel);
+    let founders = kernel.actor_directory().resolve_existing(&participants, &channel);
     kernel.participation().require_admitted(context, Some(&channel), &founders.await?).await?;
     Ok((channel, participants.iter().map(Participant::actor_id).collect()))
 }
@@ -426,7 +425,7 @@ impl InSession for Restore {
         let document = holder::restore(log, kernel, &context, deleted).await?;
         // Letting them go was permitted as they left the session: stored in the kernel's name.
         let system = SecurityContext::system();
-        let controller = kernel.controller_manager().channel_controller(document).await;
+        let controller = kernel.session_manager().channel_controller(document).await;
         match &session {
             // Built at once: one whose history cannot be read refused as it is taken over, before
             // anything of it is stored, as building it would refuse it.
@@ -496,8 +495,7 @@ async fn to_restore(
     kernel.access_policy().require(context, restoring, StoreError::PermissionDenied).await?;
     let (staying, gone): (Vec<Participant>, Vec<Participant>) =
         channel.participants.iter().cloned().partition(|p| session.takes_part(p.actor_id()));
-    let controllers = kernel.controller_manager();
-    let staying = ResolvedParticipant::resolve_existing(controllers, &staying, channel).await?;
+    let staying = kernel.actor_directory().resolve_existing(&staying, channel).await?;
     kernel.participation().require_admitted(context, Some(channel), &staying).await?;
     let gone = gone.iter().map(Participant::actor_id).collect();
     Ok((deleted, gone))
@@ -656,7 +654,7 @@ impl InSession for Reclassify {
 /// `ChannelError::Forbidden` if `context` may not reclassify the channel,
 /// `SessionError::ClassificationRefused` if `classification` names compartments that are not
 /// configured, `ChannelError::NotCleared` if it is raised above a participant; what resolving a
-/// participant reports (`ResolvedParticipant::resolve_existing`); whatever storing it reports - but
+/// participant reports (`ActorDirectory::resolve_existing`); whatever storing it reports - but
 /// the fitting of a running channel's history, which its loop logs and stores with the next
 /// change, as it does an announcement of a thread.
 pub(crate) async fn reclassify(
@@ -671,10 +669,8 @@ pub(crate) async fn reclassify(
     // stored.
     channel.controller().require_reclassifying(context, &classification).await?;
     let confidentiality = kernel.confidentiality();
-    let controllers = kernel.controller_manager();
     let listed = &document.participants;
-    for participant in ResolvedParticipant::resolve_existing(controllers, listed, &document).await?
-    {
+    for participant in kernel.actor_directory().resolve_existing(listed, &document).await? {
         kernel.participation().require_cleared(&participant, context, &classification)?;
     }
     channel.controller().set_classification(context, classification.clone()).await?;
@@ -839,7 +835,7 @@ mod tests {
     }
 
     /// A channel whose participant no longer exists is restored all the same: whoever cannot be
-    /// read is not asked whether they may take part (`ResolvedParticipant::resolve_existing`), and
+    /// read is not asked whether they may take part (`ActorDirectory::resolve_existing`), and
     /// rests in it.
     #[tokio::test]
     async fn a_channel_is_restored_without_asking_of_a_participant_that_no_longer_exists() {

@@ -4,7 +4,7 @@
 use super::{channel_reading, ReadingBasis};
 use super::{ChannelView, Views};
 use crate::agent::AgentView;
-use crate::channel::{ChannelError, ResolvedParticipant};
+use crate::channel::ChannelError;
 use crate::project::ProjectView;
 use crate::session::{ChannelRun, Found, SessionError, SessionLoop};
 use crate::workspace::WorkspaceView;
@@ -241,7 +241,7 @@ impl SessionView {
         let admitting = channel.as_ref().filter(|channel| channel.unavailable().is_none());
         let channel_id = admitting.map(ChannelView::id);
         let classified = admitting.map(ChannelView::document);
-        let controllers = self.views.controller_manager();
+        let directory = self.views.actor_directory();
         let participation = self.views.participation();
         let mut candidates = Vec::new();
         for (participant, scoped_name) in found {
@@ -252,12 +252,7 @@ impl SessionView {
             let refusal = match may_change && !in_channel {
                 true => async {
                     let session = self.id();
-                    let resolving = ResolvedParticipant::resolve(
-                        controllers,
-                        &participant,
-                        session,
-                        channel_id,
-                    );
+                    let resolving = directory.resolve(&participant, session, channel_id);
                     let resolved = resolving.await?.ok_or(SessionError::CannotTakeIn(id))?;
                     let admitting = slice::from_ref(&resolved);
                     let classified = classified.map(Arc::as_ref);
@@ -454,7 +449,7 @@ impl SessionView {
     /// session does not run, read from the store, not of a controller a procedure may hold: every
     /// controller stores each change as it makes it, so the store holds what the controller holds
     /// (issue 659); unlike a state, read of its controller where one lives
-    /// (`ControllerManager::read_channel_state`, `read_user_channel_state`).
+    /// (`ChannelStates::read`, `UserChannelStates::read`).
     ///
     /// # Errors
     /// `Failed` if the store cannot be read.

@@ -19,7 +19,10 @@ use caelumora_domain::security::Subject;
 use caelumora_domain::store::{StoreError, StoreResult, Stored};
 use caelumora_domain::value::name::Name;
 use caelumora_entity::document::LiveDocument;
+use caelumora_entity::registry::LiveRegistry;
 use caelumora_security::{ActionType, Enforcement, Policies, SecurityContext, RECLASSIFY};
+use std::convert::Infallible;
+use std::future;
 use std::sync::Arc;
 
 /// The one writer of a channel's document (issue 70): changes are stored first - where the
@@ -39,6 +42,8 @@ pub struct ChannelController {
 impl ChannelController {
     /// The writer of the live `channel`, followed by the groups of its participants, asking
     /// `policies` what the store does not.
+    ///
+    /// It has `participants` follow the document itself, as `SessionController::new` does.
     pub fn new(
         channel: LiveDocument<Channel>,
         policies: Policies,
@@ -48,10 +53,20 @@ impl ChannelController {
         Self { channel, policies, participants }
     }
 
-    /// Takes `channel` over as it now stands (`LiveDocument::take_over`): as the channel starts
-    /// here, or is changed while it does not run (issue 658).
-    pub(super) async fn take_over(&self, channel: Channel) {
-        self.channel.take_over(channel).await;
+    /// The one controller of `channel` that `registry` holds, with `channel` taken over as it now
+    /// stands, or the one `made` makes.
+    ///
+    /// The document is taken over apart from the registry, since that waits for a change under way,
+    /// which the registry is not held for.
+    pub async fn shared_in(
+        registry: &LiveRegistry<ChannelId, Self>,
+        channel: Channel,
+        made: impl FnOnce() -> Self,
+    ) -> Arc<Self> {
+        let made = || future::ready(Ok::<_, Infallible>(made()));
+        let Ok(controller) = registry.get_or_load(channel.id, made).await;
+        controller.channel.take_over(channel).await;
+        controller
     }
 
     /// The channel as it is now: a snapshot, to be read or handed on to an operation - not to be
@@ -394,14 +409,14 @@ mod tests {
     /// listed agent whose actor did not run, or two takings-in of one participant racing. The
     /// channel's document is stored alone, without a session: the test is about what its
     /// controller stores and announces. The controller is made as the kernel makes it
-    /// (`ControllerManager::channel_controller`), and what it announces read from the bus.
+    /// (`SessionManager::channel_controller`), and what it announces read from the bus.
     #[tokio::test]
     async fn one_added_again_is_not_announced_again() {
         let kernel = test_kernel();
         let system = SecurityContext::system();
         let mut channel = make_channel(SessionId::new(), "main");
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
-        let controller = kernel.controller_manager().channel_controller(channel).await;
+        let controller = kernel.session_manager().channel_controller(channel).await;
         let bob = UserId::new();
         let mut events = kernel.event_bus().subscribe_all();
 

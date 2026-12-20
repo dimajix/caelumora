@@ -82,7 +82,7 @@ impl NotesManager {
     /// of nobody while it notes nothing: for the views, which decided already whom they are read
     /// for - the channel's board, the private notes its owner reads through the channels, those an
     /// agent knows of its other channels -, and read the chains alone. Without keeping a writer,
-    /// as a view reads a channel's state (`ControllerManager::read_channel_state`).
+    /// as a view reads a channel's state (`ChannelStates::read`).
     ///
     /// # Errors
     /// Whatever the store reports, but that there are none.

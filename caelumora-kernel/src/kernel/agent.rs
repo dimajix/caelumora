@@ -165,7 +165,7 @@ impl ActorRuntime for AgentRuntime {
     async fn memberships(&self) -> StoreResult<BTreeMap<ThreadId, Position>> {
         let (channel, actor) = (self.participant.channel_id, self.participant.actor);
         let memberships = |state: &ChannelState| state.attendance().memberships(actor);
-        self.kernel.controller_manager().read_channel_state(channel, memberships).await
+        self.kernel.channel_states().read(channel, memberships).await
     }
 
     async fn transcript_message(&self, id: MessageId) -> StoreResult<Option<Message>> {

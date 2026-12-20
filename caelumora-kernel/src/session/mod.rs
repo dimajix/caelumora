@@ -19,7 +19,7 @@ pub use spec::{ChannelSpec, SessionSpec};
 
 use crate::channel::ChannelLoop;
 use crate::command::CommandExecutor;
-use crate::controller::{ControllerManager, SessionController};
+use crate::controller::SessionController;
 use crate::event::{EventBus, EventSubscription, Following, SubscriptionTopic};
 use crate::kernel::{ChannelRuntime, Kernel};
 use crate::procedure::{ProcedureError, ProcedureExecutor};
@@ -285,7 +285,7 @@ pub struct SessionLoop {
     /// The services it works with, taken from `kernel` once (issue
     /// 229).
     policies: Policies,
-    controllers: Arc<ControllerManager>,
+    sessions: Arc<SessionManager>,
     events: Arc<EventBus>,
     /// The user commands of every channel of the session.
     commands: Arc<CommandExecutor>,
@@ -301,8 +301,8 @@ pub struct SessionLoop {
     start_rx: Mutex<mpsc::UnboundedReceiver<ChannelId>>,
     /// The events about its participants' names, subscribed to as the session is made, so that
     /// nothing of whom it takes in before it runs is missed; taken by `run`, which follows them.
-    /// Whether its agents exist the session follower follows (`procedure::follower`, issue
-    /// 593); taking them into their controllers is the `ControllerManager`'s (issue 121).
+    /// Whether its agents exist the session follower follows (`procedure::follower`). Taking them
+    /// into their controllers is the `UserManager`'s and the `AgentManager`'s.
     subscription: Mutex<EventSubscription>,
     /// What the participants it takes in are followed by on `subscription` (issue 590), from
     /// wherever it takes them in.
@@ -342,7 +342,7 @@ impl SessionLoop {
     /// What `channel` runs with: the one place a `ChannelRuntime` is made, so that a channel is
     /// given everything of its session, and its own controller, as it is built (issues 361, 374).
     async fn channel_runtime(self: &Arc<Self>, channel: Channel) -> ChannelRuntime {
-        let channel = self.controllers.channel_controller(channel).await;
+        let channel = self.sessions.channel_controller(channel).await;
         ChannelRuntime::new(
             Arc::clone(&self.kernel),
             Arc::clone(&self.commands),
@@ -374,7 +374,7 @@ impl SessionLoop {
         let topics = session.participants.iter().map(SubscriptionTopic::of_participant).collect();
         let subscription = kernel.event_bus().subscribe(SecurityContext::system(), topics);
         let following = subscription.following();
-        let session_controller = kernel.controller_manager().session_controller(session).await;
+        let session_controller = kernel.session_manager().session_controller(session).await;
         let (start_tx, start_rx) = mpsc::unbounded_channel();
 
         let session_loop = Arc::new(Self {
@@ -382,7 +382,7 @@ impl SessionLoop {
             session_controller,
             workspace: ArcSwapOption::new(workspace),
             policies: kernel.policies().clone(),
-            controllers: Arc::clone(kernel.controller_manager()),
+            sessions: Arc::clone(kernel.session_manager()),
             events: Arc::clone(kernel.event_bus()),
             kernel,
             commands,
@@ -655,7 +655,7 @@ mod tests {
         let first = session.create_channel(&ctx, spec("first", vec![other])).await.unwrap();
         let second = session.create_channel(&ctx, spec("second", vec![other])).await.unwrap();
 
-        // Stored and announced, as whoever changes users will: the `ControllerManager` has the one
+        // Stored and announced, as whoever changes users will: the `UserManager` has the one
         // controller both actors share read it anew.
         let event = renamed(&kernel, ActorId::User(owner), "renamed").await;
         let renamed = || {

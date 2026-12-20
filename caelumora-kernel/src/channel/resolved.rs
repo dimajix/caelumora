@@ -3,26 +3,23 @@
 
 use crate::actor::AgentKinds;
 use crate::agent::{AgentController, LivePersonality};
-use crate::controller::ControllerManager;
 use crate::user::UserController;
-use anyhow::Result;
 use caelumora_api::actor::Threads;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::approval::Approver;
-use caelumora_domain::channel::{Channel, ChannelId, InternalActor, Participant, ThreadId};
+use caelumora_domain::channel::{Channel, ChannelId, InternalActor, ThreadId};
 use caelumora_domain::role::RoleId;
 use caelumora_domain::session::SessionId;
-use caelumora_domain::store::StoreResultExt;
 use caelumora_security::SecurityContext;
 use std::iter;
 use std::sync::Arc;
 
-/// A participant as a document names it (`Participant`), resolved: with
-/// what it is in this instance (`ResolvedKind`) - what its actor is built
-/// from, and what its context and clearances follow from -, and the place
-/// it takes part in: a channel of a session, or the session alone, as it is
-/// taken in without a channel (issues 354, 356). Resolved by `resolve`, and asked
-/// whether it may take part there by `Participation`.
+/// A participant as a document names it (`Participant`), resolved to what it is in this instance
+/// (`ResolvedKind`), with the place it takes part in: a channel of a session, or the session alone,
+/// as it is taken in without a channel.
+///
+/// Its actor is built from it, and its context and clearances follow from it. `ActorDirectory`
+/// resolves it, and `Participation` is asked whether it may take part there.
 #[derive(Debug, Clone)]
 pub(crate) struct ResolvedParticipant {
     kind: ResolvedKind,
@@ -46,68 +43,10 @@ pub(crate) enum ResolvedKind {
 }
 
 impl ResolvedParticipant {
-    /// `participant` of channel `channel_id` of session `session_id` - of the session alone
-    /// without one - resolved by `controllers`: with its controller, an agent also with its
-    /// personality's, for its own context and for its actor to be built from; `None` if its user or
-    /// agent no longer exists, an agent as `ControllerManager::agent_exists` says. Asks nothing:
-    /// whether it may run is `Participation::require_runnable`'s, asked by whoever builds its actor
-    /// or admits it.
-    ///
-    /// # Errors
-    /// Whatever else the store reports when loading it - also that an agent's personality is gone.
-    pub(crate) async fn resolve(
-        controllers: &ControllerManager,
-        participant: &Participant,
-        session_id: SessionId,
-        channel_id: Option<ChannelId>,
-    ) -> Result<Option<Self>> {
-        let at = |kind| Self { kind, session_id, channel_id };
-        let agent = match participant {
-            Participant::User(id) => {
-                return Ok(controllers
-                    .user_manager()
-                    .controller(&SecurityContext::system(), *id)
-                    .await
-                    .optional()?
-                    .map(|user| at(ResolvedKind::User(user))))
-            }
-            Participant::Agent(id) => {
-                if !controllers.agent_manager().exists(*id).await? {
-                    return Ok(None);
-                }
-                match controllers
-                    .agent_manager()
-                    .controller(&SecurityContext::system(), *id)
-                    .await
-                    .optional()?
-                {
-                    Some(agent) => agent,
-                    None => return Ok(None),
-                }
-            }
-        };
-        let agents = controllers.agent_manager();
-        let personality = agents.live_personality(agent.personality_id()).await?;
-        Ok(Some(at(ResolvedKind::Agent(agent, personality))))
-    }
-
-    /// Those of `participants`, of `channel`, that still exist, resolved (`resolve`): whom
-    /// `Participation::require_admitted` is asked of.
-    ///
-    /// # Errors
-    /// As `resolve`.
-    pub(crate) async fn resolve_existing(
-        controllers: &ControllerManager,
-        participants: &[Participant],
-        channel: &Channel,
-    ) -> Result<Vec<Self>> {
-        let mut resolved = Vec::with_capacity(participants.len());
-        for participant in participants {
-            let found =
-                Self::resolve(controllers, participant, channel.session_id, Some(channel.id));
-            resolved.extend(found.await?);
-        }
-        Ok(resolved)
+    /// What `kind` is, taking part in channel `channel_id` of session `session_id`, or in the
+    /// session alone without one.
+    pub fn new(kind: ResolvedKind, session_id: SessionId, channel_id: Option<ChannelId>) -> Self {
+        Self { kind, session_id, channel_id }
     }
 
     /// `internal`, an internal actor of channel `channel_id` of session

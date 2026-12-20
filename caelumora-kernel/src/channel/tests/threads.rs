@@ -278,7 +278,7 @@ async fn a_brief_is_not_delegated_to_one_without_turns_of_its_own() {
     let opening = spec.opening(context.caller_id);
     let moderator = channel.moderator().await.expect("a moderator");
     channel.take_in_thread(thread, &Arc::new(Thread::new(moderator, Some(opening.clone()))));
-    let announcing = channel.controllers.answering(&channel.channel(), &context, line).await;
+    let announcing = channel.directory.answering(&channel.channel(), &context, line).await;
     assert!(channel.state.open(thread, opening, &announcing).await.stored.is_ok(), "opened");
     let without = ActorId::Agent(AgentId::new());
     let no_turns = Arc::new(StandIn::without_turns(without, "without"));
