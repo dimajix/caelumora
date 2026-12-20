@@ -84,7 +84,7 @@ impl DelegateActor {
     /// The delegate of `thread` of the channel `channel_id` of session `session_id`, opened at
     /// `origin`, carrying `delegation` to its recipient, called `recipient_name`, telling what came
     /// of a brief by `prompts`.
-    pub(crate) fn new(
+    pub fn new(
         thread: ThreadId,
         origin: ThreadId,
         session_id: SessionId,
@@ -108,7 +108,7 @@ impl DelegateActor {
 
     /// Takes `delegation` as the channel's state holds it now: briefs delegated, given, deferred -
     /// the giver told so -, answered or dropped since.
-    pub(crate) fn sync(&self, delegation: Delegation) {
+    pub fn sync(&self, delegation: Delegation) {
         *self.delegation() = delegation;
         self.changed.notify_one();
     }

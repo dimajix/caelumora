@@ -23,7 +23,7 @@ pub(super) struct JoinCommand(OperationDescription);
 
 impl JoinCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
                 "Joins the channel of this session named, if you may join it.".to_string(),

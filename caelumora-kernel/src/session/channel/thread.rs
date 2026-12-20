@@ -30,27 +30,27 @@ pub(crate) struct Thread {
 impl Thread {
     /// A thread opened as `opening` says - `None` for the line -, moderated by `moderator`, built
     /// for it.
-    pub(crate) fn new(moderator: ComponentImpl<dyn Moderator>, opening: Option<Opening>) -> Self {
+    pub fn new(moderator: ComponentImpl<dyn Moderator>, opening: Option<Opening>) -> Self {
         Self { moderator, opening, quiet: AtomicBool::new(false) }
     }
 
     /// Whether no agent is asked to respond in it, after a cancel, until it is woken.
-    pub(crate) fn is_quiet(&self) -> bool {
+    pub fn is_quiet(&self) -> bool {
         self.quiet.load(Ordering::SeqCst)
     }
 
     /// Makes it quiet, or wakes it.
-    pub(crate) fn set_quiet(&self, quiet: bool) {
+    pub fn set_quiet(&self, quiet: bool) {
         self.quiet.store(quiet, Ordering::SeqCst);
     }
 
     /// Where it was opened and by whom; `None` for the line, which nobody opened.
-    pub(crate) fn opening(&self) -> Option<&Opening> {
+    pub fn opening(&self) -> Option<&Opening> {
         self.opening.as_ref()
     }
 
     /// Whether who takes part in it may grow (issue 602): as it was opened; the line's is open.
-    pub(crate) fn circle(&self) -> Circle {
+    pub fn circle(&self) -> Circle {
         self.opening.as_ref().map_or(Circle::Open, |opening| opening.circle)
     }
 
@@ -58,18 +58,18 @@ impl Thread {
     /// everybody may see of it (`Envelope::published`): whom it is delivered to, whom to ask to
     /// respond, and what the moderator tells of its own; `None` where nothing of it is published,
     /// and the moderator is not asked. Only what the channel admitted is routed so (issue 658).
-    pub(super) async fn route(&self, admitted: &Admitted) -> Option<Routing> {
+    pub async fn route(&self, admitted: &Admitted) -> Option<Routing> {
         let shown = admitted.published()?;
         Some(self.moderator.route(&shown).await)
     }
 
     /// `actor` takes part in the thread: its moderator may deliver to it and ask it.
-    pub(crate) fn add_actor(&self, actor: Arc<dyn Actor>) {
+    pub fn add_actor(&self, actor: Arc<dyn Actor>) {
         self.moderator.add_actor(actor);
     }
 
     /// `actor` no longer takes part in the thread.
-    pub(crate) fn remove_actor(&self, actor: ActorId) {
+    pub fn remove_actor(&self, actor: ActorId) {
         self.moderator.remove_actor(actor);
     }
 }

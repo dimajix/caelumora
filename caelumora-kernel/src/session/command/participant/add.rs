@@ -25,7 +25,7 @@ pub(super) struct AddCommand(OperationDescription);
 
 impl AddCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             aliases: vec![OperationName::fixed("add")],
             summary: Some("Brings the user or agent named into this channel, and into the session if not in it yet; they see the whole history.".to_string()),

@@ -70,7 +70,7 @@ impl SessionController {
     }
 
     /// The project its results go to (issue 467), as `set_project` sets it.
-    pub(crate) fn project(&self) -> ProjectId {
+    pub fn project(&self) -> ProjectId {
         self.session.load().project
     }
 

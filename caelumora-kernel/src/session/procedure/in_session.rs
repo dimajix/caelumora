@@ -309,7 +309,7 @@ impl ChannelAt {
     /// `SessionError::ChannelUnavailable` for one whose state cannot be read
     /// (`Unavailable::History`), as a running session answers for it; what else reading or storing
     /// its state reports.
-    pub(crate) async fn stopped(
+    pub async fn stopped(
         kernel: &Kernel,
         controller: Arc<ChannelController>,
     ) -> Result<Self, SessionError> {
@@ -331,7 +331,7 @@ impl ChannelAt {
     }
 
     /// The controller of its document in this instance, running or not.
-    pub(crate) fn controller(&self) -> &Arc<ChannelController> {
+    pub fn controller(&self) -> &Arc<ChannelController> {
         match self {
             ChannelAt::Running(running) => running.controller(),
             ChannelAt::Stopped(controller, _) => controller,
@@ -339,7 +339,7 @@ impl ChannelAt {
     }
 
     /// Its state: the running channel's, which its loop follows, or the one taken over.
-    pub(crate) fn state(&self) -> &Arc<ChannelStateController> {
+    pub fn state(&self) -> &Arc<ChannelStateController> {
         match self {
             ChannelAt::Running(running) => running.state(),
             ChannelAt::Stopped(_, state) => state,

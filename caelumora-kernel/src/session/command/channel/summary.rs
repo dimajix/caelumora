@@ -19,7 +19,7 @@ pub(super) struct SummaryCommand(OperationDescription);
 
 impl SummaryCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
                 "Says in a line what this channel is for; without a text, removes it.".to_string(),

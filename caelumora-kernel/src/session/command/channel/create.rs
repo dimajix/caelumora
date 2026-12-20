@@ -23,7 +23,7 @@ pub(super) struct CreateCommand(OperationDescription);
 
 impl CreateCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
                 "Makes a channel of the name given in this session, with you alone in it \

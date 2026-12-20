@@ -21,7 +21,7 @@ pub(super) struct LeaveCommand(OperationDescription);
 
 impl LeaveCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
                 "Leaves this channel, or takes the agent named out of it where it is yours to \

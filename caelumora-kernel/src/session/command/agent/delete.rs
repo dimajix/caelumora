@@ -25,7 +25,7 @@ pub(super) struct DeleteCommand {
 
 impl DeleteCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new(agents: Arc<AgentManager>) -> Self {
+    pub fn new(agents: Arc<AgentManager>) -> Self {
         let description = OperationDescription {
             summary: Some(
                 "Deletes the agent of this session named; it can be restored.".to_string(),

@@ -254,7 +254,7 @@ pub enum Unavailable {
 impl Unavailable {
     /// Why the channel does not run, as it may be shown: what its components say of themselves
     /// (`component_message`), or that its history cannot be read - never what the store reported.
-    pub(crate) fn message(&self) -> Option<String> {
+    pub fn message(&self) -> Option<String> {
         match self {
             Self::Components(cause) => component_message(cause),
             Self::History(_) => Some(self.to_string()),

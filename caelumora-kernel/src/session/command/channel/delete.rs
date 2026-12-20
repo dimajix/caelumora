@@ -19,7 +19,7 @@ pub(super) struct DeleteCommand(OperationDescription);
 
 impl DeleteCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
                 "Deletes the channel of this session named, also this one; it can be restored."

@@ -35,30 +35,30 @@ pub(crate) struct Admitted {
 
 impl Admitted {
     /// The event as admitted.
-    pub(crate) fn envelope(&self) -> &Envelope {
+    pub fn envelope(&self) -> &Envelope {
         &self.envelope
     }
 
     /// The context of its sender, as the channel admitted it.
-    pub(crate) fn context(&self) -> &SecurityContext {
+    pub fn context(&self) -> &SecurityContext {
         &self.context
     }
 
     /// Whether its sender has turns of its own (`RunningActors::has_turns`): what it says counts as
     /// a hop of a chain between such actors.
-    pub(crate) fn has_turns(&self) -> bool {
+    pub fn has_turns(&self) -> bool {
         self.has_turns
     }
 
     /// What everybody may see of it (`Envelope::published`), admitted as it was; `None` where
     /// nothing of it is published.
-    pub(super) fn published(&self) -> Option<Admitted> {
+    pub fn published(&self) -> Option<Admitted> {
         let envelope = self.envelope.published()?;
         Some(Admitted { envelope, context: self.context.clone(), has_turns: self.has_turns })
     }
 
     /// The event as admitted, taken out to be recorded and delivered.
-    pub(super) fn into_envelope(self) -> Envelope {
+    pub fn into_envelope(self) -> Envelope {
         self.envelope
     }
 }
@@ -67,7 +67,7 @@ impl Admitted {
 #[cfg(test)]
 impl Admitted {
     /// `envelope`, admitted in `context`, its sender having turns of its own if `has_turns`.
-    pub(crate) fn new(envelope: Envelope, context: SecurityContext, has_turns: bool) -> Self {
+    pub fn new(envelope: Envelope, context: SecurityContext, has_turns: bool) -> Self {
         Self { envelope, context, has_turns }
     }
 }

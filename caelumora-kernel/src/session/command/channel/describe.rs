@@ -18,7 +18,7 @@ pub(super) struct DescribeCommand(OperationDescription);
 
 impl DescribeCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some("Describes this channel, or the one of this session named.".to_string()),
             parameters: Parameters::new([

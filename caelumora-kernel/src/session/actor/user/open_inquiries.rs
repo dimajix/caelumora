@@ -41,27 +41,27 @@ impl OpenInquiry {
 
 impl OpenInquiries {
     /// None yet, of `user`.
-    pub(super) fn new(user: ActorId) -> Self {
+    pub fn new(user: ActorId) -> Self {
         Self { user, open: Mutex::new(Vec::new()) }
     }
 
     /// The inquiries waiting for the user - put to them, and not answered by them -, the oldest
     /// first.
-    pub(super) fn to_answer(&self) -> Vec<Inquiry> {
+    pub fn to_answer(&self) -> Vec<Inquiry> {
         let open = self.lock();
         let to_answer = open.iter().filter(|open| open.waits_for(self.user));
         to_answer.map(|open| open.inquiry.clone()).collect()
     }
 
     /// How many inquiries wait for the user, as `to_answer` gives them.
-    pub(super) fn waiting(&self) -> usize {
+    pub fn waiting(&self) -> usize {
         self.lock().iter().filter(|open| open.waits_for(self.user)).count()
     }
 
     /// Keeps `inquiry`, put by `by` in `thread`, among the open ones - an approval only as the
     /// approver asks it of the users -, and answers whether the user answered it already: once for
     /// an approval put anew, never for questions, which are open again.
-    pub(super) fn put(&self, inquiry: &Inquiry, by: ActorId, thread: ThreadId) -> bool {
+    pub fn put(&self, inquiry: &Inquiry, by: ActorId, thread: ThreadId) -> bool {
         let questions = matches!(inquiry, Inquiry::Questions(_));
         if !questions && !matches!(by, ActorId::Approver(_)) {
             return false;
@@ -77,13 +77,13 @@ impl OpenInquiries {
     }
 
     /// Ends the approval `id`: the approver decided it.
-    pub(super) fn decided(&self, id: InquiryId) {
+    pub fn decided(&self, id: InquiryId) {
         self.lock().retain(|open| open.inquiry.id() != id);
     }
 
     /// Ends the inquiry `id` that `by` closed, where it is theirs to end: an approval the approver
     /// alone, which decides it; questions their agent.
-    pub(super) fn closed(&self, id: InquiryId, by: ActorId) {
+    pub fn closed(&self, id: InquiryId, by: ActorId) {
         let ends = |inquiry: &Inquiry| match inquiry {
             Inquiry::Approval(_) => matches!(by, ActorId::Approver(_)),
             Inquiry::Questions(_) => true,
@@ -93,7 +93,7 @@ impl OpenInquiries {
 
     /// Marks the approval `id` answered by the user, and answers the thread it was put in; `None`
     /// for an approval it does not keep.
-    pub(super) fn answered_approval(&self, id: InquiryId) -> Option<ThreadId> {
+    pub fn answered_approval(&self, id: InquiryId) -> Option<ThreadId> {
         let mut open = self.lock();
         let approval = open
             .iter_mut()
@@ -105,7 +105,7 @@ impl OpenInquiries {
     /// Marks the questions `id` answered by the user, with `responses` or declined with `None`, and
     /// answers the agent that asked them and the thread they were put in; why not, where they are
     /// not open to the user, not put to them, or not answered as they ask.
-    pub(super) fn answered_questions(
+    pub fn answered_questions(
         &self,
         id: InquiryId,
         responses: Option<&[Response]>,
@@ -133,7 +133,7 @@ impl OpenInquiries {
     /// sensitive questions, which are shown to whom they are put to alone: their id never goes
     /// onto a message everyone reading the thread sees (the agent declines none of them by a
     /// message either, `ToolStep::declined_by`).
-    pub(super) fn shown_in(&self, thread: ThreadId) -> Vec<InquiryId> {
+    pub fn shown_in(&self, thread: ThreadId) -> Vec<InquiryId> {
         let open = self.lock();
         let questions = open.iter().filter(|open| {
             open.thread == thread

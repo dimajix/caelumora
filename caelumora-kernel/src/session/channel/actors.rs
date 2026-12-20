@@ -16,25 +16,25 @@ use tracing::warn;
 /// from, resolved, and the threads it takes part in.
 #[derive(Debug, Clone)]
 pub(super) struct ChannelActor {
-    pub(super) actor: Arc<dyn Actor>,
-    pub(super) participant: ResolvedParticipant,
+    pub actor: Arc<dyn Actor>,
+    pub participant: ResolvedParticipant,
     /// The threads it takes part in (issues 557, 602): whose moderators may ask it, and what of the
     /// channel is delivered to it - an agent's. Shared with its runtime
     /// (`ParticipantRuntime::threads`), and changed by the channel alone, as it takes the actor
     /// into a further thread or lets it go from one.
-    pub(super) threads: Arc<ArcSwap<BTreeSet<ThreadId>>>,
+    pub threads: Arc<ArcSwap<BTreeSet<ThreadId>>>,
 }
 
 impl ChannelActor {
     /// Whether it takes part in `thread` (issue 602): whether the thread's moderator may ask it,
     /// and what happens there is delivered to it.
-    pub(super) fn takes_part_in(&self, thread: ThreadId) -> bool {
+    pub fn takes_part_in(&self, thread: ThreadId) -> bool {
         self.threads.load().contains(&thread)
     }
 
     /// Takes part in `thread`, or no longer, as `change` says, in the threads its runtime shares,
     /// and tells whether that changed anything: nothing where it takes part so already.
-    pub(super) fn follow(&self, thread: ThreadId, change: ThreadChange) -> bool {
+    pub fn follow(&self, thread: ThreadId, change: ThreadChange) -> bool {
         let joins = matches!(change, ThreadChange::Joins { .. });
         if self.takes_part_in(thread) == joins {
             return false;
@@ -70,7 +70,7 @@ pub(super) struct ChannelActors {
 
 impl ChannelActors {
     /// Nobody taken in.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             actors: ArcSwap::from_pointee(HashMap::new()),
             mentions: ArcSwap::from_pointee(MentionDirectory::default()),
@@ -79,7 +79,7 @@ impl ChannelActors {
 
     /// Takes `actor` in under its id, the handles built anew of those `channel` keeps not
     /// internal.
-    pub(super) fn take_in(&self, actor: ChannelActor, channel: &Channel) {
+    pub fn take_in(&self, actor: ChannelActor, channel: &Channel) {
         let id = actor.actor.id();
         self.actors.rcu(|actors| {
             let mut actors = HashMap::clone(actors);
@@ -91,7 +91,7 @@ impl ChannelActors {
 
     /// Takes the actor of `id` out, the handles built anew: what was taken in, if anything -
     /// nothing changed if nothing was.
-    pub(super) fn take_out(&self, id: ActorId, channel: &Channel) -> Option<ChannelActor> {
+    pub fn take_out(&self, id: ActorId, channel: &Channel) -> Option<ChannelActor> {
         let taken_out = self.get(id)?;
         self.actors.rcu(|actors| {
             let mut actors = HashMap::clone(actors);
@@ -104,29 +104,29 @@ impl ChannelActors {
 
     /// Builds the handles anew, `renamed` called by the name given - nothing if it is not taken
     /// in.
-    pub(super) fn rename(&self, renamed: Option<(ActorId, &Name)>, channel: &Channel) {
+    pub fn rename(&self, renamed: Option<(ActorId, &Name)>, channel: &Channel) {
         if renamed.is_none_or(|(id, _)| self.actors.load().contains_key(&id)) {
             self.store_mentions(renamed, channel);
         }
     }
 
     /// The actor taken in under `id`.
-    pub(super) fn get(&self, id: ActorId) -> Option<ChannelActor> {
+    pub fn get(&self, id: ActorId) -> Option<ChannelActor> {
         self.actors.load().get(&id).cloned()
     }
 
     /// Whether `actor` is the one taken in under its id.
-    pub(super) fn holds(&self, actor: &Arc<dyn Actor>) -> bool {
+    pub fn holds(&self, actor: &Arc<dyn Actor>) -> bool {
         self.actors.load().get(&actor.id()).is_some_and(|it| Arc::ptr_eq(&it.actor, actor))
     }
 
     /// The actors taken in now, as one snapshot.
-    pub(super) fn snapshot(&self) -> Arc<Actors> {
+    pub fn snapshot(&self) -> Arc<Actors> {
         self.actors.load_full()
     }
 
     /// The participants among them, not the actors `channel` keeps internal (issue 420).
-    pub(super) fn participants(&self, channel: &Channel) -> Vec<ChannelParticipant> {
+    pub fn participants(&self, channel: &Channel) -> Vec<ChannelParticipant> {
         self.actors
             .load()
             .values()
@@ -140,7 +140,7 @@ impl ChannelActors {
     }
 
     /// The participants taking part in `thread`, not the internal actors.
-    pub(super) fn taking_part_in(&self, thread: ThreadId, channel: &Channel) -> Vec<ActorId> {
+    pub fn taking_part_in(&self, thread: ThreadId, channel: &Channel) -> Vec<ActorId> {
         self.actors
             .load()
             .values()
@@ -151,7 +151,7 @@ impl ChannelActors {
     }
 
     /// The handles of the participants, by which a mention is resolved.
-    pub(super) fn mentions(&self) -> Arc<MentionDirectory> {
+    pub fn mentions(&self) -> Arc<MentionDirectory> {
         self.mentions.load_full()
     }
 

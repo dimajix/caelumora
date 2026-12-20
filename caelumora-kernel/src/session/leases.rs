@@ -29,7 +29,7 @@ impl fmt::Debug for SessionLeases {
 
 impl SessionLeases {
     /// The leases of sessions by `locks`; none needed where no other process shares the stores.
-    pub(crate) fn new(locks: Option<Arc<dyn SessionLocks>>) -> Self {
+    pub fn new(locks: Option<Arc<dyn SessionLocks>>) -> Self {
         Self { locks, held: Mutex::new(HashMap::new()) }
     }
 
@@ -39,7 +39,7 @@ impl SessionLeases {
     /// # Errors
     /// `ProcedureError::RunsElsewhere` if another process holds it, `ProcedureError::Unleased` if
     /// that cannot be asked.
-    pub(crate) fn lease(&self, id: SessionId) -> Result<Option<Arc<SessionLease>>, ProcedureError> {
+    pub fn lease(&self, id: SessionId) -> Result<Option<Arc<SessionLease>>, ProcedureError> {
         let Some(locks) = &self.locks else { return Ok(None) };
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.retain(|_, lease| lease.strong_count() > 0);
@@ -59,7 +59,7 @@ impl SessionLeases {
 
     /// Releases `leases`, under the lock that `lease` finds them by, so that a lease let go by its
     /// last keeper is gone - its file closed, say - before anyone here takes it anew.
-    pub(crate) fn release(&self, leases: impl IntoIterator<Item = Arc<SessionLease>>) {
+    pub fn release(&self, leases: impl IntoIterator<Item = Arc<SessionLease>>) {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         leases.into_iter().for_each(drop);
         drop(held);
@@ -70,7 +70,7 @@ impl SessionLeases {
     ///
     /// # Errors
     /// As `SessionLocks::forget`.
-    pub(crate) fn forget(&self, id: SessionId) -> StoreResult<()> {
+    pub fn forget(&self, id: SessionId) -> StoreResult<()> {
         self.locks.as_ref().map_or(Ok(()), |locks| locks.forget(id))
     }
 }

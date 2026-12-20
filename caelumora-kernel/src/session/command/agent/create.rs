@@ -27,7 +27,7 @@ pub(super) struct CreateCommand {
 
 impl CreateCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new(agents: Arc<AgentManager>) -> Self {
+    pub fn new(agents: Arc<AgentManager>) -> Self {
         let description = OperationDescription {
             summary: Some(
                 "Makes an agent of the personality named, in this session, named after it unless named.".to_string(),

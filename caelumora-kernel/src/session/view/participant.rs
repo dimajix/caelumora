@@ -293,7 +293,7 @@ pub(super) struct AgentParticipant(StateRef);
 impl AgentParticipant {
     /// Its state in the channel as stored, read anew on every call - what a participant's details
     /// are taken from, read once for all of them; the default, nothing begun, if none is stored.
-    pub(super) async fn stored(&self) -> ViewResult<AgentChannelState> {
+    pub async fn stored(&self) -> ViewResult<AgentChannelState> {
         let place = &self.0;
         place
             .store
@@ -305,7 +305,7 @@ impl AgentParticipant {
 
     /// What it saw (issue 41), its view of its channel's history beginning
     /// at the position `from`.
-    pub(super) async fn context(&self) -> ViewResult<AgentContextView> {
+    pub async fn context(&self) -> ViewResult<AgentContextView> {
         let place = &self.0;
         Ok(AgentContextView::of(
             place.agent,

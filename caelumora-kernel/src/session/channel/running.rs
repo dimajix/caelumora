@@ -84,17 +84,17 @@ impl Ended {
 /// nothing was delivered to it (issue 417), and whom `run` answers once it announced it - each who
 /// asked for its leave while it was leaving (issue 593).
 pub(super) struct Leaving {
-    pub(super) remover: SecurityContext,
-    pub(super) name: String,
-    pub(super) until: Position,
-    pub(super) carried_out: Vec<oneshot::Sender<()>>,
+    pub remover: SecurityContext,
+    pub name: String,
+    pub until: Position,
+    pub carried_out: Vec<oneshot::Sender<()>>,
 }
 
 /// A task that ended: how its actor left, if it was leaving. Whoever waits with `end_all` is
 /// answered as the last `TaskEnded` they wait for is dropped, after `run` announced its leave.
 pub(super) struct TaskEnded {
-    pub(super) id: ActorId,
-    pub(super) leaving: Option<Leaving>,
+    pub id: ActorId,
+    pub leaving: Option<Leaving>,
     /// Whom it answers as it is dropped, with the other tasks they wait for.
     ended: Vec<Arc<Ended>>,
 }
@@ -110,18 +110,14 @@ impl Drop for TaskEnded {
 impl RunningActors {
     /// None running yet; what the actors started send goes to `output`, their inboxes behind
     /// `behind`.
-    pub(super) fn new(
-        channel_id: ChannelId,
-        output: Sender<Envelope>,
-        behind: Weak<dyn Behind>,
-    ) -> Self {
+    pub fn new(channel_id: ChannelId, output: Sender<Envelope>, behind: Weak<dyn Behind>) -> Self {
         Self { channel_id, output, behind, actors: HashMap::new(), tasks: JoinSet::new() }
     }
 
     /// Starts the task of `actor`, its inbox opened with `heard`, the history read up to `end`:
     /// behind if `heard` lies before it, so that the actor reads on from there before what is
     /// delivered from now on (issue 223).
-    pub(super) fn start(&mut self, actor: Arc<dyn Actor>, heard: Heard, end: Position) {
+    pub fn start(&mut self, actor: Arc<dyn Actor>, heard: Heard, end: Position) {
         let id = actor.id();
         let has_turns = actor.turns().is_some();
         let behind = Weak::clone(&self.behind);
@@ -146,28 +142,28 @@ impl RunningActors {
     }
 
     /// Whether the task of `id` runs, leaving or not: whether what it sends still enters.
-    pub(super) fn runs(&self, id: ActorId) -> bool {
+    pub fn runs(&self, id: ActorId) -> bool {
         self.actors.contains_key(&id)
     }
 
     /// Whether the actor of `id` was told to leave and its task has not ended.
-    pub(super) fn is_leaving(&self, id: ActorId) -> bool {
+    pub fn is_leaving(&self, id: ActorId) -> bool {
         self.actors.get(&id).is_some_and(|actor| matches!(actor.phase, Phase::Leaving(_)))
     }
 
     /// Whether the actor of `id` has turns of its own, leaving or not: as it said as its task
     /// started (`Actor::turns`).
-    pub(super) fn has_turns(&self, id: ActorId) -> bool {
+    pub fn has_turns(&self, id: ActorId) -> bool {
         self.actors.get(&id).is_some_and(|actor| actor.has_turns)
     }
 
     /// Whether what is delivered reaches the actor of `id`: its task runs, and it is not leaving.
-    pub(super) fn delivers_to(&self, id: ActorId) -> bool {
+    pub fn delivers_to(&self, id: ActorId) -> bool {
         matches!(self.actors.get(&id), Some(RunningActor { phase: Phase::Running(_), .. }))
     }
 
     /// Delivers each of `deliveries` to its actor; not to one leaving, whose inbox is closed.
-    pub(super) fn deliver(&self, deliveries: impl IntoIterator<Item = (ActorId, Envelope)>) {
+    pub fn deliver(&self, deliveries: impl IntoIterator<Item = (ActorId, Envelope)>) {
         for (target_id, envelope) in deliveries {
             if let Some(RunningActor { phase: Phase::Running(inbox), .. }) =
                 self.actors.get(&target_id)
@@ -183,7 +179,7 @@ impl RunningActors {
     /// actor ends its task itself once its state is stored consistent, and only if it does not - a
     /// tool that hangs - is it aborted. Asked for again while it was leaving, it leaves as asked
     /// last, and whoever asked before is answered with it.
-    pub(super) fn leave(&mut self, id: ActorId, mut leaving: Leaving) -> Option<Leaving> {
+    pub fn leave(&mut self, id: ActorId, mut leaving: Leaving) -> Option<Leaving> {
         let Some(actor) = self.actors.get_mut(&id) else {
             return Some(leaving);
         };
@@ -203,14 +199,14 @@ impl RunningActors {
     }
 
     /// Takes the task of `id` out, its inbox closed, without waiting for it: a delegate let go.
-    pub(super) fn forget(&mut self, id: ActorId) {
+    pub fn forget(&mut self, id: ActorId) {
         self.actors.remove(&id);
     }
 
     /// Has `carried_out` answered once every task running now has ended, aborting the rest after
     /// `STOP_GRACE`: each ends its task itself once its state is stored consistent, and only one
     /// that does not, as a tool that hangs, is aborted. Answered at once if none runs.
-    pub(super) fn end_all(&mut self, carried_out: oneshot::Sender<()>) {
+    pub fn end_all(&mut self, carried_out: oneshot::Sender<()>) {
         let ended = Arc::new(Ended(carried_out));
         let mut tasks = Vec::with_capacity(self.actors.len());
         let mut aborts = Vec::with_capacity(self.actors.len());
@@ -229,7 +225,7 @@ impl RunningActors {
 
     /// Takes out the actor of `id` if it is leaving and its task's end not yet seen: one starting
     /// again under its id.
-    pub(super) fn take_left(&mut self, id: ActorId) -> Option<TaskEnded> {
+    pub fn take_left(&mut self, id: ActorId) -> Option<TaskEnded> {
         if !self.is_leaving(id) {
             return None;
         }
@@ -238,7 +234,7 @@ impl RunningActors {
 
     /// The next task that ended, taken out; pending while none runs. A task taken out before
     /// (`forget`) is passed over.
-    pub(super) async fn next_ended(&mut self) -> TaskEnded {
+    pub async fn next_ended(&mut self) -> TaskEnded {
         loop {
             let Some(ended) = self.tasks.join_next_with_id().await else {
                 return future::pending().await;
@@ -272,7 +268,7 @@ impl RunningActor {
 #[cfg(test)]
 impl RunningActors {
     /// How many tasks it holds whose end it has not seen: those taken out (`forget`) among them.
-    pub(super) fn tasks(&self) -> usize {
+    pub fn tasks(&self) -> usize {
         self.tasks.len()
     }
 }

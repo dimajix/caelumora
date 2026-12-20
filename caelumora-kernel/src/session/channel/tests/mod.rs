@@ -150,7 +150,7 @@ pub(super) struct AskBack(pub(super) BTreeMap<ActorId, RequestReason>);
 
 impl AskBack {
     /// Asks `asked` alone, as mentioned.
-    pub(super) fn mentioned(asked: ActorId) -> Self {
+    pub fn mentioned(asked: ActorId) -> Self {
         Self(BTreeMap::from([(asked, RequestReason::Mentioned)]))
     }
 }

@@ -39,7 +39,7 @@ impl SessionOperations<'static> {
     /// The session's operations as the agent's work that reads `session` reaches them in its
     /// channel (issue 645): in the work's context - the agent acting for its owner -, reading from
     /// the agent's place; `None` where the work reads from no channel or its session does not run.
-    pub(crate) fn of_work(session: &SessionView) -> Option<Self> {
+    pub fn of_work(session: &SessionView) -> Option<Self> {
         let viewer = session.views().viewer();
         let session_loop = session.session_loop()?;
         let channel = session_loop.channel(viewer.place()?.channel)?;
@@ -51,7 +51,7 @@ impl SessionOperations<'static> {
 impl<'p> SessionOperations<'p> {
     /// The session's operations as `person` reaches them in `channel`, its commands `executor`: in
     /// the context they act in here (`UserActor::security_context`), reading by their clearance.
-    pub(crate) fn of_person(
+    pub fn of_person(
         person: &'p UserActor,
         channel: Arc<ChannelLoop>,
         executor: Arc<CommandExecutor>,
@@ -63,29 +63,29 @@ impl<'p> SessionOperations<'p> {
     /// What a command of them runs with, invoked where `invoked` says: in its thread, the message
     /// that carries its call and the turn that made it the model's where a model made it, else an
     /// id made for the message and no turn.
-    pub(crate) fn invoked_in(self, invoked: InvokedIn) -> CommandContext<'p> {
+    pub fn invoked_in(self, invoked: InvokedIn) -> CommandContext<'p> {
         let calling_message = invoked.turn_call.map_or_else(MessageId::new, |call| call.message);
         let turn = invoked.turn_call.map(|call| call.turn);
         CommandContext { operations: self, thread: invoked.thread, calling_message, turn }
     }
 
     /// The participant who issues them.
-    pub(crate) fn issuer(&self) -> ActorId {
+    pub fn issuer(&self) -> ActorId {
         self.viewer.context().caller_id
     }
 
     /// The context whatever they do is asked in: the issuer's.
-    pub(crate) fn security_context(&self) -> &SecurityContext {
+    pub fn security_context(&self) -> &SecurityContext {
         self.viewer.context()
     }
 
     /// How the issuer reads: a person by their clearance, an agent from its place.
-    pub(super) fn viewer(&self) -> &Viewer {
+    pub fn viewer(&self) -> &Viewer {
         &self.viewer
     }
 
     /// The channel they are issued in.
-    pub(crate) fn channel_loop(&self) -> &Arc<ChannelLoop> {
+    pub fn channel_loop(&self) -> &Arc<ChannelLoop> {
         &self.channel
     }
 
@@ -94,7 +94,7 @@ impl<'p> SessionOperations<'p> {
     ///
     /// # Errors
     /// `CommandError::Failed` where no person issued it.
-    pub(crate) fn person(&self, command: &str) -> CommandResult<&'p UserActor> {
+    pub fn person(&self, command: &str) -> CommandResult<&'p UserActor> {
         self.person.ok_or_else(|| CommandError::Failed {
             command: command.to_string(),
             reason: "only a person can issue it".to_string(),
@@ -103,7 +103,7 @@ impl<'p> SessionOperations<'p> {
 
     /// Who invokes them: the person a user is (`Invoker::Person`), anyone else as its model - an
     /// agent invokes them by its model's calls (`Invoker::Model`).
-    pub(crate) fn invoker(&self) -> Invoker {
+    pub fn invoker(&self) -> Invoker {
         let user = self.issuer().as_user_id();
         user.map_or(Invoker::Model, Invoker::Person)
     }
@@ -119,7 +119,7 @@ impl<'p> SessionOperations<'p> {
     /// the commands they may see, by its name or an alias, or its first word is the first of one's
     /// name - a group of them, as `/help agent` lists it. A line begun by a command they may not
     /// see is not, so that it is answered as one no command begins (issue 645).
-    pub(crate) async fn begins(&self, line: &str) -> bool {
+    pub async fn begins(&self, line: &str) -> bool {
         let first = super::first_word(line);
         self.operations().await.iter().any(|command| {
             command.strip_from(line).is_some() || super::first_word(command.name.as_str()) == first

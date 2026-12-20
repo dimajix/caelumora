@@ -115,7 +115,7 @@ impl Inbox {
     /// says, opened at `heard` in a history that ends at `end`: behind from the start if `heard`
     /// lies before it - the actor joins, or starts again - and read on through `channel` from
     /// there.
-    pub(crate) fn open(
+    pub fn open(
         actor: ActorId,
         filter: fn(&Envelope) -> bool,
         takes: Takes,
@@ -145,7 +145,7 @@ impl Inbox {
     /// the queue is full or the inbox behind, at debug level: it may be
     /// lost. Anything else is queued regardless: the history does not have
     /// it.
-    pub(crate) fn deliver(&self, envelope: Envelope) {
+    pub fn deliver(&self, envelope: Envelope) {
         if !(self.shared.filter)(&envelope) {
             return;
         }

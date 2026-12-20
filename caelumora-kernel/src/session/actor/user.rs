@@ -1095,7 +1095,7 @@ impl CallUnderWay {
     ///
     /// # Errors
     /// An error if the channel is gone.
-    pub(crate) async fn answer(
+    pub async fn answer(
         mut self,
         status: ToolResultStatus,
         content: String,
@@ -1109,7 +1109,7 @@ impl CallUnderWay {
 
     /// The classification of the channel the call was made in, as it was made: that of every
     /// message of a result it sends.
-    pub(crate) fn classification(&self) -> &Classification {
+    pub fn classification(&self) -> &Classification {
         &self.classification
     }
 

@@ -38,7 +38,7 @@ pub(super) struct CancelCommand(OperationDescription);
 
 impl CancelCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             aliases: vec![OperationName::fixed("cancel")],
             summary: Some("Ends the turns of the agents of this channel - of this thread, issued in one - or the turn of the one named.".to_string()),

@@ -26,7 +26,7 @@ pub(super) struct UsageCommand(OperationDescription);
 
 impl UsageCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
                 "Tells how full the context of each agent of this channel is, or of the one \

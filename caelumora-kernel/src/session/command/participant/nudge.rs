@@ -22,7 +22,7 @@ pub(super) struct NudgeCommand(OperationDescription);
 
 impl NudgeCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             aliases: vec![OperationName::fixed("nudge")],
             summary: Some(

@@ -21,7 +21,7 @@ pub(super) struct RemoveCommand(OperationDescription);
 
 impl RemoveCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
                 "Removes the participant named from this channel; they stay in the session."

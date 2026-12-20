@@ -24,7 +24,7 @@ pub(crate) struct Participation {
 
 impl Participation {
     /// The decisions on participants, by `policies`.
-    pub(crate) fn new(policies: &Policies) -> Self {
+    pub fn new(policies: &Policies) -> Self {
         Self { policies: policies.clone() }
     }
 
@@ -35,7 +35,7 @@ impl Participation {
     ///
     /// # Errors
     /// `StoreError::PermissionDenied` if the personality is not the agent's to read.
-    pub(crate) async fn require_runnable(&self, resolved: &ResolvedParticipant) -> StoreResult<()> {
+    pub async fn require_runnable(&self, resolved: &ResolvedParticipant) -> StoreResult<()> {
         match (resolved.kind(), resolved.context()) {
             (ResolvedKind::Agent(_, personality), Some(context)) => {
                 let attributes = personality.load().security_attributes.clone();
@@ -60,7 +60,7 @@ impl Participation {
     /// # Errors
     /// `refusal` of what was refused - `action`, also for a participant that is not the caller's
     /// own.
-    pub(crate) async fn require_own_act<E: Send>(
+    pub async fn require_own_act<E: Send>(
         &self,
         resolved: &ResolvedParticipant,
         context: &SecurityContext,
@@ -78,7 +78,7 @@ impl Participation {
     ///
     /// # Errors
     /// As `require_own_act`.
-    pub(crate) async fn require_own_leave<E: Send>(
+    pub async fn require_own_leave<E: Send>(
         &self,
         resolved: &ResolvedParticipant,
         context: &SecurityContext,
@@ -111,7 +111,7 @@ impl Participation {
     ///
     /// # Errors
     /// `refusal` of `action` if it is not.
-    pub(crate) fn require_own<E>(
+    pub fn require_own<E>(
         &self,
         resolved: &ResolvedParticipant,
         context: &SecurityContext,
@@ -130,7 +130,7 @@ impl Participation {
     ///
     /// # Errors
     /// `ChannelError::NotCleared` if it is not.
-    pub(crate) fn require_cleared(
+    pub fn require_cleared(
         &self,
         resolved: &ResolvedParticipant,
         context: &SecurityContext,
@@ -157,7 +157,7 @@ impl Participation {
     ///
     /// # Errors
     /// `ChannelError::OutOfScope` or `NotCleared`.
-    pub(crate) fn require_admissible(
+    pub fn require_admissible(
         &self,
         resolved: &ResolvedParticipant,
         context: &SecurityContext,
@@ -179,7 +179,7 @@ impl Participation {
     /// # Errors
     /// `ChannelError::OutOfScope` or `NotCleared` for the first who may not;
     /// `StoreError::PermissionDenied` for an agent that cannot run.
-    pub(crate) async fn require_admitted(
+    pub async fn require_admitted(
         &self,
         context: &SecurityContext,
         channel: Option<&Channel>,

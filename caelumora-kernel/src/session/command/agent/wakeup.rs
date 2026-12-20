@@ -22,7 +22,7 @@ pub(super) struct WakeupCommand(OperationDescription);
 
 impl WakeupCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             aliases: vec![OperationName::fixed("wakeup")],
             summary: Some("Wakes the sleeping agents of this channel - of this thread, issued in one - or the one named.".to_string()),

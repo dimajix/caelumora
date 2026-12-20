@@ -142,7 +142,7 @@ pub(crate) enum ReadingBasis<'a> {
 impl<'a> ReadingBasis<'a> {
     /// Reading from `from`, for whoever reads from a place as an agent does, and by clearance
     /// otherwise: the one rule by which the basis of a reading is chosen.
-    pub(crate) fn of(from: Option<&'a Place>) -> Self {
+    pub fn of(from: Option<&'a Place>) -> Self {
         from.map_or(Self::Cleared, Self::From)
     }
 }

@@ -269,7 +269,7 @@ pub(crate) struct Answer(oneshot::Receiver<()>);
 
 impl Answer {
     /// Waits for the answer: whether `run` carried the change out.
-    pub(crate) async fn carried_out(self) -> bool {
+    pub async fn carried_out(self) -> bool {
         self.0.await.is_ok()
     }
 

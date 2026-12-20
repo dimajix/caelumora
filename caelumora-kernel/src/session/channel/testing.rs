@@ -102,13 +102,13 @@ pub(crate) struct Forger {
 
 impl Forger {
     /// One that sends `envelopes` as `id`, of no turns of its own.
-    pub(crate) fn sending(id: ActorId, envelopes: Vec<Envelope>) -> Arc<Self> {
+    pub fn sending(id: ActorId, envelopes: Vec<Envelope>) -> Arc<Self> {
         Arc::new(Self { id, envelopes: sync::Mutex::new(envelopes), has_turns: false })
     }
 
     /// One that sends `envelopes` as `id` and answers in turns of its own, as an agent: the steps
     /// and the end of a turn among them.
-    pub(crate) fn with_turns(id: ActorId, envelopes: Vec<Envelope>) -> Arc<Self> {
+    pub fn with_turns(id: ActorId, envelopes: Vec<Envelope>) -> Arc<Self> {
         Arc::new(Self { id, envelopes: sync::Mutex::new(envelopes), has_turns: true })
     }
 }
@@ -319,7 +319,7 @@ impl ResolvedParticipant {
     /// An approver of channel `channel_id` of session `session_id` - in
     /// tests, as the participant of an actor of whatever kind the channel
     /// only looks up.
-    pub(crate) fn approver(session_id: SessionId, channel_id: ChannelId) -> Self {
+    pub fn approver(session_id: SessionId, channel_id: ChannelId) -> Self {
         Self::internal(
             &InternalActor::Approver(Approver::new(ApprovalStrategy::default())),
             session_id,

@@ -37,12 +37,12 @@ where
     S::Key: Copy,
 {
     /// `state`, which is kept under `key`, written to `store`.
-    pub(super) fn new(key: S::Key, state: S, store: Arc<dyn StateStore>) -> Self {
+    pub fn new(key: S::Key, state: S, store: Arc<dyn StateStore>) -> Self {
         Self { key, current: Mutex::new(state), store }
     }
 
     /// What `read` reads of the state as it stands, waiting for a change under way.
-    pub(super) async fn read<R>(&self, read: impl FnOnce(&S) -> R) -> R {
+    pub async fn read<R>(&self, read: impl FnOnce(&S) -> R) -> R {
         read(&*self.current.lock().await)
     }
 
@@ -53,7 +53,7 @@ where
     ///
     /// # Errors
     /// Whatever the store reports; the state is unchanged then.
-    pub(super) async fn take_stored(&self) -> StoreResult<()> {
+    pub async fn take_stored(&self) -> StoreResult<()> {
         let mut current = self.current.lock().await;
         if let Some(stored) = self.store.get::<S>(self.key).await? {
             *current = stored;
@@ -62,7 +62,7 @@ where
     }
 
     /// Begins a change, under the lock until the `StateWriting` is dropped.
-    pub(super) async fn write(&self) -> StateWriting<'_, S> {
+    pub async fn write(&self) -> StateWriting<'_, S> {
         StateWriting { live: self, state: self.current.lock().await }
     }
 }
@@ -83,7 +83,7 @@ where
     /// # Errors
     /// Whatever the store reports. What was changed stays changed then, and is stored with the next
     /// change that is: the store marks nothing stored that it did not write.
-    pub(super) async fn store(&mut self) -> StoreResult<()> {
+    pub async fn store(&mut self) -> StoreResult<()> {
         self.live.store.put(self.live.key, &mut *self.state).await
     }
 }

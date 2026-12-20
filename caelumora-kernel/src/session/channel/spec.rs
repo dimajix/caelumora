@@ -29,7 +29,7 @@ impl ThreadSpec {
     }
 
     /// The agents it owns as it is opened: those it is founded with, each once, if it owns them.
-    pub(crate) fn owned(&self) -> Vec<AgentId> {
+    pub fn owned(&self) -> Vec<AgentId> {
         let mut owned: Vec<AgentId> = Vec::new();
         if self.owns_founders {
             for agent in self.founders.iter().filter_map(|founder| founder.as_agent_id()) {

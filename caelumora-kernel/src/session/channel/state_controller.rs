@@ -27,12 +27,12 @@ use tracing::{info, warn};
 #[derive(Debug)]
 pub(crate) struct Announcements {
     /// Its announcements, each carrying its position, for a running channel to deliver.
-    pub(crate) announced: Vec<Envelope>,
+    pub announced: Vec<Envelope>,
     /// The delegations they moved on, as they now stand, whose delegates are to follow them.
-    pub(crate) moved: Vec<(ThreadId, Delegation)>,
+    pub moved: Vec<(ThreadId, Delegation)>,
     /// Whether they were stored: what was not stays recorded, and is stored with the next change -
     /// or goes, as the state of a channel that does not run is taken over anew (`take_stored`).
-    pub(crate) stored: StoreResult<()>,
+    pub stored: StoreResult<()>,
 }
 
 /// What entering one entry into the history did (`ChannelStateController::enter`): where it was
@@ -90,7 +90,7 @@ impl ChannelStateController {
     ///
     /// # Errors
     /// Whatever the store reports; the state is unchanged then.
-    pub(crate) async fn take_stored(&self) -> StoreResult<()> {
+    pub async fn take_stored(&self) -> StoreResult<()> {
         self.state.take_stored().await
     }
 
@@ -108,7 +108,7 @@ impl ChannelStateController {
     /// Whatever the store reports as the state is taken over; it is unchanged then. One that fails
     /// to store the leaves is logged: they stay recorded, and are stored with the next change - or
     /// go, as the state is taken over anew, which records them again (`Announcements::stored`).
-    pub(crate) async fn reconcile_stored<F>(&self, named: impl Fn(ActorId) -> F) -> StoreResult<()>
+    pub async fn reconcile_stored<F>(&self, named: impl Fn(ActorId) -> F) -> StoreResult<()>
     where
         F: Future<Output = String>,
     {
@@ -147,7 +147,7 @@ impl ChannelStateController {
     }
 
     /// What `read` reads of the state as it stands, once a change under way is stored.
-    pub(crate) async fn read<R>(&self, read: impl FnOnce(&ChannelState) -> R) -> R {
+    pub async fn read<R>(&self, read: impl FnOnce(&ChannelState) -> R) -> R {
         self.state.read(read).await
     }
 
@@ -163,7 +163,7 @@ impl ChannelStateController {
     /// Returns the position of its entry and the delegations it moved on, as they now stand -
     /// whose delegates are to follow them; `None` if nothing was recorded, a change of a message
     /// that changes nothing.
-    pub(crate) async fn record(
+    pub async fn record(
         &self,
         recorded: Recorded,
     ) -> Option<(Position, Vec<(ThreadId, Delegation)>)> {
@@ -222,7 +222,7 @@ impl ChannelStateController {
     /// Follows the channel refusing `given`, if a delegate gave something with it (issue 557,
     /// `ChannelState::follow_refused`), and stores it - a store that fails is logged. The thread
     /// whose delegation it moved on, with the delegation as it now stands.
-    pub(crate) async fn follow_refused(&self, given: &Envelope) -> Option<(ThreadId, Delegation)> {
+    pub async fn follow_refused(&self, given: &Envelope) -> Option<(ThreadId, Delegation)> {
         let mut state = self.state.write().await;
         let thread = state.follow_refused(given)?;
         if let Err(e) = Self::store(&mut state).await {
@@ -236,7 +236,7 @@ impl ChannelStateController {
     /// for the channel - at the end of the history (`ThreadOpened`), stored together
     /// (`enter_announcement`): the announcement, carrying its position, for the running channel to
     /// deliver, and whether it was stored.
-    pub(crate) async fn open(
+    pub async fn open(
         &self,
         thread: ThreadId,
         opening: Opening,
@@ -253,11 +253,7 @@ impl ChannelStateController {
     /// Closes `thread` (issue 557) - its delegation dropped with what was open of it -, announced
     /// as `announcing` speaks (`ThreadClosed`), stored together, as `open` opens one; `None` for a
     /// thread the channel does not have.
-    pub(crate) async fn close(
-        &self,
-        thread: ThreadId,
-        announcing: &Answering,
-    ) -> Option<Announcements> {
+    pub async fn close(&self, thread: ThreadId, announcing: &Answering) -> Option<Announcements> {
         let mut state = self.state.write().await;
         let held = state.threads.get_mut(&thread)?;
         held.closed = true;
@@ -274,7 +270,7 @@ impl ChannelStateController {
     /// was made; `None` where the briefs were not taken: a thread the channel does not have,
     /// delegated otherwise, whose delegation was let go (issue 598), or whose last brief the turn
     /// that gives them gave (issue 616).
-    pub(crate) async fn delegate(
+    pub async fn delegate(
         &self,
         thread: ThreadId,
         delegation: Delegation,
@@ -309,7 +305,7 @@ impl ChannelStateController {
     /// leave was not recorded - has that leave recorded first, in the kernel's name, so that a join
     /// begins a membership (issue 659). The announcements, each carrying its position, and the
     /// delegations they moved on.
-    pub(crate) async fn join(
+    pub async fn join(
         &self,
         participant: ActorId,
         name: String,
@@ -347,7 +343,7 @@ impl ChannelStateController {
     /// the thread it counts as joined in as its leave of the channel (`enter_announcements`);
     /// nothing for one without a membership. The announcements, each carrying its position, and
     /// the delegations they moved on - a giver's leave lets a delegation go.
-    pub(crate) async fn leave(
+    pub async fn leave(
         &self,
         participant: ActorId,
         name: String,
@@ -366,7 +362,7 @@ impl ChannelStateController {
     ///
     /// # Errors
     /// As `require_entering`.
-    pub(crate) async fn join_thread(
+    pub async fn join_thread(
         &self,
         participant: ActorId,
         name: String,
@@ -387,7 +383,7 @@ impl ChannelStateController {
     ///
     /// # Errors
     /// As `require_leaving`.
-    pub(crate) async fn leave_thread(
+    pub async fn leave_thread(
         &self,
         participant: ActorId,
         name: String,
@@ -411,7 +407,7 @@ impl ChannelStateController {
     /// # Errors
     /// `ChannelError::NotAParticipant` for one without a membership, `ThreadNotOpen`,
     /// `ClosedCircle`, `AlreadyInThread`, `InOneThreadAlone`.
-    pub(crate) async fn require_entering(
+    pub async fn require_entering(
         &self,
         participant: ActorId,
         thread: ThreadId,
@@ -426,7 +422,7 @@ impl ChannelStateController {
     ///
     /// # Errors
     /// `ChannelError::NotInThread`, `LastThread`.
-    pub(crate) async fn require_leaving(
+    pub async fn require_leaving(
         &self,
         participant: ActorId,
         thread: ThreadId,
@@ -437,12 +433,7 @@ impl ChannelStateController {
     /// Whether `thread` draws `participant` in (issue 602): as it may come into it
     /// (`require_entering`), and it takes part in a thread whose circle is open - who takes part in
     /// closed circles alone, a sub-agent, stays in them. Whether the channel runs or not.
-    pub(crate) async fn draws_in(
-        &self,
-        participant: ActorId,
-        thread: ThreadId,
-        several: bool,
-    ) -> bool {
+    pub async fn draws_in(&self, participant: ActorId, thread: ThreadId, several: bool) -> bool {
         let draws = |state: &ChannelState| {
             let open = |there: &ThreadId| state.circle(*there) == Some(Circle::Open);
             self.entering(state, participant, thread, several).is_ok()
@@ -561,7 +552,7 @@ impl ChannelStateController {
     /// How the channel speaks in the kernel's name, in its line: what it records itself in it - a
     /// leave its history missed (`join`, `reconcile_stored`), its history fitted into a
     /// classification (`fit`) -, and what a procedure records in it as it takes a change back.
-    pub(crate) fn in_systems_name(&self) -> Answering {
+    pub fn in_systems_name(&self) -> Answering {
         let channel = self.channel.load();
         let name = ActorId::System.fixed_name().unwrap_or_default();
         let system = SecurityContext::system();
@@ -574,7 +565,7 @@ impl ChannelStateController {
     /// (`enter_announcement`) - the announcement, carrying its position, for a running channel to
     /// deliver, and whether it was stored: what was not stays fitted, and is stored with the next
     /// change.
-    pub(crate) async fn fit(&self, classification: &Classification) -> Announcements {
+    pub async fn fit(&self, classification: &Classification) -> Announcements {
         let fitted = ActorEvent::ChannelFitted { channel: classification.clone() };
         let fitted = self.in_systems_name().envelope(fitted);
         let mut state = self.state.write().await;
@@ -621,7 +612,7 @@ impl ChannelStateController {
     /// # Panics
     /// If it cannot be stored.
     #[expect(clippy::expect_used, reason = "test code: a thread a test keeps is stored")]
-    pub(crate) async fn keep_thread(&self, thread: ThreadId, held: ThreadState) {
+    pub async fn keep_thread(&self, thread: ThreadId, held: ThreadState) {
         let mut state = self.state.write().await;
         state.threads.insert(thread, held);
         Self::store(&mut state).await.expect("the thread is stored");

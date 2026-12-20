@@ -71,20 +71,20 @@ impl ChannelController {
 
     /// The channel as it is now: a snapshot, to be read or handed on to an operation - not to be
     /// kept, since it does not follow later changes.
-    pub(crate) fn load(&self) -> Arc<Channel> {
+    pub fn load(&self) -> Arc<Channel> {
         self.channel.load()
     }
 
-    pub(crate) fn id(&self) -> ChannelId {
+    pub fn id(&self) -> ChannelId {
         self.channel.address().1
     }
 
-    pub(crate) fn name(&self) -> Name {
+    pub fn name(&self) -> Name {
         self.channel.load().name.clone()
     }
 
     /// The classification of the channel's contents (issue 133), as `set_classification` sets it.
-    pub(crate) fn classification(&self) -> Classification {
+    pub fn classification(&self) -> Classification {
         self.channel.load().classification.clone()
     }
 

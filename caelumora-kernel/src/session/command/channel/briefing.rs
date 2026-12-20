@@ -20,7 +20,7 @@ pub(super) struct BriefingCommand(OperationDescription);
 
 impl BriefingCommand {
     /// The command, as `/help` tells it.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
                 "Says what an agent should know before it works in this channel; without a text, removes it.".to_string(),

@@ -20,11 +20,11 @@ const ADMITTED_INVOCATIONS: usize = 256;
 /// parameters read of the person's line (`read_arguments`).
 #[derive(Debug)]
 pub(super) struct AdmittedInvocation {
-    pub(super) request: EventId,
-    pub(super) by: UserId,
-    pub(super) agent: ActorId,
-    pub(super) operation: OperationDescription,
-    pub(super) arguments: Value,
+    pub request: EventId,
+    pub by: UserId,
+    pub agent: ActorId,
+    pub operation: OperationDescription,
+    pub arguments: Value,
 }
 
 impl AdmittedInvocation {
@@ -48,7 +48,7 @@ pub(super) struct AdmittedInvocations(sync::Mutex<VecDeque<AdmittedInvocation>>)
 impl AdmittedInvocations {
     /// Keeps `admitted`, in place of what was kept of its request before: a request admitted as it
     /// was sent is admitted again where the agent reads it back from the history.
-    pub(super) fn admit(&self, admitted: AdmittedInvocation) {
+    pub fn admit(&self, admitted: AdmittedInvocation) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         held.retain(|kept| kept.request != admitted.request);
         if held.len() >= ADMITTED_INVOCATIONS {

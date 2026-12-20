@@ -52,7 +52,7 @@ impl ResolvedParticipant {
     /// `internal`, an internal actor of channel `channel_id` of session
     /// `session_id` (issue 420): what its actor is built from, nothing to
     /// resolve.
-    pub(crate) fn internal(
+    pub fn internal(
         internal: &InternalActor,
         session_id: SessionId,
         channel_id: ChannelId,
@@ -66,13 +66,13 @@ impl ResolvedParticipant {
     /// The delegate of `thread`, of channel `channel_id` of session `session_id` (issue 557): an
     /// internal actor of the channel, which nothing lists - the thread it delegates into is what
     /// its actor is built from.
-    pub(crate) fn delegate(thread: ThreadId, session_id: SessionId, channel_id: ChannelId) -> Self {
+    pub fn delegate(thread: ThreadId, session_id: SessionId, channel_id: ChannelId) -> Self {
         Self { kind: ResolvedKind::Delegate(thread), session_id, channel_id: Some(channel_id) }
     }
 
     /// Whether it takes part in several threads of its channel (issue 602): an agent as its kind is
     /// registered with `kinds` - none of a kind the program runs no agent of -, anyone else.
-    pub(crate) fn takes_part_in_several_threads(&self, kinds: &AgentKinds) -> bool {
+    pub fn takes_part_in_several_threads(&self, kinds: &AgentKinds) -> bool {
         match &self.kind {
             ResolvedKind::Agent(_, personality) => {
                 kinds.threads(personality.load().kind) == Some(Threads::Several)
@@ -82,21 +82,21 @@ impl ResolvedParticipant {
     }
 
     /// What its actor is built from.
-    pub(crate) fn kind(&self) -> &ResolvedKind {
+    pub fn kind(&self) -> &ResolvedKind {
         &self.kind
     }
 
     /// The session it takes part in.
-    pub(super) fn session_id(&self) -> SessionId {
+    pub fn session_id(&self) -> SessionId {
         self.session_id
     }
 
     /// The channel it takes part in; `None` for one taken into the session alone.
-    pub(super) fn channel_id(&self) -> Option<ChannelId> {
+    pub fn channel_id(&self) -> Option<ChannelId> {
         self.channel_id
     }
 
-    pub(crate) fn actor_id(&self) -> ActorId {
+    pub fn actor_id(&self) -> ActorId {
         match &self.kind {
             ResolvedKind::User(user) => ActorId::User(user.id()),
             ResolvedKind::Agent(agent, _) => ActorId::Agent(agent.id()),
@@ -108,7 +108,7 @@ impl ResolvedParticipant {
     /// The context the participant acts in: a user's own, an agent's with its owner's rights and
     /// roles, limited by its personality's (issue 179) - as the controllers hold them now (issues
     /// 304, 306). None for an internal actor of the channel.
-    pub(super) fn context(&self) -> Option<SecurityContext> {
+    pub fn context(&self) -> Option<SecurityContext> {
         match &self.kind {
             ResolvedKind::User(user) => Some(user.security_context()),
             ResolvedKind::Agent(agent, personality) => {
@@ -124,7 +124,7 @@ impl ResolvedParticipant {
     /// channel - answered for by the channel's owner (`SecurityContext::of_approver`,
     /// `of_delegate`). For a user and an agent it is the context `context` gives, made the same
     /// way here, since only the internal actors need the channel: a change of one is made in both.
-    pub(crate) fn context_in(&self, channel: &Channel, initiator: ActorId) -> SecurityContext {
+    pub fn context_in(&self, channel: &Channel, initiator: ActorId) -> SecurityContext {
         let own = match &self.kind {
             ResolvedKind::User(user) => user.security_context(),
             ResolvedKind::Agent(agent, personality) => {
@@ -141,7 +141,7 @@ impl ResolvedParticipant {
     /// see more than the person responsible for it - and, if its
     /// personality limits it, those roles too, which narrow the owner's and
     /// never widen them. None for an internal actor of the channel.
-    pub(super) fn clearances(&self) -> Vec<Vec<RoleId>> {
+    pub fn clearances(&self) -> Vec<Vec<RoleId>> {
         let Some(context) = self.context() else { return Vec::new() };
         iter::once(context.roles).chain(context.limiting_roles).collect()
     }

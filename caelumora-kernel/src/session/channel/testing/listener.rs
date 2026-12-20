@@ -28,13 +28,13 @@ pub(crate) struct Listener {
 /// What the test holds of a `Listener`: what is delivered to it, and how it is told to end its
 /// task.
 pub(crate) struct Told {
-    pub(crate) delivered: mpsc::UnboundedReceiver<Envelope>,
+    pub delivered: mpsc::UnboundedReceiver<Envelope>,
     stopped: Arc<Notify>,
 }
 
 impl Told {
     /// Tells its actor to end its task.
-    pub(crate) fn stop(&self) {
+    pub fn stop(&self) {
         self.stopped.notify_one();
     }
 }
@@ -42,7 +42,7 @@ impl Told {
 impl Listener {
     /// The actor `id`, keeping nothing of where it stands, taking in its threads, ending as its
     /// inbox closes, with what the test holds of it.
-    pub(crate) fn new(id: ActorId) -> (Self, Told) {
+    pub fn new(id: ActorId) -> (Self, Told) {
         let (told, delivered) = mpsc::unbounded_channel();
         let stopped = Arc::new(Notify::new());
         let actor = Self {
@@ -57,17 +57,17 @@ impl Listener {
     }
 
     /// It, taking in the whole channel, as a person's frontend does (`Actor::takes`).
-    pub(crate) fn watching(self) -> Self {
+    pub fn watching(self) -> Self {
         Self { takes: Takes::Channel, ..self }
     }
 
     /// It, ending only as it is aborted or told to, not as its inbox closes.
-    pub(crate) fn hanging(self) -> Self {
+    pub fn hanging(self) -> Self {
         Self { hangs: true, ..self }
     }
 
     /// It, keeping that it stands at `heard` in the channel's history (`Actor::heard`).
-    pub(crate) fn keeping(self, heard: Heard) -> Self {
+    pub fn keeping(self, heard: Heard) -> Self {
         Self { heard: Some(heard), ..self }
     }
 }

@@ -30,12 +30,12 @@ struct Held {
 
 impl ContentCache {
     /// A cache holding at most `budget` bytes.
-    pub(super) fn new(budget: u64) -> Self {
+    pub fn new(budget: u64) -> Self {
         Self { budget, held: Mutex::new(Held::default()) }
     }
 
     /// The content `attachment` refers to, if held - used now.
-    pub(super) fn get(&self, attachment: &ContentRef) -> Option<Bytes> {
+    pub fn get(&self, attachment: &ContentRef) -> Option<Bytes> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.uses += 1;
         let now = held.uses;
@@ -46,7 +46,7 @@ impl ContentCache {
 
     /// Holds `content`, what `attachment` refers to, letting go of what was used least recently
     /// until it fits; content larger than the whole budget is not held.
-    pub(super) fn put(&self, attachment: &ContentRef, content: Bytes) {
+    pub fn put(&self, attachment: &ContentRef, content: Bytes) {
         let size = content.len() as u64;
         if size > self.budget {
             return;
@@ -71,7 +71,7 @@ impl ContentCache {
     }
 
     /// Lets go of everything held under keys beginning with `prefix`, in any storage.
-    pub(super) fn forget_under(&self, prefix: &str) {
+    pub fn forget_under(&self, prefix: &str) {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let mut freed = 0;
         held.entries.retain(|(_, key, _), (content, _)| {

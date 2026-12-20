@@ -29,7 +29,7 @@ pub(super) struct RunCommand(OperationDescription);
 impl RunCommand {
     /// The command, as `/help` tells it: its call heard by the channel's participants with its
     /// result, the issuer's act in the channel (issues 587, 652), and shown as a shell's.
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self(OperationDescription {
             summary: Some(
                 "Runs a shell command in the session's workspace until it ends, and puts \
