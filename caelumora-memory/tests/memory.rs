@@ -196,8 +196,7 @@ async fn a_rule_does_not_answer_another_persons_invocation() {
     let (session, helper) = with_a_rememberer(&world).await;
     ask_to_remember(&world, &session, helper).await;
     let alice = World::as_user(world.alice);
-    let hers =
-        world.kernel.controller_manager().user_controller(&alice, world.alice).await.unwrap();
+    let hers = world.kernel.user_manager().controller(&alice, world.alice).await.unwrap();
     let everything = ToolMatcher::everything();
     let rule = ApprovalRule::new(everything, RuleDecision::Allow, Reach::Everywhere, None).unwrap();
     hers.add_approval_rule(&alice, rule).await.expect("hers to set");

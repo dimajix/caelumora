@@ -2264,8 +2264,8 @@ async fn a_persons_rule_answers_for_them_as_they_would() {
     let (world, session, main, _) = with_a_call_to_approve().await;
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     let rule = sleeping(RuleDecision::Allow, Reach::Session(session.id()));
@@ -2303,8 +2303,8 @@ async fn a_rule_answers_only_where_its_person_may_approve() {
     let (world, session, main, _) = with_a_call_to_approve().await;
     let his = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.bob), world.bob)
+        .user_manager()
+        .controller(&World::as_user(world.bob), world.bob)
         .await
         .unwrap();
     his.add_approval_rule(
@@ -2331,8 +2331,8 @@ async fn a_rule_out_of_its_reach_does_not_answer() {
     let (world, session, main, _) = with_a_call_to_approve().await;
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     let alice = World::as_user(world.alice);
@@ -2358,8 +2358,8 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
     let alice = World::as_user(world.alice);
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     hers.add_approval_rule(&alice, sleeping(RuleDecision::Allow, Reach::Everywhere)).await.unwrap();
@@ -2377,8 +2377,8 @@ async fn a_rule_of_a_place_outweighs_a_persons_rule() {
     let alice = World::as_user(world.alice);
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     hers.add_approval_rule(&alice, sleeping(RuleDecision::Allow, Reach::Everywhere)).await.unwrap();
@@ -2417,8 +2417,8 @@ async fn a_rule_derived_from_a_command_answers_only_the_commands_like_it() {
         let alice = World::as_user(world.alice);
         let hers = world
             .kernel
-            .controller_manager()
-            .user_controller(&World::as_user(world.alice), world.alice)
+            .user_manager()
+            .controller(&World::as_user(world.alice), world.alice)
             .await
             .unwrap();
         hers.add_approval_rule(&alice, rule.clone()).await.unwrap();
@@ -2474,8 +2474,8 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
     let alice = World::as_user(world.alice);
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     hers.add_approval_rule(&alice, every_command.clone()).await.unwrap();
@@ -2493,8 +2493,8 @@ async fn a_rule_that_denies_a_command_asks_for_a_line_it_cannot_judge() {
     let alice = World::as_user(world.alice);
     let hers = world
         .kernel
-        .controller_manager()
-        .user_controller(&World::as_user(world.alice), world.alice)
+        .user_manager()
+        .controller(&World::as_user(world.alice), world.alice)
         .await
         .unwrap();
     hers.add_approval_rule(&alice, commands(&["rm"], RuleDecision::Deny)).await.unwrap();
@@ -5074,8 +5074,7 @@ async fn a_bystander_asks_an_agent_for_its_operation() {
 /// alice's rule allowing every call (issue 645), added to her profile.
 async fn allowing_everything(world: &World) {
     let alice = World::as_user(world.alice);
-    let hers =
-        world.kernel.controller_manager().user_controller(&alice, world.alice).await.unwrap();
+    let hers = world.kernel.user_manager().controller(&alice, world.alice).await.unwrap();
     let everything = ToolMatcher::everything();
     let rule = ApprovalRule::new(everything, RuleDecision::Allow, Reach::Everywhere, None).unwrap();
     hers.add_approval_rule(&alice, rule).await.expect("hers to set");

@@ -31,7 +31,6 @@ use caelumora_domain::config::AuthConfig;
 use caelumora_domain::secret::SecretError;
 use caelumora_domain::store::StoreError;
 use caelumora_domain::user::UserId;
-use caelumora_kernel::controller::ControllerManager;
 use caelumora_kernel::user::{AuthError, Credential, UserManager};
 use caelumora_rest_api::auth::{LoginRequest, UserResponse};
 use caelumora_security::secret::SecretManager;
@@ -222,12 +221,11 @@ impl TokenService {
     }
 }
 
-/// What the authentication layer needs: the token service, the chain of user backends, and the
-/// kernel's controllers, which give a user's context with their roles as they are now (issue 304).
+/// What the authentication layer needs: the token service, and the users, who are authenticated and
+/// whose controllers give their context with their roles as they are now.
 pub struct Auth {
     pub tokens: TokenService,
     pub users: Arc<UserManager>,
-    pub controllers: Arc<ControllerManager>,
 }
 
 /// The authenticated caller, put into the request by `require_auth`. Taking it
@@ -373,7 +371,7 @@ async fn authenticate(auth: Arc<Auth>, mut request: Request, next: Next, renew: 
     // now (issues 304, 306).
     // Read in their own name: their profile, which the controller holds, is theirs.
     let own = SecurityContext::new(ActorId::User(user));
-    let context = match auth.controllers.user_controller(&own, user).await {
+    let context = match auth.users.controller(&own, user).await {
         Ok(controller) => controller.security_context(),
         Err(StoreError::NotFound { .. }) => {
             tracing::info!("Session of {} ended: the user no longer exists", user);
@@ -487,7 +485,6 @@ mod tests {
     use axum::body::Body;
     use caelumora_domain::value::secret_ref::SecretRef;
     use caelumora_kernel::event::EventBus;
-    use caelumora_kernel::group::GroupManager;
     use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
     use caelumora_kernel::user::UserBackend;
     use caelumora_security::Policies;
@@ -509,19 +506,9 @@ mod tests {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&store, &policies).unwrap();
         let events = Arc::new(EventBus::new(&policies));
-        let groups = GroupManager::permitting(&stores.groups, Arc::<EventBus>::clone(&events));
-        let announced = Arc::<EventBus>::clone(&events);
-        let users = Arc::new(UserManager::new(backends, Arc::clone(&stores.users), announced));
-        let controllers = Arc::new(ControllerManager::new(
-            stores.clone(),
-            events,
-            &policies,
-            Default::default(),
-            &store,
-            &Arc::new(groups),
-            &users,
-        ));
-        Arc::new(Auth { tokens: tokens(), users, controllers })
+        let (users, profiles) = (stores.users, stores.user_profiles);
+        let users = Arc::new(UserManager::new(backends, users, profiles, &policies, &events));
+        Arc::new(Auth { tokens: tokens(), users })
     }
 
     /// Auth that accepts anybody, finding and recording users in one store.

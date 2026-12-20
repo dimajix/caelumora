@@ -49,7 +49,7 @@ impl UserController {
     /// `users` and `profiles`; a change of the profile is announced through `event_publisher`.
     ///
     /// The instance holds one controller per user, kept by its kind's `SharedControllers`.
-    pub(crate) fn new(
+    fn new(
         user: User,
         profile: UserProfile,
         users: Arc<dyn EntityStore<User>>,
@@ -218,7 +218,7 @@ impl UserController {
     ///
     /// # Errors
     /// `StoreError::NotFound` if the user no longer exists, or whatever else the store reports.
-    pub(super) async fn load_stored(
+    async fn load_stored(
         users: &dyn EntityStore<User>,
         profiles: &dyn EntityStore<UserProfile>,
         id: UserId,
@@ -270,7 +270,7 @@ impl SharedController for UserController {
 
 /// What the users' controllers are made of: the stores of the users and of their profiles, and
 /// where the changes of a profile are announced.
-pub(crate) struct UserLoader {
+pub(super) struct UserLoader {
     users: Arc<dyn EntityStore<User>>,
     profiles: Arc<dyn EntityStore<UserProfile>>,
     event_publisher: Arc<dyn EventPublisher>,

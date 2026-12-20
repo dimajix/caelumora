@@ -2,7 +2,8 @@
 //! context of each call from, never handed in by whoever acts.
 
 use crate::channel::ResolvedParticipant;
-use crate::controller::{ChannelController, ControllerManager};
+use crate::controller::ChannelController;
+use crate::user::UserManager;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::store::{StoreResult, StoreResultExt};
 use caelumora_security::SecurityContext;
@@ -70,13 +71,11 @@ impl Acting {
 /// # Errors
 /// Whatever the store reports, other than that the user is gone.
 pub(crate) async fn owner_context(
-    controllers: &ControllerManager,
+    users: &UserManager,
     owner: ActorId,
 ) -> StoreResult<SecurityContext> {
     let user = match owner {
-        ActorId::User(id) => {
-            controllers.user_controller(&SecurityContext::system(), id).await.optional()?
-        }
+        ActorId::User(id) => users.controller(&SecurityContext::system(), id).await.optional()?,
         _ => None,
     };
     Ok(match user {

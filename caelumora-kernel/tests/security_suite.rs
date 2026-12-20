@@ -2778,6 +2778,7 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     let world = World::new().await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let controllers = world.kernel.controller_manager();
+    let users = world.kernel.user_manager();
     let not_found =
         |found: Result<(), StoreError>| matches!(found, Err(StoreError::NotFound { .. }));
     let personality = world.personality("plain", None, &[]).await;
@@ -2807,7 +2808,7 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     let (found, asked) = world.asked(controllers.project_controller(&bob, report.id)).await;
     assert!(not_found(found.map(drop)), "nor her project");
     assert_eq!(asked.permissions(), permissions(&["bob: GetProject(alice's) no"]));
-    let (found, asked) = world.asked(controllers.user_controller(&bob, world.alice)).await;
+    let (found, asked) = world.asked(users.controller(&bob, world.alice)).await;
     assert!(not_found(found.map(drop)), "nor her profile");
     assert_eq!(asked.permissions(), permissions(&["bob: GetUserProfile(alice's) no"]));
     let channel = ChannelId::new();
@@ -2819,7 +2820,7 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     let (found, asked) = world.asked(controllers.agent_controller(&alice, helper)).await;
     assert!(found.is_ok(), "hers");
     assert_eq!(asked.lines(), lines(&["alice: GetAgent(alice's) yes"]), "reaching it");
-    let (found, asked) = world.asked(controllers.user_controller(&alice, world.alice)).await;
+    let (found, asked) = world.asked(users.controller(&alice, world.alice)).await;
     assert!(found.is_ok(), "her own profile");
     assert_eq!(asked.lines(), lines(&["alice: GetUserProfile(alice's) yes"]), "reaching it");
 }

@@ -291,7 +291,9 @@ impl KernelBuilder {
         let user_manager = Arc::new(UserManager::new(
             user_backends,
             Arc::clone(&entity_stores.users),
-            Arc::<EventBus>::clone(&event_bus),
+            Arc::clone(&entity_stores.user_profiles),
+            &policies,
+            &event_bus,
         ));
         // The one lifecycle of groups, the `GroupManager`'s, with the dependent parts by which the
         // groups of participants follow sessions, channels and projects, which the controllers and
@@ -315,6 +317,7 @@ impl KernelBuilder {
             &entity_stores,
             &event_bus,
             Arc::clone(&controller_manager),
+            Arc::clone(&user_manager),
             Arc::clone(&storages),
         )?;
         let places: Arc<dyn Dependent<Workspace>> =

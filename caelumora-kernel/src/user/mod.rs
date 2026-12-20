@@ -1,4 +1,5 @@
-//! Sources of user identities and verification of their credentials (issue 25).
+//! Users: the sources of their identities, the verification of their credentials, and their
+//! controllers.
 //!
 //! A `UserBackend` is one source of users — a file, a database, a directory — and a `UserManager`
 //! holds an ordered chain of them. As with the fallbacks of a vault of secrets, a backend that
@@ -11,7 +12,6 @@ mod file;
 mod manager;
 
 pub use controller::UserController;
-pub(crate) use controller::UserLoader;
 pub use manager::UserManager;
 
 use crate::backend::Backends;

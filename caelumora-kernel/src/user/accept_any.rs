@@ -197,19 +197,19 @@ mod tests {
     use caelumora_security::Policies;
     use caelumora_store::{EntityStores, Persistence};
 
-    /// The backend in a chain of its own, whose manager keeps the records in `store`.
-    fn chain(store: &Arc<dyn EntityStore<User>>, backend: AcceptAnyUserBackend) -> UserManager {
-        UserManager::new(vec![Arc::new(backend)], Arc::clone(store), Arc::new(()))
+    /// The backend in a chain of its own, whose manager keeps the records in `stores`.
+    fn chain(stores: &EntityStores, backend: AcceptAnyUserBackend) -> UserManager {
+        UserManager::permitting(vec![Arc::new(backend)], stores, Arc::new(()))
     }
 
-    fn store() -> Arc<dyn EntityStore<User>> {
-        EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap().users
+    fn stores() -> EntityStores {
+        EntityStores::open(&Persistence::in_memory(), &Policies::permitting_all()).unwrap()
     }
 
     #[tokio::test]
     async fn accepts_any_password_and_keeps_the_id_stable() {
-        let store = store();
-        let users = chain(&store, AcceptAnyUserBackend::new(Arc::clone(&store)));
+        let stores = stores();
+        let users = chain(&stores, AcceptAnyUserBackend::new(Arc::clone(&stores.users)));
 
         let first =
             users.authenticate("alice", &Credential::Password("one")).await.expect("accepted");
@@ -228,8 +228,8 @@ mod tests {
 
     #[tokio::test]
     async fn writes_nothing_itself() {
-        let store = store();
-        let backend = AcceptAnyUserBackend::new(Arc::clone(&store));
+        let stores = stores();
+        let backend = AcceptAnyUserBackend::new(Arc::clone(&stores.users));
         let alice = backend
             .authenticate("alice", &Credential::Password("x"))
             .await
@@ -244,11 +244,11 @@ mod tests {
 
     #[tokio::test]
     async fn lookups_only_know_users_that_logged_in() {
-        let store = store();
-        let backend = AcceptAnyUserBackend::new(Arc::clone(&store));
+        let stores = stores();
+        let backend = AcceptAnyUserBackend::new(Arc::clone(&stores.users));
         assert!(backend.find_user("alice").await.unwrap().is_none());
 
-        let alice = chain(&store, AcceptAnyUserBackend::new(Arc::clone(&store)))
+        let alice = chain(&stores, AcceptAnyUserBackend::new(Arc::clone(&stores.users)))
             .authenticate("alice", &Credential::Password("x"))
             .await
             .expect("accepted");
@@ -263,11 +263,13 @@ mod tests {
 
     #[tokio::test]
     async fn gives_the_configured_roles_and_follows_a_change() {
-        let store = store();
+        let stores = stores();
         let (hr, staff) = (RoleId::new(), RoleId::new());
         let roles = BTreeMap::from([("alice".to_string(), vec![hr])]);
-        let users =
-            chain(&store, AcceptAnyUserBackend::with_roles(Arc::clone(&store), roles, vec![staff]));
+        let users = chain(
+            &stores,
+            AcceptAnyUserBackend::with_roles(Arc::clone(&stores.users), roles, vec![staff]),
+        );
         let alice = users.authenticate("alice", &Credential::Password("x")).await.unwrap();
         let bob = users.authenticate("bob", &Credential::Password("x")).await.unwrap();
         assert_eq!((alice.roles, bob.roles), (vec![hr], vec![staff]));
@@ -279,8 +281,12 @@ mod tests {
         );
 
         let changed = chain(
-            &store,
-            AcceptAnyUserBackend::with_roles(Arc::clone(&store), BTreeMap::new(), Vec::new()),
+            &stores,
+            AcceptAnyUserBackend::with_roles(
+                Arc::clone(&stores.users),
+                BTreeMap::new(),
+                Vec::new(),
+            ),
         );
         let again = changed.get_user(alice.id).await.unwrap().unwrap();
         assert!(
@@ -288,7 +294,7 @@ mod tests {
             "the configuration decides, also for a user already stored, on a renewal too"
         );
         assert_eq!(
-            store.get(&SecurityContext::system(), alice.id).await.unwrap().roles,
+            stores.users.get(&SecurityContext::system(), alice.id).await.unwrap().roles,
             Vec::<RoleId>::new(),
             "and it is stored"
         );
@@ -296,22 +302,23 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_an_empty_username() {
-        let result =
-            AcceptAnyUserBackend::new(store()).authenticate("  ", &Credential::Password("x")).await;
+        let result = AcceptAnyUserBackend::new(stores().users)
+            .authenticate("  ", &Credential::Password("x"))
+            .await;
         assert!(matches!(result, Err(AuthError::InvalidCredentials)));
     }
 
     #[tokio::test]
     async fn finds_users_created_before_it_existed() {
-        let store = store();
+        let stores = stores();
         let mut existing = User {
             email: "user@example.com".to_string(),
             roles: vec![RoleId::new()],
             ..make_user("user")
         };
-        store.create(&SecurityContext::default(), &mut existing).await.unwrap();
+        stores.users.create(&SecurityContext::default(), &mut existing).await.unwrap();
 
-        let backend = AcceptAnyUserBackend::new(store);
+        let backend = AcceptAnyUserBackend::new(stores.users);
         let user = backend
             .authenticate("user", &Credential::Password("x"))
             .await
@@ -331,11 +338,9 @@ mod tests {
             roles: [("alice".to_string(), vec!["hr".to_string()])].into(),
             default_roles: vec!["staff".to_string()],
         };
-        let users_store = store();
-        let users = chain(
-            &users_store,
-            config.backend(Arc::clone(&users_store), Some(&roles)).expect("configured roles"),
-        );
+        let stores = stores();
+        let backend = config.backend(Arc::clone(&stores.users), Some(&roles));
+        let users = chain(&stores, backend.expect("configured roles"));
         assert_eq!(
             users.authenticate("alice", &Credential::Password("x")).await.unwrap().roles,
             [hr],
@@ -349,15 +354,18 @@ mod tests {
         let unknown =
             AcceptAnyConfig { default_roles: vec!["boss".to_string()], ..Default::default() };
         assert!(matches!(
-            unknown.backend(store(), Some(&roles)),
+            unknown.backend(Arc::clone(&stores.users), Some(&roles)),
             Err(RoleError::UnknownRole(role)) if role == "boss"
         ));
         assert!(
-            matches!(config.backend(store(), None), Err(RoleError::UnknownRole(_))),
+            matches!(
+                config.backend(Arc::clone(&stores.users), None),
+                Err(RoleError::UnknownRole(_))
+            ),
             "roles given, but none configured"
         );
         assert!(
-            AcceptAnyConfig::default().backend(store(), None).is_ok(),
+            AcceptAnyConfig::default().backend(stores.users, None).is_ok(),
             "none given, none needed"
         );
     }

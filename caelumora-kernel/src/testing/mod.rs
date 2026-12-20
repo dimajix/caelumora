@@ -625,7 +625,7 @@ impl World {
     /// controller has read it anew - the next context built of them holds none (issue 516).
     pub async fn take_roles(&self, user: UserId) {
         let system = SecurityContext::system();
-        let controller = self.kernel.controller_manager().user_controller(&system, user).await;
+        let controller = self.kernel.user_manager().controller(&system, user).await;
         let controller = controller.unwrap();
         let users = &self.kernel.entity_stores().users;
         let mut stored = users.get(&system, user).await.unwrap();

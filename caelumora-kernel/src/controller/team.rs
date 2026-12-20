@@ -83,7 +83,7 @@ mod tests {
     fn controller(team: &Group, stores: &EntityStores, events: &Arc<EventBus>) -> TeamController {
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(events);
         let groups = Arc::new(GroupManager::permitting(&stores.groups, Arc::clone(&events)));
-        let users = Arc::new(UserManager::new(Vec::new(), Arc::clone(&stores.users), Arc::new(())));
+        let users = Arc::new(UserManager::permitting(Vec::new(), stores, Arc::new(())));
         let policy = Arc::new(OwnershipPolicy::new());
         let document =
             StoredDocument::new(team, Arc::clone(&stores.groups), groups, policy, events);

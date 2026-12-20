@@ -59,7 +59,7 @@ use caelumora_domain::value::text::Description;
 use caelumora_domain::workspace::Workspace;
 use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_kernel::component::testing::{built, descriptor};
-use caelumora_kernel::event::{EventBus, EventSubscription, SubscriptionTopic};
+use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::GroupSpec;
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::plugin::Plugin;
@@ -585,9 +585,10 @@ fn api_of(world: &World) -> Router {
         users: Arc::new(UserManager::new(
             vec![Arc::new(backend)],
             users,
-            Arc::<EventBus>::clone(world.kernel.event_bus()),
+            Arc::clone(&world.kernel.entity_stores().user_profiles),
+            world.kernel.policies(),
+            world.kernel.event_bus(),
         )),
-        controllers: Arc::clone(world.kernel.controller_manager()),
     });
     let state = Arc::new(AppState {
         auth,

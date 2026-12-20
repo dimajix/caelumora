@@ -1,13 +1,13 @@
 //! `AgentController`: the one writer of an agent's document in this instance (issue 121).
 
-use crate::user::UserController;
+use crate::user::{UserController, UserManager};
 use async_trait::async_trait;
 use caelumora_domain::agent::{Agent, AgentId, PersonalityId};
 use caelumora_domain::event::EventPublisher;
 use caelumora_domain::role::RoleId;
 use caelumora_domain::security::{Secured, SecurityAttributes};
 use caelumora_domain::store::{StoreResult, StoreResultExt};
-use caelumora_entity::controller::{ControllerLoader, SharedController, SharedControllers};
+use caelumora_entity::controller::{ControllerLoader, SharedController};
 use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_security::{AccessPolicy, SecurityContext};
 use caelumora_store::EntityStore;
@@ -105,7 +105,7 @@ pub(super) struct AgentLoader {
     event_publisher: Arc<dyn EventPublisher>,
     access_policy: Arc<dyn AccessPolicy>,
     groups: Arc<dyn NamedGroups>,
-    users: Arc<SharedControllers<UserController>>,
+    users: Arc<UserManager>,
 }
 
 impl AgentLoader {
@@ -119,7 +119,7 @@ impl AgentLoader {
         event_publisher: Arc<dyn EventPublisher>,
         access_policy: Arc<dyn AccessPolicy>,
         groups: Arc<dyn NamedGroups>,
-        users: Arc<SharedControllers<UserController>>,
+        users: Arc<UserManager>,
     ) -> Self {
         Self { agents, event_publisher, access_policy, groups, users }
     }
@@ -197,20 +197,15 @@ mod tests {
     #[tokio::test]
     async fn an_agent_acts_with_its_owners_roles_as_they_are_now_and_its_limit() {
         use caelumora_domain::role::RoleId;
-        use caelumora_domain::user::{User, UserProfile};
+        use caelumora_domain::user::User;
         let (staff, hr) = (RoleId::new(), RoleId::new());
         let mut alice = User { roles: vec![staff], ..make_user("alice") };
         let store = Persistence::in_memory();
         let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
         let system = SecurityContext::system();
         stores.users.create(&system, &mut alice).await.unwrap();
-        let owner = Arc::new(UserController::new(
-            alice.clone(),
-            UserProfile::new(alice.id, None),
-            Arc::clone(&stores.users),
-            Arc::clone(&stores.user_profiles),
-            Arc::new(()),
-        ));
+        let users = UserManager::permitting(Vec::new(), &stores, Arc::new(()));
+        let owner = users.controller(&system, alice.id).await.unwrap();
         let personality = Personality { roles: Some(vec![staff]), ..make_personality("plain") };
         let agent = Agent::new(
             ScopedName::new("assistant", Scope::GlobalScope).unwrap(),

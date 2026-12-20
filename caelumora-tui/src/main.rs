@@ -275,7 +275,7 @@ async fn sessions_for(
         .id;
     // Read in their own name: their profile, which the controller holds, is theirs.
     let own = SecurityContext::new(ActorId::User(owner));
-    let controller = kernel.controller_manager().user_controller(&own, owner).await?;
+    let controller = kernel.user_manager().controller(&own, owner).await?;
     let security = controller.security_context();
     let place = match config.workspaces.storage.contains_key(HERE) {
         true => Some(place_of(kernel, &security, owner, here).await?),
@@ -583,8 +583,7 @@ mod tests {
         let signalled = future::pending();
         // The owner's controller: whose rules matter not, the talk never beginning.
         let ActorId::User(owner_id) = owner.caller_id else { unreachable!("a user") };
-        let controllers = kernel.controller_manager();
-        let user = controllers.user_controller(&owner, owner_id).await.expect("theirs");
+        let user = kernel.user_manager().controller(&owner, owner_id).await.expect("theirs");
         let talked = talk(session_loop, views, sessions, user, bus, &mut screen, signalled).await;
         let error = talked.expect_err("no channel to talk in");
         assert!(error.to_string().contains("takes part in no channel"), "{error}");

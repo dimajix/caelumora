@@ -157,7 +157,7 @@ impl Kernel {
     /// the session does not start then; whatever the store reports reading its owner.
     pub async fn new_command_executor(&self, session: &Session) -> Result<CommandExecutor> {
         let owner = session.security_attributes.owner_id;
-        let security = owner_context(&self.controller_manager, owner).await?;
+        let security = owner_context(&self.user_manager, owner).await?;
         let context = BuildContext::new(security, self.services().clone());
         let mut providers = Vec::new();
         // Each configuration on its own, so that component ids only need to

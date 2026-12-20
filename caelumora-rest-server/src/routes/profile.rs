@@ -100,8 +100,8 @@ async fn controller_of(
 ) -> Result<Arc<UserController>, ApiError> {
     state
         .kernel
-        .controller_manager()
-        .user_controller(&user.security_context(), user.id)
+        .user_manager()
+        .controller(&user.security_context(), user.id)
         .await
         .map_err(|e| ApiError::internal("profile_failed", "reading the profile", &e.into()))
 }

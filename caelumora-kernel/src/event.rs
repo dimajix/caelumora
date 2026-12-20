@@ -494,6 +494,15 @@ impl EventBus {
         self.subscribe(SecurityContext::system(), vec![SubscriptionTopic::All])
     }
 
+    /// The source of subscriptions to everything, each begun as it is asked for, as
+    /// `subscribe_all`: for a subscriber that begins only once it is needed.
+    pub fn subscriptions(
+        self: &Arc<Self>,
+    ) -> impl Fn() -> broadcast::Receiver<Arc<GlobalEvent>> + Send + Sync + 'static {
+        let bus = Arc::clone(self);
+        move || bus.subscribe_all().into_receiver()
+    }
+
     /// The events of session `id` and of its channels, as `subscribe_all`.
     pub fn subscribe_session(&self, id: SessionId) -> EventSubscription {
         self.subscribe(SecurityContext::system(), vec![SubscriptionTopic::Session(id)])

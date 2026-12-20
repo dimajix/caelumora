@@ -191,6 +191,7 @@ impl<C: SharedController> SharedControllers<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::eventually;
     use arc_swap::ArcSwap;
     use caelumora_domain::actor::ActorId;
     use caelumora_domain::agent::testing::make_personality;
@@ -205,9 +206,8 @@ mod tests {
     use caelumora_store::testing::stored_agent;
     use caelumora_store::{EntityStore, EntityStores, Persistence};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
     use tokio::sync::broadcast::{self, Sender};
-    use tokio::{task, time};
+    use tokio::task;
     use uuid::Uuid;
 
     /// A controller of a document of kind `T` as a test holds it: the document as last read, and
@@ -288,17 +288,6 @@ mod tests {
     fn renamed(events: &Sender<Arc<GlobalEvent>>, id: AgentId) {
         let name = Name::new("renamed").unwrap();
         events.send(Arc::new(GlobalEvent::renamed::<Agent>(&id, &name))).unwrap();
-    }
-
-    /// Waits until `done` holds, as the following works in a task of its own.
-    async fn eventually(done: impl Fn() -> bool) {
-        time::timeout(Duration::from_secs(2), async {
-            while !done() {
-                time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("in time");
     }
 
     /// A controller is made once however many ask at the same time, and handed out only to whom may

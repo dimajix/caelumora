@@ -15,7 +15,7 @@ use crate::actor::ChannelAnswering;
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
 use crate::group::{GroupError, GroupManager, GroupResult, ParticipantGroups};
-use crate::user::{UserController, UserLoader, UserManager};
+use crate::user::UserManager;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
@@ -30,7 +30,7 @@ use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{UserChannelState, UserId};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::controller::SharedControllers;
-use caelumora_entity::document::{LiveDocument, NamedGroups, NamedUsers, StoredDocument};
+use caelumora_entity::document::{LiveDocument, NamedGroups, StoredDocument};
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::history::HistoryStore;
@@ -47,7 +47,7 @@ use tracing::warn;
 ///   one made. The document is taken over as the caller read it, with its own permissions, as the
 ///   session or the channel starts, or is changed while it does not run here. They follow no change
 ///   made elsewhere: where the session runs, they are its one writer.
-/// - `…_controller(ctx, id)` gives the controller of an agent, a user, a workspace or a project
+/// - `…_controller(ctx, id)` gives the controller of an agent, a workspace or a project
 ///   that this instance shares among all that use it, by its kind's `SharedControllers`: the one
 ///   that lives, or one loaded by its kind's loader if none does. It is handed to `ctx` only if it
 ///   may read its document, as the store asks; the kernel asks in its own name,
@@ -68,11 +68,9 @@ pub struct ControllerManager {
     /// projects follow them (`GroupManager::participant_groups`), which their documents are built
     /// following.
     participants: Arc<ParticipantGroups>,
-    /// The groups the access lists of the documents name and the users the members of a team or a
-    /// project are, as their owners tell of them: what their writing asks (`NamedGroups`,
-    /// `NamedUsers`).
+    /// The groups the access lists of the documents name, as their owner tells of them: what their
+    /// writing asks.
     named_groups: Arc<dyn NamedGroups>,
-    named_users: Arc<dyn NamedUsers>,
     event_bus: Arc<EventBus>,
     /// Who may do what, and what may flow where: a channel's controller asks what may flow into it,
     /// a team's who may change it.
@@ -81,13 +79,12 @@ pub struct ControllerManager {
     /// channel keep and read (issues 404, 658).
     states: Arc<dyn StateStore>,
     histories: Arc<dyn HistoryStore>,
-    /// The shared controllers of agents, users, workspaces and projects, one `SharedControllers`
-    /// per kind.
-    ///
-    /// Each follows its kind's events by a subscription of its own. The agents' reach their
-    /// owners' among the users'.
+    /// The users: whose agents act with their roles, and who the members of a team or a project
+    /// are.
+    users: Arc<UserManager>,
+    /// The shared controllers of agents, workspaces and projects, one `SharedControllers` per
+    /// kind, each following its kind's events by a subscription of its own.
     agents: SharedControllers<AgentController>,
-    users: Arc<SharedControllers<UserController>>,
     workspaces: SharedControllers<WorkspaceController>,
     projects: SharedControllers<ProjectController>,
     personalities: LiveRegistry<PersonalityId, LivePersonality>,
@@ -124,25 +121,14 @@ impl ControllerManager {
     ) -> Self {
         let participants = groups.participant_groups();
         let named_groups: Arc<dyn NamedGroups> = Arc::<GroupManager>::clone(groups);
-        let named_users: Arc<dyn NamedUsers> = Arc::<UserManager>::clone(users);
         let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&event_bus);
         let access_policy = policies.access_policy();
-        let following = || {
-            let event_bus = Arc::clone(&event_bus);
-            move || event_bus.subscribe_all().into_receiver()
-        };
-        let user_loader = UserLoader::new(
-            Arc::clone(&stores.users),
-            Arc::clone(&stores.user_profiles),
-            Arc::clone(&events),
-        );
-        let user_controllers = Arc::new(SharedControllers::new(user_loader, policies, following()));
         let agents = AgentLoader::new(
             Arc::clone(&stores.agents),
             Arc::clone(&events),
             Arc::clone(access_policy),
             Arc::clone(&named_groups),
-            Arc::clone(&user_controllers),
+            Arc::clone(users),
         );
         let workspaces = WorkspaceLoader::new(
             Arc::clone(&stores.workspaces),
@@ -156,17 +142,16 @@ impl ControllerManager {
             events,
             Arc::clone(access_policy),
             Arc::clone(&named_groups),
-            Arc::clone(&named_users),
+            Arc::<UserManager>::clone(users),
             Arc::clone(&participants),
         );
         Self {
-            agents: SharedControllers::new(agents, policies, following()),
-            users: user_controllers,
-            workspaces: SharedControllers::new(workspaces, policies, following()),
-            projects: SharedControllers::new(projects, policies, following()),
+            agents: SharedControllers::new(agents, policies, event_bus.subscriptions()),
+            users: Arc::clone(users),
+            workspaces: SharedControllers::new(workspaces, policies, event_bus.subscriptions()),
+            projects: SharedControllers::new(projects, policies, event_bus.subscriptions()),
             participants,
             named_groups,
-            named_users,
             stores,
             event_bus,
             policies: policies.clone(),
@@ -311,21 +296,9 @@ impl ControllerManager {
             .await
     }
 
-    /// The controller of user `id` in this instance, kept as `agent_controller` keeps an agent's,
-    /// handed out to `ctx` only if it may read their profile, which is the user themselves.
-    ///
-    /// Their profile, which the controller holds with their record, is theirs; the record is the
-    /// system's. The kernel reads of a user itself, as their name or their roles, in its own name.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` if the user does not exist, and equally if `ctx` may not read their
-    /// profile; whatever else the store reports.
-    pub async fn user_controller(
-        &self,
-        ctx: &SecurityContext,
-        id: UserId,
-    ) -> StoreResult<Arc<UserController>> {
-        self.users.controller(ctx, id).await
+    /// The users, whose manager hands out their controllers.
+    pub fn user_manager(&self) -> &Arc<UserManager> {
+        &self.users
     }
 
     /// The controller of the state of user `user` in channel `channel`, in this instance (issue
@@ -434,7 +407,7 @@ impl ControllerManager {
             Arc::clone(self.policies.access_policy()),
             events,
         );
-        Ok(TeamController::new(document, Arc::clone(&self.named_users)))
+        Ok(TeamController::new(document, Arc::<UserManager>::clone(&self.users)))
     }
 
     /// The name `actor` is shown with: its fixed one (`ActorId::fixed_name`),
@@ -447,7 +420,7 @@ impl ControllerManager {
     async fn actor_name(&self, actor: ActorId) -> StoreResult<String> {
         let system = SecurityContext::system();
         match actor {
-            ActorId::User(id) => Ok(self.user_controller(&system, id).await?.username()),
+            ActorId::User(id) => Ok(self.users.controller(&system, id).await?.username()),
             ActorId::Agent(id) => Ok(self.agent_controller(&system, id).await?.name()),
             other => Ok(other.fixed_name().unwrap_or_default().to_string()),
         }
@@ -496,11 +469,11 @@ mod tests {
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::testing::make_user;
-    use caelumora_domain::user::{User, UserProfile, UserUpdateEvent};
-    use caelumora_domain::value::language::Language;
+    use caelumora_domain::user::{User, UserUpdateEvent};
     use caelumora_domain::value::name::{Name, ScopedName};
     use caelumora_domain::workspace::Workspace;
     use caelumora_entity::lifecycle::Lifecycle;
+    use caelumora_entity::testing::eventually;
     use caelumora_security::Policies;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::Persistence;
@@ -520,7 +493,13 @@ mod tests {
         let lifecycle =
             Lifecycle::new(&stores.groups, events, Arc::clone(policies.access_policy()));
         let groups = Arc::new(GroupManager::new(Arc::new(lifecycle)));
-        let users = Arc::new(UserManager::new(Vec::new(), Arc::clone(&stores.users), Arc::new(())));
+        let users = Arc::new(UserManager::new(
+            Vec::new(),
+            Arc::clone(&stores.users),
+            Arc::clone(&stores.user_profiles),
+            policies,
+            &bus,
+        ));
         let manager = ControllerManager::new(
             stores,
             Arc::clone(&bus),
@@ -567,8 +546,6 @@ mod tests {
 
         let user = user_in(&store).await;
         let themselves = acting(ActorId::User(user.id));
-        assert!(manager.user_controller(&themselves, user.id).await.is_ok(), "their profile");
-        assert!(not_found(manager.user_controller(&stranger, user.id).await.map(drop)));
         let channel = ChannelId::new();
         let states = |ctx| manager.user_channel_state_controller(ctx, user.id, channel);
         assert!(states(&themselves).await.is_ok(), "their state in a channel");
@@ -694,28 +671,15 @@ mod tests {
         );
     }
 
-    /// Waits until `done` holds, as the follower works in a task of its own.
-    async fn eventually(done: impl Fn() -> bool) {
-        time::timeout(Duration::from_secs(2), async {
-            while !done() {
-                time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("in time");
-    }
-
     /// Issue 502: changes whose announcements the follower lost are read
     /// again as stored, into every live controller.
     #[tokio::test]
     async fn changes_whose_announcements_were_lost_are_read_again() {
         let (store, bus, manager) = manager();
         let agent = agent_in(&store).await;
-        let user = user_in(&store).await;
         let workspace = workspace_in(&store, "main").await;
         let project = project_in(&store).await;
         let agents = manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap();
-        let users = manager.user_controller(&SecurityContext::system(), user.id).await.unwrap();
         let workspaces =
             manager.workspace_controller(&SecurityContext::system(), workspace.id).await.unwrap();
         let projects =
@@ -727,12 +691,6 @@ mod tests {
         let mut renamed = agent.clone();
         renamed.name.name = Name::new("renamed").unwrap();
         stores.agents.update(&system, &mut renamed).await.unwrap();
-        let mut promoted = user.clone();
-        promoted.roles = vec![RoleId::new()];
-        stores.users.update(&system, &mut promoted).await.unwrap();
-        let mut profile = UserProfile::new(user.id, None);
-        profile.preferred_language = Language::optional(Some("de")).unwrap();
-        stores.user_profiles.create(&system, &mut profile).await.unwrap();
         let mut notes = workspace.clone();
         notes.name.name = Name::new("notes").unwrap();
         stores.workspaces.update(&system, &mut notes).await.unwrap();
@@ -744,8 +702,6 @@ mod tests {
 
         eventually(|| {
             agents.name() == "renamed"
-                && users.load().roles == promoted.roles
-                && users.profile().preferred_language == profile.preferred_language
                 && workspaces.load().name.name.as_str() == "notes"
                 && projects.load().name.name.as_str() == "annual"
         })
@@ -753,9 +709,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_agent_and_a_user_have_one_controller_in_the_instance_while_it_is_used() {
+    async fn an_agent_has_one_controller_in_the_instance_while_it_is_used() {
         let (store, _, manager) = manager();
-        let (agent, user) = (agent_in(&store).await, user_in(&store).await);
+        let agent = agent_in(&store).await;
 
         let first = manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap();
         assert!(
@@ -764,13 +720,6 @@ mod tests {
                 &manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap()
             ),
             "every session gets the same agent controller"
-        );
-        assert!(
-            Arc::ptr_eq(
-                &manager.user_controller(&SecurityContext::system(), user.id).await.unwrap(),
-                &manager.user_controller(&SecurityContext::system(), user.id).await.unwrap()
-            ),
-            "and the same user controller"
         );
 
         // Nobody uses it any more: the next one is loaded again, as stored now.
@@ -876,49 +825,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn announced_changes_reach_the_live_controllers() {
+    async fn an_announced_change_of_an_agent_reaches_its_live_controller() {
         let (store, bus, manager) = manager();
-        let (agent, user) = (agent_in(&store).await, user_in(&store).await);
-        let agents_controller =
-            manager.agent_controller(&SecurityContext::system(), agent.id).await.unwrap();
-        let users_controller =
-            manager.user_controller(&SecurityContext::system(), user.id).await.unwrap();
-
-        // Stored and announced, as another instance, or whoever changes users, would - the
-        // profile first, alone, so that its own announcement is seen to reach the user's.
-        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
+        let agent = agent_in(&store).await;
         let system = SecurityContext::system();
-        let mut profile = UserProfile::new(user.id, None);
-        profile.preferred_language = Language::optional(Some("de")).unwrap();
-        stores.user_profiles.create(&system, &mut profile).await.unwrap();
-        bus.publish(
-            GlobalEvent::updated::<UserProfile>(&user.id, &profile),
-            SecurityAttributes::systems(),
-        );
-        eventually(|| users_controller.profile().preferred_language == profile.preferred_language)
-            .await;
+        let controller = manager.agent_controller(&system, agent.id).await.unwrap();
 
-        let mut renamed = Agent::clone(&agents_controller.load());
-        renamed.name.name = Name::new("from elsewhere").unwrap();
-        stores.agents.update(&system, &mut renamed).await.unwrap();
-        let mut renamed = User::clone(&users_controller.load());
-        renamed.username = Name::new("alice b.").unwrap();
-        stores.users.update(&system, &mut renamed).await.unwrap();
+        // Stored and announced, as another instance would.
+        let stores = EntityStores::open(&store, &Policies::permitting_all()).unwrap();
         let elsewhere = Name::new("from elsewhere").unwrap();
-        bus.publish(
-            GlobalEvent::renamed::<Agent>(&agent.id, &elsewhere),
-            SecurityAttributes::systems(),
-        );
-        let alice_b = Name::new("alice b.").unwrap();
-        bus.publish(
-            GlobalEvent::renamed::<User>(&user.id, &alice_b),
-            SecurityAttributes::systems(),
-        );
-        eventually(|| {
-            agents_controller.name() == "from elsewhere"
-                && users_controller.username() == "alice b."
-        })
-        .await;
+        let mut renamed = Agent::clone(&controller.load());
+        renamed.name.name = elsewhere.clone();
+        stores.agents.update(&system, &mut renamed).await.unwrap();
+        let event = GlobalEvent::renamed::<Agent>(&agent.id, &elsewhere);
+        bus.publish(event, SecurityAttributes::systems());
+
+        eventually(|| controller.name() == "from elsewhere").await;
     }
 
     /// An owner's controller loaded for their agent alone, before anyone asked for a user, follows
@@ -1089,12 +1011,12 @@ mod tests {
             .update(&SecurityContext::system(), &mut alice)
             .await
             .unwrap();
-        let hers = owner_context(&manager, ActorId::User(alice.id)).await.unwrap();
+        let hers = owner_context(&manager.users, ActorId::User(alice.id)).await.unwrap();
         assert_eq!(hers.principal_id, ActorId::User(alice.id));
         assert_eq!(hers.roles, [staff], "her roles");
-        let gone = owner_context(&manager, ActorId::User(UserId::new())).await.unwrap();
+        let gone = owner_context(&manager.users, ActorId::User(UserId::new())).await.unwrap();
         assert!(gone.roles.is_empty(), "a user who is gone has none");
-        let system = owner_context(&manager, ActorId::System).await.unwrap();
+        let system = owner_context(&manager.users, ActorId::System).await.unwrap();
         assert_eq!(system.principal_id, ActorId::System);
     }
 }

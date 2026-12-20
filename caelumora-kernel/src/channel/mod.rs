@@ -543,8 +543,7 @@ impl ChannelLoop {
         let runtime = &self.runtime;
         let channel = self.channel.load();
         let owner = channel.security_attributes.owner_id;
-        let controllers = runtime.controller_manager();
-        let security_context = owner_context(controllers, owner).await?;
+        let security_context = owner_context(runtime.user_manager(), owner).await?;
         let components = runtime
             .component_builder()
             .build(

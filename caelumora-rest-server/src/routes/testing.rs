@@ -14,7 +14,6 @@ use caelumora_domain::role::RoleId;
 use caelumora_domain::session::testing::make_session;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::user::UserId;
-use caelumora_kernel::event::EventBus;
 use caelumora_kernel::kernel::Kernel;
 use caelumora_kernel::session::testing::create;
 use caelumora_kernel::testing::{staff_rules, TestKernel, STAFF};
@@ -61,9 +60,10 @@ fn state_on(kernel: Arc<Kernel>, roles: BTreeMap<String, Vec<RoleId>>) -> Arc<Ap
         users: Arc::new(UserManager::new(
             vec![Arc::new(backend)],
             users,
-            Arc::<EventBus>::clone(kernel.event_bus()),
+            Arc::clone(&kernel.entity_stores().user_profiles),
+            kernel.policies(),
+            kernel.event_bus(),
         )),
-        controllers: Arc::clone(kernel.controller_manager()),
     });
     // No session follower (`SessionFollower`): what the server's tests ask follows no agent's
     // deletion, and the state the server is given holds none - the server program does.

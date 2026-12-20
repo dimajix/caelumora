@@ -9,6 +9,7 @@
 use crate::backend::NamedBackends;
 use crate::controller::ControllerManager;
 use crate::event::EventBus;
+use crate::user::UserManager;
 use crate::workspace::storage::{ProcessKey, WorkspaceStorage};
 use caelumora_api::component::{ComponentError, ComponentResult};
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
@@ -56,6 +57,7 @@ pub(crate) struct ProcessReaper {
     /// Where the contexts of a channel's participants are built, with their
     /// roles as they are now (issue 304), and the workspaces asked.
     controllers: Arc<ControllerManager>,
+    users: Arc<UserManager>,
     /// The storages, by name, whose processes it ends.
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The task that ends the processes nobody may run any longer; ends with the reaper.
@@ -69,7 +71,8 @@ impl fmt::Debug for ProcessReaper {
 }
 
 impl ProcessReaper {
-    /// The reaper of the processes of `storages`, asking what `stores` hold and `controllers` give.
+    /// The reaper of the processes of `storages`, asking what `stores` hold and
+    /// `controllers` and `users` give.
     /// Where one of the storages has a shell, it starts the task that ends the processes nobody may
     /// run any longer, woken by `events`.
     ///
@@ -80,6 +83,7 @@ impl ProcessReaper {
         stores: &EntityStores,
         events: &EventBus,
         controllers: Arc<ControllerManager>,
+        users: Arc<UserManager>,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     ) -> ComponentResult<Arc<Self>> {
         let with_shell = storages.iter().any(|(_, storage)| storage.has_shell());
@@ -87,6 +91,7 @@ impl ProcessReaper {
             sessions: Arc::clone(&stores.sessions),
             channels: Arc::clone(&stores.channels),
             controllers,
+            users,
             storages,
             checker: OnceLock::new(),
         });
@@ -176,7 +181,7 @@ impl ProcessReaper {
             let as_participant = match participant {
                 // One whose record is gone asks with no roles, as before.
                 Participant::User(user) => {
-                    match self.controllers.user_controller(&system, *user).await.optional()? {
+                    match self.users.controller(&system, *user).await.optional()? {
                         Some(controller) => controller.security_context(),
                         None => SecurityContext::new(ActorId::User(*user)),
                     }

@@ -64,7 +64,8 @@ impl ResolvedParticipant {
         let agent = match participant {
             Participant::User(id) => {
                 return Ok(controllers
-                    .user_controller(&SecurityContext::system(), *id)
+                    .user_manager()
+                    .controller(&SecurityContext::system(), *id)
                     .await
                     .optional()?
                     .map(|user| at(ResolvedKind::User(user))))

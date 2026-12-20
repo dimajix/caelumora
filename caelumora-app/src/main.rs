@@ -121,7 +121,6 @@ async fn main() -> Result<()> {
     let auth = Arc::new(Auth {
         tokens: TokenService::from_secret(kernel.secret_manager(), &config.auth).await?,
         users: user_manager,
-        controllers: Arc::clone(kernel.controller_manager()),
     });
 
     // What was under way when the process last ended goes on (issue 388),

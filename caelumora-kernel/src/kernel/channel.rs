@@ -12,6 +12,7 @@ use crate::controller::{ChannelController, ControllerManager, SessionController}
 #[cfg(any(test, feature = "test-support"))]
 use crate::event::EventBus;
 use crate::session::SessionLoop;
+use crate::user::UserManager;
 use arc_swap::ArcSwap;
 use caelumora_api::component::Services;
 use caelumora_domain::actor::ActorId;
@@ -190,6 +191,10 @@ impl ChannelRuntime {
 
     pub(crate) fn controller_manager(&self) -> &Arc<ControllerManager> {
         self.kernel.controller_manager()
+    }
+
+    pub fn user_manager(&self) -> &Arc<UserManager> {
+        self.kernel.user_manager()
     }
 
     pub(crate) fn participation(&self) -> &Arc<Participation> {
