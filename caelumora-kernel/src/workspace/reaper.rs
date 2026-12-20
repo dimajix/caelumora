@@ -6,6 +6,7 @@
 //! asks: a task ends every other process its storage lists, at each event that can change the
 //! answer and besides every `PROCESSES_CHECKED_EVERY`.
 
+use crate::agent::AgentManager;
 use crate::backend::NamedBackends;
 use crate::controller::ControllerManager;
 use crate::event::EventBus;
@@ -54,8 +55,10 @@ fn channel_of(scope: &str) -> Option<ChannelId> {
 pub(crate) struct ProcessReaper {
     sessions: Arc<dyn EntityStore<Session>>,
     channels: Arc<dyn EntityStore<Channel>>,
-    /// The workspaces asked, and the agents a channel's participants are, with their personalities.
+    /// The workspaces asked.
     controllers: Arc<ControllerManager>,
+    /// The agents a channel's participants are, with their personalities.
+    agents: Arc<AgentManager>,
     /// The users a channel's participants are, with their roles as they are now.
     users: Arc<UserManager>,
     /// The storages, by name, whose processes it ends.
@@ -71,8 +74,8 @@ impl fmt::Debug for ProcessReaper {
 }
 
 impl ProcessReaper {
-    /// The reaper of the processes of `storages`, asking what `stores` hold and `controllers` and
-    /// `users` give.
+    /// The reaper of the processes of `storages`, asking what `stores` hold and `controllers`,
+    /// `agents` and `users` give.
     ///
     /// Where one of the storages has a shell, it starts the task that ends the processes nobody may
     /// run any longer, woken by `events`.
@@ -84,6 +87,7 @@ impl ProcessReaper {
         stores: &EntityStores,
         events: &EventBus,
         controllers: Arc<ControllerManager>,
+        agents: Arc<AgentManager>,
         users: Arc<UserManager>,
         storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     ) -> ComponentResult<Arc<Self>> {
@@ -92,6 +96,7 @@ impl ProcessReaper {
             sessions: Arc::clone(&stores.sessions),
             channels: Arc::clone(&stores.channels),
             controllers,
+            agents,
             users,
             storages,
             checker: OnceLock::new(),
@@ -188,10 +193,10 @@ impl ProcessReaper {
                     }
                 }
                 Participant::Agent(agent) => {
-                    match self.controllers.agent_controller(&system, *agent).await.optional()? {
+                    match self.agents.controller(&system, *agent).await.optional()? {
                         Some(agent) => {
                             let personality = self
-                                .controllers
+                                .agents
                                 .live_personality(agent.personality_id())
                                 .await
                                 .optional()?;

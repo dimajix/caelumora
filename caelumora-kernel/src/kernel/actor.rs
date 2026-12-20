@@ -122,7 +122,7 @@ impl ParticipantRuntime {
     /// else the store reports.
     pub(crate) async fn agent_attributes(&self, id: AgentId) -> StoreResult<SecurityAttributes> {
         let system = SecurityContext::system();
-        let agent = self.runtime.kernel.controller_manager().agent_controller(&system, id).await?;
+        let agent = self.runtime.kernel.agent_manager().controller(&system, id).await?;
         Ok(agent.security_attributes())
     }
 

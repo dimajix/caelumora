@@ -1673,12 +1673,8 @@ async fn an_agent_reads_by_its_owners_role_and_its_limit_together() {
     };
     personalities.update(&World::as_user(world.alice), &mut accounting).await.unwrap();
     let helper = world.agent("accounting-helper", world.alice, &accounting).await;
-    let controller = world
-        .kernel
-        .controller_manager()
-        .agent_controller(&SecurityContext::system(), helper)
-        .await
-        .unwrap();
+    let controller =
+        world.kernel.agent_manager().controller(&SecurityContext::system(), helper).await.unwrap();
     let as_agent = controller.security_context(accounting.limiting_roles());
 
     for (name, roles, readable) in [
@@ -2778,7 +2774,7 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     let world = World::new().await;
     let (alice, bob) = (World::as_user(world.alice), World::as_user(world.bob));
     let controllers = world.kernel.controller_manager();
-    let users = world.kernel.user_manager();
+    let (users, agents) = (world.kernel.user_manager(), world.kernel.agent_manager());
     let not_found =
         |found: Result<(), StoreError>| matches!(found, Err(StoreError::NotFound { .. }));
     let personality = world.personality("plain", None, &[]).await;
@@ -2799,7 +2795,7 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
         .await
         .unwrap();
 
-    let (found, asked) = world.asked(controllers.agent_controller(&bob, helper)).await;
+    let (found, asked) = world.asked(agents.controller(&bob, helper)).await;
     assert!(not_found(found.map(drop)), "not his agent");
     assert_eq!(asked.permissions(), permissions(&["bob: GetAgent(alice's) no"]));
     let (found, asked) = world.asked(controllers.workspace_controller(&bob, docs.id)).await;
@@ -2817,7 +2813,7 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
     assert!(not_found(found.map(drop)), "nor her state in a channel");
     assert!(asked.permissions().is_empty(), "asked of nobody: it has no attributes");
 
-    let (found, asked) = world.asked(controllers.agent_controller(&alice, helper)).await;
+    let (found, asked) = world.asked(agents.controller(&alice, helper)).await;
     assert!(found.is_ok(), "hers");
     assert_eq!(asked.lines(), lines(&["alice: GetAgent(alice's) yes"]), "reaching it");
     let (found, asked) = world.asked(users.controller(&alice, world.alice)).await;
@@ -2834,12 +2830,8 @@ async fn renaming_an_agent_needs_changing_it() {
     let world = World::new().await;
     let personality = world.personality("plain", None, &[]).await;
     let helper = world.agent("helper", world.alice, &personality).await;
-    let agent = world
-        .kernel
-        .controller_manager()
-        .agent_controller(&SecurityContext::system(), helper)
-        .await
-        .unwrap();
+    let agent =
+        world.kernel.agent_manager().controller(&SecurityContext::system(), helper).await.unwrap();
 
     let (renamed, asked) = world.asked(agent.set_name(&World::as_user(world.bob), "his")).await;
     assert!(matches!(renamed, Err(StoreError::NotFound { .. })), "not his to read: {renamed:?}");

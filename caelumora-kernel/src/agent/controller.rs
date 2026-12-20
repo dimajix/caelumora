@@ -47,12 +47,12 @@ impl AgentController {
 
     /// Its attributes as stored - who owns it, whom it is shared with -: what is asked of an
     /// agent named in an event, never as the event says, since the sender makes that itself.
-    pub(crate) fn security_attributes(&self) -> SecurityAttributes {
+    pub fn security_attributes(&self) -> SecurityAttributes {
         self.agent.load().security_attributes.clone()
     }
 
     /// The personality the agent is of, which it keeps for good.
-    pub(crate) fn personality_id(&self) -> PersonalityId {
+    pub fn personality_id(&self) -> PersonalityId {
         self.agent.load().personality_id
     }
 
@@ -100,7 +100,7 @@ impl SharedController for AgentController {
 /// owners' controllers.
 ///
 /// An agent acts with its owner's roles, and an owner who is gone leaves it none.
-pub(crate) struct AgentLoader {
+pub(super) struct AgentLoader {
     agents: Arc<dyn EntityStore<Agent>>,
     event_publisher: Arc<dyn EventPublisher>,
     access_policy: Arc<dyn AccessPolicy>,

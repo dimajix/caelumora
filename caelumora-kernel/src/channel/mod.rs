@@ -32,6 +32,7 @@ pub(crate) use threads::{require_closing, require_opening, require_origin};
 use crate::actor::approval::ApproverActor;
 use crate::actor::user::UserActor;
 use crate::actor::AgentKinds;
+use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::component::BuildContext;
 use crate::controller::{ChannelController, ChannelStateController, ControllerManager};
@@ -375,6 +376,8 @@ pub struct ChannelLoop {
     /// The services it works with, taken from `runtime` once (issue 229).
     policies: Policies,
     controllers: Arc<ControllerManager>,
+    /// The agents it asks whether one still exists, and whose context a reader may read.
+    agents: Arc<AgentManager>,
     participation: Arc<Participation>,
     /// What the attachments of a message are claimed from (issue 282).
     attachments: Arc<AttachmentManager>,
@@ -452,6 +455,7 @@ impl ChannelLoop {
             channel: channel_controller,
             policies: runtime.policies().clone(),
             controllers: Arc::clone(runtime.controller_manager()),
+            agents: Arc::clone(runtime.agent_manager()),
             participation: Arc::clone(runtime.participation()),
             attachments: Arc::clone(runtime.attachment_manager()),
             agent_kinds: Arc::clone(runtime.agent_kinds()),

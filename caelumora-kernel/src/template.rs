@@ -156,7 +156,6 @@ mod tests {
     use crate::agent::AgentError;
     use crate::agent::AgentManager;
     use crate::event::EventBus;
-    use crate::scoped::scope_holders;
     use caelumora_domain::agent::testing::make_personality;
     use caelumora_domain::agent::{Agent, Personality, PersonalityId};
     use caelumora_domain::query::Query;
@@ -170,7 +169,6 @@ mod tests {
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId};
     use caelumora_domain::value::name::{Name, ScopedName};
-    use caelumora_entity::lifecycle::Lifecycle;
     use caelumora_security::{AccessPolicy, ActionType, Policies, Verb};
     use caelumora_store::memory::MemoryStore;
     use caelumora_store::Persistence;
@@ -224,10 +222,7 @@ mod tests {
     ) -> Result<Vec<(String, Participant)>> {
         let events = Arc::new(EventBus::new(policies));
         let stores = EntityStores::open(store, policies).unwrap();
-        let holders = scope_holders(&stores);
-        let policy = Arc::clone(policies.access_policy());
-        let lifecycle = Lifecycle::new(&stores.agents, events, Arc::clone(&policy));
-        let agents = AgentManager::new(Arc::new(lifecycle.guarded(&holders)), &stores, policy);
+        let agents = AgentManager::in_stores(&stores, &events, policies);
         let (mut participants, named) =
             resolve_participants(&stores, context, template, session_id, ActorId::User(owner))
                 .await?;

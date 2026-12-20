@@ -724,11 +724,8 @@ mod tests {
         session.add_participant(&ctx, agent, into).await.expect("taken in");
         time::sleep(Duration::from_millis(50)).await;
 
-        let controller = kernel
-            .controller_manager()
-            .agent_controller(&SecurityContext::system(), helper.id)
-            .await
-            .unwrap();
+        let controller =
+            kernel.agent_manager().controller(&SecurityContext::system(), helper.id).await.unwrap();
         controller.set_name(&ctx, "Assistant").await.expect("renamed");
         // More than a subscription holds, on a topic the session follows and published before it
         // runs again: the announcement of the rename is lost.

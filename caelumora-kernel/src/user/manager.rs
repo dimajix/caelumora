@@ -231,6 +231,21 @@ impl UserManager {
     }
 }
 
+/// The manager the tests of this crate make on its own.
+#[cfg(test)]
+impl UserManager {
+    /// The manager of the users in `stores`, without a backend, following `events` and asking
+    /// `policies`.
+    pub fn in_stores(
+        stores: &caelumora_store::EntityStores,
+        events: &Arc<EventBus>,
+        policies: &Policies,
+    ) -> Self {
+        let (users, profiles) = (Arc::clone(&stores.users), Arc::clone(&stores.user_profiles));
+        Self::new(Vec::new(), users, profiles, Arc::clone(events), policies)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,12 +588,6 @@ mod tests {
         assert!(!manager.exists(UserId::new()).await.unwrap(), "never recorded");
     }
 
-    /// A manager without backends of the users in `stores`, following `bus` and asking `policies`.
-    fn manager_in(stores: &EntityStores, bus: &Arc<EventBus>, policies: &Policies) -> UserManager {
-        let (users, profiles) = (Arc::clone(&stores.users), Arc::clone(&stores.user_profiles));
-        UserManager::new(Vec::new(), users, profiles, Arc::clone(bus), policies)
-    }
-
     /// A user recorded in `stores`.
     async fn recorded_in(stores: &EntityStores) -> User {
         let mut user = make_user("alice");
@@ -592,7 +601,8 @@ mod tests {
     async fn a_users_controller_is_handed_out_to_the_user_alone() {
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
-        let manager = manager_in(&stores, &Arc::new(EventBus::new(&policies)), &policies);
+        let manager =
+            UserManager::in_stores(&stores, &Arc::new(EventBus::new(&policies)), &policies);
         let user = recorded_in(&stores).await;
         let themselves = SecurityContext::new(ActorId::User(user.id));
         let stranger = SecurityContext::new(ActorId::User(UserId::new()));
@@ -611,7 +621,7 @@ mod tests {
         let policies = Policies::permitting_all();
         let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
         let bus = Arc::new(EventBus::new(&policies));
-        let manager = manager_in(&stores, &bus, &policies);
+        let manager = UserManager::in_stores(&stores, &bus, &policies);
         let mut user = recorded_in(&stores).await;
         let system = SecurityContext::system();
         let controller = manager.controller(&system, user.id).await.unwrap();

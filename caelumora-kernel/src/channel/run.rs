@@ -638,7 +638,7 @@ impl ChannelLoop {
         }
         let ActorId::Agent(agent) = sender else { return HashSet::new() };
         let system = SecurityContext::system();
-        let found = self.controllers.agent_controller(&system, agent).await;
+        let found = self.agents.controller(&system, agent).await;
         let attributes = match found.map(|agent| agent.security_attributes()) {
             Ok(attributes) => attributes,
             Err(e) => {
@@ -679,7 +679,7 @@ impl ChannelLoop {
         let policy = self.policies.access_policy();
         for agent in agents {
             let system = SecurityContext::system();
-            let found = self.controllers.agent_controller(&system, agent).await;
+            let found = self.agents.controller(&system, agent).await;
             let attributes = match found.map(|agent| agent.security_attributes()) {
                 Ok(attributes) => attributes,
                 Err(e) => {

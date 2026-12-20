@@ -16,17 +16,16 @@ use std::sync::Arc;
 /// components, which only a new actor can be.
 ///
 /// The personality is not changed through it: personalities are written to the store directly. What
-/// is stored is taken in whenever the `ControllerManager` is asked for it - as an agent of it is
-/// resolved to take part, and by the `ProcessReaper` - and from then on holds for every running
-/// agent of it; only their components stay as they were built.
+/// is stored is taken in whenever the `AgentManager` is asked for it (`live_personality`), and from
+/// then on holds for every running agent of it; only their components stay as they were built.
 #[derive(Debug)]
 pub struct LivePersonality {
     personality: ArcSwap<Personality>,
 }
 
 impl LivePersonality {
-    /// `personality`, as this instance holds it. Made by the
-    /// `ControllerManager`, which keeps one per personality.
+    /// `personality`, as this instance holds it. Made by the `AgentManager`, which keeps one per
+    /// personality.
     pub fn new(personality: Personality) -> Self {
         Self { personality: ArcSwap::from_pointee(personality) }
     }

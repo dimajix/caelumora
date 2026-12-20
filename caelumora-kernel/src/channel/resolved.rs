@@ -72,11 +72,12 @@ impl ResolvedParticipant {
                     .map(|user| at(ResolvedKind::User(user))))
             }
             Participant::Agent(id) => {
-                if !controllers.agent_exists(*id).await? {
+                if !controllers.agent_manager().exists(*id).await? {
                     return Ok(None);
                 }
                 match controllers
-                    .agent_controller(&SecurityContext::system(), *id)
+                    .agent_manager()
+                    .controller(&SecurityContext::system(), *id)
                     .await
                     .optional()?
                 {
@@ -85,7 +86,8 @@ impl ResolvedParticipant {
                 }
             }
         };
-        let personality = controllers.live_personality(agent.personality_id()).await?;
+        let agents = controllers.agent_manager();
+        let personality = agents.live_personality(agent.personality_id()).await?;
         Ok(Some(at(ResolvedKind::Agent(agent, personality))))
     }
 
@@ -129,7 +131,6 @@ impl ResolvedParticipant {
         Self { kind: ResolvedKind::Delegate(thread), session_id, channel_id: Some(channel_id) }
     }
 
-    /// What its actor is built from.
     /// Whether it takes part in several threads of its channel (issue 602): an agent as its kind is
     /// registered with `kinds` - none of a kind the program runs no agent of -, anyone else.
     pub(crate) fn takes_part_in_several_threads(&self, kinds: &AgentKinds) -> bool {
@@ -141,6 +142,7 @@ impl ResolvedParticipant {
         }
     }
 
+    /// What its actor is built from.
     pub(crate) fn kind(&self) -> &ResolvedKind {
         &self.kind
     }

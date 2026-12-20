@@ -1,7 +1,10 @@
 //! An agent as the kernel works with it, apart from the actor that runs it in a channel, which its
-//! kind builds (`crate::actor::AgentKinds`): `manager`, the one owner of agents' lifecycle -
-//! making, deleting, restoring and purging them -, with what a caller asks for of a new one
-//! (`spec`) and how it fails (`AgentError`).
+//! kind builds (`crate::actor::AgentKinds`).
+//!
+//! The `AgentManager` owns the agents' lifecycle, making one as its `AgentSpec` asks, and hands out
+//! what this instance holds of each: its `AgentController`, the one writer of its document, and the
+//! `LivePersonality` its actors answer by. The `AgentView` is an agent as a viewer reached it. How
+//! what is asked of the manager fails is an `AgentError`.
 
 mod controller;
 mod manager;
@@ -10,7 +13,6 @@ mod spec;
 mod view;
 
 pub use controller::AgentController;
-pub(crate) use controller::AgentLoader;
 pub use manager::AgentManager;
 pub use personality::LivePersonality;
 pub use spec::AgentSpec;

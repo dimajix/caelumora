@@ -83,3 +83,35 @@ pub(crate) async fn owner_context(
         None => SecurityContext::new(owner),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::EventBus;
+    use caelumora_domain::role::RoleId;
+    use caelumora_domain::user::testing::make_user;
+    use caelumora_domain::user::{User, UserId};
+    use caelumora_security::Policies;
+    use caelumora_store::{EntityStores, Persistence};
+
+    /// What is built for a user is built with their roles as they are now; for one who is gone, or
+    /// an owner that is no user, with none.
+    #[tokio::test]
+    async fn an_owner_builds_with_the_roles_of_now() {
+        let policies = Policies::permitting_all();
+        let stores = EntityStores::open(&Persistence::in_memory(), &policies).unwrap();
+        let events = Arc::new(EventBus::new(&policies));
+        let users = UserManager::in_stores(&stores, &events, &policies);
+        let staff = RoleId::new();
+        let mut alice = User { roles: vec![staff], ..make_user("alice") };
+        stores.users.create(&SecurityContext::system(), &mut alice).await.unwrap();
+
+        let hers = owner_context(&users, ActorId::User(alice.id)).await.unwrap();
+        assert_eq!(hers.principal_id, ActorId::User(alice.id));
+        assert_eq!(hers.roles, [staff], "her roles");
+        let gone = owner_context(&users, ActorId::User(UserId::new())).await.unwrap();
+        assert!(gone.roles.is_empty(), "a user who is gone has none");
+        let system = owner_context(&users, ActorId::System).await.unwrap();
+        assert_eq!(system.principal_id, ActorId::System);
+    }
+}

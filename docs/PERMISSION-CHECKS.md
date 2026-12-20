@@ -142,7 +142,7 @@ is refused. The rows below do not repeat it.
 | Find or make an agent (`AgentManager::find_or_create`, behind a template) | store `List(agent)`, then store `GetAgent` (U,1) of the one of its name in exactly its scope - found if it is of the personality asked for; else *Make an agent*; if that finds its name taken, the lookup once more (issue 250) | R1, then as *Make an agent* | the lookup twice where its name was taken meanwhile | `Invalid`, `OfAnotherPersonality`; as *Make an agent* - `NameTaken` for one the caller may not read |
 | Delete an agent (`AgentManager::delete`, also from `/agent delete`) | store `GetAgent`; `DeleteAgent` (U,1); store `GetAgent` + `DeleteAgent`; it rests in its channels, which follow it in S | R2 + R1 | `GetAgent` (store), `DeleteAgent` (pair) | `PermissionDenied` |
 | Restore, purge an agent (`AgentManager::restore`, `purge`) | store only; restore: its mark read in S, then the store, then the holder of its scope in S (issue 458) - gone, marked again as it was | R1 | `ReadDeleted` + `Purge` (store) for a purge | `NotFound`, `PermissionDenied` |
-| Rename an agent (`AgentController::set_name`) | the controller handed out: `GetAgent` (U,1, `ControllerManager::agent_controller`, issue 659); store `GetAgent` + `UpdateAgent` (U,1) | R1 | `GetAgent` (hand-out, store) | `NotFound`, `PermissionDenied`, `Invalid` |
+| Rename an agent (`AgentController::set_name`) | the controller handed out: `GetAgent` (U,1, `AgentManager::controller`, issue 659); store `GetAgent` + `UpdateAgent` (U,1) | R1 | `GetAgent` (hand-out, store) | `NotFound`, `PermissionDenied`, `Invalid` |
 
 ### Channels
 

@@ -4,6 +4,7 @@
 use super::{Acting, ActingKind};
 use super::{Kernel, ParticipantRuntime};
 use crate::actor::AgentKinds;
+use crate::agent::AgentManager;
 use crate::attachment::AttachmentManager;
 use crate::channel::{ChannelLoop, Participation, ResolvedParticipant};
 use crate::command::CommandExecutor;
@@ -191,6 +192,11 @@ impl ChannelRuntime {
 
     pub(crate) fn controller_manager(&self) -> &Arc<ControllerManager> {
         self.kernel.controller_manager()
+    }
+
+    /// The agents of this instance, whose manager hands out their controllers.
+    pub fn agent_manager(&self) -> &Arc<AgentManager> {
+        self.kernel.agent_manager()
     }
 
     /// The users of this instance, whose manager hands out their controllers.

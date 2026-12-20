@@ -101,9 +101,9 @@ pub struct KernelBuilder {
     commands: ComponentConfig,
     approval_rules: Arc<[ApprovalRule]>,
     event_bus: Arc<EventBus>,
-    controller_manager: Arc<ControllerManager>,
     workspaces: Arc<WorkspaceManager>,
-    process_reaper: Arc<ProcessReaper>,
+    /// The storages of workspaces, whose files and processes the kernel reaches.
+    storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     /// The storages of content (issue 282), which their owners - a
     /// plugin's manager - are made with.
     content_storages: Arc<NamedBackends<dyn ContentStorage>>,
@@ -131,7 +131,6 @@ pub struct KernelBuilder {
     scope_holders: Arc<ScopeHolders>,
     /// The services offered to the component kinds that use them, to the views and to the routes.
     services: Registrations<TypeKey, ErasedArc>,
-    /// The services the libraries provide (`LibraryBuilder::provide`), which a library's kinds may
     /// What the plugins and the kernel bind to an agent's work (issue 516).
     extensions: Extensions,
     /// The texts given to models, to which the plugins and the libraries add theirs (issue 57); a
@@ -312,23 +311,6 @@ impl KernelBuilder {
             Arc::<EventBus>::clone(&event_bus),
             &policies,
         ));
-        let controller_manager = Arc::new(ControllerManager::new(
-            entity_stores.clone(),
-            Arc::clone(&event_bus),
-            &policies,
-            Arc::clone(&storages),
-            &persistence,
-            &participant_groups,
-            &groups,
-            &user_manager,
-        ));
-        let process_reaper = ProcessReaper::new(
-            &entity_stores,
-            &event_bus,
-            Arc::clone(&controller_manager),
-            Arc::clone(&user_manager),
-            Arc::clone(&storages),
-        )?;
         let places: Arc<dyn Dependent<Workspace>> =
             Arc::<NamedBackends<dyn WorkspaceStorage>>::clone(&storages);
         let workspace_lifecycle = Arc::new(
@@ -343,7 +325,7 @@ impl KernelBuilder {
         let workspaces = Arc::new(WorkspaceManager::new(
             Arc::clone(&workspace_lifecycle),
             Arc::clone(&confidentiality),
-            storages,
+            Arc::clone(&storages),
         ));
         let content_storages = Arc::new(backends.make_named::<dyn ContentStorage>(
             "storage of content",
@@ -385,9 +367,8 @@ impl KernelBuilder {
             commands: config.commands.clone(),
             approval_rules: config.approvals.rules.clone().into(),
             event_bus,
-            controller_manager,
             workspaces,
-            process_reaper,
+            storages,
             content_storages,
             backends,
             backend_services,
@@ -584,10 +565,6 @@ impl KernelBuilder {
 
     pub fn secret_manager(&self) -> &Arc<SecretManager> {
         &self.secret_manager
-    }
-
-    pub fn controller_manager(&self) -> &Arc<ControllerManager> {
-        &self.controller_manager
     }
 
     /// The storages of content the configuration names (issue 282), to
@@ -875,16 +852,12 @@ impl KernelBuilder {
         })
     }
 
-    /// The kernel, with everything registered.
+    /// Requires that a plugin or the kernel binds every extension a component kind declares: a kind
+    /// is never built without what it needs.
     ///
     /// # Errors
-    /// If a section of the configuration is claimed by no plugin or library; a
-    /// `ComponentError` if `component_defaults` cannot replace a default
-    /// (see `ComponentRegistry::set_defaults`) - the process does not start
-    /// then.
-    pub fn build(mut self) -> Result<Arc<Kernel>> {
-        self.plugin_sections.all_claimed()?;
-        self.library_sections.all_claimed()?;
+    /// Naming the first kind that needs one nothing binds.
+    fn require_extensions_bound(&self) -> Result<()> {
         let unbound = self
             .component_registry
             .extensions_declared()
@@ -895,8 +868,15 @@ impl KernelBuilder {
                 key.name()
             );
         }
-        self.libraries_keep_to_their_side()?;
-        self.component_registry.set_defaults(&self.component_defaults)?;
+        Ok(())
+    }
+
+    /// The texts of the kernel and the plugins with the variants the configuration names, provided
+    /// as a service: nothing is added to them afterwards.
+    ///
+    /// # Errors
+    /// Of a variant that cannot be read, or texts provided already.
+    fn complete_prompts(&mut self) -> Result<Arc<PromptCatalogue>> {
         // The default variant first: the others fall back to it.
         let (defaults, variants): (Vec<_>, Vec<_>) = self
             .prompt_variants
@@ -907,6 +887,23 @@ impl KernelBuilder {
         }
         let prompts = Arc::new(mem::take(&mut self.prompts));
         self.provide(Arc::clone(&prompts))?;
+        Ok(prompts)
+    }
+
+    /// The kernel, with everything registered.
+    ///
+    /// # Errors
+    /// If a section of the configuration is claimed by no plugin or library; a
+    /// `ComponentError` if `component_defaults` cannot replace a default
+    /// (see `ComponentRegistry::set_defaults`) - the process does not start
+    /// then.
+    pub fn build(mut self) -> Result<Arc<Kernel>> {
+        self.plugin_sections.all_claimed()?;
+        self.library_sections.all_claimed()?;
+        self.require_extensions_bound()?;
+        self.libraries_keep_to_their_side()?;
+        self.component_registry.set_defaults(&self.component_defaults)?;
+        let prompts = self.complete_prompts()?;
         let states = Arc::new(States(self.persistence.state_store()));
         let of_agents: [Arc<dyn Dependent<Agent>>; 1] = [Arc::<States>::clone(&states)];
         let agent_lifecycle =
@@ -915,9 +912,31 @@ impl KernelBuilder {
         let agents = Arc::new(AgentManager::new(
             Arc::clone(&agent_lifecycle),
             &self.entity_stores,
-            Arc::clone(self.policies.access_policy()),
+            Arc::clone(&self.user_manager),
+            Arc::<GroupManager>::clone(&self.groups),
+            Arc::clone(&self.event_bus),
+            &self.policies,
         ));
         self.provide(Arc::clone(&agents))?;
+        let controller_manager = Arc::new(ControllerManager::new(
+            self.entity_stores.clone(),
+            Arc::clone(&self.event_bus),
+            &self.policies,
+            Arc::clone(&self.storages),
+            &self.persistence,
+            &self.participant_groups,
+            &self.groups,
+            &self.user_manager,
+            &agents,
+        ));
+        let process_reaper = ProcessReaper::new(
+            &self.entity_stores,
+            &self.event_bus,
+            Arc::clone(&controller_manager),
+            Arc::clone(&agents),
+            Arc::clone(&self.user_manager),
+            Arc::clone(&self.storages),
+        )?;
         let of_channels: [Arc<dyn Dependent<Channel>>; 2] =
             [states, Arc::<AttachmentManager>::clone(&self.attachments)];
         let channel_lifecycle = self.channel_lifecycle(self.dependents_of(of_channels));
@@ -956,12 +975,12 @@ impl KernelBuilder {
                 component_builder,
                 agent_kinds: Arc::new(self.agent_kinds),
                 event_bus: self.event_bus,
-                controller_manager: self.controller_manager,
+                controller_manager,
                 participation,
                 commands: self.commands,
                 approval_rules: self.approval_rules,
                 workspaces: self.workspaces,
-                process_reaper: self.process_reaper,
+                process_reaper,
                 attachments: self.attachments,
                 groups: self.groups,
                 projects,
