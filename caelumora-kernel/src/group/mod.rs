@@ -21,7 +21,7 @@
 //! A team is made by the `GroupManager` and changed by its controller (`TeamController`), which
 //! leave the permissions to the store: who reads, changes and deletes a group is the policy's
 //! (`GetGroup`, `UpdateGroup`, `DeleteGroup`). The participants of a session or channel are not
-//! changed by hand at all. Reading groups is the views' (`view::GroupView`).
+//! changed by hand at all. Reading groups is the views' (`GroupView`).
 //!
 //! Whoever names a group in an access list must be able to read it: naming one grants its members
 //! something, and nobody grants what they cannot tell to whom. An entry naming a group that is gone
@@ -29,13 +29,17 @@
 //! document (`caelumora_entity::document`). Whether a group may be named and whether it is gone is
 //! the groups' to tell, the `GroupManager`'s (`NamedGroups`).
 
+mod controller;
 mod manager;
 mod participants;
 mod spec;
+mod view;
 
+pub use controller::TeamController;
 pub use manager::GroupManager;
 pub(crate) use participants::ParticipantGroups;
 pub use spec::GroupSpec;
+pub use view::GroupView;
 
 use caelumora_domain::group::{Group, GroupId};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};

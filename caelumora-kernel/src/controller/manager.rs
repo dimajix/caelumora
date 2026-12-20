@@ -9,12 +9,12 @@ use super::project::ProjectLoader;
 use super::workspace::WorkspaceLoader;
 use super::{
     AgentController, ChannelController, ChannelStateController, LivePersonality, ProjectController,
-    SessionController, TeamController, UserChannelStateController, WorkspaceController,
+    SessionController, UserChannelStateController, WorkspaceController,
 };
 use crate::actor::ChannelAnswering;
 use crate::backend::NamedBackends;
 use crate::event::EventBus;
-use crate::group::{GroupError, GroupManager, GroupResult, ParticipantGroups};
+use crate::group::{GroupError, GroupManager, GroupResult, ParticipantGroups, TeamController};
 use crate::user::UserManager;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::actor::Answering;

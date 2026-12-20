@@ -57,7 +57,7 @@ use caelumora_kernel::channel::{ChannelError, ChannelLoop, ThreadSpec};
 use caelumora_kernel::command::SHELL_KIND;
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
-use caelumora_kernel::group::{GroupError, GroupSpec};
+use caelumora_kernel::group::{GroupError, GroupSpec, GroupView};
 use caelumora_kernel::procedure::participant::{LetGo, TakeIn, TakeIntoThread};
 use caelumora_kernel::procedure::session::{self, AttachWorkspace, DetachWorkspace};
 use caelumora_kernel::procedure::{channel, thread, ProcedureError};
@@ -68,7 +68,7 @@ use caelumora_kernel::testing::{
     attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Checks,
     Script, ScriptedAgents, World, STAFF,
 };
-use caelumora_kernel::view::{GroupView, ProjectView, Reached, Viewer, WorkspaceView};
+use caelumora_kernel::view::{ProjectView, Reached, Viewer, WorkspaceView};
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
 use caelumora_kernel::workspace::WorkspaceSpec;
 use caelumora_security::SecurityContext;

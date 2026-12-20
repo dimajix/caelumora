@@ -52,7 +52,6 @@ mod personality;
 mod project;
 mod session;
 mod state;
-mod team;
 mod user_channel_state;
 mod workspace;
 
@@ -63,7 +62,6 @@ pub use manager::ControllerManager;
 pub use personality::LivePersonality;
 pub use project::ProjectController;
 pub use session::SessionController;
-pub use team::TeamController;
 pub use user_channel_state::UserChannelStateController;
 pub use workspace::WorkspaceController;
 

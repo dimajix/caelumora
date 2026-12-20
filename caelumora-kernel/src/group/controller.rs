@@ -27,7 +27,7 @@ impl fmt::Debug for TeamController {
 
 impl TeamController {
     /// The writer of `team`, whose members are looked up in `users`.
-    pub(super) fn new(team: StoredDocument<Group>, users: Arc<dyn NamedUsers>) -> Self {
+    pub fn new(team: StoredDocument<Group>, users: Arc<dyn NamedUsers>) -> Self {
         Self { team, users }
     }
 
