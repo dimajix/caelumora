@@ -34,9 +34,10 @@ listed by running it against the empty tree.
     conditions beside each kind's fields), `SessionLoop`, `ToolOutput`, `Chain`, `SkillsComponent`,
     `McpServer` and `OpenApiServer` to be looked at.
 *   **The crate's API.** `pub` on an item no longer says by a lint that the crate's root reaches it.
-    For the crates at the trust boundary (the kernel's API for plugins and the agent side) a
-    snapshot of the public API, checked by the hook (`cargo public-api` or rustdoc's JSON), would
-    show every change of what they grant. To be decided with the maintainer.
+    Decided with the maintainer on 2026-12-20: the public API of `caelumora-api`, what the agent
+    side is given, is kept in `caelumora-api/public-api.txt`, written by `cargo public-api` and
+    checked by the hook (`scripts/public-api.sh`), so that every change of the grants shows in a
+    commit. Plugins are trusted as the kernel and have no snapshot.
 
 ## The methods opened for one caller
 
@@ -125,9 +126,8 @@ missing. The script is
 ## Done when
 
 `scripts/member-visibility.sh` against the empty tree finds no member, every method of the table is
-part of its type's interface or its work moved to its owner, and the snapshot of the public API is
-decided.
+part of its type's interface or its work moved to its owner.
 
 ## History
 
-*   2026-12-20: opened with the rule.
+*   2026-12-20: opened with the rule; the snapshot of `caelumora-api`'s public API added.

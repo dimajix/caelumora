@@ -1,0 +1,572 @@
+pub mod caelumora_api
+pub mod caelumora_api::actor
+pub enum caelumora_api::actor::Threads
+pub caelumora_api::actor::Threads::One
+pub caelumora_api::actor::Threads::Several
+pub struct caelumora_api::actor::Answering
+pub caelumora_api::actor::Answering::event_context: caelumora_domain::actor::envelope::EventContext
+impl caelumora_api::actor::Answering
+pub fn caelumora_api::actor::Answering::continuing(&caelumora_domain::work::Work) -> Self
+pub fn caelumora_api::actor::Answering::envelope(&self, caelumora_domain::actor::event::ActorEvent) -> caelumora_domain::actor::envelope::Envelope
+pub fn caelumora_api::actor::Answering::own(caelumora_domain::session::SessionId, caelumora_domain::channel::ChannelId, caelumora_domain::channel::thread::ThreadId, caelumora_domain::actor::ActorId, impl core::convert::Into<alloc::string::String>) -> Self
+pub async fn caelumora_api::actor::Answering::send(&self, caelumora_domain::actor::event::ActorEvent, &dyn caelumora_api::transport::EventSender) -> anyhow::Result<()>
+pub async fn caelumora_api::actor::Answering::send_all(&self, alloc::vec::Vec<caelumora_domain::actor::event::ActorEvent>, &dyn caelumora_api::transport::EventSender)
+pub fn caelumora_api::actor::Answering::to(&caelumora_domain::actor::envelope::Envelope, caelumora_domain::actor::ActorId, impl core::convert::Into<alloc::string::String>) -> Self
+pub trait caelumora_api::actor::Actor: core::any::Any + core::fmt::Debug + core::marker::Send + core::marker::Sync
+pub fn caelumora_api::actor::Actor::commands(&self) -> alloc::vec::Vec<caelumora_domain::operation::description::OperationDescription>
+pub fn caelumora_api::actor::Actor::components(&self) -> caelumora_domain::component::ComponentConfig
+pub fn caelumora_api::actor::Actor::describe(&self) -> caelumora_domain::actor::ActorDescription
+pub fn caelumora_api::actor::Actor::end(&self)
+pub fn caelumora_api::actor::Actor::event_filter(&self) -> fn(&caelumora_domain::actor::envelope::Envelope) -> bool
+pub fn caelumora_api::actor::Actor::heard<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::option::Option<caelumora_domain::history::reader::Heard>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::actor::Actor::id(&self) -> caelumora_domain::actor::ActorId
+pub fn caelumora_api::actor::Actor::name(&self) -> caelumora_domain::value::name::Name
+pub fn caelumora_api::actor::Actor::run<'life0, 'async_trait>(&'life0 self, alloc::boxed::Box<dyn caelumora_api::transport::EventReceiver>, alloc::boxed::Box<dyn caelumora_api::transport::EventSender>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = anyhow::Result<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::actor::Actor::stop(&self)
+pub fn caelumora_api::actor::Actor::takes(&self) -> caelumora_domain::history::reader::Takes
+pub fn caelumora_api::actor::Actor::tool_sets<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = alloc::vec::Vec<caelumora_domain::tool::ToolSet>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::actor::Actor::turns(&self) -> core::option::Option<&dyn caelumora_api::actor::Turns>
+pub trait caelumora_api::actor::Turns: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::actor::Turns::answering_in(&self) -> core::option::Option<caelumora_domain::channel::thread::ThreadId>
+pub fn caelumora_api::actor::Turns::cancel(&self, core::option::Option<caelumora_domain::channel::thread::ThreadId>) -> bool
+pub fn caelumora_api::actor::Turns::interrupt_tool_call(&self, caelumora_domain::work::TurnId, &str, alloc::string::String) -> bool
+pub fn caelumora_api::actor::Turns::retry_turn(&self, caelumora_domain::work::TurnId) -> bool
+pub fn caelumora_api::actor::Turns::state(&self) -> caelumora_domain::actor::state::ActorState
+pub fn caelumora_api::actor::Turns::turn_under_way(&self, caelumora_domain::channel::thread::ThreadId) -> core::option::Option<caelumora_domain::work::TurnId>
+pub fn caelumora_api::actor::Turns::wakeup(&self)
+pub fn caelumora_api::actor::agent_factory<F, Fut>(F) -> caelumora_api::actor::AgentFactory where F: core::ops::function::Fn(alloc::rcs::arc::Arc<dyn caelumora_api::runtime::ActorRuntime>) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = anyhow::Result<alloc::boxed::Box<dyn caelumora_api::actor::Actor>>> + core::marker::Send + 'static
+pub type caelumora_api::actor::AgentFactory = alloc::boxed::Box<(dyn core::ops::function::Fn(alloc::rcs::arc::Arc<dyn caelumora_api::runtime::ActorRuntime>) -> futures_core::future::BoxFuture<'static, anyhow::Result<alloc::boxed::Box<dyn caelumora_api::actor::Actor>>> + core::marker::Send + core::marker::Sync)>
+pub mod caelumora_api::cache
+pub struct caelumora_api::cache::ExpiringCache<T>
+impl<T> caelumora_api::cache::ExpiringCache<T>
+pub fn caelumora_api::cache::ExpiringCache<T>::current(&self) -> core::option::Option<alloc::rcs::arc::Arc<T>>
+pub async fn caelumora_api::cache::ExpiringCache<T>::get<E, F, Fut>(&self, F) -> core::result::Result<alloc::rcs::arc::Arc<T>, E> where F: core::ops::function::FnOnce() -> Fut, Fut: core::future::future::Future<Output = core::result::Result<T, E>>
+pub fn caelumora_api::cache::ExpiringCache<T>::invalidate(&self)
+pub fn caelumora_api::cache::ExpiringCache<T>::new(core::time::Duration) -> Self
+impl<T> core::fmt::Debug for caelumora_api::cache::ExpiringCache<T>
+pub fn caelumora_api::cache::ExpiringCache<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub mod caelumora_api::command
+pub enum caelumora_api::command::CommandError
+pub caelumora_api::command::CommandError::Empty
+pub caelumora_api::command::CommandError::Failed
+pub caelumora_api::command::CommandError::Failed::command: alloc::string::String
+pub caelumora_api::command::CommandError::Failed::reason: alloc::string::String
+pub caelumora_api::command::CommandError::Forbidden
+pub caelumora_api::command::CommandError::Forbidden::command: alloc::string::String
+pub caelumora_api::command::CommandError::Forbidden::refused: caelumora_domain::security::refused::Refused
+pub caelumora_api::command::CommandError::InvalidArguments
+pub caelumora_api::command::CommandError::InvalidArguments::command: alloc::string::String
+pub caelumora_api::command::CommandError::InvalidArguments::reason: alloc::string::String
+pub caelumora_api::command::CommandError::PermissionDenied
+pub caelumora_api::command::CommandError::PermissionDenied::command: alloc::string::String
+pub caelumora_api::command::CommandError::PermissionDenied::reason: alloc::string::String
+pub caelumora_api::command::CommandError::Unknown(alloc::string::String)
+impl caelumora_api::command::CommandError
+pub fn caelumora_api::command::CommandError::ended(&self) -> (caelumora_domain::tool::call::ToolResultStatus, alloc::string::String)
+impl core::convert::From<caelumora_api::operation::ArgumentsError> for caelumora_api::command::CommandError
+pub fn caelumora_api::command::CommandError::from(caelumora_api::operation::ArgumentsError) -> Self
+pub struct caelumora_api::command::CommandSet<C: ?core::marker::Sized>
+impl<C: ?core::marker::Sized + caelumora_api::operation::Operation> caelumora_api::command::CommandSet<C>
+pub fn caelumora_api::command::CommandSet<C>::descriptions(&self) -> alloc::vec::Vec<caelumora_domain::operation::description::OperationDescription>
+pub fn caelumora_api::command::CommandSet<C>::empty() -> Self
+pub fn caelumora_api::command::CommandSet<C>::find<'a>(&self, &'a str) -> core::option::Option<(&alloc::rcs::arc::Arc<C>, &'a str)>
+pub fn caelumora_api::command::CommandSet<C>::named(&self, &caelumora_domain::value::operation_name::OperationName) -> core::option::Option<&alloc::rcs::arc::Arc<C>>
+pub fn caelumora_api::command::CommandSet<C>::new(alloc::vec::Vec<(alloc::string::String, alloc::vec::Vec<alloc::rcs::arc::Arc<C>>)>) -> caelumora_api::component::ComponentResult<Self>
+pub fn caelumora_api::command::read_arguments(&caelumora_domain::operation::description::OperationDescription, &str) -> caelumora_api::command::CommandResult<serde_json::value::Value>
+pub type caelumora_api::command::CommandResult<T> = core::result::Result<T, caelumora_api::command::CommandError>
+pub mod caelumora_api::component
+pub enum caelumora_api::component::ComponentError
+pub caelumora_api::component::ComponentError::Backend
+pub caelumora_api::component::ComponentError::Backend::backend: alloc::string::String
+pub caelumora_api::component::ComponentError::Backend::cause: alloc::boxed::Box<caelumora_api::component::ComponentError>
+pub caelumora_api::component::ComponentError::Backend::kind: alloc::string::String
+pub caelumora_api::component::ComponentError::Build
+pub caelumora_api::component::ComponentError::Build::cause: alloc::boxed::Box<caelumora_api::component::ComponentError>
+pub caelumora_api::component::ComponentError::Build::component: alloc::string::String
+pub caelumora_api::component::ComponentError::Build::kind: alloc::string::String
+pub caelumora_api::component::ComponentError::Bundle
+pub caelumora_api::component::ComponentError::Bundle::cause: caelumora_domain::store::StoreError
+pub caelumora_api::component::ComponentError::Bundle::name: alloc::string::String
+pub caelumora_api::component::ComponentError::Cycle
+pub caelumora_api::component::ComponentError::Cycle::component: alloc::string::String
+pub caelumora_api::component::ComponentError::Cycle::facet: alloc::string::String
+pub caelumora_api::component::ComponentError::Cycle::other: alloc::string::String
+pub caelumora_api::component::ComponentError::DuplicateId(alloc::string::String)
+pub caelumora_api::component::ComponentError::InvalidConfig(alloc::string::String)
+pub caelumora_api::component::ComponentError::NoService(alloc::string::String)
+pub caelumora_api::component::ComponentError::Prompt(caelumora_domain::prompt_catalogue::PromptError)
+pub caelumora_api::component::ComponentError::Secret(caelumora_domain::secret::SecretError)
+pub caelumora_api::component::ComponentError::Undeclared(alloc::string::String)
+pub caelumora_api::component::ComponentError::UnsupportedKind(alloc::string::String)
+impl caelumora_api::component::ComponentError
+pub fn caelumora_api::component::ComponentError::is_unavailable(&self) -> bool
+pub fn caelumora_api::component::ComponentError::not_single(caelumora_domain::type_map::TypeKey) -> Self
+pub fn caelumora_api::component::ComponentError::of_component(&caelumora_domain::component::ComponentDescriptor, caelumora_api::component::ComponentError) -> Self
+pub enum caelumora_api::component::Face
+pub caelumora_api::component::Face::Reader
+pub caelumora_api::component::Face::Writer
+impl core::fmt::Display for caelumora_api::component::Face
+pub fn caelumora_api::component::Face::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct caelumora_api::component::BuiltComponent
+pub caelumora_api::component::BuiltComponent::facets: caelumora_api::component::ComponentFacets
+pub caelumora_api::component::BuiltComponent::fail_policy: caelumora_domain::component::ComponentFailPolicy
+pub caelumora_api::component::BuiltComponent::id: alloc::string::String
+impl caelumora_api::component::BuiltComponent
+pub fn caelumora_api::component::BuiltComponent::get<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> core::option::Option<caelumora_api::component::ComponentImpl<T>>
+pub struct caelumora_api::component::ComponentContainer
+impl caelumora_api::component::ComponentContainer
+pub fn caelumora_api::component::ComponentContainer::components(&self) -> caelumora_domain::component::ComponentConfig
+pub fn caelumora_api::component::ComponentContainer::get_all<T>(&self) -> caelumora_api::component::ComponentResult<alloc::vec::Vec<caelumora_api::component::ComponentImpl<T>>> where T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static
+pub fn caelumora_api::component::ComponentContainer::get_all_or<T, U>(&self, impl core::ops::function::Fn(alloc::rcs::arc::Arc<U>) -> alloc::rcs::arc::Arc<T>) -> caelumora_api::component::ComponentResult<alloc::vec::Vec<caelumora_api::component::ComponentImpl<T>>> where T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static, U: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static
+pub fn caelumora_api::component::ComponentContainer::new(alloc::rcs::arc::Arc<dyn caelumora_api::component::ComponentGraph>) -> Self
+pub async fn caelumora_api::component::ComponentContainer::one<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> caelumora_api::component::ComponentResult<caelumora_api::component::ComponentImpl<T>>
+pub struct caelumora_api::component::ComponentContext
+impl caelumora_api::component::ComponentContext
+pub async fn caelumora_api::component::ComponentContext::all<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> caelumora_api::component::ComponentResult<alloc::vec::Vec<caelumora_api::component::ComponentImpl<T>>>
+pub fn caelumora_api::component::ComponentContext::new(caelumora_api::component::Services, alloc::vec::Vec<caelumora_domain::type_map::TypeKey>, alloc::rcs::arc::Arc<dyn caelumora_api::component::ComponentGraph>, alloc::string::String) -> Self
+pub async fn caelumora_api::component::ComponentContext::one<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> caelumora_api::component::ComponentResult<caelumora_api::component::ComponentImpl<T>>
+pub fn caelumora_api::component::ComponentContext::service<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&self) -> caelumora_api::component::ComponentResult<&alloc::rcs::arc::Arc<T>>
+impl core::fmt::Debug for caelumora_api::component::ComponentContext
+pub fn caelumora_api::component::ComponentContext::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct caelumora_api::component::ComponentImpl<T> where T: ?core::marker::Sized + core::marker::Send + core::marker::Sync
+pub caelumora_api::component::ComponentImpl::facet: alloc::rcs::arc::Arc<T>
+pub caelumora_api::component::ComponentImpl::fail_policy: caelumora_domain::component::ComponentFailPolicy
+pub caelumora_api::component::ComponentImpl::id: alloc::string::String
+impl<T> caelumora_api::component::ComponentImpl<T> where T: ?core::marker::Sized + core::marker::Send + core::marker::Sync
+pub fn caelumora_api::component::ComponentImpl<T>::apply_fail_policy<R, E: core::error::Error + 'static>(&self, core::result::Result<R, E>) -> core::result::Result<core::option::Option<R>, E>
+impl<T> core::ops::deref::Deref for caelumora_api::component::ComponentImpl<T> where T: ?core::marker::Sized + core::marker::Send + core::marker::Sync
+pub type caelumora_api::component::ComponentImpl<T>::Target = T
+pub fn caelumora_api::component::ComponentImpl<T>::deref(&self) -> &T
+pub struct caelumora_api::component::ComponentKind
+impl caelumora_api::component::ComponentKind
+pub fn caelumora_api::component::ComponentKind::check_params(&self, &serde_json::value::Value) -> caelumora_api::component::ComponentResult<()>
+pub fn caelumora_api::component::ComponentKind::endpoints_of(&self, &serde_json::value::Value) -> caelumora_api::component::ComponentResult<alloc::vec::Vec<caelumora_domain::remote::RemoteEndpoint>>
+pub fn caelumora_api::component::ComponentKind::extensions(&self) -> &[(caelumora_api::component::Face, caelumora_domain::type_map::TypeKey)]
+pub fn caelumora_api::component::ComponentKind::name(&self) -> &str
+pub fn caelumora_api::component::ComponentKind::needed(&self) -> &[caelumora_domain::type_map::TypeKey]
+pub fn caelumora_api::component::ComponentKind::needs<T: ?core::marker::Sized + 'static>(self) -> Self
+pub fn caelumora_api::component::ComponentKind::new(&str) -> Self
+pub fn caelumora_api::component::ComponentKind::params<C: caelumora_api::component::Params>(self) -> Self
+pub fn caelumora_api::component::ComponentKind::provided(&self) -> &[caelumora_domain::type_map::TypeKey]
+pub fn caelumora_api::component::ComponentKind::provides<T: ?core::marker::Sized + 'static>(self) -> Self
+pub fn caelumora_api::component::ComponentKind::reads<T: ?core::marker::Sized + 'static>(self) -> Self
+pub fn caelumora_api::component::ComponentKind::used(&self) -> &[caelumora_domain::type_map::TypeKey]
+pub fn caelumora_api::component::ComponentKind::uses<T: ?core::marker::Sized + 'static>(self) -> Self
+pub fn caelumora_api::component::ComponentKind::writes<T: ?core::marker::Sized + 'static>(self) -> Self
+pub struct caelumora_api::component::LibraryComponents<'a>
+impl<'a> caelumora_api::component::LibraryComponents<'a>
+pub fn caelumora_api::component::LibraryComponents<'a>::new(alloc::boxed::Box<(dyn caelumora_api::component::ComponentKinds + 'a)>) -> Self
+pub fn caelumora_api::component::LibraryComponents<'a>::register<F>(&mut self, caelumora_api::component::ComponentKind, F) -> core::result::Result<(), caelumora_api::error::RegisteredTwice> where F: core::ops::function::Fn(&caelumora_domain::component::ComponentDescriptor, &caelumora_api::component::ComponentContext) -> caelumora_api::component::ComponentResult<caelumora_api::component::ComponentFacets> + core::marker::Send + core::marker::Sync + 'static
+pub fn caelumora_api::component::LibraryComponents<'a>::register_async<F, Fut>(&mut self, caelumora_api::component::ComponentKind, F) -> core::result::Result<(), caelumora_api::error::RegisteredTwice> where F: core::ops::function::Fn(caelumora_domain::component::ComponentDescriptor, caelumora_api::component::ComponentContext) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = caelumora_api::component::ComponentResult<caelumora_api::component::ComponentFacets>> + core::marker::Send + 'static
+pub fn caelumora_api::component::LibraryComponents<'a>::single<T: ?core::marker::Sized + 'static>(&mut self, core::option::Option<&str>) -> core::result::Result<(), caelumora_api::error::RegisteredTwice>
+pub struct caelumora_api::component::NoParams
+impl caelumora_api::component::Params for caelumora_api::component::NoParams
+pub fn caelumora_api::component::NoParams::check(&self) -> caelumora_api::component::ComponentResult<()>
+pub fn caelumora_api::component::NoParams::endpoints(&self) -> alloc::vec::Vec<&caelumora_domain::remote::RemoteEndpoint>
+pub fn caelumora_api::component::NoParams::read(&serde_json::value::Value) -> caelumora_api::component::ComponentResult<Self>
+pub trait caelumora_api::component::ComponentGraph: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::component::ComponentGraph::all_of<'life0, 'async_trait>(alloc::rcs::arc::Arc<Self>, caelumora_domain::type_map::TypeKey, core::option::Option<&'life0 str>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::component::ComponentResult<alloc::vec::Vec<alloc::rcs::arc::Arc<caelumora_api::component::BuiltComponent>>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::component::ComponentGraph::asked(&self) -> &[caelumora_domain::type_map::TypeKey]
+pub fn caelumora_api::component::ComponentGraph::built(&self) -> alloc::vec::Vec<alloc::rcs::arc::Arc<caelumora_api::component::BuiltComponent>>
+pub fn caelumora_api::component::ComponentGraph::components(&self) -> caelumora_domain::component::ComponentConfig
+pub fn caelumora_api::component::ComponentGraph::one_of<'life0, 'async_trait>(alloc::rcs::arc::Arc<Self>, caelumora_domain::type_map::TypeKey, core::option::Option<&'life0 str>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::component::ComponentResult<alloc::rcs::arc::Arc<caelumora_api::component::BuiltComponent>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub trait caelumora_api::component::ComponentKinds
+pub fn caelumora_api::component::ComponentKinds::register(&mut self, caelumora_api::component::ComponentKind, caelumora_api::component::ComponentFactory) -> core::result::Result<(), caelumora_api::error::RegisteredTwice>
+pub fn caelumora_api::component::ComponentKinds::single_of(&mut self, caelumora_domain::type_map::TypeKey, core::option::Option<&str>) -> core::result::Result<(), caelumora_api::error::RegisteredTwice>
+pub trait caelumora_api::component::Params: serde_core::de::DeserializeOwned
+pub fn caelumora_api::component::Params::check(&self) -> caelumora_api::component::ComponentResult<()>
+pub fn caelumora_api::component::Params::endpoints(&self) -> alloc::vec::Vec<&caelumora_domain::remote::RemoteEndpoint>
+pub fn caelumora_api::component::Params::read(&serde_json::value::Value) -> caelumora_api::component::ComponentResult<Self>
+impl caelumora_api::component::Params for caelumora_api::component::NoParams
+pub fn caelumora_api::component::NoParams::check(&self) -> caelumora_api::component::ComponentResult<()>
+pub fn caelumora_api::component::NoParams::endpoints(&self) -> alloc::vec::Vec<&caelumora_domain::remote::RemoteEndpoint>
+pub fn caelumora_api::component::NoParams::read(&serde_json::value::Value) -> caelumora_api::component::ComponentResult<Self>
+pub fn caelumora_api::component::async_factory<F, Fut>(F) -> caelumora_api::component::ComponentFactory where F: core::ops::function::Fn(caelumora_domain::component::ComponentDescriptor, caelumora_api::component::ComponentContext) -> Fut + core::marker::Send + core::marker::Sync + 'static, Fut: core::future::future::Future<Output = caelumora_api::component::ComponentResult<caelumora_api::component::ComponentFacets>> + core::marker::Send + 'static
+pub fn caelumora_api::component::factory<F>(F) -> caelumora_api::component::ComponentFactory where F: core::ops::function::Fn(&caelumora_domain::component::ComponentDescriptor, &caelumora_api::component::ComponentContext) -> caelumora_api::component::ComponentResult<caelumora_api::component::ComponentFacets> + core::marker::Send + core::marker::Sync + 'static
+pub fn caelumora_api::component::service_of<T: ?core::marker::Sized + core::marker::Send + core::marker::Sync + 'static>(&caelumora_api::component::Services) -> caelumora_api::component::ComponentResult<&alloc::rcs::arc::Arc<T>>
+pub type caelumora_api::component::ComponentFacets = caelumora_domain::type_map::TypeMap
+pub type caelumora_api::component::ComponentFactory = alloc::boxed::Box<(dyn core::ops::function::Fn(caelumora_domain::component::ComponentDescriptor, caelumora_api::component::ComponentContext) -> futures_core::future::BoxFuture<'static, caelumora_api::component::ComponentResult<caelumora_api::component::ComponentFacets>> + core::marker::Send + core::marker::Sync)>
+pub type caelumora_api::component::ComponentResult<T> = core::result::Result<T, caelumora_api::component::ComponentError>
+pub type caelumora_api::component::Services = caelumora_domain::type_map::TypeMap
+pub mod caelumora_api::content
+pub type caelumora_api::content::ByteStream = core::pin::Pin<alloc::boxed::Box<(dyn futures_core::stream::Stream<Item = core::io::error::Result<bytes::bytes::Bytes>> + core::marker::Send)>>
+pub mod caelumora_api::decision
+pub enum caelumora_api::decision::Answer
+pub caelumora_api::decision::Answer::Choice
+pub caelumora_api::decision::Answer::Choice::choice: alloc::string::String
+pub caelumora_api::decision::Answer::Choice::probabilities: std::collections::hash::map::HashMap<alloc::string::String, f64>
+pub caelumora_api::decision::Answer::Noul
+pub caelumora_api::decision::Answer::Noul::noul: f64
+pub enum caelumora_api::decision::Question
+pub caelumora_api::decision::Question::Choice
+pub caelumora_api::decision::Question::Choice::criteria: alloc::collections::btree::map::BTreeMap<alloc::string::String, core::option::Option<alloc::string::String>>
+pub caelumora_api::decision::Question::Choice::instructions: alloc::string::String
+pub caelumora_api::decision::Question::Noul
+pub caelumora_api::decision::Question::Noul::instructions: alloc::string::String
+pub const caelumora_api::decision::MAX_OPTIONS: usize
+pub const caelumora_api::decision::MAX_QUESTIONS: usize
+pub trait caelumora_api::decision::DecisionModelClient: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::decision::DecisionModelClient::decide<'life0, 'life1, 'life2, 'life3, 'async_trait>(&'life0 self, caelumora_domain::actor::ActorId, &'life1 [caelumora_domain::confidentiality::classification::Classification], &'life2 str, &'life3 alloc::collections::btree::map::BTreeMap<alloc::string::String, caelumora_api::decision::Question>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::model::ModelResult<std::collections::hash::map::HashMap<alloc::string::String, caelumora_api::decision::Answer>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait, 'life3: 'async_trait
+pub fn caelumora_api::decision::DecisionModelClient::may_receive(&self, caelumora_domain::actor::ActorId, &caelumora_domain::confidentiality::classification::Classification) -> bool
+pub fn caelumora_api::decision::DecisionModelClient::name(&self) -> &str
+pub mod caelumora_api::directories
+pub trait caelumora_api::directories::StoreDirectoriesReader: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::directories::StoreDirectoriesReader::channel_dir(&self) -> &std::path::Path
+pub fn caelumora_api::directories::StoreDirectoriesReader::data_dir(&self) -> &std::path::Path
+pub fn caelumora_api::directories::StoreDirectoriesReader::session_dir(&self) -> &std::path::Path
+pub mod caelumora_api::end_on_drop
+pub struct caelumora_api::end_on_drop::EndOnDrop
+impl caelumora_api::end_on_drop::EndOnDrop
+pub fn caelumora_api::end_on_drop::EndOnDrop::disarm(self)
+pub fn caelumora_api::end_on_drop::EndOnDrop::new<E: core::fmt::Display>(alloc::string::String, core::time::Duration, impl core::future::future::Future<Output = core::result::Result<(), E>> + core::marker::Send + 'static) -> Self
+impl core::ops::drop::Drop for caelumora_api::end_on_drop::EndOnDrop
+pub fn caelumora_api::end_on_drop::EndOnDrop::drop(&mut self)
+pub mod caelumora_api::error
+pub enum caelumora_api::error::AttachmentError
+pub caelumora_api::error::AttachmentError::Altered(caelumora_domain::content::ContentId)
+pub caelumora_api::error::AttachmentError::ClassificationRefused
+pub caelumora_api::error::AttachmentError::Content(caelumora_api::error::ContentError)
+pub caelumora_api::error::AttachmentError::Invalid(caelumora_domain::value::ValueError)
+pub caelumora_api::error::AttachmentError::NotAParticipant(caelumora_domain::actor::ActorId)
+pub caelumora_api::error::AttachmentError::NotConfigured
+pub caelumora_api::error::AttachmentError::NotFound(caelumora_domain::content::ContentId)
+pub caelumora_api::error::AttachmentError::StorageGone(caelumora_api::error::StorageGone)
+pub caelumora_api::error::AttachmentError::StorageNotCleared(alloc::string::String)
+pub caelumora_api::error::AttachmentError::TooMany(usize)
+pub enum caelumora_api::error::ContentError
+pub caelumora_api::error::ContentError::Changed
+pub caelumora_api::error::ContentError::InvalidKey(alloc::string::String)
+pub caelumora_api::error::ContentError::NotFound(alloc::string::String)
+pub caelumora_api::error::ContentError::TooLarge
+pub caelumora_api::error::ContentError::TooLarge::limit: u64
+pub caelumora_api::error::ContentError::Unavailable(alloc::string::String)
+impl caelumora_api::error::ContentError
+pub fn caelumora_api::error::ContentError::unavailable(core::io::error::Error) -> Self
+pub struct caelumora_api::error::RegisteredTwice
+impl caelumora_api::error::RegisteredTwice
+pub fn caelumora_api::error::RegisteredTwice::new(alloc::string::String, impl core::fmt::Display, impl core::fmt::Display) -> Self
+pub struct caelumora_api::error::StorageGone(pub alloc::string::String)
+pub fn caelumora_api::error::component_message(&caelumora_api::component::ComponentError) -> core::option::Option<alloc::string::String>
+pub fn caelumora_api::error::describe_chain(&(dyn core::error::Error + 'static)) -> alloc::string::String
+pub fn caelumora_api::error::describe_request_error(reqwest::error::Error) -> alloc::string::String
+pub fn caelumora_api::error::store_message(&caelumora_domain::store::StoreError) -> core::option::Option<alloc::string::String>
+pub fn caelumora_api::error::user_message_with(&anyhow::Error, impl core::ops::function::Fn(&(dyn core::error::Error + 'static)) -> core::option::Option<alloc::string::String>) -> core::option::Option<alloc::string::String>
+pub fn caelumora_api::error::view_message(&caelumora_api::reader::ViewError) -> core::option::Option<alloc::string::String>
+pub type caelumora_api::error::AttachmentResult<T> = core::result::Result<T, caelumora_api::error::AttachmentError>
+pub mod caelumora_api::function
+pub enum caelumora_api::function::FunctionError
+pub caelumora_api::function::FunctionError::Failed(alloc::string::String)
+pub caelumora_api::function::FunctionError::InvalidArguments(alloc::string::String)
+impl core::convert::From<caelumora_api::operation::ArgumentsError> for caelumora_api::function::FunctionError
+pub fn caelumora_api::function::FunctionError::from(caelumora_api::operation::ArgumentsError) -> Self
+pub struct caelumora_api::function::FixedFunctions
+pub caelumora_api::function::FixedFunctions::description: alloc::string::String
+pub caelumora_api::function::FixedFunctions::functions: alloc::vec::Vec<alloc::rcs::arc::Arc<dyn caelumora_api::function::Function>>
+impl caelumora_api::function::FixedFunctions
+pub fn caelumora_api::function::FixedFunctions::new(alloc::string::String, alloc::vec::Vec<alloc::rcs::arc::Arc<dyn caelumora_api::function::Function>>) -> Self
+impl caelumora_api::function::FunctionProvider for caelumora_api::function::FixedFunctions
+pub fn caelumora_api::function::FixedFunctions::description(&self) -> alloc::string::String
+pub fn caelumora_api::function::FixedFunctions::functions(&self) -> alloc::vec::Vec<alloc::rcs::arc::Arc<dyn caelumora_api::function::Function>>
+pub trait caelumora_api::function::Function: caelumora_api::operation::Operation
+pub fn caelumora_api::function::Function::call<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 serde_json::value::Value) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::function::FunctionResult<serde_json::value::Value>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::function::Function::tell(&self, &serde_json::value::Value) -> alloc::string::String
+pub trait caelumora_api::function::FunctionProvider: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::function::FunctionProvider::description(&self) -> alloc::string::String
+pub fn caelumora_api::function::FunctionProvider::functions(&self) -> alloc::vec::Vec<alloc::rcs::arc::Arc<dyn caelumora_api::function::Function>>
+impl caelumora_api::function::FunctionProvider for caelumora_api::function::FixedFunctions
+pub fn caelumora_api::function::FixedFunctions::description(&self) -> alloc::string::String
+pub fn caelumora_api::function::FixedFunctions::functions(&self) -> alloc::vec::Vec<alloc::rcs::arc::Arc<dyn caelumora_api::function::Function>>
+pub type caelumora_api::function::FunctionResult<T> = core::result::Result<T, caelumora_api::function::FunctionError>
+pub mod caelumora_api::image
+pub struct caelumora_api::image::Image
+pub caelumora_api::image::Image::content: bytes::bytes::Bytes
+pub caelumora_api::image::Image::name: alloc::string::String
+pub struct caelumora_api::image::ImageRequest
+pub caelumora_api::image::ImageRequest::height: core::option::Option<u64>
+pub caelumora_api::image::ImageRequest::negative_prompt: core::option::Option<alloc::string::String>
+pub caelumora_api::image::ImageRequest::prompt: alloc::string::String
+pub caelumora_api::image::ImageRequest::seed: u64
+pub caelumora_api::image::ImageRequest::width: core::option::Option<u64>
+pub trait caelumora_api::image::ImageModelClient: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::image::ImageModelClient::description(&self) -> &str
+pub fn caelumora_api::image::ImageModelClient::generate<'life0, 'life1, 'async_trait>(&'life0 self, caelumora_domain::actor::ActorId, &'life1 caelumora_api::image::ImageRequest) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::model::ModelResult<alloc::vec::Vec<caelumora_api::image::Image>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::image::ImageModelClient::name(&self) -> &str
+pub mod caelumora_api::library
+pub trait caelumora_api::library::Library: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::library::Library::name(&self) -> &'static str
+pub fn caelumora_api::library::Library::register(&self, &mut dyn caelumora_api::library::LibraryBuilder) -> anyhow::Result<()>
+pub trait caelumora_api::library::LibraryBuilder
+pub fn caelumora_api::library::LibraryBuilder::add_prompts(&mut self, &str, &str) -> anyhow::Result<(), caelumora_domain::prompt_catalogue::PromptError>
+pub fn caelumora_api::library::LibraryBuilder::components(&mut self) -> caelumora_api::component::LibraryComponents<'_>
+pub fn caelumora_api::library::LibraryBuilder::provide_erased(&mut self, caelumora_domain::type_map::ErasedArc) -> anyhow::Result<()>
+pub fn caelumora_api::library::LibraryBuilder::register_agent_kind(&mut self, caelumora_domain::agent::personality::PersonalityKind, &'static [caelumora_domain::type_map::TypeKey], caelumora_api::actor::Threads, caelumora_api::actor::AgentFactory) -> anyhow::Result<()>
+pub fn caelumora_api::library::LibraryBuilder::section(&mut self, &str) -> anyhow::Result<core::option::Option<serde_json::value::Value>>
+pub mod caelumora_api::logging
+pub fn caelumora_api::logging::agent_span(caelumora_domain::agent::AgentId, &str, caelumora_domain::actor::state::ActorState, core::option::Option<&caelumora_domain::actor::envelope::EventContext>) -> tracing::span::Span
+pub fn caelumora_api::logging::envelope_span(&caelumora_domain::actor::envelope::EventContext, &'static str) -> tracing::span::Span
+pub mod caelumora_api::model
+pub enum caelumora_api::model::ModelError
+pub caelumora_api::model::ModelError::Backend
+pub caelumora_api::model::ModelError::Backend::endpoint: alloc::string::String
+pub caelumora_api::model::ModelError::Backend::message: alloc::string::String
+pub caelumora_api::model::ModelError::Backend::model: alloc::string::String
+pub caelumora_api::model::ModelError::Connection
+pub caelumora_api::model::ModelError::Connection::endpoint: alloc::string::String
+pub caelumora_api::model::ModelError::Connection::reason: alloc::string::String
+pub caelumora_api::model::ModelError::InvalidResponse
+pub caelumora_api::model::ModelError::InvalidResponse::endpoint: alloc::string::String
+pub caelumora_api::model::ModelError::InvalidResponse::reason: alloc::string::String
+pub caelumora_api::model::ModelError::Rejected
+pub caelumora_api::model::ModelError::Rejected::endpoint: alloc::string::String
+pub caelumora_api::model::ModelError::Rejected::message: alloc::string::String
+pub caelumora_api::model::ModelError::Rejected::model: alloc::string::String
+pub caelumora_api::model::ModelError::Rejected::status: u16
+pub caelumora_api::model::ModelError::Unfit
+pub caelumora_api::model::ModelError::Unfit::model: alloc::string::String
+pub caelumora_api::model::ModelError::Unfit::reason: alloc::string::String
+pub trait caelumora_api::model::LanguageModelClient: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::model::LanguageModelClient::chat_completion<'life0, 'life1, 'life2, 'async_trait>(&'life0 self, caelumora_domain::actor::ActorId, &'life1 [caelumora_domain::message::Message], &'life2 [caelumora_domain::operation::description::OperationDescription]) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = futures_core::stream::BoxStream<'static, caelumora_api::model::ModelResult<caelumora_domain::message::MessageEvent>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait
+pub trait caelumora_api::model::ModelProfileProvider: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::model::ModelProfileProvider::profile(&self) -> caelumora_domain::context::profile::ModelProfile
+pub fn caelumora_api::model::unlabelled_message() -> caelumora_domain::message::Message
+pub type caelumora_api::model::ModelResult<T> = core::result::Result<T, caelumora_api::model::ModelError>
+pub mod caelumora_api::operation
+pub struct caelumora_api::operation::ArgumentsError
+pub caelumora_api::operation::ArgumentsError::operation: caelumora_domain::value::operation_name::OperationName
+pub caelumora_api::operation::ArgumentsError::reason: alloc::string::String
+impl core::convert::From<caelumora_api::operation::ArgumentsError> for caelumora_api::command::CommandError
+pub fn caelumora_api::command::CommandError::from(caelumora_api::operation::ArgumentsError) -> Self
+impl core::convert::From<caelumora_api::operation::ArgumentsError> for caelumora_api::function::FunctionError
+pub fn caelumora_api::function::FunctionError::from(caelumora_api::operation::ArgumentsError) -> Self
+pub trait caelumora_api::operation::Operation: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::operation::Operation::description(&self) -> &caelumora_domain::operation::description::OperationDescription
+pub fn caelumora_api::operation::arguments<'a, T: serde_core::de::Deserialize<'a>>(&caelumora_domain::operation::description::OperationDescription, &'a serde_json::value::Value) -> core::result::Result<T, caelumora_api::operation::ArgumentsError>
+pub fn caelumora_api::operation::described(&caelumora_domain::prompt_catalogue::PromptTexts, &str, &str, caelumora_domain::operation::description::OperationDescription, impl serde_core::ser::Serialize) -> core::result::Result<caelumora_domain::operation::description::OperationDescription, caelumora_domain::prompt_catalogue::PromptError>
+pub fn caelumora_api::operation::tool_text(&caelumora_domain::prompt_catalogue::PromptTexts, &str, &str, &str, impl serde_core::ser::Serialize) -> core::result::Result<alloc::string::String, caelumora_domain::prompt_catalogue::PromptError>
+pub mod caelumora_api::reader
+pub enum caelumora_api::reader::ViewError
+pub caelumora_api::reader::ViewError::Attachment(caelumora_api::error::AttachmentError)
+pub caelumora_api::reader::ViewError::ChannelNotFound
+pub caelumora_api::reader::ViewError::ChannelNotFound::channel: caelumora_domain::channel::ChannelId
+pub caelumora_api::reader::ViewError::ChannelNotFound::session: caelumora_domain::session::SessionId
+pub caelumora_api::reader::ViewError::Failed(anyhow::Error)
+pub caelumora_api::reader::ViewError::Forbidden
+pub caelumora_api::reader::ViewError::Forbidden::actor: caelumora_domain::actor::ActorId
+pub caelumora_api::reader::ViewError::Forbidden::refused: caelumora_domain::security::refused::Refused
+pub caelumora_api::reader::ViewError::MessageNotFound
+pub caelumora_api::reader::ViewError::MessageNotFound::channel: caelumora_domain::channel::ChannelId
+pub caelumora_api::reader::ViewError::MessageNotFound::message: caelumora_domain::message::MessageId
+pub caelumora_api::reader::ViewError::NoChannelNamed(alloc::string::String)
+pub caelumora_api::reader::ViewError::NoContext
+pub caelumora_api::reader::ViewError::NoContext::actor: caelumora_domain::actor::ActorId
+pub caelumora_api::reader::ViewError::NoPersonalityNamed(alloc::string::String)
+pub caelumora_api::reader::ViewError::NotFound
+pub caelumora_api::reader::ViewError::NotFound::entity: &'static str
+pub caelumora_api::reader::ViewError::NotFound::id: alloc::string::String
+pub caelumora_api::reader::ViewError::NotPermitted(caelumora_domain::security::refused::Refused)
+pub caelumora_api::reader::ViewError::ParticipantNotFound
+pub caelumora_api::reader::ViewError::ParticipantNotFound::actor: caelumora_domain::actor::ActorId
+pub caelumora_api::reader::ViewError::ParticipantNotFound::channel: caelumora_domain::channel::ChannelId
+impl caelumora_api::reader::ViewError
+pub fn caelumora_api::reader::ViewError::failed<E>(E, impl core::fmt::Display + core::marker::Send + core::marker::Sync + 'static) -> Self where E: core::error::Error + core::marker::Send + core::marker::Sync + 'static
+pub trait caelumora_api::reader::ChannelReader: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::reader::ChannelReader::attachment<'life0, 'async_trait>(&'life0 self, caelumora_domain::message::MessageId, caelumora_domain::content::ContentId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<caelumora_domain::content::ContentRef>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::ChannelReader::attachment_content<'life0, 'async_trait>(&'life0 self, caelumora_domain::message::MessageId, caelumora_domain::content::ContentId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<(caelumora_domain::content::ContentRef, u64, caelumora_api::content::ByteStream)>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::ChannelReader::briefing(&self) -> core::option::Option<&caelumora_domain::value::text::Briefing>
+pub fn caelumora_api::reader::ChannelReader::classification(&self) -> &caelumora_domain::confidentiality::classification::Classification
+pub fn caelumora_api::reader::ChannelReader::effective_language(&self) -> core::option::Option<&caelumora_domain::value::language::Language>
+pub fn caelumora_api::reader::ChannelReader::history_page_of<'life0, 'async_trait>(&'life0 self, core::option::Option<caelumora_domain::chain::Position>, usize, core::option::Option<caelumora_domain::query::filter::Filter<caelumora_domain::history::filter::HistoryField>>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<caelumora_domain::history::HistoryPage>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::ChannelReader::id(&self) -> caelumora_domain::channel::ChannelId
+pub fn caelumora_api::reader::ChannelReader::message<'life0, 'async_trait>(&'life0 self, caelumora_domain::message::MessageId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<caelumora_domain::message::Message>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::ChannelReader::name(&self) -> &caelumora_domain::value::name::Name
+pub fn caelumora_api::reader::ChannelReader::participant<'life0, 'async_trait>(&'life0 self, caelumora_domain::actor::ActorId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<alloc::boxed::Box<dyn caelumora_api::reader::ParticipantReader>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::ChannelReader::participants<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = alloc::vec::Vec<alloc::boxed::Box<dyn caelumora_api::reader::ParticipantReader>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::ChannelReader::session(&self) -> &dyn caelumora_api::reader::SessionReader
+pub fn caelumora_api::reader::ChannelReader::summary(&self) -> core::option::Option<&caelumora_domain::value::text::Summary>
+pub fn caelumora_api::reader::ChannelReader::visible_from<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<caelumora_domain::chain::Position>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub trait caelumora_api::reader::ParticipantReader: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::reader::ParticipantReader::describe<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<core::option::Option<caelumora_domain::actor::ActorDescription>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::ParticipantReader::id(&self) -> caelumora_domain::actor::ActorId
+pub fn caelumora_api::reader::ParticipantReader::name(&self) -> core::option::Option<&caelumora_domain::value::name::Name>
+pub trait caelumora_api::reader::SessionReader: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::reader::SessionReader::briefing(&self) -> core::option::Option<&caelumora_domain::value::text::Briefing>
+pub fn caelumora_api::reader::SessionReader::channel<'life0, 'async_trait>(&'life0 self, caelumora_domain::channel::ChannelId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<alloc::boxed::Box<dyn caelumora_api::reader::ChannelReader>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::SessionReader::channel_named<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<alloc::boxed::Box<dyn caelumora_api::reader::ChannelReader>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::reader::SessionReader::channels<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = alloc::vec::Vec<alloc::boxed::Box<dyn caelumora_api::reader::ChannelReader>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::SessionReader::id(&self) -> caelumora_domain::session::SessionId
+pub fn caelumora_api::reader::SessionReader::name(&self) -> &caelumora_domain::value::name::Name
+pub fn caelumora_api::reader::SessionReader::place(&self) -> core::option::Option<&caelumora_domain::confidentiality::reading::Place>
+pub fn caelumora_api::reader::SessionReader::privacy_of<'life0, 'async_trait>(&'life0 self, caelumora_domain::session::SessionId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<core::option::Option<caelumora_domain::privacy::SessionPrivacy>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::reader::SessionReader::project(&self) -> caelumora_domain::project::ProjectId
+pub fn caelumora_api::reader::SessionReader::summary(&self) -> core::option::Option<&caelumora_domain::value::text::Summary>
+pub type caelumora_api::reader::ViewResult<T> = core::result::Result<T, caelumora_api::reader::ViewError>
+pub mod caelumora_api::runtime
+pub enum caelumora_api::runtime::CallPermit
+pub caelumora_api::runtime::CallPermit::Agreed(caelumora_domain::approval::ApprovalDecision)
+pub caelumora_api::runtime::CallPermit::Ask
+pub caelumora_api::runtime::CallPermit::Ask::explicit: bool
+pub caelumora_api::runtime::CallPermit::Denied(caelumora_domain::approval::rule::ApprovalRuleId)
+pub caelumora_api::runtime::CallPermit::Forbidden
+pub caelumora_api::runtime::CallPermit::Unapprovable
+pub caelumora_api::runtime::CallPermit::Unasked
+pub trait caelumora_api::runtime::ActorRuntime: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::runtime::ActorRuntime::actor_id(&self) -> caelumora_domain::actor::ActorId
+pub fn caelumora_api::runtime::ActorRuntime::agent(&self) -> alloc::rcs::arc::Arc<caelumora_domain::agent::Agent>
+pub fn caelumora_api::runtime::ActorRuntime::build_components<'life0, 'life1, 'life2, 'life3, 'async_trait>(&'life0 self, &'life1 caelumora_domain::component::ComponentConfig, &'life2 caelumora_domain::component::ComponentConfig, &'life3 [caelumora_domain::type_map::TypeKey]) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::component::ComponentResult<caelumora_api::component::ComponentContainer>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait, 'life3: 'async_trait
+pub fn caelumora_api::runtime::ActorRuntime::channel_classification(&self) -> caelumora_domain::confidentiality::classification::Classification
+pub fn caelumora_api::runtime::ActorRuntime::channel_id(&self) -> caelumora_domain::channel::ChannelId
+pub fn caelumora_api::runtime::ActorRuntime::load_attachments<'life0, 'life1, 'life2, 'async_trait>(&'life0 self, &'life1 mut [caelumora_domain::message::Message], &'life2 caelumora_domain::context::profile::ModelProfile) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::error::AttachmentResult<alloc::vec::Vec<caelumora_domain::confidentiality::classification::Classification>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait
+pub fn caelumora_api::runtime::ActorRuntime::load_channel_state<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_domain::store::StoreResult<caelumora_domain::agent::channel_state::AgentChannelState>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::runtime::ActorRuntime::memberships<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_domain::store::StoreResult<alloc::collections::btree::map::BTreeMap<caelumora_domain::channel::thread::ThreadId, caelumora_domain::chain::Position>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::runtime::ActorRuntime::origin_of(&self, caelumora_domain::channel::thread::ThreadId) -> core::option::Option<caelumora_domain::channel::thread::ThreadOrigin>
+pub fn caelumora_api::runtime::ActorRuntime::own_work(&self) -> alloc::rcs::arc::Arc<dyn caelumora_api::runtime::WorkRuntime>
+pub fn caelumora_api::runtime::ActorRuntime::personality(&self) -> alloc::rcs::arc::Arc<caelumora_domain::agent::personality::Personality>
+pub fn caelumora_api::runtime::ActorRuntime::prompts(&self) -> &alloc::rcs::arc::Arc<caelumora_domain::prompt_catalogue::PromptCatalogue>
+pub fn caelumora_api::runtime::ActorRuntime::session_id(&self) -> caelumora_domain::session::SessionId
+pub fn caelumora_api::runtime::ActorRuntime::session_time_zone(&self) -> caelumora_domain::value::time_zone::TimeZone
+pub fn caelumora_api::runtime::ActorRuntime::store_channel_state<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 mut caelumora_domain::agent::channel_state::AgentChannelState) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_domain::store::StoreResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::runtime::ActorRuntime::threads(&self) -> alloc::collections::btree::set::BTreeSet<caelumora_domain::channel::thread::ThreadId>
+pub fn caelumora_api::runtime::ActorRuntime::transcript_message<'life0, 'async_trait>(&'life0 self, caelumora_domain::message::MessageId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_domain::store::StoreResult<core::option::Option<caelumora_domain::message::Message>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::runtime::ActorRuntime::work(&self, &caelumora_domain::work::Work) -> alloc::rcs::arc::Arc<dyn caelumora_api::runtime::WorkRuntime>
+pub trait caelumora_api::runtime::WorkRuntime: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::runtime::WorkRuntime::address_questions(&self, caelumora_domain::question::Questions) -> core::option::Option<anyhow::Result<caelumora_domain::question::Questions, caelumora_domain::question::QuestionError>>
+pub fn caelumora_api::runtime::WorkRuntime::admit_tool_call<'life0, 'life1, 'life2, 'async_trait>(&'life0 self, &'life1 caelumora_domain::tool::call::ToolCall, &'life2 caelumora_domain::operation::description::OperationDescription) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::runtime::CallPermit> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait
+pub fn caelumora_api::runtime::WorkRuntime::can_keep_content(&self, &caelumora_domain::confidentiality::classification::Classification, &[caelumora_domain::tool::call::ToolContent]) -> bool
+pub fn caelumora_api::runtime::WorkRuntime::channel<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<core::option::Option<alloc::boxed::Box<dyn caelumora_api::reader::ChannelReader>>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::runtime::WorkRuntime::commit_staged<'life0, 'life1, 'life2, 'async_trait>(&'life0 self, &'life1 caelumora_domain::turn::StagedChanges, &'life2 str, caelumora_domain::message::MessageId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::staging::CommitResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait
+pub fn caelumora_api::runtime::WorkRuntime::copy_attachment<'life0, 'async_trait>(&'life0 self, caelumora_domain::message::MessageId, caelumora_domain::content::ContentId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<caelumora_domain::content::ContentRef>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::runtime::WorkRuntime::create_content<'life0, 'async_trait>(&'life0 self, caelumora_domain::confidentiality::classification::Classification, alloc::vec::Vec<caelumora_domain::tool::call::ToolContent>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::error::AttachmentResult<alloc::vec::Vec<caelumora_domain::content::ContentRef>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::runtime::WorkRuntime::may_publish(&self, &caelumora_domain::confidentiality::classification::Classification, &caelumora_domain::confidentiality::classification::Classification) -> bool
+pub fn caelumora_api::runtime::WorkRuntime::reader_of<'life0, 'async_trait>(&'life0 self, caelumora_domain::type_map::TypeKey) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::option::Option<caelumora_domain::type_map::ErasedArc>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::runtime::WorkRuntime::rule_denying(&self, &caelumora_domain::tool::call::ToolCall) -> core::option::Option<caelumora_domain::approval::rule::ApprovalRuleId>
+pub fn caelumora_api::runtime::WorkRuntime::secrets(&self) -> alloc::rcs::arc::Arc<dyn caelumora_domain::secret::Secrets>
+pub fn caelumora_api::runtime::WorkRuntime::session<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::reader::ViewResult<core::option::Option<alloc::boxed::Box<dyn caelumora_api::reader::SessionReader>>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::runtime::WorkRuntime::writer_of<'life0, 'async_trait>(&'life0 self, caelumora_domain::type_map::TypeKey) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::option::Option<caelumora_domain::type_map::ErasedArc>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub mod caelumora_api::session_operations
+pub struct caelumora_api::session_operations::InvokedIn
+pub caelumora_api::session_operations::InvokedIn::thread: caelumora_domain::channel::thread::ThreadId
+pub caelumora_api::session_operations::InvokedIn::turn_call: core::option::Option<caelumora_api::session_operations::TurnCall>
+pub struct caelumora_api::session_operations::TurnCall
+pub caelumora_api::session_operations::TurnCall::message: caelumora_domain::message::MessageId
+pub caelumora_api::session_operations::TurnCall::turn: caelumora_domain::work::TurnId
+pub trait caelumora_api::session_operations::SessionOperationsReader: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::session_operations::SessionOperationsReader::begun_by<'l, 'life0, 'async_trait>(&'life0 self, &'l str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::option::Option<(caelumora_domain::operation::description::OperationDescription, &'l str)>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'l: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::session_operations::SessionOperationsReader::operations<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = alloc::vec::Vec<caelumora_domain::operation::description::OperationDescription>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub trait caelumora_api::session_operations::SessionOperationsWriter: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::session_operations::SessionOperationsWriter::invoke<'life0, 'life1, 'life2, 'async_trait>(&'life0 self, &'life1 caelumora_domain::value::operation_name::OperationName, &'life2 serde_json::value::Value, caelumora_api::session_operations::InvokedIn) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::command::CommandResult<caelumora_domain::command::CommandOutput>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait
+pub mod caelumora_api::staging
+pub enum caelumora_api::staging::CommitError
+pub caelumora_api::staging::CommitError::Invalid(alloc::string::String)
+pub caelumora_api::staging::CommitError::NotOffered(alloc::string::String)
+pub caelumora_api::staging::CommitError::Refused
+pub caelumora_api::staging::CommitError::Refused::refused: caelumora_domain::security::refused::Refused
+pub caelumora_api::staging::CommitError::Refused::what: alloc::string::String
+pub caelumora_api::staging::CommitError::Store(caelumora_domain::store::StoreError)
+pub caelumora_api::staging::CommitError::Unreachable(caelumora_api::reader::ViewError)
+pub caelumora_api::staging::CommitError::Unreadable
+pub caelumora_api::staging::CommitError::Unreadable::kind: alloc::string::String
+pub caelumora_api::staging::CommitError::Unreadable::source: serde_json::error::Error
+pub trait caelumora_api::staging::Committing<C: caelumora_domain::turn::StagedChange>: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::staging::Committing::commit<'life0, 'async_trait>(&'life0 self, alloc::vec::Vec<C>, caelumora_domain::message::MessageId) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::staging::CommitResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub type caelumora_api::staging::CommitResult<T> = core::result::Result<T, caelumora_api::staging::CommitError>
+pub mod caelumora_api::transport
+pub enum caelumora_api::transport::TransportError
+pub caelumora_api::transport::TransportError::Backend(alloc::string::String)
+pub caelumora_api::transport::TransportError::Closed
+pub caelumora_api::transport::TransportError::Refused
+pub caelumora_api::transport::TransportError::Refused::origin: caelumora_domain::actor::ActorId
+pub trait caelumora_api::transport::EventReceiver: core::marker::Send
+pub fn caelumora_api::transport::EventReceiver::heard(&self) -> caelumora_domain::history::reader::Heard
+pub fn caelumora_api::transport::EventReceiver::recv<'life0, 'async_trait>(&'life0 mut self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::option::Option<caelumora_domain::actor::envelope::Envelope>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::transport::EventReceiver::recv_picked<'life0, 'life1, 'life2, 'async_trait>(&'life0 mut self, &'life1 caelumora_api::transport::EventPick<'life2>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::option::Option<caelumora_domain::actor::envelope::Picked>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait
+pub fn caelumora_api::transport::EventReceiver::try_recv<'life0, 'async_trait>(&'life0 mut self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::option::Option<caelumora_domain::actor::envelope::Envelope>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::transport::EventReceiver::try_recv_if<'life0, 'life1, 'life2, 'async_trait>(&'life0 mut self, &'life1 caelumora_api::transport::EventPick<'life2>) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = core::option::Option<caelumora_domain::actor::envelope::Picked>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait
+pub trait caelumora_api::transport::EventSender: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::transport::EventSender::send<'life0, 'async_trait>(&'life0 self, caelumora_domain::actor::envelope::Envelope) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::transport::TransportResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::transport::is_closed(&anyhow::Error) -> bool
+pub type caelumora_api::transport::EventPick<'p> = (dyn for<'a> core::ops::function::Fn(&'a caelumora_domain::actor::envelope::Envelope) -> caelumora_domain::actor::envelope::Pick + core::marker::Sync + 'p)
+pub type caelumora_api::transport::TransportResult<T> = core::result::Result<T, caelumora_api::transport::TransportError>
+pub mod caelumora_api::workspace
+pub mod caelumora_api::workspace::files
+pub struct caelumora_api::workspace::files::FileEntry
+pub caelumora_api::workspace::files::FileEntry::is_dir: bool
+pub caelumora_api::workspace::files::FileEntry::modified: core::option::Option<chrono::datetime::DateTime<chrono::offset::utc::Utc>>
+pub caelumora_api::workspace::files::FileEntry::name: alloc::string::String
+pub caelumora_api::workspace::files::FileEntry::size: u64
+pub struct caelumora_api::workspace::files::WorkspacePath
+impl caelumora_api::workspace::files::WorkspacePath
+pub fn caelumora_api::workspace::files::WorkspacePath::components(&self) -> &[alloc::string::String]
+pub fn caelumora_api::workspace::files::WorkspacePath::file_name(&self) -> core::option::Option<&str>
+pub fn caelumora_api::workspace::files::WorkspacePath::is_root(&self) -> bool
+pub fn caelumora_api::workspace::files::WorkspacePath::parent(&self) -> Self
+pub fn caelumora_api::workspace::files::WorkspacePath::parse(&str) -> caelumora_api::workspace::StorageResult<Self>
+pub fn caelumora_api::workspace::files::WorkspacePath::root() -> Self
+impl core::fmt::Display for caelumora_api::workspace::files::WorkspacePath
+pub fn caelumora_api::workspace::files::WorkspacePath::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub trait caelumora_api::workspace::files::WorkspaceFiles: caelumora_api::workspace::files::WorkspaceFilesReader
+pub fn caelumora_api::workspace::files::WorkspaceFiles::delete<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 caelumora_api::workspace::files::WorkspacePath) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::workspace::files::WorkspaceFiles::mkdir<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 caelumora_api::workspace::files::WorkspacePath) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::workspace::files::WorkspaceFiles::move_entry<'life0, 'life1, 'life2, 'async_trait>(&'life0 self, &'life1 caelumora_api::workspace::files::WorkspacePath, &'life2 caelumora_api::workspace::files::WorkspacePath) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait
+pub fn caelumora_api::workspace::files::WorkspaceFiles::write<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 caelumora_api::workspace::files::WorkspacePath, caelumora_api::content::ByteStream) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<u64>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub trait caelumora_api::workspace::files::WorkspaceFilesReader: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::workspace::files::WorkspaceFilesReader::list<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 caelumora_api::workspace::files::WorkspacePath) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<alloc::vec::Vec<caelumora_api::workspace::files::FileEntry>>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::workspace::files::WorkspaceFilesReader::max_file_bytes(&self) -> u64
+pub fn caelumora_api::workspace::files::WorkspaceFilesReader::read<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 caelumora_api::workspace::files::WorkspacePath) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<(u64, caelumora_api::content::ByteStream)>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::workspace::files::WorkspaceFilesReader::stat<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 caelumora_api::workspace::files::WorkspacePath) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<caelumora_api::workspace::files::FileEntry>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub mod caelumora_api::workspace::shell
+pub enum caelumora_api::workspace::shell::Until
+pub caelumora_api::workspace::shell::Until::Ended
+pub caelumora_api::workspace::shell::Until::Ended::keep: usize
+pub caelumora_api::workspace::shell::Until::Waited(core::time::Duration)
+pub const caelumora_api::workspace::shell::MAX_OUTPUT_BYTES: usize
+pub const caelumora_api::workspace::shell::RUN_COMMAND: &str
+pub const caelumora_api::workspace::shell::SHELL_PRESENTATION: caelumora_domain::operation::presentation::CallPresentation
+pub trait caelumora_api::workspace::shell::Shell: core::marker::Send + core::marker::Sync + core::fmt::Debug
+pub fn caelumora_api::workspace::shell::Shell::end<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<()>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::workspace::shell::Shell::kill<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, u64) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<caelumora_domain::workspace::process::ProcessState>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::workspace::shell::Shell::output<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str, u64, core::time::Duration) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<caelumora_domain::workspace::process::ProcessState>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::workspace::shell::Shell::start<'life0, 'life1, 'async_trait>(&'life0 self, &'life1 str) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::StorageResult<alloc::string::String>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait, 'life1: 'async_trait
+pub fn caelumora_api::workspace::shell::process_state(&caelumora_domain::tool::call::ToolCallResult) -> core::option::Option<caelumora_domain::workspace::process::ProcessState>
+pub async fn caelumora_api::workspace::shell::run(&alloc::rcs::arc::Arc<dyn caelumora_api::workspace::shell::Shell>, &str, caelumora_api::workspace::shell::Until) -> caelumora_api::workspace::StorageResult<caelumora_domain::workspace::process::ProcessState>
+pub fn caelumora_api::workspace::shell::run_description(&str) -> alloc::string::String
+pub enum caelumora_api::workspace::StorageError
+pub caelumora_api::workspace::StorageError::Exists(alloc::string::String)
+pub caelumora_api::workspace::StorageError::InvalidPath(alloc::string::String)
+pub caelumora_api::workspace::StorageError::IsADirectory(alloc::string::String)
+pub caelumora_api::workspace::StorageError::NotADirectory(alloc::string::String)
+pub caelumora_api::workspace::StorageError::NotEmpty(alloc::string::String)
+pub caelumora_api::workspace::StorageError::NotFound(alloc::string::String)
+pub caelumora_api::workspace::StorageError::TooLarge
+pub caelumora_api::workspace::StorageError::TooLarge::limit: u64
+pub caelumora_api::workspace::StorageError::Unavailable(alloc::string::String)
+pub caelumora_api::workspace::StorageError::UnknownProcess(alloc::string::String)
+pub enum caelumora_api::workspace::WorkspaceError
+pub caelumora_api::workspace::WorkspaceError::ClassificationRefused
+pub caelumora_api::workspace::WorkspaceError::InAnotherStorage(caelumora_domain::value::name::Name)
+pub caelumora_api::workspace::WorkspaceError::Invalid(caelumora_domain::value::ValueError)
+pub caelumora_api::workspace::WorkspaceError::NotCleared
+pub caelumora_api::workspace::WorkspaceError::NotFound(caelumora_domain::workspace::WorkspaceId)
+pub caelumora_api::workspace::WorkspaceError::NotUsableInChannel
+pub caelumora_api::workspace::WorkspaceError::ReadOnly
+pub caelumora_api::workspace::WorkspaceError::ReadOnly::id: caelumora_domain::workspace::WorkspaceId
+pub caelumora_api::workspace::WorkspaceError::ReadOnly::refused: caelumora_domain::security::refused::Refused
+pub caelumora_api::workspace::WorkspaceError::Storage(caelumora_api::workspace::StorageError)
+pub caelumora_api::workspace::WorkspaceError::StorageGone(caelumora_api::error::StorageGone)
+pub caelumora_api::workspace::WorkspaceError::StorageNotCleared(alloc::string::String)
+pub caelumora_api::workspace::WorkspaceError::Store(caelumora_domain::store::StoreError)
+pub caelumora_api::workspace::WorkspaceError::UnknownStorage(alloc::string::String)
+impl core::convert::From<caelumora_domain::store::StoreError> for caelumora_api::workspace::WorkspaceError
+pub fn caelumora_api::workspace::WorkspaceError::from(caelumora_domain::store::StoreError) -> Self
+pub trait caelumora_api::workspace::WorkspaceReader: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::workspace::WorkspaceReader::classification(&self) -> &caelumora_domain::confidentiality::classification::Classification
+pub fn caelumora_api::workspace::WorkspaceReader::description(&self) -> core::option::Option<&caelumora_domain::value::text::Description>
+pub fn caelumora_api::workspace::WorkspaceReader::files<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::WorkspaceResult<(caelumora_domain::workspace::Workspace, alloc::rcs::arc::Arc<dyn caelumora_api::workspace::files::WorkspaceFilesReader>)>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::workspace::WorkspaceReader::has_shell(&self) -> bool
+pub fn caelumora_api::workspace::WorkspaceReader::id(&self) -> caelumora_domain::workspace::WorkspaceId
+pub fn caelumora_api::workspace::WorkspaceReader::may_write<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = bool> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::workspace::WorkspaceReader::name(&self) -> &caelumora_domain::value::name::Name
+pub trait caelumora_api::workspace::WorkspaceWriter: core::marker::Send + core::marker::Sync
+pub fn caelumora_api::workspace::WorkspaceWriter::files<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::WorkspaceResult<(caelumora_domain::workspace::Workspace, alloc::rcs::arc::Arc<dyn caelumora_api::workspace::files::WorkspaceFiles>)>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub fn caelumora_api::workspace::WorkspaceWriter::shell<'life0, 'async_trait>(&'life0 self) -> core::pin::Pin<alloc::boxed::Box<(dyn core::future::future::Future<Output = caelumora_api::workspace::WorkspaceResult<(caelumora_domain::workspace::Workspace, core::option::Option<alloc::rcs::arc::Arc<dyn caelumora_api::workspace::shell::Shell>>)>> + core::marker::Send + 'async_trait)>> where Self: 'async_trait, 'life0: 'async_trait
+pub type caelumora_api::workspace::StorageResult<T> = core::result::Result<T, caelumora_api::workspace::StorageError>
+pub type caelumora_api::workspace::WorkspaceResult<T> = core::result::Result<T, caelumora_api::workspace::WorkspaceError>

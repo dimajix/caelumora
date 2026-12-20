@@ -67,6 +67,7 @@ by hand or with another tool.
 | What a library of the agent side may link | `scripts/library-deps.sh` |
 | No issue number in a comment a change adds | `scripts/comment-issues.sh` |
 | No method or field a change adds with a reach of its own | `scripts/member-visibility.sh` |
+| The public API of `caelumora-api` as its snapshot says (`public-api.txt`) | `scripts/public-api.sh` |
 | The rulebook within its budget | `scripts/rules-size.sh` |
 | Clippy silent, with the lints of `[workspace.lints]` and `clippy.toml` | `cargo clippy --workspace --all-targets` |
 
@@ -183,6 +184,9 @@ A type is the unit of its interface, as a class is:
     type's testing block.
 *   **Types in one module see each other's private parts:** a type with invariants of its own has
     a module of its own.
+*   **What the agent side is given** (`caelumora-api`) is kept in a snapshot of its public API: a
+    change of it is a change of the grants, made with `scripts/public-api.sh --update` and
+    reviewed as such. The script needs a nightly toolchain and `cargo-public-api`.
 
 ### A module's manager
 

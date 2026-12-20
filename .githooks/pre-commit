@@ -1,5 +1,5 @@
 #!/bin/sh
-# Thirteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
+# Fourteen checks before a commit, enabled per clone with `git config core.hooksPath .githooks`:
 #
 # - issues/INDEX.md and issues/OPEN.md are kept in step with the issue files: whenever something in
 #   issues/ is part of a commit, both are generated from the issue files as they are staged and
@@ -46,10 +46,14 @@
 #   TypeScript lines staged.
 # - No method or field a commit adds with a reach of its own (docs/CODING-GUIDELINES.md,
 #   "Visibility"): `scripts/member-visibility.sh --cached` must find none in the Rust lines staged.
+# - The public API of the crates at the trust boundary is the snapshot committed with it
+#   (docs/CODING-GUIDELINES.md, "Visibility"): whenever caelumora-api, the domain, a Cargo manifest
+#   or the snapshot is part of a commit, `scripts/public-api.sh` must find the API of the working
+#   tree as the snapshot is staged.
 # - The rulebook stays within its budget (AGENTS.md, "The rulebook"): whenever one of its files is
 #   part of a commit, `scripts/rules-size.sh` must find the sum within it.
 #
-# `git commit --no-verify` skips all thirteen.
+# `git commit --no-verify` skips all fourteen.
 set -eu
 
 . scripts/crates.sh
@@ -112,6 +116,11 @@ fi
 
 if ! git diff --cached --quiet -- '*.rs'; then
     scripts/member-visibility.sh --cached
+fi
+
+if ! git diff --cached --quiet -- caelumora-api caelumora-domain '*Cargo.toml' Cargo.lock \
+    scripts/public-api.sh; then
+    scripts/public-api.sh
 fi
 
 if ! git diff --cached --quiet -- AGENTS.md docs/CODING-GUIDELINES.md docs/PATTERNS.md \
