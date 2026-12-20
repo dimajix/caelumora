@@ -34,7 +34,7 @@ pub use workspace::{RUN_COMMAND_NAME, SHELL_KIND};
 
 use crate::component::ComponentRegistry;
 use crate::error::{refusal, user_message};
-use crate::procedure::Procedure;
+use crate::lock::Procedure;
 use crate::session::actor::user::{CallUnderWay, UserActor};
 use crate::session::channel::ChannelLoop;
 use crate::session::view::{ChannelView, ParticipantView, SessionView, Views};

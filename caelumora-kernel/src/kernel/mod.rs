@@ -40,7 +40,7 @@ use crate::component::BuildContext;
 use crate::component::ComponentBuilder;
 use crate::event::EventBus;
 use crate::group::GroupManager;
-use crate::procedure::ProcedureExecutor;
+use crate::lock::ProcedureExecutor;
 use crate::project::ProjectManager;
 use crate::seed::{self, SeedSection};
 use crate::session::actor::{AgentKinds, OutboxManager};

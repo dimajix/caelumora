@@ -2,10 +2,10 @@
 //! other processes that share the stores and stops, and where a session is found - running here,
 //! or stored (issues 554, 601, 639).
 
-use super::{SessionError, SessionLeases, SessionLoop};
+use super::{SessionError, SessionLoop};
 use crate::event::EventBus;
 use crate::kernel::Kernel;
-use crate::procedure::ProcedureError;
+use crate::lock::{ProcedureError, SessionLeases};
 use crate::session::channel::Ending;
 use anyhow::Result;
 use caelumora_domain::channel::Channel;

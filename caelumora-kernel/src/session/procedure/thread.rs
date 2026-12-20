@@ -17,7 +17,7 @@ use super::participant::{
     take_into_session, take_into_thread, Entry, Exit, ThreadEntry,
 };
 use crate::kernel::Kernel;
-use crate::procedure::{Conflict, Key, Locks};
+use crate::lock::{Conflict, Key, Locks};
 use crate::session::channel::{
     self, require_opening, require_origin, ChannelController, ChannelStateController, ThreadSpec,
 };
@@ -476,8 +476,8 @@ async fn close(
 mod tests {
     use super::{Close, Open};
     use crate::event::EventSubscription;
-    use crate::procedure::testing::{waits_for, Held};
-    use crate::procedure::Key;
+    use crate::lock::testing::{waits_for, Held};
+    use crate::lock::Key;
     use crate::session::channel::testing::{given_from, settled};
     use crate::session::channel::{require_opening, ChannelError, ThreadSpec};
     use crate::session::procedure::follower::SessionFollower;

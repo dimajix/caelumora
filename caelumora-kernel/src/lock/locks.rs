@@ -10,8 +10,8 @@
 //! is in the table only while it is held or waited for.
 
 use super::{Key, ProcedureError};
+use crate::lock::SessionLeases;
 use crate::session::channel::LEAVE_GRACE;
-use crate::session::SessionLeases;
 use caelumora_domain::session::SessionId;
 use caelumora_store::sessions::SessionLease;
 use std::collections::hash_map::Entry as MapEntry;
@@ -349,8 +349,7 @@ impl Drop for Locks<'_> {
 #[cfg(test)]
 mod tests {
     use super::{Locker, Locks, Table, Unlocked};
-    use crate::procedure::Key;
-    use crate::session::SessionLeases;
+    use crate::lock::{Key, SessionLeases};
     use caelumora_domain::session::SessionId;
     use std::time::Duration;
     use tokio::time;

@@ -1067,7 +1067,7 @@ mod tests {
     use caelumora_domain::question::Questions;
     use caelumora_domain::tool::ToolResultStatus;
     use caelumora_kernel::kernel::Kernel;
-    use caelumora_kernel::procedure::ProcedureError;
+    use caelumora_kernel::lock::ProcedureError;
     use caelumora_kernel::session::actor::Shown;
     use caelumora_kernel::session::channel::ChannelLoop;
     use caelumora_kernel::session::testing::spec;

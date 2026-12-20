@@ -260,7 +260,7 @@ impl SessionLoop {
 mod tests {
     use super::unavailable;
     use crate::error::is_forbidden;
-    use crate::procedure::Key;
+    use crate::lock::Key;
     use crate::session::channel::testing::under_hold;
     use crate::session::channel::{ChannelError, ChannelLoop};
     use crate::session::moderator::broadcast_policy::BROADCAST_POLICY_KIND;

@@ -54,7 +54,7 @@ use caelumora_kernel::agent::{AgentError, AgentSpec};
 use caelumora_kernel::component::BUNDLE_REF_KIND;
 use caelumora_kernel::event::{EventSubscription, SubscriptionTopic};
 use caelumora_kernel::group::{GroupError, GroupSpec, GroupView};
-use caelumora_kernel::procedure::ProcedureError;
+use caelumora_kernel::lock::ProcedureError;
 use caelumora_kernel::project::{ProjectError, ProjectSpec, ProjectView};
 use caelumora_kernel::session::actor::user::UserActor;
 use caelumora_kernel::session::channel::testing::{as_command_error, given_from};

@@ -5,7 +5,7 @@
 //! nothing of their own: what a change asks is the procedure's, what it records the controllers'.
 
 use crate::kernel::Kernel;
-use crate::procedure::{Conflict, Key, Locks, Procedure};
+use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::session::channel::{ChannelController, ChannelLoop, ChannelStateController};
 use crate::session::{reaches, Found, SessionController, SessionError, SessionLoop, Unavailable};
 use async_trait::async_trait;

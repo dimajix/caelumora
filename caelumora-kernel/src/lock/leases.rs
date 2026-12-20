@@ -2,7 +2,7 @@
 //! the stores (issue 554), one per session, shared by whoever needs it - a session's run, and every
 //! procedure that locks it (issue 659).
 
-use crate::procedure::ProcedureError;
+use crate::lock::ProcedureError;
 use caelumora_domain::session::SessionId;
 use caelumora_domain::store::StoreResult;
 use caelumora_store::sessions::{SessionLease, SessionLocks};

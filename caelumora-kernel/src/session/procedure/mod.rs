@@ -24,15 +24,15 @@ pub mod thread;
 pub use in_session::SessionAt;
 
 use crate::kernel::Kernel;
-use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor};
+use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError, ProcedureExecutor};
+use crate::procedure::template::{
+    resolve_participants, resolve_workspace, take_in_participants, TemplateParticipants,
+};
 use crate::project::ProjectError;
 use crate::session::channel::Ending;
 use crate::session::{
     require_classification, Found, SessionController, SessionError, SessionLoop, SessionRegister,
     SessionSpec,
-};
-use crate::template::{
-    resolve_participants, resolve_workspace, take_in_participants, TemplateParticipants,
 };
 use anyhow::{Error, Result};
 use async_trait::async_trait;
@@ -1522,8 +1522,8 @@ mod tests {
     use crate::component::BUNDLE_REF_KIND;
     use crate::error::is_forbidden;
     use crate::kernel::Kernel;
-    use crate::procedure::testing::{waits_for, Held};
-    use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
+    use crate::lock::testing::{waits_for, Held};
+    use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
     use crate::project::ProjectSpec;
     use crate::session::channel::STOP_GRACE;
     use crate::session::command::CommandExecutor;

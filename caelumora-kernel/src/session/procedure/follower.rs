@@ -15,7 +15,7 @@
 use super::participant::Follow;
 use super::thread::Close;
 use crate::kernel::Kernel;
-use crate::procedure::{Procedure, ProcedureExecutor};
+use crate::lock::{Procedure, ProcedureExecutor};
 use crate::session::{SessionError, SessionLoop, SessionRegister};
 use caelumora_domain::agent::Agent;
 use caelumora_domain::channel::{self, Channel, ChannelId, ThreadId};

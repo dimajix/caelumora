@@ -17,7 +17,7 @@ use super::holder::{self, Cascaded};
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use super::participant::{let_go_out_of, let_go_out_of_stopped, take_in, Entry};
 use crate::kernel::Kernel;
-use crate::procedure::{Conflict, Key, Locks, Procedure};
+use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::session::channel::ChannelLoop;
 use crate::session::{
     require_classification, unavailable, ChannelRun, ChannelSpec, SessionError, SessionLoop,
@@ -708,8 +708,8 @@ impl Cascaded for Channel {
 mod tests {
     use super::{Create, Delete, Reclassify, Restore};
     use crate::kernel::Kernel;
-    use crate::procedure::testing::{waits_for, Held};
-    use crate::procedure::Key;
+    use crate::lock::testing::{waits_for, Held};
+    use crate::lock::Key;
     use crate::session::channel::ChannelLoop;
     use crate::session::testing::{create, history_of, owned_kernel, rejection, spec, test_kernel};
     use crate::session::{ChannelSpec, SessionError};

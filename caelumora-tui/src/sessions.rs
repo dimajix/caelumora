@@ -20,7 +20,7 @@ use caelumora_domain::user::UserId;
 use caelumora_domain::value::language::Language;
 use caelumora_domain::workspace::{WorkspaceChoice, WorkspaceId};
 use caelumora_kernel::kernel::Kernel;
-use caelumora_kernel::procedure::{ProcedureError, ProcedureExecutor};
+use caelumora_kernel::lock::{ProcedureError, ProcedureExecutor};
 use caelumora_kernel::project::ProjectView;
 use caelumora_kernel::session::procedure::{Create, Delete, Open, Stop};
 use caelumora_kernel::session::view::{ChannelView, SessionView, Views};

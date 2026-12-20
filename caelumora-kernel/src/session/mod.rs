@@ -12,7 +12,6 @@ pub mod channel;
 mod channels;
 pub mod command;
 mod controller;
-mod leases;
 mod manager;
 pub mod moderator;
 pub mod procedure;
@@ -25,14 +24,13 @@ pub mod view;
 
 pub(crate) use channels::{reaches, unavailable};
 pub use controller::SessionController;
-pub(crate) use leases::SessionLeases;
 pub(crate) use manager::SessionManager;
 pub(crate) use register::{Found, SessionRegister};
 pub use spec::{ChannelSpec, SessionSpec};
 
 use crate::event::{EventBus, EventSubscription, Following, SubscriptionTopic};
 use crate::kernel::{ChannelRuntime, Kernel};
-use crate::procedure::{ProcedureError, ProcedureExecutor};
+use crate::lock::{ProcedureError, ProcedureExecutor};
 use crate::session::channel::ChannelLoop;
 use crate::session::command::CommandExecutor;
 use crate::session::view::{Viewer, Views};

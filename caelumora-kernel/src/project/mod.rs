@@ -23,7 +23,7 @@ pub(crate) use own::OwnProject;
 pub use spec::ProjectSpec;
 pub use view::ProjectView;
 
-use crate::procedure::ProcedureError;
+use crate::lock::ProcedureError;
 use anyhow::Error;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::store::StoreError;

@@ -151,7 +151,7 @@ async fn carry_out<P: Procedure>(
 mod tests {
     use super::ProcedureExecutor;
     use crate::kernel::Kernel;
-    use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
+    use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
     use crate::session::testing::{shared_kernel, test_kernel};
     use anyhow::anyhow;
     use async_trait::async_trait;

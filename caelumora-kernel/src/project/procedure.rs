@@ -11,7 +11,7 @@
 use super::{ProjectError, ProjectResult};
 use crate::error::is_forbidden;
 use crate::kernel::Kernel;
-use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
+use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
 use crate::session::procedure::holder::{self, Cascaded, Within};
 use crate::session::procedure::{
     self, delete as delete_session, purge as purge_session, restore as restore_session,
@@ -531,8 +531,8 @@ fn lock_sessions(
 #[cfg(test)]
 mod tests {
     use super::{Delete, Lift, Purge, Restore};
-    use crate::procedure::testing::{waits_for, Held};
-    use crate::procedure::{Key, ProcedureError};
+    use crate::lock::testing::{waits_for, Held};
+    use crate::lock::{Key, ProcedureError};
     use crate::project::ProjectError;
     use crate::project::ProjectSpec;
     use crate::session::testing::{create, failing_kernel, shared_kernel};

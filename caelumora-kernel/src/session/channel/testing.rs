@@ -15,7 +15,7 @@ mod listener;
 pub(crate) use listener::{Listener, Told};
 
 use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
-use crate::procedure::{Conflict, Key, Locks, Procedure, ProcedureExecutor};
+use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureExecutor};
 use crate::session::channel::invocations::AdmittedInvocation;
 use crate::session::channel::thread::Thread;
 use crate::session::channel::{ChannelLoop, Ending, ResolvedParticipant, ThreadSpec};

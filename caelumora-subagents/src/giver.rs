@@ -21,7 +21,7 @@ use caelumora_entity::compensation::Compensation;
 use caelumora_kernel::agent::{AgentError, AgentManager, AgentSpec};
 use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::kernel::Kernel;
-use caelumora_kernel::procedure::{Conflict, Key, Locks, Procedure, ProcedureError};
+use caelumora_kernel::lock::{Conflict, Key, Locks, Procedure, ProcedureError};
 use caelumora_kernel::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
 use caelumora_kernel::session::procedure::{thread, SessionAt};
 use caelumora_kernel::session::view::Views;

@@ -18,7 +18,7 @@
 
 use super::in_session::{ChannelAt, InSession, Reach, Reaching, SessionAt};
 use crate::kernel::Kernel;
-use crate::procedure::{Conflict, Key, Locks, Procedure};
+use crate::lock::{Conflict, Key, Locks, Procedure};
 use crate::session::channel::{
     history_start, ChannelController, ChannelError, ChannelLoop, ResolvedParticipant,
 };
@@ -1441,8 +1441,8 @@ mod tests {
     use crate::component::BUNDLE_REF_KIND;
     use crate::event::SubscriptionTopic;
     use crate::kernel::Kernel;
-    use crate::procedure::testing::{waits_for, Held};
-    use crate::procedure::Key;
+    use crate::lock::testing::{waits_for, Held};
+    use crate::lock::Key;
     use crate::session::channel::{ChannelError, ChannelLoop, ThreadSpec};
     use crate::session::procedure::channel::Start;
     use crate::session::procedure::follower::SessionFollower;

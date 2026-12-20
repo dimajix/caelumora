@@ -37,7 +37,7 @@ use caelumora_entity::scoped::ScopeNotEmpty;
 use caelumora_kernel::agent::AgentError;
 use caelumora_kernel::error::{refusal, user_message};
 use caelumora_kernel::group::GroupError;
-use caelumora_kernel::procedure::ProcedureError;
+use caelumora_kernel::lock::ProcedureError;
 use caelumora_kernel::project::ProjectError;
 use caelumora_kernel::session::channel::ChannelError;
 use caelumora_kernel::session::view::AgentContextError;
