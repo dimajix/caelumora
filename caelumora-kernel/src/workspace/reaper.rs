@@ -9,7 +9,6 @@
 use super::WorkspaceManager;
 use crate::agent::AgentManager;
 use crate::backend::NamedBackends;
-use crate::event::EventBus;
 use crate::user::UserManager;
 use crate::workspace::storage::{ProcessKey, WorkspaceStorage};
 use caelumora_api::component::{ComponentError, ComponentResult};
@@ -23,6 +22,7 @@ use caelumora_domain::session::Session;
 use caelumora_domain::store::{StoreResultExt, Stored};
 use caelumora_domain::user::User;
 use caelumora_domain::workspace::Workspace;
+use caelumora_events::bus::EventBus;
 use caelumora_security::SecurityContext;
 use caelumora_store::EntityStore;
 use futures::future::join_all;

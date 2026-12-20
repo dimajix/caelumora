@@ -100,6 +100,7 @@ use caelumora_domain::value::text::{Description, Introduction};
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::compensation::Compensation;
 use caelumora_entity::lifecycle::Lifecycle;
+use caelumora_events::bus::EventBus;
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{
@@ -421,10 +422,13 @@ impl TestKernel<'_> {
     /// As `Backends::with_plugins`, `KernelBuilder::new`, `plugin`, `library` and `build`.
     pub fn try_build(self) -> Result<Arc<Kernel>> {
         let secrets = Arc::new(SecretManager::of_test_vaults(Arc::clone(&self.access_policy)));
+        let policies = Policies::new(self.access_policy, self.confidentiality);
+        let bus = Arc::new(EventBus::new(&policies));
         let mut builder = KernelBuilder::new(
             self.store,
             secrets,
-            Policies::new(self.access_policy, self.confidentiality),
+            policies,
+            bus,
             &self.config,
             Backends::with_plugins(&self.plugins)?,
         )?;

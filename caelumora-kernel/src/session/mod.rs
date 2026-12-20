@@ -28,7 +28,6 @@ pub(crate) use manager::SessionManager;
 pub(crate) use register::{Found, SessionRegister};
 pub use spec::{ChannelSpec, SessionSpec};
 
-use crate::event::{EventBus, EventSubscription, Following, SubscriptionTopic};
 use crate::kernel::{ChannelRuntime, Kernel};
 use crate::lock::{ProcedureError, ProcedureExecutor};
 use crate::session::channel::ChannelLoop;
@@ -54,6 +53,7 @@ use caelumora_domain::user::User;
 use caelumora_domain::value::name::Name;
 use caelumora_domain::workspace::WorkspaceId;
 use caelumora_entity::scoped::ScopeNotEmpty;
+use caelumora_events::bus::{EventBus, EventSubscription, Following, SubscriptionTopic};
 use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityQuestions};
 use caelumora_security::{Policies, SecurityContext};
 use dashmap::DashMap;

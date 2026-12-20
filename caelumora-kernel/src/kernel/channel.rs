@@ -5,8 +5,6 @@ use super::{Acting, ActingKind};
 use super::{Kernel, ParticipantRuntime};
 use crate::agent::AgentManager;
 use crate::component::ComponentBuilder;
-#[cfg(any(test, feature = "test-support"))]
-use crate::event::EventBus;
 use crate::session::actor::AgentKinds;
 use crate::session::attachment::AttachmentManager;
 use crate::session::channel::{
@@ -26,6 +24,8 @@ use caelumora_domain::channel::ThreadId;
 use caelumora_domain::prompt_catalogue::PromptCatalogue;
 #[cfg(any(test, feature = "test-support"))]
 use caelumora_domain::session::Session;
+#[cfg(any(test, feature = "test-support"))]
+use caelumora_events::bus::EventBus;
 use caelumora_security::Policies;
 use caelumora_store::history::HistoryStore;
 #[cfg(any(test, feature = "test-support"))]

@@ -50,7 +50,7 @@ The steps of the design's section 11, each reviewed and committed on its own:
     [695](695-the-kernel-transposed-from-layers-to-subjects.md).
 5.  **The subjects into crates of their own:**
     [696](696-the-subjects-into-crates-of-their-own.md), the first move bringing the microkernel
-    with the policies, the event bus and the kernel (its service, registered by `KernelPlugin`):
+    with the policies, the event bus, the secrets, the stores and the kernel:
     [693](693-the-microkernel-beside-the-kernel.md).
 6.  **The sessions service's client API:**
     [673](673-the-rest-routes-act-on-running-loops.md), with the person's actor.
@@ -102,3 +102,7 @@ it stays with epic 632.
   takes the `&Kernel`, `Within` merges into `HeldKind`, and `ScopedEntities` and `Cascaded` go.
 - **2026-12-20** — Step 4 ([695](695-the-kernel-transposed-from-layers-to-subjects.md)) done
   and accepted.
+- **2026-12-20** — The maintainer decided that the first move of step 5 makes the secrets and the
+  stores services too, five instead of three
+  ([693](693-the-microkernel-beside-the-kernel.md)), so that the stores open themselves and the
+  kernel opens its seed alone. *The order* names the five.

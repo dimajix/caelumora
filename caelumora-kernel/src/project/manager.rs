@@ -7,7 +7,6 @@
 
 use super::controller::ProjectLoader;
 use super::{ProjectController, ProjectError, ProjectResult, ProjectSpec};
-use crate::event::EventBus;
 use crate::group::ParticipantGroups;
 use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::scope::Scope;
@@ -18,6 +17,7 @@ use caelumora_entity::controller::SharedControllers;
 use caelumora_entity::document::{NamedGroups, NamedUsers};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::found_or_made;
+use caelumora_events::bus::EventBus;
 use caelumora_security::{Policies, SecurityContext};
 use std::fmt;
 use std::sync::Arc;

@@ -300,6 +300,7 @@ mod tests {
     use caelumora_domain::template::ParticipantTemplate;
     use caelumora_domain::type_map::TypeKey;
     use caelumora_domain::value::text::Description;
+    use caelumora_events::bus::EventBus;
     use caelumora_kernel::backend::Backends;
     use caelumora_kernel::component::BuildContext;
     use caelumora_kernel::seed::{self, Seed};
@@ -402,10 +403,14 @@ mod tests {
             .make_vaults(&config.secrets, &Services::empty())
             .unwrap();
         let secrets = SecretManager::new(vaults, Arc::<AllowAllPolicy>::clone(&access_policy));
+        let confidentiality = Arc::new(ConfidentialityRules::configured(config));
+        let policies = Policies::new(access_policy, confidentiality);
+        let bus = Arc::new(EventBus::new(&policies));
         let mut builder = KernelBuilder::new(
             store.clone(),
             Arc::new(secrets.unwrap()),
-            Policies::new(access_policy, Arc::new(ConfidentialityRules::configured(config))),
+            policies,
+            bus,
             config,
             Backends::with_plugins(&plugins).unwrap(),
         )

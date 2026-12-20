@@ -4,7 +4,6 @@
 use super::controller::WorkspaceLoader;
 use super::{require_classification, WorkspaceController, WorkspaceSpec};
 use crate::backend::NamedBackends;
-use crate::event::EventBus;
 use crate::workspace::storage::WorkspaceStorage;
 use caelumora_api::workspace::{WorkspaceError, WorkspaceResult};
 use caelumora_domain::removal::Removal;
@@ -17,6 +16,7 @@ use caelumora_entity::controller::SharedControllers;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::found_or_made;
+use caelumora_events::bus::EventBus;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::{Policies, SecurityContext};
 use std::fmt;

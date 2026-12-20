@@ -86,10 +86,10 @@ pub(crate) async fn owner_context(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::EventBus;
     use caelumora_domain::role::RoleId;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::{User, UserId};
+    use caelumora_events::bus::EventBus;
     use caelumora_security::Policies;
     use caelumora_store::{EntityStores, Persistence};
 

@@ -5,13 +5,13 @@
 
 use super::controller::UserLoader;
 use super::{AuthError, AuthResult, Credential, UserBackend, UserController};
-use crate::event::EventBus;
 use async_trait::async_trait;
 use caelumora_domain::event::{Announcing, EventPublisher, GlobalEvent};
 use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::user::{User, UserId, UserProfile, UserUpdateEvent};
 use caelumora_entity::controller::SharedControllers;
 use caelumora_entity::document::NamedUsers;
+use caelumora_events::bus::EventBus;
 use caelumora_security::{Policies, SecurityContext};
 use caelumora_store::EntityStore;
 use std::fmt::Debug;

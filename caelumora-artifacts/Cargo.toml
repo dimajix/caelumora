@@ -17,6 +17,7 @@ kernel = [
     "api",
     "dep:caelumora-kernel",
     "dep:caelumora-entity",
+    "dep:caelumora-events",
     "dep:caelumora-store",
     "dep:caelumora-security",
     "dep:tracing",
@@ -36,6 +37,7 @@ chrono = { workspace = true, features = ["serde"] }
 caelumora-api = { workspace = true, optional = true }
 caelumora-kernel = { workspace = true, optional = true }
 caelumora-entity = { workspace = true, optional = true }
+caelumora-events = { workspace = true, optional = true }
 caelumora-store = { workspace = true, optional = true }
 caelumora-security = { workspace = true, optional = true }
 caelumora-agents = { workspace = true, optional = true }

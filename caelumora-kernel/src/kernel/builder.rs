@@ -10,7 +10,6 @@ use crate::backend::{Backends, NamedBackends};
 use crate::component::{ComponentBuilder, ComponentRegistry};
 use crate::content::ContentStorage;
 use crate::dependent::{KeepsBehind, SessionChannels, States};
-use crate::event::EventBus;
 use crate::group::{GroupManager, ParticipantGroups};
 use crate::library::ForLibrary;
 use crate::lock::ProcedureExecutor;
@@ -60,6 +59,7 @@ use caelumora_entity::dependent::Dependent;
 use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::{HeldKind, ScopeHolders, ScopedEntities};
+use caelumora_events::bus::EventBus;
 use caelumora_security::confidentiality::ConfidentialityPolicy;
 use caelumora_security::secret::SecretManager;
 use caelumora_security::{AccessPolicy, Policies};
@@ -223,23 +223,24 @@ impl KernelBuilder {
     /// The builder of the kernel everything in a process shares, with the kernel's services and
     /// managers made. `policies` are those the whole process was configured with: the access policy
     /// decides tool calls and what may be done to a channel, the confidentiality policy what may
-    /// flow where (issue 304). `persistence` keeps the entities of every kind, the kernel's and the
-    /// plugins', and the states; the builder opens its stores by `policies`, so that they check by
-    /// nothing else (issue 449). Of `config`, the kernel takes what it runs by itself, so that a
-    /// binary cannot drop a configured part for a default: the global user commands (`commands`),
-    /// the components that replace built-in defaults of facets of which an agent has one
-    /// (`component_defaults`, issue 99), what the system restricts of tool calls (`approvals`,
-    /// issue 13), the storages workspaces are made in (`workspaces`, issue 253), the storages of
-    /// content (`content`, issue 282), what a message may carry (`attachments`, issue 282), the
-    /// user backends (`users`) and the sections of the plugins and the libraries. The component
-    /// kinds agents and sessions are built from are the built-in ones
+    /// flow where. `persistence` keeps the entities of every kind, the kernel's and the plugins',
+    /// and the states; the builder opens its stores by `policies`, so that they check by nothing
+    /// else. `event_bus`, made of the same policies, carries what is announced.
+    ///
+    /// Of `config`, the kernel takes what it runs by itself, so that a binary cannot drop a
+    /// configured part for a default: the global user commands (`commands`), the components that
+    /// replace built-in defaults of facets of which an agent has one (`component_defaults`), what
+    /// the system restricts of tool calls (`approvals`), the storages workspaces are made in
+    /// (`workspaces`), the storages of content (`content`), what a message may carry
+    /// (`attachments`), the user backends (`users`) and the sections of the plugins and the
+    /// libraries. The component kinds agents and sessions are built from are the built-in ones
     /// (`ComponentRegistry::built_in`); a plugin adds its own, and a test stand-ins, such as a
-    /// model of its own (issue 130), through `components`. Their configurations are built with the
-    /// bundles in the builder's stores (`ComponentBuilder`). `backends` makes the
-    /// storages and the user backends `config` names (issue 324), what holds the sessions and tells
-    /// the directories beside the entity store it names, where its type has them (`make_beside`,
-    /// issue 657), and what the services of the plugins are served by (`make_named`):
-    /// `Backends::with_plugins` of the plugins registered afterwards.
+    /// model of its own, through `components`. Their configurations are built with the bundles in
+    /// the builder's stores (`ComponentBuilder`). `backends` makes the storages and the user
+    /// backends `config` names, what holds the sessions and tells the directories beside the entity
+    /// store it names, where its type has them (`make_beside`), and what the services of the
+    /// plugins are served by (`make_named`): `Backends::with_plugins` of the plugins registered
+    /// afterwards.
     ///
     /// # Errors
     /// If a store of the kernel's kinds cannot be opened, or a storage of workspaces or of content,
@@ -249,6 +250,7 @@ impl KernelBuilder {
         persistence: Persistence,
         secret_manager: Arc<SecretManager>,
         policies: Policies,
+        event_bus: Arc<EventBus>,
         config: &AppConfig,
         backends: Backends,
     ) -> Result<Self> {
@@ -256,7 +258,6 @@ impl KernelBuilder {
         let confidentiality = Arc::clone(policies.confidentiality());
         let entity_stores = EntityStores::open(&persistence, &policies)?;
         let scope_holders = scope_holders(&entity_stores);
-        let event_bus = Arc::new(EventBus::new(&policies));
         // What a backend may ask for: the policies, the secrets and, for a user backend, the
         // records of the users.
         let backend_services = Services::empty()
@@ -483,8 +484,9 @@ impl KernelBuilder {
         let entities = backend("entity store", "entity_store", &config.persistence.entity_store)?;
         let persistence =
             Persistence::new(entities, states).context("Cannot make the state store")?;
+        let bus = Arc::new(EventBus::new(&policies));
         let mut builder =
-            Self::new(persistence.clone(), secret_manager, policies, config, backends)?;
+            Self::new(persistence.clone(), secret_manager, policies, bus, config, backends)?;
         memberships.bind(&builder.entity_stores().groups);
         for plugin in plugins {
             builder.plugin(*plugin)?;

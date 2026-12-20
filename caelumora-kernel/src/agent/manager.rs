@@ -20,7 +20,6 @@
 
 use super::controller::AgentLoader;
 use super::{AgentController, AgentError, AgentResult, AgentSpec, LivePersonality};
-use crate::event::EventBus;
 use crate::user::UserManager;
 use caelumora_domain::agent::{Agent, AgentId, Personality, PersonalityId};
 use caelumora_domain::removal::Removal;
@@ -31,6 +30,7 @@ use caelumora_entity::document::NamedGroups;
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_entity::scoped::found_or_made;
+use caelumora_events::bus::EventBus;
 use caelumora_security::{AccessPolicy, ActionType, Enforcement, Policies, SecurityContext};
 use caelumora_store::EntityStore;
 use std::fmt;

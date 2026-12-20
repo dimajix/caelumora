@@ -21,6 +21,8 @@ The project is organized as a Rust workspace with the following crates:
 - **`caelumora-store`**: The stores of the entities, the states, the histories and the transcripts.
 - **`caelumora-entity`**: The machinery every kind of entity is built on: its lifecycle, the
   writing of its document and the controllers an instance shares.
+- **`caelumora-events`**: The event bus: changes of entities, announced to whoever follows them and
+  may read them.
 - **`caelumora-kernel`**: The execution engine: sessions, channels, event routing and the views.
 - **`caelumora-api`**: The kernel's API: what a library of the agent side is given and declares.
 - **`caelumora-agents`**: What an agent does in a channel: its cognitive cycle, tools and

@@ -50,6 +50,7 @@ rust-embed = { workspace = true, optional = true }
 mime_guess = { workspace = true, optional = true }
 
 [dev-dependencies]
+caelumora-events.workspace = true
 caelumora-security = { workspace = true, features = ["test-support"] }
 caelumora-store.workspace = true
 caelumora-agents = { workspace = true, features = ["test-support"] }

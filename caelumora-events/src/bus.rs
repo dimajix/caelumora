@@ -1,5 +1,5 @@
-//! The kernel's event bus (issue 39): what happens to entities, delivered to each subscriber that
-//! follows it and may read it, in the order it was published.
+//! The event bus: what happens to entities, delivered to each subscriber that follows it and may
+//! read it, in the order it was published.
 
 use caelumora_domain::agent::{Agent, AgentId};
 use caelumora_domain::channel::{Channel, Participant};
@@ -20,6 +20,7 @@ use tokio::sync::oneshot;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{info, warn};
 
+/// What a subscription is about: every event, or those about one entity and what lies in it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SubscriptionTopic {
     All,
@@ -52,7 +53,7 @@ impl SubscriptionTopic {
     }
 
     /// The topic of the events about `participant`.
-    pub(crate) fn of_participant(participant: &Participant) -> Self {
+    pub fn of_participant(participant: &Participant) -> Self {
         match participant {
             Participant::Agent(id) => Self::Agent(*id),
             Participant::User(id) => Self::User(*id),
@@ -313,6 +314,8 @@ impl Backlog {
     }
 }
 
+/// The bus the events of a process are published on, which gives each subscription those its
+/// context may receive.
 #[derive(Debug)]
 pub struct EventBus {
     // A broadcast channel per subscription rather than an mpsc one: when a
@@ -344,15 +347,17 @@ pub struct EventSubscription {
     queue: mpsc::WeakUnboundedSender<Dispatched>,
 }
 /// What more topics of a subscription are followed by (`EventBus::follow`), apart from its
-/// receiver (issue 590): what the bus sends the subscription's events with, by which it finds the
-/// subscription. Weak, so that the receiver learns once the bus is gone (`Closed`).
+/// receiver.
+///
+/// The bus finds the subscription by it. It does not keep the subscription open: the receiver
+/// learns once the bus is gone (`RecvError::Closed`).
 #[derive(Debug, Clone)]
-pub(crate) struct Following(broadcast::WeakSender<Arc<GlobalEvent>>);
+pub struct Following(broadcast::WeakSender<Arc<GlobalEvent>>);
 
 impl EventSubscription {
-    /// What more topics of this subscription are followed by (`EventBus::follow`), for whoever
-    /// follows them while the receiver is elsewhere.
-    pub(crate) fn following(&self) -> Following {
+    /// What more topics of this subscription are followed by (`EventBus::follow`), also while its
+    /// receiver is elsewhere.
+    pub fn following(&self) -> Following {
         self.following.clone()
     }
 
@@ -480,9 +485,11 @@ impl EventBus {
     }
 
     /// Has the subscription of `following` receive the events of `topic` as well, of what the bus
-    /// has yet to deliver - a running session those of an agent taken in (issue 221). Nothing for
-    /// one it follows already, or one that is gone.
-    pub(crate) fn follow(&self, following: &Following, topic: SubscriptionTopic) {
+    /// has yet to deliver.
+    ///
+    /// It does nothing for a topic the subscription follows already, or a subscription that is
+    /// gone.
+    pub fn follow(&self, following: &Following, topic: SubscriptionTopic) {
         if let Some(tx) = following.0.upgrade() {
             self.dispatcher.follow(&tx, topic);
         }

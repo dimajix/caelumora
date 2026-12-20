@@ -475,7 +475,6 @@ async fn close(
 #[cfg(test)]
 mod tests {
     use super::{Close, Open};
-    use crate::event::EventSubscription;
     use crate::lock::testing::{waits_for, Held};
     use crate::lock::Key;
     use crate::session::channel::testing::{given_from, settled};
@@ -500,6 +499,7 @@ mod tests {
     use caelumora_domain::message::MessageId;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::work::TurnId;
+    use caelumora_events::bus::EventSubscription;
     use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::time::Duration;

@@ -51,6 +51,7 @@ flowchart TD
     api["caelumora-api"]
     domain["caelumora-domain"]
     entity["caelumora-entity"]
+    events["caelumora-events"]
     kernel["caelumora-kernel"]
     logging["caelumora-logging"]
     rest_api["caelumora-rest-api"]
@@ -63,6 +64,7 @@ flowchart TD
     skills -. "library" .-> compaction
     both --> domain
     both -. "kernel" .-> entity
+    both -. "kernel" .-> events
     both -. "kernel" .-> kernel
     artifacts & rest_server & skills --> rest_api
     notes -. "server" .-> rest_api
@@ -73,7 +75,7 @@ flowchart TD
     plugins --> domain
     plugins --> kernel
     decision & model_comfyui & model_ollama & model_systemone --> model
-    decision & entity & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres & subagents --> security
+    decision & entity & events & kernel & model & model_systemone & open_terminal & rest_server & store & store_json & store_postgres & subagents --> security
     store_home --> store_json
     a2a & compaction & tool_attachment & tool_image & tool_mcp & tool_openapi & tool_web & tool_workspace --> agents
     libraries --> api
@@ -81,10 +83,11 @@ flowchart TD
     libraries --> domain
     agents -. "test-support" .-> kernel
     agents -. "test-support" .-> store
-    api & entity & kernel & logging & rest_api & rest_server & security & store --> domain
+    api & entity & events & kernel & logging & rest_api & rest_server & security & store --> domain
     entity & kernel & rest_server & store_home & store_json & store_postgres --> store
     kernel & rest_server --> api
     kernel & rest_server & subagents --> entity
+    kernel & rest_server --> events
     rest_server --> kernel
 ```
 <!-- crate-graph.sh: end -->
@@ -99,7 +102,7 @@ those it takes with other features than their default ones.
 <!-- crate-graph.sh: programs -->
 | Program | Depends on |
 |---|---|
-| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-rest-api`, `caelumora-security`, `caelumora-store` and `caelumora-store-home` |
+| `caelumora-app` | every crate of the graph but `caelumora-entity`, `caelumora-events`, `caelumora-rest-api`, `caelumora-security`, `caelumora-store` and `caelumora-store-home` |
 | `caelumora-tui` | every crate of the graph but `caelumora-entity`, `caelumora-rest-api`, `caelumora-rest-server` and `caelumora-store`; `caelumora-artifacts`, `caelumora-memory`, `caelumora-notes` and `caelumora-skills` with `kernel` and `library` alone |
 <!-- crate-graph.sh: end -->
 

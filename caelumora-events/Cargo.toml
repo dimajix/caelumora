@@ -1,0 +1,23 @@
+[package]
+name = "caelumora-events"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+caelumora-domain.workspace = true
+caelumora-security.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+tracing.workspace = true
+
+[features]
+# What the tests of other crates read of a subscription and do with the bus past its API.
+test-support = []
+
+[dev-dependencies]
+caelumora-security = { workspace = true, features = ["test-support"] }
+async-trait.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[lints]
+workspace = true

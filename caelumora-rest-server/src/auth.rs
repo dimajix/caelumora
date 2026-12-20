@@ -484,7 +484,7 @@ mod tests {
     use axum::body;
     use axum::body::Body;
     use caelumora_domain::value::secret_ref::SecretRef;
-    use caelumora_kernel::event::EventBus;
+    use caelumora_events::bus::EventBus;
     use caelumora_kernel::user::accept_any::AcceptAnyUserBackend;
     use caelumora_kernel::user::UserBackend;
     use caelumora_security::Policies;

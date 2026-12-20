@@ -1,10 +1,10 @@
 # Events
 
 Changes in Caelumora are announced on an event bus: the creation, change or deletion of a session,
-channel, agent or user. This document describes the form of an event and the `EventBus` in the
-kernel: how it is subscribed to and how a subscriber receives only what it may read. The server-sent
-event streams through which clients follow these events are part of
-[REST-SERVER.md](REST-SERVER.md); what happens inside a channel is in [CHANNELS.md](CHANNELS.md).
+channel, agent or user. This document describes the form of an event and the `EventBus`: how it is
+subscribed to and how a subscriber receives only what it may read. The server-sent event streams
+through which clients follow these events are part of [REST-SERVER.md](REST-SERVER.md); what happens
+inside a channel is in [CHANNELS.md](CHANNELS.md).
 
 ## The form of an event
 
@@ -87,7 +87,7 @@ here defines is one nothing waits for.
 
 ## The event bus
 
-The `EventBus` (`caelumora_kernel::event`) carries `GlobalEvent`s: every significant change in the
+The `EventBus` (`caelumora-events`) carries `GlobalEvent`s: every significant change in the
 system, such as the creation, update or deletion of a session, channel, agent or user. It lets the
 REST server, the TUI and the controllers react to changes without being coupled to whoever made
 them.

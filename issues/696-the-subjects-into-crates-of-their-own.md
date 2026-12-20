@@ -27,6 +27,11 @@ microkernel checks hold for the kernel's own subjects.
   seed, the users, the groups, the platform's agents (the agent side's runtime renamed
   `caelumora-cognition` first), the projects, the content, the templates, the components, the
   orchestrator, then the workspace.
+- The stores are a service since issue [693](693-the-microkernel-beside-the-kernel.md), registered
+  by `KernelPlugin`. A step of their own takes their registration into `caelumora-store`, once the
+  backends the plugins bring are no longer gathered by the kernel. Before a second service uses
+  them, the service holds the policies itself: today whoever has a `Persistence` opens a store with
+  policies of its choice.
 - With the sessions service's stores, the addresses of the session graph of issue
   [556](556-what-an-id-lies-in-is-found-by-searching.md) replace the bare ids.
 - The locks' step brings `Locked`, the proof of a held lock (design, section 7), and the steps of
@@ -58,3 +63,6 @@ microkernel checks hold for the kernel's own subjects.
 - **2026-12-20** — The maintainer decided that the proof `Locked` comes with the locks' step, not
   before it: it changes the interface of every procedure, which moves with the locks anyway.
   *Considerations* says which steps take it.
+- **2026-12-20** — The maintainer decided that the first move makes the secrets and the stores
+  services too (issue [693](693-the-microkernel-beside-the-kernel.md)). *Considerations* names the
+  step the stores need, which the order of the design does not have yet.

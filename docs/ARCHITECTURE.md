@@ -16,7 +16,8 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 | `caelumora-security` | Who may do what and what may flow where: `SecurityContext`, `ActionType`, the policies (`AccessPolicy`, `ConfidentialityPolicy`, `PrivacyPolicy`, `Policies`) and the `SecretManager`. See [SECURITY.md](SECURITY.md). |
 | `caelumora-store` | The stores behind one checked interface (`EntityStore`, the state, history and transcript stores), opened from a backend; the store in memory and the suite every backend runs. See [STORAGE.md](STORAGE.md). |
 | `caelumora-entity` | The machinery every kind of entity is built on: its `Lifecycle` with what goes with a document, the writing of its document (`LiveDocument`, `StoredDocument`, `Writing`), the `LiveRegistry` and the shared controllers of a kind (`SharedControllers`). It knows no kind: what it needs of one it asks through a trait the kind's owner answers. The kernel and the plugins build their kinds on it; a library does not link it. |
-| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, users, groups, workspaces, projects, and beneath them components, the event bus, locks, content storages, secrets. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
+| `caelumora-events` | The event bus: changes of entities, announced to whoever follows them and may read them. See [EVENTS.md](EVENTS.md). |
+| `caelumora-kernel` | Where everything runs, [by subject](#the-kernels-modules): sessions with their channels, agents, users, groups, workspaces, projects, and beneath them components, locks, content storages, secrets. Its centre is the `Kernel`, built once by the `KernelBuilder`. |
 | `caelumora-api` | What a library is given and declares: `ActorRuntime`, `WorkRuntime`, the readers, the components, `LibraryBuilder`, the facets of the models, and the errors they answer in. It depends on the domain alone. |
 | `caelumora-agents` | What an agent does in a channel: both kinds of agent, the one owner of an agent's state in a channel, the turn, and the facets components serve. The essential library (`AgentsLibrary`); without it the program is a chat between users. |
 | `caelumora-rest-api` | The wire of the REST API, so that a client reads it without the server. |
@@ -38,8 +39,8 @@ hold what their kinds have of a manager, controllers, views and procedures. What
 session lies in `session`: its channels, the actors, the moderators, the commands, the attachments
 and the views from which everything else is reached.
 
-Beneath the subjects lies what they share: `component`, `event`, `content`, `secret`, the kinds'
-common machinery, and `lock`, which keeps procedures apart. Only `component` reaches back up: its
+Beneath the subjects lies what they share: `component`, `content`, `secret`, the kinds' common
+machinery, and `lock`, which keeps procedures apart. Only `component` reaches back up: its
 registry registers the moderators and commands of `session`. A procedure over several subjects, such
 as creating a session from a template, lies in `procedure`, which calls the subjects and is called
 by none. `kernel` builds it all and is what the rest is reached through (`KernelBuilder`, `Kernel`).

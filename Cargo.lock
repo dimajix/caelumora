@@ -473,6 +473,7 @@ dependencies = [
  "caelumora-compaction",
  "caelumora-decision",
  "caelumora-domain",
+ "caelumora-events",
  "caelumora-functions",
  "caelumora-kernel",
  "caelumora-logging",
@@ -519,6 +520,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-rest-server",
@@ -616,6 +618,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "caelumora-events"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "caelumora-domain",
+ "caelumora-security",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "caelumora-functions"
 version = "0.1.0"
 dependencies = [
@@ -643,6 +656,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-security",
  "caelumora-store",
@@ -686,6 +700,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-security",
  "caelumora-store",
@@ -795,6 +810,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-rest-server",
@@ -855,6 +871,7 @@ dependencies = [
  "caelumora-api",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-security",
@@ -898,6 +915,7 @@ dependencies = [
  "caelumora-compaction",
  "caelumora-domain",
  "caelumora-entity",
+ "caelumora-events",
  "caelumora-kernel",
  "caelumora-rest-api",
  "caelumora-rest-server",
@@ -1151,6 +1169,7 @@ dependencies = [
  "caelumora-compaction",
  "caelumora-decision",
  "caelumora-domain",
+ "caelumora-events",
  "caelumora-functions",
  "caelumora-kernel",
  "caelumora-logging",
