@@ -30,6 +30,18 @@ listed by running it against the empty tree.
     become the services' steps there. Whether a step is part of its service's API or a piece
     opened for an orchestrator is decided there, type by type, and the members are converted as
     their subject moves. The rest is converted after.
+*   **A procedure's step takes the proof of a held lock** (decided by the maintainer on 2026-12-20).
+    The steps on public types are not made public as they are: whoever holds a controller could take
+    one without the locks and checks of its procedure. Once the locks have moved in step 5 of epic
+    692 (issue [696](696-the-subjects-into-crates-of-their-own.md)), a step asks for the proof
+    `Locked`, which the executor of procedures alone hands out, and is public then. Until then a
+    step needed within its subject alone is a function of its module with a reach of its own, as
+    `project::controller::lift` is. The 18 methods on public types keep theirs: `require_approver`,
+    `may_answer_questions`, `require_may_say`, `agents_named_in`, `announce_waiting_changed`,
+    `lies_in`, `announce_resting`, `send_call`, `take_invocation`, `cancel_actors`,
+    `require_reclassifying`, `start_member`, `threads_taken_part_in`, `set_workspace`,
+    `set_project`, `follow_workspace`, `close_thread` and `kept_content`. So does the field `kernel`
+    of the `ChannelRuntime`, read by the `ParticipantRuntime`, until that type is converted.
 *   **A type's `impl` stays in its module.** Seven types have one elsewhere: `Filter` by design (its
     conditions beside each kind's fields), `SessionLoop`, `ToolOutput`, `Chain`, `SkillsComponent`,
     `McpServer` and `OpenApiServer` to be looked at.
@@ -139,3 +151,8 @@ part of its type's interface or its work moved to its owner.
     offered to plugins and frontends without the locks and checks around them. For the maintainer
     to decide. Seven more lie in modules that did not move (`component`, `kernel`,
     `registration`). The check reads renamed files too.
+*   2026-12-20: two corrections after issue 695. `ProjectController::lift` had become public with
+    it; lifting a project and handing out the lifecycle of projects (`ProjectManager::lifecycle`)
+    are functions of their modules now, as far as `project` reaches. The `ChannelRuntime`, public
+    for tests alone, stays within the crate, its methods public as far as it reaches; a channel is
+    built by `build_channel`. 1,091 members in the crates are left, 263 of them in the kernel.

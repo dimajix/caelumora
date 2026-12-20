@@ -342,7 +342,8 @@ mod tests {
             .await
             .unwrap()
             .expect("its own");
-        kernel.project_manager().lifecycle().purge_for_good(own.id).await.unwrap();
+        let kept = Scope::UserScope { user_id: owner };
+        kernel.lift_project(&ctx, own.id, "kept", kept).await.unwrap();
 
         events.drain().await;
         passing.store(0, Ordering::SeqCst);

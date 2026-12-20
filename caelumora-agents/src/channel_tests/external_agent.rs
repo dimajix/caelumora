@@ -30,7 +30,6 @@ use caelumora_domain::turn::GivenUpReason;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::work::Work;
 use caelumora_kernel::component::ComponentRegistry;
-use caelumora_kernel::kernel::ChannelRuntime;
 use caelumora_kernel::session::channel::ChannelLoop;
 use caelumora_kernel::session::procedure::participant::{LetGo, TakeIn};
 use caelumora_kernel::session::testing::*;
@@ -119,12 +118,11 @@ async fn external_channel(
         kernel.state_store().put((agent_id, channel.id), &mut stored).await.unwrap();
     }
     // Stored too, so that a test can change it (issue 424): the document alone, of a session
-    // that does not run - the channel runs outside one (`ChannelRuntime::outside_a_session`), and
+    // that does not run - the channel runs outside one (`ChannelLoop::outside_a_session`), and
     // what its tests read of the session is its time zone (issue 486).
     let mut session = bare_session(channel.session_id);
     kernel.entity_stores().sessions.create(&SecurityContext::system(), &mut session).await.unwrap();
-    let channel =
-        ChannelLoop::new(ChannelRuntime::outside_a_session(kernel, session, channel)).await?;
+    let channel = ChannelLoop::outside_a_session(kernel, session, channel).await?;
     Ok((channel, context, agent_id, alice))
 }
 

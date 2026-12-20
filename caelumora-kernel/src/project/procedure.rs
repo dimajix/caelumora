@@ -8,6 +8,8 @@
 //! so that none comes in meanwhile. Lifting a session's own locks the session whose own it is
 //! instead, wherever that session lies, since moving it locks no project it leaves.
 
+use super::controller::lift;
+use super::manager::lifecycle;
 use super::{ProjectError, ProjectResult};
 use crate::error::is_forbidden;
 use crate::kernel::Kernel;
@@ -87,8 +89,8 @@ impl Procedure for Delete {
     ) -> ProjectResult<bool> {
         read?;
         let Self { context, id } = self;
-        let projects = kernel.project_manager();
-        let Some(project) = projects.lifecycle().store().get(&context, id).await.optional()? else {
+        let projects = lifecycle(kernel.project_manager());
+        let Some(project) = projects.store().get(&context, id).await.optional()? else {
             return Ok(false);
         };
         if project.is_own() {
@@ -164,7 +166,7 @@ impl Procedure for Restore {
     ) -> ProjectResult<Project> {
         read?;
         let Self { context, id } = self;
-        let projects = kernel.project_manager().lifecycle();
+        let projects = lifecycle(kernel.project_manager());
         // What went with it carries its mark (issue 469); one whose purge is begun refused before
         // anything else is asked or restored.
         let deleted = projects.deleted(&context, id).await?;
@@ -236,7 +238,7 @@ impl Procedure for Purge {
     ) -> ProjectResult<bool> {
         read?;
         let Self { context, id } = self;
-        let projects = kernel.project_manager().lifecycle();
+        let projects = lifecycle(kernel.project_manager());
         let Some(Deleted { entity: deleted, .. }) =
             projects.store().get_deleted(&context, id).await.optional()?
         else {
@@ -260,14 +262,15 @@ impl Procedure for Purge {
     }
 }
 
-/// Lifts the own project `id` of a session into `scope` - its owner's or the global one - under
-/// `name`, on behalf of `context` (issue 467): a shared project then, with all that lies in it, the
-/// session included, which no longer takes it along (`ProjectController::lift`). Locks the project
-/// exclusively, against the procedures of its session, which lock the project the session lies in
-/// shared, and the session whose own it is exclusively, as moving it does, which locks only the
-/// project it goes to - and holds that session against the other processes that share the stores,
-/// as deleting it does (issue 554): neither meets it half lifted, nor takes it along once it is
-/// shared.
+/// Lifts the own project `id` of a session into `scope`, its owner's or the global one, under
+/// `name`, on behalf of `context`: a shared project then, with all that lies in it, the session
+/// included, which no longer takes it along (`controller::lift`).
+///
+/// It locks the project exclusively, against the procedures of its session, which lock the project
+/// the session lies in shared. It locks the session whose own it is exclusively too, as moving it
+/// does, which locks only the project it goes to, and holds that session against the other
+/// processes that share the stores, as deleting it does: neither meets it half lifted, nor takes
+/// it along once it is shared.
 pub struct Lift {
     context: SecurityContext,
     id: ProjectId,
@@ -295,9 +298,9 @@ impl Procedure for Lift {
         locks: &mut Locks<'_>,
     ) -> Result<Self::Plan, Conflict> {
         locks.exclusive(Key::Project(self.id))?;
-        // Read in the kernel's name, once it is locked: whether the caller reaches it is the
-        // controller's to ask, as it lifts it.
-        let store = kernel.project_manager().lifecycle().store();
+        // Read in the kernel's name, once it is locked: whether the caller reaches it is asked as
+        // it is lifted (`controller::lift`).
+        let store = lifecycle(kernel.project_manager()).store();
         let project = match store.get(&SecurityContext::system(), self.id).await {
             Ok(project) => project,
             Err(error) => return Ok(Err(ProjectError::from(error))),
@@ -312,7 +315,7 @@ impl Procedure for Lift {
     /// # Errors
     /// `NotFound` if there is no such project or the caller does not reach it; `Procedure` -
     /// `ProcedureError::RunsElsewhere` - if another process holds its session; otherwise as
-    /// `ProjectController::lift` - `InvalidScope`, `PermissionDenied`, `Validation`, `NameTaken`.
+    /// `controller::lift` - `InvalidScope`, `PermissionDenied`, `Validation`, `NameTaken`.
     async fn carry_out(
         self,
         read: ProjectResult<()>,
@@ -321,8 +324,8 @@ impl Procedure for Lift {
     ) -> ProjectResult<()> {
         let Self { context, id, name, scope } = self;
         read?;
-        let found = kernel.project_manager().controller(&context, id).await;
-        found?.lift(&context, &name, scope).await
+        let project = kernel.project_manager().controller(&context, id).await?;
+        lift(&project, &context, &name, scope).await
     }
 
     async fn refused(self, kernel: &Kernel, refusal: ProcedureError) -> ProjectResult<()> {
@@ -336,7 +339,7 @@ impl Cascaded for Project {
     type Error = ProjectError;
 
     fn lifecycle(kernel: &Kernel) -> &Arc<Lifecycle<Project>> {
-        kernel.project_manager().lifecycle()
+        lifecycle(kernel.project_manager())
     }
 
     fn within() -> Vec<&'static dyn Within<Project>> {
@@ -468,7 +471,7 @@ async fn refused(
     if procedure::sees(kernel, context, session).await {
         return refusal.into();
     }
-    let store = kernel.project_manager().lifecycle().store();
+    let store = lifecycle(kernel.project_manager()).store();
     let project_seen = match seen {
         Seen::Live => store.get(context, id).await.is_ok(),
         Seen::Deleted => store.get_deleted(context, id).await.is_ok(),

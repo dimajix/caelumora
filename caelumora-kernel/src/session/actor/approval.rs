@@ -471,7 +471,6 @@ impl Actor for ApproverActor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::ChannelRuntime;
     use crate::session::channel::ChannelLoop;
     use crate::session::transport::{InMemoryEventReceiver, InMemoryEventSender};
     use crate::testing::TestKernel;
@@ -552,13 +551,9 @@ mod tests {
         };
         kernel.entity_stores().channels.create(&system, &mut channel).await.unwrap();
         let session_id = channel.session_id;
-        let channel = ChannelLoop::new(ChannelRuntime::outside_a_session(
-            Arc::clone(&kernel),
-            bare_session(session_id),
-            channel,
-        ))
-        .await
-        .unwrap();
+        let session = bare_session(session_id);
+        let channel = ChannelLoop::outside_a_session(Arc::clone(&kernel), session, channel).await;
+        let channel = channel.unwrap();
         let actor: Arc<dyn Any + Send + Sync> =
             channel.actor(ActorId::Approver(approver.id)).unwrap();
         let approver = Arc::downcast::<ApproverActor>(actor).unwrap();

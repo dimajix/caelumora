@@ -178,7 +178,9 @@ session's).
 A method of one object a procedure carries a step out by (a controller's, a `Lifecycle`'s, a
 loop's). It enforces what it does and knows nothing of locks or other objects, but for what goes
 with its document unconditionally.
-**Not:** a building block that locks, undoes or announces across objects.
+**Not:** a building block that locks, undoes or announces across objects; a new one made `pub` on a
+type plugins and frontends hold: it is a function of its module, as far as its subject reaches
+(`project::controller::lift`).
 [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers)
 
 ## Reading

@@ -111,7 +111,7 @@ impl ParticipantRuntime {
     /// The commands of the actor's session: what a person's line issues through their actor; an
     /// agent's model invokes them through its work (issue 645).
     pub(crate) fn command_executor(&self) -> &Arc<CommandExecutor> {
-        &self.runtime.command_executor
+        self.runtime.command_executor()
     }
 
     /// The attributes of the agent `id`, as stored - what is asked of an
@@ -138,14 +138,20 @@ impl ParticipantRuntime {
     /// do, for the views, and for the runtime of an agent, which answers what the agent asks of
     /// its channel (`AgentRuntime`, issue 370): the loop's public API acts in a user's name too.
     pub(crate) fn channel_loop(&self) -> Option<Arc<ChannelLoop>> {
-        self.runtime.channel_loop.get()
+        self.runtime.channel_loop()
     }
 }
 
-/// What the tests make of a participant's runtime past its own API: one acting in a context they
-/// give it, and one whose actor takes part in a further thread.
+/// What the tests do with a participant's runtime past its own API: make one acting in a context
+/// they give it and one whose actor takes part in a further thread, and change its session.
 #[cfg(any(test, feature = "test-support"))]
 impl ParticipantRuntime {
+    /// The controller of the session its channel lies in, as it reads it (`session_controller`):
+    /// what a test changes of the session where no channel runs.
+    pub fn session_controller_of(&self) -> Arc<SessionController> {
+        Arc::clone(self.session_controller())
+    }
+
     /// This runtime, acting in `context` whatever its actor and its initiator are: for a test
     /// that gives the work of an actor the rights it needs without making it a participant
     /// (issue 516).

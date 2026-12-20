@@ -379,7 +379,7 @@ pub mod testing {
 
     /// A session of the system's that holds nothing but its id `session_id`: what `make_session` is
     /// made from, a test starts from whose session is nobody's, and a channel outside a running
-    /// session belongs to (the kernel's `ChannelRuntime::outside_a_session`). It lists no channels
+    /// session belongs to (the kernel's `ChannelLoop::outside_a_session`). It lists no channels
     /// and no participants, and its project is a stand-in.
     #[expect(clippy::expect_used, reason = "test code: the name is one")]
     pub fn bare_session(session_id: SessionId) -> Session {

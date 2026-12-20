@@ -122,7 +122,7 @@ async fn stop_and_wait(channel: &ChannelLoop, running: JoinHandle<Result<Infalli
 async fn run_again(
     stopped: &ChannelLoop,
 ) -> (Arc<ChannelLoop>, Receiver<Envelope>, JoinHandle<Result<Infallible>>) {
-    let restarted = ChannelLoop::new(stopped.restarted_runtime()).await.unwrap();
+    let restarted = stopped.restarted().await.unwrap();
     let events = restarted.observe();
     let running = tokio::spawn({
         let restarted = Arc::clone(&restarted);

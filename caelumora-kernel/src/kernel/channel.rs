@@ -10,7 +10,8 @@ use crate::event::EventBus;
 use crate::session::actor::AgentKinds;
 use crate::session::attachment::AttachmentManager;
 use crate::session::channel::{
-    ChannelController, ChannelLoop, ChannelStates, Participation, ResolvedParticipant,
+    ActorDirectory, ChannelController, ChannelLoop, ChannelStates, Participation,
+    ResolvedParticipant,
 };
 use crate::session::command::CommandExecutor;
 use crate::session::SessionController;
@@ -39,9 +40,9 @@ use std::sync::{Arc, OnceLock, Weak};
 /// handle to the channel's loop. It is the only source of `ParticipantRuntime`s, so every actor
 /// lives in exactly one channel and shares its controllers, commands and handle.
 #[derive(Debug, Clone)]
-pub struct ChannelRuntime {
+pub(crate) struct ChannelRuntime {
     pub(super) kernel: Arc<Kernel>,
-    pub(super) command_executor: Arc<CommandExecutor>,
+    command_executor: Arc<CommandExecutor>,
     /// The session the channel belongs to, live: what its agents' tool
     /// calls are guarded by (`ToolExecutor`). Held, not reached through
     /// `session_loop`: the guard must not lapse.
@@ -54,11 +55,11 @@ pub struct ChannelRuntime {
     /// and what its actors read it by. Held, not reached through
     /// `channel_loop`, for the same reason as `session`.
     channel: Arc<ChannelController>,
-    pub(super) channel_loop: ChannelHandle,
+    channel_loop: ChannelHandle,
 }
 
 /// The loop of the channel its actors run in, reachable from what they are
-/// built with once it exists: set by `ChannelLoop::new` as soon as the loop
+/// built with once it exists: set by `build_channel` as soon as the loop
 /// does, after its actors were built. Weak, because the channel owns its
 /// actors and they hold this handle: a strong reference would keep a stopped
 /// channel alive forever.
@@ -68,7 +69,7 @@ pub(crate) struct ChannelHandle(Arc<OnceLock<Weak<ChannelLoop>>>);
 impl ChannelHandle {
     /// The channel, or `None` while it is still being built or once it is
     /// gone.
-    pub(crate) fn get(&self) -> Option<Arc<ChannelLoop>> {
+    pub fn get(&self) -> Option<Arc<ChannelLoop>> {
         self.0.get().and_then(Weak::upgrade)
     }
 }
@@ -76,7 +77,7 @@ impl ChannelHandle {
 impl ChannelRuntime {
     /// A runtime for the channel `channel` holds, of the session `session` holds and
     /// `session_loop` runs, whose user commands are `command_executor`.
-    pub(crate) fn new(
+    pub fn new(
         kernel: Arc<Kernel>,
         command_executor: Arc<CommandExecutor>,
         session: Arc<SessionController>,
@@ -96,7 +97,7 @@ impl ChannelRuntime {
     /// The runtime of the participant `resolved`, taking part in `threads` - shared with the
     /// channel, which changes them (issues 557, 602) -, in the channel this runtime is for: acting
     /// in the participant's context as the controllers hold it now (issue 516).
-    pub(crate) fn participant_runtime(
+    pub fn participant_runtime(
         &self,
         resolved: &ResolvedParticipant,
         threads: &Arc<ArcSwap<BTreeSet<ThreadId>>>,
@@ -124,31 +125,31 @@ impl ChannelRuntime {
     }
 
     /// Makes `channel` reachable from the runtimes of its actors. Called once
-    /// by `ChannelLoop::new`, as soon as the channel exists.
-    pub(crate) fn attach(&self, channel: &Arc<ChannelLoop>) {
+    /// by `build_channel`, as soon as the channel exists.
+    pub fn attach(&self, channel: &Arc<ChannelLoop>) {
         let _ = self.channel_loop.0.set(Arc::downgrade(channel));
     }
 
     /// The controller of the channel's session.
-    pub(crate) fn session_controller(&self) -> &Arc<SessionController> {
+    pub fn session_controller(&self) -> &Arc<SessionController> {
         &self.session
     }
 
     /// The controller of the channel (issue 374).
-    pub(crate) fn channel_controller(&self) -> &Arc<ChannelController> {
+    pub fn channel_controller(&self) -> &Arc<ChannelController> {
         &self.channel
     }
 
     /// The loop of the channel this runtime is for, once it exists and while
     /// it does: what its actors' inboxes read its history through (issue
     /// 223).
-    pub(crate) fn channel_loop(&self) -> Option<Arc<ChannelLoop>> {
+    pub fn channel_loop(&self) -> Option<Arc<ChannelLoop>> {
         self.channel_loop.get()
     }
 
     /// The loop of the channel's session, for the channel (`ChannelLoop::session_loop`); `None`
     /// once the session is gone, or for a channel of none, in tests.
-    pub(crate) fn session_loop(&self) -> Option<Arc<SessionLoop>> {
+    pub fn session_loop(&self) -> Option<Arc<SessionLoop>> {
         self.session_loop.upgrade()
     }
 }
@@ -158,42 +159,39 @@ impl ChannelRuntime {
 /// (`ChannelLoop::remove_participant`, issue 593).
 #[cfg(any(test, feature = "test-support"))]
 impl ChannelRuntime {
-    pub(crate) fn kernel(&self) -> &Arc<Kernel> {
+    pub fn kernel(&self) -> &Arc<Kernel> {
         &self.kernel
     }
 }
 
-/// What a channel is built with (`ChannelLoop::new`), each read once there into what the channel
-/// holds or builds (issue 360): the runtime it is given offers the services by name rather than
-/// handing out the `Kernel` behind it (issue 191), and `ChannelLoop::new` takes no service
-/// beside it.
+/// The services a channel is built with and works by. The runtime offers each by name rather than
+/// handing out the `Kernel` behind it, and `build_channel` takes no service beside it.
 impl ChannelRuntime {
-    pub(crate) fn policies(&self) -> &Policies {
+    pub fn policies(&self) -> &Policies {
         self.kernel.policies()
     }
 
-    pub(crate) fn services(&self) -> &Services {
+    pub fn services(&self) -> &Services {
         self.kernel.services()
     }
 
-    pub(crate) fn component_builder(&self) -> &Arc<ComponentBuilder> {
+    pub fn component_builder(&self) -> &Arc<ComponentBuilder> {
         self.kernel.component_builder()
     }
 
-    pub(crate) fn command_executor(&self) -> &Arc<CommandExecutor> {
+    pub fn command_executor(&self) -> &Arc<CommandExecutor> {
         &self.command_executor
     }
 
-    pub(crate) fn agent_kinds(&self) -> &Arc<AgentKinds> {
+    pub fn agent_kinds(&self) -> &Arc<AgentKinds> {
         self.kernel.agent_kinds()
     }
 
-    pub(crate) fn history_store(&self) -> &Arc<dyn HistoryStore> {
+    pub fn history_store(&self) -> &Arc<dyn HistoryStore> {
         self.kernel.history_store()
     }
 
     /// The states of the channels of this instance, the channel's among them.
-    #[expect(private_interfaces, reason = "the states of channels are written by the kernel alone")]
     pub fn channel_states(&self) -> &ChannelStates {
         self.kernel.channel_states()
     }
@@ -203,29 +201,33 @@ impl ChannelRuntime {
         self.kernel.agent_manager()
     }
 
+    /// The users and agents its participants are resolved by.
+    pub fn actor_directory(&self) -> &ActorDirectory {
+        self.kernel.actor_directory()
+    }
+
     /// The users of this instance, whose manager hands out their controllers.
     pub fn user_manager(&self) -> &Arc<UserManager> {
         self.kernel.user_manager()
     }
 
-    pub(crate) fn participation(&self) -> &Arc<Participation> {
+    pub fn participation(&self) -> &Arc<Participation> {
         self.kernel.participation()
     }
 
-    pub(crate) fn attachment_manager(&self) -> &Arc<AttachmentManager> {
+    pub fn attachment_manager(&self) -> &Arc<AttachmentManager> {
         self.kernel.attachment_manager()
     }
 
     /// The texts given to models (issue 57): what a delegate tells of what came of a brief (issue
     /// 557), and what the views of a test read.
-    pub(crate) fn prompts(&self) -> &Arc<PromptCatalogue> {
+    pub fn prompts(&self) -> &Arc<PromptCatalogue> {
         self.kernel.prompts()
     }
 }
 
-/// What the tests do with a channel's runtime past its own API: make one outside a session, and
-/// the runtime of a participant in it, and read the session's controller and the stores the views
-/// of a test read.
+/// What the tests do with a channel's runtime past its own API: make one outside a session or one
+/// built again, make the runtime of a participant in it, and read the transcripts.
 #[cfg(any(test, feature = "test-support"))]
 impl ChannelRuntime {
     /// A runtime for `channel` of `session`, which is not running - in tests: it has no loop and
@@ -261,13 +263,6 @@ impl ChannelRuntime {
         Self::new(kernel, command_executor, Arc::new(session), Arc::new(channel), Weak::new())
     }
 
-    /// The controller of the channel's session, as its actors read it (`session_controller`): what
-    /// a test changes of the session where the channel runs without its session's loop, as
-    /// `ChannelLoop::session_controller_of` hands it out.
-    pub fn session_controller_of(&self) -> Arc<SessionController> {
-        Arc::clone(&self.session)
-    }
-
     /// The runtime of the same channel built again, as after a restart - in tests: the same
     /// services, commands, session and channel's controller, as the instance keeps one per
     /// channel, and no loop attached yet.
@@ -292,7 +287,7 @@ impl ChannelRuntime {
     }
 
     /// Where the transcripts of the agents' contexts are kept, for the tests' views.
-    pub(crate) fn transcript_store(&self) -> &Arc<dyn TranscriptStore> {
+    pub fn transcript_store(&self) -> &Arc<dyn TranscriptStore> {
         self.kernel.transcript_store()
     }
 }

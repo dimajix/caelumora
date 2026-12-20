@@ -29,6 +29,10 @@ microkernel checks hold for the kernel's own subjects.
   orchestrator, then the workspace.
 - With the sessions service's stores, the addresses of the session graph of issue
   [556](556-what-an-id-lies-in-is-found-by-searching.md) replace the bare ids.
+- The locks' step brings `Locked`, the proof of a held lock (design, section 7), and the steps of
+  the procedures take it: `lift` and the lifecycle of projects, and those of the 18 methods of
+  issue [706](706-a-members-reach-is-its-types.md) that are such steps. With it they may be public,
+  since nobody outside a procedure has a proof to call them with.
 - Each step names the behaviour it changes, if any - the scope's deletion made whole by the
   holder's procedure is one (design, section 7).
 
@@ -51,3 +55,6 @@ microkernel checks hold for the kernel's own subjects.
   subject's registry, follower and manager with it, and the order of *Considerations* is aligned
   with it, the events first. Issue 556 was closed with its decision, its implementation handed to
   this step: *Done when* holds it.
+- **2026-12-20** — The maintainer decided that the proof `Locked` comes with the locks' step, not
+  before it: it changes the interface of every procedure, which moves with the locks anyway.
+  *Considerations* says which steps take it.

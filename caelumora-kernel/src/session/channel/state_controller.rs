@@ -101,7 +101,7 @@ impl ChannelStateController {
     /// the kernel's name (`in_systems_name`), each participant called as `named` names them, all
     /// until the end of the history now and in one write, in every thread of their memberships.
     /// Who let them go and when, the document keeps (`FormerParticipant::left`). What a channel is
-    /// built from (`ChannelLoop::new`), and what a procedure reaching one that does not run finds
+    /// built from (`build_channel`), and what a procedure reaching one that does not run finds
     /// it by (`ChannelAt::stopped`). Nothing is delivered: no actor runs yet.
     ///
     /// # Errors

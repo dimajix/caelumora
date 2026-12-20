@@ -137,32 +137,37 @@ impl ProjectController {
     pub async fn unshare(&self, ctx: &SecurityContext, subject: Subject) -> ProjectResult<()> {
         Ok(self.project.write(ctx).await.unshare(subject).await?)
     }
+}
 
-    /// Lifts a session's own project into `scope` - its owner's or the global one - under `name`,
-    /// on behalf of `ctx` (issue 467): it becomes a shared project with all that lies in it, the
-    /// session included, which no longer takes it along.
-    ///
-    /// Reached first, so that who does not reach it learns nothing of it, and refused as stored
-    /// under the lock of its writing, so that it is lifted once - for a procedure that holds it and
-    /// its session (`project::procedure::Lift`).
-    ///
-    /// # Errors
-    /// `NotFound` if the caller does not reach it; `InvalidScope` for a project that is shared
-    /// already or a scope a shared project does not lie in; `StoreError::Invalid` for a name that
-    /// is none;
-    /// otherwise whatever the store reports - `StoreError::Validation` for the name `own` or
-    /// another user's scope, `NameTaken` where the name is taken.
-    pub async fn lift(&self, ctx: &SecurityContext, name: &str, scope: Scope) -> ProjectResult<()> {
-        let mut writing = self.project.write(ctx).await;
-        let project = writing.reached().await?;
-        if !project.is_own() || !matches!(scope, Scope::GlobalScope | Scope::UserScope { .. }) {
-            return Err(ProjectError::InvalidScope);
-        }
-        let event = ProjectUpdateEvent::Lifted { name: name.to_string(), scope };
-        let project = writing.apply(&event).await?;
-        writing.announce_update(&event, &project);
-        Ok(())
+/// Lifts a session's own project, which `controller` holds, into `scope`, its owner's or the
+/// global one, under `name`, on behalf of `ctx`: it becomes a shared project with all that lies in
+/// it, the session included, which no longer takes it along.
+///
+/// It is a step of the procedure that holds the project and its session
+/// (`project::procedure::Lift`), and no method of the controller, which is handed out to whoever
+/// may read the project. The project is reached first, so that who does not reach it learns nothing
+/// of it, and refused as stored under the lock of its writing, so that it is lifted once.
+///
+/// # Errors
+/// `NotFound` if the caller does not reach it; `InvalidScope` for a project that is shared already
+/// or a scope a shared project does not lie in; `StoreError::Invalid` for a name that is none;
+/// otherwise whatever the store reports - `StoreError::Validation` for the name `own` or another
+/// user's scope, `NameTaken` where the name is taken.
+pub(super) async fn lift(
+    controller: &ProjectController,
+    ctx: &SecurityContext,
+    name: &str,
+    scope: Scope,
+) -> ProjectResult<()> {
+    let mut writing = controller.project.write(ctx).await;
+    let project = writing.reached().await?;
+    if !project.is_own() || !matches!(scope, Scope::GlobalScope | Scope::UserScope { .. }) {
+        return Err(ProjectError::InvalidScope);
     }
+    let event = ProjectUpdateEvent::Lifted { name: name.to_string(), scope };
+    let project = writing.apply(&event).await?;
+    writing.announce_update(&event, &project);
+    Ok(())
 }
 
 #[async_trait]
