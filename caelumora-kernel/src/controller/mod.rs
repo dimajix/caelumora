@@ -1,8 +1,8 @@
 //! The one writer of each document and state, held live or as stored.
 //!
-//! A controller of a document holds the current `Session`, `Channel` or `Project`. It stores a
-//! change first, which is where the permission is checked, and only then takes it over and
-//! announces it on the event bus. A controller of a state holds the state of a channel or of a user
+//! A controller of a document holds the current `Session` or `Channel`. It stores a change first,
+//! which is where the permission is checked, and only then takes it over and announces it on the
+//! event bus. A controller of a state holds the state of a channel or of a user
 //! in one, as below. The documents and states themselves are the domain's.
 //!
 //! Every controller of a document holds it as a `LiveDocument`, which holds a lock while it is
@@ -13,14 +13,10 @@
 //! here is the kernel's kinds' own.
 //!
 //! A session and its channels run in one instance, and so do their controllers, which are the one
-//! writer of their document where the session runs and follow no change made elsewhere. Several
-//! sessions may lie in one project, perhaps in several instances: its controller reads its document
-//! again on every change made elsewhere (`SharedController`). The `ControllerManager` keeps one
-//! controller per session, per channel and per project of its instance, shared by all that use it
-//! (`LiveRegistry`). Those of projects are kept by their `SharedControllers`, which makes them by
-//! the kind's loader (`ControllerLoader`), hands them out to whom may read them, and takes the
-//! changes announced about them into them. A session's and a channel's take their document over as
-//! it is given them, as the session or the channel starts.
+//! writer of their document where the session runs and follow no change made elsewhere. The
+//! `ControllerManager` keeps one controller per session and per channel of its instance, shared by
+//! all that use it (`LiveRegistry`); it takes the document over as it is given, as the session or
+//! the channel starts.
 //!
 //! A channel's state and a user's in a channel have controllers of their own, which hold it as a
 //! `LiveState`. That is what a `LiveDocument` is for a document, but for the order: loaded once,

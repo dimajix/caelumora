@@ -30,7 +30,7 @@ pub(crate) struct OwnProject(Arc<Lifecycle<Project>>);
 
 impl OwnProject {
     /// The own projects of sessions, kept by `projects`.
-    pub(crate) fn new(projects: &Arc<Lifecycle<Project>>) -> Self {
+    pub fn new(projects: &Arc<Lifecycle<Project>>) -> Self {
         Self(Arc::clone(projects))
     }
 
@@ -39,7 +39,7 @@ impl OwnProject {
     ///
     /// # Errors
     /// Whatever the store reports; as `Lifecycle::create`.
-    pub(crate) async fn make_anew(&self, session: &Session) -> StoreResult<Project> {
+    pub async fn make_anew(&self, session: &Session) -> StoreResult<Project> {
         self.made(session.new_own_project()).await
     }
 
@@ -48,7 +48,7 @@ impl OwnProject {
     ///
     /// # Errors
     /// Whatever the store reports.
-    pub(crate) async fn discard(&self, own: &Project) -> StoreResult<()> {
+    pub async fn discard(&self, own: &Project) -> StoreResult<()> {
         self.0.discard(own).await
     }
 
@@ -57,7 +57,7 @@ impl OwnProject {
     ///
     /// # Errors
     /// Whatever the store reports.
-    pub(crate) async fn find(&self, session: &Session) -> StoreResult<Option<Project>> {
+    pub async fn find(&self, session: &Session) -> StoreResult<Option<Project>> {
         let system = SecurityContext::system();
         let lying_in = Query::filtered(Project::lying_in(session));
         Ok(self.0.store().list(&system, &lying_in).await?.items.into_iter().next())
@@ -68,7 +68,7 @@ impl OwnProject {
     ///
     /// # Errors
     /// Whatever the store reports.
-    pub(crate) async fn deleted_with(
+    pub async fn deleted_with(
         &self,
         session: &Session,
         removal: &Removal,

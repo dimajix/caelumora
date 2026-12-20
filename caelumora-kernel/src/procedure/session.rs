@@ -826,7 +826,7 @@ async fn to_restore(
     let lifecycle = kernel.session_manager().session_lifecycle();
     let deleted = lifecycle.deleted(context, id).await?;
     let (session, removal) = (&deleted.entity, &deleted.removal);
-    let own = kernel.project_manager().own_projects().deleted_with(session, removal).await?;
+    let own = kernel.session_manager().own_projects().deleted_with(session, removal).await?;
     let lies_in_own = own.as_ref().is_some_and(|own| own.id == session.project);
     if !lies_in_own && stores.projects.get(&system, session.project).await.optional()?.is_none() {
         return Err(SessionError::ProjectDeleted(session.project));
@@ -1062,25 +1062,25 @@ pub(crate) async fn move_to(
     let Some(target) = found else {
         return Ok(());
     };
-    let controllers = kernel.controller_manager();
+    let projects = kernel.project_manager();
     let system = SecurityContext::system();
     let lying_in = session.project();
     let left = kernel.entity_stores().projects.get(&system, lying_in).await.optional()?;
     let left = left.filter(|left| !left.is_own());
     let to = match target {
         MoveTarget::NewOwn => {
-            let projects = kernel.project_manager();
-            let own = projects.own_projects().make_anew(&session.load()).await?;
+            let owns = Arc::clone(kernel.session_manager().own_projects());
+            let own = owns.make_anew(&session.load()).await?;
             let to = own.id;
-            let projects = Arc::clone(projects);
-            log.record("making a session's own project", async move {
-                Ok(projects.own_projects().discard(&own).await?)
-            });
+            log.record(
+                "making a session's own project",
+                async move { Ok(owns.discard(&own).await?) },
+            );
             to
         }
         MoveTarget::Shared(shared) => {
             let participants = Subject::Group(GroupId::of_session(session.id()));
-            let controller = controllers.project_controller(&system, shared.id).await?;
+            let controller = projects.controller(&system, shared.id).await?;
             let sharing = controller.share(&system, participants, Grant::Read);
             sharing.await.map_err(Error::from)?;
             log.record("sharing a project with a session's participants", async move {
@@ -1094,7 +1094,7 @@ pub(crate) async fn move_to(
     if let Some(left) = left {
         let participants = Subject::Group(GroupId::of_session(session.id()));
         let unsharing = async {
-            let controller = controllers.project_controller(&system, left.id).await?;
+            let controller = projects.controller(&system, left.id).await?;
             Ok::<_, anyhow::Error>(controller.unshare(&system, participants).await?)
         };
         if let Err(e) = unsharing.await {
@@ -1378,7 +1378,7 @@ async fn project_to_move_to(
                 shared => MoveTarget::Shared(shared),
             }
         }
-        None => match kernel.project_manager().own_projects().find(&document).await? {
+        None => match kernel.session_manager().own_projects().find(&document).await? {
             Some(own) => MoveTarget::Own(own),
             None => MoveTarget::NewOwn,
         },
@@ -2917,7 +2917,7 @@ mod tests {
         kernel.move_session(&ctx, session.id(), Some(project.id)).await.unwrap();
         // Its own gone, as lifting it takes it out of the session's scope.
         let own = kernel
-            .project_manager()
+            .session_manager()
             .own_projects()
             .find(&session.session())
             .await
@@ -2932,7 +2932,7 @@ mod tests {
             .await
             .expect_err("the session cannot be stored");
         assert_eq!(session.session().project, project.id, "it lies where it lay");
-        let made = kernel.project_manager().own_projects().find(&session.session()).await.unwrap();
+        let made = kernel.session_manager().own_projects().find(&session.session()).await.unwrap();
         assert!(made.is_none(), "the own made for it is purged: {made:?}");
         // Announced as made, and as taken back, as it happened (issue 593).
         let changes: Vec<_> = events

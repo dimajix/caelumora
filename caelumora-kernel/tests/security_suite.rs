@@ -2802,7 +2802,8 @@ async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
         world.asked(world.kernel.workspace_manager().controller(&bob, docs.id)).await;
     assert!(not_found(found.map(drop)), "nor her workspace");
     assert_eq!(asked.permissions(), permissions(&["bob: GetWorkspace(alice's) no"]));
-    let (found, asked) = world.asked(controllers.project_controller(&bob, report.id)).await;
+    let (found, asked) =
+        world.asked(world.kernel.project_manager().controller(&bob, report.id)).await;
     assert!(not_found(found.map(drop)), "nor her project");
     assert_eq!(asked.permissions(), permissions(&["bob: GetProject(alice's) no"]));
     let (found, asked) = world.asked(users.controller(&bob, world.alice)).await;
@@ -3096,8 +3097,8 @@ async fn a_project_is_its_owners_and_read_by_its_members() {
 
     let controller = world
         .kernel
-        .controller_manager()
-        .project_controller(&SecurityContext::system(), project.id)
+        .project_manager()
+        .controller(&SecurityContext::system(), project.id)
         .await
         .unwrap();
     controller.set_name(&alice, "annual report").await.expect("hers to rename");
@@ -3262,8 +3263,8 @@ async fn a_project_is_seen_by_who_reads_it() {
         .unwrap();
     world
         .kernel
-        .controller_manager()
-        .project_controller(&SecurityContext::system(), project.id)
+        .project_manager()
+        .controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
         .set_members(&alice, vec![world.bob])
@@ -3557,8 +3558,8 @@ async fn deleting_a_project_deletes_its_sessions_and_what_lies_in_it_as_far_as_t
     let bob = World::as_user(world.bob);
     world
         .kernel
-        .controller_manager()
-        .project_controller(&SecurityContext::system(), project.id)
+        .project_manager()
+        .controller(&SecurityContext::system(), project.id)
         .await
         .unwrap()
         .set_members(&alice, vec![world.bob])
@@ -6112,8 +6113,8 @@ async fn sharing_what_the_list_names_already_is_refused_to_a_reader() {
         .unwrap();
     let report = world
         .kernel
-        .controller_manager()
-        .project_controller(&SecurityContext::system(), project.id)
+        .project_manager()
+        .controller(&SecurityContext::system(), project.id)
         .await
         .unwrap();
     report.set_members(&alice, vec![world.bob]).await.expect("he works on it, and reads it");

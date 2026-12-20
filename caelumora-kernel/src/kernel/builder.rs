@@ -760,6 +760,30 @@ impl KernelBuilder {
         Arc::new(lifecycle.with_part(Arc::<ParticipantGroups>::clone(&self.participant_groups)))
     }
 
+    /// The manager of the agents `agents` keeps, asking the managers of users and groups.
+    fn agent_manager(&self, agents: Arc<Lifecycle<Agent>>) -> AgentManager {
+        AgentManager::new(
+            agents,
+            &self.entity_stores,
+            Arc::clone(&self.user_manager),
+            Arc::<GroupManager>::clone(&self.groups),
+            Arc::clone(&self.event_bus),
+            &self.policies,
+        )
+    }
+
+    /// The manager of the projects `projects` keeps, asking the managers of users and groups.
+    fn project_manager(&self, projects: Arc<Lifecycle<Project>>) -> ProjectManager {
+        ProjectManager::new(
+            projects,
+            Arc::clone(&self.participant_groups),
+            Arc::<UserManager>::clone(&self.user_manager),
+            Arc::<GroupManager>::clone(&self.groups),
+            Arc::clone(&self.event_bus),
+            &self.policies,
+        )
+    }
+
     /// The lifecycle of sessions, with their channels as their dependent (`channels`), and as
     /// their dependent parts the groups of their participants and their own projects (`own`).
     fn session_lifecycle(
@@ -911,14 +935,7 @@ impl KernelBuilder {
         let agent_lifecycle =
             self.lifecycle(&self.entity_stores.agents, self.dependents_of(of_agents));
         let agent_lifecycle = Arc::new(agent_lifecycle.guarded(&self.scope_holders));
-        let agents = Arc::new(AgentManager::new(
-            Arc::clone(&agent_lifecycle),
-            &self.entity_stores,
-            Arc::clone(&self.user_manager),
-            Arc::<GroupManager>::clone(&self.groups),
-            Arc::clone(&self.event_bus),
-            &self.policies,
-        ));
+        let agents = Arc::new(self.agent_manager(Arc::clone(&agent_lifecycle)));
         self.provide(Arc::clone(&agents))?;
         let controller_manager = Arc::new(ControllerManager::new(
             self.entity_stores.clone(),
@@ -946,7 +963,7 @@ impl KernelBuilder {
         let session_lifecycle = self.session_lifecycle(&channel_lifecycle, &own_projects);
         let scoped = Arc::new(ScopedEntities::new(self.held_kinds(agent_lifecycle)));
         let participation = Arc::new(Participation::new(&self.policies));
-        let projects = Arc::new(ProjectManager::new(project_lifecycle, own_projects));
+        let projects = Arc::new(self.project_manager(project_lifecycle));
         let component_builder = Arc::new(ComponentBuilder::new(
             Arc::new(self.component_registry),
             Arc::clone(&self.entity_stores.component_bundles),
@@ -964,7 +981,8 @@ impl KernelBuilder {
                 Arc::clone(&self.event_bus),
                 Arc::clone(&self.entity_stores.sessions),
             ));
-            let sessions = Arc::new(SessionManager::new(session_lifecycle, channel_lifecycle));
+            let sessions =
+                Arc::new(SessionManager::new(session_lifecycle, channel_lifecycle, own_projects));
             Kernel {
                 policies: self.policies,
                 state_store: self.persistence.state_store(),

@@ -18,7 +18,6 @@ mod spec;
 mod view;
 
 pub use controller::ProjectController;
-pub(crate) use controller::ProjectLoader;
 pub use manager::ProjectManager;
 pub(crate) use own::OwnProject;
 pub use spec::ProjectSpec;

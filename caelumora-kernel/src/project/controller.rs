@@ -152,12 +152,7 @@ impl ProjectController {
     /// is none;
     /// otherwise whatever the store reports - `StoreError::Validation` for the name `own` or
     /// another user's scope, `NameTaken` where the name is taken.
-    pub(crate) async fn lift(
-        &self,
-        ctx: &SecurityContext,
-        name: &str,
-        scope: Scope,
-    ) -> ProjectResult<()> {
+    pub async fn lift(&self, ctx: &SecurityContext, name: &str, scope: Scope) -> ProjectResult<()> {
         let mut writing = self.project.write(ctx).await;
         let project = writing.reached().await?;
         if !project.is_own() || !matches!(scope, Scope::GlobalScope | Scope::UserScope { .. }) {
@@ -191,7 +186,7 @@ impl SharedController for ProjectController {
 /// What the projects' controllers are made of: their store, where their changes are announced, the
 /// access policy a change asks ahead of the store, the groups their access lists name, the users
 /// their members are, and the groups of their participants, which follow them.
-pub(crate) struct ProjectLoader {
+pub(super) struct ProjectLoader {
     projects: Arc<dyn EntityStore<Project>>,
     event_publisher: Arc<dyn EventPublisher>,
     access_policy: Arc<dyn AccessPolicy>,

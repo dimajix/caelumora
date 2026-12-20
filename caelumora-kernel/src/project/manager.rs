@@ -1,26 +1,30 @@
-//! `ProjectManager`: making shared projects, and the lifecycle by which every project is made,
-//! deleted, restored and purged.
+//! `ProjectManager`: making shared projects, the lifecycle by which every project is made, deleted,
+//! restored and purged, and handing out their controllers.
 //!
 //! The group of a project's members is its dependent part. A project is deleted, restored and
 //! purged by the procedures of a project (`project::procedure`). The own project of a session goes
-//! with the session, as its dependent part, and is found by it (`OwnProject`).
+//! with the session, as its dependent part (`OwnProject`).
 
-use super::{OwnProject, ProjectError, ProjectResult, ProjectSpec};
-use caelumora_domain::project::Project;
+use super::controller::ProjectLoader;
+use super::{ProjectController, ProjectError, ProjectResult, ProjectSpec};
+use crate::event::EventBus;
+use crate::group::ParticipantGroups;
+use caelumora_domain::project::{Project, ProjectId};
 use caelumora_domain::scope::Scope;
-use caelumora_domain::store::{StoreError, StoreResultExt};
+use caelumora_domain::store::{StoreError, StoreResult, StoreResultExt};
 use caelumora_domain::value::name::ScopedName;
 use caelumora_domain::value::text::Description;
+use caelumora_entity::controller::SharedControllers;
+use caelumora_entity::document::{NamedGroups, NamedUsers};
 use caelumora_entity::lifecycle::Lifecycle;
 use caelumora_entity::scoped::found_or_made;
-use caelumora_security::SecurityContext;
+use caelumora_security::{Policies, SecurityContext};
 use std::fmt;
 use std::sync::Arc;
 use tracing::info;
 
-/// The one that makes shared projects and holds the lifecycle of every project, by which the
-/// procedures of a project delete, restore and purge them, and a session its own, which is found by
-/// the `OwnProject` it holds as well. The kernel's (`Kernel::project_manager`).
+/// The one owner of projects: it makes shared ones, holds the lifecycle of every one, by which the
+/// procedures of a project delete, restore and purge them, and hands out their controllers.
 pub struct ProjectManager {
     /// The lifecycle of projects: each made, deleted, restored and purged by it with the group of
     /// its members, announced as each is but a purge.
@@ -28,8 +32,8 @@ pub struct ProjectManager {
     /// It is shared with the lifecycle of sessions, whose dependent part a session's own project
     /// is.
     projects: Arc<Lifecycle<Project>>,
-    /// The finder of the sessions' own projects, a dependent part of the lifecycle of sessions.
-    own_projects: Arc<OwnProject>,
+    /// The projects' controllers, which follow the changes made of them elsewhere.
+    controllers: SharedControllers<ProjectController>,
 }
 
 impl fmt::Debug for ProjectManager {
@@ -40,8 +44,41 @@ impl fmt::Debug for ProjectManager {
 
 impl ProjectManager {
     /// The manager of the projects `projects` keeps.
-    pub(crate) fn new(projects: Arc<Lifecycle<Project>>, own_projects: Arc<OwnProject>) -> Self {
-        Self { projects, own_projects }
+    ///
+    /// The groups of their members follow them by the dependent part `participants`. `users` tells
+    /// of the users their members are, and `groups` of the groups the access lists name. What
+    /// changes is announced on `events`, which the controllers follow; each is handed out as
+    /// `policies` let read its project.
+    pub fn new(
+        projects: Arc<Lifecycle<Project>>,
+        participants: Arc<ParticipantGroups>,
+        users: Arc<dyn NamedUsers>,
+        groups: Arc<dyn NamedGroups>,
+        events: Arc<EventBus>,
+        policies: &Policies,
+    ) -> Self {
+        let subscriptions = events.subscriptions();
+        let store = Arc::clone(projects.store());
+        let policy = Arc::clone(policies.access_policy());
+        let loader = ProjectLoader::new(store, events, policy, groups, users, participants);
+        Self { projects, controllers: SharedControllers::new(loader, policies, subscriptions) }
+    }
+
+    /// The controller of project `id` in this instance, shared by all that use it.
+    ///
+    /// It is handed out to `ctx` only if it may read the project, as its store asks it
+    /// (`SharedControllers::controller`); whoever changes the project through it is asked as they
+    /// do.
+    ///
+    /// # Errors
+    /// `StoreError::NotFound` if the project does not exist, and equally if `ctx` may not read it;
+    /// whatever else the store reports.
+    pub async fn controller(
+        &self,
+        ctx: &SecurityContext,
+        id: ProjectId,
+    ) -> StoreResult<Arc<ProjectController>> {
+        self.controllers.controller(ctx, id).await
     }
 
     /// Makes the shared project `spec` asks for, of the user `ctx` acts for - in the global scope
@@ -87,13 +124,6 @@ impl ProjectManager {
         .await
     }
 
-    /// The own projects of sessions (`OwnProject`): where a procedure finds the own project of a
-    /// session, as the lifecycle of sessions finds it as its dependent part, and has a new one made
-    /// for a session whose own was lifted (`procedure::session::move_to`).
-    pub(crate) fn own_projects(&self) -> &OwnProject {
-        &self.own_projects
-    }
-
     /// The lifecycle of projects, shared ones and the own projects of sessions, by which the
     /// procedures of a project delete, restore and purge them (`project::procedure`).
     pub(crate) fn lifecycle(&self) -> &Arc<Lifecycle<Project>> {
@@ -118,7 +148,11 @@ mod tests {
     use super::*;
     use crate::testing::TestKernel;
     use caelumora_domain::actor::ActorId;
+    use caelumora_domain::event::{EventPublisher, GlobalEvent};
+    use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
     use caelumora_domain::user::UserId;
+    use caelumora_domain::value::name::Name;
+    use caelumora_entity::testing::eventually;
 
     /// A project is found by its name where it is asked for, or made there: whoever asks twice, or
     /// two at once, get the one project, made once.
@@ -139,5 +173,41 @@ mod tests {
         assert!(one_made != other_made, "made once: {one_made}, {other_made}");
         let (again, made) = projects.find_or_create(&ctx, &spec).await.unwrap();
         assert_eq!((again.id, made), (one.id, false), "found the next time");
+    }
+
+    /// A project has one controller in the instance, however many sessions lie in it; a change made
+    /// elsewhere reaches it as stored, an access list too, which its announcement does not carry.
+    #[tokio::test]
+    async fn a_project_has_one_controller_which_takes_over_what_was_changed_elsewhere() {
+        let kernel = TestKernel::default().build();
+        let (projects, system) = (kernel.project_manager(), SecurityContext::system());
+        let owner = UserId::new();
+        let spec = ProjectSpec::new("report", Scope::UserScope { user_id: owner });
+        let project = projects.create(&SecurityContext::new(ActorId::User(owner)), spec).await;
+        let project = project.unwrap();
+        let controller = projects.controller(&system, project.id).await.unwrap();
+        let again = projects.controller(&system, project.id).await.unwrap();
+        assert!(Arc::ptr_eq(&controller, &again), "every session gets the same one");
+
+        // As another instance would change it: stored, then announced.
+        let mut changed = project.clone();
+        changed.name.name = Name::new("annual").unwrap();
+        let reader = Subject::Actor(ActorId::User(UserId::new()));
+        changed.security_attributes.acl = vec![AclEntry { subject: reader, grant: Grant::Read }];
+        kernel.entity_stores().projects.update(&system, &mut changed).await.unwrap();
+        let announced = GlobalEvent::access_changed::<Project>(&project.id);
+        kernel.event_bus().publish(announced, SecurityAttributes::systems());
+
+        let taken_over = || {
+            let live = controller.load();
+            live.name.name == changed.name.name
+                && live.security_attributes.acl == changed.security_attributes.acl
+        };
+        eventually(taken_over, "what was changed is taken over").await;
+        let gone = projects.controller(&system, ProjectId::new()).await;
+        assert!(
+            matches!(gone, Err(StoreError::NotFound { .. })),
+            "a project that does not exist has none, got {gone:?}"
+        );
     }
 }

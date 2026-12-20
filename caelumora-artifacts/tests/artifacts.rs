@@ -1432,8 +1432,8 @@ async fn an_artifact_of_a_shared_project_outlives_the_session_it_was_published_i
         .unwrap();
     world
         .kernel
-        .controller_manager()
-        .project_controller(&alice, project.id)
+        .project_manager()
+        .controller(&alice, project.id)
         .await
         .unwrap()
         .set_members(&alice, vec![world.bob, world.carol])

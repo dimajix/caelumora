@@ -1,7 +1,7 @@
-//! `ControllerManager`: where the kernel gets the controllers of sessions, channels, their states
-//! and projects, one per document or state held in this instance, and what is read of
-//! them or past them: a channel's state where none is kept, and what an actor is called - with it,
-//! how a channel speaks in someone's name.
+//! `ControllerManager`: where the kernel gets the controllers of sessions, channels and their
+//! states, one per document or state held in this instance, and what is read of them or past them:
+//! a channel's state where none is kept, and what an actor is called - with it, how a channel
+//! speaks in someone's name.
 
 use super::{
     ChannelController, ChannelStateController, SessionController, UserChannelStateController,
@@ -10,18 +10,14 @@ use crate::actor::ChannelAnswering;
 use crate::agent::AgentManager;
 use crate::event::EventBus;
 use crate::group::{GroupManager, ParticipantGroups};
-use crate::project::{ProjectController, ProjectLoader};
 use crate::user::UserManager;
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};
-use caelumora_domain::event::EventPublisher;
-use caelumora_domain::project::ProjectId;
 use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::state::State;
 use caelumora_domain::store::{StoreError, StoreResult};
 use caelumora_domain::user::{UserChannelState, UserId};
-use caelumora_entity::controller::SharedControllers;
 use caelumora_entity::document::{LiveDocument, NamedGroups};
 use caelumora_entity::registry::LiveRegistry;
 use caelumora_security::{Policies, SecurityContext};
@@ -39,21 +35,18 @@ use tracing::warn;
 ///   one made. The document is taken over as the caller read it, with its own permissions, as the
 ///   session or the channel starts, or is changed while it does not run here. They follow no change
 ///   made elsewhere: where the session runs, they are its one writer.
-/// - `…_controller(ctx, id)` gives the controller of a project that this instance
-///   shares among all that use it, by its kind's `SharedControllers`: the one that lives, or one
-///   loaded by its kind's loader if none does. It is handed to `ctx` only if it may read its
-///   document, as the store asks; the kernel asks in its own name, `SecurityContext::system()`.
-///   Hence an id rather than a document, since whether to load is the manager's to decide, and
-///   `async` and fallible. So are the controllers of a user's state in a channel and of a channel's
-///   state, the latter by the controller of the channel's document, which it announces through.
+/// - `…_state_controller(…)` gives the controller of a channel's state, by the controller of the
+///   channel's document, which it announces through, or of a user's state in a channel: the one
+///   that lives, or one loaded if none does. Whether to load is the manager's to decide, hence
+///   `async` and fallible.
 ///
 /// A channel's state is also read without keeping a controller (`read_channel_state`): of the one
 /// that lives, else as stored, whether the channel runs or not.
 #[derive(Debug)]
 pub struct ControllerManager {
     stores: EntityStores,
-    /// The dependent part by which the groups of the participants of sessions, channels and
-    /// projects follow them, which their documents are built following.
+    /// The dependent part by which the groups of the participants of sessions and channels follow
+    /// them, which their documents are built following.
     participants: Arc<ParticipantGroups>,
     /// The groups the access lists of the documents name, as their owner tells of them: what their
     /// writing asks.
@@ -69,8 +62,6 @@ pub struct ControllerManager {
     /// The users and the agents, which an actor is named by and a participant resolved to.
     users: Arc<UserManager>,
     agents: Arc<AgentManager>,
-    /// The projects' controllers, which follow the changes made of them elsewhere.
-    projects: SharedControllers<ProjectController>,
     /// The writers of the sessions' and the channels' documents (issue 658), each held by whoever
     /// runs or changes it, and made anew once nobody does. They follow no change announced: where
     /// the session runs, they are its one writer, and they take the document over as it starts.
@@ -89,9 +80,9 @@ impl ControllerManager {
     /// asking `policies`.
     ///
     /// The states and histories of channels lie in the stores of `persistence`. The groups of
-    /// participants follow sessions, channels and projects by the dependent part `participants`.
-    /// `groups` and `users` tell what the documents' writing asks of the groups their access lists
-    /// name and of the users their members are. An actor is named by `users` and `agents`.
+    /// participants follow sessions and channels by the dependent part `participants`. `groups`
+    /// tells what the documents' writing asks of the groups their access lists name. An actor is
+    /// named by `users` and `agents`.
     #[expect(clippy::too_many_arguments, reason = "one for each subject it keeps controllers of")]
     pub fn new(
         stores: EntityStores,
@@ -105,20 +96,9 @@ impl ControllerManager {
     ) -> Self {
         let participants = Arc::clone(participants);
         let named_groups: Arc<dyn NamedGroups> = Arc::<GroupManager>::clone(groups);
-        let events: Arc<dyn EventPublisher> = Arc::<EventBus>::clone(&event_bus);
-        let access_policy = policies.access_policy();
-        let projects = ProjectLoader::new(
-            Arc::clone(&stores.projects),
-            events,
-            Arc::clone(access_policy),
-            Arc::clone(&named_groups),
-            Arc::<UserManager>::clone(users),
-            Arc::clone(&participants),
-        );
         Self {
             users: Arc::clone(users),
             agents: Arc::clone(agents),
-            projects: SharedControllers::new(projects, policies, event_bus.subscriptions()),
             participants,
             named_groups,
             stores,
@@ -273,21 +253,6 @@ impl ControllerManager {
         Ok(read(&stored.unwrap_or_default()))
     }
 
-    /// The controller of project `id` in this instance, shared by all that use it: handed out to
-    /// `ctx` only if it may read the project; whoever changes the project through it is asked as
-    /// they do.
-    ///
-    /// # Errors
-    /// `StoreError::NotFound` if the project no longer exists, and equally if `ctx` may not read
-    /// it; whatever else the store reports.
-    pub async fn project_controller(
-        &self,
-        ctx: &SecurityContext,
-        id: ProjectId,
-    ) -> StoreResult<Arc<ProjectController>> {
-        self.projects.controller(ctx, id).await
-    }
-
     /// The name `actor` is shown with: its fixed one (`ActorId::fixed_name`),
     /// or its user's or agent's current one, from the controller this
     /// instance shares - an actor that runs holds it already.
@@ -335,17 +300,12 @@ mod tests {
     use caelumora_domain::agent::Agent;
     use caelumora_domain::approval::ApproverId;
     use caelumora_domain::channel::testing::make_channel;
-    use caelumora_domain::event::GlobalEvent;
-    use caelumora_domain::project::Project;
-    use caelumora_domain::scope::Scope;
-    use caelumora_domain::security::{AclEntry, Grant, SecurityAttributes, Subject};
     use caelumora_domain::session::testing::bare_session;
     use caelumora_domain::store::StoreError;
     use caelumora_domain::user::testing::make_user;
     use caelumora_domain::user::User;
-    use caelumora_domain::value::name::{Name, ScopedName};
+    use caelumora_domain::value::name::Name;
     use caelumora_entity::lifecycle::Lifecycle;
-    use caelumora_entity::testing::eventually;
     use caelumora_security::Policies;
     use caelumora_store::testing::stored_agent;
     use caelumora_store::Persistence;
@@ -382,22 +342,16 @@ mod tests {
         (store, bus, manager)
     }
 
-    /// Issue 659: a shared controller is handed out only to whom may read its document, as its
-    /// store asks it - at every hand-out, also of one that lives already -, and a user's state in a
-    /// channel to that user alone; anyone else finds none.
+    /// The controller of a user's state in a channel is handed out to that user alone; anyone else
+    /// finds none.
     #[tokio::test]
-    async fn a_controller_is_handed_out_to_whom_may_read_its_document() {
+    async fn a_users_state_in_a_channel_is_handed_out_to_that_user_alone() {
         use caelumora_security::OwnershipPolicy;
 
         let policies = Policies::by_default_rules(Arc::new(OwnershipPolicy::new()));
         let (store, _, manager) = manager_with(&policies);
         let stranger = acting(ActorId::User(UserId::new()));
         let not_found = |found: StoreResult<_>| matches!(found, Err(StoreError::NotFound { .. }));
-
-        let project = project_in(&store).await;
-        let owner = acting(project.security_attributes.owner_id);
-        assert!(manager.project_controller(&owner, project.id).await.is_ok());
-        assert!(not_found(manager.project_controller(&stranger, project.id).await.map(drop)));
 
         let user = user_in(&store).await;
         let themselves = acting(ActorId::User(user.id));
@@ -471,22 +425,6 @@ mod tests {
         user
     }
 
-    /// A project of a user of its own.
-    async fn project_in(store: &Persistence) -> Project {
-        let owner = UserId::new();
-        let mut project = Project::new(
-            ScopedName::new("report", Scope::UserScope { user_id: owner }).unwrap(),
-            ActorId::User(owner),
-        );
-        EntityStores::open(store, &Policies::permitting_all())
-            .unwrap()
-            .projects
-            .create(&SecurityContext::system(), &mut project)
-            .await
-            .unwrap();
-        project
-    }
-
     #[tokio::test]
     async fn an_actor_is_named_by_its_entity_or_by_what_it_is() {
         let (store, _, manager) = manager();
@@ -540,50 +478,5 @@ mod tests {
         // Nobody uses it any more: the next one is made of what is given.
         drop((earlier, now));
         assert_eq!(manager.channel_controller(channel).await.name().to_string(), "main");
-    }
-
-    /// A project has one controller in the instance, however many sessions lie in it (issue
-    /// 467); a change made elsewhere reaches it as stored - an access list too.
-    #[tokio::test]
-    async fn a_project_has_one_controller_which_takes_over_what_was_changed_elsewhere() {
-        let (store, bus, manager) = manager();
-        let project = project_in(&store).await;
-        let controller =
-            manager.project_controller(&SecurityContext::system(), project.id).await.unwrap();
-        assert!(
-            Arc::ptr_eq(
-                &controller,
-                &manager.project_controller(&SecurityContext::system(), project.id).await.unwrap()
-            ),
-            "every session gets the same one"
-        );
-
-        let mut changed = project.clone();
-        changed.name.name = Name::new("annual").unwrap();
-        changed.security_attributes.acl = vec![AclEntry {
-            subject: Subject::Actor(ActorId::User(UserId::new())),
-            grant: Grant::Read,
-        }];
-        EntityStores::open(&store, &Policies::permitting_all())
-            .unwrap()
-            .projects
-            .update(&SecurityContext::system(), &mut changed)
-            .await
-            .unwrap();
-        bus.publish(
-            GlobalEvent::access_changed::<Project>(&project.id),
-            SecurityAttributes::systems(),
-        );
-
-        let taken_over = || {
-            controller.load().name.name.as_str() == "annual"
-                && controller.load().security_attributes.acl == changed.security_attributes.acl
-        };
-        eventually(taken_over, "what was changed is taken over").await;
-        let gone = manager.project_controller(&SecurityContext::system(), ProjectId::new()).await;
-        assert!(
-            matches!(gone, Err(StoreError::NotFound { .. })),
-            "a project that does not exist has none, got {gone:?}"
-        );
     }
 }

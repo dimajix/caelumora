@@ -254,7 +254,7 @@ async fn controller(
     id: ProjectId,
 ) -> Result<Arc<ProjectController>, ApiError> {
     let context = user.security_context();
-    Ok(state.kernel.controller_manager().project_controller(&context, id).await?)
+    Ok(state.kernel.project_manager().controller(&context, id).await?)
 }
 
 /// Project `id` as the user sees it.
