@@ -1,12 +1,13 @@
 //! A channel as its viewer reached it, and its participants.
 
 use super::participant::{participant_state, AgentParticipant, ParticipantState};
-use super::{AgentContextView, EntityView, SessionView, Views, WorkspaceView};
+use super::{AgentContextView, EntityView, SessionView, Views};
 use crate::actor::user::ChannelWatch;
 use crate::channel::ChannelLoop;
 use crate::moderator::Moderator;
 use crate::moderator::ResponderPolicy;
 use crate::session::ChannelRun;
+use crate::workspace::WorkspaceView;
 use caelumora_api::content::ByteStream;
 use caelumora_api::error::AttachmentError;
 use caelumora_api::reader::{ViewError, ViewResult};

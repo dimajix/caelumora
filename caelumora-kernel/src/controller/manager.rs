@@ -4,10 +4,9 @@
 //! how a channel speaks in someone's name.
 
 use super::project::ProjectLoader;
-use super::workspace::WorkspaceLoader;
 use super::{
     ChannelController, ChannelStateController, ProjectController, SessionController,
-    UserChannelStateController, WorkspaceController,
+    UserChannelStateController,
 };
 use crate::actor::ChannelAnswering;
 use crate::agent::AgentManager;
@@ -16,6 +15,7 @@ use crate::event::EventBus;
 use crate::group::{GroupManager, ParticipantGroups};
 use crate::user::UserManager;
 use crate::workspace::storage::WorkspaceStorage;
+use crate::workspace::{WorkspaceController, WorkspaceLoader};
 use caelumora_api::actor::Answering;
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::channel::{Channel, ChannelId, ChannelState, ThreadId};

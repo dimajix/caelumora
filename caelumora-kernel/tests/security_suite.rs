@@ -68,9 +68,9 @@ use caelumora_kernel::testing::{
     attributes, denied, file, lines, not_found, permissions, quiet, read, shown, workspace, Checks,
     Script, ScriptedAgents, World, STAFF,
 };
-use caelumora_kernel::view::{ProjectView, Reached, Viewer, WorkspaceView};
+use caelumora_kernel::view::{ProjectView, Reached, Viewer};
 use caelumora_kernel::workspace::testing::{files_in, reader_in, shell_in};
-use caelumora_kernel::workspace::WorkspaceSpec;
+use caelumora_kernel::workspace::{WorkspaceSpec, WorkspaceView};
 use caelumora_security::SecurityContext;
 use caelumora_store::testing::record_users;
 use serde_json::json;

@@ -3,9 +3,9 @@
 //! piece of work as the work reads it, and the workspace's controller asking in the work's context
 //! at every use of its files or its shell (`WorkspaceController::files_in`, `shell_in`).
 
-use crate::controller::WorkspaceController;
+use super::{WorkspaceController, WorkspaceView};
 use crate::session::SessionLoop;
-use crate::view::{ChannelView, SessionView, WorkspaceView};
+use crate::view::{ChannelView, SessionView};
 use async_trait::async_trait;
 use caelumora_api::workspace::files::{WorkspaceFiles, WorkspaceFilesReader};
 use caelumora_api::workspace::shell::Shell;

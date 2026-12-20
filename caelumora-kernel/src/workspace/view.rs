@@ -4,7 +4,7 @@
 //! them, running commands, publishing one - its controller does, asking afresh
 //! (`WorkspaceController`, issues 296, 344).
 
-use super::{EntityView, Views};
+use crate::view::{EntityView, Views};
 use async_trait::async_trait;
 use caelumora_api::reader::ViewResult;
 use caelumora_domain::confidentiality::Classification;

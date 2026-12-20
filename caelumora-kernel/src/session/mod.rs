@@ -19,11 +19,12 @@ pub use spec::{ChannelSpec, SessionSpec};
 
 use crate::channel::ChannelLoop;
 use crate::command::CommandExecutor;
-use crate::controller::{ControllerManager, SessionController, WorkspaceController};
+use crate::controller::{ControllerManager, SessionController};
 use crate::event::{EventBus, EventSubscription, Following, SubscriptionTopic};
 use crate::kernel::{ChannelRuntime, Kernel};
 use crate::procedure::{ProcedureError, ProcedureExecutor};
 use crate::view::{Viewer, Views};
+use crate::workspace::WorkspaceController;
 use anyhow::{anyhow, Result};
 use arc_swap::ArcSwapOption;
 use caelumora_api::component::ComponentError;

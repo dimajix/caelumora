@@ -47,7 +47,6 @@ mod reader;
 mod session;
 #[cfg(test)]
 pub(crate) mod testing;
-mod workspace;
 
 pub use channel::{ChannelView, ParticipantView};
 pub use context::{AgentContextError, AgentContextView};
@@ -56,7 +55,6 @@ pub use project::ProjectView;
 pub use reach::Reached;
 pub(crate) use reach::{channel_reading, ReadingBasis};
 pub use session::SessionView;
-pub use workspace::WorkspaceView;
 
 use crate::actor::OutboxManager;
 use crate::attachment::AttachmentManager;

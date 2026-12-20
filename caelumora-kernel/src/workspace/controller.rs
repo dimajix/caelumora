@@ -397,7 +397,7 @@ impl SharedController for WorkspaceController {
 
 /// What the workspaces' controllers are made of: their store, the storages of their files, where
 /// their changes are announced, the policies they ask, and the groups their access lists name.
-pub(super) struct WorkspaceLoader {
+pub(crate) struct WorkspaceLoader {
     workspaces: Arc<dyn EntityStore<Workspace>>,
     storages: Arc<NamedBackends<dyn WorkspaceStorage>>,
     event_publisher: Arc<dyn EventPublisher>,

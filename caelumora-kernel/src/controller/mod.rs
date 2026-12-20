@@ -37,7 +37,6 @@ mod project;
 mod session;
 mod state;
 mod user_channel_state;
-mod workspace;
 
 pub use channel::ChannelController;
 pub(crate) use channel_state::{Announcements, ChannelStateController};
@@ -45,7 +44,6 @@ pub use manager::ControllerManager;
 pub use project::ProjectController;
 pub use session::SessionController;
 pub use user_channel_state::UserChannelStateController;
-pub use workspace::WorkspaceController;
 
 use caelumora_domain::approval::ApprovalRule;
 use caelumora_domain::store::{StoreError, StoreResult};

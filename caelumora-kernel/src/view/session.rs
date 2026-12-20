@@ -2,10 +2,11 @@
 //! runs.
 
 use super::{channel_reading, ReadingBasis};
-use super::{ChannelView, ProjectView, Views, WorkspaceView};
+use super::{ChannelView, ProjectView, Views};
 use crate::agent::AgentView;
 use crate::channel::{ChannelError, ResolvedParticipant};
 use crate::session::{ChannelRun, Found, SessionError, SessionLoop};
+use crate::workspace::WorkspaceView;
 use anyhow::Error;
 use caelumora_api::reader::{ViewError, ViewResult};
 use caelumora_domain::actor::ActorId;
