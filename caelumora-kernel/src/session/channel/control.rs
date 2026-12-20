@@ -37,7 +37,7 @@ impl ChannelLoop {
     /// Ends the turn under way in `thread` of every actor taking part in it - running there, or set
     /// aside there waiting for a person, not one in another thread (issue 602) -, or every turn if
     /// `None`, and keeps the thread quiet: what `cancel` does once permitted, and how the channel
-    /// follows its being lowered (`procedure::channel::reclassify`).
+    /// follows its being lowered (`session::procedure::channel::reclassify`).
     /// Returns the names of the actors that had such a turn.
     pub(crate) fn cancel_actors(&self, thread: Option<ThreadId>) -> Vec<String> {
         for held in self.threads_in(thread) {

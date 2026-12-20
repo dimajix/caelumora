@@ -27,7 +27,7 @@ use tracing::{info, warn};
 
 impl ChannelLoop {
     /// Ends what `participant` takes part in of what runs in the channel, on behalf of `by`, for a
-    /// procedure that lets them go (`procedure::participant::let_go_from_channel`, or
+    /// procedure that lets them go (`session::procedure::participant::let_go_from_channel`, or
     /// `let_go_from_session` for every running channel of the session), which stored it, or takes
     /// their start back: its actor stopped - an agent at once, without finishing a
     /// turn; the approver discards its pending approvals -, and its task's end waited for (`left`,
@@ -93,7 +93,7 @@ impl ChannelLoop {
     /// joins again where it last took part. One that cannot be read or run is logged and left as it
     /// is. Of a running one only whether it exists is asked, not again whether it may run. For a
     /// procedure that holds the agents (`participant::Follow`), or a session it starts
-    /// (`session::procedure::open`): nobody takes them in or lets them go meanwhile.
+    /// (`session::procedure::started`): nobody takes them in or lets them go meanwhile.
     pub(crate) async fn follow_agents(&self, only: Option<&HashSet<AgentId>>) {
         let agents: Vec<Participant> = self
             .channel()
@@ -159,15 +159,16 @@ impl ChannelLoop {
 
     /// Starts the actor of `resolved` to take part in `threads` (issues 557, 602) - the one way
     /// every actor of the channel is started: as the channel is built (`ChannelLoop::reconcile`),
-    /// as a participant is added, joins or founds (`procedure::participant::take_into_channel`), as
-    /// an agent is restored (`follow_agents`). Built, taken in (`adopt`) and handed to `run` to
-    /// start, which gives it the part of the history it may see - from the position `from` on,
-    /// nothing if `None`: what is said from its start on -, records what it was given and announces
-    /// its join in the name of `joined`'s caller (issues 408, 417, 423) - nothing if `None`, for an
-    /// actor that starts again with its channel, or a member's started again (`start_member`),
-    /// whose membership goes on (issue 659). The actor it had before has ended: letting it go
-    /// waited for that (`left`). What `run` answers once it started it (issue 593). Asks nothing:
-    /// whoever takes them in decided that they may.
+    /// as a participant is added, joins or founds
+    /// (`session::procedure::participant::take_into_channel`), as an agent is restored
+    /// (`follow_agents`). Built, taken in (`adopt`) and handed to `run` to start, which gives it
+    /// the part of the history it may see - from the position `from` on, nothing if `None`: what is
+    /// said from its start on -, records what it was given and announces its join in the name of
+    /// `joined`'s caller - nothing if `None`, for an actor that starts again
+    /// with its channel, or a member's started again (`start_member`), whose membership goes on
+    ///. The actor it had before has ended: letting it go waited for that (`left`). What
+    /// `run` answers once it started it. Asks nothing: whoever takes them in decided
+    /// that they may.
     ///
     /// # Errors
     /// What building the actor reports; it is not taken in then.
@@ -185,10 +186,10 @@ impl ChannelLoop {
 
     /// Takes `resolved`, whom the channel lists, into `thread` as well, on behalf of `by` (issue
     /// 602), for a procedure that holds the participant and the thread and resolved them
-    /// (`procedure::participant::take_into_thread`): `run` records their join there in the name of
-    /// `by`'s caller (`ParticipantJoined`), and their actor, if one runs, takes part there - the
-    /// thread's moderator may ask it, and what happens there is delivered to it; one whose actor
-    /// does not run joins as one whose actor does (issue 659). Of an agent, its branch of the
+    /// (`session::procedure::participant::take_into_thread`): `run` records their join there in the
+    /// name of `by`'s caller (`ParticipantJoined`), and their actor, if one runs, takes part there:
+    /// the thread's moderator may ask it, and what happens there is delivered to it; one whose
+    /// actor does not run joins as one whose actor does. Of an agent, its branch of the
     /// thread forks at the message the thread hangs at, as the agent takes its join in. What `run`
     /// answers once it recorded it, or found it drawn in meanwhile (`draw_in`). Asks nothing of
     /// `by`: the procedure did.
@@ -214,10 +215,10 @@ impl ChannelLoop {
 
     /// Lets `participant`, whom the channel lists, go from `thread` alone, on behalf of `by` (issue
     /// 602), for a procedure that holds the participant and the thread
-    /// (`procedure::participant::let_go_from_thread`): `run` records their leave there in the name
-    /// of `by`'s caller (`ParticipantLeft`), and their actor, if one runs, no longer takes part
-    /// there - its turn running there ends (`Turns::cancel`), the thread's moderator no longer asks
-    /// it, nothing of the thread is delivered to it but the leave -; it goes on in its other
+    /// (`session::procedure::participant::let_go_from_thread`): `run` records their leave there in
+    /// the name of `by`'s caller (`ParticipantLeft`), and their actor, if one runs, no longer takes
+    /// part there - its turn running there ends (`Turns::cancel`), the thread's moderator no longer
+    /// asks it, nothing of the thread is delivered to it but the leave -; it goes on in its other
     /// threads. One whose actor does not run leaves as one whose actor does (issue 659). Of an
     /// agent, its part and its branch of the thread go, as the agent takes its leave in. What `run`
     /// answers once it recorded it. Asks nothing of `by`: the procedure did.

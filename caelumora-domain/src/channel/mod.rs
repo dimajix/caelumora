@@ -338,7 +338,7 @@ impl Channel {
     /// answers for the agent, agreed to by invoking it (issue 645): a call put to a person there is
     /// denied at once (`CallPermit::Unapprovable`, issue 610). Its `id` is chosen by whoever
     /// builds it, so that a procedure can hold the channel before it exists
-    /// (`procedure::channel::Create`, issue 593).
+    /// (`session::procedure::channel::Create`).
     pub fn build(
         id: ChannelId,
         session_id: SessionId,

@@ -11,9 +11,9 @@
 //! what the change asks and carries it out by the `SessionRegister`, which starts and stops the
 //! sessions that run here, by the `SessionManager`, which holds the lifecycles of sessions and
 //! their channels (`Lifecycle`), each change announced as it is stored, by the cascade of a holder
-//! (`procedure::holder`), by the `ProjectManager`, which holds the lifecycle of their own projects,
-//! by the session's loop and controller, and by the services of the kernel: the groups of the
-//! participants, what lies in a scope, the processes, the state of the channels.
+//! (`session::procedure::holder`), by the `ProjectManager`, which holds the lifecycle of their own
+//! projects, by the session's loop and controller, and by the services of the kernel: the groups of
+//! the participants, what lies in a scope, the processes, the state of the channels.
 
 pub mod channel;
 pub mod follower;
@@ -93,7 +93,7 @@ async fn roll_back_creation(kernel: &Kernel, id: SessionId) -> Result<()> {
 /// what cannot hold it leaves nothing behind (issue 554) -: stored (`persist`), which announces
 /// each as it is made, then started (`SessionRegister::start`). The channels are empty (issue 420):
 /// their founders join once the session runs, each admitted as they join
-/// (`procedure::participant::take_in`).
+/// (`session::procedure::participant::take_in`).
 ///
 /// # Errors
 /// As `persist`; whatever starting the session reports.

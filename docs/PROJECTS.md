@@ -47,7 +47,7 @@ participants - but for who leaves, whom it lets go after the project is stored, 
     the name of whoever deletes or restores the session. A session is a
     user's, so that its project has an owner.
 *   **A shared one it lies in.** Whoever may change the session (`UpdateSession`) and reads a shared
-    project (`GetProject`) puts the session into it (`procedure::session::Move`), or takes it out
+    project (`GetProject`) puts the session into it (`procedure::project::Move`), or takes it out
     into its own again - the one in its scope, or a new one if that was lifted
     (`OwnProject::make_anew`). The project it lies in is shared with the session's participants for
     reading, in the kernel's name, so that every participant publishes into it; the project it
@@ -87,14 +87,14 @@ its dependent part, which a session's own project goes by as the session's depen
 restoring and purging a shared one are procedures (`project::procedure`, issue 593), which hold the
 project and the sessions in it and carry the change out by that lifecycle, and so is lifting a
 session's own, which holds the project and that session. Deleting a project deletes its sessions as
-deleting one does (`procedure::session::delete`) and what lies in its scope through
+deleting one does (`session::procedure::delete`) and what lies in its scope through
 `ScopedEntities`, in the deleter's name: a session or anything else left that they may not delete
 keeps the project (`ScopeNotEmpty`), and what they could delete stays deleted. Restoring brings back
 what went with it, as far as the restorer may; a session in a deleted project is not restored alone.
 Purging purges all of it, the artifacts' content included. A session's own project goes with its
-session alone. Each of them goes by the one cascade of a holder (`procedure::holder`), the sessions
-of a project as what lies within it (`project::procedure::SessionsOf`); a session's own project is
-found where its lifecycle keeps it as its dependent part (`OwnProject`,
+session alone. Each of them goes by the one cascade of a holder (`session::procedure::holder`), the
+sessions of a project as what lies within it (`project::procedure::SessionsOf`); a session's own
+project is found where its lifecycle keeps it as its dependent part (`OwnProject`,
 `SessionManager::own_projects`), as the one that lies in the session's scope.
 
 ## Not done yet

@@ -732,9 +732,9 @@ impl ChannelLoop {
         &self.state
     }
 
-    /// Has `run` record that the channel is classified `classification` now, which every message
-    /// of its history fits into, and announce it (`ChannelStateController::fit`, issue 650): for
-    /// the procedure that reclassified it (`procedure::channel::reclassify`). Whether `run`
+    /// Has `run` record that the channel is classified `classification` now, which every message of
+    /// its history fits into, and announce it (`ChannelStateController::fit`): for the
+    /// procedure that reclassified it (`session::procedure::channel::reclassify`). Whether `run`
     /// carried it out - a channel that stopped meanwhile did not.
     pub(crate) async fn fit(&self, classification: Classification) -> bool {
         self.request(ChannelLoopChange::Fit(classification)).carried_out().await

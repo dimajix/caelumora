@@ -504,8 +504,8 @@ impl StateStore for FailingStates {
     }
 }
 
-/// What the tests do with a session's participants, channels and threads as the entry points do
-/// (issue 593): each a procedure of `procedure::participant`, `channel` or `thread`, under the verb
+/// What the tests do with a session's participants, channels and threads as the entry points do:
+/// each a procedure of `session::procedure::participant`, `channel` or `thread`, under the verb
 /// the entry points ask for, failing as the building blocks fail (`SessionError::untyped`) - or,
 /// creating or restoring a channel, as it does not run afterwards.
 impl SessionLoop {

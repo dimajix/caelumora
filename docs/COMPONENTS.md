@@ -357,7 +357,7 @@ the call (issue 516).
 
 The built-in components live **one file per component kind**, named after the kind
 (`ask_user.rs`, `planning.rs`, ...), in the module of the facet that is their purpose. Those of
-`command/` and `moderator/` are the kernel's own, in `caelumora-kernel/src/`
+`command/` and `moderator/` are the kernel's own, in `caelumora-kernel/src/session/`
 (`ComponentRegistry::built_in`); the others are an agent's, in `caelumora-agents/src/`, registered
 by the agents' library (`caelumora_agents::library::register_components`, issue 370). That module's
 `mod.rs` holds the facet trait and `register_all`; beside the components' files stand the modules

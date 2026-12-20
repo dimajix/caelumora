@@ -745,7 +745,7 @@ impl ChannelLoop {
     /// Removes `participant` from the channel on behalf of `context`, as `LetGo::removed` does.
     ///
     /// # Errors
-    /// As `procedure::participant::let_go_from_channel`.
+    /// As `session::procedure::participant::let_go_from_channel`.
     pub async fn remove_participant(
         self: &Arc<Self>,
         context: &SecurityContext,
@@ -757,7 +757,7 @@ impl ChannelLoop {
     /// Takes `participant` out of the channel by their own act, as `LetGo::leaving` does.
     ///
     /// # Errors
-    /// As `procedure::participant::let_go_from_channel`.
+    /// As `session::procedure::participant::let_go_from_channel`.
     pub async fn leave(
         self: &Arc<Self>,
         context: &SecurityContext,
@@ -768,7 +768,7 @@ impl ChannelLoop {
 
     /// Lets `participant` go from the channel on behalf of `context` by the way `exit` says: in its
     /// session by `LetGo`; in a channel of no session under a hold of the channel, as
-    /// `procedure::participant::let_go_from_channel` lets one go.
+    /// `session::procedure::participant::let_go_from_channel` lets one go.
     async fn let_go_by(
         self: &Arc<Self>,
         context: &SecurityContext,
@@ -797,7 +797,7 @@ impl ChannelLoop {
     /// (`channel::Reclassify`), as an entry point does.
     ///
     /// # Errors
-    /// As `procedure::channel::reclassify`.
+    /// As `session::procedure::channel::reclassify`.
     pub async fn reclassify_by_procedure(
         self: &Arc<Self>,
         context: &SecurityContext,

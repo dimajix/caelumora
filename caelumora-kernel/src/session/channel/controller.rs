@@ -102,9 +102,9 @@ impl ChannelController {
     /// Nothing if the channel, as it stands, may be reclassified as `classification` on behalf of
     /// `ctx` (issue 133): asked as `ReclassifyChannel` - its owner's -, the classification one that
     /// can be given at all. For whoever must know it ahead - reclassifying it asks its
-    /// participants' clearance after it (`procedure::channel::reclassify`) -, and asked again as it
-    /// is stored (`set_classification`). Answers `anyhow`, as the channel's questions do
-    /// (`channel::require_opening`), since the channel's errors and the session's meet in it.
+    /// participants' clearance after it (`session::procedure::channel::reclassify`) -, and asked
+    /// again as it is stored (`set_classification`). Answers `anyhow`, as the channel's questions
+    /// do (`channel::require_opening`), since the channel's errors and the session's meet in it.
     ///
     /// # Errors
     /// `ChannelError::Forbidden` if `ctx` may not reclassify it,
@@ -121,7 +121,7 @@ impl ChannelController {
     /// Reclassifies the channel on behalf of `ctx` (issue 133): asked as `require_reclassifying`
     /// asks, under the lock of its writing, then stored (`UpdateChannel`, asked by the store) and
     /// announced. Whether its participants are cleared for it is the caller's to have asked, as it
-    /// concerns them (`procedure::channel::reclassify`).
+    /// concerns them (`session::procedure::channel::reclassify`).
     ///
     /// # Errors
     /// As `require_reclassifying`; whatever the store reports, `StoreError::PermissionDenied`
@@ -208,7 +208,7 @@ impl ChannelController {
     /// were not listed before, as a leave is announced only where they were (issue 564). Answers
     /// the channel as it was before, for [`Self::roll_back_participant_addition`]. Whether they may
     /// be taken in - their admission, a join by their own act (`JOIN`) - is the caller's to have
-    /// asked (`procedure::participant`), which stores one who joins in the kernel's name.
+    /// asked (`session::procedure::participant`), which stores one who joins in the kernel's name.
     ///
     /// # Errors
     /// Whatever the store reports, `StoreError::PermissionDenied` included;
@@ -272,8 +272,8 @@ impl ChannelController {
     /// delivered to whoever was removed besides the participants (issue 23): they are no
     /// participant any more when it is delivered. Whether they may be removed (`UpdateChannel`) or
     /// leave by their own act (`LeaveChannel`) is the caller's to have asked
-    /// (`procedure::participant`) - before, as the group lets them go before the store asks -,
-    /// which stores one who leaves in the kernel's name.
+    /// (`session::procedure::participant`) - before, as the group lets them go before the store
+    /// asks -, which stores one who leaves in the kernel's name.
     ///
     /// # Errors
     /// `StoreError::NotFound` if `participant` takes no part in the channel; what writing the group

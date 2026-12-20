@@ -248,7 +248,8 @@ impl SessionView {
             let id = participant.actor_id();
             let in_session = self.session.takes_part(id);
             let in_channel = channel.as_ref().is_some_and(|channel| channel.lists(id));
-            // Asked as taking them in asks it (`procedure::participant::take_into_session`).
+            // Asked as taking them in asks it
+            // (`session::procedure::participant::take_into_session`).
             let refusal = match may_change && !in_channel {
                 true => async {
                     let session = self.id();
@@ -527,8 +528,8 @@ impl SessionView {
     }
 
     /// The channels of the session the viewer deleted and may read as such (issue 164). One may be
-    /// restored by whoever may restore it and change the session (`procedure::channel::Restore`);
-    /// none is purged but with the session.
+    /// restored by whoever may restore it and change the session
+    /// (`session::procedure::channel::Restore`); none is purged but with the session.
     ///
     /// # Errors
     /// `Failed` if the store cannot list them.

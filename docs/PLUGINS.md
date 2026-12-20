@@ -314,10 +314,10 @@ plugin or a library depends on:
     664), as it is the running channel, and reaches the channel as a frontend does
     (`channel_for`). What it changes there that has to hold objects against other such changes it
     carries out as a procedure of its own (issue 593) - or as one of the kernel's
-    (`procedure::thread::Close`, issue 598) -: built of what the kernel's procedures share
-    (`procedure::thread::open`) and the methods of its objects (`ChannelLoop::delegate`), given the
-    kernel as the executor hands it over, carried out by that executor, which the running session
-    hands out (`SessionLoop::procedures`), and answering an error type of the plugin's own
+    (`session::procedure::thread::Close`, issue 598) -: built of what the kernel's procedures share
+    (`session::procedure::thread::open`) and the methods of its objects (`ChannelLoop::delegate`),
+    given the kernel as the executor hands it over, carried out by that executor, which the running
+    session hands out (`SessionLoop::procedures`), and answering an error type of the plugin's own
     (`SubAgentError`), into which it translates what the executor fails with
     (`From<ProcedureError>`) - the sub-agents' start (`Starting`, issues 558, 690).
 *   **If it talks to a remote system:** its errors described as the kernel's are -

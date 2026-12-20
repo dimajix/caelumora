@@ -167,11 +167,11 @@ impl Participation {
         self.require_cleared(resolved, context, classification)
     }
 
-    /// Nothing if every one of `participants` can run (`require_runnable`) and, with `channel`,
-    /// may take part in it (`require_admissible`): what is asked before anyone is taken in - into
-    /// a session, and into a channel of it where one is named (`procedure::participant`) -, before
-    /// anything of a new or restored channel is stored, of the founders of a new one (issue 420)
-    /// and the participants of a restored one, those that still exist
+    /// Nothing if every one of `participants` can run (`require_runnable`) and, with `channel`, may
+    /// take part in it (`require_admissible`): what is asked before anyone is taken in - into a
+    /// session, and into a channel of it where one is named (`session::procedure::participant`) -,
+    /// before anything of a new or restored channel is stored, of the founders of a new one (issue
+    /// 420) and the participants of a restored one, those that still exist
     /// (`ActorDirectory::resolve_existing`), and what says whom one cannot take in
     /// (`SessionView::candidates`). Each is asked in turn, once all are resolved: whatever
     /// resolving them reported comes before a refusal.

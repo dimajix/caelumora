@@ -1,6 +1,6 @@
 //! What a caller chooses of a new thread of a channel: `ThreadSpec`, taken by
-//! `procedure::thread::Open` and `procedure::thread::open`, which take its founders in, and by
-//! `ChannelLoop::open_thread`, which opens it at its origin with its circle.
+//! `session::procedure::thread::Open` and `session::procedure::thread::open`, which take its
+//! founders in, and by `ChannelLoop::open_thread`, which opens it at its origin with its circle.
 
 use caelumora_domain::actor::ActorId;
 use caelumora_domain::agent::AgentId;
@@ -18,7 +18,7 @@ pub struct ThreadSpec {
     pub founders: Vec<ActorId>,
     /// Whether the agents it is founded with were made for it alone, and end with it as it is
     /// closed (issue 598, `Opening::owned`) - refused for one that takes part in the session
-    /// already (`procedure::thread::open`); not unless asked.
+    /// already (`session::procedure::thread::open`); not unless asked.
     pub owns_founders: bool,
 }
 

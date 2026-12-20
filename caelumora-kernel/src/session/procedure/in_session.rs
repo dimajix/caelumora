@@ -70,12 +70,12 @@ pub trait InSession: Send + Sync + 'static {
     ) -> Result<Self::Output, SessionError>;
 }
 
-/// The session a procedure within it acts in, as it was found once locked (`InSession`, issue
-/// 659): running here, or stored. Reachable outside the kernel, where `InSession` is not
-/// (`procedure::SessionAt`): a plugin's procedure takes the steps of the kernel's in a session that
-/// runs (`thread::open`, the sub-agents' starting), and nothing outside the kernel finds the
-/// controller of one that does not - only `InSession::carry_out` is handed it, which nothing
-/// outside the kernel can implement.
+/// The session a procedure within it acts in, as it was found once locked (`InSession`):
+/// running here, or stored. Reachable outside the kernel, where `InSession` is not
+/// (`session::procedure::SessionAt`): a plugin's procedure takes the steps of the kernel's in a
+/// session that runs (`thread::open`, the sub-agents' starting), and nothing outside the kernel
+/// finds the controller of one that does not - only `InSession::carry_out` is handed it, which
+/// nothing outside the kernel can implement.
 pub enum SessionAt {
     /// It runs here: its loop.
     Running(Arc<SessionLoop>),

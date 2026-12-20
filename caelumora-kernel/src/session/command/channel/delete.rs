@@ -44,10 +44,10 @@ impl Operation for DeleteCommand {
 impl ChannelCommand for DeleteCommand {
     /// Runs `/channel delete` with `args`: the channel of the session named
     /// (`CommandContext::channel_named`) - also the one the command is issued in - is deleted with
-    /// its history (`procedure::channel::Delete`, which asks `DeleteChannel` and `UpdateSession`).
-    /// The command runs in the issuer's call, not in the channel, so its answer reaches the issuer
-    /// also when the channel it is issued in ends. Only the issuer is answered: the session tells
-    /// everyone that the channel is gone.
+    /// its history (`session::procedure::channel::Delete`, which asks `DeleteChannel` and
+    /// `UpdateSession`). The command runs in the issuer's call, not in the channel, so its answer
+    /// reaches the issuer also when the channel it is issued in ends. Only the issuer is answered:
+    /// the session tells everyone that the channel is gone.
     async fn execute(
         &self,
         args: &Value,

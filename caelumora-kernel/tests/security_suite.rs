@@ -7456,7 +7456,7 @@ async fn an_invitation_to_a_channel_is_used_up_as_it_is_taken() {
         .join(&World::as_user(world.bob), bob_id, Some(open.id()))
         .await
         .expect_err("no longer his to join");
-    // Asked by the session before the channel is (`procedure::participant`).
+    // Asked by the session before the channel is (`session::procedure::participant`).
     assert!(matches!(refused.downcast_ref(), Some(StoreError::PermissionDenied(_))), "{refused}");
     assert!(!open.participants().iter().any(|p| p.id == bob_id), "he stays out");
     world.kernel.stop_session(&World::as_user(world.alice), session.id()).await.unwrap();
@@ -7515,7 +7515,8 @@ async fn one_the_channel_cannot_take_in_is_rolled_back_out_of_the_session() {
     assert_eq!(
         asked.permissions(),
         permissions(&[
-            // Whether he may join the session (`procedure::in_session::Reaching::Joining`).
+            // Whether he may join the session
+            // (`session::procedure::in_session::Reaching::Joining`).
             "bob: JoinSession(alice's) yes",
             // Out of the session again: its entry in its name, as the first time, the channel's,
             // whether it may run and be cleared.

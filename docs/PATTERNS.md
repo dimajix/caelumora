@@ -10,7 +10,7 @@ corrected. An entry the code does not keep yet says so and names its issue.
 | To ... | use |
 |---|---|
 | keep a new kind of document | [Entity and store](#entity-and-store), [Manager](#manager) |
-| change what an entity is: its name, rules, access | [Controller](#controller); a session's, `procedure::session::Update` |
+| change what an entity is: its name, rules, access | [Controller](#controller); a session's, `session::procedure::Update` |
 | change what a channel's state records | [State controller](#state-controller) |
 | change what has to hold other objects: a session's or shared project's lifecycle, a channel, a thread, someone's part | [Procedure](#procedure) |
 | react to what another object announced | [Follower](#follower) |
@@ -67,10 +67,12 @@ controller what it writes, a running object what it starts and stops.
 ### Manager
 
 The one owner of a kind's lifecycle (`create`, `delete`, `restore`, `purge`), carried out by the
-kind's `Lifecycle`, which does all that goes with the document unconditionally. Where the changes
-hold objects against each other (sessions, channels, shared projects) each verb is a procedure.
+kind's `Lifecycle`, which does all that goes with the document unconditionally. It hands out the
+controllers of its kind (`controller`). Where the changes hold objects against each other (sessions,
+channels, shared projects) each verb is a procedure.
 **Not:** verbs named with the kind; attributes written by the manager; a lifecycle changed past
-its manager; what goes with a document ordered by hand; a register of what runs in a manager.
+its manager; what goes with a document ordered by hand; a register of what runs in a manager; a
+manager of another kind's controllers.
 [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers)
 
 ### Deleting is an event
@@ -166,7 +168,7 @@ several, kept in step by the global events.
 A guarded structural change: it holds the objects a `Key` names against other such changes, locks
 top-down, checks what no single object does, carries the change out by the objects' building
 blocks, and records each step's undo (`Compensation`); within a session it is an `InSession`.
-**Not:** a procedure that starts a session to change it (but `procedure::session::Open`); a
+**Not:** a procedure that starts a session to change it (but `session::procedure::Open`); a
 procedure within another; an attribute change only its own revision conflicts with (but a
 session's).
 [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers)

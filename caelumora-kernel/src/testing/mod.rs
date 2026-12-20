@@ -1061,8 +1061,8 @@ impl Kernel {
         self.procedures().run(creating).await.map_err(SessionError::untyped)
     }
 
-    /// Opens session `id` for `context` (`session::procedure::Open`), and builds again the
-    /// channels left out as it started (`procedure::channel::Start`), as the REST server does.
+    /// Opens session `id` for `context` (`session::procedure::Open`), and builds again the channels
+    /// left out as it started (`session::procedure::channel::Start`), as the REST server does.
     ///
     /// # Errors
     /// As `Open`.

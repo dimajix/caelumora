@@ -203,7 +203,7 @@ enum ChannelEntry {
     /// Left out as the session opened (issues 463, 659), for why it cannot run. Held with its
     /// document as it was then; a channel that does not run is changed only as someone is let go
     /// from the session (issue 590), and its copy renewed with it
-    /// (`procedure::participant::let_go_from_session`).
+    /// (`session::procedure::participant::let_go_from_session`).
     Unavailable { channel: Arc<Channel>, cause: Arc<Unavailable> },
 }
 
@@ -238,7 +238,7 @@ pub(crate) enum ChannelRun {
 /// Why a channel the running session lists does not run (issues 463, 659): what of it cannot be
 /// read - unlike a store that failed, which keeps the session from opening -, so that one channel
 /// that cannot be read does not keep its session closed. It runs again once it can be read, as the
-/// session is opened again (`procedure::channel::Start`).
+/// session is opened again (`session::procedure::channel::Start`).
 #[derive(Debug, thiserror::Error)]
 pub enum Unavailable {
     /// Its components cannot be read: a bundle it names is gone, or no longer its owner's to read.
@@ -312,8 +312,8 @@ pub struct SessionLoop {
     start_rx: Mutex<mpsc::UnboundedReceiver<ChannelId>>,
     /// The events about its participants' names, subscribed to as the session is made, so that
     /// nothing of whom it takes in before it runs is missed; taken by `run`, which follows them.
-    /// Whether its agents exist the session follower follows (`procedure::follower`). Taking them
-    /// into their controllers is the `UserManager`'s and the `AgentManager`'s.
+    /// Whether its agents exist the session follower follows (`session::procedure::follower`).
+    /// Taking them into their controllers is the `UserManager`'s and the `AgentManager`'s.
     subscription: Mutex<EventSubscription>,
     /// What the participants it takes in are followed by on `subscription` (issue 590), from
     /// wherever it takes them in.
@@ -463,8 +463,8 @@ impl SessionLoop {
     /// Follows `participant` from now on, on the session's subscription (issue 590) - its names,
     /// and its deletion, which its actor follows once it is taken in (`participant::Follow`) -, so
     /// that nothing of it is missed until it is listed: for a procedure that takes them in, as it
-    /// reads them (`procedure::participant::take_into_session`). A topic followed already is not
-    /// followed twice.
+    /// reads them (`session::procedure::participant::take_into_session`). A topic followed already
+    /// is not followed twice.
     pub(crate) fn follow(&self, participant: &Participant) {
         self.events.follow(&self.following, SubscriptionTopic::of_participant(participant));
     }
@@ -474,7 +474,7 @@ impl SessionLoop {
     ///
     /// Its channels follow the names of its participants: told of a participant renamed, and after
     /// it lost events (issue 585). Whether its agents exist they follow by the session follower
-    /// (`procedure::follower::SessionFollower`, issue 593), which changes no lifecycle of theirs
+    /// (`session::procedure::follower::SessionFollower`), which changes no lifecycle of theirs
     /// from here.
     ///
     /// # Errors

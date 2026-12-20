@@ -853,12 +853,12 @@ async fn start_again(
 /// running one until its actor ended, one that does not run, in a session that runs (issue 463) or
 /// not (issue 659), in its document and its history, the copy a running session holds too, so that
 /// it is built without them. A deleted channel lets them go as it is restored
-/// (`procedure::channel::Restore`). Nothing is rolled back - taking them out of a channel ended
-/// their turn -: a channel that fails leaves the error to the caller, and asking again, for one out
-/// of the session and not yet out of each of its channels, finishes it. A channel of a session that
-/// does not run is taken over here (`let_go_out_of_stopped`), also one its caller took over
-/// already - closing a thread: taken over again, its stored state read once more, which changes
-/// nothing (issue 659).
+/// (`session::procedure::channel::Restore`). Nothing is rolled back - taking them out of a channel
+/// ended their turn -: a channel that fails leaves the error to the caller, and asking again, for
+/// one out of the session and not yet out of each of its channels, finishes it. A channel of a
+/// session that does not run is taken over here (`let_go_out_of_stopped`), also one its caller took
+/// over already - closing a thread: taken over again, its stored state read once more, which
+/// changes nothing.
 ///
 /// # Errors
 /// `StoreError::PermissionDenied` if whoever removes them may not change the session; as
@@ -893,7 +893,7 @@ pub(crate) async fn let_go_from_session(
                         letting_go.push(ChannelAt::Running(channel_loop));
                     }
                     // Not while it is built again: the procedure holds the channel, which
-                    // building it again holds too (`procedure::channel::Start`).
+                    // building it again holds too (`session::procedure::channel::Start`).
                     Some((held, ChannelRun::Unavailable(cause))) if held.lists(participant) => {
                         let held = Channel::clone(&held);
                         let controller = kernel.session_manager().channel_controller(held).await;

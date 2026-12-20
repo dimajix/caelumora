@@ -478,11 +478,11 @@ something goes with an entity as it is purged, its purge is begun first. What go
 dependents (`Dependent`), such as an agent's states in its channels and its memory, a workspace's
 place, an artifact's content or a session's channels with their states and attachments; or, for a
 holder, what lies in it, such as a project's sessions and what lies in its scopes (see
-[CHANNELS.md](CHANNELS.md), `procedure::holder`). As its purge is begun (`begin_purge`, issue
-[492](../issues/492-a-document-is-written-under-two-locks.md)), the entity records it, apart from
-the mark of its deletion (`StoreRecord::purging`) - deleting and purging are two acts, each with a
-permission of its own -, and no restoring takes it back from then on; then what goes with it is
-removed, then the document. The order is written once, in `EntityStore::purge_with`, which every
+[CHANNELS.md](CHANNELS.md), `session::procedure::holder`). As its purge is begun (`begin_purge`,
+issue [492](../issues/492-a-document-is-written-under-two-locks.md)), the entity records it, apart
+from the mark of its deletion (`StoreRecord::purging`) - deleting and purging are two acts, each
+with a permission of its own -, and no restoring takes it back from then on; then what goes with it
+is removed, then the document. The order is written once, in `EntityStore::purge_with`, which every
 such purge goes through: a manager's in its caller's name and in its own errors, what goes with the
 holder of its scope in the kernel's name. A purge that fails between leaves it deleted with its
 purge begun, for the next purge to finish; the record holds across every writer of the store, as no
@@ -490,15 +490,15 @@ lock in one process could. A channel is restored only through its running sessio
 purge begun keeps its channels too; and nothing that lies in a project - its sessions, what lies in
 its scope - is restored while the project is deleted, so the project's purge begun keeps them.
 Deleting, restoring and purging a session are procedures that hold it exclusively, as starting it
-does (`procedure::session`, issue 593), so that a purge never meets it half deleted or half
+does (`session::procedure`, issue 593), so that a purge never meets it half deleted or half
 restored - within one process, and against the others that share the store by the session's lease
 (`SessionLocks`, see [Several instances](#several-instances)). Deleting, restoring and purging a
 project hold the project and the sessions that lie in it exclusively (`project::procedure`), since
 each goes through the project's sessions, its scope and its group; lifting a session's own holds the
 project and that session. What the kernel removes for good that is not marked - the channels of a
 session being purged, a document whose creation failed - it marks first, in its own name. The state
-of what was deleted stays in the `StateStore` until it is purged (see
-[Deleting state](#deleting-state)).
+of what was deleted stays in the `StateStore` until it is purged (see [Deleting
+state](#deleting-state)).
 
 ### Demo data
 
@@ -842,7 +842,7 @@ each holding the state under a lock of its own while it changes and stores it.
 
 This holds because a session starts only once, however many requests ask for it at the same time:
 starting, stopping, deleting, restoring and purging a session are procedures that hold it
-exclusively (`procedure::session`, issue 593), so a stop cannot miss a start under way, and a
+exclusively (`session::procedure`, issue 593), so a stop cannot miss a start under way, and a
 deleted session cannot be started again meanwhile. Where
 several processes share the store, the session's lease keeps it so between them (`SessionLocks`, see
 [Several instances](#several-instances)).
@@ -877,19 +877,19 @@ effect of the `EntityStore`.
 
 ## Controllers
 
-Every document changed through the kernel has a controller, its one writer (issue 677) - the
-kernel's kinds' in `caelumora_kernel::controller`, a plugin's kind's in its plugin -, built on the
-machinery beneath the kernel (`caelumora-entity`, issue 694): the `StoredDocument` and the
-`LiveDocument` (`caelumora_entity::document`), the `LiveRegistry` (`caelumora_entity::registry`) and
-the `SharedControllers` of a kind (`caelumora_entity::controller`). The live state of the entities
-of a running session is held by theirs: `SessionController`, `ChannelController`, `AgentController`,
-`UserController`, `WorkspaceController` and `ProjectController`, made by the `ControllerManager`,
-which keeps a personality's `LivePersonality` too, and the controllers of a channel's state and of a
-user's in a channel (below). A document nobody holds live has a controller that writes it as stored
-(`StoredDocument`). The domain only defines the documents; keeping them live, writing them and
-announcing changes is the controllers', on the machinery. What a controller changes and what its
-entity's manager does is in [ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first
-six points are about the controllers of documents.
+Every document changed through the kernel has a controller, its one writer (issue 677) - in the
+module of its kind, a plugin's kind's in its plugin -, built on the machinery beneath the kernel
+(`caelumora-entity`, issue 694): the `StoredDocument` and the `LiveDocument`
+(`caelumora_entity::document`), the `LiveRegistry` (`caelumora_entity::registry`) and the
+`SharedControllers` of a kind (`caelumora_entity::controller`). The live state of the entities of a
+running session is held by theirs: `SessionController`, `ChannelController`, `AgentController`,
+`UserController`, `WorkspaceController` and `ProjectController`, each handed out by the manager of
+its kind (see [Controllers per instance](#controllers-per-instance)). A document nobody holds live
+has a controller that writes it as stored (`StoredDocument`). The domain only defines the documents;
+keeping them live, writing them and announcing changes is the controllers', on the machinery. What a
+controller changes and what its entity's manager does is in
+[ARCHITECTURE.md](ARCHITECTURE.md#managers-and-controllers). The first six points are about the
+controllers of documents.
 
 *   **Live state.** A controller of a live document holds its entity for atomic, lock-free reads
     of the current value; one of a stored document holds no copy, and reads it as stored.
@@ -911,26 +911,25 @@ six points are about the controllers of documents.
     hand-out; the kernel asks in its own name (`SecurityContext::system()`). A user's state in a
     channel is handed out to that user alone. The controller of a stored document is made anew at
     every hand-out, since nothing of it is live, and handed out only to whom reaches its document,
-    read in their name - of a kernel's kind by the `ControllerManager`, of a plugin's kind by its
-    plugin's manager (`ArtifactManager::controller`), since the `ControllerManager` knows none. A
-    frontend keeps a controller no longer than the act it fetched it for, and reads what it shows
-    through the views: a right taken away meanwhile reaches it at the next hand-out. The terminal
-    alone keeps the user's own controller while it runs: it acts for one user, on their own profile,
-    which no one takes from them. A session's and a channel's controller are not handed out so: they
-    have a holding process, and are reached through their procedures (`procedure::session::Update`)
-    or their running loop. Every setter enforces all that a change of its own document asks, in the
-    caller's name, whoever calls it: the verb of its kind, asked by the store as it stores - and
-    ahead by the `Writing`, of the access policy its document holds, where the change answers or
-    asks of others before it stores: an access change, the members set (`reached_to_change`, issue
-    677) -, and a verb or a rule of its own by itself - reclassifying a channel
-    (`ChannelController::require_reclassifying`), the classification a workspace's storage holds. A
-    procedure asks the same ahead where it must know it before it asks or changes anything of
-    others - reclassifying a channel asks its participants' clearance after it -, which is the pair
-    of [SECURITY.md](SECURITY.md#where-permission-checks-go), not a double. What concerns other
-    objects - the workspace attached, a participant's admission - a procedure asks, and the setter
-    it calls says so ("the caller's to have asked"); so a join or a leave by one's own act (`JOIN`,
-    `LeaveSession`, `LeaveChannel`), asked of the one who comes or goes, is stored in the kernel's
-    name.
+    read in their name, by the manager of its kind (`GroupManager::controller`,
+    `ArtifactManager::controller`). A frontend keeps a controller no longer than the act it fetched
+    it for, and reads what it shows through the views: a right taken away meanwhile reaches it at
+    the next hand-out. The terminal alone keeps the user's own controller while it runs: it acts for
+    one user, on their own profile, which no one takes from them. A session's and a
+    channel's controller are not handed out so: they have a holding process, and are reached through
+    their procedures (`session::procedure::Update`) or their running loop. Every setter enforces all
+    that a change of its own document asks, in the caller's name, whoever calls it: the verb of its
+    kind, asked by the store as it stores - and ahead by the `Writing`, of the access policy its
+    document holds, where the change answers or asks of others before it stores: an access change,
+    the members set (`reached_to_change`, issue 677) -, and a verb or a rule of its own by itself -
+    reclassifying a channel (`ChannelController::require_reclassifying`), the classification a
+    workspace's storage holds. A procedure asks the same ahead where it must know it before it asks
+    or changes anything of others - reclassifying a channel asks its participants' clearance after
+    it -, which is the pair of [SECURITY.md](SECURITY.md#where-permission-checks-go), not a double.
+    What concerns other objects - the workspace attached, a participant's admission - a procedure
+    asks, and the setter it calls says so ("the caller's to have asked"); so a join or a leave by
+    one's own act (`JOIN`, `LeaveSession`, `LeaveChannel`), asked of the one who comes or goes, is
+    stored in the kernel's name.
 *   **One writer.** A controller is the one writer of its document. It holds a write lock while it
     changes a document it holds live, stores the change first - which is where the store asks its
     permission, beside what the controller asks itself (above) - and only then takes it over live
@@ -1001,27 +1000,37 @@ six points are about the controllers of documents.
     only the state changed knows (see [One writer per state](#one-writer-per-state)). It asks no
     permission - whoever asks the controller is asked by it -, readers wait for a change under way,
     and where a put fails, the controller decides: the channel's keeps the change, stored with the
-    next, the user's sets the mark back. The `ControllerManager` keeps one per channel and one per
-    user and channel, in a `LiveRegistry` (below); a channel's is reached by the controller of its
-    document, which it announces through - the running channel's, which records by it. A
-    channel's state holds who takes part where, of its whole history (`ChannelState::attendance`):
-    loaded with it as its history's fold, and folded on as an entry is entered
-    (`ChannelState::enter`, by which alone the history is entered), so that the running channel and
-    its agents read it of the state, as stored once a put succeeds (issue 659). A view or an
-    agent's runtime reads a channel's state without keeping a controller
-    (`ControllerManager::read_channel_state`), as a view reads a user's state in a channel
-    (`read_user_channel_state`): of the one that lives, else as its document is
-    stored with what its history's fold keeps, as far as it is folded - nothing loaded of its
-    history and nothing folded anew (`StateStore::get_document`), so that it writes nothing beside
-    the state's one writer.
+    next, the user's sets the mark back. The `ChannelStates` keep one per channel, the
+    `UserChannelStates` one per user and channel, each in a `LiveRegistry` (below); a channel's is
+    reached by the controller of its document, which it announces through - the running channel's,
+    which records by it. A channel's state holds who takes part where, of its whole history
+    (`ChannelState::attendance`): loaded with it as its history's fold, and folded on as an entry is
+    entered (`ChannelState::enter`, by which alone the history is entered), so that the running
+    channel and its agents read it of the state, as stored once a put succeeds (issue 659). A
+    view or an agent's runtime reads a channel's state without keeping a controller
+    (`ChannelStates::read`), as a view reads a user's state in a channel
+    (`UserChannelStates::read`, which asks whether it is that user's own): of the one that lives,
+    else as its document is stored with what its history's fold keeps, as far as it is folded:
+    nothing is loaded of its history and nothing folded anew (`StateStore::get_document`), so that
+    it writes nothing beside the state's one writer.
 
 ### Controllers per instance
 
-The `ControllerManager` keeps **one controller per session, per channel, per agent, per user, per
-workspace and per project, one per channel's state and per user's state in a channel, and one
-`LivePersonality` per personality, in the instance**, each kind in a `LiveRegistry`: made or loaded
-once when the first one needs it, however many ask at the same time, shared by all that use it, and
-held only as long as one of them holds it. A session runs once, and its loop and its channels' hold
+There is **one controller per session, per channel, per agent, per user, per workspace and per
+project, one per channel's state and per user's state in a channel, and one `LivePersonality` per
+personality, in the instance**, each kind in a `LiveRegistry`: made or loaded once when the first
+one needs it, however many ask at the same time, shared by all that use it, and held only as long as
+one of them holds it. Each is kept where its kind is:
+
+| Of | kept by |
+|---|---|
+| a user, an agent, a workspace, a project | the `SharedControllers` of its manager (`AgentManager::controller`) |
+| a personality | the `AgentManager` (`live_personality`) |
+| a session, a channel | the `SessionManager` (`session_controller`, `channel_controller`) |
+| a channel's state | the `ChannelStates` |
+| a user's state in a channel | the `UserChannelStates` |
+
+A session runs once, and its loop and its channels' hold
 their controllers while it runs; an agent or a user takes part in any number of sessions, and a
 workspace may be attached to several and is used directly too. Each thus has one writer per
 instance. A session's and a channel's controller is given the document by whoever asks for it,
@@ -1030,8 +1039,8 @@ does not run -, and takes it over: one that lives on, held by a loop of an earli
 frontend still holds, so begins from the document as it is now (issue 658). A personality's
 `LivePersonality` is held beside its agent's controller, not by it - an agent's personality is fixed
 with the agent, and another one could make it another kind of agent, which only a new actor can be.
-The manager also answers what an actor is called - an entity's current name, or the fixed name of an
-actor that is none.
+What an actor is called, an entity's current name or the fixed name of an actor that is none, the
+`ActorDirectory` answers, which resolves the participants of a session to what they are here.
 
 A missing record is `StoreError::NotFound`, which a lookup that expects it may be gone turns into
 `None`; a channel then leaves that participant out (see [CHANNELS.md](CHANNELS.md)). What a store
@@ -1048,17 +1057,17 @@ since, a join would list one let go after it (issue
 [590](../issues/590-a-session-lets-nobody-go.md)). A running session follows only whom it takes in,
 whether its participants are renamed, which decides whom a mention addresses; whether its agents are
 deleted or restored, which decides which actors run in its channels, the session follower follows
-for every running session (`procedure::follower::SessionFollower`, see [CHANNELS.md](CHANNELS.md)).
-The live controller of an agent, a user, a workspace or a project reads its document anew as stored
-on every change announced about it (`SharedController::reload`), once per instance - the place where
-changes made in other instances will arrive (see [Several instances](#several-instances)). Each kind
-follows by a subscription of its own, which its `SharedControllers` begins at its first hand-out,
-before it loads a controller, so that no change is missed in between. One rule for every
-kind: an announcement need not carry what it changed - a new access list does not -, and an
-instance's own change coming back changes nothing; it costs one read of the store per change.
-Changes whose announcements a kind lost it makes up for by reading every live controller of it anew
-the same way (issue 502). Reading anew holds the lock of a change, so that a change of this instance
-under way is not set back by what was read before it.
+for every running session (`session::procedure::follower::SessionFollower`, see
+[CHANNELS.md](CHANNELS.md)). The live controller of an agent, a user, a workspace or a project reads
+its document anew as stored on every change announced about it (`SharedController::reload`), once
+per instance - the place where changes made in other instances will arrive (see [Several
+instances](#several-instances)). Each kind follows by a subscription of its own, which its
+`SharedControllers` begins at its first hand-out, before it loads a controller, so that no change is
+missed in between. One rule for every kind: an announcement need not carry what it changed - a new
+access list does not -, and an instance's own change coming back changes nothing; it costs one read
+of the store per change. Changes whose announcements a kind lost it makes up for by reading every
+live controller of it anew the same way (issue 502). Reading anew holds the lock of a change, so
+that a change of this instance under way is not set back by what was read before it.
 
 No change of a personality is announced. Its `LivePersonality` takes in the personality as stored
 whenever it is asked for - as an agent of it is resolved to take part, and by the `ProcessReaper` -,

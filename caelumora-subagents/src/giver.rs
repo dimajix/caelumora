@@ -2,9 +2,9 @@
 //! model, in the giver's context, each operation of the kernel checking itself: the giver gives,
 //! whom it acts for owns what it starts. Starting a sub-agent is a procedure of its own (issue
 //! 593): an agent made (`AgentManager`), a thread founded with it that owns it
-//! (`procedure::thread::open`, issue 598), a brief delegated into it (`ChannelLoop::delegate`);
-//! ending it is closing its thread, with the agent it owns (`procedure::thread::Close`) - made of
-//! the kernel's building blocks, within the limits the operator set (`SubAgentsConfig`, issue 597).
+//! (`session::procedure::thread::open`), a brief delegated into it (`ChannelLoop::delegate`);
+//! ending it is closing its thread, with the agent it owns (`session::procedure::thread::Close`) -
+//! made of the kernel's building blocks, within the limits the operator set (`SubAgentsConfig`).
 
 use crate::names;
 use anyhow::Error;
@@ -228,9 +228,9 @@ impl SubAgents {
 
     /// Ends `sub_agent`, from the thread `from`: let go from its channel and its session, its
     /// thread closed, the agent deleted - never purged: what it did is kept. Closing its thread,
-    /// with the agent it owns (`procedure::thread::Close`), is one procedure as `start`, so that no
-    /// sub-agent is left half ended; one closed meanwhile by another end is none. Ended from where
-    /// it was started alone (`require_ended_from`, issue 690).
+    /// with the agent it owns (`session::procedure::thread::Close`), is one procedure as `start`,
+    /// so that no sub-agent is left half ended; one closed meanwhile by another end is none. Ended
+    /// from where it was started alone (`require_ended_from`).
     ///
     /// # Errors
     /// `NoSubAgent` for one closed meanwhile; `NotWhereStarted`; `Forbidden` or `Failed` as for
@@ -334,15 +334,16 @@ fn require_ended_from(
 }
 
 /// Starting a sub-agent (issue 558) as one procedure (issue 593): an agent of `personality` made, a
-/// thread opened at `origin` with it as its founder, which owns it (`procedure::thread::open`,
-/// issue 598), `brief` delegated into it - undone by its compensation, the last first, if a step
-/// fails: the agent taken out of the channel and the session, its thread closed, the agent
-/// deleted. Within the limits (issue 597): refused before anything is made if the giver is a
-/// sub-agent as deep as allowed, or as many sub-agents are open in the giver's tree as allowed; and
-/// once its thread is opened, if more are open than allowed - counted with its own, so that two
-/// started at once never pass the limit, at worst both refused. Holds the new thread, its id chosen
-/// before, the thread it is opened at, and the giver's turn that gives the brief, where a model
-/// gives it; the agent it makes nobody knows before it is made, so that it holds none of it.
+/// thread opened at `origin` with it as its founder, which owns it
+/// (`session::procedure::thread::open`), `brief` delegated into it - undone by its
+/// compensation, the last first, if a step fails: the agent taken out of the channel and the
+/// session, its thread closed, the agent deleted. Within the limits: refused before
+/// anything is made if the giver is a sub-agent as deep as allowed, or as many sub-agents are open
+/// in the giver's tree as allowed; and once its thread is opened, if more are open than allowed -
+/// counted with its own, so that two started at once never pass the limit, at worst both refused.
+/// Holds the new thread, its id chosen before, the thread it is opened at, and the giver's turn
+/// that gives the brief, where a model gives it; the agent it makes nobody knows before it is made,
+/// so that it holds none of it.
 struct Starting {
     giver: SubAgents,
     personality: Name,

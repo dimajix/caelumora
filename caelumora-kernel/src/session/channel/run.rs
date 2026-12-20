@@ -425,10 +425,10 @@ impl ChannelLoop {
     }
 
     /// Closes `thread` on behalf of `by` (issue 557): recorded closed among the channel's threads
-    /// by its state, no longer held, and announced in the line in its name.
-    /// Whoever closes it holds it (`procedure::thread::Close`), as letting someone go from it does
-    /// until they have left (issue 593): what they still sent until their task ended entered it,
-    /// and their leave is recorded there.
+    /// by its state, no longer held, and announced in the line in its name. Whoever closes it holds
+    /// it (`session::procedure::thread::Close`), as letting someone go from it does until they have
+    /// left: what they still sent until their task ended entered it, and their leave is
+    /// recorded there.
     async fn close(&self, thread: ThreadId, by: SecurityContext, running: &RunningActors) {
         let announcing =
             self.directory.answering(&self.channel(), &by, ThreadId::line(self.id)).await;

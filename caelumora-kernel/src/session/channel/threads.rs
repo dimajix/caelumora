@@ -60,7 +60,7 @@ impl ChannelLoop {
     }
 
     /// Whether `thread` is open in the channel: something may be said in it, and a thread opened at
-    /// it. Whoever closes it holds it until `run` closed it (`procedure::thread::Close`).
+    /// it. Whoever closes it holds it until `run` closed it (`session::procedure::thread::Close`).
     pub(crate) fn is_open(&self, thread: ThreadId) -> bool {
         self.thread(thread).is_some()
     }
@@ -99,12 +99,12 @@ impl ChannelLoop {
 
     /// Opens thread `thread` of the channel at the origin and with the circle `spec` names, on
     /// behalf of `context`, if they may (`require_opening`), for a procedure that holds it
-    /// (`procedure::thread::open`), which asked it ahead and takes its founders in after: `run`
-    /// takes it into the channel, with a moderator of its own built here, and announces it
-    /// (`ThreadOpened`) in the name of `context`'s caller - after whatever was sent into the
-    /// channel before, which `run` takes first, the message with the call that opened it among
-    /// them - and before the founders' joins, which are handed to it after. Taken in at once while
-    /// `run` has not run, as an actor is (`adopt`). What `run` answers once it opened it.
+    /// (`session::procedure::thread::open`), which asked it ahead and takes its founders in after:
+    /// `run` takes it into the channel, with a moderator of its own built here, and announces it
+    /// (`ThreadOpened`) in the name of `context`'s caller, after whatever was sent into the channel
+    /// before, which `run` takes first, the message with the call that opened it among them, and
+    /// before the founders' joins, which are handed to it after. Taken in at once while `run` has
+    /// not run, as an actor is (`adopt`). What `run` answers once it opened it.
     ///
     /// # Errors
     /// As `require_opening`; as building its moderator: `SessionError::InvalidComponents` if the
@@ -130,9 +130,10 @@ impl ChannelLoop {
     /// Takes into `thread`, just opened, the author of the message it hangs at, as far as the
     /// thread draws them in (issue 602, `ChannelLoop::draw_in`): where its circle is open, one who
     /// takes part in the channel - so that whoever opened it at a message asks its author there.
-    /// For the procedure that opened it, once its founders are in (`procedure::thread::open`); the
-    /// join is announced in the name of `context`'s caller, who opened it. What `run` answers once
-    /// it drew them in - nobody for a message not in the history.
+    /// For the procedure that opened it, once its founders are in
+    /// (`session::procedure::thread::open`); the join is announced in the name of `context`'s
+    /// caller, who opened it. What `run` answers once it drew them in - nobody for a message not in
+    /// the history.
     pub(crate) async fn draw_in_author(
         &self,
         context: &SecurityContext,
@@ -150,17 +151,17 @@ impl ChannelLoop {
     }
 
     /// Closes `thread` on behalf of `context` (issue 557), for a procedure that holds it
-    /// (`procedure::thread::Close`), or takes back opening it (`procedure::thread::open`): nothing
-    /// more is said in it. Asked as `require_closing` asks it, with nobody leaving: whoever takes
-    /// part is let go first, and letting them go holds the thread until they have left (issue
-    /// 593). `run` closes it, announces it (`ThreadClosed`) in the name of `context`'s caller and
-    /// keeps it as closed in the channel's state, and answers then; from then on what is sent into
-    /// it is not let in (`Rejection::ThreadClosed`) - unless it drew someone in since it was asked
-    /// (issue 602), which `run` asks again. `false` if it is not open - never opened, closed
-    /// already, or the channel's line, which is never closed -, or the channel stopped before
-    /// closing it. An actor that does not end even when aborted has letting it go give up after
-    /// `LEAVE_GRACE` (`left`): its leave, announced late, may then follow the closing - logged, as
-    /// such an actor is a bug.
+    /// (`session::procedure::thread::Close`), or takes back opening it
+    /// (`session::procedure::thread::open`): nothing more is said in it. Asked as `require_closing`
+    /// asks it, with nobody leaving: whoever takes part is let go first, and letting them go holds
+    /// the thread until they have left. `run` closes it, announces it (`ThreadClosed`)
+    /// in the name of `context`'s caller and keeps it as closed in the channel's state, and answers
+    /// then; from then on what is sent into it is not let in (`Rejection::ThreadClosed`) - unless
+    /// it drew someone in since it was asked, which `run` asks again. `false` if it is
+    /// not open - never opened, closed already, or the channel's line, which is never closed -, or
+    /// the channel stopped before closing it. An actor that does not end even when aborted has
+    /// letting it go give up after `LEAVE_GRACE` (`left`): its leave, announced late, may then
+    /// follow the closing - logged, as such an actor is a bug.
     ///
     /// # Errors
     /// As `require_closing`.
@@ -188,7 +189,7 @@ impl ChannelLoop {
     /// Whether `thread` is open, and may be closed on behalf of `context` once those `leaving` have
     /// left it, as `require_closing` asks it of the channel's state - and refused, beside, while an
     /// actor runs in it and takes part (`runs_anyone_in`): asked ahead by a closing that lets them
-    /// go first (`procedure::thread::Close`, issue 598), and by `close_thread` itself.
+    /// go first (`session::procedure::thread::Close`), and by `close_thread` itself.
     ///
     /// # Errors
     /// As `require_closing`; `ChannelError::ThreadNotEmpty` if an actor runs in it.
@@ -229,14 +230,14 @@ impl ChannelLoop {
 
 /// Nothing if `context` may open a thread of `channel` at `origin`, the thread `origin` names open
 /// as `open` says - asked by `ChannelLoop::open_thread` as it opens it, and ahead by
-/// `procedure::thread::open` - and so by `procedure::thread::Open` -, before its founders are taken
-/// into the session: first whether they
-/// may open one at all (`OpenThreadChannel`, asked of `access`); then that the thread `origin`
-/// names is open - any thread, of a person as of an agent (issue 649): where a frontend lets a
-/// person branch is the frontend's choice. Whether its message is in that thread is not asked here:
-/// a tool opens a thread while the message with its call may still be on its way into the channel,
-/// which records it before the thread's opening all the same; of a person, the procedure
-/// `procedure::thread::Open` asks it (`require_origin`, issue 595).
+/// `session::procedure::thread::open` - and so by `session::procedure::thread::Open` -, before its
+/// founders are taken into the session: first whether they may open one at all
+/// (`OpenThreadChannel`, asked of `access`); then that the thread `origin` names is open - any
+/// thread, of a person as of an agent: where a frontend lets a person branch is the
+/// frontend's choice. Whether its message is in that thread is not asked here: a tool opens a
+/// thread while the message with its call may still be on its way into the channel, which records
+/// it before the thread's opening all the same; of a person, the procedure
+/// `session::procedure::thread::Open` asks it (`require_origin`).
 ///
 /// # Errors
 /// `ChannelError::Forbidden` or `ThreadNotOpen`.
@@ -268,11 +269,11 @@ pub(crate) async fn require_opening(
 /// That the message a person opens a thread at was said where it is to hang, in the history of
 /// `channel` as `histories` keep it, as far as their view of it reaches (issue 595) - but for the
 /// reasoning that is an agent's owner's, which a message of nothing else does not hang a thread at
-/// (issue 630); asked by the procedure whoever opens a thread at a message said already opens it
-/// by (`procedure::thread::Open`), whether the channel runs or not - not by the building block,
-/// which hangs a sub-agent's thread at the call that starts it, recorded after (issue 690). Not of
-/// an agent: a tool opens a thread while the message with its call may still be on its way. A store
-/// that cannot be read is logged, and the message not found.
+///; asked by the procedure whoever opens a thread at a message said already opens it by
+/// (`session::procedure::thread::Open`), whether the channel runs or not - not by the building
+/// block, which hangs a sub-agent's thread at the call that starts it, recorded after.
+/// Not of an agent: a tool opens a thread while the message with its call may still be on its way.
+/// A store that cannot be read is logged, and the message not found.
 ///
 /// # Errors
 /// `ChannelError::MessageNotFound`.

@@ -254,31 +254,31 @@ it refuses them.
 
 A command the user may not see is answered exactly like an unknown one, so hidden commands cannot be
 found by trying names, by their names and their short forms alike, nor listed in a group. Whatever
-the command does is checked on its own as well, in the issuer's context - the one their views of
-the session read in, too (`UserActor::security_context`): `/agent wakeup` asks for `WakeChannel`,
-`/agent cancel` for `CancelChannel`, as cancelling over REST does.
-`/participant nudge` asks nothing more: it asks someone to respond, as an `@`-mention does, which
-asks nothing of the policy either. `/participant add` asks what taking someone in asks
-(`procedure::participant::TakeIn::added`: `UpdateSession` unless they are in the session already,
-`UpdateChannel`), `/participant remove` what reading the channel and taking someone out of it ask
-(`LetGo::removed` with the channel: `UpdateChannel`, `LeaveChannel` for oneself), `/agent create`
-what making an agent asks (`AgentManager::create`), and `/agent delete` what reading the session's
-agents and deleting one ask (`AgentManager::delete`: `DeleteAgent`), so whoever reads the channel
-sees them, and those without the right are refused on running them. `/participant list` asks what
-reading the channel asks, as its view does, and `/agent list` what reading the session's agents asks
-(`SessionView::agents`): an agent the issuer may not read is neither listed nor deleted by name.
-`/agent usage` asks what reading the channel asks, as `/participant list` does - nothing of the
-agents themselves (`ParticipantView::usage`). `/channel list`, `/channel describe` and `/channel
+the command does is checked on its own as well, in the issuer's context - the one their views of the
+session read in, too (`UserActor::security_context`): `/agent wakeup` asks for `WakeChannel`,
+`/agent cancel` for `CancelChannel`, as cancelling over REST does. `/participant nudge` asks nothing
+more: it asks someone to respond, as an `@`-mention does, which asks nothing of the policy either.
+`/participant add` asks what taking someone in asks
+(`session::procedure::participant::TakeIn::added`: `UpdateSession` unless they are in the session
+already, `UpdateChannel`), `/participant remove` what reading the channel and taking someone out of
+it ask (`LetGo::removed` with the channel: `UpdateChannel`, `LeaveChannel` for oneself), `/agent
+create` what making an agent asks (`AgentManager::create`), and `/agent delete` what reading the
+session's agents and deleting one ask (`AgentManager::delete`: `DeleteAgent`), so whoever reads the
+channel sees them, and those without the right are refused on running them. `/participant list` asks
+what reading the channel asks, as its view does, and `/agent list` what reading the session's agents
+asks (`SessionView::agents`): an agent the issuer may not read is neither listed nor deleted by
+name. `/agent usage` asks what reading the channel asks, as `/participant list` does - nothing of
+the agents themselves (`ParticipantView::usage`). `/channel list`, `/channel describe` and `/channel
 notes` ask what reading the session's channels asks - the notes nothing of the agents that wrote
-them (`AgentNotesBoard`, of the notes' plugin); a channel read in part shows what of it was
-released (issue 655) -, and `/channel rename`, `summary` and `briefing`
-what changing the channel they are issued in asks (`UpdateChannel`). `/channel create` asks what
-making a channel asks (`procedure::channel::Create`: `CreateChannel`, `UpdateSession`), with the
-issuer alone in it, `/channel delete` what reading the channel named and deleting it ask
-(`procedure::channel::Delete`: `DeleteChannel`, `UpdateSession`), and `/channel join` what joining
-it asks, through the session (`TakeIn::joining`: `JoinChannel`). `/channel leave` asks what leaving
-asks (`LetGo::leaving`: `LeaveChannel`), and with an agent named what reading the channel asks
-besides. `/workspace run` asks what an agent's tool asks in the workspace, in the issuer's name
+them (`AgentNotesBoard`, of the notes' plugin); a channel read in part shows what of it was released
+(issue 655) -, and `/channel rename`, `summary` and `briefing` what changing the channel they are
+issued in asks (`UpdateChannel`). `/channel create` asks what making a channel asks
+(`session::procedure::channel::Create`: `CreateChannel`, `UpdateSession`), with the issuer alone in
+it, `/channel delete` what reading the channel named and deleting it ask
+(`session::procedure::channel::Delete`: `DeleteChannel`, `UpdateSession`), and `/channel join` what
+joining it asks, through the session (`TakeIn::joining`: `JoinChannel`). `/channel leave` asks what
+leaving asks (`LetGo::leaving`: `LeaveChannel`), and with an agent named what reading the channel
+asks besides. `/workspace run` asks what an agent's tool asks in the workspace, in the issuer's name
 (`WorkspaceController::shell_in`): reading the session and the channel, the workspace usable there,
 `WriteWorkspace`; and its call what every message asks as the channel admits it.
 
@@ -436,26 +436,27 @@ the work. Of the agents, the giver alone hears it; every person sees it in the l
 is told so with each brief (see [AGENT-TURN.md](AGENT-TURN.md#what-is-given-to-read)); an answer it
 writes in a message that calls a tool ending its turn (`turn_end`: `stop`, `bye`) is no answer and
 is not given back, so the terminal's helper has none of them. `ask subagent` gives it more to read,
-`end subagent` ends it: its thread, which owns it, closed with it (`procedure::thread::Close`, issue
-598) - let go from its channel and its session, the agent deleted, never purged, the thread closed
-last. What is given back names the brief it is of, by the message carrying the call that gave it,
-and what came of it (`GivenBack`, see [CHANNELS.md](CHANNELS.md#delegating-into-a-thread)), so that
-a frontend shows each brief with what came of it - told apart by that message and the sub-agent's
-thread, since one message of a model may carry the calls of two sub-agents. Both name the sub-agent
-by its name (`curious-researcher`, unique in its channel, since no name the channel had is given
-again) or by its thread. An agent asks again in the turn that read its answer: one it leaves without
-a word then is let go (issue 598), named again `NoSubAgent`, to be ended with its thread; a person
-ends no turn, so theirs waits for a further brief or its end - until they end it or leave the thread
-it was opened at. A brief still open as it is ended is dropped - if its leave came first, the giver
-is given back that it left before it answered. Asked before it answered, what a sub-agent is given
-waits behind the brief and is answered after it, on its own. A sub-agent is asked from the thread it
-was started in alone, as the channel gives a delegated thread briefs from where it was opened alone,
-where what it answers is given back (issue 690); and it is ended from there alone, the sub-agents'
-own rule (`require_ended_from`), so that it is ended where its work is followed. Elsewhere, its
-giver is told as a failure to do it there. In the turn that gave it a brief, asking it is refused -
-its answer cannot come before that turn ends -, told the model as a failure with what to do instead
-(issue 616): an invocation carries the turn of a model's call (`TurnCall`), which the channel's
-delegation keeps for its last brief (`Delegation::briefed_in`) and refuses a further brief from (see
+`end subagent` ends it: its thread, which owns it, closed with it
+(`session::procedure::thread::Close`, issue 598) - let go from its channel and its session, the
+agent deleted, never purged, the thread closed last. What is given back names the brief it is of, by
+the message carrying the call that gave it, and what came of it (`GivenBack`, see
+[CHANNELS.md](CHANNELS.md#delegating-into-a-thread)), so that a frontend shows each brief with what
+came of it - told apart by that message and the sub-agent's thread, since one message of a model may
+carry the calls of two sub-agents. Both name the sub-agent by its name (`curious-researcher`, unique
+in its channel, since no name the channel had is given again) or by its thread. An agent asks again
+in the turn that read its answer: one it leaves without a word then is let go (issue 598), named
+again `NoSubAgent`, to be ended with its thread; a person ends no turn, so theirs waits for a
+further brief or its end - until they end it or leave the thread it was opened at. A brief still
+open as it is ended is dropped - if its leave came first, the giver is given back that it left
+before it answered. Asked before it answered, what a sub-agent is given waits behind the brief and
+is answered after it, on its own. A sub-agent is asked from the thread it was started in alone, as
+the channel gives a delegated thread briefs from where it was opened alone, where what it answers is
+given back (issue 690); and it is ended from there alone, the sub-agents' own rule
+(`require_ended_from`), so that it is ended where its work is followed. Elsewhere, its giver is told
+as a failure to do it there. In the turn that gave it a brief, asking it is refused - its answer
+cannot come before that turn ends -, told the model as a failure with what to do instead (issue
+616): an invocation carries the turn of a model's call (`TurnCall`), which the channel's delegation
+keeps for its last brief (`Delegation::briefed_in`) and refuses a further brief from (see
 [CHANNELS.md](CHANNELS.md#delegating-into-a-thread)); a person's brief has no turn. A sub-agent may
 be an external agent too (issue 591): where its remote task outlives the request it was given the
 brief in, the giver is first given back that the answer follows - no word of its own due on that -,
