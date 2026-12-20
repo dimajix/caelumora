@@ -1,6 +1,6 @@
 # 695 — The kernel transposed from layers to subjects
 
-**Status:** in progress
+**Status:** done
 **Type:** refactoring
 **Priority:** medium
 **Area:** Code structure
@@ -95,3 +95,6 @@ reviewed without a crate moving.
   each kind begins to follow at its own first hand-out, not all four together; a storage with a
   shell outside a runtime fails in `KernelBuilder::build`, not in `KernelBuilder::new`; and a long
   wait at a lock is logged after ten seconds, not six. Awaiting the maintainer's acceptance.
+- **2026-12-20** — Accepted by the maintainer, the three changes of behaviour included. The methods
+  of public types that keep a reach of their own are left to issue
+  [706](706-a-members-reach-is-its-types.md).
