@@ -267,13 +267,14 @@ pub(crate) async fn require_opening(
 }
 
 /// That the message a person opens a thread at was said where it is to hang, in the history of
-/// `channel` as `histories` keep it, as far as their view of it reaches (issue 595) - but for the
-/// reasoning that is an agent's owner's, which a message of nothing else does not hang a thread at
-///; asked by the procedure whoever opens a thread at a message said already opens it by
-/// (`session::procedure::thread::Open`), whether the channel runs or not - not by the building
-/// block, which hangs a sub-agent's thread at the call that starts it, recorded after.
-/// Not of an agent: a tool opens a thread while the message with its call may still be on its way.
-/// A store that cannot be read is logged, and the message not found.
+/// `channel` as `histories` keep it, as far as their view of it reaches. A message of nothing but
+/// the reasoning that is an agent's owner's does not hang a thread.
+///
+/// The procedure that opens a thread at a message said already asks this
+/// (`session::procedure::thread::Open`), whether the channel runs or not. The building block does
+/// not: it hangs a sub-agent's thread at the call that starts it, recorded after. Nor is it asked
+/// of an agent: a tool opens a thread while the message with its call may still be on its way. A
+/// store that cannot be read is logged, and the message not found.
 ///
 /// # Errors
 /// `ChannelError::MessageNotFound`.

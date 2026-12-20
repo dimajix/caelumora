@@ -2,9 +2,11 @@
 //! it locks, and the `ProcedureExecutor`, which carries it out while it holds them.
 //!
 //! A change is one that has to hold objects a `Key` names against other such changes: the
-//! lifecycle of a session, a channel, a thread or a shared project, what a session is put into or
-//! given, and who takes part where. A procedure lies with the service whose object it is about
-//! (`session::procedure`, `project::procedure`), one over several services in `procedure`.
+//! lifecycle of a session, a channel, a thread or a shared project, a channel's classification,
+//! what a session is put into or given, and who takes part where. A session's attributes are
+//! changed by one too, as that holds the session against other processes. A procedure lies with
+//! the subject whose object it is about (`session::procedure`, `project::procedure`), one over
+//! several subjects in `procedure`.
 //!
 //! Whether a change is one is decided by that conflict, not by what it changes: putting a session
 //! into another project changes an attribute, and is a procedure since deleting the project

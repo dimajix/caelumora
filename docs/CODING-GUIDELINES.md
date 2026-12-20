@@ -403,7 +403,7 @@ is a [finding](../AGENTS.md#findings), and no visibility is widened for it.
 
 *   **Placement:** unit tests in `#[cfg(test)] mod tests` at the end of the file; integration tests
     in the crate's `tests/`, or `examples/` where they document. Actor tests of a running channel in
-    the kernel's `channel/tests/`, agents' in `caelumora-agents`' `channel_tests/`.
+    the kernel's `session/channel/tests/`, agents' in `caelumora-agents`' `channel_tests/`.
 *   **Shared fixtures** live in a `testing` module of the module they build, never loose in
     `lib.rs`: `#[cfg(test)] mod testing` with `pub(super)` items for its own subtree,
     `#[cfg(test)] pub(crate)` for the crate, `#[cfg(any(test, feature = "test-support"))] pub`

@@ -22,9 +22,9 @@ use tokio::sync::Notify;
 use tokio::time;
 use tracing::warn;
 
-/// How long a procedure waits at a key before that is logged: past what a procedure takes that
-/// waits for an actor to end.
-const LONG_WAIT: Duration = Duration::from_secs(6);
+/// How long a procedure waits at a key before that is logged: well past the longest a procedure
+/// holds one for an actor to end, which is no fault.
+const LONG_WAIT: Duration = Duration::from_secs(10);
 
 /// Which of the procedures under way one is, for the table.
 pub(super) type ProcedureId = u64;
@@ -41,8 +41,8 @@ pub(super) enum Mode {
 /// A procedure, as the table names it in the log: its id and the name of its type.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Locker {
-    pub(super) id: ProcedureId,
-    pub(super) name: &'static str,
+    pub id: ProcedureId,
+    pub name: &'static str,
 }
 
 /// Who holds a key and how, and who waits for it, in order.
@@ -179,7 +179,7 @@ impl Table {
 
     /// Whether `key` is in the table: held or waited for.
     #[cfg(test)]
-    pub(super) fn knows(&self, key: Key) -> bool {
+    pub fn knows(&self, key: Key) -> bool {
         self.entries().contains_key(&key)
     }
 }

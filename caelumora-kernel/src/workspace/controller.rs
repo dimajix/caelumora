@@ -223,9 +223,9 @@ impl WorkspaceController {
 
     /// The workspace, if whoever `ctx` acts for may use it in `channel` of `session` for what
     /// `need` asks: if they may read the session (`GetSession`) and the channel as a whole
-    /// (`view::channel_reading` - an agent from the channel it acts in, a user by their roles; who
-    /// reads only what of it was released acts nowhere in it, issue 655), it is usable there
-    /// (`usable_in`), and - to change its files - its list lets them (`WriteWorkspace`, issue 23).
+    /// (`session::view::channel_reading`), it is usable there (`usable_in`), and, to change its
+    /// files, its list lets them (`WriteWorkspace`). An agent reads the channel from the one it
+    /// acts in, a user by their roles; who reads only what of it was released acts nowhere in it.
     ///
     /// # Errors
     /// `NotUsableInChannel` if they may not use it there, `ReadOnly` if they

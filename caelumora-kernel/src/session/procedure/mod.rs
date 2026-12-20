@@ -12,7 +12,7 @@
 //! sessions and their channels, each change announced as it is stored, by the cascade of a holder
 //! (`holder`), by the session's loop and controller, and by the services of the kernel.
 //!
-//! The procedures that take a session and other services along lie in `crate::procedure`. They are
+//! The procedures over a session and other subjects lie in `crate::procedure`. They are
 //! built of the steps offered here: a session made (`establish`, `record_creation`), locked
 //! (`lock_if_there`), found (`in_session::found`), and refused to who may not read it (`refused`).
 

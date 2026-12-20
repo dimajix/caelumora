@@ -157,18 +157,19 @@ impl ChannelLoop {
         }
     }
 
-    /// Starts the actor of `resolved` to take part in `threads` (issues 557, 602) - the one way
-    /// every actor of the channel is started: as the channel is built (`ChannelLoop::reconcile`),
-    /// as a participant is added, joins or founds
+    /// Starts the actor of `resolved` to take part in `threads`, and answers as `run` does once it
+    /// started it.
+    ///
+    /// It is the one way every actor of the channel is started: as the channel is built
+    /// (`ChannelLoop::reconcile`), as a participant is added, joins or founds
     /// (`session::procedure::participant::take_into_channel`), as an agent is restored
-    /// (`follow_agents`). Built, taken in (`adopt`) and handed to `run` to start, which gives it
-    /// the part of the history it may see - from the position `from` on, nothing if `None`: what is
-    /// said from its start on -, records what it was given and announces its join in the name of
-    /// `joined`'s caller - nothing if `None`, for an actor that starts again
-    /// with its channel, or a member's started again (`start_member`), whose membership goes on
-    ///. The actor it had before has ended: letting it go waited for that (`left`). What
-    /// `run` answers once it started it. Asks nothing: whoever takes them in decided
-    /// that they may.
+    /// (`follow_agents`). The actor is built, taken in (`adopt`) and handed to `run` to start,
+    /// which gives it the part of the history it may see, from the position `from` on; with `None`
+    /// it sees what is said from its start on. `run` records what it was given and announces its
+    /// join in the name of `joined`'s caller; with `None` nothing is announced, for an actor that
+    /// starts again with its channel, or a member's started again (`start_member`), whose
+    /// membership goes on. The actor it had before has ended: letting it go waited for that
+    /// (`left`). Asks nothing: whoever takes them in decided that they may.
     ///
     /// # Errors
     /// What building the actor reports; it is not taken in then.

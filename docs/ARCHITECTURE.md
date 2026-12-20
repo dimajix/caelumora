@@ -34,14 +34,15 @@ the rules the graph keeps, is in [CRATES.md](CRATES.md).
 ### The kernel's modules
 
 The kernel is cut by subject: `user`, `group`, `agent`, `workspace`, `project` and `session` each
-hold the manager, the controllers, the views and the procedures of their kinds. What belongs to a
+hold what their kinds have of a manager, controllers, views and procedures. What belongs to a
 session lies in `session`: its channels, the actors, the moderators, the commands, the attachments
 and the views from which everything else is reached.
 
 Beneath the subjects lies what they share: `component`, `event`, `content`, `secret`, the kinds'
 common machinery, and `lock`, which keeps procedures apart. A procedure over several subjects, such
 as creating a session from a template, lies in `procedure`, which calls the subjects and is called
-by none. A plugin's crate is cut the same way for its kind.
+by none. `kernel` builds it all and is what the rest is reached through (`KernelBuilder`, `Kernel`).
+A plugin's crate is cut the same way for its kind.
 
 ## Plugins
 

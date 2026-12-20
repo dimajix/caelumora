@@ -132,8 +132,8 @@ part of its type's interface or its work moved to its owner.
 
 *   2026-12-20: opened with the rule; the snapshot of `caelumora-api`'s public API added.
 *   2026-12-20: with issue [695](695-the-kernel-transposed-from-layers-to-subjects.md), the members
-    of the types that stay within the crate converted wherever a subject moved; 1,116 members in
-    the crates are left, 288 of them in the kernel. Of the table, 18 methods of `ChannelLoop`,
+    of the types that stay within the crate converted wherever a subject moved; 1,113 members in
+    the crates are left, 285 of them in the kernel. Of the table, 18 methods of `ChannelLoop`,
     `SessionLoop`, `ChannelController`, `SessionController`, `UserActor` and `AttachmentManager`
     keep their reach: these types are public, and made public, the steps of the procedures would be
     offered to plugins and frontends without the locks and checks around them. For the maintainer
