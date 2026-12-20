@@ -33,7 +33,7 @@ pub(crate) use acting::{owner_context, ActingKind};
 pub use actor::ParticipantRuntime;
 pub use agent::AgentRuntime;
 pub use builder::KernelBuilder;
-pub use channel::ChannelRuntime;
+pub(crate) use channel::ChannelRuntime;
 
 use crate::agent::AgentManager;
 use crate::component::BuildContext;

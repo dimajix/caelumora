@@ -1283,6 +1283,7 @@ mod tests {
     use crate::kernel::{ChannelRuntime, Kernel};
     use crate::session::actor::outbox::OUTBOX_CAPACITY;
     use crate::session::actor::user::testing::nowhere;
+    use crate::session::channel::build_channel;
     use crate::session::testing::test_kernel;
     use crate::session::transport::memory::{InMemoryEventReceiver, InMemoryEventSender};
     use caelumora_domain::actor::{EventContext, Rejection};
@@ -1318,7 +1319,7 @@ mod tests {
             bare_session(session_id),
             channel,
         );
-        let channel_loop = ChannelLoop::new(channel_runtime.clone()).await.unwrap();
+        let channel_loop = build_channel(channel_runtime.clone()).await.unwrap();
         let participant_runtime = channel_runtime.new_participant_runtime(ActorId::User(user.id));
         record_users(kernel.entity_stores(), &[&user]).await;
         let actor = UserActor::new(

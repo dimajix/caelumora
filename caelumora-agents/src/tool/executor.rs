@@ -588,7 +588,7 @@ mod tests {
     use caelumora_domain::user::UserId;
     use caelumora_domain::value::name::Name;
     use caelumora_domain::work::Work;
-    use caelumora_kernel::kernel::ChannelRuntime;
+    use caelumora_kernel::session::testing::detached_participant_in;
     use caelumora_kernel::session::SessionController;
     use caelumora_kernel::testing::{participant_runtime_in, TestKernel, World};
     use caelumora_security::confidentiality::{ConfidentialityPolicy, ConfidentialityRules};
@@ -888,9 +888,9 @@ mod tests {
         let mut stored = session.clone();
         let sessions = &kernel.entity_stores().sessions;
         let _ = sessions.create(&SecurityContext::system(), &mut stored).await;
-        let channel = ChannelRuntime::outside_a_session(kernel, stored, channel);
-        let session = channel.session_controller_of();
-        let runtime = agent_runtime(channel.new_participant_runtime(actor));
+        let participant = detached_participant_in(kernel, stored, channel, actor);
+        let session = participant.session_controller_of();
+        let runtime = agent_runtime(participant);
         Guarded { executor: ToolExecutor::new(providers).unwrap(), runtime, session }
     }
 

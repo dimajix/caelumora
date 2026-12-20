@@ -89,7 +89,7 @@ async fn channel_built(
     let session =
         kernel.session_manager().session_controller(bare_session(channel.session_id)).await;
     let channel = kernel.session_manager().channel_controller(channel).await;
-    ChannelLoop::new(ChannelRuntime::new(kernel, Arc::new(executor), session, channel, Weak::new()))
+    build_channel(ChannelRuntime::new(kernel, Arc::new(executor), session, channel, Weak::new()))
         .await
         .unwrap()
 }

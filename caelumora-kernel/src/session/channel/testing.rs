@@ -18,7 +18,9 @@ use crate::kernel::{ChannelRuntime, Kernel, ParticipantRuntime};
 use crate::lock::{Conflict, Key, Locks, Procedure, ProcedureExecutor};
 use crate::session::channel::invocations::AdmittedInvocation;
 use crate::session::channel::thread::Thread;
-use crate::session::channel::{ChannelLoop, Ending, ResolvedParticipant, ThreadSpec};
+use crate::session::channel::{
+    build_channel, ChannelLoop, Ending, ResolvedParticipant, ThreadSpec,
+};
 use crate::session::command::help::HelpCommand;
 use crate::session::command::{
     agent, participant, ChannelCommand, CommandExecutor, CommandProvider,
@@ -60,7 +62,7 @@ use caelumora_domain::message::MessageId;
 use caelumora_domain::operation::OperationDescription;
 use caelumora_domain::security::SecurityAttributes;
 use caelumora_domain::session::testing::bare_session;
-use caelumora_domain::session::SessionId;
+use caelumora_domain::session::{Session, SessionId};
 use caelumora_domain::store::StoreResult;
 use caelumora_domain::user::testing::make_user;
 use caelumora_domain::user::UserId;
@@ -253,7 +255,7 @@ pub async fn channel_of_alice_and(
     let session =
         kernel.session_manager().session_controller(bare_session(channel.session_id)).await;
     let channel = kernel.session_manager().channel_controller(channel).await;
-    ChannelLoop::new(ChannelRuntime::new(kernel, commands, session, channel, Weak::new()))
+    build_channel(ChannelRuntime::new(kernel, commands, session, channel, Weak::new()))
         .await
         .unwrap()
 }
@@ -717,10 +719,25 @@ impl ChannelLoop {
         )
     }
 
-    /// The runtime of this channel built again, as after a restart
-    /// (`ChannelRuntime::restarted`).
-    pub fn restarted_runtime(&self) -> ChannelRuntime {
-        self.runtime.restarted()
+    /// `channel` of `session`, built but not running, in no session
+    /// (`ChannelRuntime::outside_a_session`).
+    ///
+    /// # Errors
+    /// As `build_channel`.
+    pub async fn outside_a_session(
+        kernel: Arc<Kernel>,
+        session: Session,
+        channel: Channel,
+    ) -> Result<Arc<Self>> {
+        build_channel(ChannelRuntime::outside_a_session(kernel, session, channel)).await
+    }
+
+    /// This channel built again, as after a restart (`ChannelRuntime::restarted`).
+    ///
+    /// # Errors
+    /// As `build_channel`.
+    pub async fn restarted(&self) -> Result<Arc<Self>> {
+        build_channel(self.runtime.restarted()).await
     }
 
     /// The runtime of `actor` in this channel, attached to it, as its turns act through it - for

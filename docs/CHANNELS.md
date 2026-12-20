@@ -1671,15 +1671,15 @@ with its `Channel`. Its session makes it (`SessionLoop::channel_runtime`), and i
 everything in the channel shares:
 
 *   the process-wide services the channel is built with, each by an accessor of its own and read
-    once by `ChannelLoop::new`, and never the `Kernel` itself, so that what a channel can
-    reach is what its runtime offers (issue 360);
+    once by `build_channel`, and never the `Kernel` itself, so that what a channel can reach is
+    what its runtime offers (issue 360);
 *   the user commands of the session, built once per session;
 *   the session: its controller, which guards the agents' tool calls with the session's rules, and
     its loop, by which the channel reaches its session and the other channels in it (issue 361) -
     a `Weak`, since the session owns its channels, and for the channel alone: the actors are not
     handed it (issue 123);
 *   the channel's controller, made by the session with the runtime (issue 374): what
-    `ChannelLoop::new` builds the channel from and holds, and what its actors read the channel
+    `build_channel` builds the channel from and holds, and what its actors read the channel
     by, so that the loop and its actors cannot hold two different channels;
 *   a handle to the channel's loop - a `Weak`: the channel owns its actors, and a strong reference
     back would keep a stopped channel alive.

@@ -433,61 +433,66 @@ pub struct ChannelLoop {
     observed: broadcast::Sender<Envelope>,
 }
 
+/// Builds the channel `runtime` holds the controller of, and its actors, whose runtimes `runtime`
+/// creates and which reach the channel through it once it exists.
+///
+/// It is the one way to a `ChannelLoop`, and the kernel's alone.
+///
+/// # Errors
+/// `ChannelError::HistoryUnreadable` if its history cannot be read; whatever else reading its
+/// state or building its threads and actors reports.
+pub(crate) async fn build_channel(runtime: ChannelRuntime) -> Result<Arc<ChannelLoop>> {
+    let channel_controller = Arc::clone(runtime.channel_controller());
+    let channel = channel_controller.load();
+    let id = channel.id;
+    let session_id = channel.session_id;
+    let history_store = Arc::clone(runtime.history_store());
+    let directory = runtime.actor_directory().clone();
+    // What of its state cannot be read keeps it from being built, as what it is.
+    let unreadable = |cause: StoreError| -> Error {
+        match cause {
+            StoreError::Unreadable { .. } => {
+                Error::new(ChannelError::HistoryUnreadable { channel: id, cause })
+            }
+            cause => Error::new(cause),
+        }
+    };
+    let state = runtime.channel_states().controller(&channel_controller).await;
+    let state = state.map_err(unreadable)?;
+    let named = |participant| directory.named(participant);
+    state.reconcile_stored(named).await.map_err(unreadable)?;
+
+    let (requests_tx, requests_rx) = mpsc::unbounded_channel();
+    let channel_loop = Arc::new(ChannelLoop {
+        id,
+        session_id,
+        channel: channel_controller,
+        policies: runtime.policies().clone(),
+        directory,
+        agents: Arc::clone(runtime.agent_manager()),
+        participation: Arc::clone(runtime.participation()),
+        attachments: Arc::clone(runtime.attachment_manager()),
+        agent_kinds: Arc::clone(runtime.agent_kinds()),
+        runtime,
+        actors: ChannelActors::new(),
+        threads: ArcSwap::from_pointee(HashMap::new()),
+        context_readers: ArcSwap::from_pointee(HashMap::new()),
+        requests_tx,
+        requests_rx: sync::Mutex::new(Some(requests_rx)),
+        state,
+        history_store,
+        invocations: AdmittedInvocations::default(),
+        #[cfg(any(test, feature = "test-support"))]
+        observed: broadcast::channel(128).0,
+    });
+    channel_loop.runtime.attach(&channel_loop);
+    channel_loop.reconcile().await?;
+    Ok(channel_loop)
+}
+
 impl ChannelLoop {
     /// The facets it asks its components for (issue 337).
     pub const COMPONENT_FACETS: &[TypeKey] = &[TypeKey::of::<dyn Moderator>()];
-
-    /// Builds the channel `runtime` holds the controller of, and its actors,
-    /// whose runtimes `runtime` creates and which reach the channel through
-    /// it once it exists.
-    pub async fn new(runtime: ChannelRuntime) -> Result<Arc<Self>> {
-        let channel_controller = Arc::clone(runtime.channel_controller());
-        let channel = channel_controller.load();
-        let id = channel.id;
-        let session_id = channel.session_id;
-        let history_store = Arc::clone(runtime.history_store());
-        let directory = ActorDirectory::new(runtime.user_manager(), runtime.agent_manager());
-        // What of its state cannot be read keeps it from being built, as what it is.
-        let unreadable = |cause: StoreError| -> Error {
-            match cause {
-                StoreError::Unreadable { .. } => {
-                    Error::new(ChannelError::HistoryUnreadable { channel: id, cause })
-                }
-                cause => Error::new(cause),
-            }
-        };
-        let state = runtime.channel_states().controller(&channel_controller).await;
-        let state = state.map_err(unreadable)?;
-        let named = |participant| directory.named(participant);
-        state.reconcile_stored(named).await.map_err(unreadable)?;
-
-        let (requests_tx, requests_rx) = mpsc::unbounded_channel();
-        let channel_loop = Arc::new(Self {
-            id,
-            session_id,
-            channel: channel_controller,
-            policies: runtime.policies().clone(),
-            directory,
-            agents: Arc::clone(runtime.agent_manager()),
-            participation: Arc::clone(runtime.participation()),
-            attachments: Arc::clone(runtime.attachment_manager()),
-            agent_kinds: Arc::clone(runtime.agent_kinds()),
-            runtime,
-            actors: ChannelActors::new(),
-            threads: ArcSwap::from_pointee(HashMap::new()),
-            context_readers: ArcSwap::from_pointee(HashMap::new()),
-            requests_tx,
-            requests_rx: sync::Mutex::new(Some(requests_rx)),
-            state,
-            history_store,
-            invocations: AdmittedInvocations::default(),
-            #[cfg(any(test, feature = "test-support"))]
-            observed: broadcast::channel(128).0,
-        });
-        channel_loop.runtime.attach(&channel_loop);
-        channel_loop.reconcile().await?;
-        Ok(channel_loop)
-    }
 
     /// Brings what runs in line with what should be as the channel is built (reconciling, issues
     /// 590, 659) - the leaves its history missed recorded already, as its state was taken over

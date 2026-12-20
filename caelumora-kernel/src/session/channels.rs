@@ -2,7 +2,7 @@
 //! holding those that do not run.
 
 use super::{ChannelEntry, ChannelRun, Listed, SessionError, SessionLoop, Unavailable};
-use crate::session::channel::{ChannelError, ChannelLoop, Ending};
+use crate::session::channel::{build_channel, ChannelError, ChannelLoop, Ending};
 use crate::session::view::{channel_reading, ReadingBasis};
 use anyhow::{Error, Result};
 use caelumora_api::error::describe_chain;
@@ -217,7 +217,7 @@ impl SessionLoop {
         self: &Arc<Self>,
         channel: &Channel,
     ) -> Result<Arc<ChannelLoop>> {
-        let channel_loop = ChannelLoop::new(self.channel_runtime(channel.clone()).await).await?;
+        let channel_loop = build_channel(self.channel_runtime(channel.clone()).await).await?;
         self.channels.insert(
             channel.id,
             ChannelEntry::Running { channel: Arc::clone(&channel_loop), task: None },
