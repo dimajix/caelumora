@@ -66,6 +66,7 @@ by hand or with another tool.
 | A tuple binding on one line of at most 100 characters | `scripts/tuple-bindings.sh` |
 | What a library of the agent side may link | `scripts/library-deps.sh` |
 | No issue number in a comment a change adds | `scripts/comment-issues.sh` |
+| No method or field a change adds with a reach of its own | `scripts/member-visibility.sh` |
 | The rulebook within its budget | `scripts/rules-size.sh` |
 | Clippy silent, with the lints of `[workspace.lints]` and `clippy.toml` | `cargo clippy --workspace --all-targets` |
 
@@ -74,8 +75,8 @@ the review and refuses nothing.
 
 The lints check: paths of at most two segments (`absolute_paths`), no `unwrap`/`expect` outside
 tests, no `println!`/`eprintln!`, no `dbg!`, no `todo!`, `Arc::clone` (`clone_on_ref_ptr`),
-`expect` with a reason instead of `allow`, nothing `pub` the crate root cannot reach
-(`unreachable_pub`), no unused dependency, no function over 100 lines (`too_many_lines`).
+`expect` with a reason instead of `allow`, no unused dependency, no function over 100 lines
+(`too_many_lines`).
 
 What no tool checks:
 
@@ -90,11 +91,12 @@ What no tool checks:
 *   **A long function** is split, not given an `expect`. Functions longer before the lint carry
     `#[expect(clippy::too_many_lines, reason = "…")]` naming what is to be simplified; the list
     only gets shorter.
-*   **`unreachable_pub` has gaps:** it misses a `pub` item of a public module used only in its
-    crate, and a `pub(crate)` item used only in its module. A crate-private trait with a public
-    blanket implementation (`impl<P: InSession> Procedure for P`) is declared `pub` in a
-    `pub(crate)` module, and what of it is used outside is re-exported where it is used
-    (`procedure::SessionAt`); not as a sealed trait with exceptions of the lints.
+*   **An item's `pub`** says it is the crate's API; no lint holds it, since a member's `pub` is its
+    type's ([Visibility](#visibility)).
+*   **A crate-private trait with a public blanket implementation**
+    (`impl<P: InSession> Procedure for P`) is declared `pub` in a `pub(crate)` module, and what of
+    it is used outside is re-exported where it is used (`procedure::SessionAt`); not as a sealed
+    trait with exceptions of the lints.
 *   **Whether the values of a tuple binding belong together** is the reviewer's to judge
     ([Small return values](#small-return-values)).
 
@@ -166,6 +168,21 @@ imports as one block that rustfmt sorts; imports are not grouped by origin.
     ([CRATES.md](CRATES.md#keeping-the-dependencies-up-to-date)). A dependency only a feature uses
     is optional, part of that feature.
 *   **Stored data** need not stay readable for now: no `serde` aliases, no readers of old forms.
+
+### Visibility
+
+A type is the unit of its interface, as a class is:
+
+*   **An item** of a module (type, trait, function, constant) carries its reach: `pub` for the
+    crate's API, else `pub(crate)`, `pub(super)` or private.
+*   **A member** (method, field) is `pub`, its type's interface as far as the type reaches, or
+    private; never a reach of its own. A method one caller elsewhere needs is part of the
+    interface, and named as such, or its work is the owner's.
+*   **A type's `impl` stays in its module**, since what is private is private to the module; a part
+    is a type of its own. Exceptions: the conditions of `Filter` beside each kind's fields, and a
+    type's testing block.
+*   **Types in one module see each other's private parts:** a type with invariants of its own has
+    a module of its own.
 
 ### A module's manager
 

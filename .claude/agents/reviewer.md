@@ -35,8 +35,8 @@ testing are the author's.
 *   **The design:** every design principle and self-review question of `AGENTS.md`. Does the change
     follow the pattern and interface it was told of, or which pattern should it have followed?
     Look in particular for a method named for its caller or a variant of an existing method, a
-    new concept without a reason, something reachable past a trust boundary, and a type grown past
-    about 25 methods.
+    new concept without a reason, something reachable past a trust boundary, a method made `pub`
+    for one caller elsewhere whose work is its owner's, and a type grown past about 25 methods.
 *   **Comments:** say what holds, no issue numbers or history, first sentence standing alone, plain
     sentences.
 *   **Documents:** a concept, rule or fit changed without its document saying so; a document saying

@@ -154,9 +154,9 @@ lto = true
 codegen-units = 1
 
 [workspace.lints.rust]
-# Nothing `pub` that its crate's root cannot reach: `pub(crate)` by default (CODING-GUIDELINES.md,
-# issue 452).
-unreachable_pub = "warn"
+# Visibility is the type's (CODING-GUIDELINES.md, "Visibility"): a method or field is `pub` as far
+# as its type reaches, which this lint refuses.
+unreachable_pub = "allow"
 
 [workspace.lints.cargo]
 # No dependency a crate does not use, in any build of it - the builds without features of the

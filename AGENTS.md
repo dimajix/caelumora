@@ -95,7 +95,7 @@ rewritten; what happened goes under `## History`. Numbers are never reused.
     reaches past it. A layer that passes on a subset of another's methods draws that boundary; it
     does not repeat code. Inside a boundary a broad, stable API is fine. What can be derived from
     data already granted is derived by the domain, not granted again. Visible is only what is used
-    from outside (`pub(crate)`, `pub(super)` by default).
+    from outside, decided by the type ([visibility](docs/CODING-GUIDELINES.md#visibility)).
 *   **One owner per concern.** Every crate, module and type is described in one sentence; for a
     module, the first sentence of its module docs. A change whose description needs "and also"
     puts something on the wrong object. Data, rules and checks of one subject live in
