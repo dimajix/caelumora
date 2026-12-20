@@ -238,9 +238,11 @@ The rulebook is this file, CODING-GUIDELINES.md, PATTERNS.md, ARCHITECTURE.md an
     committed only after the maintainer accepted it, one commit per step beside the refactorings
     along the way; then the next. Otherwise commit only when asked. Push only when asked, or a new
     issue.
-*   A commit message: a short subject, a blank line, the body. Use the remote's actual name
-    (`git remote -v`; the maintainer's are `dimajix` and `github`). A pushed commit
-    (`git branch -r --contains`) is not rewritten without approval.
+*   A commit message: a short subject, a blank line, the body. A commit that belongs to an issue
+    names it first (`Issue 264: …`), and so does every commit on a branch named after one, mostly
+    the same: the code names none, so the history does.
+*   Use the remote's actual name (`git remote -v`; the maintainer's are `dimajix` and `github`). A
+    pushed commit (`git branch -r --contains`) is not rewritten without approval.
 *   When the work is done, ask whether to merge, and merge only after the maintainer agreed: `git
     fetch`, `git merge --ff-only @{upstream}` on `main`, then merge the branch. Resolve conflicts
     keeping both intents, or ask. After a resolved conflict, run the tests and clippy again.
